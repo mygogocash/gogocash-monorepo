@@ -283,7 +283,7 @@ type MockPartnerCredentialShape = {
 
 const mockPartnerCredentials: MockPartnerCredentialShape[] = [];
 
-export function __resetPartnersForTest() {
+function __resetPartnersForTest() {
   mockPartners.length = 0;
   mockPartners.push({
     partner_key: "minipay",
@@ -935,11 +935,6 @@ function normalizeMockAppOpenPopup(
     endDate: endForever ? "" : str(input.endDate),
     enabled: input.enabled !== false,
   };
-}
-
-/** Test hook — reset the in-memory popup set between specs. */
-export function __resetAppOpenPopupsForTest(): void {
-  appOpenPopupSet = [];
 }
 
 // V2 policy store — per category, the saved `banner` and `terms` blocks

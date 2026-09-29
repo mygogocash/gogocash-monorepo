@@ -14,7 +14,7 @@ import {
   ShootingStarIcon,
 } from "@/icons/index";
 
-export const ADMIN_DOCK_SHORTCUTS: ReadonlyArray<{
+const ADMIN_DOCK_SHORTCUTS: ReadonlyArray<{
   name: string;
   path: string;
   permission: Permission;

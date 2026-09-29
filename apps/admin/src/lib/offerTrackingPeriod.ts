@@ -16,8 +16,8 @@
  * and not a second opinion.
  */
 
-export const DEFAULT_TRACKING_DAYS = 30;
-export const DEFAULT_CONFIRM_DAYS = 30;
+const DEFAULT_TRACKING_DAYS = 30;
+const DEFAULT_CONFIRM_DAYS = 30;
 export const MIN_TRACKING_PERIOD_DAYS = 1;
 export const MAX_TRACKING_PERIOD_DAYS = 365;
 

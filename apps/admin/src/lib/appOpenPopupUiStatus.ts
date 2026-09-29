@@ -33,9 +33,7 @@ export function popupTimezoneLabel(timezone: string): string {
   return `${timezone} (UTC${sign}${hours})`;
 }
 
-export function appOpenPopupUiStatusBadgeClass(
-  status: AppOpenPopupUiStatus,
-): string {
+function appOpenPopupUiStatusBadgeClass(status: AppOpenPopupUiStatus): string {
   return BADGE_CLASSES[status];
 }
 

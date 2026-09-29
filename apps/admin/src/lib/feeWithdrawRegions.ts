@@ -33,9 +33,7 @@ export function validateGlobalWithdrawalDefaults(
   return null;
 }
 
-export function withRegionMaxCapDefaults(
-  r: FeeWithdrawRegion,
-): FeeWithdrawRegion {
+function withRegionMaxCapDefaults(r: FeeWithdrawRegion): FeeWithdrawRegion {
   const cur = (r.currency ?? "THB").trim().toUpperCase() || "THB";
   const mode: GlobalMaxCapMode =
     r.max_cap_mode === "fixed" ? "fixed" : "percent";

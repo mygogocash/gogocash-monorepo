@@ -19,7 +19,6 @@ const api = vi.hoisted(() => ({
   getMissingOrders: vi.fn(),
   getMissingOrderStats: vi.fn(),
   postMissingOrderNote: vi.fn(),
-  putMissingOrderApprove: vi.fn(),
   putMissingOrderAssign: vi.fn(),
   putMissingOrderReject: vi.fn(),
   putMissingOrderSubmit: vi.fn(),

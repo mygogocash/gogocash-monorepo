@@ -13,6 +13,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * @public Read via `importOriginal` in BrandFirstCreateForm.featureStatus.test.tsx,
+ * which static analysis cannot trace.
+ */
 export const FEATURE_STATUS_QUERY_KEY = ["admin", "feature-status"] as const;
 
 export async function getFeatureStatus(): Promise<AdminFeatureStatus[]> {

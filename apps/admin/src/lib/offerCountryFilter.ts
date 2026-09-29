@@ -1,5 +1,3 @@
-import type { Offer } from "@/types/api";
-
 /**
  * Country-filter mapping for Brands Management.
  *
@@ -22,19 +20,3 @@ export const COUNTRY_FILTER_TO_CODES: Record<string, string[]> = {
   Singapore: ["SG"],
   Myanmar: ["MM"],
 };
-
-export function offerMatchesCountryFilter(
-  offer: Offer,
-  filterLabel: string,
-): boolean {
-  if (!filterLabel.trim()) return true;
-  const codes = COUNTRY_FILTER_TO_CODES[filterLabel];
-  const raw = (offer.countries ?? "")
-    .split(",")
-    .map((c) => c.trim())
-    .filter(Boolean);
-  if (codes?.length) {
-    return codes.some((code) => raw.includes(code));
-  }
-  return raw.some((c) => c.toLowerCase().includes(filterLabel.toLowerCase()));
-}

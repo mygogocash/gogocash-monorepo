@@ -29,5 +29,3 @@ export const appLinks = {
   user: (userId: string): string => `${APP_BASE}/profile/${userId}`,
   login: (): string => `${APP_BASE}/login`,
 } as const;
-
-export const APP_BASE_URL = APP_BASE;

@@ -18,8 +18,3 @@ export function devApiError(
   if (process.env.NODE_ENV !== "development") return;
   console.error(context, getApiErrorMessage(error, fallback), error);
 }
-
-export function devLog(...args: unknown[]): void {
-  if (process.env.NODE_ENV !== "development") return;
-  console.log(...args);
-}

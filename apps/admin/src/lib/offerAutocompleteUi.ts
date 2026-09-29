@@ -1,7 +1,7 @@
 import type { AutocompleteRenderInputParams } from "@mui/material/Autocomplete";
 
 /** Above admin modals/drawers so offer pickers stay usable. */
-export const OFFER_AUTOCOMPLETE_POPPER_Z = 100002;
+const OFFER_AUTOCOMPLETE_POPPER_Z = 100002;
 
 export const offerAutocompletePopperSlotProps = {
   popper: {

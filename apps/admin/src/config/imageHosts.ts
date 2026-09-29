@@ -13,7 +13,7 @@ function hostnamesFromEnv(): string[] {
     .filter(Boolean);
 }
 
-export function allOptimizedImageHostnames(): string[] {
+function allOptimizedImageHostnames(): string[] {
   return [
     ...new Set([
       ...BASE_HOSTS.map((h) => h.toLowerCase()),

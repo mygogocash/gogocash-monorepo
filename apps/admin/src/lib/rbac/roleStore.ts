@@ -46,7 +46,7 @@ export function getRoleDef(id: string): RoleDef | undefined {
   return r ? clone(r) : undefined;
 }
 
-export function permissionsForRole(id: string): Permission[] {
+function permissionsForRole(id: string): Permission[] {
   return roles.find((x) => x.id === id)?.permissions ?? [];
 }
 

@@ -21,13 +21,8 @@
     "gcloud",
     "gitleaks",
     "gitleaks-binary-that-does-not-exist",
-    "next",
     "depot",
-    "railway",
-    "wrangler"
-  ],
-  "ignoreUnresolved": [
-    "dotenv/config"
+    "railway"
   ],
   "ignoreDependencies": [
     "react",
@@ -36,30 +31,7 @@
     "@nestjs/core",
     "reflect-metadata",
     "rxjs",
-    "@fullcalendar/list",
-    "@react-jvectormap/core",
-    "@react-jvectormap/world",
-    "@tailwindcss/forms",
-    "@tanstack/query-sync-storage-persister",
-    "@tanstack/react-query-persist-client",
-    "autoprefixer",
-    "firebase",
-    "react-dnd",
-    "react-dnd-html5-backend",
-    "swiper",
-    "@nestjs/passport",
-    "@posthog/core",
-    "@types/passport-jwt",
-    "jwks-rsa",
-    "mime-types",
-    "mongodb",
-    "passport-jwt",
-    "swagger-ui-express",
-    "expo-modules-core",
-    "@svgr/webpack",
-    "@types/react-transition-group",
     "tailwindcss",
-    "source-map-support",
     "babel-preset-expo",
     "@react-native/babel-plugin-codegen",
     "@react-native/codegen",
@@ -67,9 +39,7 @@
     "react-native-screens",
     "react-native-worklets",
     "@nestjs/platform-express",
-    "mongoose",
     "happy-dom",
-    "typescript-eslint",
     "@typescript/native",
     "repomix",
     "@mui/material",
@@ -99,19 +69,7 @@
     "apps/admin/src/icons/index.tsx": [
       "exports"
     ],
-    "apps/admin/src/layout/**": [
-      "exports"
-    ],
-    "apps/admin/src/lib/**": [
-      "exports"
-    ],
-    "apps/admin/src/config/**": [
-      "exports"
-    ],
     "apps/admin/src/data/mockPendingOffers.ts": [
-      "exports"
-    ],
-    "apps/admin/src/utils/**": [
       "exports"
     ],
     "apps/api/src/**/schemas/*.schema.ts": [

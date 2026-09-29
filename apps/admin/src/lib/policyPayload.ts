@@ -230,7 +230,7 @@ function trySplitTemplatePlus(primary: string): {
 /** Strip empty translations + apply per-locale length cap. Mirrors the
  *  backend's normalisation in PolicyService so the wire payload matches
  *  what the database will store. */
-export function buildPolicyContentForSave(payload: ParsedPolicy): {
+function buildPolicyContentForSave(payload: ParsedPolicy): {
   primary_locale: string;
   translations: Record<string, string>;
   content_source: "template" | "template_plus" | "custom";

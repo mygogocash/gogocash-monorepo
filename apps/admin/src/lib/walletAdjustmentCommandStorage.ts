@@ -231,7 +231,7 @@ export async function getOrCreatePendingWalletAdjustmentCommand(
   return { ...storedCommand, storageKey };
 }
 
-export function isConfirmedWalletAdjustmentResponse(
+function isConfirmedWalletAdjustmentResponse(
   response: unknown,
   command: PendingWalletAdjustmentCommand,
 ) {

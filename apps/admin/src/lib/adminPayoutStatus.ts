@@ -41,6 +41,3 @@ export function adminPayoutStatusClass(status: AdminPayoutStatus): string {
 
 export const ADMIN_PAYOUT_STATUS_HELP_POINTS =
   "Pending — waiting for approval. Given — approved and user received points. Schedule — approved and waiting for given date. Fail — points could not be credited. Unknown — the server did not confirm the outcome.";
-
-export const ADMIN_PAYOUT_STATUS_HELP_REWARD =
-  "Pending — waiting for approval. Given — approved and user received reward. Schedule — approved and waiting for given date. Fail — reward could not be delivered. Unknown — the server did not confirm the outcome.";

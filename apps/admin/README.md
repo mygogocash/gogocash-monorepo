@@ -733,9 +733,7 @@ Others
 | `apexcharts`            | 7.1.0   | Interactive charts                 |
 | `react-hot-toast`       | 2.6.1   | Toast notifications                |
 | `flatpickr`             | 4.6.13  | Date/time picker                   |
-| `react-dnd`             | 16.0.1  | Drag and drop                      |
 | `libphonenumber-js`     | 1.13.13 | Phone number formatting            |
-| `swiper`                | 14.2.0  | Touch slider/carousel              |
 | `tailwind-merge`        | 3.7.0   | Merge Tailwind classes             |
 
 ---

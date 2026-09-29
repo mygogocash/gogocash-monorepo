@@ -71,7 +71,7 @@ export const CATEGORY_MOCK_TERMS: Record<string, string> = {
 };
 
 /** The category-specific default sample for a category name, or "" if unknown. */
-export function categoryMockTerms(name: string | null | undefined): string {
+function categoryMockTerms(name: string | null | undefined): string {
   if (!name) return "";
   return CATEGORY_MOCK_TERMS[name.trim().toLowerCase()] ?? "";
 }

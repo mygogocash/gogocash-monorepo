@@ -3,7 +3,7 @@ const NEXT_ACTION =
   "Please try again, or contact an administrator if it continues.";
 
 /** Default, next-action-carrying copy for a failure we can't describe further. */
-export const GENERIC_ERROR_MESSAGE = `Something went wrong. ${NEXT_ACTION}`;
+const GENERIC_ERROR_MESSAGE = `Something went wrong. ${NEXT_ACTION}`;
 
 /**
  * Plain-language, status-aware copy for the *bare-status* fallback — used when
