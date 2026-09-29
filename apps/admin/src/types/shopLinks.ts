@@ -66,3 +66,54 @@ export type ShopLinkInput = {
 };
 
 export type ShopLinkPatch = Partial<ShopLinkInput>;
+
+/** Why the Xtra import leaves a Commissions Xtra shop out. */
+export type XtraImportSkipReason =
+  | "unchanged"
+  | "admin_added"
+  | "admin_edited"
+  | "duplicate_shop"
+  | "invalid_link"
+  | "no_programme"
+  | "programme_not_live"
+  | "programme_does_not_cover"
+  | "invalid_rate"
+  | "invalid_xtra_dates"
+  | "xtra_expired";
+
+/** `POST /admin/shop-links/xtra-import/preview` — writes nothing. */
+export type XtraImportPreview = {
+  country: string;
+  counts: { create: number; update: number; skip: number };
+  skipped_by_reason: Partial<Record<XtraImportSkipReason, number>>;
+  create: Array<{
+    involve_shop_id: number;
+    shop_name: string;
+    shop_url: string;
+    cashback_rate: number;
+    xtra_valid_until: string | null;
+  }>;
+  update: Array<{
+    id: string;
+    involve_shop_id: number;
+    shop_name: string;
+    fields: string[];
+  }>;
+  skip: Array<{
+    involve_shop_id: number;
+    shop_name: string;
+    reason: XtraImportSkipReason;
+    detail: string;
+  }>;
+  truncated: boolean;
+  plan_hash: string;
+};
+
+/** `POST /admin/shop-links/xtra-import`. */
+export type XtraImportResult = {
+  country: string;
+  created: number;
+  updated: number;
+  skipped: number;
+  plan_hash: string;
+};

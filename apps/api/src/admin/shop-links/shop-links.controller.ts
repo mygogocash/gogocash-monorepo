@@ -20,11 +20,14 @@ import { RolesGuard } from '../roles.guard';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import {
+  ApplyXtraImportDto,
   CreateShopLinkDto,
   ListShopLinksQueryDto,
+  PreviewXtraImportDto,
   ShopLinkProgrammesQueryDto,
   UpdateShopLinkDto,
 } from './dto/shop-links.dto';
+import { ShopLinksXtraImportService } from './shop-links-xtra-import.service';
 import { ShopLinksService } from './shop-links.service';
 
 /**
@@ -43,6 +46,7 @@ import { ShopLinksService } from './shop-links.service';
 export class ShopLinksController {
   constructor(
     private readonly shopLinks: ShopLinksService,
+    private readonly xtraImport: ShopLinksXtraImportService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -66,6 +70,31 @@ export class ShopLinksController {
     @Req() req?: Request,
   ) {
     return this.shopLinks.programmes(query, await this.resolveAccess(req));
+  }
+
+  /**
+   * What an Xtra import would create, update and skip for one country.
+   * Writes nothing. Superadmin, like every shop-link write, since the next
+   * step is the write itself. Declared before ':id' routes.
+   */
+  @Roles('superadmin')
+  @Post('xtra-import/preview')
+  async previewXtraImport(
+    @Body() dto: PreviewXtraImportDto,
+    @Req() req?: Request,
+  ) {
+    return this.xtraImport.preview(dto, await this.resolveAccess(req));
+  }
+
+  /** Applies a previewed Xtra import; needs its `plan_hash` and `confirm`. */
+  @Roles('superadmin')
+  @Post('xtra-import')
+  async applyXtraImport(@Body() dto: ApplyXtraImportDto, @Req() req: Request) {
+    return this.xtraImport.apply(
+      dto,
+      await this.resolveAccess(req),
+      requireAdminActor(req),
+    );
   }
 
   @Roles('viewer')
