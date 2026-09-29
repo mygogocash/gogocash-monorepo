@@ -639,3 +639,35 @@ OfferSchema.index(
   { tracking_hop_class: 1, tracking_hop_probed_at: -1 },
   { name: 'tracking_hop_class_probed' },
 );
+
+/**
+ * Hot-query read indexes for the Involve postback fallback (2026-09 audit).
+ * `ConversionIngestService.resolveMerchantId` and `hasIssuedMint` look a
+ * relinked catalogue row up with
+ * `{ source, $or: [{ provider_offer_id: id }, { provider_merchant_id: id }] }`,
+ * and `hasManualProviderBinding` pins `source: 'manual'` plus
+ * `provider_offer_id` (and `provider_merchant_id` when known). An `$or` is only
+ * index-served when EVERY branch has an index, hence one index per field, each
+ * with `source` as the trailing equality/`$in` bound.
+ *
+ * Plain, not partial: most offers carry neither field, but a plain index is
+ * eligible for every one of these predicates with no planner caveats, and the
+ * catalogue is small. Auto-indexed schema: the owner builds these first with
+ * `npm run migrate:hot-query-indexes`; the explicit names keep the later
+ * autoIndex pass a no-op.
+ */
+export const OFFER_PROVIDER_OFFER_ID_INDEX = {
+  name: 'offer_provider_offer_id_source_v1',
+  key: { provider_offer_id: 1, source: 1 },
+} as const;
+OfferSchema.index(OFFER_PROVIDER_OFFER_ID_INDEX.key, {
+  name: OFFER_PROVIDER_OFFER_ID_INDEX.name,
+});
+
+export const OFFER_PROVIDER_MERCHANT_ID_INDEX = {
+  name: 'offer_provider_merchant_id_source_v1',
+  key: { provider_merchant_id: 1, source: 1 },
+} as const;
+OfferSchema.index(OFFER_PROVIDER_MERCHANT_ID_INDEX.key, {
+  name: OFFER_PROVIDER_MERCHANT_ID_INDEX.name,
+});
