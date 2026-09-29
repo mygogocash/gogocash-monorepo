@@ -1,4 +1,5 @@
 import { Image, Pressable, StyleSheet, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -23,7 +24,7 @@ import type { CustomerAuthV2Welcome } from "./authV2ViewModel";
 
 /** The form column cap on tablets and web; the band content shares it. */
 const AUTH_WELCOME_COLUMN_MAX_WIDTH = 480;
-const LOGO = 48;
+const LOGO = 40;
 const AVATAR = 28;
 const CHIP_HEIGHT = 32;
 const CHIP_HIT_SLOP = (AUTH_V2_TARGET - CHIP_HEIGHT) / 2;
@@ -62,6 +63,7 @@ export function AuthWelcomeHeaderV2({
   onLanguagePress,
 }: AuthWelcomeHeaderV2Props) {
   const { colors } = useTheme();
+  const surfaces = v2Surfaces(colors);
   const insets = useSafeAreaInsets();
   const tc = useCopy();
   const languageName = `${tc("Language")}: ${languageLabel}`;
@@ -69,8 +71,25 @@ export function AuthWelcomeHeaderV2({
   const checks = [tc("Cashback at 10,000 brands"), tc("Free to join"), tc("Withdraw to your bank")];
 
   return (
-    <View style={styles.band} testID="auth-v2-welcome-header">
+    <View
+      // A solid base under the gradient: the SVG fill can size short of the
+      // band on Android, which left white text over a white strip.
+      style={[styles.band, { backgroundColor: v2HomeHeaderGradient(colors).at(-1)?.[1] }]}
+      testID="auth-v2-welcome-header"
+    >
+      {/* Light status bar icons over the green band. */}
+      <StatusBar style="light" />
       <LinearGradientFill direction="diagonal135" stops={v2HomeHeaderGradient(colors)} />
+      {/*
+        The sheet's rounded top is drawn by the band itself, so the rise reads
+        the same on every platform (a negative-margin sibling does not always
+        paint over this band on Android). The band pads for it.
+      */}
+      <View
+        pointerEvents="none"
+        style={[styles.sheetLip, { backgroundColor: surfaces.page }]}
+        testID="auth-v2-sheet-lip"
+      />
       <AuthDecorative>
         <View style={[styles.ring, styles.ringLarge]} />
         <View style={[styles.ring, styles.ringSmall]} />
@@ -179,6 +198,16 @@ export function AuthWelcomeSheetTitleV2({ header }: AuthWelcomeSheetTitleV2Props
 }
 
 const styles = StyleSheet.create({
+  sheetLip: {
+    borderTopLeftRadius: v2Shape.sheet,
+    borderTopRightRadius: v2Shape.sheet,
+    bottom: 0,
+    height: v2Shape.sheet,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    zIndex: 1,
+  },
   band: {
     overflow: "hidden",
     // The sheet overlaps the band's last `v2Shape.sheet` dp.
@@ -244,10 +273,10 @@ const styles = StyleSheet.create({
     width: LOGO,
   },
   headline: {
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 22,
+    lineHeight: 28,
     fontWeight: "800",
-    marginTop: v2Space.md,
+    marginTop: v2Space.sm,
   },
   checks: {
     gap: v2Space.xs,
@@ -266,7 +295,10 @@ const styles = StyleSheet.create({
     width: CHECK_DOT,
   },
   checkText: {
-    flexShrink: 1,
+    // flex: 1, not flexShrink: Android measures bold text a little narrow
+    // when the row sizes to its content, and wrapped the last word onto a
+    // clipped second line ("Withdraw to your").
+    flex: 1,
     fontSize: 15,
     lineHeight: 22,
     fontWeight: "600",

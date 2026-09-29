@@ -10,7 +10,7 @@ import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
-import { v2Shape, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
+import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 import { AuthBannersV2 } from "./AuthBannersV2";
 import { AuthEmailStepV2 } from "./AuthEmailStepV2";
@@ -195,11 +195,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheet: {
-    borderTopLeftRadius: v2Shape.sheet,
-    borderTopRightRadius: v2Shape.sheet,
-    // Rises over the band's bottom edge (the band pads for it).
-    marginTop: -v2Shape.sheet,
-    paddingTop: v2Space.module,
+    // The band draws the sheet's rounded top (its sheetLip), so the sheet
+    // itself starts flush under the band.
+    paddingTop: v2Space.sm,
     width: "100%",
   },
   sheetTitle: {
