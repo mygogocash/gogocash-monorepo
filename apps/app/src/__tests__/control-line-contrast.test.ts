@@ -151,8 +151,12 @@ const CONTROL_OUTLINES: ReadonlyArray<{
     styles: ["input"],
   },
   {
-    file: "src/screens/CustomerMoneyActionScreen.tsx",
-    styles: ["inputBox", "selectBar", "radioOuter", "couponInputShell"],
+    file: "src/screens/customerMoneyAction/moneyActionStyles.ts",
+    styles: ["inputBox", "radioOuter"],
+  },
+  {
+    file: "src/screens/customerMoneyAction/moneyActionWithdrawStyles.ts",
+    styles: ["selectBar", "couponInputShell"],
   },
   {
     file: "src/components/ListFilterBar.tsx",

@@ -1,16 +1,12 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-
-function read(rel: string): string {
-  return readFileSync(resolve(root, rel), "utf8");
-}
 
 const SUCCESS_BANK =
   "Cashback withdrawal of {amount} THB to {bank} submitted successfully!";
@@ -18,7 +14,8 @@ const SUCCESS_MINIPAY =
   "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!";
 
 describe("withdraw i18n + a11y Phase 5 (#1148)", () => {
-  const money = read("src/screens/CustomerMoneyActionScreen.tsx");
+  // The screen plus its split-out sections and copy (screens/customerMoneyAction/).
+  const money = readCustomerMoneyActionSources(root);
 
   it("CustomerMoneyActionScreen > withdraw success > uses tc templates (no English interpolation)", () => {
     expect(money).not.toMatch(
@@ -56,7 +53,7 @@ describe("withdraw i18n + a11y Phase 5 (#1148)", () => {
  */
 describe("withdraw heading — shortened without dropping Thai", () => {
   it("the screen uses the shortened wording", () => {
-    expect(read("src/screens/CustomerMoneyActionScreen.tsx")).toContain(
+    expect(readCustomerMoneyActionSources(root)).toContain(
       'cardHeading: "Withdraw your Cashback",',
     );
   });

@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
+
 /*
  * Founder call 2026-08-13: every box on Withdraw takes the size of the boxes on Personal
  * Information — the page that owns the locked layout.
@@ -23,7 +25,6 @@ const read = (relativePath: string) =>
   fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 
 const REFERENCE = "src/components/ProfileInfoPanel.tsx";
-const WITHDRAW = "src/screens/CustomerMoneyActionScreen.tsx";
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */
 function styleBody(source: string, name: string): string {
@@ -56,7 +57,8 @@ function declaration(body: string, property: string): string {
 }
 
 const reference = read(REFERENCE);
-const withdraw = read(WITHDRAW);
+// CustomerMoneyActionScreen plus its split-out styles (src/screens/customerMoneyAction/).
+const withdraw = readCustomerMoneyActionSources(mobileRoot);
 
 /** Personal Information's text field — the box every other box is measured against. */
 const REFERENCE_HEIGHT = declaration(

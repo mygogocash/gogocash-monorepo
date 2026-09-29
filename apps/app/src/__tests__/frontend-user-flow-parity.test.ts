@@ -10,6 +10,7 @@ import {
   type MobileRouteId,
 } from "@mobile/navigation/routes";
 import { readCustomerAuthSources } from "../test-support/customerAuthSource";
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 import { readDiscoverySources } from "../test-support/discoverySource";
 import { readHomeSources } from "../test-support/homeSource";
 import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
@@ -1024,6 +1025,13 @@ function readScreenContractSources(screenFiles: string[]) {
     screenFiles[0] === "src/screens/CustomerShopDetailScreen.tsx"
   ) {
     return readCustomerShopDetailSources(mobileRoot);
+  }
+
+  if (
+    screenFiles.length === 1 &&
+    screenFiles[0] === "src/screens/CustomerMoneyActionScreen.tsx"
+  ) {
+    return readCustomerMoneyActionSources(mobileRoot);
   }
 
   return screenFiles.map((file) => readMobileFile(file)).join("\n");

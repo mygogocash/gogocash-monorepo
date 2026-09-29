@@ -85,7 +85,7 @@ const RESIZED_TO_LABEL: ReadonlyArray<readonly [string, string]> = [
   ["src/screens/customerAuth/customerAuthStyles.ts", "emailField"],
   ["src/components/ProfileInfoPanel.tsx", "textInput"],
   ["src/screens/home/customerHomeStyles.ts", "desktopGoLinkInput"],
-  ["src/screens/CustomerMoneyActionScreen.tsx", "couponInput"],
+  ["src/screens/customerMoneyAction/moneyActionWithdrawStyles.ts", "couponInput"],
   ["src/screens/CustomerMissingOrdersScreen.tsx", "fieldInput"],
   ["src/screens/CustomerMissingOrdersScreen.tsx", "dropdownSearchInput"],
   ["src/screens/CustomerAccountSettingsScreen.tsx", "passwordField"],
@@ -145,7 +145,7 @@ describe("input placeholder token", () => {
     // but carrying the Thai line box a hand-picked number had no way to bring
     // with it. Pinning the source text would have made that fix look like a
     // regression.
-    expect(fontSizePxOf("src/screens/CustomerMoneyActionScreen.tsx", "amountInput")).toBe(44);
+    expect(fontSizePxOf("src/screens/customerMoneyAction/moneyActionWithdrawStyles.ts", "amountInput")).toBe(44);
     expect(fontSizeOf("src/screens/CustomerProfilePhoneScreen.tsx", "otpInput")).toBe("28");
   });
 });

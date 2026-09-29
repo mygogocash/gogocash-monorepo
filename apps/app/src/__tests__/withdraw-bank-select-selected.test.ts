@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { maskAccountNumber } from "@mobile/withdraw/payoutMethodModel";
 
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
+
 /*
  * Companion to withdraw-bank-select-selected.render.test.tsx.
  *
@@ -17,7 +19,9 @@ const mobileRoot = path.resolve(testDir, "../..");
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 
-const SCREEN = "src/screens/CustomerMoneyActionScreen.tsx";
+// CustomerMoneyActionScreen plus the select, sections and styles split out of it
+// (src/screens/customerMoneyAction/).
+const readScreen = () => readCustomerMoneyActionSources(mobileRoot);
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */
 function styleBody(source: string, name: string): string {
@@ -43,7 +47,7 @@ describe("Withdraw bank bar — which green", () => {
     // Founder call: "green frame". Not a fill, not green text — the border alone. A
     // backgroundColor here would also collide with the static Bank Transfer bar above it,
     // which uses a fill to mean something different (a value with no choice to make).
-    expect(styleBody(read(SCREEN), "selectBarSelected")).toBe(
+    expect(styleBody(readScreen(), "selectBarSelected")).toBe(
       "borderColor: colors.primary,",
     );
   });
@@ -51,7 +55,7 @@ describe("Withdraw bank bar — which green", () => {
   it("loses to the error border rather than fighting it", () => {
     // showError is only true while nothing is selected, so the two can never both apply —
     // but the order still has to be right if that guard is ever relaxed.
-    expect(read(SCREEN)).toMatch(
+    expect(readScreen()).toMatch(
       /selected \? styles\.selectBarSelected : null,\s*showError \? styles\.selectBarError : null,/,
     );
   });
@@ -59,7 +63,7 @@ describe("Withdraw bank bar — which green", () => {
 
 describe("Withdraw bank bar — which mask", () => {
   it("reuses the shared payout helper instead of a second slice(-4)", () => {
-    const screen = read(SCREEN);
+    const screen = readScreen();
 
     expect(screen).toContain("maskAccountNumber");
     // A local copy is exactly how this screen and the Withdraw Methods page would come to
@@ -72,7 +76,7 @@ describe("Withdraw bank bar — which mask", () => {
     // an API-supplied mask would render differently on the two screens for one account.
     const usage = /maskedAccount \?\? maskAccountNumber\(/;
 
-    expect(read(SCREEN)).toMatch(usage);
+    expect(readScreen()).toMatch(usage);
     expect(read("src/screens/CustomerWithdrawMethodScreen.tsx")).toMatch(usage);
   });
 
@@ -91,12 +95,12 @@ describe("Withdraw bank bar — what did NOT change", () => {
   it("the open list still shows each account in full", () => {
     // Out of the founder's scope, and it is the disambiguation surface: two accounts at
     // one bank are told apart there. Flagged to them separately as a privacy question.
-    expect(read(SCREEN)).toMatch(/sublabel: m\.accountNo,/);
+    expect(readScreen()).toMatch(/sublabel: m\.accountNo,/);
   });
 
   it("the mask is display-only and never reaches the saved account number", () => {
     // #1134: a masked value written back fails digits-only validation. The prefill effect
     // must keep reading the raw accountNo.
-    expect(read(SCREEN)).toMatch(/setBankAccountNo\(editMethod\.accountNo\)/);
+    expect(readScreen()).toMatch(/setBankAccountNo\(editMethod\.accountNo\)/);
   });
 });

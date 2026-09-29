@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import {
   styleExpression,
   textElements,
 } from "../test-support/spendFigureStyles";
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 
 /*
  * The withdraw path carries the same rule the spend screens carry: colour
@@ -27,8 +27,9 @@ import {
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "..", "..");
-const SCREEN = "src/screens/CustomerMoneyActionScreen.tsx";
-const source = fs.readFileSync(path.join(mobileRoot, SCREEN), "utf8");
+// The screen plus the sections, styles and copy split out of it
+// (src/screens/customerMoneyAction/): the figures render in the sections.
+const source = readCustomerMoneyActionSources(mobileRoot);
 const styles = styleBlocks(source);
 
 /** How this screen turns minor units into baht on screen. */
