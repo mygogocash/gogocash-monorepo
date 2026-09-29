@@ -1,13 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
-    ".cursor/**",
-    "skills-lock.json",
-    "e2e/**",
     "scripts/dev-local-staging.mjs",
     "scripts/figma-brand-logos/**",
     "scripts/firebase-staging-auth-setup.mjs",
-    "scripts/generate-thai-postal-data.mjs",
     "scripts/setup-local-staging.mjs"
   ],
   "ignoreExportsUsedInFile": {
@@ -110,8 +106,6 @@
         "scripts/reconcile-affiliate-mint-reservations.cjs",
         "scripts/staging-coupon-qa-evidence.cjs",
         "scripts/staging-coupon-qa-mongo.cjs",
-        "scripts/ops/tiktok-shop-1525-audit.mjs",
-        "scripts/ops/tiktok-shop-1525-remediate.mjs",
         "scripts/ops/tiktok-shop-1525-lib.mjs"
       ],
       "project": [
@@ -120,7 +114,6 @@
     },
     "apps/api": {
       "entry": [
-        "src/main.ts",
         "src/worker.ts",
         "scripts/*.ts",
         "test/**/*.ts"
@@ -129,28 +122,20 @@
         "src/**/*.{ts,tsx}",
         "test/**/*.ts",
         "scripts/**/*.ts"
-      ],
-      "ignore": [
-        "dist/**"
       ]
     },
     "apps/admin-native": {
       "entry": [
-        "expo-router/entry",
         "app/**/*.{ts,tsx}",
         "src/**/*.{ts,tsx}"
       ],
       "project": [
         "src/**/*.{ts,tsx}",
         "app/**/*.{ts,tsx}"
-      ],
-      "ignore": [
-        "src/test-support/**"
       ]
     },
     "apps/app": {
       "entry": [
-        "expo-router/entry",
         "app/**/*.{ts,tsx}",
         "src/**/*.{ts,tsx}"
       ],
@@ -161,10 +146,6 @@
         "scripts/**/*.{mjs,js}"
       ],
       "ignore": [
-        "babel.config.js",
-        "playwright.config.ts",
-        "e2e/**",
-        "plugins/**",
         "src/test-support/**",
         "scripts/migrate-themed-styles.mjs",
         "scripts/themedify-colors.mjs"
@@ -179,16 +160,12 @@
       ]
     },
     "packages/gototrack-mcp": {
-      "entry": [
-        "src/index.ts"
-      ],
       "project": [
         "src/**/*.ts"
       ]
     },
     "packages/admin-mcp": {
       "entry": [
-        "src/stdio.ts",
         "src/worker.ts"
       ],
       "project": [
@@ -196,9 +173,6 @@
       ]
     },
     "packages/contracts": {
-      "entry": [
-        "src/index.ts"
-      ],
       "project": [
         "src/**/*.ts"
       ]
