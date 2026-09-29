@@ -16,6 +16,7 @@ import {
 } from "@mobile/auth/playAgeAdmission";
 import { checkPlayAgeAdmission } from "@mobile/auth/playAgeSignals";
 import { translateCopy } from "@mobile/i18n/messages";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -314,7 +315,7 @@ describe("Play Age Signals wiring contract", () => {
   });
 
   it("gates Android create-account before provider calls, and keeps the 20+ checkbox", () => {
-    const screen = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const screen = readCustomerAuthSources(mobileRoot);
     expect(screen).toContain("blockCreateAccountIfPlayAgeRequires");
     expect(screen).toContain("checkPlayAgeAdmission");
     expect(screen).toContain("webAuthPage.ageAttestationLabel");

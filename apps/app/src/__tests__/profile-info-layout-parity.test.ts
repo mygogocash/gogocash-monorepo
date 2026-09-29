@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { darkColors } from "@mobile/theme/colorPalettes";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -22,7 +23,7 @@ function styleBlock(src: string, name: string): string {
 }
 
 const panel = read("src/components/ProfileInfoPanel.tsx");
-const auth = read("src/screens/CustomerAuthScreen.tsx");
+const auth = readCustomerAuthSources(mobileRoot);
 
 /**
  * Owner call 2026-08-12. Two changes to the Personal Information layout:

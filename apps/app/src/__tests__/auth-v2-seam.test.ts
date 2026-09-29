@@ -27,7 +27,9 @@ const read = (relative: string) => fs.readFileSync(path.join(appRoot, relative),
 
 const screenSource = read("src/screens/CustomerAuthScreen.tsx");
 const componentStart = screenSource.indexOf("export function CustomerAuthScreen(");
-const componentEnd = screenSource.indexOf("\nfunction PhoneOtpBoxes(");
+// The first module-level declaration after the component (its sections now
+// live in src/screens/customerAuth/).
+const componentEnd = screenSource.indexOf("\nfunction resolvePostLoginPath(");
 const component = screenSource.slice(componentStart, componentEnd);
 
 const GATE = 'if (presentation === "v2" && !isDesktopShell) {';

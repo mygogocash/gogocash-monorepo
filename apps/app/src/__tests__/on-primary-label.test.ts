@@ -67,7 +67,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["legal/LegalReacceptanceGate.tsx", "buttonText"],
   ["screens/CustomerAccountSettingsScreen.tsx", "subscriptionButtonText"],
   ["screens/CustomerAccountSetupScreen.tsx", "primaryActionText"],
-  ["screens/CustomerAuthScreen.tsx", "primaryActionText"],
+  ["screens/customerAuth/customerAuthControlStyles.ts", "primaryActionText"],
   ["screens/CustomerGoGoTrackScreen.tsx", "primaryButtonText"],
   ["screens/CustomerGoLinkScreen.tsx", "primaryActionText"],
   ["screens/CustomerGoLinkScreen.tsx", "shopNowText"],

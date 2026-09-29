@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { motion } from "@mobile/theme/motion";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -111,7 +112,7 @@ describe("motion 120Hz compositor contract", () => {
   });
 
   it("auth web polish > given OTP and consent cells > then CSS transitions avoid paint-heavy properties", () => {
-    const source = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const source = readCustomerAuthSources(mobileRoot);
 
     expect(source).toContain('transitionProperty: "transform, opacity"');
     expect(source).not.toContain('transitionProperty: "background-color, border-color, box-shadow"');

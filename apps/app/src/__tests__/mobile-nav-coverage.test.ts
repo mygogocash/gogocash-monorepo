@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const read = (rel: string) => readFileSync(resolve(__dirname, "..", rel), "utf8");
 
@@ -17,7 +18,7 @@ describe("mobile bottom-nav coverage", () => {
   it("the auth secondary links are centered", () => {
     // "Sign in with email" (and its siblings) rendered left-aligned inside the
     // centered card; the link row must center itself.
-    const source = read("screens/CustomerAuthScreen.tsx");
+    const source = readCustomerAuthSources(resolve(__dirname, "../.."));
     const block = source.match(/changePhoneButton:\s*\{[\s\S]*?\},/)?.[0] ?? "";
     expect(block).toContain('alignSelf: "center"');
   });

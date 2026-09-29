@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -15,10 +16,7 @@ const mobileRoot = path.resolve(testDir, "../..");
  * hand. Audited 2026-08-15.
  */
 describe("login credential autofill (checklist.design mobile Login)", () => {
-  const source = fs.readFileSync(
-    path.join(mobileRoot, "src/screens/CustomerAuthScreen.tsx"),
-    "utf8",
-  );
+  const source = readCustomerAuthSources(mobileRoot);
 
   it("email field carries the iOS content type alongside autoComplete", () => {
     expect(source).toContain('autoComplete="email"');

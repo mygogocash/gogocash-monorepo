@@ -133,9 +133,18 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/components/InviteCodeField.tsx",
     why: "Sign-in invite code: 44 at 2px, copied from the country control beside it.",
   },
+  // Sign-in's text boxes live in the sections split out of CustomerAuthScreen.
   {
-    file: "src/screens/CustomerAuthScreen.tsx",
+    file: "src/screens/customerAuth/AuthPhoneStep.tsx",
     why: "Sign-in: 48 (54 on phone). First screen a new member sees; own design-parity suite.",
+  },
+  {
+    file: "src/screens/customerAuth/AuthEmailStep.tsx",
+    why: "Sign-in email form: same 48 (54 on phone) box as the phone step; own design-parity suite.",
+  },
+  {
+    file: "src/screens/customerAuth/AuthOtpStep.tsx",
+    why: "Sign-in code step: hidden code field behind the six OTP cells; own design-parity suite.",
   },
   {
     file: "src/screens/CustomerMyCashbackSignInScreen.tsx",

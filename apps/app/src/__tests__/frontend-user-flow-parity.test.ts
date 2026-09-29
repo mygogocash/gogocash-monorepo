@@ -9,6 +9,7 @@ import {
   mobileParityRoutes,
   type MobileRouteId,
 } from "@mobile/navigation/routes";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 import { readDiscoverySources } from "../test-support/discoverySource";
 import { readHomeSources } from "../test-support/homeSource";
 
@@ -1010,6 +1011,13 @@ function readScreenContractSources(screenFiles: string[]) {
     return readHomeSources(mobileRoot);
   }
 
+  if (
+    screenFiles.length === 1 &&
+    screenFiles[0] === "src/screens/CustomerAuthScreen.tsx"
+  ) {
+    return readCustomerAuthSources(mobileRoot);
+  }
+
   return screenFiles.map((file) => readMobileFile(file)).join("\n");
 }
 
@@ -1069,9 +1077,10 @@ describe("Expo frontend user-flow parity", () => {
       (flow) => flow.expectedLinks?.length,
     )) {
       const flowText = normalizeWhitespace(
-        [contract.appFile, ...contract.screenFiles]
-          .map((file) => readMobileFile(file))
-          .join("\n"),
+        [
+          readMobileFile(contract.appFile),
+          readScreenContractSources(contract.screenFiles),
+        ].join("\n"),
       );
 
       for (const link of contract.expectedLinks ?? []) {

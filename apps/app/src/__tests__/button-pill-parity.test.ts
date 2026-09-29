@@ -24,7 +24,7 @@ const PILL_BUTTON_STYLES: ReadonlyArray<{ file: string; styleKey: string }> = [
   { file: "src/legal/LegalReacceptanceGate.tsx", styleKey: "dismissButton" },
   { file: "src/screens/CustomerAccountSettingsScreen.tsx", styleKey: "subscriptionButton" },
   { file: "src/screens/CustomerAccountSettingsScreen.tsx", styleKey: "passwordButton" },
-  { file: "src/screens/CustomerAuthScreen.tsx", styleKey: "socialButton" },
+  { file: "src/screens/customerAuth/customerAuthControlStyles.ts", styleKey: "socialButton" },
   { file: "src/screens/CustomerCatalogScreens.tsx", styleKey: "headerButton" },
   { file: "src/screens/CustomerCatalogScreens.tsx", styleKey: "primaryButton" },
   { file: "src/screens/CustomerCreditScoreScreen.tsx", styleKey: "boostButton" },

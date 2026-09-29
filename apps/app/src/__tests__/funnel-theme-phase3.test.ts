@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -21,7 +22,7 @@ function withoutSvgFills(source: string): string {
 }
 
 describe("funnel theme Phase 3 (#1148)", () => {
-  const auth = withoutSvgFills(read("src/screens/CustomerAuthScreen.tsx"));
+  const auth = withoutSvgFills(readCustomerAuthSources(root));
   const goLink = read("src/screens/CustomerGoLinkScreen.tsx");
   const cookie = read("src/components/CustomerCookieConsentBanner.tsx");
 

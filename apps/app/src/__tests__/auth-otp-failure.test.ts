@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -10,6 +9,7 @@ import {
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { translateCopy } from "@mobile/i18n/messages";
 import { authSendErrorMessages, toastErrorMessages } from "@mobile/i18n/toastMessages";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 // Issue #250: a QA user entered a provably-correct OTP and was told "The
 // verification code is incorrect" — a bare catch{} mapped every failure
@@ -51,10 +51,7 @@ describe("isOtpCodeError", () => {
 });
 
 describe("OTP failure handling (source signals)", () => {
-  const authSource = readFileSync(
-    resolve(__dirname, "../screens/CustomerAuthScreen.tsx"),
-    "utf8",
-  );
+  const authSource = readCustomerAuthSources(resolve(__dirname, "../.."));
 
   it("the live OTP submit tracks genuine system-failure steps through the redacting telemetry client", () => {
     expect(authSource).toContain('step = "exchange"');
