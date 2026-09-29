@@ -131,6 +131,21 @@ describe("Welcome v2 auth copy is translated (TH first, VI too)", () => {
     }
   });
 
+  it.each([
+    "Get paid back every time you shop",
+    "Cashback at 10,000 brands",
+    "Free to join",
+    "Withdraw to your bank",
+  ])("login band copy %s has Thai and Vietnamese", (english) => {
+    expect(translateCopy(english, "th")).not.toBe(english);
+    expect(translateCopy(english, "vi")).not.toBe(english);
+  });
+
+  it("the band's only figure is the owner-confirmed 10,000 brands", () => {
+    expect(translateCopy("Cashback at 10,000 brands", "th")).toContain("10,000");
+    expect(translateCopy("Cashback at 10,000 brands", "vi")).toContain("10.000");
+  });
+
   it("no welcome-reward or member-count claim sneaks into the new copy (D3, D4)", () => {
     for (const english of strings) {
       expect(english).not.toMatch(/bonus|reward|฿|\d{2,}\+|brands\b.*\d/i);
