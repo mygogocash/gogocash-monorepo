@@ -26,24 +26,60 @@ export type ServiceGroup = {
   readonly services: readonly CustomerServiceEntry[];
 };
 
-const GROUP_OF: Readonly<Record<string, ServiceGroupId>> = {
-  shop: "shop",
-  travel: "shop",
-  deals: "shop",
-  golink: "shop",
-  gototrack: "shop",
-  favorite: "shop",
-  quest: "rewards",
-  referral: "rewards",
-  membership: "rewards",
-  spend: "money",
-  "credit-score": "money",
+/**
+ * Everything All services knows about a service, by registry id: its group,
+ * its one-line description, and how its label is written.
+ *
+ * - `brandLabel`: a product name, kept as written in every language.
+ * - `label`: a v2 label that replaces the registry's (translated as usual).
+ *
+ * Copy stays as literal strings inside tc() calls so the catalog checks can read it.
+ */
+type ServiceFacts = {
+  readonly group: ServiceGroupId;
+  readonly describe: (tc: Translate) => string;
+  readonly brandLabel?: true;
+  readonly label?: (tc: Translate) => string;
 };
 
-const GROUP_ORDER: readonly ServiceGroupId[] = ["shop", "rewards", "money", "other"];
+const SERVICE_FACTS: Readonly<Record<string, ServiceFacts>> = {
+  shop: { group: "shop", describe: (tc) => tc("Earn cashback at partner shops") },
+  travel: { group: "shop", describe: (tc) => tc("Cashback shops for trips and stays") },
+  deals: { group: "shop", describe: (tc) => tc("Coupons and codes from partner brands") },
+  golink: {
+    group: "shop",
+    describe: (tc) => tc("Paste a shop or product link to track cashback"),
+    brandLabel: true,
+  },
+  gototrack: {
+    group: "shop",
+    describe: (tc) => tc("Spot supported shops so you don't miss cashback"),
+    brandLabel: true,
+  },
+  favorite: { group: "shop", describe: (tc) => tc("Shops you saved") },
+  quest: { group: "rewards", describe: (tc) => tc("Complete quests to earn rewards") },
+  referral: {
+    group: "rewards",
+    describe: (tc) => tc("Share your invite link with friends"),
+    // The registry's "Invite Friends" has no Vietnamese; the v2 label does.
+    label: (tc) => tc("Invite friends"),
+  },
+  membership: {
+    group: "rewards",
+    describe: (tc) => tc("Manage your membership"),
+    brandLabel: true,
+  },
+  spend: { group: "money", describe: (tc) => tc("Track your spending"), brandLabel: true },
+  "credit-score": { group: "money", describe: (tc) => tc("See your rating score") },
+};
 
-/** Product names stay as written in every language. */
-const BRAND_LABEL_IDS = new Set(["golink", "membership", "gototrack", "spend"]);
+function factsOf(id: string): ServiceFacts | undefined {
+  return Object.prototype.hasOwnProperty.call(SERVICE_FACTS, id)
+    ? SERVICE_FACTS[id]
+    : undefined;
+}
+
+const GROUP_ORDER: readonly ServiceGroupId[] = ["shop", "rewards", "money", "other"];
 
 /**
  * Registry order within each group; empty groups are dropped; an id without a
@@ -55,7 +91,7 @@ export function groupCustomerServices(
   return GROUP_ORDER.map((id) => ({
     id,
     services: services.filter(
-      (service) => service.id !== "more" && (GROUP_OF[service.id] ?? "other") === id,
+      (service) => service.id !== "more" && (factsOf(service.id)?.group ?? "other") === id,
     ),
   })).filter((group) => group.services.length > 0);
 }
@@ -167,37 +203,12 @@ export function serviceLabel(
   service: CustomerServiceEntry,
   tc: Translate,
 ): string {
-  if (BRAND_LABEL_IDS.has(service.id)) return service.label;
-  // The registry's "Invite Friends" has no Vietnamese; the v2 label does.
-  if (service.id === "referral") return tc("Invite friends");
+  const facts = factsOf(service.id);
+  if (facts?.brandLabel) return service.label;
+  if (facts?.label) return facts.label(tc);
   return tc(service.label);
 }
 
 export function serviceDescription(id: string, tc: Translate): string | null {
-  switch (id) {
-    case "shop":
-      return tc("Earn cashback at partner shops");
-    case "travel":
-      return tc("Cashback shops for trips and stays");
-    case "deals":
-      return tc("Coupons and codes from partner brands");
-    case "quest":
-      return tc("Complete quests to earn rewards");
-    case "favorite":
-      return tc("Shops you saved");
-    case "golink":
-      return tc("Paste a shop or product link to track cashback");
-    case "membership":
-      return tc("Manage your membership");
-    case "gototrack":
-      return tc("Spot supported shops so you don't miss cashback");
-    case "spend":
-      return tc("Track your spending");
-    case "credit-score":
-      return tc("See your rating score");
-    case "referral":
-      return tc("Share your invite link with friends");
-    default:
-      return null;
-  }
+  return factsOf(id)?.describe(tc) ?? null;
 }

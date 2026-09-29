@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
@@ -96,6 +96,36 @@ function EditControl({
   );
 }
 
+/**
+ * A card of service rows split by hairlines inset past the row icon: the
+ * grouped lists on All services and the pinned list in edit mode.
+ */
+export function ServiceRowsCard({
+  children,
+  testID,
+}: {
+  readonly children: ReactNode;
+  readonly testID?: string;
+}) {
+  const { colors } = useTheme();
+  const divider = [
+    styles.divider,
+    { backgroundColor: v2Surfaces(colors).borderSubtle },
+  ];
+  return (
+    <SurfaceCard style={styles.card} testID={testID}>
+      {Children.toArray(children).map((row, index) => (
+        <Fragment
+          key={isValidElement(row) && row.key != null ? row.key : index}
+        >
+          {index > 0 ? <View style={divider} /> : null}
+          {row}
+        </Fragment>
+      ))}
+    </SurfaceCard>
+  );
+}
+
 /** The pinned list: one row per Home service, in Home's order. */
 export function YourServicesEditList({
   pinned,
@@ -112,68 +142,58 @@ export function YourServicesEditList({
   readonly onRemove: (service: CustomerServiceEntry) => void;
 }) {
   const { colors } = useTheme();
-  const surfaces = v2Surfaces(colors);
   const ids = pinned.map((service) => service.id);
   const removable = canUnpinService(ids);
   const full = !canPinMoreServices(ids);
   return (
     <>
-      <SurfaceCard style={styles.card} testID="services-v2-edit-list">
+      <ServiceRowsCard testID="services-v2-edit-list">
         {pinned.map((service, index) => {
           const label = serviceLabel(service, tc);
           return (
-            <Fragment key={service.id}>
-              {index > 0 ? (
-                <View
-                  style={[
-                    styles.divider,
-                    { backgroundColor: surfaces.borderSubtle },
-                  ]}
-                />
-              ) : null}
-              <ListRowV2
-                icon={serviceIcon(service.id)}
-                testID={`services-v2-edit-row-${service.id}`}
-                title={label}
-                tone={service.state === "comingSoon" ? "more" : service.id}
-                trailing={
-                  <View style={styles.controls}>
-                    <EditControl
-                      disabled={index === 0}
-                      icon={ChevronUp}
-                      label={tc("Move {service} up", { service: label })}
-                      onPress={() => onMove(service, "up")}
-                      testID={`services-v2-move-up-${service.id}`}
-                      tone="neutral"
-                    />
-                    <EditControl
-                      disabled={index === pinned.length - 1}
-                      icon={ChevronDown}
-                      label={tc("Move {service} down", { service: label })}
-                      onPress={() => onMove(service, "down")}
-                      testID={`services-v2-move-down-${service.id}`}
-                      tone="neutral"
-                    />
-                    <EditControl
-                      disabled={!removable}
-                      hint={
-                        removable ? undefined : tc("Keep at least one service")
-                      }
-                      icon={Minus}
-                      label={tc("Remove {service} from your services", {
-                        service: label,
-                      })}
-                      onPress={() => onRemove(service)}
-                      testID={`services-v2-remove-${service.id}`}
-                      tone="remove"
-                    />
-                  </View>
-                }
-              />
-            </Fragment>
+            <ListRowV2
+              icon={serviceIcon(service.id)}
+              key={service.id}
+              testID={`services-v2-edit-row-${service.id}`}
+              title={label}
+              tone={service.state === "comingSoon" ? "more" : service.id}
+              trailing={
+                <View style={styles.controls}>
+                  <EditControl
+                    disabled={index === 0}
+                    icon={ChevronUp}
+                    label={tc("Move {service} up", { service: label })}
+                    onPress={() => onMove(service, "up")}
+                    testID={`services-v2-move-up-${service.id}`}
+                    tone="neutral"
+                  />
+                  <EditControl
+                    disabled={index === pinned.length - 1}
+                    icon={ChevronDown}
+                    label={tc("Move {service} down", { service: label })}
+                    onPress={() => onMove(service, "down")}
+                    testID={`services-v2-move-down-${service.id}`}
+                    tone="neutral"
+                  />
+                  <EditControl
+                    disabled={!removable}
+                    hint={
+                      removable ? undefined : tc("Keep at least one service")
+                    }
+                    icon={Minus}
+                    label={tc("Remove {service} from your services", {
+                      service: label,
+                    })}
+                    onPress={() => onRemove(service)}
+                    testID={`services-v2-remove-${service.id}`}
+                    tone="remove"
+                  />
+                </View>
+              }
+            />
           );
         })}
-      </SurfaceCard>
+      </ServiceRowsCard>
       {full ? (
         <Text
           style={[styles.note, { color: colors.muted }]}
