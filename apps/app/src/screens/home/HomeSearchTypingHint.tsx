@@ -1,12 +1,12 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { type StyleProp, type TextStyle } from "react-native";
-import { NavigationContext } from "expo-router/react-navigation";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import type { TopBrandsPayload } from "@mobile/account/topBrandResource";
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { Text } from "@mobile/theme/AppText";
 
 /** Typewriter pacing: type, hold the full term, delete, pause, next term. */
@@ -81,17 +81,7 @@ export function HomeSearchTypingHint({
   const terms = useMemo(() => featured.slice(0, MAX_TERMS), [featured]);
   const termsKey = terms.join("\u0000");
 
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return;
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
+  const focused = useScreenFocused();
 
   const [index, setIndex] = useState(0);
   const [text, setText] = useState("");

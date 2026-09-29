@@ -1,6 +1,5 @@
-import { useContext, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
-import { NavigationContext } from "expo-router/react-navigation";
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -19,6 +18,7 @@ import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useOpenCustomerV2Link } from "@mobile/navigation/useOpenCustomerV2Link";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { useLiveQuests } from "@mobile/quest/questListResource";
 import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
@@ -64,17 +64,7 @@ export function HomeV2QuestBadge() {
   const quest = getServiceTone(colors, "quest");
   const { style: entrance } = useSessionEntrance("home:quest-badge", 0, "pop");
 
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return;
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
+  const focused = useScreenFocused();
 
   const tilt = useSharedValue(0);
   const sparkle = useSharedValue(0);

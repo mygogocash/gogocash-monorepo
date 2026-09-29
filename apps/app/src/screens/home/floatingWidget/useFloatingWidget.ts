@@ -1,19 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { AppState } from "react-native";
-import { NavigationContext } from "expo-router/react-navigation";
 
 import { parseIsoInstantMs, type FloatingWidget } from "@gogocash/contracts";
 
 import { getMobileEnv } from "@mobile/config/env";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 
 import { fetchFloatingWidget, floatingWidgetQueryKey } from "./floatingWidgetApi";
 import {
@@ -114,27 +113,6 @@ export function useAppActive(): boolean {
     return () => subscription.remove();
   }, []);
   return active;
-}
-
-/**
- * Whether Home is the focused screen. A plain context read (no navigator =
- * focused), the same seam `ShimmerBlock` and `HomeV2QuestBadge` use, so the
- * retained Home tab stops looping while another screen is in front.
- */
-export function useScreenFocused(): boolean {
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return undefined;
-    setFocused(navigation.isFocused());
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
-  return focused;
 }
 
 export type FloatingWidgetPrefsState = {

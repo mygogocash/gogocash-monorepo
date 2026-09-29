@@ -25,6 +25,9 @@ export const AUTH_V2_FIELD = {
 /** Tap-target floor for every v2 sign-in control. */
 export const AUTH_V2_TARGET = 44;
 
+/** The form column cap on tablets and web (phones use the full width); the welcome band shares it. */
+export const AUTH_V2_COLUMN_MAX_WIDTH = 480;
+
 /** Hides a decorative glyph from assistive tech on every platform. */
 export function AuthDecorative({ children }: { children: ReactNode }) {
   return (

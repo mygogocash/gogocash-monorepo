@@ -20,11 +20,9 @@ import { AuthPhoneStepV2 } from "./AuthPhoneStepV2";
 import { AuthProviderListV2 } from "./AuthProviderListV2";
 import { AuthStepTransition } from "./AuthStepTransition";
 import { AuthWelcomeHeaderV2, AuthWelcomeSheetTitleV2 } from "./AuthWelcomeHeaderV2";
-import { AUTH_V2_TARGET, AuthTextButtonV2 } from "./authV2Parts";
+import { AUTH_V2_COLUMN_MAX_WIDTH, AUTH_V2_TARGET, AuthTextButtonV2 } from "./authV2Parts";
 import type { CustomerAuthV2ViewModel } from "./authV2ViewModel";
 
-/** The form column cap on tablets (phones use the full width). */
-const FORM_MAX_WIDTH = 480;
 /** Space under the last control, above the home indicator (dp). */
 const CONTENT_BOTTOM_GAP = 32;
 
@@ -202,7 +200,7 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     alignSelf: "center",
-    maxWidth: FORM_MAX_WIDTH,
+    maxWidth: AUTH_V2_COLUMN_MAX_WIDTH,
     paddingHorizontal: v2Space.gutter,
     width: "100%",
   },
@@ -211,7 +209,7 @@ const styles = StyleSheet.create({
   },
   form: {
     alignSelf: "center",
-    maxWidth: FORM_MAX_WIDTH,
+    maxWidth: AUTH_V2_COLUMN_MAX_WIDTH,
     paddingHorizontal: v2Space.gutter,
     paddingTop: v2Space.module,
     width: "100%",
