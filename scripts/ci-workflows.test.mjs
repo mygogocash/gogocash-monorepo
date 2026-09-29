@@ -932,6 +932,17 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
   );
 });
 
+test('admin job also runs on API-only changes (admin tests read apps/api/src)', () => {
+  const ci = stripComments(read(CI));
+  const admin = ci.match(/^\s{2}admin:\n([\s\S]*?)(?=^\s{2}[a-z][\w-]*:\n)/m);
+  assert.ok(admin, 'admin job must exist');
+  assert.match(
+    admin[1],
+    /^\s{4}if:.*needs\.changes\.outputs\.api == 'true'/m,
+    'an API-only change must still run the admin suite',
+  );
+});
+
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
   // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.

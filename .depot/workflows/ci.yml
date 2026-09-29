@@ -222,7 +222,11 @@ jobs:
   admin:
     name: admin · typecheck + lint:ci + tests
     needs: changes
-    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    # Also runs on API-only changes: several admin tests read apps/api/src
+    # directly (refusal codes, route contracts), so an API refactor can break
+    # them without touching apps/admin. #2961 moved quest admin writes out of
+    # PointService, this job was path-skipped, and the break reached main.
+    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
