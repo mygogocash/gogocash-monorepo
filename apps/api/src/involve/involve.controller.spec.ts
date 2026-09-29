@@ -4,6 +4,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request } from 'express';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
+import { InvolveReportingService } from './involve-reporting.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
@@ -50,7 +51,6 @@ describe('InvolveController', () => {
   // and flaky. We assert on how the controller calls them.
   let involveService: {
     findAll: jest.Mock;
-    checkOfferDuplicate: jest.Mock;
     update: jest.Mock;
     remove: jest.Mock;
     createAffiliate: jest.Mock;
@@ -58,8 +58,11 @@ describe('InvolveController', () => {
     activateManualOffer: jest.Mock;
     registerXtraClick: jest.Mock;
     getConversion: jest.Mock;
-    getConversationAllPage: jest.Mock;
     importOfferFromFeed: jest.Mock;
+  };
+  let involveReporting: {
+    checkOfferDuplicate: jest.Mock;
+    getConversationAllPage: jest.Mock;
   };
   let conversionIngestService: { upsertFromPostback: jest.Mock };
   let analytics: { capture: jest.Mock };
@@ -75,7 +78,6 @@ describe('InvolveController', () => {
   beforeEach(async () => {
     involveService = {
       findAll: jest.fn().mockResolvedValue(['offer-1']),
-      checkOfferDuplicate: jest.fn().mockResolvedValue({ duplicates: 0 }),
       update: jest.fn().mockReturnValue({ updated: true }),
       remove: jest.fn().mockReturnValue({ removed: true }),
       createAffiliate: jest.fn().mockResolvedValue('https://deeplink.test/abc'),
@@ -91,7 +93,6 @@ describe('InvolveController', () => {
         merchantId: 77,
       }),
       getConversion: jest.fn().mockResolvedValue({ page: 1, rows: [] }),
-      getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
       importOfferFromFeed: jest.fn().mockResolvedValue({
         outcome: 'imported',
         offer: {
@@ -101,6 +102,10 @@ describe('InvolveController', () => {
           name: 'Makro PRO',
         },
       }),
+    };
+    involveReporting = {
+      checkOfferDuplicate: jest.fn().mockResolvedValue({ duplicates: 0 }),
+      getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
     };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     conversionIngestService = {
@@ -114,6 +119,7 @@ describe('InvolveController', () => {
       controllers: [InvolveController],
       providers: [
         { provide: InvolveService, useValue: involveService },
+        { provide: InvolveReportingService, useValue: involveReporting },
         { provide: AnalyticsService, useValue: analytics },
         {
           provide: ConversionIngestService,
@@ -297,10 +303,10 @@ describe('InvolveController', () => {
   });
 
   describe('checkOfferDuplicate', () => {
-    it('checkOfferDuplicate > given a request > then it delegates to involveService.checkOfferDuplicate', async () => {
+    it('checkOfferDuplicate > given a request > then it delegates to involveReporting.checkOfferDuplicate', async () => {
       const result = await controller.checkOfferDuplicate();
 
-      expect(involveService.checkOfferDuplicate).toHaveBeenCalledTimes(1);
+      expect(involveReporting.checkOfferDuplicate).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ duplicates: 0 });
     });
   });
@@ -567,7 +573,7 @@ describe('InvolveController', () => {
 
       const result = await controller.getConversionAll(body, req);
 
-      expect(involveService.getConversationAllPage).toHaveBeenCalledWith(
+      expect(involveReporting.getConversationAllPage).toHaveBeenCalledWith(
         body,
         'uid-3',
       );

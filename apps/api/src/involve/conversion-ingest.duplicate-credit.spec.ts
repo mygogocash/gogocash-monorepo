@@ -8,6 +8,7 @@ import { AccesstradePostbackTokenGuard } from 'src/accesstrade/accesstrade-postb
 import { InvolveController } from './involve.controller';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { InvolveService } from './involve.service';
+import { InvolveReportingService } from './involve-reporting.service';
 import { OptimiseController } from 'src/optimise/optimise.controller';
 import { OptimisePostbackTokenGuard } from 'src/optimise/optimise-postback-token.guard';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -238,12 +239,14 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
   };
   const involveService = {
     findAll: jest.fn(),
-    checkOfferDuplicate: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
     createAffiliate: jest.fn(),
     createAffiliateAi: jest.fn(),
     getConversion: jest.fn(),
+  };
+  const involveReporting = {
+    checkOfferDuplicate: jest.fn(),
     getConversationAllPage: jest.fn(),
   };
 
@@ -283,6 +286,7 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
         Reflector,
         { provide: ConversionIngestService, useValue: ingest },
         { provide: InvolveService, useValue: involveService },
+        { provide: InvolveReportingService, useValue: involveReporting },
         { provide: AnalyticsService, useValue: { capture: jest.fn() } },
       ],
     })

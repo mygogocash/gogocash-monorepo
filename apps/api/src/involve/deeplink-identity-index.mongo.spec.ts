@@ -99,7 +99,6 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
       involveShopModel as never,
       {} as never,
     );

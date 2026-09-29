@@ -14,6 +14,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
+import { InvolveReportingService } from './involve-reporting.service';
 
 describe('POST /involve/create-affiliate abuse boundaries', () => {
   let app: INestApplication;
@@ -39,6 +40,7 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
         RateLimitGuard,
         Reflector,
         { provide: InvolveService, useValue: { createAffiliate } },
+        { provide: InvolveReportingService, useValue: {} },
         { provide: AnalyticsService, useValue: { capture } },
         {
           provide: ConversionIngestService,

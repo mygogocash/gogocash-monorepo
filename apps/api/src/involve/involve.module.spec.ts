@@ -2,6 +2,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { NotificationModule } from 'src/notification/notification.module';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
@@ -11,6 +12,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
+import { InvolveReportingService } from './involve-reporting.service';
+import { InvolveController } from './involve.controller';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 
 /**
@@ -90,4 +93,34 @@ describe('InvolveModule wiring', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toContain(InvolveMintQuotaService);
   });
+
+  // InvolveController injects InvolveReportingService non-optionally for
+  // GET /involve/checkOfferDuplicate and POST /involve/conversion-all, so a
+  // dropped provider or model is a boot failure, not a degraded route.
+  it('registers InvolveReportingService, which InvolveController injects', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    const controllers =
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(InvolveReportingService);
+    expect(controllers).toContain(InvolveController);
+    const controllerDeps =
+      (Reflect.getMetadata('design:paramtypes', InvolveController) as
+        unknown[] | undefined) ?? [];
+    expect(controllerDeps).toContain(InvolveReportingService);
+  });
+
+  it.each([
+    ['Offer', Offer.name],
+    ['User', User.name],
+    ['Conversion', Conversion.name],
+    ['FeeRate', FeeRate.name],
+  ])(
+    'registers the %s model, which InvolveReportingService injects',
+    (_label, modelName) => {
+      expect(registeredModelTokens()).toContain(getModelToken(modelName));
+    },
+  );
 });

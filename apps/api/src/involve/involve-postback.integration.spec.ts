@@ -7,6 +7,7 @@ import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
+import { InvolveReportingService } from './involve-reporting.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -17,12 +18,14 @@ describe('GET /involve/postback (integration)', () => {
 
   const involveService = {
     findAll: jest.fn(),
-    checkOfferDuplicate: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
     createAffiliate: jest.fn(),
     createAffiliateAi: jest.fn(),
     getConversion: jest.fn(),
+  };
+  const involveReporting = {
+    checkOfferDuplicate: jest.fn(),
     getConversationAllPage: jest.fn(),
   };
   const conversionIngestService = {
@@ -38,6 +41,7 @@ describe('GET /involve/postback (integration)', () => {
       providers: [
         InvolvePostbackTokenGuard,
         { provide: InvolveService, useValue: involveService },
+        { provide: InvolveReportingService, useValue: involveReporting },
         { provide: ConversionIngestService, useValue: conversionIngestService },
         { provide: AnalyticsService, useValue: analytics },
       ],

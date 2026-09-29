@@ -11,6 +11,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { InvolveReportingService } from './involve-reporting.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { sanitizePostbackQuery } from './involve-postback.mapper';
@@ -152,6 +153,7 @@ export class InvolveController {
     private readonly involveService: InvolveService,
     private readonly analytics: AnalyticsService,
     private readonly conversionIngestService: ConversionIngestService,
+    private readonly involveReporting: InvolveReportingService,
     // #2873 — optional so a missing wire degrades to "not recorded", never to
     // a failed click-out. Recording is fire-and-forget after the outcome.
     @Optional() private readonly trackingTaps?: TrackingTapService,
@@ -195,7 +197,7 @@ export class InvolveController {
   @Roles('viewer')
   @Get('checkOfferDuplicate')
   checkOfferDuplicate() {
-    return this.involveService.checkOfferDuplicate();
+    return this.involveReporting.checkOfferDuplicate();
   }
 
   // Involve Asia server-to-server GET postback (real-time conversion notifications).
@@ -427,6 +429,6 @@ export class InvolveController {
   ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.involveService.getConversationAllPage(body, id);
+    return this.involveReporting.getConversationAllPage(body, id);
   }
 }

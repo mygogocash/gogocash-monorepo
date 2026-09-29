@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { InvolveReportingService } from './involve-reporting.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
@@ -100,6 +101,7 @@ import {
   // admin/gototrack/offer/point/withdraw inject InvolveService.
   providers: [
     InvolveService,
+    InvolveReportingService,
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
