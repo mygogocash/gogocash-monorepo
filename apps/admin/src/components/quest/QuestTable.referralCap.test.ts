@@ -41,8 +41,9 @@ const apiPointDir = resolve(
   "src",
   "point",
 );
-const pointServiceSource = readFileSync(
-  resolve(apiPointDir, "point.service.ts"),
+// Quest admin writes (and their refusal codes) moved out of PointService in #2961.
+const questAdminServiceSource = readFileSync(
+  resolve(apiPointDir, "quest-admin.service.ts"),
   "utf8",
 );
 const readinessSource = readFileSync(
@@ -252,8 +253,12 @@ describe("quest task config — the referral cap is back (#2819)", () => {
     it("maps codes the API actually sends", () => {
       // The admin mapping is keyed by string; a renamed server code would fall
       // through to the raw message silently.
-      expect(pointServiceSource).toContain("'QUEST_REFERRAL_CAP_REQUIRED'");
-      expect(pointServiceSource).toContain("'QUEST_REFERRAL_TASK_DUPLICATE'");
+      expect(questAdminServiceSource).toContain(
+        "'QUEST_REFERRAL_CAP_REQUIRED'",
+      );
+      expect(questAdminServiceSource).toContain(
+        "'QUEST_REFERRAL_TASK_DUPLICATE'",
+      );
       expect(readinessSource).toContain(
         "'QUEST_REVISION_REFERRAL_CAP_REQUIRED'",
       );
