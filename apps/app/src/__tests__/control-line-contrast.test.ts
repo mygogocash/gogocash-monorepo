@@ -64,7 +64,7 @@ const CONTROL_OUTLINES: ReadonlyArray<{
     styles: ["inputBox", "dropdownBox", "dropdownMenu"],
   },
   {
-    file: "src/screens/CustomerAuthScreen.tsx",
+    file: "src/screens/customerAuth/customerAuthStyles.ts",
     styles: [
       "countrySelectMobile",
       "dialCodeBox",
@@ -73,9 +73,11 @@ const CONTROL_OUTLINES: ReadonlyArray<{
       "emailFieldMobile",
       "phoneInput",
       "phoneInputMobile",
-      "otpBox",
-      "checkbox",
     ],
+  },
+  {
+    file: "src/screens/customerAuth/customerAuthControlStyles.ts",
+    styles: ["otpBox", "checkbox"],
   },
   {
     file: "src/screens/CustomerAccountSetupScreen.tsx",

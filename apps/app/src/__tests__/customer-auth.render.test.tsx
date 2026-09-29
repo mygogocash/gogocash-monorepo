@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +15,7 @@ vi.mock("expo-localization", () => ({
 }));
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 // Wave B (B1) per-screen UX adoption for the phone + OTP sign-in screen. This is the
 // RENDER suite: it MOUNTS the screen (react-native -> react-native-web, happy-dom) to
@@ -24,12 +24,8 @@ import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 // haptics on the OTP/sign-in path, hitSlop on small icon/text-only buttons, and a
 // useReducedMotion gate on the screen-local Animated timelines). Skeleton/RefreshControl
 // are intentionally NOT adopted here — this is a form screen, not a data list.
-const authSource = readFileSync(
-  resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    "../screens/CustomerAuthScreen.tsx",
-  ),
-  "utf8",
+const authSource = readCustomerAuthSources(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
 );
 
 const LINE_UA =

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { mobileShellLayout, webAuthPage } from "@mobile/design/webDesignParity";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -46,7 +47,7 @@ function expectStyleBlock(file: string, styleName: string, expected: string[]) {
 
 describe("Expo auth design parity", () => {
   it("auth desktop parity > given Next auth reference > then Expo keeps hero form social and OTP contract", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
 
     expect(webAuthPage).toMatchObject({
       heroAsset: "auth-login-hero",
@@ -106,7 +107,7 @@ describe("Expo auth design parity", () => {
   });
 
   it("auth behavior contract > given phone privacy and OTP flow > then state labels and CTA rules are present", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
 
     expect(authFile).toContain("canAttemptPhoneOtpSend");
     expect(authFile).toContain("privacyAccepted");
@@ -125,7 +126,7 @@ describe("Expo auth design parity", () => {
   });
 
   it("auth social icons > given Next CI brand assets > then Expo uses SVG marks instead of placeholder letters", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
 
     expect(authFile).toContain('from "react-native-svg"');
     expect(authFile).toContain("FacebookBrandIcon");
@@ -150,7 +151,7 @@ describe("Expo auth design parity", () => {
   });
 
   it("auth typography parity > given Next desktop login metrics > then Expo matches text scale weight and tracking", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
     const desktopBrandLinkFile = readMobileFile(
       "src/components/CustomerDesktopBrandLink.tsx",
     );
@@ -242,7 +243,7 @@ describe("Expo auth design parity", () => {
   });
 
   it("auth mobile cosmetic parity > given the Next mobile form > then Expo uses vertical fields and a two-column social grid", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
 
     expect(webAuthPage.mobileSocialDividerByMode).toEqual({
       login: "Other ways to sign in",
@@ -376,7 +377,7 @@ describe("Expo auth design parity", () => {
   });
 
   it("auth tablet parity > given the 768-1023 band > then Expo uses the centered tablet frame and desktop social stack", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
 
     expect(authFile).toContain("getDeviceClass");
     expect(authFile).toContain("getTabletContentFrame");
@@ -436,7 +437,7 @@ describe("Expo auth design parity", () => {
   // card's own constraint changes, which is why the parity assertion above is
   // untouched.
   it("auth desktop card > given a form taller than the hero > then the card grows instead of cropping", () => {
-    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+    const authFile = readCustomerAuthSources(mobileRoot);
 
     expectStyleBlock(authFile, "cardDesktop", [
       "minHeight: webAuthPage.desktop.cardHeight",

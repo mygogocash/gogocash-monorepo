@@ -81,8 +81,8 @@ function fontSizePxOf(relativePath: string, styleKey: string): number {
  */
 const RESIZED_TO_LABEL: ReadonlyArray<readonly [string, string]> = [
   ["src/screens/CustomerMyCashbackSignInScreen.tsx", "input"],
-  ["src/screens/CustomerAuthScreen.tsx", "phoneInput"],
-  ["src/screens/CustomerAuthScreen.tsx", "emailField"],
+  ["src/screens/customerAuth/customerAuthStyles.ts", "phoneInput"],
+  ["src/screens/customerAuth/customerAuthStyles.ts", "emailField"],
   ["src/components/ProfileInfoPanel.tsx", "textInput"],
   ["src/screens/home/customerHomeStyles.ts", "desktopGoLinkInput"],
   ["src/screens/CustomerMoneyActionScreen.tsx", "couponInput"],

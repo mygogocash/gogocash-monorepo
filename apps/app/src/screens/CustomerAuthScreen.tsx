@@ -12,11 +12,7 @@ import {
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
-import {
-  AGE_ATTESTATION_ROW_TEST_ID,
-  LEGAL_CONSENT_ROW_TEST_ID,
-  scrollBlockingConsentRowIntoView,
-} from "@mobile/auth/consentFocus";
+import { scrollBlockingConsentRowIntoView } from "@mobile/auth/consentFocus";
 import {
   clearNativeReturnAutoStarted,
   markNativeReturnAutoStarted,
@@ -34,8 +30,7 @@ import {
 } from "@mobile/analytics/events";
 import { useLocale, useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
-import { Text, TextInput } from "@mobile/theme/AppText";
+import { Text } from "@mobile/theme/AppText";
 import {
   useCallback,
   useContext,
@@ -53,22 +48,17 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   useWindowDimensions,
   View,
-  type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import authHeroImage from "../../assets/auth-login-hero.png";
-import logoMarkImage from "../../assets/nav/logo.png";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { InviteCodeField } from "@mobile/components/InviteCodeField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
-import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ToastContext } from "@mobile/hooks/useToast";
 import {
   lineAppLoginNoticeBody,
@@ -78,7 +68,6 @@ import {
 import {
   authEmailNoticeMessages,
   authSendErrorMessages,
-  toastErrorMessages,
 } from "@mobile/i18n/toastMessages";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
@@ -102,16 +91,9 @@ import {
   setPendingPrivacyAcceptance,
 } from "@mobile/auth/pendingAgeAttestation";
 import {
-  captureReferralId,
   consumePendingReferralId,
   peekPendingReferralId,
 } from "@mobile/auth/pendingReferral";
-import {
-  isCompleteInviteCode,
-  lookUpInviter,
-  normalizeInviteCode,
-  type InviterCard,
-} from "@mobile/auth/inviterLookup";
 import {
   AUTH_SOCIAL_TOAST_DURATION_MS,
   consumePendingLineAuthError,
@@ -159,7 +141,6 @@ import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
-import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 import {
   getDesktopShellHorizontalPadding,
   getDeviceClass,
@@ -175,20 +156,7 @@ import { motion } from "@mobile/theme/motion";
 // Links or device-attested initiation; native providers use their SDK paths.
 const NATIVE_BROWSER_AUTH_HANDOFF_ENABLED = false;
 
-/**
- * Height of every primary mobile control — country dropdown, dial-code box,
- * phone input and the primary CTA.
- *
- * 44 is the minimum tap target in Apple's HIG and WCAG 2.5.8. The owner briefly
- * set this to 40 on 2026-08-05 and reversed it the same day once the trade-off
- * was clear, so 44 is now the floor for every interactive control — never lower
- * this to gain visual compactness.
- */
-const CONTROL_HEIGHT = 44;
-import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
-import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, typography } from "@mobile/theme/tokens";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
@@ -198,7 +166,6 @@ import {
   orderCountriesLaunchFirst,
   resolveAuthCountryForRegion,
   resolveAuthIntent,
-  splitWelcomeProviders,
   welcomeLanguageChipLabel,
 } from "@mobile/screens/v2/auth/authWelcomeModel";
 import { noteSignInLanding } from "@mobile/screens/v2/auth/youreInLatch";
@@ -209,141 +176,37 @@ import {
   loadFirebasePhoneAuth,
   loadFirebaseSocialAuth,
 } from "@mobile/auth/loadFirebaseAuth";
-
-// Premium polish for the consent checkbox checked state (web-only transform smoothing).
-const webConsentCheckboxMotionStyle = {
-  transitionDuration: motion.cssTransition.duration,
-  transitionProperty: "transform, opacity",
-  transitionTimingFunction: motion.cssTransition.timingFunction,
-} as unknown as ViewStyle;
-
-// Static elevation when checked — not CSS-transitioned (compositor-safe).
-const webConsentCheckboxGlowStyle = {
-  boxShadow: "0 4px 12px rgba(0, 204, 153, 0.45)",
-} as unknown as ViewStyle;
-
-const webConsentCheckboxFocusStyle = {
-  boxShadow: "0 0 0 4px rgba(0, 204, 153, 0.28)",
-} as unknown as ViewStyle;
-
-// Premium OTP cell motion (web-only transform smoothing; native shows states instantly).
-const webOtpBoxMotionStyle = {
-  transitionDuration: motion.cssTransition.duration,
-  transitionProperty: "transform, opacity",
-  transitionTimingFunction: motion.cssTransition.timingFunction,
-} as unknown as ViewStyle;
-
-// Static focus ring when active — not CSS-transitioned (compositor-safe).
-const webOtpBoxActiveGlowStyle = {
-  boxShadow: "0 0 0 4px rgba(86, 212, 170, 0.18), 0 6px 16px rgba(0, 204, 153, 0.18)",
-} as unknown as ViewStyle;
-
-// Faint resting elevation so the social provider cards feel like they float.
-const webSocialButtonRestStyle = {
-  boxShadow: "0 1px 2px rgba(16, 24, 40, 0.05)",
-} as unknown as ViewStyle;
-
-const authDesktopPageHorizontalPadding = 56;
-const otpResendDurationSeconds = 59;
-
-// Floating country dropdown — soft elevation so the menu reads as an overlay above the form.
-const webCountryMenuShadowStyle = {
-  boxShadow: "0 16px 40px rgba(16, 24, 40, 0.18)",
-} as unknown as ViewStyle;
-
-type AuthPhase = "phone" | "otp" | "email";
-type FirebaseExchangeFailureKind =
-  | "account-disabled"
-  | "identity-verification"
-  | "service-unavailable"
-  | "unknown";
-type OtpFailureKind =
-  | "code"
-  | "code-expired"
-  | "link-required"
-  | "system"
-  | FirebaseExchangeFailureKind;
-type SocialProvider = (typeof webAuthPage.socialProviders)[number];
-type AuthCountry = (typeof webAuthPage.countries)[number];
-type PhoneOtpAttemptSnapshot = {
-  countryCode: AuthCountry["code"];
-  maskedDestination: string;
-  phoneE164: string;
-};
-type PhoneOtpAttempt = PhoneOtpAttemptSnapshot & {
-  confirmation: PhoneOtpConfirmation | null;
-};
-
-function socialProviderLabel(providerId: string): string {
-  switch (providerId) {
-    case "google":
-      return "Google";
-    case "facebook":
-      return "Facebook";
-    case "apple":
-      return "Apple";
-    case "microsoft":
-      return "Microsoft";
-    case "x":
-      return "X";
-    case "line":
-      return "LINE";
-    case "telegram":
-      return "Telegram";
-    default:
-      return "this provider";
-  }
-}
-
-function formatOtpCountdown(totalSeconds: number) {
-  const clampedSeconds = Math.max(0, totalSeconds);
-  const minutes = Math.floor(clampedSeconds / 60);
-  const seconds = clampedSeconds % 60;
-
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
-function getOtpFailureCopy(failure: OtpFailureKind): string {
-  switch (failure) {
-    case "code":
-      return webAuthPage.otp.errorAria;
-    case "code-expired":
-      return webAuthPage.otp.expiredAria;
-    case "link-required":
-      return authSendErrorMessages.unlinkedPhone;
-    case "account-disabled":
-      return "This account is disabled. Contact support.";
-    case "identity-verification":
-      return "We couldn't verify this sign-in. Please sign in again.";
-    case "service-unavailable":
-      // Matches the `mobileAuthSignInUnavailable` catalog value verbatim; `tc()`
-      // is a reverse lookup on the English string, so a near-miss falls back to
-      // English inside a Thai screen.
-      return "Sign-in is temporarily unavailable. Please try again later.";
-    case "unknown":
-      return "We couldn't finish signing you in. Please try again.";
-    default:
-      return toastErrorMessages.signInFailed;
-  }
-}
-
-function createPhoneOtpAttemptSnapshot(
-  country: AuthCountry,
-  phoneDigits: string,
-  phoneE164: string,
-): PhoneOtpAttemptSnapshot {
-  const maskedDestination = phoneDigits.length <= 4
-    ? `${country.dialCode} ${phoneDigits}`
-    : `${country.dialCode} ${"*".repeat(
-        Math.max(2, phoneDigits.length - 4)
-      )}${phoneDigits.slice(-4)}`;
-
-  return {
-    countryCode: country.code,
-    maskedDestination: phoneDigits ? maskedDestination : country.dialCode,
-    phoneE164,
-  };
-}
+import { AuthCardIntro } from "@mobile/screens/customerAuth/AuthCardIntro";
+import {
+  AuthAgeAttestationRow,
+  AuthPrivacyConsentRow,
+} from "@mobile/screens/customerAuth/AuthConsentRows";
+import { AuthEmailStep } from "@mobile/screens/customerAuth/AuthEmailStep";
+import { AuthOtpStep } from "@mobile/screens/customerAuth/AuthOtpStep";
+import { AuthPhoneStep } from "@mobile/screens/customerAuth/AuthPhoneStep";
+import {
+  AuthSocialSection,
+  SocialProviderIcon,
+} from "@mobile/screens/customerAuth/AuthSocialSection";
+import {
+  createPhoneOtpAttemptSnapshot,
+  formatOtpCountdown,
+  getOtpFailureCopy,
+  otpResendDurationSeconds,
+  socialProviderLabel,
+  splitWelcomeProviderGroups,
+  type AuthCountry,
+  type AuthPhase,
+  type OtpFailureKind,
+  type PhoneOtpAttempt,
+  type PhoneOtpAttemptSnapshot,
+  type SocialProvider,
+} from "@mobile/screens/customerAuth/customerAuthModel";
+import {
+  authDesktopPageHorizontalPadding,
+  createAuthScreenStyles,
+} from "@mobile/screens/customerAuth/customerAuthStyles";
+import { useWelcomeInviteCode } from "@mobile/screens/customerAuth/useWelcomeInviteCode";
 
 export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = false }: { mode: "login" | "register"; presentation?: "legacy" | "v2"; welcomeV2?: boolean }) {
   // Sign-in and phone one-time code entry: Android window protection
@@ -354,7 +217,6 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   // geo-detected), not the phone dial-code dropdown below.
   const { region: marketRegion } = useRegion();
   const { locale } = useLocale();
-  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
@@ -2368,138 +2230,31 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   const togglePrivacyAccepted = () =>
     setPrivacyAccepted((accepted) => !accepted);
   const privacyConsentRow = (
-                    <Pressable
-                      accessible={false}
-                      focusable={false}
-                      onPress={togglePrivacyAccepted}
-                      style={[
-                        styles.privacyWrap,
-                        usesMobileFormLayout ? styles.privacyWrapMobile : null,
-                        privacyConsentError ? styles.privacyWrapError : null,
-                      ]}
-                      ref={privacyRowRef}
-                      testID={LEGAL_CONSENT_ROW_TEST_ID}
-                    >
-                      <MotionPressable
-                        accessibilityLabel={legalConsentAccessibilityLabel}
-                        // Native-only. RN has no cross-platform aria-describedby
-                        // (accessibilityLabelledBy is Android-only and means label),
-                        // so the hint is how a VoiceOver/TalkBack user on the
-                        // checkbox learns it gates sign-in.
-                        accessibilityHint={consentRowAccessibilityHint}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: privacyAccepted }}
-                        aria-checked={privacyAccepted}
-                        hoverLift={false}
-                        onBlur={() => setLegalConsentFocused(false)}
-                        onFocus={() => setLegalConsentFocused(true)}
-                        onPress={(event) => {
-                          event.stopPropagation();
-                          togglePrivacyAccepted();
-                        }}
-                        pressScale={motion.scale.subtlePress}
-                        style={styles.legalConsentCheckboxControl}
-                      >
-                        <View
-                          style={[
-                            styles.checkbox,
-                            webConsentCheckboxMotionStyle,
-                            privacyAccepted ? styles.checkboxChecked : null,
-                            privacyAccepted ? webConsentCheckboxGlowStyle : null,
-                            legalConsentFocused ? styles.checkboxFocused : null,
-                            legalConsentFocused ? webConsentCheckboxFocusStyle : null,
-                          ]}
-                          testID="legal-consent-checkbox-mark"
-                        >
-                          <Animated.View style={consentCheckmarkMotion}>
-                            <Check color={colors.white} size={14} weight="bold" />
-                          </Animated.View>
-                        </View>
-                      </MotionPressable>
-                      <View
-                        style={[
-                          styles.privacyCopy,
-                          usesMobileFormLayout ? styles.privacyCopyMobile : null,
-                        ]}
-                      >
-                        <Text style={styles.privacyText}>
-                          {tc(webAuthPage.privacyLead)}{" "}
-                        </Text>
-                        <Link asChild href="/privacy-notice">
-                          <Pressable
-                            accessibilityRole="link"
-                            onPress={(event) => event.stopPropagation()}
-                          >
-                            <Text style={styles.privacyLink}>
-                              {tc(webAuthPage.privacyNoticeLabel)}
-                            </Text>
-                          </Pressable>
-                        </Link>
-                        <Text style={styles.privacyText}>
-                          {` ${tc(webAuthPage.legalConsentJoiner)} `}
-                        </Text>
-                        <Link asChild href="/terms-of-service">
-                          <Pressable
-                            accessibilityRole="link"
-                            onPress={(event) => event.stopPropagation()}
-                          >
-                            <Text style={styles.privacyLink}>
-                              {tc(webAuthPage.termsOfServiceLabel)}
-                            </Text>
-                          </Pressable>
-                        </Link>
-                      </View>
-                    </Pressable>
+    <AuthPrivacyConsentRow
+      consentCheckmarkMotion={consentCheckmarkMotion}
+      consentRowAccessibilityHint={consentRowAccessibilityHint}
+      legalConsentAccessibilityLabel={legalConsentAccessibilityLabel}
+      legalConsentFocused={legalConsentFocused}
+      privacyAccepted={privacyAccepted}
+      privacyConsentError={privacyConsentError}
+      privacyRowRef={privacyRowRef}
+      setLegalConsentFocused={setLegalConsentFocused}
+      togglePrivacyAccepted={togglePrivacyAccepted}
+      usesMobileFormLayout={usesMobileFormLayout}
+    />
   );
 
   // Terms §3.1 Thai majority — required on create-account surfaces (login phone
   // + social, register, email signup). Linking extra methods is Profile-side.
   const ageAttestationRow = showsAgeAttestationRow ? (
-                    <MotionPressable
-                      accessibilityLabel={webAuthPage.ageAttestationLabel}
-                      accessibilityHint={consentRowAccessibilityHint}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: ageAttested }}
-                      // RN Web does not map accessibilityState.checked to aria-checked here, so
-                      // the row announced as a checkbox with NO state. The privacy row already
-                      // carries the explicit prop; this one was missed. It now gates every
-                      // sign-in method, so an unreadable state is a dead end for AT users.
-                      aria-checked={ageAttested}
-                      hoverLift={false}
-                      onPress={() => setAgeAttested((attested) => !attested)}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.privacyWrap,
-                        usesMobileFormLayout ? styles.privacyWrapMobile : null,
-                        ageConsentError ? styles.privacyWrapError : null,
-                      ]}
-                      testID={AGE_ATTESTATION_ROW_TEST_ID}
-                    >
-                      <View style={styles.checkboxHitArea}>
-                        <View
-                          style={[
-                            styles.checkbox,
-                            webConsentCheckboxMotionStyle,
-                            ageAttested ? styles.checkboxChecked : null,
-                            ageAttested ? webConsentCheckboxGlowStyle : null,
-                          ]}
-                        >
-                          <Animated.View style={ageCheckmarkMotion}>
-                            <Check color={colors.white} size={14} weight="bold" />
-                          </Animated.View>
-                        </View>
-                      </View>
-                      <View
-                        style={[
-                          styles.privacyCopy,
-                          usesMobileFormLayout ? styles.privacyCopyMobile : null,
-                        ]}
-                      >
-                        <Text style={styles.privacyText}>
-                          {tc(webAuthPage.ageAttestationLabel)}
-                        </Text>
-                      </View>
-                    </MotionPressable>
+    <AuthAgeAttestationRow
+      ageAttested={ageAttested}
+      ageCheckmarkMotion={ageCheckmarkMotion}
+      ageConsentError={ageConsentError}
+      consentRowAccessibilityHint={consentRowAccessibilityHint}
+      setAgeAttested={setAgeAttested}
+      usesMobileFormLayout={usesMobileFormLayout}
+    />
   ) : null;
 
   // #1477 — the spoken half of the block. Colour alone fails users with a colour
@@ -2787,630 +2542,102 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
                   isTabletShell ? styles.cardInnerTablet : null,
                 ]}
               >
-                <View
-                  style={[
-                    styles.brandBlock,
-                    usesMobileFormLayout ? styles.brandBlockMobile : null,
-                  ]}
-                >
-                  <Image
-                    alt="GoGoCash logo"
-                    accessibilityLabel="GoGoCash logo"
-                    source={logoMarkImage}
-                    style={[
-                      styles.formLogo,
-                      usesMobileFormLayout ? styles.formLogoMobile : null,
-                    ]}
-                  />
-                  <Text style={styles.formTitle}>{title}</Text>
-                  <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
-                </View>
-
-                {shouldShowLineAppLoginNotice(mode) ? (
-                  <View
-                    style={styles.lineAppLoginNotice}
-                    testID="line-app-login-notice"
-                  >
-                    <Text style={styles.lineAppLoginNoticeTitle}>
-                      {tc(lineAppLoginNoticeTitle)}
-                    </Text>
-                    <Text style={styles.lineAppLoginNoticeBody}>
-                      {tc(lineAppLoginNoticeBody)}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {providerError ? (
-                  <View
-                    accessibilityRole="alert"
-                    style={styles.authProviderErrorBanner}
-                    testID="auth-provider-error-banner"
-                  >
-                    <View style={styles.authProviderErrorBannerCopy}>
-                      <Text style={styles.authProviderErrorBannerTitle}>
-                        {tc(providerError.title)}
-                      </Text>
-                      <Text style={styles.authProviderErrorBannerBody}>
-                        {tc(providerError.body)}
-                      </Text>
-                    </View>
-                    <Pressable
-                      accessibilityLabel={tc("Close")}
-                      accessibilityRole="button"
-                      onPress={() => setProviderError(null)}
-                      testID="auth-provider-error-dismiss"
-                    >
-                      <Text style={styles.authProviderErrorBannerDismiss}>
-                        {tc("Close")}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-
-                {/* Local developer shortcut. Renders only when every guard in
-                    isMockSignInEnabled() passes — opt-in flag, a token supplied
-                    by the environment, a non-production build and a loopback or
-                    private-network API host. Absent from every shipped build. */}
-                {mockSignInAvailable ? (
-                  <View style={styles.mockSignInCard} testID="mock-sign-in">
-                    <Text style={styles.mockSignInKicker}>
-                      QUICK ACCESS (INTERNAL USE)
-                    </Text>
-                    <Pressable
-                      accessibilityLabel="Sign in with mock account"
-                      accessibilityRole="button"
-                      accessibilityState={{ busy: mockSignInBusy }}
-                      disabled={mockSignInBusy}
-                      onPress={handleMockSignIn}
-                      style={styles.mockSignInButton}
-                    >
-                      <Text style={styles.mockSignInButtonText}>
-                        Sign in with mock account
-                      </Text>
-                    </Pressable>
-                    <Text style={styles.mockSignInHint}>
-                      Local build only — not available in staging or production
-                    </Text>
-                  </View>
-                ) : null}
+                <AuthCardIntro
+                  handleMockSignIn={handleMockSignIn}
+                  mockSignInAvailable={mockSignInAvailable}
+                  mockSignInBusy={mockSignInBusy}
+                  mode={mode}
+                  providerError={providerError}
+                  setProviderError={setProviderError}
+                  title={title}
+                  usesMobileFormLayout={usesMobileFormLayout}
+                />
 
                 {authPhase === "phone" ? (
-                  <View
-                    style={[
-                      styles.formStack,
-                      usesMobileFormLayout ? styles.formStackMobile : null,
-                    ]}
-                  >
-                    {countryMenuOpen && Platform.OS !== "web" ? (
-                      <Pressable
-                        accessibilityLabel="Close country menu"
-                        accessibilityRole="button"
-                        onPress={() => setCountryMenuOpen(false)}
-                        style={styles.countryMenuBackdrop}
-                      />
-                    ) : null}
-                    <View
-                      style={[
-                        styles.countryRow,
-                        usesMobileFormLayout ? styles.countryRowMobile : null,
-                      ]}
-                    >
-                      <Text style={styles.fieldLabel}>{tc(webAuthPage.selectCountryLabel)}</Text>
-                      <View
-                        ref={countryWrapRef}
-                        style={[
-                          styles.countrySelectWrap,
-                          usesMobileFormLayout ? styles.countrySelectWrapMobile : null,
-                        ]}
-                      >
-                        <MotionPressable
-                          accessibilityLabel={webAuthPage.countryPlaceholder}
-                          accessibilityRole="button"
-                          accessibilityState={{
-                            disabled: authOperationBusy,
-                            expanded: countryMenuOpen,
-                          }}
-                          disabled={authOperationBusy}
-                          hoverLift={false}
-                          onPress={handleCountryMenuToggle}
-                          pressScale={motion.scale.subtlePress}
-                          style={[
-                            styles.countrySelect,
-                            usesMobileFormLayout ? styles.countrySelectMobile : null,
-                            countryMenuOpen ? styles.countrySelectOpen : null,
-                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                          ]}
-                        >
-                          <Text style={styles.countryFlag}>{selectedCountry.flag}</Text>
-                          <Text style={styles.countryText}>{selectedCountry.label}</Text>
-                          <Animated.View style={{ transform: [{ rotate: countryCaretRotate }] }}>
-                            <ChevronDownIcon color="#2B6454" size={16} strokeWidth={2} />
-                          </Animated.View>
-                        </MotionPressable>
-                        {countryMenuOpen ? (
-                          <Animated.View
-                            accessibilityRole="menu"
-                            style={[styles.countryMenu, webCountryMenuShadowStyle, countryMenuMotion]}
-                          >
-                            {webAuthPage.countries.map((country) => {
-                              const isSelected = country.code === selectedCountry.code;
-                              return (
-                                <MotionPressable
-                                  accessibilityLabel={`${country.label} ${country.dialCode}`}
-                                  accessibilityRole="menuitem"
-                                  accessibilityState={{
-                                    disabled: authOperationBusy,
-                                    selected: isSelected,
-                                  }}
-                                  disabled={authOperationBusy}
-                                  hoverLift={false}
-                                  key={country.code}
-                                  onPress={() => handleCountrySelect(country)}
-                                  pressScale={motion.scale.subtlePress}
-                                  style={[
-                                    styles.countryMenuItem,
-                                    isSelected ? styles.countryMenuItemSelected : null,
-                                    authOperationBusy
-                                      ? styles.phoneOtpTransitionDisabled
-                                      : null,
-                                  ]}
-                                >
-                                  <Text style={styles.countryMenuFlag}>{country.flag}</Text>
-                                  <Text style={styles.countryMenuLabel}>{country.label}</Text>
-                                  <Text style={styles.countryMenuDial}>{country.dialCode}</Text>
-                                  {isSelected ? (
-                                    <Check color="#0E9F6E" size={16} weight="bold" />
-                                  ) : (
-                                    <View style={styles.countryMenuCheckSpacer} />
-                                  )}
-                                </MotionPressable>
-                              );
-                            })}
-                          </Animated.View>
-                        ) : null}
-                      </View>
-                    </View>
-
-                    <View style={styles.fieldGroup}>
-                      <Text style={styles.fieldLabel}>{tc(webAuthPage.phoneLabelByMode[mode])}</Text>
-                      <View style={styles.phoneRow}>
-                        <View
-                          style={[
-                            styles.dialCodeBox,
-                            usesMobileFormLayout ? styles.dialCodeBoxMobile : null,
-                          ]}
-                        >
-                          <Text style={styles.dialCodeText}>
-                            {selectedCountry.dialCode}
-                          </Text>
-                        </View>
-                        <TextInput
-                          accessibilityLabel={tc(webAuthPage.phonePlaceholder)}
-                          accessibilityState={{ disabled: authOperationBusy }}
-                          autoComplete="tel"
-                          textContentType="telephoneNumber"
-                          editable={!authOperationBusy}
-                          keyboardType="phone-pad"
-                          onBlur={() => setPhoneFocused(false)}
-                          onChangeText={handlePhoneChange}
-                          onFocus={() => setPhoneFocused(true)}
-                          onSubmitEditing={handlePhoneSubmit}
-                          placeholder={tc(webAuthPage.phonePlaceholder)}
-                          placeholderTextColor={colors.placeholder}
-                          returnKeyType="done"
-                          style={[
-                            styles.phoneInput,
-                            usesMobileFormLayout ? styles.phoneInputMobile : null,
-                            phoneFocused ? styles.phoneInputFocused : null,
-                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                          ]}
-                          value={phoneLocal}
-                        />
-                      </View>
-                      {phoneErrorNotice}
-                    </View>
-
-                    {/*
-                      "Did a friend invite you?" — with the FIELDS, directly
-                      under the number, because it is another thing you type.
-                      The first attempt put it below the button among the links,
-                      where three dividing rules already stack; it read as
-                      clutter because it was. Never on the OTP step: a second
-                      code field beside the six-digit one is confusing.
-                    */}
-                    <InviteCodeField />
-
-                    {privacyConsentRow}
-                    {ageAttestationRow}
-                    {consentStandingHint}
-                    {consentErrorNotice}
-
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: !canSubmitPhone }}
-                      disabled={!canSubmitPhone}
-                      hoverLift={false}
-                      onPress={handlePhoneSubmit}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.primaryAction,
-                        usesFullWidthPrimaryAction ? styles.primaryActionMobile : null,
-                        !canSubmitPhone ? styles.primaryActionDisabled : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.primaryActionText,
-                          usesMobileFormLayout ? styles.primaryActionTextMobile : null,
-                          !canSubmitPhone ? styles.primaryActionTextDisabled : null,
-                        ]}
-                      >
-                        {title}
-                      </Text>
-                    </MotionPressable>
-
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: authOperationBusy }}
-                      disabled={authOperationBusy}
-                      hitSlop={8}
-                      hoverLift={false}
-                      onPress={handleOpenEmailAuth}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.changePhoneButton,
-                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                      ]}
-                    >
-                      <Text style={styles.changePhoneText}>
-                        {tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email")}
-                      </Text>
-                    </MotionPressable>
-                  </View>
+                  <AuthPhoneStep
+                    ageAttestationRow={ageAttestationRow}
+                    authOperationBusy={authOperationBusy}
+                    canSubmitPhone={canSubmitPhone}
+                    consentErrorNotice={consentErrorNotice}
+                    consentStandingHint={consentStandingHint}
+                    countryCaretRotate={countryCaretRotate}
+                    countryMenuMotion={countryMenuMotion}
+                    countryMenuOpen={countryMenuOpen}
+                    countryWrapRef={countryWrapRef}
+                    handleCountryMenuToggle={handleCountryMenuToggle}
+                    handleCountrySelect={handleCountrySelect}
+                    handleOpenEmailAuth={handleOpenEmailAuth}
+                    handlePhoneChange={handlePhoneChange}
+                    handlePhoneSubmit={handlePhoneSubmit}
+                    mode={mode}
+                    phoneErrorNotice={phoneErrorNotice}
+                    phoneFocused={phoneFocused}
+                    phoneLocal={phoneLocal}
+                    privacyConsentRow={privacyConsentRow}
+                    selectedCountry={selectedCountry}
+                    setCountryMenuOpen={setCountryMenuOpen}
+                    setPhoneFocused={setPhoneFocused}
+                    title={title}
+                    usesFullWidthPrimaryAction={usesFullWidthPrimaryAction}
+                    usesMobileFormLayout={usesMobileFormLayout}
+                  />
                 ) : authPhase === "email" ? (
-                  <View
-                    style={[
-                      styles.formStack,
-                      usesMobileFormLayout ? styles.formStackMobile : null,
-                    ]}
-                  >
-                    <View style={styles.emailStack}>
-                      <Text style={styles.fieldLabel}>
-                        {tc(
-                          emailMode === "signup"
-                            ? "Create account"
-                            : isPasswordResetSurface
-                              ? "Reset your password"
-                              : "Sign in with email"
-                        )}
-                      </Text>
-                      {isPasswordResetSurface ? (
-                        <Text style={styles.resetSentHint}>
-                          {tc(
-                            "Enter the email address for your account and we will send you a link to set a new password."
-                          )}
-                        </Text>
-                      ) : null}
-                      <TextInput
-                        accessibilityLabel={tc("Email address")}
-                        accessibilityState={{ disabled: authOperationBusy }}
-                        autoCapitalize="none"
-                        autoComplete="email"
-                        editable={!authOperationBusy}
-                        inputMode="email"
-                        textContentType="emailAddress"
-                        keyboardType="email-address"
-                        onChangeText={handleEmailChange}
-                        placeholder={tc("Email address")}
-                        placeholderTextColor={colors.placeholder}
-                        style={[
-                          styles.emailField,
-                          usesMobileFormLayout ? styles.emailFieldMobile : null,
-                        ]}
-                        value={emailInput}
-                      />
-                      {isPasswordResetSurface ? null : (
-                        <TextInput
-                          accessibilityLabel={tc("Password")}
-                          accessibilityState={{ disabled: authOperationBusy }}
-                          autoCapitalize="none"
-                          autoComplete={emailMode === "signup" ? "new-password" : "current-password"}
-                          editable={!authOperationBusy}
-                          textContentType={emailMode === "signup" ? "newPassword" : "password"}
-                          onChangeText={handlePasswordChange}
-                          placeholder={tc("Password")}
-                          placeholderTextColor={colors.placeholder}
-                          secureTextEntry
-                          style={[
-                            styles.emailField,
-                            usesMobileFormLayout ? styles.emailFieldMobile : null,
-                          ]}
-                          value={passwordInput}
-                        />
-                      )}
-                      {emailError ? (
-                        <Text accessibilityRole="alert" style={styles.otpError}>
-                          {tc(emailAuthErrorCopy[emailError])}
-                        </Text>
-                      ) : null}
-                      {emailMode === "signin" ? (
-                        <MotionPressable
-                          accessibilityRole="button"
-                          accessibilityState={{ disabled: authOperationBusy }}
-                          disabled={authOperationBusy}
-                          hitSlop={8}
-                          hoverLift={false}
-                          onPress={handleOpenPasswordReset}
-                          pressScale={motion.scale.subtlePress}
-                          style={[
-                            styles.forgotPasswordButton,
-                            authOperationBusy
-                              ? styles.phoneOtpTransitionDisabled
-                              : null,
-                          ]}
-                        >
-                          <Text style={styles.forgotPasswordText}>
-                            {tc("Forgot password?")}
-                          </Text>
-                        </MotionPressable>
-                      ) : null}
-                      {isPasswordResetSurface && resetCooldownSeconds > 0 ? (
-                        // Countdown sits with the control it gates, mirroring the
-                        // phone path's send-cooldown notice — a link that is dim
-                        // for no stated reason reads as a broken button.
-                        <View style={styles.resetSentCooldownRow}>
-                          <Text style={styles.resetSentCooldownLabel}>
-                            {tc(authEmailNoticeMessages.resetEmailCooldownLabel)}
-                          </Text>
-                          <Text
-                            accessibilityRole="timer"
-                            style={styles.resetSentCooldownValue}
-                            testID="reset-email-cooldown-timer"
-                          >
-                            {resetCooldownLabel}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    {resetSentMask ? (
-                      <View
-                        accessibilityRole="alert"
-                        style={styles.resetSentPanel}
-                        testID="reset-email-sent-panel"
-                      >
-                        <Text style={styles.resetSentTitle}>
-                          {tc(authEmailNoticeMessages.resetEmailSent)}
-                        </Text>
-                        <View style={styles.resetSentDestinationRow}>
-                          <Text style={styles.resetSentLabel}>
-                            {tc(authEmailNoticeMessages.resetEmailSentToLabel)}
-                          </Text>
-                          <Text style={styles.resetSentDestination}>{resetSentMask}</Text>
-                        </View>
-                        <Text style={styles.resetSentHint}>
-                          {tc(authEmailNoticeMessages.resetEmailInboxHint)}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {/* Consent belongs to account creation and sign-in, not to
-                        recovering an account that already accepted it. */}
-                    {isPasswordResetSurface ? null : (
-                      <>
-                        {privacyConsentRow}
-                        {ageAttestationRow}
-                        {consentStandingHint}
-                        {consentErrorNotice}
-                      </>
-                    )}
-
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: !canSubmitEmailSurface }}
-                      disabled={!canSubmitEmailSurface}
-                      hoverLift={false}
-                      onPress={isPasswordResetSurface ? handleForgotPassword : handleEmailSubmit}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.primaryAction,
-                        usesFullWidthPrimaryAction ? styles.primaryActionMobile : null,
-                        !canSubmitEmailSurface ? styles.primaryActionDisabled : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.primaryActionText,
-                          usesMobileFormLayout ? styles.primaryActionTextMobile : null,
-                          !canSubmitEmailSurface ? styles.primaryActionTextDisabled : null,
-                        ]}
-                      >
-                        {tc(
-                          isPasswordResetSurface
-                            ? "Send reset link"
-                            : emailMode === "signup"
-                              ? "Create account"
-                              : "Sign in"
-                        )}
-                      </Text>
-                    </MotionPressable>
-
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: authOperationBusy }}
-                      disabled={authOperationBusy}
-                      hitSlop={8}
-                      hoverLift={false}
-                      onPress={handleEmailModeToggle}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.changePhoneButton,
-                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                      ]}
-                    >
-                      <Text style={styles.changePhoneText}>
-                        {tc(
-                          isPasswordResetSurface
-                            ? "Back to sign in"
-                            : emailMode === "signin"
-                              ? "New to GoGoCash? Create an account"
-                              : "Already have an account? Sign in"
-                        )}
-                      </Text>
-                    </MotionPressable>
-
-                    {/* One question per screen: offering a different sign-in
-                        method here would answer something the member did not
-                        ask, and loses the address they just typed. */}
-                    {isPasswordResetSurface ? null : (
-                      <MotionPressable
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: authOperationBusy }}
-                        disabled={authOperationBusy}
-                        hitSlop={8}
-                        hoverLift={false}
-                        onPress={handleOpenPhoneAuth}
-                        pressScale={motion.scale.subtlePress}
-                        style={[
-                          styles.changePhoneButton,
-                          authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                        ]}
-                      >
-                        <Text style={styles.changePhoneText}>{tc("Use phone number instead")}</Text>
-                      </MotionPressable>
-                    )}
-                  </View>
+                  <AuthEmailStep
+                    ageAttestationRow={ageAttestationRow}
+                    authOperationBusy={authOperationBusy}
+                    canSubmitEmailSurface={canSubmitEmailSurface}
+                    consentErrorNotice={consentErrorNotice}
+                    consentStandingHint={consentStandingHint}
+                    emailError={emailError}
+                    emailInput={emailInput}
+                    emailMode={emailMode}
+                    handleEmailChange={handleEmailChange}
+                    handleEmailModeToggle={handleEmailModeToggle}
+                    handleEmailSubmit={handleEmailSubmit}
+                    handleForgotPassword={handleForgotPassword}
+                    handleOpenPasswordReset={handleOpenPasswordReset}
+                    handleOpenPhoneAuth={handleOpenPhoneAuth}
+                    handlePasswordChange={handlePasswordChange}
+                    isPasswordResetSurface={isPasswordResetSurface}
+                    passwordInput={passwordInput}
+                    privacyConsentRow={privacyConsentRow}
+                    resetCooldownLabel={resetCooldownLabel}
+                    resetCooldownSeconds={resetCooldownSeconds}
+                    resetSentMask={resetSentMask}
+                    usesFullWidthPrimaryAction={usesFullWidthPrimaryAction}
+                    usesMobileFormLayout={usesMobileFormLayout}
+                  />
                 ) : (
-                  <View style={styles.otpStack}>
-                    <Text style={styles.otpIntro}>{tc(webAuthPage.otp.intro)}</Text>
-                    <View style={styles.otpPhoneRow}>
-                      <Text style={styles.otpSentTo}>{tc(webAuthPage.otp.sentTo)}</Text>
-                      <Text style={styles.otpPhone}>{maskedPhone}</Text>
-                    </View>
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: authOperationBusy }}
-                      disabled={authOperationBusy}
-                      hitSlop={8}
-                      hoverLift={false}
-                      onPress={handleChangePhone}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.changePhoneButton,
-                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                      ]}
-                    >
-                      <Text style={styles.changePhoneText}>{tc(webAuthPage.otp.changeNumber)}</Text>
-                    </MotionPressable>
-                    <PhoneOtpBoxes
-                      disabled={authOperationBusy}
-                      hasError={otpFailure !== null}
-                      onChangeText={handleOtpChange}
-                      value={otpInput}
-                    />
-                    {otpFailure ? (
-                      <Text accessibilityRole="alert" style={styles.otpError}>
-                        {tc(getOtpFailureCopy(otpFailure))}
-                      </Text>
-                    ) : null}
-                    {sendErrorNotice}
-                    <View style={styles.resendRow}>
-                      <MotionPressable
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: !canResendOtp }}
-                        disabled={!canResendOtp}
-                        hitSlop={8}
-                        hoverLift={false}
-                        onPress={handleOtpResend}
-                        pressScale={motion.scale.subtlePress}
-                      >
-                        <Text
-                          style={[
-                            styles.resendText,
-                            !canResendOtp ? styles.resendTextDisabled : null,
-                          ]}
-                        >
-                          {tc(webAuthPage.otp.resend)}
-                        </Text>
-                      </MotionPressable>
-                      <Text style={styles.resendCountdown}>{resendCountdownLabel}</Text>
-                    </View>
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: !canSubmitOtp }}
-                      disabled={!canSubmitOtp}
-                      hoverLift={false}
-                      onPress={handleOtpSubmit}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.primaryAction,
-                        usesFullWidthPrimaryAction ? styles.primaryActionMobile : null,
-                        !canSubmitOtp ? styles.primaryActionDisabled : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.primaryActionText,
-                          usesMobileFormLayout ? styles.primaryActionTextMobile : null,
-                          !canSubmitOtp ? styles.primaryActionTextDisabled : null,
-                        ]}
-                      >
-                        {tc(webAuthPage.otp.next)}
-                      </Text>
-                    </MotionPressable>
-                  </View>
+                  <AuthOtpStep
+                    authOperationBusy={authOperationBusy}
+                    canResendOtp={canResendOtp}
+                    canSubmitOtp={canSubmitOtp}
+                    handleChangePhone={handleChangePhone}
+                    handleOtpChange={handleOtpChange}
+                    handleOtpResend={handleOtpResend}
+                    handleOtpSubmit={handleOtpSubmit}
+                    maskedPhone={maskedPhone}
+                    otpFailure={otpFailure}
+                    otpInput={otpInput}
+                    resendCountdownLabel={resendCountdownLabel}
+                    sendErrorNotice={sendErrorNotice}
+                    usesFullWidthPrimaryAction={usesFullWidthPrimaryAction}
+                    usesMobileFormLayout={usesMobileFormLayout}
+                  />
                 )}
 
                 {authSocialProviders.length > 0 ? (
-                  <View
-                    style={[
-                      styles.socialBlock,
-                      usesMobileFormLayout ? styles.socialBlockMobile : null,
-                    ]}
-                  >
-                    <View style={styles.dividerRow}>
-                      <View style={styles.dividerLine} />
-                      <Text
-                        style={[
-                          styles.dividerText,
-                          usesMobileFormLayout ? styles.dividerTextMobile : null,
-                        ]}
-                      >
-                        {tc(dividerText)}
-                      </Text>
-                      <View style={styles.dividerLine} />
-                    </View>
-                    {usesDesktopSocialLayout ? (
-                      <View style={styles.socialStackDesktop}>
-                        {authSocialProviders.map((provider) => (
-                          <SocialProviderButton
-                            blocked={socialConsentMissing}
-                            blockedHint={consentBlockedHint}
-                            disabled={socialSignInDisabled}
-                            key={provider.id}
-                            onPress={() => handleSocialSignIn(provider)}
-                            provider={provider}
-                            variant="row"
-                          />
-                        ))}
-                      </View>
-                    ) : (
-                      <View style={styles.socialGridMobile}>
-                        {authSocialProviders.map((provider) => (
-                          <SocialProviderButton
-                            blocked={socialConsentMissing}
-                            blockedHint={consentBlockedHint}
-                            disabled={socialSignInDisabled}
-                            isMobile
-                            key={provider.id}
-                            onPress={() => handleSocialSignIn(provider)}
-                            provider={provider}
-                            variant={usesSoloSocialRow ? "row" : "tile"}
-                          />
-                        ))}
-                      </View>
-                    )}
-                  </View>
+                  <AuthSocialSection
+                    authSocialProviders={authSocialProviders}
+                    consentBlockedHint={consentBlockedHint}
+                    dividerText={dividerText}
+                    handleSocialSignIn={handleSocialSignIn}
+                    socialConsentMissing={socialConsentMissing}
+                    socialSignInDisabled={socialSignInDisabled}
+                    usesDesktopSocialLayout={usesDesktopSocialLayout}
+                    usesMobileFormLayout={usesMobileFormLayout}
+                    usesSoloSocialRow={usesSoloSocialRow}
+                  />
                 ) : null}
 
                 {/* "Create new account" is disabled for launch (founder,
@@ -3445,1263 +2672,6 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   );
 }
 
-function PhoneOtpBoxes({
-  disabled,
-  hasError,
-  onChangeText,
-  value,
-}: {
-  disabled: boolean;
-  hasError: boolean;
-  onChangeText: (value: string) => void;
-  value: string;
-}) {
-  const styles = useThemedStyles(createAuthScreenStyles);
-  const tc = useCopy();
-  const [isFocused, setIsFocused] = useState(false);
-  const otpDigits = Array.from({ length: 6 }, (_, index) => value[index] ?? "");
-  const activeIndex = isFocused && value.length < otpDigits.length ? value.length : -1;
-
-  return (
-    <View style={styles.otpInputWrap}>
-      <TextInput
-        accessibilityHint={hasError ? tc(webAuthPage.otp.errorAria) : undefined}
-        accessibilityLabel={tc(webAuthPage.otp.label)}
-        accessibilityState={{ disabled }}
-        autoComplete="one-time-code"
-        editable={!disabled}
-        keyboardType="number-pad"
-        maxLength={6}
-        onBlur={() => setIsFocused(false)}
-        onChangeText={onChangeText}
-        onFocus={() => setIsFocused(true)}
-        returnKeyType="done"
-        style={styles.otpHiddenInput}
-        textContentType="oneTimeCode"
-        value={value}
-      />
-      <View style={styles.otpBoxRow}>
-        {otpDigits.map((digit, index) => {
-          const isFilled = index < value.length;
-          const isActive = index === activeIndex;
-          return (
-            <View
-              key={index}
-              style={[
-                styles.otpBox,
-                webOtpBoxMotionStyle,
-                isFilled ? styles.otpBoxFilled : null,
-                isActive && !hasError ? styles.otpBoxActive : null,
-                isActive && !hasError ? webOtpBoxActiveGlowStyle : null,
-                hasError ? styles.otpBoxError : null,
-              ]}
-            >
-              <Text style={styles.otpBoxText}>{digit}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-function SocialProviderButton({
-  blocked = false,
-  blockedHint,
-  disabled = false,
-  isMobile = false,
-  onPress,
-  provider,
-  variant = "tile",
-}: {
-  // #1477 — `blocked` means "refused until consent is given": still pressable, so
-  // the tap can explain itself. `disabled` means inert (an auth call in flight).
-  blocked?: boolean;
-  blockedHint?: string;
-  disabled?: boolean;
-  isMobile?: boolean;
-  onPress: () => void;
-  provider: SocialProvider;
-  variant?: "tile" | "row";
-}) {
-  const styles = useThemedStyles(createAuthScreenStyles);
-  const [hovered, setHovered] = useState(false);
-  const isRow = variant === "row";
-  const label = isRow ? `Continue with ${provider.label}` : provider.label;
-
-  const handlePress = () => {
-    if (disabled) {
-      return;
-    }
-    onPress();
-  };
-
-  return (
-    <MotionPressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      // Native-only (RNW does not map it): says what is required BEFORE the user
-      // spends a tap finding out. aria-invalid used to live here — dropped, it is
-      // not a supported ARIA attribute on role="button" and RN ignores it outright.
-      accessibilityHint={blocked ? blockedHint : undefined}
-      disabled={disabled}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      onPress={handlePress}
-      pressScale={motion.scale.subtlePress}
-      style={[
-        styles.socialButton,
-        webSocialButtonRestStyle,
-        isRow ? styles.socialButtonRow : null,
-        isMobile ? styles.socialButtonMobile : null,
-        // Order matters: the mobile block clears the row height and pins the
-        // two-column basis, so the solo full-width geometry has to land after it.
-        isRow && isMobile ? styles.socialButtonRowMobile : null,
-        hovered ? styles.socialButtonHovered : null,
-        // Only a TRULY inert control gets dimmed. A consent-blocked button is
-        // interactive, so it loses WCAG's inactive-component exemption and its
-        // label must keep full contrast — colors.muted on card is already only
-        // 4.00:1, and opacity 0.55 drove it to ~1.95:1. It also should not look
-        // dead when tapping it does something.
-        disabled ? styles.socialButtonDisabled : null,
-      ]}
-    >
-      <SocialProviderIcon provider={provider} />
-      <Text
-        numberOfLines={1}
-        style={[styles.socialLabel, isRow ? styles.socialLabelRow : null]}
-      >
-        {label}
-      </Text>
-    </MotionPressable>
-  );
-}
-
-function SocialProviderIcon({ provider }: { provider: SocialProvider }) {
-  const { colors } = useTheme();
-  const monochromeBrandFill = (lightHex: string) => pickThemed(colors, lightHex, colors.ink);
-
-  if (provider.id === "facebook") {
-    return <FacebookBrandIcon />;
-  }
-
-  if (provider.id === "google") {
-    return <GoogleBrandIcon />;
-  }
-
-  if (provider.id === "line") {
-    return <LineBrandIcon />;
-  }
-
-  if (provider.id === "telegram") {
-    return <TelegramBrandIcon />;
-  }
-
-  if (provider.id === "apple") {
-    return <AppleBrandIcon fill={monochromeBrandFill("#3B3B3B")} />;
-  }
-
-  if (provider.id === "x") {
-    return <XBrandIcon fill={monochromeBrandFill("#000000")} />;
-  }
-
-  if (provider.id === "microsoft") {
-    return <MicrosoftBrandIcon />;
-  }
-
-  return <WalletConnectBrandIcon />;
-}
-
-function FacebookBrandIcon() {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M24 12C24 17.9897 19.6116 22.9542 13.875 23.8542V15.4688H16.6711L17.2031 12H13.875V9.74906C13.875 8.79984 14.34 7.875 15.8306 7.875H17.3438V4.92188C17.3438 4.92188 15.9703 4.6875 14.6573 4.6875C11.9166 4.6875 10.125 6.34875 10.125 9.35625V12H7.07812V15.4688H10.125V23.8542C4.38844 22.9542 0 17.9897 0 12C0 5.37281 5.37281 0 12 0C18.6272 0 24 5.37281 24 12Z"
-        fill="#1877F2"
-      />
-      <Path
-        d="M16.6711 15.4688L17.2031 12H13.875V9.74902C13.875 8.80003 14.3399 7.875 15.8306 7.875H17.3438V4.92188C17.3438 4.92188 15.9705 4.6875 14.6576 4.6875C11.9165 4.6875 10.125 6.34875 10.125 9.35625V12H7.07812V15.4688H10.125V23.8542C10.736 23.95 11.3621 24 12 24C12.6379 24 13.264 23.95 13.875 23.8542V15.4688H16.6711Z"
-        fill="#FFFFFF"
-      />
-    </Svg>
-  );
-}
-
-function GoogleBrandIcon() {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M5.31891 14.5066L4.4835 17.6252L1.43011 17.6898C0.517594 15.9973 0 14.0609 0 12.0031C0 10.0132 0.483938 8.13667 1.34175 6.48438H1.34241L4.06078 6.98275L5.25159 9.68481C5.00236 10.4114 4.86652 11.1914 4.86652 12.0031C4.86661 12.8839 5.02617 13.7279 5.31891 14.5066Z"
-        fill="#FBBB00"
-      />
-      <Path
-        d="M23.7921 9.75781C23.93 10.4837 24.0018 11.2334 24.0018 11.9996C24.0018 12.8587 23.9115 13.6967 23.7394 14.5051C23.1553 17.2558 21.6289 19.6578 19.5144 21.3576L19.5137 21.3569L16.0898 21.1822L15.6052 18.1572C17.0083 17.3343 18.1048 16.0466 18.6823 14.5051H12.2656V9.75781H18.776H23.7921Z"
-        fill="#518EF8"
-      />
-      <Path
-        d="M19.5114 21.3538L19.5121 21.3545C17.4556 23.0074 14.8433 23.9965 11.9996 23.9965C7.42969 23.9965 3.45652 21.4422 1.42969 17.6833L5.31848 14.5C6.33187 17.2046 8.94089 19.1299 11.9996 19.1299C13.3143 19.1299 14.546 18.7745 15.6029 18.154L19.5114 21.3538Z"
-        fill="#28B446"
-      />
-      <Path
-        d="M19.6616 2.76262L15.7741 5.94525C14.6803 5.26153 13.3872 4.86656 12.002 4.86656C8.87408 4.86656 6.21627 6.88017 5.25364 9.68175L1.34441 6.48131H1.34375C3.34091 2.63077 7.36419 0 12.002 0C14.9136 0 17.5833 1.03716 19.6616 2.76262Z"
-        fill="#F14336"
-      />
-    </Svg>
-  );
-}
-
-function LineBrandIcon() {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M19.3627 9.86356C19.4475 9.86064 19.5319 9.8748 19.611 9.90521C19.6901 9.93561 19.7623 9.98163 19.8233 10.0405C19.8842 10.0994 19.9327 10.17 19.9658 10.248C19.9989 10.326 20.016 10.4099 20.016 10.4947C20.016 10.5794 19.9989 10.6633 19.9658 10.7414C19.9327 10.8194 19.8842 10.89 19.8233 10.9489C19.7623 11.0077 19.6901 11.0538 19.611 11.0842C19.5319 11.1146 19.4475 11.1287 19.3627 11.1258H17.6085V12.2508H19.3627C19.448 12.2466 19.5331 12.2598 19.6131 12.2896C19.6931 12.3193 19.7662 12.365 19.828 12.4238C19.8897 12.4827 19.9389 12.5535 19.9725 12.6319C20.0062 12.7103 20.0235 12.7947 20.0235 12.8801C20.0235 12.9654 20.0062 13.0498 19.9725 13.1282C19.9389 13.2067 19.8897 13.2774 19.828 13.3363C19.7662 13.3951 19.6931 13.4408 19.6131 13.4705C19.5331 13.5003 19.448 13.5135 19.3627 13.5093H16.98C16.8134 13.5087 16.6539 13.4422 16.5362 13.3243C16.4186 13.2063 16.3524 13.0466 16.3522 12.8801V8.11006C16.3522 7.76281 16.6335 7.47781 16.98 7.47781H19.3673C19.5292 7.48618 19.6817 7.55653 19.7932 7.67429C19.9047 7.79204 19.9666 7.94818 19.9662 8.11035C19.9657 8.27251 19.9028 8.42828 19.7906 8.54537C19.6784 8.66247 19.5255 8.73191 19.3635 8.73931H17.6092V9.86431L19.3627 9.86356ZM15.5123 12.8793C15.5109 13.0464 15.4436 13.2061 15.325 13.3238C15.2065 13.4415 15.0463 13.5076 14.8793 13.5078C14.7803 13.5088 14.6826 13.4867 14.5937 13.4434C14.5048 13.4 14.4272 13.3366 14.367 13.2581L11.9257 9.93781V12.8786C11.9257 13.0454 11.8595 13.2055 11.7414 13.3235C11.6234 13.4415 11.4634 13.5078 11.2965 13.5078C11.1296 13.5078 10.9696 13.4415 10.8516 13.3235C10.7335 13.2055 10.6672 13.0454 10.6672 12.8786V8.10856C10.6672 7.83931 10.8435 7.59781 11.097 7.51156C11.1598 7.49011 11.2257 7.47921 11.292 7.47931C11.487 7.47931 11.667 7.58506 11.7878 7.73356L14.2485 11.0613V8.10856C14.2485 7.76131 14.5297 7.47631 14.8778 7.47631C15.2257 7.47631 15.5107 7.76131 15.5107 8.10856L15.5123 12.8793ZM9.77025 12.8793C9.76946 13.0466 9.70239 13.2068 9.58375 13.3247C9.4651 13.4426 9.30454 13.5088 9.13725 13.5086C8.9712 13.5072 8.81242 13.4403 8.69543 13.3225C8.57843 13.2046 8.51269 13.0454 8.5125 12.8793V8.10931C8.5125 7.76206 8.79375 7.47706 9.14175 7.47706C9.48975 7.47706 9.771 7.76206 9.771 8.10931L9.77025 12.8793ZM7.305 13.5086H4.91775C4.75064 13.5082 4.59042 13.4419 4.4719 13.3241C4.35339 13.2062 4.28613 13.0464 4.28475 12.8793V8.10931C4.28475 7.76206 4.56975 7.47706 4.91775 7.47706C5.26575 7.47706 5.547 7.76206 5.547 8.10931V12.2501H7.305C7.47189 12.2501 7.63194 12.3164 7.74995 12.4344C7.86795 12.5524 7.93425 12.7124 7.93425 12.8793C7.93425 13.0462 7.86795 13.2063 7.74995 13.3243C7.63194 13.4423 7.47189 13.5086 7.305 13.5086ZM24 10.3121C24 4.94131 18.6128 0.570312 12 0.570312C5.38725 0.570312 0 4.94131 0 10.3121C0 15.1248 4.26975 19.1561 10.035 19.9218C10.4257 20.0036 10.9567 20.1798 11.094 20.5121C11.2148 20.8121 11.172 21.2771 11.133 21.5943L10.9688 22.6136C10.9215 22.9143 10.7265 23.7978 12.0157 23.2586C13.3088 22.7193 18.9338 19.1808 21.453 16.2813C23.1758 14.3951 24 12.4571 24 10.3121Z"
-        fill="#00C500"
-      />
-    </Svg>
-  );
-}
-
-function TelegramBrandIcon() {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Defs>
-        <LinearGradient id="telegramBrandGradient" x1="12" x2="12" y1="0" y2="24">
-          <Stop stopColor="#2AABEE" />
-          <Stop offset="1" stopColor="#229ED9" />
-        </LinearGradient>
-      </Defs>
-      <Path
-        d="M12 0C8.81812 0 5.76375 1.26506 3.51562 3.51469C1.2652 5.76522 0.000643966 8.81734 0 12C0 15.1813 1.26562 18.2357 3.51562 20.4853C5.76375 22.7349 8.81812 24 12 24C15.1819 24 18.2362 22.7349 20.4844 20.4853C22.7344 18.2357 24 15.1813 24 12C24 8.81869 22.7344 5.76431 20.4844 3.51469C18.2362 1.26506 15.1819 0 12 0Z"
-        fill="url(#telegramBrandGradient)"
-      />
-      <Path
-        d="M5.43477 11.876C8.93352 10.352 11.266 9.34723 12.4323 8.86173C15.766 7.47554 16.4579 7.23479 16.9098 7.22663C17.0091 7.22504 17.2304 7.2496 17.3748 7.36632C17.4948 7.46476 17.5285 7.59788 17.5454 7.69135C17.5604 7.78473 17.581 7.99754 17.5641 8.16367C17.3841 10.0612 16.6023 14.6658 16.2048 16.7911C16.0379 17.6904 15.706 17.9919 15.3854 18.0213C14.6879 18.0854 14.1591 17.5608 13.4841 17.1185C12.4285 16.426 11.8323 15.9952 10.8066 15.3196C9.62165 14.5389 10.3904 14.1097 11.0654 13.4084C11.2416 13.2249 14.3129 10.432 14.371 10.1787C14.3785 10.147 14.386 10.0289 14.3148 9.96666C14.2454 9.90423 14.1423 9.9256 14.0673 9.94248C13.9604 9.96648 12.2748 11.0817 9.00477 13.288C8.52665 13.6169 8.09352 13.7772 7.70352 13.7688C7.27602 13.7596 6.45102 13.5265 5.8379 13.3274C5.0879 13.0831 4.48977 12.9539 4.54227 12.539C4.56852 12.323 4.86665 12.1019 5.43477 11.876Z"
-        fill="#FFFFFF"
-      />
-    </Svg>
-  );
-}
-
-function AppleBrandIcon({ fill }: { fill: string }) {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M21.2798 18.424C20.932 19.2275 20.5203 19.9672 20.0433 20.6472C19.393 21.5743 18.8606 22.216 18.4503 22.5724C17.8143 23.1573 17.1329 23.4568 16.4031 23.4739C15.8792 23.4739 15.2475 23.3248 14.5121 23.0224C13.7742 22.7214 13.0962 22.5724 12.4762 22.5724C11.826 22.5724 11.1286 22.7214 10.3827 23.0224C9.63565 23.3248 9.03383 23.4824 8.5737 23.498C7.87393 23.5278 7.17643 23.2197 6.4802 22.5724C6.03583 22.1848 5.48002 21.5204 4.81417 20.5791C4.09977 19.5739 3.51244 18.4084 3.05231 17.0795C2.55953 15.6442 2.3125 14.2543 2.3125 12.9087C2.3125 11.3673 2.64556 10.0379 3.31269 8.92385C3.83698 8.029 4.53449 7.32312 5.40747 6.80493C6.28045 6.28674 7.2237 6.02267 8.23951 6.00578C8.79532 6.00578 9.5242 6.1777 10.43 6.51559C11.3332 6.85462 11.9131 7.02655 12.1674 7.02655C12.3575 7.02655 13.0018 6.82552 14.094 6.42473C15.1268 6.05305 15.9985 5.89916 16.7126 5.95978C18.6477 6.11595 20.1015 6.87876 21.0683 8.25303C19.3377 9.30163 18.4816 10.7703 18.4986 12.6544C18.5142 14.122 19.0466 15.3432 20.0929 16.3129C20.5671 16.7629 21.0967 17.1107 21.6859 17.3578C21.5581 17.7283 21.4232 18.0832 21.2798 18.424ZM16.8418 0.960131C16.8418 2.11039 16.4216 3.18439 15.5839 4.17847C14.5731 5.36023 13.3505 6.04311 12.0246 5.93536C12.0077 5.79736 11.9979 5.65213 11.9979 5.49951C11.9979 4.39526 12.4786 3.21349 13.3323 2.24724C13.7585 1.75801 14.3005 1.35122 14.9579 1.02671C15.6138 0.707053 16.2342 0.530273 16.8177 0.5C16.8347 0.653772 16.8418 0.807554 16.8418 0.960116V0.960131Z"
-        fill={fill}
-      />
-    </Svg>
-  );
-}
-
-function XBrandIcon({ fill }: { fill: string }) {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M13.9379 10.392L21.5324 1.5H19.7324L13.1399 9.2205L7.87188 1.5H1.79688L9.76188 13.176L1.79688 22.5H3.59688L10.5599 14.346L16.1234 22.5H22.1984L13.9379 10.392ZM11.4734 13.278L10.6664 12.1155L4.24488 2.865H7.00938L12.1904 10.3305L12.9974 11.493L19.7339 21.198H16.9694L11.4734 13.278Z"
-        fill={fill}
-      />
-    </Svg>
-  );
-}
-
-function MicrosoftBrandIcon() {
-  return (
-    <Svg height={18} viewBox="0 0 18 18" width={18}>
-      <Path d="M8.55464 8.55464H0V0H8.55464V8.55464Z" fill="#F1511B" />
-      <Path d="M17.9999 8.55464H9.44531V0H17.9999V8.55464Z" fill="#80CC28" />
-      <Path d="M8.55443 18H0V9.44531H8.55443V18Z" fill="#00ADEF" />
-      <Path d="M17.9999 18H9.44531V9.44531H17.9999V18Z" fill="#FBBC09" />
-    </Svg>
-  );
-}
-
-function WalletConnectBrandIcon() {
-  return (
-    <Svg height={18} viewBox="0 0 18 18" width={18}>
-      <Rect fill="#3B99FC" height={18} rx={6} width={18} />
-      <Path
-        d="M3.6842 6.10975C6.6192 3.29675 11.3792 3.29675 14.3142 6.10975L14.6672 6.44875C14.702 6.48148 14.7298 6.52099 14.7487 6.56484C14.7677 6.6087 14.7775 6.65597 14.7775 6.70375C14.7775 6.75153 14.7677 6.7988 14.7487 6.84266C14.7298 6.88651 14.702 6.92602 14.6672 6.95875L13.4592 8.11675C13.4232 8.15064 13.3756 8.16952 13.3262 8.16952C13.2768 8.16952 13.2292 8.15064 13.1932 8.11675L12.7072 7.65075C10.6592 5.68775 7.3392 5.68775 5.2912 7.65075L4.7712 8.14875C4.73521 8.18264 4.68764 8.20152 4.6382 8.20152C4.58876 8.20152 4.54119 8.18264 4.5052 8.14875L3.2962 6.99175C3.26139 6.95902 3.23365 6.91951 3.21469 6.87566C3.19572 6.8318 3.18594 6.78453 3.18594 6.73675C3.18594 6.68897 3.19572 6.6417 3.21469 6.59784C3.23365 6.55399 3.26139 6.51448 3.2962 6.48175L3.6842 6.10975ZM16.8142 8.50575L17.8892 9.53575C17.924 9.56848 17.9518 9.60799 17.9707 9.65184C17.9897 9.6957 17.9995 9.74297 17.9995 9.79075C17.9995 9.83853 17.9897 9.8858 17.9707 9.92966C17.9518 9.97351 17.924 10.013 17.8892 10.0457L13.0392 14.6938C12.9671 14.7608 12.8722 14.7981 12.7737 14.7981C12.6752 14.7981 12.5804 14.7608 12.5082 14.6938L9.0652 11.3947C9.04726 11.3781 9.02368 11.3688 8.9992 11.3688C8.97472 11.3688 8.95114 11.3781 8.9332 11.3947L5.4912 14.6947C5.419 14.7621 5.32394 14.7995 5.2252 14.7995C5.12647 14.7995 5.03141 14.7621 4.9592 14.6947L0.109201 10.0448C0.0747049 10.012 0.0472318 9.97266 0.0284572 9.92899C0.00968253 9.88532 0 9.83828 0 9.79075C0 9.74322 0.00968253 9.69618 0.0284572 9.65251C0.0472318 9.60884 0.0747049 9.56945 0.109201 9.53675L1.1852 8.50575C1.25702 8.43803 1.35199 8.40031 1.4507 8.40031C1.54941 8.40031 1.64439 8.43803 1.7162 8.50575L5.1582 11.8047C5.1762 11.8217 5.19998 11.8311 5.2247 11.8311C5.24942 11.8311 5.27321 11.8217 5.2912 11.8047L8.7332 8.50475C8.80507 8.43674 8.90026 8.39884 8.9992 8.39884C9.09815 8.39884 9.19333 8.43674 9.2652 8.50475L12.7072 11.8047C12.7252 11.8217 12.749 11.8311 12.7737 11.8311C12.7984 11.8311 12.8222 11.8217 12.8402 11.8047L16.2822 8.50475C16.3544 8.43769 16.4492 8.40042 16.5477 8.40042C16.6462 8.40042 16.741 8.43769 16.8132 8.50475"
-        fill="#FFFFFF"
-      />
-    </Svg>
-  );
-}
-
-function createAuthScreenStyles(colors: ThemeColors) {
-  return StyleSheet.create({
-  viewport: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    flex: 1,
-  },
-  shell: {
-    backgroundColor: colors.background,
-    flex: 1,
-    width: "100%",
-  },
-  desktopShell: {
-    maxWidth: "100%",
-  },
-  phoneFrame: {
-    maxWidth: mobileShellLayout.bottomNavMaxWidth,
-  },
-  tabletFrame: {
-    alignSelf: "center",
-    maxWidth: mobileShellLayout.tabletContentMaxWidth,
-    width: "100%",
-  },
-  page: {
-    flexGrow: 1,
-  },
-  pageDesktop: {
-    alignItems: "center",
-    paddingHorizontal: authDesktopPageHorizontalPadding,
-  },
-  pageMobile: {
-    paddingBottom: mobileShellLayout.bottomNavClearance,
-    paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
-  },
-  pageAuthMobile: {
-    // Floating nav + Wallet FAB (#992) covered Facebook/LINE on Seeker Chrome.
-    // Clearance + FAB overhang keeps the full social grid tappable.
-    paddingBottom: mobileShellLayout.bottomNavClearance + mobileShellLayout.authSocialFabClearance,
-    paddingHorizontal: 20,
-  },
-  pageAuthTablet: {
-    paddingHorizontal: mobileShellLayout.tabletContentHorizontalPadding,
-  },
-  authLayout: {
-    alignItems: "center",
-    alignSelf: "center",
-    gap: 28,
-    maxWidth: webAuthPage.desktop.maxWidth,
-    width: "100%",
-  },
-  authLayoutDesktop: {
-    alignItems: "stretch",
-    flexDirection: "row",
-    gap: webAuthPage.desktop.contentGap,
-    justifyContent: "center",
-  },
-  desktopFooter: {
-    // Push the footer to the bottom of the (flex-grow) scroll content so there's no grey shell gap
-    // below it when the auth content is shorter than the viewport — absorbs free space above instead.
-    marginTop: "auto",
-    width: "100%",
-  },
-  heroFrame: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 2,
-    height: webAuthPage.desktop.cardHeight,
-    maxWidth: webAuthPage.desktop.heroWidth,
-    overflow: "hidden",
-    width: webAuthPage.desktop.heroWidth,
-  },
-  heroImage: {
-    height: "100%",
-    width: "100%",
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 2,
-    overflow: "hidden",
-  },
-  cardDesktop: {
-    // #1228 — minHeight, not height. A fixed 690 (the hero frame's size) plus
-    // `card`'s overflow:hidden cropped the bottom of the form once it grew past
-    // the design's original length: country + phone + BOTH consents (privacy +
-    // the Thai age attestation, which wraps) + Sign in + email link + divider +
-    // two social buttons. The page ScrollView scrolls the page, not the card
-    // interior, so the clipped social buttons were unreachable — a sign-in
-    // blocker. The card now grows; `heroFrame` keeps the fixed 690 and the row's
-    // align-items:stretch leaves it alone because its height is not auto.
-    minHeight: webAuthPage.desktop.cardHeight,
-    maxWidth: webAuthPage.desktop.formCardWidth,
-    width: webAuthPage.desktop.formCardWidth,
-  },
-  cardStacked: {
-    maxWidth: webAuthPage.desktop.formCardWidth,
-    width: "100%",
-  },
-  cardMobile: {
-    backgroundColor: colors.background,
-    borderRadius: 0,
-    borderWidth: 0,
-    overflow: "visible",
-  },
-  cardStackedTablet: {
-    maxWidth: "100%",
-    width: "100%",
-  },
-  // Deliberately warning-coloured and unmistakably "not product UI" — this card
-  // only ever renders on a local developer build (see mockSignIn.ts).
-  mockSignInCard: {
-    alignItems: "center",
-    borderColor: "#B45309",
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 8,
-    marginBottom: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    width: "100%",
-  },
-  mockSignInKicker: {
-    color: "#D97706",
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-  },
-  mockSignInButton: {
-    alignItems: "center",
-    borderColor: "#B45309",
-    borderRadius: 999,
-    borderWidth: 1,
-    justifyContent: "center",
-    minHeight: 40,
-    paddingHorizontal: 20,
-    width: "100%",
-  },
-  mockSignInButtonText: {
-    color: "#D97706",
-    fontSize: 17,
-    fontWeight: "600",
-  },
-  mockSignInHint: {
-    color: colors.muted,
-    fontSize: 13,
-    textAlign: "center",
-  },
-  cardInner: {
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "flex-start",
-    // Equal on all four sides. paddingBottom was absent, so it resolved to 0 and
-    // the social grid sat flush against the card's bottom edge while the sides
-    // held 40 — measured 2px of clearance at the bottom against 32 at the top.
-    paddingBottom: 40,
-    paddingHorizontal: 40,
-    paddingTop: 40,
-  },
-  cardInnerMobile: {
-    // The mobile card is continuous with the page, so the page owns the only
-    // horizontal gutter instead of compounding 20px + 16px insets.
-    paddingBottom: 24,
-    paddingHorizontal: 0,
-    paddingTop: 0,
-  },
-  cardInnerTablet: {
-    // Same fix at the tablet scale: bottom was missing entirely.
-    paddingBottom: 32,
-    paddingHorizontal: 32,
-    paddingTop: 32,
-  },
-  brandBlock: {
-    alignItems: "center",
-    gap: 8,
-    paddingBottom: 32,
-    width: "100%",
-  },
-  brandBlockMobile: {
-    gap: 4,
-    paddingBottom: 24,
-  },
-  lineAppLoginNotice: {
-    backgroundColor: colors.warningSoft,
-    borderColor: pickThemed(colors, "#F0D9A8", "#6B5A2E"),
-    borderRadius: 14,
-    borderWidth: 1,
-    gap: 4,
-    marginBottom: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    width: "100%",
-  },
-  lineAppLoginNoticeTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 20,
-  },
-  lineAppLoginNoticeBody: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "500",
-    lineHeight: 18,
-  },
-  authProviderErrorBanner: {
-    alignItems: "flex-start",
-    backgroundColor: pickThemed(colors, "#FEF2F2", "#3F1D1D"),
-    borderColor: colors.danger,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    width: "100%",
-  },
-  authProviderErrorBannerCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  authProviderErrorBannerTitle: {
-    color: colors.danger,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 20,
-  },
-  authProviderErrorBannerBody: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "500",
-    lineHeight: 18,
-  },
-  authProviderErrorBannerDismiss: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "600",
-    lineHeight: 18,
-    paddingTop: 2,
-  },
-  formLogo: {
-    borderRadius: 14,
-    height: 56,
-    width: 56,
-  },
-  formLogoMobile: {
-    marginBottom: 8,
-  },
-  formTitle: {
-    color: "#00CC99",
-    fontFamily: typography.family,
-    fontSize: 28,
-    fontWeight: "600",
-    letterSpacing: 0,
-    lineHeight: 32.5,
-  },
-  formSubtitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "400",
-    lineHeight: 17.875,
-  },
-  formStack: {
-    gap: 14,
-    width: "100%",
-    // Lift the whole phone-form container above its sibling sections (divider, social buttons)
-    // so the country menu — trapped inside this stacking context — can overlay the items below it.
-    zIndex: 20,
-  },
-  formStackMobile: {
-    gap: 16,
-  },
-  countryRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 56,
-    width: "100%",
-    // Lift the whole row (a flex item) above later fields so the floating country
-    // menu wins hit-testing — not just paint order — over the phone field below it.
-    zIndex: 30,
-  },
-  countryRowMobile: {
-    alignItems: "stretch",
-    flexDirection: "column",
-    gap: 8,
-    justifyContent: "flex-start",
-    minHeight: 84,
-  },
-  fieldGroup: {
-    gap: 8,
-    width: "100%",
-  },
-  fieldLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "500",
-    lineHeight: 19.25,
-  },
-  countrySelect: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: "#56D4AA",
-    borderRadius: 16,
-    borderWidth: 2,
-    flexDirection: "row",
-    gap: 8,
-    height: 56,
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    width: 208,
-  },
-  countrySelectMobile: {
-    backgroundColor: colors.field,
-    borderColor: colors.controlLine,
-    height: CONTROL_HEIGHT,
-    width: "100%",
-  },
-  countrySelectWrap: {
-    position: "relative",
-    zIndex: 50,
-  },
-  // Tap-catcher behind the country menu (sits above the form fields at z:0, below the
-  // country row at z:30 so menu items stay tappable). Closes the menu on outside tap —
-  // the native counterpart to the web document listeners.
-  countryMenuBackdrop: {
-    bottom: 0,
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-    zIndex: 25,
-  },
-  countrySelectWrapMobile: {
-    width: "100%",
-  },
-  countrySelectOpen: {
-    borderColor: "#00CC99",
-  },
-  countryMenu: {
-    backgroundColor: colors.card,
-    borderColor: "#E6E8EC",
-    borderRadius: 16,
-    borderWidth: 1.5,
-    elevation: 12,
-    left: 0,
-    paddingVertical: 6,
-    position: "absolute",
-    right: 0,
-    top: 64,
-    zIndex: 50,
-  },
-  countryMenuItem: {
-    alignItems: "center",
-    borderRadius: 12,
-    flexDirection: "row",
-    gap: 10,
-    marginHorizontal: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-  },
-  countryMenuItemSelected: {
-    backgroundColor: pickThemed(colors, "#ECFDF5", colors.primarySoft),
-  },
-  countryMenuFlag: {
-    fontSize: 22,
-    lineHeight: 22,
-  },
-  countryMenuLabel: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 17,
-    fontWeight: "500",
-    lineHeight: 20,
-  },
-  countryMenuDial: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "500",
-    lineHeight: 18,
-  },
-  countryMenuCheckSpacer: {
-    height: 16,
-    width: 16,
-  },
-  countryFlag: {
-    fontSize: 22,
-    lineHeight: 22,
-  },
-  countryText: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 17,
-    fontWeight: "400",
-    lineHeight: 23,
-  },
-  phoneRow: {
-    flexDirection: "row",
-    gap: 8,
-    width: "100%",
-  },
-  dialCodeBox: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.controlLine,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    height: 48,
-    justifyContent: "center",
-    width: 100,
-  },
-  dialCodeBoxMobile: {
-    backgroundColor: colors.field,
-    borderColor: colors.controlLine,
-    height: CONTROL_HEIGHT,
-    width: 80,
-  },
-  dialCodeText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 17,
-    fontWeight: "400",
-    lineHeight: 23,
-  },
-  emailStack: {
-    gap: 12,
-    width: "100%",
-  },
-  emailField: {
-    backgroundColor: colors.card,
-    borderColor: colors.controlLine,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.label,
-    fontWeight: "400",
-    height: 48,
-    paddingHorizontal: 16,
-    width: "100%",
-  },
-  emailFieldMobile: {
-    backgroundColor: colors.field,
-    borderColor: colors.controlLine,
-    height: 54,
-  },
-  phoneInput: {
-    backgroundColor: colors.card,
-    borderColor: colors.controlLine,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: typography.label,
-    fontWeight: "400",
-    height: 48,
-    lineHeight: 23,
-    minWidth: 0,
-    // Web: kill the browser's default focus ring (the OS-accent-tinted UA outline that renders orange);
-    // focus is conveyed by the brand-green border below instead.
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 16,
-  },
-  phoneInputMobile: {
-    backgroundColor: colors.field,
-    borderColor: colors.controlLine,
-    height: CONTROL_HEIGHT,
-  },
-  phoneInputFocused: {
-    borderColor: "#00CC99",
-  },
-  privacyWrap: {
-    // flex-start on BOTH axes. `center` made the left text origin depend on content
-    // width, so the 1-line privacy row and the 3-line age row started at different x
-    // positions, and the checkbox floated against the middle of the wrapped block
-    // instead of its first line.
-    alignItems: "flex-start",
-    borderColor: colors.border,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    columnGap: 10,
-    flexDirection: "row",
-    justifyContent: "flex-start",
-    minHeight: 48,
-    // Web: kill the browser's default focus ring (the OS-accent-tinted UA outline
-    // that renders orange). An amber ring on a legal-consent row reads as a
-    // validation error — same reset every other pressable in this screen uses.
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    width: "100%",
-  },
-  // #1477 — applied to the ROW, never the checkbox box: auth-consent-rows.render
-  // asserts the two rows keep identical box metrics, and a border-width change on
-  // the 22px box would break that as well as shifting the copy.
-  privacyWrapError: {
-    borderColor: colors.danger,
-  },
-  consentErrorText: {
-    color: colors.danger,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-    lineHeight: 18,
-  },
-  privacyWrapMobile: {
-    alignItems: "flex-start",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
-    minHeight: 64,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-  },
-  checkboxHitArea: {
-    // Sized to the box itself so the checkbox tops out level with the first line of
-    // copy. The whole row is the MotionPressable, so the tap target is the row —
-    // this wrapper is purely for alignment and never needed to be 32px.
-    alignItems: "center",
-    height: 22,
-    justifyContent: "center",
-    width: 22,
-  },
-  legalConsentCheckboxControl: {
-    alignItems: "center",
-    height: 44,
-    justifyContent: "center",
-    marginHorizontal: -11,
-    marginVertical: -11,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    width: 44,
-  },
-  checkbox: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    // Themed: the old hardcoded #D0D5DD is a light blue-grey that stayed light in
-    // dark mode, where it read as a bright outline. `controlLine` is the 3:1
-    // ring WCAG 1.4.11 asks of an empty checkbox (#2524).
-    borderColor: colors.controlLine,
-    borderRadius: 7,
-    borderWidth: 2,
-    height: 22,
-    justifyContent: "center",
-    width: 22,
-  },
-  checkboxChecked: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  checkboxFocused: {
-    borderColor: colors.primary,
-  },
-  privacyCopy: {
-    alignItems: "center",
-    flexDirection: "row",
-    // RNW's View defaults to flexShrink: 0, so without this the copy refused to wrap
-    // inside the row on the tablet/desktop branch (only privacyCopyMobile set flex).
-    flex: 1,
-    flexWrap: "wrap",
-  },
-  privacyCopyMobile: {
-    flex: 1,
-    flexWrap: "wrap",
-    minHeight: 32,
-  },
-  privacyText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "400",
-    lineHeight: 18,
-  },
-  privacyLink: {
-    color: pickThemed(colors, "#3E3E3E", colors.link),
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "600",
-    lineHeight: 18,
-  },
-  primaryAction: {
-    alignItems: "center",
-    alignSelf: "stretch",
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    height: 48,
-    justifyContent: "center",
-    marginTop: 6,
-    width: "100%",
-  },
-  primaryActionMobile: {
-    borderRadius: radii.chip,
-    height: CONTROL_HEIGHT,
-    width: "100%",
-  },
-  primaryActionDisabled: {
-    backgroundColor: pickThemed(colors, "#ECECEC", colors.fieldMuted),
-  },
-  primaryActionText: {
-    color: colors.onPrimary,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "400",
-    lineHeight: 20,
-  },
-  primaryActionTextMobile: {
-    // Teal CTA — white label (founder Seeker, 2026-07-27). Ink #053B30 failed contrast.
-    color: colors.white,
-    fontWeight: "600",
-  },
-  primaryActionTextDisabled: {
-    color: pickThemed(colors, "#9A9A9A", colors.muted),
-  },
-  otpStack: {
-    alignItems: "center",
-    gap: 14,
-    width: "100%",
-  },
-  otpIntro: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "400",
-    lineHeight: 21,
-    textAlign: "center",
-  },
-  otpPhoneRow: {
-    alignItems: "center",
-    gap: 4,
-  },
-  otpSentTo: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  otpPhone: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 17,
-    fontWeight: "800",
-  },
-  changePhoneButton: {
-    // Centered like the rest of the auth card — pinned by mobile-nav-coverage.
-    alignSelf: "center",
-    justifyContent: "center",
-    minHeight: 44,
-  },
-  phoneOtpTransitionDisabled: {
-    opacity: 0.45,
-  },
-  changePhoneText: {
-    color: colors.primary,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "400",
-    textDecorationLine: "underline",
-  },
-  // Right-aligned under the password field, like a standard reset affordance.
-  forgotPasswordButton: {
-    alignSelf: "flex-end",
-    justifyContent: "center",
-    minHeight: 32,
-  },
-  forgotPasswordText: {
-    color: colors.primary,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "500",
-  },
-  // #1865 — reset-sent confirmation. Styled as a quiet inset panel rather than an
-  // alert surface: nothing has gone wrong, and a danger-toned block next to a
-  // sign-in form reads as a failure.
-  resetSentCooldownRow: {
-    alignItems: "center",
-    alignSelf: "flex-end",
-    flexDirection: "row",
-    gap: 4,
-  },
-  resetSentCooldownLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "400",
-    lineHeight: 18,
-  },
-  resetSentCooldownValue: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "700",
-    lineHeight: 18,
-  },
-  resetSentPanel: {
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 6,
-    padding: 12,
-    width: "100%",
-  },
-  resetSentTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 19,
-  },
-  resetSentDestinationRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-  },
-  resetSentLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-    lineHeight: 18,
-  },
-  resetSentDestination: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "800",
-    lineHeight: 18,
-  },
-  resetSentHint: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "400",
-    lineHeight: 18,
-  },
-  otpInputWrap: {
-    height: 48,
-    position: "relative",
-    width: "100%",
-  },
-  otpHiddenInput: {
-    bottom: 0,
-    color: "transparent",
-    left: 0,
-    opacity: 0.02,
-    position: "absolute",
-    right: 0,
-    top: 0,
-    zIndex: 2,
-  },
-  otpBoxRow: {
-    flexDirection: "row",
-    gap: 8,
-    height: 48,
-    pointerEvents: "none",
-    width: "100%",
-  },
-  otpBox: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.controlLine,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    flex: 1,
-    justifyContent: "center",
-  },
-  otpBoxFilled: {
-    borderColor: colors.primary,
-  },
-  otpBoxActive: {
-    borderColor: "#56D4AA",
-    borderWidth: 2,
-  },
-  otpBoxError: {
-    borderColor: colors.danger,
-  },
-  otpBoxText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "800",
-  },
-  otpError: {
-    color: colors.danger,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-    lineHeight: 18,
-    textAlign: "center",
-  },
-  resendRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    justifyContent: "center",
-  },
-  resendText: {
-    color: colors.primary,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "400",
-  },
-  resendTextDisabled: {
-    opacity: 0.45,
-  },
-  resendCountdown: {
-    color: colors.textSoft,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontVariant: ["tabular-nums"],
-    fontWeight: "400",
-  },
-  socialBlock: {
-    gap: 14,
-    marginTop: 20,
-    width: "100%",
-  },
-  socialBlockMobile: {
-    marginTop: 20,
-  },
-  dividerRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 10,
-    width: "100%",
-  },
-  dividerLine: {
-    backgroundColor: colors.border,
-    flex: 1,
-    height: 1,
-  },
-  dividerText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "400",
-    lineHeight: 16,
-  },
-  dividerTextMobile: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.2,
-  },
-  socialStackDesktop: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    width: "100%",
-  },
-  socialGridMobile: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    justifyContent: "space-between",
-    width: "100%",
-  },
-  socialButton: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1.5,
-    gap: 4,
-    height: 60,
-    justifyContent: "center",
-    minWidth: 0,
-    paddingHorizontal: 10,
-    width: 112,
-  },
-  socialButtonRow: {
-    alignItems: "center",
-    // Two-per-row wrap (46% basis + grow): 4 providers lay out as 2 rows of 2
-    // so the "Continue with X" label has room instead of truncating to "Conti…".
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: "46%",
-    flexDirection: "row",
-    gap: 12,
-    height: 52,
-    justifyContent: "flex-start",
-    paddingHorizontal: 18,
-    width: undefined,
-  },
-  socialButtonHovered: {
-    borderColor: "#56D4AA",
-  },
-  consentStandingHintText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-  socialButtonDisabled: {
-    opacity: 0.55,
-  },
-  socialButtonMobile: {
-    // Equal gap on all four sides: the base block supplies paddingHorizontal 10
-    // and the matching vertical pad is added here. The base `height: 60` must be
-    // cleared too — a fixed height props the box open and centres the content
-    // inside it, which measured ~6pt above the icon against ~13pt below the
-    // label. With the height released the box is content + 10 all round.
-    height: undefined,
-    paddingVertical: 10,
-    // Elastic, not a fixed `width: "48%"`. The basis keeps the two-column intent
-    // and `flexGrow` closes whatever is left over, so the row follows the
-    // provider count with no threshold constant to keep in step with the
-    // registry: 2 providers split the row, 3 wrap as two plus one stretched, 4
-    // form a clean 2x2. A fixed 48% left a lone provider in half a row with dead
-    // space beside it, which is what shipped once native was filtered to Google
-    // only (2026-08-13). One provider takes the row variant instead — see
-    // `socialButtonRowMobile`.
-    flexBasis: "48%",
-    flexGrow: 1,
-  },
-  socialButtonRowMobile: {
-    // The solo case mirrors the Sign in button directly above it: full width,
-    // CONTROL_HEIGHT, pill radius. Applied AFTER `socialButtonMobile` because
-    // that block clears the height and pins the two-column basis, both of which
-    // have to be undone here. Card background and border stay — this is the
-    // secondary action, so it must not read as a second primary button.
-    borderRadius: radii.chip,
-    flexBasis: "100%",
-    height: CONTROL_HEIGHT,
-    paddingVertical: 0,
-  },
-  socialLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "500",
-    lineHeight: 16,
-    textAlign: "center",
-    width: "100%",
-  },
-  socialLabelRow: {
-    color: colors.ink,
-    flex: 1,
-    fontSize: 17,
-    fontWeight: "400",
-    lineHeight: 20,
-    textAlign: "left",
-    width: undefined,
-  },
-  modeLink: {
-    alignItems: "center",
-    minHeight: 44,
-    justifyContent: "center",
-    marginTop: 16,
-  },
-  modeLinkText: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: typography.bodyWeight,
-  },
-});
-}
-
 function resolvePostLoginPath(
   callbackUrlParam: string | string[] | undefined,
   isNewUser: boolean,
@@ -4718,107 +2688,9 @@ function resolvePostLoginPath(
     : sanitized;
 }
 
-/** The D11 split under the view model's names (`providers.list` stays whole). */
-function splitWelcomeProviderGroups<T extends { id: string }>(
-  list: readonly T[],
-): { primaryProviders: T[]; moreProviders: T[] } {
-  const { primary, more } = splitWelcomeProviders(list);
-  return { primaryProviders: primary, moreProviders: more };
-}
-
 function normalizeSearchParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) {
     return value[0]?.trim() ?? "";
   }
   return value?.trim() ?? "";
-}
-
-/** Long enough that a six-character code is typed, short enough to feel live. */
-const WELCOME_INVITE_LOOKUP_DEBOUNCE_MS = 400;
-
-/*
- * Welcome v2 invite state: the same rules as the legacy InviteCodeField, lifted
- * to the screen so the "{name} invited you" banner can sit at the top of the
- * form while the code field waits, collapsed, further down.
- *
- * - An invite link opens the field with its code already in it, and the lookup
- *   runs exactly as for a typed code (one path, not two).
- * - A found code is written into the SAME store the link writes to, so every
- *   sign-in method picks it up.
- * - It never blocks signing up: a wrong code, a slow network or no answer and
- *   the member carries on.
- *
- * Inert (no reads, no lookups) while `enabled` is false.
- */
-function useWelcomeInviteCode(enabled: boolean) {
-  const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [inviter, setInviter] = useState<InviterCard | null>(null);
-  const [missed, setMissed] = useState(false);
-  // Guards a late answer from overwriting a newer one (a typo fix fires a
-  // second lookup while the first is still in flight).
-  const requestRef = useRef(0);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    let alive = true;
-    void peekPendingReferralId().then((pending) => {
-      const code = normalizeInviteCode(pending ?? "");
-      if (!alive || !isCompleteInviteCode(code)) {
-        return;
-      }
-      setTyped(code);
-      setOpen(true);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [enabled]);
-
-  const code = normalizeInviteCode(typed);
-  const ready = isCompleteInviteCode(code);
-
-  useEffect(() => {
-    if (!enabled || !open) {
-      return;
-    }
-    if (!ready) {
-      setChecking(false);
-      setInviter(null);
-      setMissed(false);
-      return;
-    }
-    const ticket = ++requestRef.current;
-    setChecking(true);
-    setMissed(false);
-    const timer = setTimeout(() => {
-      void lookUpInviter({ apiUrl: getMobileEnv().apiUrl, code }).then((found) => {
-        if (ticket !== requestRef.current) {
-          return;
-        }
-        setChecking(false);
-        setInviter(found);
-        setMissed(!found);
-        if (found) {
-          captureReferralId(code);
-        }
-      });
-    }, WELCOME_INVITE_LOOKUP_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [code, enabled, open, ready]);
-
-  const toggle = useCallback(() => setOpen((was) => !was), []);
-
-  return {
-    open,
-    toggle,
-    typed,
-    onChangeText: setTyped,
-    checking,
-    inviterName: inviter?.username ?? null,
-    missed,
-  };
 }
