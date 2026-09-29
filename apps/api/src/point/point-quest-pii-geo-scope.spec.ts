@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 import { PointService } from './point.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -24,15 +25,23 @@ function makeService(deps: {
     (deps.userModel ?? {}) as never,
     {} as never,
     (deps.conversionModel ?? {}) as never,
-    {} as never,
     { capture: jest.fn() } as never,
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     { record: jest.fn() } as never,
+    {} as never,
+  );
+}
+
+function makeLeaderboard(deps: {
+  userModel?: { find: jest.Mock };
+  conversionModel?: { find?: jest.Mock; aggregate?: jest.Mock };
+}) {
+  return new QuestLeaderboardService(
+    (deps.userModel ?? {}) as never,
+    {} as never,
+    (deps.conversionModel ?? {}) as never,
+    {} as never,
     {} as never,
   );
 }
@@ -68,7 +77,7 @@ describe('PointService quest PII geo scope', () => {
 
   it('returns no quest-list rows for an empty country assignment', async () => {
     const aggregate = jest.fn();
-    const service = makeService({ conversionModel: { aggregate } });
+    const service = makeLeaderboard({ conversionModel: { aggregate } });
 
     await expect(
       service.getQuestRankList(
@@ -83,7 +92,7 @@ describe('PointService quest PII geo scope', () => {
 
   it('scopes quest-list conversions to market before loading emails', async () => {
     const aggregate = jest.fn().mockResolvedValue([]);
-    const service = makeService({ conversionModel: { aggregate } });
+    const service = makeLeaderboard({ conversionModel: { aggregate } });
 
     await expect(
       service.getQuestRankList(
@@ -109,7 +118,7 @@ describe('PointService quest PII geo scope', () => {
     const find = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({ lean }),
     });
-    const service = makeService({ userModel: { find } });
+    const service = makeLeaderboard({ userModel: { find } });
     jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
       {
         user_id: TH_USER,
@@ -150,7 +159,7 @@ describe('PointService quest PII geo scope', () => {
 
   it('does not fetch users when the special-point assignment is empty', async () => {
     const find = jest.fn();
-    const service = makeService({ userModel: { find } });
+    const service = makeLeaderboard({ userModel: { find } });
     const leaderboard = jest.spyOn(service, 'getQuestRankListOfPoint');
 
     await expect(

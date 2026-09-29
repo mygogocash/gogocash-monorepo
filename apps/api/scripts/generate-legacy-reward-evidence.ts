@@ -21,7 +21,7 @@
  * orchestration + guardrails live in the exported runGenerate() (pure, IO
  * injected) so they are unit-tested in
  * src/tasks/generate-legacy-reward-evidence.cli.spec.ts. This file's main() is
- * only NestFactory bootstrap wiring the real Mongo/PointService IO deps.
+ * only NestFactory bootstrap wiring the real Mongo/QuestLeaderboardService IO deps.
  *
  * OPERATOR RUNBOOK (money-adjacent — run with maximum care):
  *   1. Run with CRON_ENABLED=false. main() bootstraps AppModule, which pulls in
@@ -49,7 +49,7 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { AppModule } from 'src/app.module';
 import { isQuestWinnerGeneratorEnabled } from 'src/common/quest-winner-generator-gate';
-import { PointService } from 'src/point/point.service';
+import { QuestLeaderboardService } from 'src/point/quest-leaderboard.service';
 import { deriveQuestStatus } from 'src/point/quest-status';
 import { Quest } from 'src/point/schemas/quest.schema';
 import {
@@ -188,7 +188,7 @@ export function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-/** Same one-liner as PointService.formatQuestDate (YYYY-MM-DD or ''). */
+/** Same one-liner as QuestLeaderboardService.formatQuestDate (YYYY-MM-DD or ''). */
 function formatQuestWindowDate(
   value: Date | string | null | undefined,
 ): string {
@@ -424,7 +424,7 @@ async function main() {
   });
   try {
     const questModel = app.get<Model<Quest>>(getModelToken(Quest.name));
-    const pointService = app.get(PointService);
+    const questLeaderboard = app.get(QuestLeaderboardService);
     const connection = app.get<Connection>(getConnectionToken());
 
     await runGenerate(options, {
@@ -433,11 +433,14 @@ async function main() {
           .findById(new Types.ObjectId(questId))
           .lean()) as GeneratorQuestDoc | null,
       fetchLeaderboard: (startDate, endDate) =>
-        pointService.getQuestRankListOfPoint(startDate, endDate) as Promise<
+        questLeaderboard.getQuestRankListOfPoint(startDate, endDate) as Promise<
           Array<{ user_id: unknown; point: number }>
         >,
       fetchSpecial: (startDate, endDate) =>
-        pointService.getSpacialPointNextRound(startDate, endDate) as Promise<
+        questLeaderboard.getSpacialPointNextRound(
+          startDate,
+          endDate,
+        ) as Promise<
           Array<{ user_id: unknown; special_point_next_round: number }>
         >,
       fetchExistingManifests: async (questId) => {

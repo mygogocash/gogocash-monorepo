@@ -5,7 +5,7 @@
  * (every other market). Affiliate networks in VN/PH/LA report conversions in
  * local currency (VND, PHP, ...), and before this module those rows fell
  * through every THB/USD fork downstream and were silently valued at ZERO
- * (see the quest-rank grouping in `point.service.ts`).
+ * (see the quest-rank grouping in `quest-leaderboard.service.ts`).
  *
  * Rules:
  * - THB/USD rows pass through untouched (canonical uppercase only).

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 import { PointController } from './point.controller';
 import { TasksService } from './tasksService';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
@@ -126,6 +128,10 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
   // TasksService) was vestigial.
   providers: [
     PointService,
+    // Split out of PointService (review F19): quest admin CRUD and the quest
+    // leaderboards. Same models and collaborators, own providers.
+    QuestAdminService,
+    QuestLeaderboardService,
     TasksService,
     QuestAutoCloseCron,
     JwtService,
@@ -155,7 +161,10 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
    * Nest cannot resolve it there, and an @Optional() injection point turns
    * that into a silent undefined — the settings would simply stop applying
    * on those paths, paying the old rate with nothing on screen to say so.
+   *
+   * QuestLeaderboardService is exported for WithdrawService, which reads the
+   * admin quest leaderboard before paying a quest winner.
    */
-  exports: [PointService, ReferralProgrammeService],
+  exports: [PointService, QuestLeaderboardService, ReferralProgrammeService],
 })
 export class PointModule {}

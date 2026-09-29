@@ -11,6 +11,8 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { ReferralProgrammeService } from './referral-programme.service';
@@ -43,7 +45,9 @@ describe('POST /point/create-quest multipart wiring (integration)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [PointController],
       providers: [
-        { provide: PointService, useValue: { createQuest } },
+        { provide: PointService, useValue: {} },
+        { provide: QuestAdminService, useValue: { createQuest } },
+        { provide: QuestLeaderboardService, useValue: {} },
         { provide: TasksService, useValue: {} },
         { provide: QuestMediaQaService, useValue: {} },
         { provide: QuestTaskCatalogService, useValue: {} },

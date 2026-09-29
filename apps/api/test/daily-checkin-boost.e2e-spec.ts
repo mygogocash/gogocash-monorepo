@@ -62,14 +62,9 @@ suite('Daily Rewards ad boost — real Mongo stress', () => {
       h.userModel,
       h.pointModel,
       null as never, // conversionModel: unused by addPointsToUser
-      null as never, // offerModel
       { capture: async () => undefined } as never,
       null as never, // questModel
       null as never, // socialRewardModel
-      null as never, // deeplinkModel
-      null as never, // membershipTierModel
-      null as never, // questMediaWrite
-      null as never, // questEconomicMutationPolicy
       h.adminActivity,
       null as never, // referralPayoutModel
     );

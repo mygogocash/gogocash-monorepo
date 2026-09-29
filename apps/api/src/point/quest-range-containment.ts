@@ -10,7 +10,7 @@ import { questTypeMatch, type QuestType } from './quest-type';
  * aggregation — silently — which serves a different number than the quest's own
  * scoring projection.
  *
- * Extracted from `PointService.findPublishedQuestCoveringRange` so the
+ * Extracted from `QuestLeaderboardService.findPublishedQuestCoveringRange` so the
  * containment rule is testable on its own, following the same pure-query-builder
  * shape as `quest-active-filter.ts`.
  */
