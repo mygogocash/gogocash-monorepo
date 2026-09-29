@@ -1,6 +1,13 @@
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  MODULE_METADATA,
+  PARAMTYPES_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
+import { AdminBannerService } from 'src/admin/admin-banner.service';
+import { AdminMerchandisingService } from 'src/admin/admin-merchandising.service';
+import { AdminController } from 'src/admin/admin.controller';
 import { AdminModule } from 'src/admin/admin.module';
 import { MissingOrderPartnerTracer } from 'src/admin/missing-orders/missing-order-partner-tracer.service';
 import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
@@ -63,4 +70,53 @@ describe('AdminModule referral claim approval wiring', () => {
   it('registers the quest outbox the claim approval queues join points on', () => {
     expect(featureModelTokens()).toContain(getModelToken(QuestOutbox.name));
   });
+});
+
+const exportsOf = (mod: unknown): unknown[] => {
+  if (typeof mod === 'function') {
+    return (
+      (Reflect.getMetadata(MODULE_METADATA.EXPORTS, mod) as unknown[]) ?? []
+    );
+  }
+  return (mod as { exports?: unknown[] } | undefined)?.exports ?? [];
+};
+
+/** Every constructor dependency token, honouring `@InjectModel` overrides. */
+const injectedTokens = (target: object): unknown[] => {
+  const paramTypes =
+    (Reflect.getMetadata(PARAMTYPES_METADATA, target) as unknown[]) ?? [];
+  const declared =
+    (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, target) as Array<{
+      index: number;
+      param: unknown;
+    }>) ?? [];
+  return paramTypes.map(
+    (type, index) => declared.find((dep) => dep.index === index)?.param ?? type,
+  );
+};
+
+/**
+ * Boot guard for the CMS services split out of AdminService: each is a
+ * provider, the controller injects it, and every model or service it injects
+ * is registered here or exported by an imported module.
+ */
+describe('AdminModule CMS service wiring', () => {
+  const resolvable = new Set<unknown>([
+    ...providersOf(AdminModule),
+    ...featureModelTokens(),
+    ...importsOf(AdminModule).flatMap(exportsOf),
+  ]);
+
+  it.each([AdminBannerService, AdminMerchandisingService])(
+    'provides %p with every dependency it injects',
+    (service) => {
+      expect(providersOf(AdminModule)).toContain(service);
+      expect(injectedTokens(AdminController)).toContain(service);
+      const tokens = injectedTokens(service);
+      expect(tokens.length).toBeGreaterThan(0);
+      for (const token of tokens) {
+        expect(resolvable.has(token)).toBe(true);
+      }
+    },
+  );
 });

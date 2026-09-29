@@ -16,6 +16,8 @@ import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { AdminService } from './admin.service';
+import { AdminBannerService } from './admin-banner.service';
+import { AdminMerchandisingService } from './admin-merchandising.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -82,6 +84,8 @@ function makeQuery<T>(value: T) {
 
 describe('AdminService', () => {
   let service: AdminService;
+  let bannerService: AdminBannerService;
+  let merchandisingService: AdminMerchandisingService;
 
   // Model + injected-service mocks, recreated per test for isolation.
   let userAdminModel: any;
@@ -370,6 +374,8 @@ describe('AdminService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AdminService,
+        AdminBannerService,
+        AdminMerchandisingService,
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
         {
@@ -451,6 +457,8 @@ describe('AdminService', () => {
     }).compile();
 
     service = moduleRef.get<AdminService>(AdminService);
+    bannerService = moduleRef.get(AdminBannerService);
+    merchandisingService = moduleRef.get(AdminMerchandisingService);
   });
 
   it('should be defined', () => {
@@ -5106,7 +5114,7 @@ describe('AdminService', () => {
     // rejected promise rather than throwing synchronously.
     it('updateBannerHome > given market TW > then 400 and writes nothing', async () => {
       await expect(
-        service.updateBannerHome(
+        bannerService.updateBannerHome(
           {
             link_1: '/slot-1',
             link_2: '',
@@ -5126,7 +5134,7 @@ describe('AdminService', () => {
 
     it('blocks a country team from changing worldwide home banners', async () => {
       await expect(
-        service.updateBannerHome(
+        bannerService.updateBannerHome(
           {
             link_1: '/slot-1',
             link_2: '',
@@ -5150,7 +5158,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: '/slot-1',
         link_2: '',
         link_3: '',
@@ -5206,7 +5214,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_5: 'shop:6512ab34cd56ef7890123456',
         link_kind_5: 'app',
         image_1: null,
@@ -5227,7 +5235,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: 'https://example.com/promo',
         image_1: null,
         image_2: null,
@@ -5254,7 +5262,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: 'https://example.com/promo',
         image_1: null,
         image_2: null,
@@ -5280,7 +5288,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: '/slot-1',
         image_1: null,
         image_2: null,
@@ -5309,7 +5317,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: '/updated-slot-1',
         link_2: '/updated-slot-2',
         image_1: null,
@@ -5348,7 +5356,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: '/new-slot-1',
         link_2: null,
         link_3: null,
@@ -5384,7 +5392,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         link_1: '',
         image_1: null,
         image_2: null,
@@ -5409,7 +5417,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         clear_image_2: true,
         link_2: '',
         enabled_2: false,
@@ -5439,7 +5447,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         image_1: {
           originalname: 'hero.png',
           mimetype: 'image/png',
@@ -5474,7 +5482,7 @@ describe('AdminService', () => {
         makeQuery({ _id: 'banner-doc' }),
       );
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         clear_image_3: true,
         image_1: null,
         image_2: null,
@@ -5501,7 +5509,7 @@ describe('AdminService', () => {
         'https://media.gogocash.co/banner-specific-page/shops.png',
       );
 
-      await service.updateSpecificPageBanner('all-shops', {
+      await bannerService.updateSpecificPageBanner('all-shops', {
         image_1: {
           originalname: 'shops.png',
           mimetype: 'image/png',
@@ -5556,7 +5564,7 @@ describe('AdminService', () => {
       specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
       storedMediaService.upload.mockResolvedValueOnce('new-shops.png');
 
-      await service.updateSpecificPageBanner('all-shops', {
+      await bannerService.updateSpecificPageBanner('all-shops', {
         image_1: {
           originalname: 'shops.png',
           mimetype: 'image/png',
@@ -5582,7 +5590,7 @@ describe('AdminService', () => {
       specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
       storedMediaService.upload.mockResolvedValueOnce('new-all-brands.png');
 
-      await service.updateSpecificPageBanner('all-brands', {
+      await bannerService.updateSpecificPageBanner('all-brands', {
         image_1: {
           originalname: 'brands.png',
           mimetype: 'image/png',
@@ -5622,7 +5630,7 @@ describe('AdminService', () => {
       storedMediaService.upload.mockResolvedValueOnce('new-shops.png');
 
       await expect(
-        service.updateSpecificPageBanner('all-shops', {
+        bannerService.updateSpecificPageBanner('all-shops', {
           image_1: {
             originalname: 'shops.png',
             mimetype: 'image/png',
@@ -5641,7 +5649,7 @@ describe('AdminService', () => {
 
     it('updateSpecificPageBanner > given an unknown target > then rejects before querying Mongo', async () => {
       await expect(
-        service.updateSpecificPageBanner('homepage', {} as never),
+        bannerService.updateSpecificPageBanner('homepage', {} as never),
       ).rejects.toThrow('Unknown specific page banner target');
 
       expect(specificPageBannerModel.findOne).not.toHaveBeenCalled();
@@ -5655,7 +5663,7 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.getSpecificPageBanner('all-brands'),
+        bannerService.getSpecificPageBanner('all-brands'),
       ).resolves.toEqual(banner);
 
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
@@ -5672,7 +5680,7 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.getSpecificPageBanner('all-shops', 'VN'),
+        bannerService.getSpecificPageBanner('all-shops', 'VN'),
       ).resolves.toBeNull();
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
         target: 'all-shops',
@@ -5684,7 +5692,7 @@ describe('AdminService', () => {
       specificPageBannerModel.findOne.mockReturnValue(makeQuery(null));
       specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
 
-      await service.updateSpecificPageBanner(
+      await bannerService.updateSpecificPageBanner(
         'all-shops',
         { link_1: '/vn-shops' } as never,
         HQ_ACCESS,
@@ -5710,7 +5718,7 @@ describe('AdminService', () => {
       allBrandBannerModel.findOne.mockReturnValue(makeQuery(legacy));
 
       await expect(
-        service.getSpecificPageBanner('all-brands'),
+        bannerService.getSpecificPageBanner('all-brands'),
       ).resolves.toEqual(legacy);
 
       expect(allBrandBannerModel.findOne).toHaveBeenCalledTimes(1);
@@ -5725,7 +5733,9 @@ describe('AdminService', () => {
         makeQuery({ target: 'all-brands' }),
       );
 
-      await service.updateAllBrandBanner({ link_1: '/brand/promo' } as never);
+      await bannerService.updateAllBrandBanner({
+        link_1: '/brand/promo',
+      } as never);
 
       expect(specificPageBannerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { target: 'all-brands', market: { $exists: false } },
@@ -5746,7 +5756,7 @@ describe('AdminService', () => {
       );
       bannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
 
-      await service.updateBannerHome({
+      await bannerService.updateBannerHome({
         clear_image_1: 'false',
         image_1: null,
       } as never);
@@ -5862,7 +5872,7 @@ describe('AdminService', () => {
         { offerId: 'offer-2', cashback: '10.0%' },
       ];
 
-      const result = await service.saveTopBrands(brands);
+      const result = await merchandisingService.saveTopBrands(brands);
 
       expect(topBrandConfigModel.updateOne).toHaveBeenCalledTimes(1);
       const [filter, update, opts] =
@@ -5889,7 +5899,7 @@ describe('AdminService', () => {
     it('saveTopBrands > given a forged cashback label > then discards it', async () => {
       topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
 
-      await service.saveTopBrands([
+      await merchandisingService.saveTopBrands([
         { offerId: 'offer-1', cashback: 'Up to 2.02%' },
       ]);
 
@@ -5909,7 +5919,7 @@ describe('AdminService', () => {
           makeQuery([{ _id: 'offer-1', brand_id: 'brand-canonical' }]),
         );
 
-      const result = await service.saveTopBrands({
+      const result = await merchandisingService.saveTopBrands({
         brands: [
           {
             offerId: 'offer-1',
@@ -5936,7 +5946,7 @@ describe('AdminService', () => {
 
     it('saveTopBrands > given more than the configured maximum > then rejects before persistence', async () => {
       await expect(
-        service.saveTopBrands(
+        merchandisingService.saveTopBrands(
           Array.from({ length: 17 }, (_, index) => ({
             offerId: `offer-${index}`,
             cashback: '',
@@ -5952,7 +5962,9 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.saveTopBrands([{ offerId: 'offer-1', cashback: '' }]),
+        merchandisingService.saveTopBrands([
+          { offerId: 'offer-1', cashback: '' },
+        ]),
       ).rejects.toMatchObject({ status: 400 });
       expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
     });
@@ -5965,7 +5977,7 @@ describe('AdminService', () => {
       ];
       const brandsMobile = [{ offerId: 'm1', cashback: 'z' }];
 
-      const result = await service.saveTopBrands({
+      const result = await merchandisingService.saveTopBrands({
         brandsDesktop,
         brandsMobile,
       });
@@ -6002,7 +6014,7 @@ describe('AdminService', () => {
     });
 
     it('saveLandingRails > given rails > then upserts each by railId and drops removed rails', async () => {
-      const result = await service.saveLandingRails({
+      const result = await merchandisingService.saveLandingRails({
         rails: [
           {
             railId: 'Trending',
@@ -6042,7 +6054,7 @@ describe('AdminService', () => {
     });
 
     it('saveLandingRails > given a named market > then scopes replace-set by market so HQ rails survive', async () => {
-      await service.saveLandingRails(
+      await merchandisingService.saveLandingRails(
         {
           rails: [
             {
@@ -6077,7 +6089,7 @@ describe('AdminService', () => {
       );
 
       await expect(
-        service.saveLandingRails({
+        merchandisingService.saveLandingRails({
           rails: [
             {
               railId: 'trending',
@@ -6129,7 +6141,7 @@ describe('AdminService', () => {
         ]),
       );
 
-      const result = await service.getLandingRails();
+      const result = await merchandisingService.getLandingRails();
 
       expect(result.rails.map((r) => r.railId)).toEqual(['travel', 'trending']);
       const travel = result.rails[0];
@@ -6165,7 +6177,7 @@ describe('AdminService', () => {
       topBrandConfigModel.findOne.mockReturnValue(makeQuery({ brands }));
       offerModel.find.mockReturnValue(makeQuery([offer1, offer2]));
 
-      const result = await service.getTopBrands();
+      const result = await merchandisingService.getTopBrands();
 
       expect(offerModel.find).toHaveBeenCalledWith({
         _id: { $in: ['offer-2', 'missing-offer', 'offer-1'] },
@@ -6245,7 +6257,7 @@ describe('AdminService', () => {
         ]),
       );
 
-      const result = await service.getTopBrands();
+      const result = await merchandisingService.getTopBrands();
 
       expect(brandModel.find).toHaveBeenCalledWith({ _id: { $in: [brandId] } });
       expect(result.items).toEqual([
@@ -6262,7 +6274,7 @@ describe('AdminService', () => {
     it('getTopBrands > given no saved config > then returns an empty editable config and skips offer lookup', async () => {
       topBrandConfigModel.findOne.mockReturnValue(makeQuery(null));
 
-      await expect(service.getTopBrands()).resolves.toEqual({
+      await expect(merchandisingService.getTopBrands()).resolves.toEqual({
         order: [],
         orderDesktop: [],
         orderMobile: [],
@@ -6287,7 +6299,7 @@ describe('AdminService', () => {
       );
       offerModel.find.mockReturnValue(makeQuery([offer1, offer2]));
 
-      const result = await service.getTopBrands();
+      const result = await merchandisingService.getTopBrands();
 
       expect(result.orderDesktop).toEqual(['d1']);
       expect(result.orderMobile).toEqual(['m1']);

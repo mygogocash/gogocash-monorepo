@@ -2,6 +2,8 @@ import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { AdminBannerService } from './admin-banner.service';
+import { AdminMerchandisingService } from './admin-merchandising.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -39,6 +41,8 @@ describe('AdminController', () => {
   let adminScope: Record<string, jest.Mock>;
   let adminMyCashbackClaim: Record<string, jest.Mock>;
   let adminActivity: { appendRead: jest.Mock };
+  let adminBanners: Record<string, jest.Mock>;
+  let adminMerchandising: Record<string, jest.Mock>;
 
   const RETURN = Symbol('service-return');
   const adminRequest = (user?: Record<string, unknown>) =>
@@ -57,10 +61,6 @@ describe('AdminController', () => {
 
     adminService = {
       getCreatedConversions: stub(),
-      getTopBrands: stub(),
-      saveTopBrands: stub(),
-      getLandingRails: stub(),
-      saveLandingRails: stub(),
       create: stub(),
       getWithdrawAll: stub(),
       getConversionAll: stub(),
@@ -79,12 +79,6 @@ describe('AdminController', () => {
       updateUser: stub(),
       getMyCashBackUser: stub(),
       listMyCashbackUsers: stub(),
-      updateBannerHome: stub(),
-      getBannerHome: stub(),
-      updateAllBrandBanner: stub(),
-      getAllBrandBanner: stub(),
-      updateSpecificPageBanner: stub(),
-      getSpecificPageBanner: stub(),
       updateConversionDataByConversionId: stub(),
       getDeepLinkList: stub(),
     };
@@ -132,6 +126,22 @@ describe('AdminController', () => {
       appendRead: jest.fn().mockResolvedValue(undefined),
     };
 
+    adminBanners = {
+      updateBannerHome: stub(),
+      getBannerHome: stub(),
+      updateAllBrandBanner: stub(),
+      getAllBrandBanner: stub(),
+      updateSpecificPageBanner: stub(),
+      getSpecificPageBanner: stub(),
+    };
+
+    adminMerchandising = {
+      getTopBrands: stub(),
+      saveTopBrands: stub(),
+      getLandingRails: stub(),
+      saveLandingRails: stub(),
+    };
+
     controller = new AdminController(
       adminService as unknown as AdminService,
       userAdminService as unknown as UserAdminService,
@@ -141,6 +151,8 @@ describe('AdminController', () => {
       adminScope as unknown as AdminScopeService,
       adminMyCashbackClaim as unknown as AdminMyCashbackClaimService,
       adminActivity as unknown as AdminActivityService,
+      adminBanners as unknown as AdminBannerService,
+      adminMerchandising as unknown as AdminMerchandisingService,
     );
   });
 
@@ -718,7 +730,7 @@ describe('AdminController', () => {
       };
       await controller.saveTopBrands(body);
 
-      expect(adminService.saveTopBrands).toHaveBeenCalledWith(
+      expect(adminMerchandising.saveTopBrands).toHaveBeenCalledWith(
         body,
         undefined,
         {
@@ -732,12 +744,15 @@ describe('AdminController', () => {
 
   describe('landing rails', () => {
     it('getLandingRails > then it delegates to the service', async () => {
-      adminService.getLandingRails.mockReturnValue(RETURN);
+      adminMerchandising.getLandingRails.mockReturnValue(RETURN);
       await expect(controller.getLandingRails()).resolves.toBe(RETURN);
-      expect(adminService.getLandingRails).toHaveBeenCalledWith(undefined, {
-        scope: { kind: 'hq' },
-        countrySet: 'all',
-      });
+      expect(adminMerchandising.getLandingRails).toHaveBeenCalledWith(
+        undefined,
+        {
+          scope: { kind: 'hq' },
+          countrySet: 'all',
+        },
+      );
     });
 
     it('saveLandingRails > given a rails body > then it forwards the full DTO', async () => {
@@ -752,7 +767,7 @@ describe('AdminController', () => {
       };
       await controller.saveLandingRails(body);
 
-      expect(adminService.saveLandingRails).toHaveBeenCalledWith(
+      expect(adminMerchandising.saveLandingRails).toHaveBeenCalledWith(
         body,
         undefined,
         { scope: { kind: 'hq' }, countrySet: 'all' },
@@ -1318,7 +1333,7 @@ describe('AdminController', () => {
         link_3: 'https://c.co',
       } as never);
 
-      const dto = adminService.updateBannerHome.mock.calls[0][0];
+      const dto = adminBanners.updateBannerHome.mock.calls[0][0];
       expect(dto.image_1).toBe(image1);
       expect(dto.link_1).toBe('https://a.co');
       expect(dto.link_3).toBe('https://c.co');
@@ -1342,7 +1357,7 @@ describe('AdminController', () => {
         link_kind_1: 'external',
       } as never);
 
-      const dto = adminService.updateBannerHome.mock.calls[0][0];
+      const dto = adminBanners.updateBannerHome.mock.calls[0][0];
       expect(dto.link_kind_5).toBe('app');
       expect(dto.link_kind_1).toBe('external');
       expect(dto.link_kind_3).toBeUndefined();
@@ -1357,7 +1372,7 @@ describe('AdminController', () => {
         end_date_2: '2026-07-15',
       } as never);
 
-      const dto = adminService.updateBannerHome.mock.calls[0][0];
+      const dto = adminBanners.updateBannerHome.mock.calls[0][0];
       expect(dto.enabled_1).toBe(false);
       expect(dto.enabled_2).toBe(true);
       expect(dto.start_date_1).toBe('2026-06-01');
@@ -1375,7 +1390,7 @@ describe('AdminController', () => {
         enabled_2: 'true',
       } as never);
 
-      const dto = adminService.updateBannerHome.mock.calls[0][0];
+      const dto = adminBanners.updateBannerHome.mock.calls[0][0];
       expect(dto.enabled_1).toBe(false);
       expect(dto.enabled_2).toBe(true);
     });
@@ -1383,7 +1398,7 @@ describe('AdminController', () => {
     it('updateBannerHome > given an empty submitted link > then the clear intent is forwarded', async () => {
       await controller.updateBannerHome({}, { link_1: '' } as never);
 
-      const dto = adminService.updateBannerHome.mock.calls[0][0];
+      const dto = adminBanners.updateBannerHome.mock.calls[0][0];
       expect(dto.link_1).toBe('');
       expect(dto.link_2).toBeNull();
     });
@@ -1398,7 +1413,7 @@ describe('AdminController', () => {
         enabled_1: 'true',
       } as never);
 
-      expect(adminService.updateAllBrandBanner).toHaveBeenCalledWith(
+      expect(adminBanners.updateAllBrandBanner).toHaveBeenCalledWith(
         expect.objectContaining({
           image_1: image1,
           link_1: '/brand/promo',
@@ -1424,7 +1439,7 @@ describe('AdminController', () => {
         } as never,
       );
 
-      expect(adminService.updateSpecificPageBanner).toHaveBeenCalledWith(
+      expect(adminBanners.updateSpecificPageBanner).toHaveBeenCalledWith(
         'all-shops',
         expect.objectContaining({
           image_1: image1,
@@ -1434,7 +1449,7 @@ describe('AdminController', () => {
         expect.objectContaining({ countrySet: 'all' }),
         undefined,
       );
-      const dto = adminService.updateSpecificPageBanner.mock.calls[0][1];
+      const dto = adminBanners.updateSpecificPageBanner.mock.calls[0][1];
       expect(dto.image_4).toBeUndefined();
       expect(dto.link_4).toBeUndefined();
     });
@@ -1443,7 +1458,7 @@ describe('AdminController', () => {
       expect(controller.getSpecificPageBanner('product-discovery')).toBe(
         RETURN,
       );
-      expect(adminService.getSpecificPageBanner).toHaveBeenCalledWith(
+      expect(adminBanners.getSpecificPageBanner).toHaveBeenCalledWith(
         'product-discovery',
         undefined,
       );
@@ -1451,7 +1466,7 @@ describe('AdminController', () => {
 
     it('getSpecificPageBanner > given market VN > then forwards the query', () => {
       controller.getSpecificPageBanner('all-shops', 'VN');
-      expect(adminService.getSpecificPageBanner).toHaveBeenCalledWith(
+      expect(adminBanners.getSpecificPageBanner).toHaveBeenCalledWith(
         'all-shops',
         'VN',
       );
@@ -1463,7 +1478,7 @@ describe('AdminController', () => {
   describe('passthrough read endpoints', () => {
     it('getTopBrands > then it delegates to the service', async () => {
       await expect(controller.getTopBrands()).resolves.toBe(RETURN);
-      expect(adminService.getTopBrands).toHaveBeenCalledWith(undefined, {
+      expect(adminMerchandising.getTopBrands).toHaveBeenCalledWith(undefined, {
         scope: { kind: 'hq' },
         countrySet: 'all',
       });
@@ -1476,12 +1491,12 @@ describe('AdminController', () => {
 
     it('getBannerHome > then it delegates to the service', () => {
       expect(controller.getBannerHome()).toBe(RETURN);
-      expect(adminService.getBannerHome).toHaveBeenCalledTimes(1);
+      expect(adminBanners.getBannerHome).toHaveBeenCalledTimes(1);
     });
 
     it('getAllBrandBanner > then it delegates to the separate service', () => {
       expect(controller.getAllBrandBanner()).toBe(RETURN);
-      expect(adminService.getAllBrandBanner).toHaveBeenCalledTimes(1);
+      expect(adminBanners.getAllBrandBanner).toHaveBeenCalledTimes(1);
     });
 
     it('getDeepLinkList > then it delegates to the service', () => {

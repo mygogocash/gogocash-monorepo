@@ -28,6 +28,8 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { AdminBannerService } from './admin-banner.service';
+import { AdminMerchandisingService } from './admin-merchandising.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
@@ -442,6 +444,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
   ],
   providers: [
     AdminService,
+    AdminBannerService,
+    AdminMerchandisingService,
     BrandPagesService,
     ShopLinksService,
     ShopLinksXtraImportService,
