@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   updateBrandPageInfo: vi.fn(),
   setBrandMainLink: vi.fn(),
   uploadBrandMedia: vi.fn(),
+  getShopLinks: vi.fn(),
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
@@ -33,6 +34,7 @@ vi.mock("@/lib/api", () => ({
     updateBrandPageInfo: mocks.updateBrandPageInfo,
     setBrandMainLink: mocks.setBrandMainLink,
     uploadBrandMedia: mocks.uploadBrandMedia,
+    getShopLinks: mocks.getShopLinks,
   },
 }));
 
@@ -219,6 +221,14 @@ describe("BrandCountryPageClient", () => {
     mocks.getBrandPage.mockReset().mockResolvedValue(SHOPEE);
     mocks.updateBrandPageInfo.mockReset().mockResolvedValue(SHOPEE);
     mocks.setBrandMainLink.mockReset();
+    mocks.getShopLinks.mockReset().mockResolvedValue({
+      data: [],
+      total: 0,
+      on: 0,
+      page: 1,
+      limit: 1,
+      totalPages: 1,
+    });
     mocks.uploadBrandMedia.mockReset().mockResolvedValue(undefined);
     mocks.canManageBrands = true;
     mocks.apiRole = "superadmin";
@@ -586,15 +596,44 @@ describe("BrandCountryPageClient", () => {
     expect(header.queryByText(/next round/)).toBeNull();
   });
 
-  it("shows the shops line as coming with the shop-links work", async () => {
+  it("given a Shopee page > shows the shops line for this brand and country with a link to the Shops page", async () => {
+    mocks.getShopLinks.mockResolvedValue({
+      data: [],
+      total: 12,
+      on: 5,
+      page: 1,
+      limit: 1,
+      totalPages: 12,
+    });
     renderPage();
 
     expect(
       await screen.findByRole("heading", { name: "Shops inside Shopee" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Comes with the shop-links work"),
+      await screen.findByText("Shops inside: 12 · 5 on"),
     ).toBeInTheDocument();
+    expect(mocks.getShopLinks).toHaveBeenCalledWith({
+      marketplace: "shopee",
+      country: "TH",
+      limit: 1,
+    });
+    expect(
+      screen.getByRole("link", { name: "View all shops →" }),
+    ).toHaveAttribute("href", "/shops?marketplace=shopee&country=TH");
+  });
+
+  it("given a brand that is not Shopee or Lazada > shows no shops line", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      ...SHOPEE,
+      brand: { _id: "b-agoda", name: "Agoda" },
+      info: { ...SHOPEE.info, name: "Agoda" },
+    });
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Brand info" });
+    expect(screen.queryByText(/Shops inside/)).toBeNull();
+    expect(mocks.getShopLinks).not.toHaveBeenCalled();
   });
 
   describe("suggested main link (#2879)", () => {

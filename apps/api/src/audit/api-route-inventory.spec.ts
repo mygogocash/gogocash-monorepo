@@ -598,6 +598,11 @@ describe('API route inventory', () => {
     //   decisions that needed a developer script: held conversions, contested
     //   MyCashback ownership, Involve refresh from partner. Every write is
     //   preview → confirm → idempotent apply, HQ-only, audited.
+    // 2026-09-28: #2835 adds ShopLinksController (+1 controller) at
+    //   /admin/shop-links: GET and POST /, GET /programmes, GET and PATCH
+    //   /{id} (+3 paths, +5 total, +5 role_gated). Reads are `viewer`;
+    //   writes are `superadmin` with no catalog permission, like the brand
+    //   pages. Admin only; nothing customer-facing reads shop links yet.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -607,12 +612,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 611,
-      controllers: 99,
-      paths: 529,
+      total: 616,
+      controllers: 100,
+      paths: 532,
       public: 96,
       authenticated: 136,
-      role_gated: 372,
+      role_gated: 377,
       partner_scoped: 1,
       internal: 6,
     });
