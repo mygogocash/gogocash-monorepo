@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import {
   mapQuestLeaderboardRows,
   resolveQuestRankProgress,
 } from "@mobile/quest/questRankMapper";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 /*
  * Founder call 2026-08-14: the My Rank card becomes "rank leads, with a target" — one big
@@ -20,10 +20,7 @@ import {
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
-const source = fs.readFileSync(
-  path.join(mobileRoot, "src/screens/CustomerQuestScreen.tsx"),
-  "utf8",
-);
+const source = readCustomerQuestSources(mobileRoot);
 // Line comments FIRST — this file has `/point/*` inside one, and a block-comment regex run
 // first swallows 115 lines of real code behind it.
 const code = source

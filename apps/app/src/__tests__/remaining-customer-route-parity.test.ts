@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -281,7 +282,7 @@ describe("Remaining customer route parity", () => {
 
   it("rn web warnings > given account image screens > then resizeMode is passed as an Image prop", () => {
     const walletScreen = readMobileFile("src/screens/CustomerWalletScreen.tsx");
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
 
     expect(walletScreen).not.toContain("resizeMode:");
     expect(questScreen).not.toContain("resizeMode:");

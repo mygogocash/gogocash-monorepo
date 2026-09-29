@@ -1,17 +1,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import fs from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
 import { webQuestHistory } from "@mobile/design/webDesignParity";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
-
-function readMobileFile(relativePath: string) {
-  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
-}
 
 // Quest History parity: /quest/history renders <CustomerQuestScreen history />. The dedicated
 // history view mirrors the web GogoquestHistory.tsx — hero + plan card, "this round" campaign card
@@ -62,7 +58,7 @@ describe("Quest History parity", () => {
   });
 
   it("quest screen > given the history route > then it renders a dedicated QuestHistoryView from the fixture", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
 
     // history branch renders the dedicated view (not just the leaderboard tab)
     expect(questScreen).toContain("QuestHistoryView");
@@ -102,7 +98,7 @@ describe("Quest History parity", () => {
    * what has to be pinned.
    */
   it("quest history > then the leaderboard leads, above monthly points and bonuses", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
     const leaderboard = questScreen.indexOf("<QuestHistoryLeaderboard />");
     const monthly = questScreen.indexOf("webQuestHistory.monthlySection");
     const rewards = questScreen.indexOf("webQuestHistory.rewardsSection");
@@ -117,14 +113,14 @@ describe("Quest History parity", () => {
    * so it moved into the leaderboard heading rather than being dropped.
    */
   it("quest history > then the round's days-left badge survives in the leaderboard heading", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
     expect(questScreen).toContain("historyLeaderboardHeading");
     expect(questScreen).toContain("roundDaysLeft");
     expect(questScreen).toContain("styles.historyDaysLeftBadge");
   });
 
   it("quest history > given the desktop sub-page > then it adds the leaderboard section without fabricated insight", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
     // Fabricated month-over-month % insight is deleted — no mock percentage card.
     expect(questScreen).not.toContain("QuestHistoryInsight");
     expect(questScreen).not.toContain("A quick read on your months");
@@ -142,7 +138,7 @@ describe("Quest History parity", () => {
   });
 
   it("quest history > given live data wiring > then campaign/monthly/rewards never use QUEST_HISTORY_MOCK", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
     expect(questScreen).not.toContain("QUEST_HISTORY_MOCK");
     expect(questScreen).not.toContain("March 1 – March 31, 2026");
     expect(questScreen).not.toContain("March top-10 bonus");
@@ -172,7 +168,7 @@ describe("Quest History parity", () => {
   });
 
   it("quest history > leaderboard shows live period rows + per-row View player dialog", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
     // Per-row "View" opens the player summary dialog.
     expect(questScreen).toContain("QuestPlayerSummaryDialog");
     expect(questScreen).toContain("Player quest summary");
@@ -185,7 +181,7 @@ describe("Quest History parity", () => {
   });
 
   it("quest history > given the period picker > then the selected period drives the API window, not just the label", () => {
-    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questScreen = readCustomerQuestSources(mobileRoot);
     // Regression guard for the reported bug: picking "March 2026"/"February 2026" left the rank,
     // points, and rows unchanged because the chips were hardcoded strings and the ranking came
     // from a static constant. The picker must derive real windows and feed them to the hooks.

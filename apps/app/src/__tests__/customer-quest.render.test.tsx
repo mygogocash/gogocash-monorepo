@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 // CustomerQuestScreen renders inside AccountPageShell, which reaches i18n/LocaleProvider
 // (-> CustomerLocaleRegionControl -> expo-localization -> expo-modules-core, which touches
@@ -236,12 +237,8 @@ import { CustomerQuestScreen } from "@mobile/screens/CustomerQuestScreen";
 //
 // useCopy is stubbed to a passthrough in the render harness (vitest.render.config.ts), so
 // tc("...") returns the English literal verbatim — getByText asserts against English copy.
-const questSource = readFileSync(
-  resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    "../screens/CustomerQuestScreen.tsx",
-  ),
-  "utf8",
+const questSource = readCustomerQuestSources(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
 );
 const sectionTabsSource = readFileSync(
   resolve(

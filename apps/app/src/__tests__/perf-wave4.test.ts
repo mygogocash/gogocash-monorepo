@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { CUSTOMER_QUERY_STALE_TIME_MS } from "../query/queryDefaults";
 import { readHomeSources } from "../test-support/homeSource";
 import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -167,7 +168,7 @@ describe("perf wave 4 — query cache, carousel driver, expo-image", () => {
   });
 
   it("quest explore shop cards > given remote logos > then the shared BrandCard renders them", () => {
-    const quest = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const quest = readCustomerQuestSources(mobileRoot);
     expect(quest).toContain("<ExploreOtherShopsSection");
     expect(quest).not.toContain("ExpoImage");
 

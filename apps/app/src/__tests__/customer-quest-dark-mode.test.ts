@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
-const questFile = "src/screens/CustomerQuestScreen.tsx";
 
 function readMobileFile(relativePath: string) {
   return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
@@ -13,7 +13,7 @@ function readMobileFile(relativePath: string) {
 
 describe("customer quest dark mode surfaces", () => {
   it("quest leaderboard accents > given dark theme > then use themed primary tokens", () => {
-    const source = readMobileFile(questFile);
+    const source = readCustomerQuestSources(mobileRoot);
 
     expect(source).toMatch(/historyDaysLeftText:[\s\S]*color: colors\.primaryDark/);
     expect(source).not.toMatch(/historyDaysLeftText:[\s\S]*color: "#007D5E"/);
@@ -35,7 +35,7 @@ describe("customer quest dark mode surfaces", () => {
     // 2026-07-11 tile convergence: quest renders the shared BrandCard, whose
     // BrandLogoTile switches card background vs tint and renders expo-image
     // with contentFit=contain — pinned at the tile, once, for every surface.
-    const source = readMobileFile(questFile);
+    const source = readCustomerQuestSources(mobileRoot);
     expect(source).toContain("<ExploreOtherShopsSection");
     const section = readMobileFile("src/screens/ExploreOtherShopsSection.tsx");
     expect(section).toContain("<BrandCard");

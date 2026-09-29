@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 /*
  * Founder call 2026-08-13: the wallet's transaction tabs take the Quest tab strip's
@@ -39,7 +40,6 @@ function styleBody(source: string, name: string): string {
 }
 
 const TABS = "src/components/CustomerSectionTabs.tsx";
-const QUEST = "src/screens/CustomerQuestScreen.tsx";
 
 describe("CustomerSectionTabs adopts the Quest tab strip", () => {
   it("track > carries Quest's filled, bordered, rounded rail", () => {
@@ -74,7 +74,7 @@ describe("CustomerSectionTabs adopts the Quest tab strip", () => {
 
   it("segment > matches Quest's pill, declaration for declaration", () => {
     expect(styleBody(read(TABS), "tabButton")).toBe(
-      styleBody(read(QUEST), "tabButton"),
+      styleBody(readCustomerQuestSources(mobileRoot), "tabButton"),
     );
   });
 
@@ -82,7 +82,7 @@ describe("CustomerSectionTabs adopts the Quest tab strip", () => {
     // Quest's comment: the fill is 1.04:1 against the track in both themes, so the
     // border is what actually makes the selection perceptible.
     expect(styleBody(read(TABS), "tabButtonActive")).toBe(
-      styleBody(read(QUEST), "tabButtonActive"),
+      styleBody(readCustomerQuestSources(mobileRoot), "tabButtonActive"),
     );
   });
 
@@ -93,16 +93,16 @@ describe("CustomerSectionTabs adopts the Quest tab strip", () => {
     // full-label segments leave goes to the ones allowed to clip — without it the
     // selected tab truncates too, which is what the founder was looking at.
     expect(styleBody(tabs, "tabSegmentKeepsLabel")).toBe(
-      styleBody(read(QUEST), "tabSegmentKeepsLabel"),
+      styleBody(readCustomerQuestSources(mobileRoot), "tabSegmentKeepsLabel"),
     );
     expect(styleBody(tabs, "tabSegmentAbsorbs")).toBe(
-      styleBody(read(QUEST), "tabSegmentAbsorbs"),
+      styleBody(readCustomerQuestSources(mobileRoot), "tabSegmentAbsorbs"),
     );
     expect(tabs).toContain("selected ? styles.tabSegmentKeepsLabel");
   });
 
   it("text > takes Quest's muted label and active tint", () => {
-    expect(styleBody(read(TABS), "tabText")).toBe(styleBody(read(QUEST), "tabText"));
+    expect(styleBody(read(TABS), "tabText")).toBe(styleBody(readCustomerQuestSources(mobileRoot), "tabText"));
   });
 
   it("text > the active tint is the same expression Quest resolves to", () => {
@@ -113,7 +113,7 @@ describe("CustomerSectionTabs adopts the Quest tab strip", () => {
     const tint = "pickThemed(colors, colors.accent, colors.primaryDark)";
 
     expect(styleBody(read(TABS), "tabTextActive")).toBe(`color: ${tint},`);
-    expect(read(QUEST)).toMatch(
+    expect(readCustomerQuestSources(mobileRoot)).toMatch(
       new RegExp(
         `function questActiveTabTint\\(colors: ThemeColors\\): string \\{\\s*return ${tint.replace(
           /[.()]/g,

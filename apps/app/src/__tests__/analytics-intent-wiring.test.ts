@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 // Phase D — wire the previously-dead client intent helpers onto their user-action
 // call sites, plus mobile search parity. Source-scan wiring tests (same style as
@@ -35,7 +36,7 @@ describe("category_select wiring (CategoryDirectoryCard)", () => {
 });
 
 describe("quest task telemetry wiring (CustomerQuestScreen)", () => {
-  const source = readSource("src/screens/CustomerQuestScreen.tsx");
+  const source = readCustomerQuestSources(mobileRoot);
 
   it("routes quest events through questTaskTelemetry (bus), not useAnalytics", () => {
     expect(source).toContain("fireQuestTaskClicked");

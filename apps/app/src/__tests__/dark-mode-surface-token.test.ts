@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { readDiscoverySources } from "../test-support/discoverySource";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 import { readHomeSources } from "../test-support/homeSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +77,10 @@ describe("dark mode Phase 2 surface tokens", () => {
   it.each(phaseTwoScreenFiles)(
     "%s does not keep unthemed light-only card/status surfaces",
     (relativePath) => {
-      const source = readMobileFile(relativePath);
+      const source =
+        relativePath === "src/screens/CustomerQuestScreen.tsx"
+          ? readCustomerQuestSources(mobileRoot)
+          : readMobileFile(relativePath);
 
       for (const pattern of unthemedLightSurfacePatterns) {
         expect(source, `${relativePath} contains ${pattern}`).not.toMatch(

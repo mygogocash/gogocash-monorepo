@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -36,14 +37,14 @@ describe("brand logo tile convergence", () => {
   });
 
   it("given the Quest explore section > then it renders the shared section, not a clone", () => {
-    const quest = read("src/screens/CustomerQuestScreen.tsx");
+    const quest = readCustomerQuestSources(mobileRoot);
     expect(quest).toContain("<ExploreOtherShopsSection");
     expect(quest).not.toContain("CompactExploreShopCard");
     expect(quest).not.toContain('from "expo-image"');
   });
 
   it("given Quest task logos > then remote logos render through BrandLogoTile (contain + card bg)", () => {
-    const quest = read("src/screens/CustomerQuestScreen.tsx");
+    const quest = readCustomerQuestSources(mobileRoot);
     expect(quest).toContain("<BrandLogoTile");
     expect(quest).toContain("task.logoUri");
     expect(quest).toContain("sourceKey={task.logoUri}");

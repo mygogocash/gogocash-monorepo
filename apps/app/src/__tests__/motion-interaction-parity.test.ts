@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHomeSources } from "../test-support/homeSource";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 import { describe, expect, it } from "vitest";
 
 import { getInteractionTransformStyle, getPressedScaleStyle, motion } from "@mobile/theme/motion";
@@ -147,10 +148,7 @@ describe("Expo motion interaction parity", () => {
       path.join(mobileRoot, "src/screens/CustomerWalletScreen.tsx"),
       "utf8"
     );
-    const questFile = fs.readFileSync(
-      path.join(mobileRoot, "src/screens/CustomerQuestScreen.tsx"),
-      "utf8"
-    );
+    const questFile = readCustomerQuestSources(mobileRoot);
     const profileFile = fs.readFileSync(
       path.join(mobileRoot, "src/screens/CustomerProfileScreen.tsx"),
       "utf8"

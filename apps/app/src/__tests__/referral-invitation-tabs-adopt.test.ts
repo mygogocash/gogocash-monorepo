@@ -84,6 +84,7 @@ describe("the design still comes from one place", () => {
     const parity = read("src/__tests__/section-tabs-quest-parity.test.ts");
 
     expect(parity).toContain("src/components/CustomerSectionTabs.tsx");
-    expect(parity).toContain("src/screens/CustomerQuestScreen.tsx");
+    // Quest's strip is read through the screen's source helper (screen + customerQuest/).
+    expect(parity).toContain("readCustomerQuestSources");
   });
 });
