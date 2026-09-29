@@ -3411,10 +3411,11 @@ export class InvolveService implements OnModuleInit {
   }
 
   async getCategoryList() {
+    // Only the one field, as plain objects: no document hydration per offer.
+    // Not `distinct`, which would change the first-seen order of the list.
     const categoriesAll = await this.offerModel
-      .find({})
-      .select('categories')
-      .exec();
+      .find({}, { categories: 1, _id: 0 })
+      .lean<Array<Pick<Offer, 'categories'>>>();
     const uniqueCategories = new Set();
     categoriesAll.forEach((offer) => {
       if (offer.categories) {

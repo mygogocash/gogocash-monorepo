@@ -1289,6 +1289,112 @@ describe('DashboardService response contract', () => {
     });
   });
 
+  describe('summary conversion-totals cache (60s)', () => {
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+
+    beforeEach(() => {
+      withdrawModel.aggregate.mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      // Persistent implementations set here must not leak into later tests.
+      conversionModel.aggregate.mockReset();
+      withdrawModel.aggregate.mockReset();
+    });
+
+    it('stores the conversion totals for 60 seconds under a scope-keyed entry', async () => {
+      conversionModel.aggregate.mockResolvedValueOnce([
+        { count: 3, totalPayout: 45.5, totalSaleAmount: 500 },
+      ]);
+
+      await service.getSummary();
+
+      expect(cacheManager.set).toHaveBeenCalledWith(
+        'admin:dashboard:summary-conversions:v1:all',
+        { count: 3, totalPayout: 45.5, totalSaleAmount: 500 },
+        60_000,
+      );
+    });
+
+    it('serves a cached total without re-running the conversion aggregation', async () => {
+      cacheManager.get.mockImplementation(async (key: string) =>
+        key === 'admin:dashboard:summary-conversions:v1:all'
+          ? { count: 9, totalPayout: 12.5, totalSaleAmount: 99 }
+          : undefined,
+      );
+
+      const summary = await service.getSummary();
+
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      expect(summary).toMatchObject({
+        conversionCount: 9,
+        conversionTotalPayout: 12.5,
+        conversionTotalSaleAmount: 99,
+        lastUpdated: '2026-07-18T12:00:00.000Z',
+      });
+      // Withdrawal buckets stay live: ops act on them.
+      expect(withdrawModel.aggregate).toHaveBeenCalledTimes(1);
+    });
+
+    it('recomputes once the 60 second entry has expired', async () => {
+      // A minimal TTL store driven by the fake clock.
+      const store = new Map<string, { value: unknown; expiresAt: number }>();
+      cacheManager.get.mockImplementation(async (key: string) => {
+        const entry = store.get(key);
+        return entry && entry.expiresAt > Date.now() ? entry.value : undefined;
+      });
+      cacheManager.set.mockImplementation(
+        async (key: string, value: unknown, ttl: number) => {
+          store.set(key, { value, expiresAt: Date.now() + ttl });
+        },
+      );
+      conversionModel.aggregate.mockResolvedValue([
+        { count: 1, totalPayout: 1, totalSaleAmount: 1 },
+      ]);
+
+      await service.getSummary();
+      jest.advanceTimersByTime(59_000);
+      await service.getSummary();
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(2_000);
+      await service.getSummary();
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(2);
+    });
+
+    it('keys the entry by market scope so one market never sees another', async () => {
+      conversionModel.aggregate.mockResolvedValue([{}]);
+
+      await service.getSummary(TH_ACCESS);
+
+      expect(cacheManager.get).toHaveBeenCalledWith(
+        'admin:dashboard:summary-conversions:v1:TH',
+      );
+      expect(cacheManager.set).toHaveBeenCalledWith(
+        'admin:dashboard:summary-conversions:v1:TH',
+        { count: 0, totalPayout: 0, totalSaleAmount: 0 },
+        60_000,
+      );
+    });
+
+    it('treats cache faults as a miss and still answers', async () => {
+      cacheManager.get.mockRejectedValue(new Error('cache down'));
+      cacheManager.set.mockRejectedValue(new Error('cache down'));
+      conversionModel.aggregate.mockResolvedValueOnce([
+        { count: 2, totalPayout: 5, totalSaleAmount: 50 },
+      ]);
+
+      await expect(service.getSummary()).resolves.toMatchObject({
+        conversionCount: 2,
+        conversionTotalPayout: 5,
+        conversionTotalSaleAmount: 50,
+      });
+    });
+  });
+
   it('scopes user and conversion totals to the caller countrySet', async () => {
     userModel.countDocuments.mockResolvedValue(4);
     myCashbackModel.countDocuments.mockResolvedValue(0);

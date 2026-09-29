@@ -9,10 +9,46 @@ const leanExec = <T>(value: T) => ({
   lean: () => ({ exec: () => Promise.resolve(value) }),
 });
 
+type UpsertOp = {
+  updateOne: {
+    filter: Record<string, unknown>;
+    update: Record<string, Record<string, unknown>>;
+    upsert: boolean;
+  };
+};
+
+/** Every upsert the sync sent, as [filter, update, options] like updateOne. */
+function upserts(model: { bulkWrite: jest.Mock }) {
+  return model.bulkWrite.mock.calls.flatMap(([ops]: [UpsertOp[]]) =>
+    ops.map(({ updateOne }) => [
+      updateOne.filter,
+      updateOne.update,
+      { upsert: updateOne.upsert },
+    ]),
+  );
+}
+
+/** A minimal upsert store: equality filters, $set and $setOnInsert. */
+function applyUpserts(store: Array<Record<string, unknown>>, ops: UpsertOp[]) {
+  for (const { updateOne } of ops) {
+    const { filter, update } = updateOne;
+    let doc = store.find((d) =>
+      Object.entries(filter).every(([k, v]) => d[k] === v),
+    );
+    if (!doc) {
+      if (!updateOne.upsert) continue;
+      doc = { ...filter, ...update.$setOnInsert };
+      store.push(doc);
+    }
+    Object.assign(doc, update.$set);
+  }
+}
+
 function makeService() {
   const offerModel = {
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
+    bulkWrite: jest.fn().mockResolvedValue({}),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
@@ -48,9 +84,12 @@ describe('OptimiseService', () => {
 
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 2 });
 
-      expect(offerModel.updateOne).toHaveBeenCalledTimes(2);
-      expect(offerModel.updateOne).toHaveBeenNthCalledWith(
-        1,
+      // One round trip for the whole catalogue, in pull order.
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(offerModel.bulkWrite).toHaveBeenCalledTimes(1);
+      expect(offerModel.bulkWrite.mock.calls[0][1]).toEqual({ ordered: true });
+      expect(upserts(offerModel)).toHaveLength(2);
+      expect(upserts(offerModel)[0]).toEqual([
         { source: 'optimise', offer_id: 1001 },
         {
           $set: expect.objectContaining({
@@ -67,7 +106,11 @@ describe('OptimiseService', () => {
           }),
         },
         { upsert: true },
-      );
+      ]);
+      expect(upserts(offerModel)[1][0]).toEqual({
+        source: 'optimise',
+        offer_id: 1002,
+      });
       // Stale sweep records provider availability, never overrides admin disable.
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { source: 'optimise', offer_id: { $nin: [1001, 1002] } },
@@ -93,7 +136,7 @@ describe('OptimiseService', () => {
 
       await service.syncOffers();
 
-      const upsertFilter = offerModel.updateOne.mock.calls[0][0];
+      const upsertFilter = upserts(offerModel)[0][0];
       const sweepFilter = offerModel.updateMany.mock.calls[0][0];
       for (const filter of [upsertFilter, sweepFilter]) {
         expect(filter.source).toBe('optimise');
@@ -112,7 +155,7 @@ describe('OptimiseService', () => {
 
       await service.syncOffers();
 
-      const update = offerModel.updateOne.mock.calls[0][1];
+      const update = upserts(offerModel)[0][1] as Record<string, unknown>;
       expect(update.$set).not.toHaveProperty('status');
       expect(update.$setOnInsert).toEqual(
         expect.objectContaining({ status: 'pending_review', disabled: true }),
@@ -130,6 +173,7 @@ describe('OptimiseService', () => {
 
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
       expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(offerModel.bulkWrite).not.toHaveBeenCalled();
     });
 
     it('does NOT sweep when the pull is empty (guards against wiping the catalogue)', async () => {
@@ -138,6 +182,41 @@ describe('OptimiseService', () => {
 
       await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(offerModel.bulkWrite).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent: a second identical pull sends the same upserts and adds no rows', async () => {
+      const { service, offerModel } = makeService();
+      jest.spyOn(service, 'fetchAllCampaigns').mockResolvedValue([
+        { productId: 1001, name: 'A', status: 'live', advertiserId: '778' },
+        { productId: 1002, name: 'B', status: 'waiting' },
+        // A repeated campaign in one pull still lands on one row.
+        { productId: 1001, name: 'A', status: 'live', advertiserId: '778' },
+      ]);
+      const store: Array<Record<string, unknown>> = [];
+
+      await service.syncOffers();
+      applyUpserts(store, offerModel.bulkWrite.mock.calls[0][0]);
+      const firstPass = store.map((d) => ({ ...d }));
+      await service.syncOffers();
+      applyUpserts(store, offerModel.bulkWrite.mock.calls[1][0]);
+
+      expect(store).toHaveLength(2);
+      const [first, second] = offerModel.bulkWrite.mock.calls.map(
+        ([ops]: [UpsertOp[]]) => ops.map((op) => op.updateOne.filter),
+      );
+      expect(second).toEqual(first);
+      for (const [, update, options] of upserts(offerModel)) {
+        expect(options).toEqual({ upsert: true });
+        expect(Object.keys(update as object).sort()).toEqual([
+          '$set',
+          '$setOnInsert',
+        ]);
+      }
+      // Admin curation seeded on insert survives the second pass.
+      expect(store.map((d) => d.status)).toEqual(
+        firstPass.map((d) => d.status),
+      );
     });
   });
 

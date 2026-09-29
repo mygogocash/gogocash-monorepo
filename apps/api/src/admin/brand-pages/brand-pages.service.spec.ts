@@ -162,8 +162,66 @@ const SG_ONLY: AdminGeoAccess = {
   countrySet: ['SG'],
 };
 
+type OfferFilter = {
+  brand_id?: Types.ObjectId;
+  $or?: Array<Record<string, unknown>>;
+} | null;
+type FixtureOffer = {
+  brand_id?: unknown;
+  is_global?: boolean;
+  countries_iso?: string[] | null;
+};
+
+/**
+ * A tiny evaluator for the filter shapes the service sends, so the list tests
+ * prove the pushed-down query returns every row the page needs (and nothing
+ * the JS pass would have to add back).
+ */
+function matchesOfferFilter(offer: FixtureOffer, filter: OfferFilter): boolean {
+  if (!filter || Object.keys(filter).length === 0) return true;
+  if (filter.brand_id && String(offer.brand_id) !== String(filter.brand_id)) {
+    return false;
+  }
+  if (filter.$or) {
+    return filter.$or.some((arm) => {
+      if (arm.is_global === true) return offer.is_global === true;
+      const iso = (arm.countries_iso as { $in: unknown[] } | undefined)?.$in;
+      if (!iso) throw new Error(`unexpected arm ${JSON.stringify(arm)}`);
+      const stored = offer.countries_iso;
+      return iso.some((token) => {
+        if (token === null) return stored === null || stored === undefined;
+        if (Array.isArray(token)) {
+          return Array.isArray(stored) && stored.length === token.length;
+        }
+        return Array.isArray(stored) && stored.includes(token as string);
+      });
+    });
+  }
+  return true;
+}
+
+/** Evaluates the per-brand link-count pipeline over the fixture. */
+function linkCounts(offers: readonly FixtureOffer[], pipeline: unknown[]) {
+  const match = (
+    pipeline[0] as { $match: { brand_id: { $in: unknown[] } } }
+  ).$match.brand_id.$in.map(String);
+  const counts = new Map<string, { _id: unknown; n: number }>();
+  for (const o of offers) {
+    if (!o.brand_id || !match.includes(String(o.brand_id))) continue;
+    const key = String(o.brand_id);
+    const row = counts.get(key) ?? { _id: o.brand_id, n: 0 };
+    row.n += 1;
+    counts.set(key, row);
+  }
+  return [...counts.values()];
+}
+
 describe('BrandPagesService', () => {
-  let offerModel: { find: jest.Mock; updateMany: jest.Mock };
+  let offerModel: {
+    find: jest.Mock;
+    aggregate: jest.Mock;
+    updateMany: jest.Mock;
+  };
   let brandModel: {
     find: jest.Mock;
     findById: jest.Mock;
@@ -179,14 +237,11 @@ describe('BrandPagesService', () => {
 
   beforeEach(() => {
     offerModel = {
-      find: jest.fn((filter: { brand_id?: Types.ObjectId }) =>
-        lean(
-          filter?.brand_id
-            ? OFFERS.filter(
-                (o) => String(o.brand_id) === String(filter.brand_id),
-              )
-            : OFFERS,
-        ),
+      find: jest.fn((filter: OfferFilter) =>
+        lean(OFFERS.filter((o) => matchesOfferFilter(o, filter))),
+      ),
+      aggregate: jest.fn((pipeline: unknown[]) =>
+        Promise.resolve(linkCounts(OFFERS, pipeline)),
       ),
       updateMany: jest.fn(() => ({
         exec: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
@@ -216,15 +271,11 @@ describe('BrandPagesService', () => {
 
   const useOffers = (patch: (offer: (typeof OFFERS)[number]) => object) => {
     const patched = OFFERS.map((o) => ({ ...o, ...patch(o) }));
-    offerModel.find.mockImplementation(
-      (filter: { brand_id?: Types.ObjectId }) =>
-        lean(
-          filter?.brand_id
-            ? patched.filter(
-                (o) => String(o.brand_id) === String(filter.brand_id),
-              )
-            : patched,
-        ),
+    offerModel.find.mockImplementation((filter: OfferFilter) =>
+      lean(patched.filter((o) => matchesOfferFilter(o, filter))),
+    );
+    offerModel.aggregate.mockImplementation((pipeline: unknown[]) =>
+      Promise.resolve(linkCounts(patched, pipeline)),
     );
   };
   const lazadaBothTopBrands = (o: (typeof OFFERS)[number]) =>
@@ -384,6 +435,63 @@ describe('BrandPagesService', () => {
         offer_id: String(LAZ_AT),
         name: 'Lazada TH',
       });
+    });
+
+    it('given a country > then the country filter is in the offers query, never a whole-collection read', async () => {
+      await service.list({ country: 'TH' }, HQ_ACCESS);
+
+      const filters = offerModel.find.mock.calls.map(([filter]) => filter);
+      expect(filters).toHaveLength(1);
+      expect(filters[0]).toEqual({
+        $or: [
+          { is_global: true },
+          { countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] } },
+          // Rows not yet carrying countries_iso fall back to the legacy
+          // countries text, which only the JS pass can read.
+          { countries_iso: { $in: [null, []] } },
+        ],
+      });
+    });
+
+    it('given the Global tab > then the query asks only for worldwide rows', async () => {
+      await service.list({ country: 'global' }, HQ_ACCESS);
+
+      const filter = offerModel.find.mock.calls[0][0] as {
+        $or: Array<{ countries_iso?: { $in: unknown[] } }>;
+      };
+      expect(filter.$or[1].countries_iso?.$in).toEqual([
+        'INTERNATIONAL',
+        'GLOBAL',
+      ]);
+    });
+
+    it('given a brand with links in other countries > then its link count spans every country in one grouped query', async () => {
+      const singapore = await service.list({ country: 'SG' }, HQ_ACCESS);
+
+      // Shopee has one SG link but four in total, so it stays a brand row.
+      expect(singapore.data.find((r) => r.name === 'Shopee')).toMatchObject({
+        kind: 'brand',
+        brand_id: String(SHOPEE),
+      });
+      expect(offerModel.aggregate).toHaveBeenCalledTimes(1);
+      const [match, group] = offerModel.aggregate.mock.calls[0][0] as [
+        { $match: { brand_id: { $in: unknown[] } } },
+        unknown,
+      ];
+      expect(match.$match.brand_id.$in.map(String)).toEqual(
+        expect.arrayContaining([String(SHOPEE), String(TAOBAO)]),
+      );
+      expect(group).toEqual({
+        $group: { _id: '$brand_id', n: { $sum: 1 } },
+      });
+    });
+
+    it('given no grouped brand in the country > then no link count is queried', async () => {
+      brandModel.find.mockImplementation(() => lean([]));
+
+      await service.list({ country: 'TH' }, HQ_ACCESS);
+
+      expect(offerModel.aggregate).not.toHaveBeenCalled();
     });
 
     it('given an unknown country > then it is refused', async () => {

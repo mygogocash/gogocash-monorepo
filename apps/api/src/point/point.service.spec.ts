@@ -8,6 +8,10 @@ import { getModelToken } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
+import {
+  approvedConversionStatusMongoMatch,
+  approvedConversionStatusMongoMatchUserScoped,
+} from 'src/common/conversion-status';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { PointService } from './point.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -818,38 +822,75 @@ describe('PointService', () => {
 
   describe('getPoint', () => {
     const id = new Types.ObjectId().toHexString();
+    const knownUser = () =>
+      userModel.findOne.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(id) }),
+      );
 
     it('getPoint > given an unknown user > then it returns a zero balance', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userModel.findOne.mockReturnValue(makeQuery(null));
 
       await expect(service.getPoint(id)).resolves.toEqual({ point: 0 });
       expect(pointModel.aggregate).not.toHaveBeenCalled();
     });
 
+    it('getPoint > reads the user as an _id-only projection and sums both types in ONE $group on type', async () => {
+      knownUser();
+      pointModel.aggregate.mockResolvedValueOnce([]);
+
+      await service.getPoint(id);
+
+      expect(userModel.findOne).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(id) },
+        { _id: 1 },
+      );
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
+      expect(pointModel.aggregate).toHaveBeenCalledWith([
+        {
+          $match: {
+            user_id: new Types.ObjectId(id),
+            type: { $in: ['add', 'remove'] },
+          },
+        },
+        { $group: { _id: '$type', totalPoints: { $sum: '$point' } } },
+      ]);
+    });
+
     // Balance correctness: net = sum(add) - sum(remove).
     it('getPoint > given add and remove totals > then it returns added minus removed', async () => {
-      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId() });
-      pointModel.aggregate
-        .mockResolvedValueOnce([{ totalPoints: 300 }]) // add
-        .mockResolvedValueOnce([{ totalPoints: 120 }]); // remove
+      knownUser();
+      pointModel.aggregate.mockResolvedValueOnce([
+        { _id: 'remove', totalPoints: 120 },
+        { _id: 'add', totalPoints: 300 },
+      ]);
 
       await expect(service.getPoint(id)).resolves.toEqual({ point: 180 });
+    });
+
+    it('getPoint > given only additions > then removals count as zero', async () => {
+      knownUser();
+      pointModel.aggregate.mockResolvedValueOnce([
+        { _id: 'add', totalPoints: 75 },
+      ]);
+
+      await expect(service.getPoint(id)).resolves.toEqual({ point: 75 });
     });
 
     // A balance must never display as negative even if removals exceed adds
     // (e.g. a manual adjustment); the floor protects the wallet UI.
     it('getPoint > given removals exceed additions > then the balance floors at 0', async () => {
-      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId() });
-      pointModel.aggregate
-        .mockResolvedValueOnce([{ totalPoints: 50 }])
-        .mockResolvedValueOnce([{ totalPoints: 200 }]);
+      knownUser();
+      pointModel.aggregate.mockResolvedValueOnce([
+        { _id: 'add', totalPoints: 50 },
+        { _id: 'remove', totalPoints: 200 },
+      ]);
 
       await expect(service.getPoint(id)).resolves.toEqual({ point: 0 });
     });
 
     it('getPoint > given no point documents at all > then it returns a zero balance', async () => {
-      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId() });
-      pointModel.aggregate.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      knownUser();
+      pointModel.aggregate.mockResolvedValueOnce([]);
 
       await expect(service.getPoint(id)).resolves.toEqual({ point: 0 });
     });
@@ -3913,16 +3954,12 @@ describe('PointService', () => {
 
     it('getMyQuestRankList > given the user sits second on the leaderboard > then it returns a 1-based rank', async () => {
       const otherUserId = new Types.ObjectId().toHexString();
-      // getQuestRankList constructs `new Types.ObjectId(user_id)`, so every
-      // leaderboard user_id must be a valid 24-char hex string.
       conversionModel.aggregate.mockResolvedValue([
         { user_id: otherUserId },
         { user_id: userId },
       ]);
-      // userModel.findOne is reused inside getQuestRankList's per-row map.
-      userModel.findOne
-        .mockResolvedValueOnce({ _id: new Types.ObjectId() }) // auth check
-        .mockResolvedValue({ username: 'u', email: 'e' }); // row lookups
+      userModel.findOne.mockResolvedValueOnce({ _id: new Types.ObjectId() }); // auth check
+      userModel.find.mockReturnValue(makeQuery([]));
       conversionModel.find.mockReturnValue(makeQuery([])); // no conversions => point 0
 
       const result = await service.getMyQuestRankList(
@@ -3937,12 +3974,20 @@ describe('PointService', () => {
   });
 
   describe('getQuestRankList currency conversion', () => {
+    const conv = (
+      userId: string,
+      fields: Record<string, unknown>,
+    ): Record<string, unknown> => ({
+      user_id: new Types.ObjectId(userId),
+      aff_sub1: `user_id:${userId}`,
+      conversion_status: 'approved',
+      ...fields,
+    });
+
     // P1-COLLSCAN: user-scoped leaderboard queries must not use aff_sub1 $regex.
     it('getQuestRankList > given a user id > then aggregate $match uses indexed scope filter (no $regex)', async () => {
       const scopedUserId = new Types.ObjectId().toHexString();
       conversionModel.aggregate.mockResolvedValue([]);
-      userModel.findOne.mockResolvedValue({ username: 'u', email: 'e' });
-      conversionModel.find.mockReturnValue(makeQuery([]));
 
       await service.getQuestRankList('2026-01-01', '2026-01-31', scopedUserId);
 
@@ -3957,8 +4002,6 @@ describe('PointService', () => {
 
     it('getQuestRankList > given no user id > then aggregate $match scopes by indexed user_id (no $regex)', async () => {
       conversionModel.aggregate.mockResolvedValue([]);
-      userModel.findOne.mockResolvedValue({ username: 'u', email: 'e' });
-      conversionModel.find.mockReturnValue(makeQuery([]));
 
       await service.getQuestRankList('2026-01-01', '2026-01-31');
 
@@ -3989,12 +4032,15 @@ describe('PointService', () => {
     // FX helper before they enter the point total, or USD buyers would be
     // ranked on raw foreign-currency amounts.
     it('getQuestRankList > given a USD conversion > then sale_amount is converted to THB for the point total', async () => {
-      conversionModel.aggregate.mockResolvedValue([
-        { user_id: new Types.ObjectId().toHexString() },
-      ]);
-      userModel.findOne.mockResolvedValue({ username: 'usd-user', email: 'e' });
+      const uid = new Types.ObjectId().toHexString();
+      conversionModel.aggregate.mockResolvedValue([{ user_id: uid }]);
+      userModel.find.mockReturnValue(
+        makeQuery([
+          { _id: new Types.ObjectId(uid), username: 'usd-user', email: 'e' },
+        ]),
+      );
       conversionModel.find.mockReturnValue(
-        makeQuery([{ currency: 'USD', sale_amount: 10 }]),
+        makeQuery([conv(uid, { currency: 'USD', sale_amount: 10 })]),
       );
       convertToTHB.mockResolvedValue({ amount: 350, exchangeRate: 35 });
 
@@ -4012,16 +4058,19 @@ describe('PointService', () => {
     });
 
     it('getQuestRankList > given mixed THB rows > then THB amounts pass through at rate 1 and the list is sorted descending', async () => {
+      const low = new Types.ObjectId().toHexString();
+      const high = new Types.ObjectId().toHexString();
       conversionModel.aggregate.mockResolvedValue([
-        { user_id: new Types.ObjectId().toHexString() },
-        { user_id: new Types.ObjectId().toHexString() },
+        { user_id: low },
+        { user_id: high },
       ]);
-      userModel.findOne.mockResolvedValue({ username: 'n', email: 'e' });
-      conversionModel.find
-        .mockReturnValueOnce(makeQuery([{ currency: 'THB', sale_amount: 100 }]))
-        .mockReturnValueOnce(
-          makeQuery([{ currency: 'THB', sale_amount: 900 }]),
-        );
+      userModel.find.mockReturnValue(makeQuery([]));
+      conversionModel.find.mockReturnValue(
+        makeQuery([
+          conv(low, { currency: 'THB', sale_amount: 100 }),
+          conv(high, { currency: 'THB', sale_amount: 900 }),
+        ]),
+      );
 
       const result = (await service.getQuestRankList(
         '2026-01-01',
@@ -4031,6 +4080,142 @@ describe('PointService', () => {
       expect(convertToTHB).not.toHaveBeenCalled();
       expect(result[0].point).toBe(900); // sorted desc: highest first
       expect(result[1].point).toBe(100);
+    });
+  });
+
+  describe('getQuestRankList batched reads', () => {
+    const START = '2026-01-01';
+    const END = '2026-01-31';
+    const alice = new Types.ObjectId().toHexString();
+    const bob = new Types.ObjectId().toHexString();
+    const carol = new Types.ObjectId().toHexString();
+
+    beforeEach(() => {
+      conversionModel.aggregate.mockResolvedValue([
+        { user_id: alice },
+        { user_id: bob },
+        { user_id: carol },
+      ]);
+      userModel.find.mockReturnValue(
+        makeQuery([
+          { _id: new Types.ObjectId(alice), username: 'alice', email: 'a@x' },
+          { _id: new Types.ObjectId(bob), username: 'bob', email: 'b@x' },
+        ]),
+      );
+    });
+
+    it('loads every ranked user in ONE projected $in read and every conversion in ONE query', async () => {
+      conversionModel.find.mockReturnValue(makeQuery([]));
+
+      await service.getQuestRankList(START, END);
+
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.find).toHaveBeenCalledTimes(1);
+      const [userFilter, userProjection] = userModel.find.mock.calls[0];
+      expect(userFilter._id.$in.map(String)).toEqual([alice, bob, carol]);
+      expect(userProjection).toEqual({ username: 1, email: 1 });
+
+      expect(conversionModel.find).toHaveBeenCalledTimes(1);
+      const oids = [alice, bob, carol].map((id) => new Types.ObjectId(id));
+      expect(conversionModel.find.mock.calls[0][0]).toEqual({
+        $or: [
+          {
+            user_id: { $in: oids },
+            conversion_status: approvedConversionStatusMongoMatchUserScoped(),
+          },
+          {
+            aff_sub1: { $in: oids.map((o) => `user_id:${o.toString()}`) },
+            conversion_status: approvedConversionStatusMongoMatch(),
+          },
+        ],
+        datetime_conversion: { $gte: new Date(START), $lte: new Date(END) },
+      });
+    });
+
+    it('returns the same rows the per-user reads did: names, per-user conversions, sort', async () => {
+      conversionModel.find.mockReturnValue(
+        makeQuery([
+          // indexed user_id arm, tolerant status
+          {
+            user_id: new Types.ObjectId(alice),
+            conversion_status: ' Paid ',
+            currency: 'THB',
+            sale_amount: 40,
+          },
+          // legacy aff_sub1 arm (user_id never backfilled), exact status
+          {
+            aff_sub1: `user_id:${bob}`,
+            conversion_status: 'approved',
+            currency: 'THB',
+            sale_amount: 70,
+          },
+          // legacy arm with a non-exact status: the per-user read skipped it
+          {
+            aff_sub1: `user_id:${bob}`,
+            conversion_status: 'Approved',
+            currency: 'THB',
+            sale_amount: 1000,
+          },
+          // counts for alice by user_id AND for bob by aff_sub1, like before
+          {
+            user_id: new Types.ObjectId(alice),
+            aff_sub1: `user_id:${bob}`,
+            conversion_status: 'approved',
+            currency: 'THB',
+            sale_amount: 5,
+          },
+        ]),
+      );
+
+      const result = (await service.getQuestRankList(
+        START,
+        END,
+      )) as unknown as Array<{
+        user_id: string;
+        username: string;
+        email: string;
+        point: number;
+      }>;
+
+      expect(
+        result.map(({ user_id, username, email, point }) => ({
+          user_id,
+          username,
+          email,
+          point,
+        })),
+      ).toEqual([
+        { user_id: bob, username: 'bob', email: 'b@x', point: 75 },
+        { user_id: alice, username: 'alice', email: 'a@x', point: 45 },
+        // no user document: blank name, as before
+        { user_id: carol, username: '', email: '', point: 0 },
+      ]);
+    });
+
+    it('given a malformed aff_sub1 group > then that row is skipped instead of failing the list', async () => {
+      conversionModel.aggregate.mockResolvedValue([
+        { user_id: alice },
+        { user_id: 'not-a-hex-id' },
+        { user_id: '' },
+      ]);
+      conversionModel.find.mockReturnValue(makeQuery([]));
+
+      const result = (await service.getQuestRankList(START, END)) as Array<{
+        user_id: string;
+      }>;
+
+      expect(result.map((r) => r.user_id)).toEqual([alice]);
+      expect(userModel.find.mock.calls[0][0]._id.$in.map(String)).toEqual([
+        alice,
+      ]);
+    });
+
+    it('given no ranked users > then no user or conversion read runs', async () => {
+      conversionModel.aggregate.mockResolvedValue([]);
+
+      await expect(service.getQuestRankList(START, END)).resolves.toEqual([]);
+      expect(userModel.find).not.toHaveBeenCalled();
+      expect(conversionModel.find).not.toHaveBeenCalled();
     });
   });
 

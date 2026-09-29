@@ -21,7 +21,10 @@ import { GroupedConversion } from './interface/point.interface';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import type { PointsGrantedSource } from '@gogocash/analytics-schema';
-import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
+import {
+  affSub1ForUserId,
+  buildApprovedUserConversionsFilter,
+} from 'src/withdraw/conversion-user-id.util';
 import {
   Quest,
   QuestReward,
@@ -913,42 +916,29 @@ export class PointService {
   }
 
   async getPoint(id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(id) }, { _id: 1 })
+      .lean<{ _id: Types.ObjectId }>();
     if (!user) {
       return { point: 0 };
     }
-    const resultAdd = await this.pointModel.aggregate([
+    // Both totals in one pass: one group per type instead of two aggregations.
+    const totals = await this.pointModel.aggregate<{
+      _id: 'add' | 'remove';
+      totalPoints: number;
+    }>([
       {
         $match: {
           user_id: user._id,
-          type: 'add',
+          type: { $in: ['add', 'remove'] },
         },
       },
-      {
-        $group: {
-          _id: null,
-          totalPoints: { $sum: '$point' },
-        },
-      },
+      { $group: { _id: '$type', totalPoints: { $sum: '$point' } } },
     ]);
-    const resultRemove = await this.pointModel.aggregate([
-      {
-        $match: {
-          user_id: user._id,
-          type: 'remove',
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          totalPoints: { $sum: '$point' },
-        },
-      },
-    ]);
-    const result = [...resultAdd];
-    const totalPointsAdd = result.length > 0 ? result[0].totalPoints : 0;
+    const totalPointsAdd =
+      totals.find((row) => row._id === 'add')?.totalPoints ?? 0;
     const totalPointsRemove =
-      resultRemove.length > 0 ? resultRemove[0].totalPoints : 0;
+      totals.find((row) => row._id === 'remove')?.totalPoints ?? 0;
     const totalPoints =
       totalPointsAdd - totalPointsRemove > -1
         ? totalPointsAdd - totalPointsRemove
@@ -1154,6 +1144,105 @@ export class PointService {
     };
   }
 
+  /**
+   * The ranked users' names and approved conversions in the window, in two
+   * reads for the whole list instead of two per user (and no unbounded fan-out).
+   *
+   * The conversion read is `buildApprovedUserConversionsFilter` widened to
+   * every ranked user at once, with the same per-branch status predicates.
+   * Each row is then handed to the users it would have matched one at a time:
+   * by `user_id` when its status passes the tolerant user-scoped match, and by
+   * its exact `aff_sub1` when its status passes the exact match. A row matching
+   * two users on different fields still counts for both, as before.
+   *
+   * A group whose `aff_sub1` does not carry a valid id used to throw on
+   * `new Types.ObjectId` and fail the whole list; it is now skipped.
+   */
+  private async loadQuestRankRows(
+    rankedUserIds: string[],
+    startDate: string,
+    endDate: string,
+  ) {
+    const valid = rankedUserIds.filter((id) => {
+      if (Types.ObjectId.isValid(id)) return true;
+      this.logger.warn(
+        `Quest rank skipped a conversion group with a malformed user id (${JSON.stringify(id)})`,
+      );
+      return false;
+    });
+    if (valid.length === 0) return [];
+
+    const hexOf = (id: string) => new Types.ObjectId(id).toHexString();
+    const oids = [...new Set(valid.map(hexOf))].map(
+      (hex) => new Types.ObjectId(hex),
+    );
+    const userScopedStatus = approvedConversionStatusMongoMatchUserScoped();
+    const exactStatus = approvedConversionStatusMongoMatch();
+    const [users, conversions] = await Promise.all([
+      this.userModel
+        .find({ _id: { $in: oids } }, { username: 1, email: 1 })
+        .lean<
+          Array<{ _id: Types.ObjectId; username?: string; email?: string }>
+        >(),
+      this.conversionModel
+        .find({
+          $or: [
+            { user_id: { $in: oids }, conversion_status: userScopedStatus },
+            {
+              aff_sub1: { $in: oids.map((oid) => affSub1ForUserId(oid)) },
+              conversion_status: exactStatus,
+            },
+          ],
+          datetime_conversion: {
+            $gte: new Date(startDate),
+            $lte: new Date(endDate),
+          },
+        })
+        .lean(),
+    ]);
+
+    const requested = new Set(oids.map((oid) => oid.toHexString()));
+    const conversionsByUser = new Map<string, typeof conversions>();
+    for (const conversion of conversions) {
+      const status = conversion.conversion_status as unknown;
+      const owners = new Set<string>();
+      if (
+        conversion.user_id &&
+        typeof status === 'string' &&
+        userScopedStatus.$in.some((pattern) => pattern.test(status))
+      ) {
+        owners.add(String(conversion.user_id));
+      }
+      const affSub1 = conversion.aff_sub1 as unknown;
+      if (
+        typeof affSub1 === 'string' &&
+        affSub1.startsWith('user_id:') &&
+        typeof status === 'string' &&
+        exactStatus.$in.includes(status)
+      ) {
+        owners.add(affSub1.slice('user_id:'.length));
+      }
+      for (const owner of owners) {
+        if (!requested.has(owner)) continue;
+        const list = conversionsByUser.get(owner) ?? [];
+        list.push(conversion);
+        conversionsByUser.set(owner, list);
+      }
+    }
+    const userByHex = new Map(users.map((user) => [String(user._id), user]));
+
+    return valid.map((userId) => {
+      const hex = hexOf(userId);
+      const user = userByHex.get(hex);
+      return {
+        user_id: userId,
+        username: user?.username || '',
+        email: user?.email || '',
+        conversion: conversionsByUser.get(hex) ?? [],
+      };
+    });
+  }
+
   async getQuestRankList(
     startDate: string,
     endDate: string,
@@ -1203,28 +1292,10 @@ export class PointService {
     ]);
     // console.log('groupedConversion', groupedConversion);
 
-    const listsUserConversion = await Promise.all(
-      groupedConversion.map(async (item) => {
-        const userId = item.user_id;
-        const user = await this.userModel.findOne({
-          _id: new Types.ObjectId(userId),
-        });
-        const conversion = await this.conversionModel
-          .find({
-            ...buildApprovedUserConversionsFilter(userId),
-            datetime_conversion: {
-              $gte: new Date(startDate),
-              $lte: new Date(endDate),
-            },
-          })
-          .lean();
-        return {
-          user_id: userId,
-          username: user?.username || '',
-          email: user?.email || '',
-          conversion: conversion || [],
-        };
-      }),
+    const listsUserConversion = await this.loadQuestRankRows(
+      groupedConversion.map((item) => String(item.user_id ?? '')),
+      startDate,
+      endDate,
     );
     // console.log('listsUserConversion', listsUserConversion);
 

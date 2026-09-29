@@ -323,6 +323,20 @@ function withdrawQueueFromRows(rows: unknown[]) {
   };
 }
 
+/**
+ * How long the summary's all-time conversion totals are reused. 60 s keeps a
+ * polling dashboard to one conversion scan per minute per market scope, while
+ * the numbers stay close enough to live for an overview card.
+ */
+const SUMMARY_CONVERSIONS_CACHE_TTL_MS = 60 * 1000;
+
+/** One entry per market scope: HQ (`all`) or the sorted assigned countries. */
+function summaryConversionsCacheKey(countrySet: AdminCountrySet): string {
+  const scope =
+    countrySet === 'all' ? 'all' : [...countrySet].sort().join(',') || 'none';
+  return `admin:dashboard:summary-conversions:v1:${scope}`;
+}
+
 function conversionTotals(value: unknown): ConversionTotals {
   const row = (value ?? {}) as Record<string, unknown>;
   return {
@@ -755,8 +769,9 @@ export class DashboardService {
     @InjectModel(Point.name)
     private readonly pointModel: Model<Point>,
     // AdminModule already registers CacheModule (in-process store), so this
-    // resolves without module changes. Used to hold the growth_truth block for
-    // 10 minutes so the dashboard poll cannot stampede the distinct queries.
+    // resolves without module changes. Holds the growth_truth block for 10
+    // minutes so the dashboard poll cannot stampede the distinct queries, and
+    // the summary's conversion totals for 60 seconds.
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {}
 
@@ -773,14 +788,10 @@ export class DashboardService {
 
   async getSummary(access: AdminGeoAccess = HQ_ACCESS) {
     const now = new Date();
-    const [conversionRows, withdrawRows] = await Promise.all([
-      this.conversionModel.aggregate([
-        dashboardCommercialConversionScope(undefined, access.countrySet),
-        totalsGroup(),
-      ]),
+    const [conversions, withdrawRows] = await Promise.all([
+      this.resolveSummaryConversionTotals(access.countrySet),
       this.aggregateWithdraws(now, access.countrySet),
     ]);
-    const conversions = conversionTotals(conversionRows[0]);
     const withdrawals = aggregateWithdrawBuckets(withdrawRows);
     return {
       currency: DASHBOARD_CURRENCY,
@@ -2005,6 +2016,49 @@ export class DashboardService {
       // ./growth-truth.ts for the full definition text and caveats).
       growth_truth: await growthTruthPromise,
     };
+  }
+
+  /**
+   * All-time conversion totals for the summary cards, cached in-process for
+   * SUMMARY_CONVERSIONS_CACHE_TTL_MS (60 s) per market scope. The aggregation
+   * scans every commercial conversion, and the summary is loaded and polled on
+   * every dashboard view, so without the cache each view repeats that scan.
+   *
+   * Staleness: the three conversion totals can lag by up to 60 s. Withdrawal
+   * buckets and `lastUpdated` are still computed on every call, because ops act
+   * on the pending queue. The key carries the caller's country set, so a market
+   * admin never reads another market's totals. Cache faults are treated as
+   * misses, as in `resolveGrowthTruth`.
+   */
+  private async resolveSummaryConversionTotals(
+    countrySet: AdminCountrySet,
+  ): Promise<ConversionTotals> {
+    const key = summaryConversionsCacheKey(countrySet);
+    try {
+      const cached = await this.cacheManager.get<ConversionTotals>(key);
+      if (cached) return cached;
+    } catch (error) {
+      this.logger.warn(
+        `summary conversion cache read failed; recomputing: ${String(error)}`,
+      );
+    }
+    const rows = await this.conversionModel.aggregate([
+      dashboardCommercialConversionScope(undefined, countrySet),
+      totalsGroup(),
+    ]);
+    const totals = conversionTotals(rows[0]);
+    try {
+      await this.cacheManager.set(
+        key,
+        totals,
+        SUMMARY_CONVERSIONS_CACHE_TTL_MS,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `summary conversion cache write failed; totals still served: ${String(error)}`,
+      );
+    }
+    return totals;
   }
 
   /**

@@ -197,6 +197,26 @@ function normalizeCountry(country: string): string {
   return iso;
 }
 
+/**
+ * The indexed pre-filter for one country tab: flagged worldwide, tagged with
+ * the country or a worldwide token, or not yet carrying `countries_iso` (those
+ * rows list their countries only in the legacy text, which `inCountry` reads).
+ * Always a superset of `inCountry`, never narrower.
+ */
+function countryCandidatesFilter(country: string) {
+  const tokens =
+    country === GLOBAL_TAB
+      ? ['INTERNATIONAL', 'GLOBAL']
+      : [country, 'INTERNATIONAL', 'GLOBAL'];
+  return {
+    $or: [
+      { is_global: true },
+      { countries_iso: { $in: tokens } },
+      { countries_iso: { $in: [null, []] } },
+    ],
+  };
+}
+
 /** A worldwide link counts in every country; the Global tab lists only those. */
 function inCountry(offer: PageOffer, country: string): boolean {
   if (isWorldwideLink(offer)) return true;
@@ -269,21 +289,43 @@ export class BrandPagesService {
     private readonly categoryIntegrity: CategoryIntegrityService,
   ) {}
 
+  /**
+   * Links per brand across every country, which decides whether a brand with
+   * one link in this country still opens as a brand page. One grouped count
+   * on the indexed `brand_id`, limited to the brands on this page.
+   */
+  private async linksPerBrand(
+    brands: readonly PageBrand[],
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (!brands.length) return counts;
+    // Both spellings, so a brand_id stored as a string counts as before.
+    const ids = brands.flatMap((b) => [
+      new Types.ObjectId(String(b._id)),
+      String(b._id),
+    ]);
+    const rows = await this.offerModel.aggregate<{ _id: unknown; n: number }>([
+      { $match: { brand_id: { $in: ids } } },
+      { $group: { _id: '$brand_id', n: { $sum: 1 } } },
+    ]);
+    for (const row of rows) {
+      const key = String(row._id);
+      counts.set(key, (counts.get(key) ?? 0) + row.n);
+    }
+    return counts;
+  }
+
   /** Brands in one country: grouped brands plus loose links as one-programme rows. */
   async list(query: BrandListQuery, access: AdminGeoAccess) {
     const country = normalizeCountry(query.country);
     assertInScope([country], access.countrySet);
 
-    const everyOffer = (await this.offerModel
-      .find({}, OFFER_FIELDS)
+    // The query returns a superset of the country's rows through the indexed
+    // arms; `inCountry` stays the exact rule, so the page is unchanged.
+    const candidates = (await this.offerModel
+      .find(countryCandidatesFilter(country), OFFER_FIELDS)
       .lean()) as unknown as PageOffer[];
-    const offers = everyOffer.filter((o) => inCountry(o, country));
-    const linksPerBrand = new Map<string, number>();
-    for (const o of everyOffer) {
-      if (!o.brand_id) continue;
-      const key = String(o.brand_id);
-      linksPerBrand.set(key, (linksPerBrand.get(key) ?? 0) + 1);
-    }
+    const offers = candidates.filter((o) => inCountry(o, country));
     const brandIds = [
       ...new Set(
         offers.filter((o) => o.brand_id).map((o) => String(o.brand_id)),
@@ -295,6 +337,7 @@ export class BrandPagesService {
           .lean()) as unknown as PageBrand[])
       : [];
     const brandById = new Map(brands.map((b) => [String(b._id), b]));
+    const linksPerBrand = await this.linksPerBrand(brands);
 
     const grouped = new Map<string, PageOffer[]>();
     const loose: PageOffer[] = [];

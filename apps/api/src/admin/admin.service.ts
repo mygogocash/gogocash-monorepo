@@ -1636,28 +1636,48 @@ export class AdminService {
         ? { offer_name: search, conversion_status: status }
         : null,
     );
-    const data = await Promise.all(
-      conversions?.data?.data?.map(async (conversion) => {
-        if (conversion.aff_sub1?.includes('user_id:')) {
-          conversion.aff_sub1 = conversion.aff_sub1.replace('user_id:', '');
-        }
-        const user = await this.userModel.findById(
-          new Types.ObjectId(conversion.aff_sub1),
-        );
-        if (user) {
-          return {
-            ...conversion,
-            user: { username: user.username, email: user.email, _id: user._id },
-          };
-        } else {
-          return {
-            ...conversion,
-            user: null,
-          };
-        }
-      }),
-    );
-    conversions.data.data = data?.sort(
+    const rows = conversions.data.data;
+    for (const conversion of rows) {
+      if (
+        typeof conversion.aff_sub1 === 'string' &&
+        conversion.aff_sub1.includes('user_id:')
+      ) {
+        conversion.aff_sub1 = conversion.aff_sub1.replace('user_id:', '');
+      }
+    }
+    // One read for the page instead of one per row. A malformed aff_sub1 is
+    // left out of the lookup and shows as "no user" rather than throwing.
+    const hexOf = (value: unknown): string | null =>
+      typeof value === 'string' && Types.ObjectId.isValid(value)
+        ? new Types.ObjectId(value).toHexString()
+        : null;
+    const userIds: string[] = [
+      ...new Set<string>(
+        rows
+          .map((conversion) => hexOf(conversion.aff_sub1))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const users = userIds.length
+      ? await this.userModel
+          .find(
+            { _id: { $in: userIds.map((id) => new Types.ObjectId(id)) } },
+            'username email',
+          )
+          .lean()
+      : [];
+    const userById = new Map(users.map((user) => [String(user._id), user]));
+    const data = rows.map((conversion) => {
+      const hex = hexOf(conversion.aff_sub1);
+      const user = hex ? userById.get(hex) : undefined;
+      return {
+        ...conversion,
+        user: user
+          ? { username: user.username, email: user.email, _id: user._id }
+          : null,
+      };
+    });
+    conversions.data.data = data.sort(
       (a, b) =>
         new Date(b.datetime_conversion).getTime() -
         new Date(a.datetime_conversion).getTime(),

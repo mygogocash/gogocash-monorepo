@@ -4836,4 +4836,41 @@ describe('InvolveService', () => {
       });
     });
   });
+
+  describe('getCategoryList', () => {
+    it('getCategoryList > reads only the categories field as plain objects', async () => {
+      const lean = jest.fn().mockResolvedValue([]);
+      offerModel.find.mockReturnValue({ lean });
+
+      await service.getCategoryList();
+
+      expect(offerModel.find).toHaveBeenCalledWith(
+        {},
+        { categories: 1, _id: 0 },
+      );
+      expect(lean).toHaveBeenCalledTimes(1);
+    });
+
+    it('getCategoryList > keeps the first-seen order, drops blanks and repeats', async () => {
+      offerModel.find.mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { categories: 'Fashion' },
+            {},
+            { categories: 'Travel' },
+            { categories: '' },
+            { categories: null },
+            { categories: 'Fashion' },
+            { categories: 'Beauty' },
+          ]),
+      });
+
+      await expect(service.getCategoryList()).resolves.toEqual([
+        'Fashion',
+        'Travel',
+        'Beauty',
+      ]);
+    });
+  });
 });
