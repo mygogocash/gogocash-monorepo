@@ -3,9 +3,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import {
+  readFormOfferModule,
+  readFormOfferSource,
+} from "./__tests__/formOfferSource";
 
 const sourceDir = dirname(fileURLToPath(import.meta.url));
-const editSource = readFileSync(resolve(sourceDir, "FormOffer.tsx"), "utf8");
+const editSource = readFormOfferSource();
 const createSource = readFileSync(
   resolve(sourceDir, "CreateBrandForm.tsx"),
   "utf8",
@@ -31,9 +35,10 @@ describe("offer media inputs (#317, source signals)", () => {
   });
 
   it("edit form has exactly one logo and one banner file input", () => {
-    const mediaSection = editSource.slice(
-      editSource.indexOf('id="offer-section-media"'),
-      editSource.indexOf('id="offer-section-policy"'),
+    // The media section is its own module; slice from its section id.
+    const mediaSource = readFormOfferModule("MediaSection.tsx");
+    const mediaSection = mediaSource.slice(
+      mediaSource.indexOf('id="offer-section-media"'),
     );
 
     expect(countFileInputs(mediaSection)).toBe(2);

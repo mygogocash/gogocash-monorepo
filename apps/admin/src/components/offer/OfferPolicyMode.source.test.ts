@@ -3,9 +3,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readFormOfferSource } from "./__tests__/formOfferSource";
 
 const sourceDir = dirname(fileURLToPath(import.meta.url));
-const editSource = readFileSync(resolve(sourceDir, "FormOffer.tsx"), "utf8");
+const editSource = readFormOfferSource();
 const createSource = readFileSync(
   resolve(sourceDir, "CreateBrandForm.tsx"),
   "utf8",

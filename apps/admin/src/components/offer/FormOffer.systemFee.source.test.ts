@@ -1,13 +1,7 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
+import { readFormOfferSource } from "./__tests__/formOfferSource";
 
-const formSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "FormOffer.tsx"),
-  "utf8",
-);
+const formSource = readFormOfferSource();
 
 describe("FormOffer — configurable platform fee (source signals)", () => {
   it("reads the fee from Fee Structure via useSystemFeePercent", () => {

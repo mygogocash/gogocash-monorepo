@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readFormOfferSource } from "./__tests__/formOfferSource";
 
 /**
  * Source-inspection guards for where MintabilityBadge is mounted, following the
@@ -19,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(resolve(here, name), "utf8");
 
 const tableSource = read("OffersTable.tsx");
-const formSource = read("FormOffer.tsx");
+const formSource = readFormOfferSource();
 
 describe("OffersTable — mintability column", () => {
   it("imports the badge", () => {
@@ -76,8 +77,9 @@ describe("OffersTable — mintability column", () => {
 
 describe("FormOffer — mintability warning", () => {
   it("mounts the badge in the partner info section", () => {
+    // The partner info section lives in form-offer/, one directory down.
     expect(formSource).toMatch(
-      /import MintabilityBadge from "\.\/MintabilityBadge"/,
+      /import MintabilityBadge from "\.\.\/MintabilityBadge"/,
     );
     expect(formSource).toContain("<MintabilityBadge");
   });
