@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { readScreenWithModules } from "./splitScreenSources";
+
 const HOME_DIR = "src/screens/home";
 const HOME_ROUTER = "src/screens/CustomerHomeScreen.tsx";
 
@@ -18,12 +20,8 @@ export function readHomeRouter(mobileRoot: string) {
 }
 
 /** Router + all home modules (components, styles, helpers, types). */
-export function readHomeSources(mobileRoot: string) {
-  const moduleFiles = listHomeModuleFiles(mobileRoot, [".ts", ".tsx"]);
-  return [readHomeRouter(mobileRoot), ...moduleFiles.map((file) =>
-    fs.readFileSync(path.join(mobileRoot, file), "utf8")
-  )].join("\n");
-}
+export const readHomeSources = (mobileRoot: string) =>
+  readScreenWithModules(mobileRoot, HOME_ROUTER, HOME_DIR);
 
 export const homeModulePaths = (mobileRoot: string) => [
   HOME_ROUTER,
