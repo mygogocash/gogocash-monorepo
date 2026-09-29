@@ -8,12 +8,13 @@ import {
   resolveHomeCustomerServices,
 } from "@mobile/navigation/customerServiceRegistry";
 import {
-  HOME_SERVICE_PREFERENCE_STORAGE_KEY,
+  activateHomeServicePreferenceOwner,
   clearHomeServicePreference,
   getHomeServicePreference,
-  hydrateHomeServicePreference,
+  homeServicePreferenceStorageKey,
   parseStoredHomeServicePreference,
   resetHomeServicePreferenceForTests,
+  resolveHomeServicePreferenceOwner,
   saveHomeServicePreference,
   setHomeServicePreferenceStoreForTests,
   type HomeServicePreferenceStore,
@@ -21,6 +22,7 @@ import {
 import {
   canPinMoreServices,
   canUnpinService,
+  keepIneligiblePins,
   movePinnedService,
   pinService,
   unpinService,
@@ -190,6 +192,59 @@ describe("Your services edits", () => {
   });
 });
 
+describe("keepIneligiblePins", () => {
+  // `narrow` has no Quest, no Invite and no GoLink today.
+  it("keeps a saved id that is not eligible now, in its old position", () => {
+    const stored = ["quest", "travel", "referral", "shop"];
+    // Move Shop up among what the member sees.
+    expect(keepIneligiblePins(["shop", "travel"], stored, narrow)).toEqual([
+      "quest",
+      "shop",
+      "referral",
+      "travel",
+    ]);
+    // Add: new eligible ids go after every existing slot.
+    expect(keepIneligiblePins(["travel", "shop", "deals"], stored, narrow)).toEqual([
+      "quest",
+      "travel",
+      "referral",
+      "shop",
+      "deals",
+    ]);
+    // Remove: the ineligible ids stay; the eligible slots close up.
+    expect(keepIneligiblePins(["shop"], stored, narrow)).toEqual([
+      "quest",
+      "shop",
+      "referral",
+    ]);
+  });
+
+  it("returns the edit unchanged when nothing was saved or everything is eligible", () => {
+    expect(keepIneligiblePins(["shop", "travel"], null, narrow)).toEqual(["shop", "travel"]);
+    expect(keepIneligiblePins(["shop", "travel"], [], narrow)).toEqual(["shop", "travel"]);
+    expect(
+      keepIneligiblePins(["travel", "shop"], ["shop", "travel"], everything),
+    ).toEqual(["travel", "shop"]);
+  });
+
+  it("never keeps an unpinnable or duplicate id", () => {
+    expect(
+      keepIneligiblePins(["shop"], ["more", "membership", "quest", "quest", "shop"], narrow),
+    ).toEqual(["quest", "shop"]);
+  });
+
+  it("lets Home show a kept service again once it is eligible", () => {
+    const saved = keepIneligiblePins(["shop", "travel"], ["quest", "travel", "shop"], narrow);
+    expect(ids(resolveHomeCustomerServices(narrow, saved))).toEqual(["shop", "travel", "more"]);
+    expect(ids(resolveHomeCustomerServices(everything, saved))).toEqual([
+      "quest",
+      "shop",
+      "travel",
+      "more",
+    ]);
+  });
+});
+
 describe("parseStoredHomeServicePreference", () => {
   it("keeps an ordered, de-duplicated list of service ids", () => {
     expect(
@@ -236,6 +291,9 @@ describe("home service preference store", () => {
     return store;
   }
 
+  const KEY_A = homeServicePreferenceStorageKey("user-a");
+  const KEY_B = homeServicePreferenceStorageKey("user-b");
+
   beforeEach(() => resetHomeServicePreferenceForTests());
   afterEach(() => {
     setHomeServicePreferenceStoreForTests(null);
@@ -244,31 +302,32 @@ describe("home service preference store", () => {
 
   it("restores a saved order after a cold start", async () => {
     const store = memoryStore({
-      [HOME_SERVICE_PREFERENCE_STORAGE_KEY]: '["spend","shop"]',
+      [KEY_A]: '["spend","shop"]',
     });
     setHomeServicePreferenceStoreForTests(store);
-    await hydrateHomeServicePreference();
+    await activateHomeServicePreferenceOwner("user-a");
     expect(getHomeServicePreference()).toEqual(["spend", "shop"]);
   });
 
-  it("saves under the versioned key and clears it on reset", async () => {
+  it("saves under the account's key and clears it on reset", async () => {
     const store = memoryStore();
     setHomeServicePreferenceStoreForTests(store);
+    await activateHomeServicePreferenceOwner("user-a");
     await saveHomeServicePreference(["travel", "shop"]);
-    expect(store.data.get(HOME_SERVICE_PREFERENCE_STORAGE_KEY)).toBe(
+    expect(store.data.get(KEY_A)).toBe(
       '["travel","shop"]',
     );
     expect(getHomeServicePreference()).toEqual(["travel", "shop"]);
     await clearHomeServicePreference();
-    expect(store.data.has(HOME_SERVICE_PREFERENCE_STORAGE_KEY)).toBe(false);
+    expect(store.data.has(KEY_A)).toBe(false);
     expect(getHomeServicePreference()).toBeNull();
   });
 
   it("treats a corrupt stored value as no saved order", async () => {
     setHomeServicePreferenceStoreForTests(
-      memoryStore({ [HOME_SERVICE_PREFERENCE_STORAGE_KEY]: "][" }),
+      memoryStore({ [KEY_A]: "][" }),
     );
-    await hydrateHomeServicePreference();
+    await activateHomeServicePreferenceOwner("user-a");
     expect(getHomeServicePreference()).toBeNull();
   });
 
@@ -283,7 +342,7 @@ describe("home service preference store", () => {
       },
     };
     setHomeServicePreferenceStoreForTests(broken);
-    await expect(hydrateHomeServicePreference()).resolves.toBeUndefined();
+    await expect(activateHomeServicePreferenceOwner("user-a")).resolves.toBeUndefined();
     expect(getHomeServicePreference()).toBeNull();
     await expect(saveHomeServicePreference(["deals"])).resolves.toBeUndefined();
     // The order still holds for this session.
@@ -303,7 +362,7 @@ describe("home service preference store", () => {
       removeItem: async () => undefined,
     };
     setHomeServicePreferenceStoreForTests(slow);
-    const hydrating = hydrateHomeServicePreference();
+    const hydrating = activateHomeServicePreferenceOwner("user-a");
     await saveHomeServicePreference(["quest"]);
     // Let the pending read settle with an older order.
     await Promise.resolve();
@@ -314,11 +373,94 @@ describe("home service preference store", () => {
 
   it("saving an empty list is a reset, not an empty Home", async () => {
     const store = memoryStore({
-      [HOME_SERVICE_PREFERENCE_STORAGE_KEY]: '["shop"]',
+      [KEY_A]: '["shop"]',
     });
     setHomeServicePreferenceStoreForTests(store);
+    await activateHomeServicePreferenceOwner("user-a");
     await saveHomeServicePreference([]);
     expect(getHomeServicePreference()).toBeNull();
-    expect(store.data.has(HOME_SERVICE_PREFERENCE_STORAGE_KEY)).toBe(false);
+    expect(store.data.has(KEY_A)).toBe(false);
+  });
+
+  it("keys the saved order by account, so another member on the device starts from the default", async () => {
+    const store = memoryStore();
+    setHomeServicePreferenceStoreForTests(store);
+    await activateHomeServicePreferenceOwner("user-a");
+    await saveHomeServicePreference(["spend", "shop"]);
+    expect(store.data.get(KEY_A)).toBe('["spend","shop"]');
+
+    await activateHomeServicePreferenceOwner("user-b");
+    expect(getHomeServicePreference()).toBeNull();
+    await saveHomeServicePreference(["travel"]);
+    expect(store.data.get(KEY_B)).toBe('["travel"]');
+    expect(store.data.get(KEY_A)).toBe('["spend","shop"]');
+
+    await activateHomeServicePreferenceOwner("user-a");
+    expect(getHomeServicePreference()).toEqual(["spend", "shop"]);
+  });
+
+  it("ignores the old device-wide value", async () => {
+    setHomeServicePreferenceStoreForTests(
+      memoryStore({ "gogocash.homeServices.v1": '["spend","shop"]' }),
+    );
+    await activateHomeServicePreferenceOwner("user-a");
+    expect(getHomeServicePreference()).toBeNull();
+  });
+
+  it("signed out shows the default and writes nothing", async () => {
+    const store = memoryStore({ [KEY_A]: '["spend"]' });
+    setHomeServicePreferenceStoreForTests(store);
+    await activateHomeServicePreferenceOwner("user-a");
+    expect(getHomeServicePreference()).toEqual(["spend"]);
+
+    await activateHomeServicePreferenceOwner(null);
+    expect(getHomeServicePreference()).toBeNull();
+    expect(store.getItem).toHaveBeenCalledTimes(1);
+    await saveHomeServicePreference(["deals"]);
+    await clearHomeServicePreference();
+    expect(store.setItem).not.toHaveBeenCalled();
+    expect(store.removeItem).not.toHaveBeenCalled();
+    expect(store.data.get(KEY_A)).toBe('["spend"]');
+  });
+
+  it("drops a signed-out edit when a member signs in", async () => {
+    setHomeServicePreferenceStoreForTests(memoryStore());
+    await activateHomeServicePreferenceOwner(null);
+    await saveHomeServicePreference(["deals"]);
+    expect(getHomeServicePreference()).toEqual(["deals"]);
+    await activateHomeServicePreferenceOwner("user-a");
+    expect(getHomeServicePreference()).toBeNull();
+  });
+
+  it("never lands one account's read on another that signed in meanwhile", async () => {
+    let releaseA: (value: string | null) => void = () => {};
+    const store: HomeServicePreferenceStore = {
+      getItem: (key) =>
+        key === KEY_A
+          ? new Promise<string | null>((resolve) => {
+              releaseA = resolve;
+            })
+          : null,
+      setItem: async () => undefined,
+      removeItem: async () => undefined,
+    };
+    setHomeServicePreferenceStoreForTests(store);
+    const readingA = activateHomeServicePreferenceOwner("user-a");
+    await Promise.resolve();
+    await activateHomeServicePreferenceOwner("user-b");
+    releaseA('["spend"]');
+    await readingA;
+    expect(getHomeServicePreference()).toBeNull();
+  });
+
+  it("does not persist for an account id that cannot be a storage key", () => {
+    expect(resolveHomeServicePreferenceOwner("64f0c2a1b2c3d4e5f6a7b8c9")).toBe(
+      "64f0c2a1b2c3d4e5f6a7b8c9",
+    );
+    expect(resolveHomeServicePreferenceOwner(null)).toBeNull();
+    expect(resolveHomeServicePreferenceOwner(undefined)).toBeNull();
+    expect(resolveHomeServicePreferenceOwner("")).toBeNull();
+    expect(resolveHomeServicePreferenceOwner("a/b")).toBeNull();
+    expect(resolveHomeServicePreferenceOwner("x".repeat(129))).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 /*
  * Security seam for the v2 (Gojek-pattern) sign-in presentation.
@@ -89,7 +90,9 @@ describe("auth v2 seam (presentation only)", () => {
   });
 
   it("CustomerAuthScreen > has exactly one v2 gate, after the last hook and before the legacy return", () => {
-    expect(screenSource.split('presentation === "v2"').length - 1).toBe(1);
+    // Counted across the screen and every module split out of it: a second
+    // gate in an extracted section is still a second gate.
+    expect(readCustomerAuthSources(appRoot).split('presentation === "v2"').length - 1).toBe(1);
     const gateAt = component.indexOf(GATE);
     const lastEffectAt = component.lastIndexOf("useEffect(");
     const legacyReturnAt = component.search(LEGACY_RETURN);

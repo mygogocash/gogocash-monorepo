@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
 import { readHomeSources } from "../test-support/homeSource";
-import { readCustomerQuestSources } from "../test-support/customerQuestSource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 import { extractTcLiterals } from "../test-support/i18nSource";
 
 // Source-of-truth coverage for the parallel-wrapped wave-2 render sites: extract every static string
@@ -14,7 +13,6 @@ import { extractTcLiterals } from "../test-support/i18nSource";
 // Thai. Because the literals come from the REAL files (not a hand-maintained list), this catches both
 // missed strings and any overlay `en` value that does not match the render site verbatim — the failure
 // mode that would otherwise show English silently in Thai mode.
-const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const mobileRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 // Paths relative to `src`, not bare screen filenames. Member-facing copy is not a screens-only
@@ -49,9 +47,8 @@ describe("i18n wave-2 tc() literal coverage (source-of-truth)", () => {
       const source =
         file === "screens/CustomerHomeScreen.tsx"
           ? readHomeSources(mobileRoot)
-          : file === "screens/CustomerQuestScreen.tsx"
-            ? readCustomerQuestSources(mobileRoot)
-            : readFileSync(resolve(srcRoot, file), "utf8");
+          : // Split screens (quest, money action) come with their extracted modules.
+            readSourceWithSplitModules(mobileRoot, `src/${file}`);
       const literals = extractTcLiterals(source);
       // Note: prop/constant-wrapped screens (e.g. AccountSetup, GoGoTrack) expose few/no inline tc("...")
       // literals — their copy is bare string props rendered via tc(prop). Those are covered by the

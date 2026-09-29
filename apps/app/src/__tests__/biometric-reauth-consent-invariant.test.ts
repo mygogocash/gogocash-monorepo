@@ -13,6 +13,7 @@ import {
   createSecureSessionStore,
   mobileSessionStorageKey,
 } from "@mobile/auth/session";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 /**
  * The invariant this file pins (#1870, design doc §3):
@@ -125,7 +126,8 @@ describe("biometric unlock is a restore path, never an entry path", () => {
     expect(authScreen).toContain("ageAttested");
     expect(authScreen).toContain("const ageGateSatisfied =");
     // The wall must stay on the sign-in screen, not move behind a biometric
-    // branch that could be entered without it.
-    expect(authScreen).not.toContain("biometric");
+    // branch that could be entered without it (in the screen or any module
+    // split out of it).
+    expect(readCustomerAuthSources(mobileRoot)).not.toContain("biometric");
   });
 });

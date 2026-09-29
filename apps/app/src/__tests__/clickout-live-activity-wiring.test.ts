@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 /**
  * Source-scan guard that the Live Activity stays wired at ONE chokepoint.
@@ -61,7 +62,8 @@ describe("clickout live activity wiring > single chokepoint", () => {
     (relPath) => {
       // Centrality is the whole design: four screens each calling the bridge
       // is four chances to show a card over a failed mint.
-      const src = read(relPath);
+      // A split screen is read with every module extracted from it.
+      const src = readSourceWithSplitModules(mobileRoot, relPath);
       expect(src).not.toContain("startClickoutLiveActivity");
       expect(src).not.toContain("notifyClickoutForLiveActivity");
       expect(src).not.toContain("clickoutLiveActivityBridge");

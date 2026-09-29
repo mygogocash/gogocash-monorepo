@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 /*
  * Exactly one desktop header per page.
@@ -70,14 +71,17 @@ for (const file of walk(appRoot)) {
   }
 }
 
-/** Screens that mount a desktop header themselves. */
+/**
+ * Screens that mount a desktop header themselves. A split screen counts when
+ * any module extracted from it mounts one.
+ */
 const selfMounting = fs
   .readdirSync(screensRoot)
   .filter((name) => /\.tsx$/.test(name))
   .filter((name) =>
-    fs
-      .readFileSync(path.join(screensRoot, name), "utf8")
-      .includes("<CustomerDesktopHeader"),
+    readSourceWithSplitModules(mobileRoot, `src/screens/${name}`).includes(
+      "<CustomerDesktopHeader",
+    ),
   )
   .map((name) => name.replace(/\.tsx$/, ""));
 

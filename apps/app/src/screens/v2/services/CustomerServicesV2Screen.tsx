@@ -38,6 +38,7 @@ import { v2Shape, v2Space, v2Surfaces, v2Type } from "@mobile/theme/v2Tokens";
 import {
   canPinMoreServices,
   groupCustomerServices,
+  keepIneligiblePins,
   movePinnedService,
   pinService,
   serviceDescription,
@@ -82,6 +83,7 @@ function useOpenService() {
 function useYourServicesEditor(
   services: readonly CustomerServiceEntry[],
   pinned: readonly CustomerServiceEntry[],
+  stored: readonly string[] | null,
   tc: ReturnType<typeof useCopy>,
 ) {
   const ids = useMemo(() => pinned.map((service) => service.id), [pinned]);
@@ -93,7 +95,9 @@ function useYourServicesEditor(
       message: string,
     ) => {
       if (!next) return;
-      void saveHomeServicePreference(next);
+      // Edits act on what the member sees; saved pins that are not eligible
+      // today ride along so they return when they are.
+      void saveHomeServicePreference(keepIneligiblePins(next, stored, services));
       trackClientEvent("home_services_customized", {
         action,
         service_id: service.id,
@@ -101,7 +105,7 @@ function useYourServicesEditor(
       });
       AccessibilityInfo.announceForAccessibility(message);
     },
-    [],
+    [services, stored],
   );
   return {
     add: (service: CustomerServiceEntry) =>
@@ -159,7 +163,7 @@ export function CustomerServicesV2Screen() {
     [preference, services],
   );
   const groups = useMemo(() => groupCustomerServices(services), [services]);
-  const editor = useYourServicesEditor(services, shortcuts, tc);
+  const editor = useYourServicesEditor(services, shortcuts, preference, tc);
   const pinnedIds = useMemo(
     () => new Set(shortcuts.map((service) => service.id)),
     [shortcuts],

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { spacing } from "@mobile/theme/tokens";
 
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 import { styleBlocks } from "../test-support/spendFigureStyles";
 
 /*
@@ -242,7 +243,11 @@ describe("Sub-page content rhythm — one spacing for every page on the locked l
       const source = read(file);
 
       if (contentStyle === null) {
-        expect(source, `${file} should pass no contentStyle`).not.toContain(
+        // A split screen is read with its extracted modules, which can mount the frame too.
+        expect(
+          readSourceWithSplitModules(mobileRoot, file),
+          `${file} should pass no contentStyle`,
+        ).not.toContain(
           "contentStyle=",
         );
         return;
@@ -264,7 +269,10 @@ describe("Sub-page content rhythm — one spacing for every page on the locked l
     expect(read("src/theme/tokens.ts")).not.toContain("sectionStackGap");
 
     for (const { file } of FRAME_PAGES) {
-      expect(read(file), `${file} still reads the removed token`).not.toContain(
+      expect(
+        readSourceWithSplitModules(mobileRoot, file),
+        `${file} still reads the removed token`,
+      ).not.toContain(
         "sectionStackGap",
       );
     }

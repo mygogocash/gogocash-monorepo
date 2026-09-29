@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isCompareEnabled } from "@mobile/config/featureFlags";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -72,7 +73,8 @@ describe("Compare fail-open pins", () => {
     expect(shop).toContain("useMarketCompareEnabled");
     expect(shop).toContain("CompareVsCard");
     expect(shop).toContain("CompareShopSection");
-    expect(shop).not.toContain("/compare?shop=");
+    // The screen and every module split out of it.
+    expect(readCustomerShopDetailSources(mobileRoot)).not.toContain("/compare?shop=");
     expect(
       fs.existsSync(
         path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),

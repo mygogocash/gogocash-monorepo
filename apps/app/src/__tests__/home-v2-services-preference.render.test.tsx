@@ -17,12 +17,21 @@ vi.mock("@mobile/screens/home/HomeV2HeroCarousel", async (importOriginal) => ({
 }));
 
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
+import {
+  resetMobileSessionSnapshotCacheForTests,
+  writeMobileSessionSnapshotCache,
+} from "@mobile/auth/mobileSessionSnapshotCache";
+import type { MobileSession } from "@mobile/auth/session";
+import {
+  getSharedSessionStore,
+  resetSharedSessionStoreForTests,
+} from "@mobile/auth/sharedSessionStore";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import {
-  HOME_SERVICE_PREFERENCE_STORAGE_KEY,
   clearHomeServicePreference,
+  homeServicePreferenceStorageKey,
   resetHomeServicePreferenceForTests,
   saveHomeServicePreference,
   setHomeServicePreferenceStoreForTests,
@@ -65,7 +74,25 @@ const tiles = () =>
 
 const memory = new Map<string, string>();
 
-beforeEach(() => {
+const member = (id: string) =>
+  ({ _id: id, access_token: `token-${id}` }) as unknown as MobileSession;
+let currentSession: MobileSession | null = null;
+
+/** Sign in (or out) the way the app does: the store and the snapshot cache agree. */
+function signIn(session: MobileSession | null) {
+  currentSession = session;
+  writeMobileSessionSnapshotCache(session);
+}
+
+beforeEach(async () => {
+  resetSharedSessionStoreForTests();
+  resetMobileSessionSnapshotCacheForTests();
+  await getSharedSessionStore(async () => ({
+    clearSession: vi.fn(async () => {}),
+    getSession: vi.fn(async () => currentSession),
+    setSession: vi.fn(async () => {}),
+  }) as never);
+  signIn(member("user-a"));
   memory.clear();
   setHomeServicePreferenceStoreForTests({
     getItem: (key) => memory.get(key) ?? null,
@@ -78,11 +105,20 @@ beforeEach(() => {
 afterEach(() => {
   setHomeServicePreferenceStoreForTests(null);
   resetHomeServicePreferenceForTests();
+  currentSession = null;
+  resetSharedSessionStoreForTests();
+  resetMobileSessionSnapshotCacheForTests();
 });
+
+const settle = () =>
+  act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 
 describe("v2 Home grid follows Your services", () => {
   it("restores a saved order on launch, More last", async () => {
-    memory.set(HOME_SERVICE_PREFERENCE_STORAGE_KEY, '["deals","shop"]');
+    memory.set(homeServicePreferenceStorageKey("user-a"), '["deals","shop"]');
     renderHome();
     await act(async () => {
       await Promise.resolve();
@@ -101,5 +137,44 @@ describe("v2 Home grid follows Your services", () => {
     expect(tiles()).toEqual(["Travel", "Shop", "More"]);
     await act(() => clearHomeServicePreference());
     expect(tiles()).toEqual(byDefault);
+  });
+
+  it("shows one member's order only to that member", async () => {
+    memory.set(homeServicePreferenceStorageKey("user-a"), '["deals","shop"]');
+    renderHome();
+    await settle();
+    expect(tiles()).toEqual(["Promos", "Shop", "More"]);
+    const byDefault = ["Shop", "Travel", "Promos"];
+
+    await act(async () => signIn(member("user-b")));
+    await settle();
+    expect(tiles().slice(0, 3)).toEqual(byDefault);
+
+    await act(async () => signIn(null));
+    await settle();
+    expect(tiles().slice(0, 3)).toEqual(byDefault);
+  });
+
+  it("holds the grid back until the saved order is read, so the default never shows first", async () => {
+    let release: (value: string | null) => void = () => {};
+    setHomeServicePreferenceStoreForTests({
+      getItem: () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve;
+        }),
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    });
+    renderHome();
+    await settle();
+    // The placeholder keeps the grid's footprint but is hidden and inert.
+    const pending = screen.getByTestId("home-services-pending");
+    expect(pending.getAttribute("aria-hidden")).toBe("true");
+    expect(within(pending).queryAllByRole("button")).toEqual([]);
+
+    await act(async () => release('["deals","shop"]'));
+    await settle();
+    expect(screen.queryByTestId("home-services-pending")).toBeNull();
+    expect(tiles()).toEqual(["Promos", "Shop", "More"]);
   });
 });

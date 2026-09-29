@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import { readCustomerQuestSources } from "../test-support/customerQuestSource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 // Phase D — wire the previously-dead client intent helpers onto their user-action
 // call sites, plus mobile search parity. Source-scan wiring tests (same style as
@@ -55,6 +56,11 @@ describe("quest task telemetry wiring (CustomerQuestScreen)", () => {
 
 describe("cashback_withdraw_success wiring (CustomerMoneyActionScreen)", () => {
   const source = readSource("src/screens/CustomerMoneyActionScreen.tsx");
+  // Bans also cover the modules split out of the screen.
+  const allSources = readSourceWithSplitModules(
+    mobileRoot,
+    "src/screens/CustomerMoneyActionScreen.tsx",
+  );
 
   it("imports client withdraw funnel helpers (bus path, no useAnalytics)", () => {
     expect(source).toContain("trackWithdrawStarted");
@@ -65,21 +71,21 @@ describe("cashback_withdraw_success wiring (CustomerMoneyActionScreen)", () => {
     expect(source).toContain("mapWithdrawFormError");
     expect(source).toContain('from "@mobile/analytics/events"');
     expect(source).toContain('from "@mobile/analytics/withdrawTelemetry"');
-    expect(source).not.toContain("useAnalytics");
+    expect(allSources).not.toContain("useAnalytics");
     // Server-owned money events — no client producers on confirm path.
-    expect(source).not.toContain("trackCashbackWithdrawSuccess");
-    expect(source).not.toContain("trackWithdrawRequested");
+    expect(allSources).not.toContain("trackCashbackWithdrawSuccess");
+    expect(allSources).not.toContain("trackWithdrawRequested");
   });
 
   it("does NOT fire server-owned withdraw success/request events on backend confirm", () => {
-    expect(source).not.toMatch(/trackCashbackWithdrawSuccess\(\s*null/);
-    expect(source).not.toMatch(/trackWithdrawRequested\(\s*null/);
+    expect(allSources).not.toMatch(/trackCashbackWithdrawSuccess\(\s*null/);
+    expect(allSources).not.toMatch(/trackWithdrawRequested\(\s*null/);
     expect(source).toContain("isConfirmedWithdrawSubmission");
   });
 
   it("does NOT pass any account number into withdraw analytics payloads", () => {
     const callBlocks =
-      source.match(
+      allSources.match(
         /track(?:WithdrawFailed|WithdrawBlocked|WithdrawFormError|WithdrawStarted|WithdrawMethodSelected)\(\s*null,\s*\{[\s\S]*?\}/g,
       ) ?? [];
     expect(callBlocks.length).toBeGreaterThanOrEqual(2);
@@ -99,16 +105,18 @@ describe("cashback_withdraw_success wiring (CustomerMoneyActionScreen)", () => {
 
 describe("complete_registration wiring (CustomerAuthScreen)", () => {
   const source = readSource("src/screens/CustomerAuthScreen.tsx");
+  // Bans also cover the modules split out of the screen.
+  const allSources = readSourceWithSplitModules(mobileRoot, "src/screens/CustomerAuthScreen.tsx");
 
   it("imports auth funnel helpers (bus path, no client user_login)", () => {
     expect(source).toContain("trackCompleteRegistration");
     expect(source).toContain("trackSignupStarted");
     expect(source).toContain("trackLoginFailed");
     expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).not.toContain("useAnalytics");
+    expect(allSources).not.toContain("useAnalytics");
     // Schema marks user_login server-sourced — no client emit helper/call.
-    expect(source).not.toMatch(/trackUserLogin|trackClientEvent\(\s*["']user_login["']/);
-    expect(source).not.toContain('ANALYTICS_EVENTS.userLogin');
+    expect(allSources).not.toMatch(/trackUserLogin|trackClientEvent\(\s*["']user_login["']/);
+    expect(allSources).not.toContain('ANALYTICS_EVENTS.userLogin');
   });
 
   it("fires trackCompleteRegistration only for a newly-created account (is_new_user)", () => {

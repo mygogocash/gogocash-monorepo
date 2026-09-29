@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { getFavoriteBrandGridMetrics } from "../screens/favoriteBrandGrid";
-import { readCustomerQuestSources } from "../test-support/customerQuestSource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -32,10 +32,7 @@ const secondaryCopyFiles = [
 
 describe("secondary copy contrast — textSoft → muted (Wave 2 remainder)", () => {
   it.each(secondaryCopyFiles)("%s does not use colors.textSoft for secondary copy", (relativePath) => {
-    const source =
-      relativePath === "src/screens/CustomerQuestScreen.tsx"
-        ? readCustomerQuestSources(mobileRoot)
-        : readMobileFile(relativePath);
+    const source = readSourceWithSplitModules(mobileRoot, relativePath);
 
     expect(source).not.toMatch(/color: colors\.textSoft/);
     expect(source).not.toMatch(/placeholderTextColor=\{colors\.textSoft\}/);

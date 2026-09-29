@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { mobileParityRoutes } from "@mobile/navigation/routes";
 import { readDiscoverySources } from "../test-support/discoverySource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -134,7 +135,10 @@ describe("desktop route shell parity", () => {
       expect(screenFile, `${screenPath} should pass shell offset to footer`).toContain(
         "horizontalPadding={desktopFooterHorizontalOffset}"
       );
-      expect(screenFile, `${screenPath} should not leave capped footer at parent x`).not.toContain(
+      expect(
+        readSourceWithSplitModules(mobileRoot, screenPath),
+        `${screenPath} should not leave capped footer at parent x`,
+      ).not.toContain(
         "CustomerDesktopFooter horizontalPadding={0} viewportWidth={width}"
       );
     }
@@ -157,7 +161,9 @@ describe("desktop route shell parity", () => {
     expect(authScreen).toContain(
       "horizontalPadding={authDesktopPageHorizontalPadding}"
     );
-    expect(authScreen).not.toContain("getDesktopFooterHorizontalPadding");
+    expect(
+      readSourceWithSplitModules(mobileRoot, "src/screens/CustomerAuthScreen.tsx"),
+    ).not.toContain("getDesktopFooterHorizontalPadding");
   });
 
   // Regression guard: every directory sub-screen inside CustomerDiscoveryScreen

@@ -318,6 +318,36 @@ describe("All services > customise Your services", () => {
     expect(events().at(-1)).toEqual({ action: "reset", count: 6 });
   });
 
+  it("keeps a pinned service that is not available right now when saving an edit", async () => {
+    // Quest and Invite are hidden for this member today (flag off, other
+    // country); an edit to what they can see must not unpin them for good.
+    await act(() => saveHomeServicePreference(["quest", "travel", "referral", "shop"]));
+    mount();
+    startEditing();
+    expect(editRowIds()).toEqual(["travel", "shop"]);
+    fireEvent.click(screen.getByRole("button", { name: "Move Shop up" }));
+    expect(editRowIds()).toEqual(["shop", "travel"]);
+    expect(homeTileLabels()).toEqual(["Shop", "Travel", "More"]);
+    expect(getHomeServicePreference()).toEqual(["quest", "shop", "referral", "travel"]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add Promos to your services" }),
+    );
+    expect(getHomeServicePreference()).toEqual([
+      "quest",
+      "shop",
+      "referral",
+      "travel",
+      "deals",
+    ]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Shop from your services" }),
+    );
+    expect(getHomeServicePreference()).toEqual(["quest", "travel", "referral", "deals"]);
+    // Counted by what the member sees, as before.
+    expect(events().at(-1)).toEqual({ action: "remove", service_id: "shop", count: 2 });
+  });
+
   it("never offers More or GoGoPass for editing", () => {
     state.services = everything;
     mount();
