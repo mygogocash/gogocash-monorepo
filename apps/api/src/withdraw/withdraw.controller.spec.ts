@@ -13,6 +13,7 @@ import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
+import { WithdrawMethodService } from './withdraw-method.service';
 import { UserContactOtpService } from './user-contact-otp.service';
 import {
   CreateManualWithdrawRequestDto,
@@ -71,18 +72,24 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     createBankTransfer: jest.fn().mockResolvedValue({ _id: 'bt1' }),
     findAll: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     detailWithdraw: jest.fn().mockResolvedValue({ _id: 'w1' }),
-    createWithdrawMethod: jest.fn().mockResolvedValue({ _id: 'm1' }),
-    getBankList: jest.fn().mockReturnValue([{ code: '004', name: 'KBANK' }]),
-    getMethodId: jest.fn().mockReturnValue({ _id: 'm1' }),
-    getMethodList: jest.fn().mockResolvedValue([{ _id: 'm1' }]),
-    deleteMethodData: jest.fn().mockReturnValue({ deleted: true }),
-    updateMethodData: jest.fn().mockReturnValue({ updated: true }),
     correctPayoutDetails: jest.fn().mockResolvedValue({ updated: 1 }),
     adminAddRewardConversionForQuest: jest.fn().mockResolvedValue({ ok: true }),
     createRewardList: jest.fn().mockResolvedValue({ created: 1 }),
     createConversionReward: jest.fn().mockResolvedValue({ created: true }),
     distributeQuestRank: jest.fn().mockResolvedValue({ created: true }),
   } as jest.Mocked<Partial<WithdrawService>>;
+}
+
+/** Saved payout methods + bank list live on WithdrawMethodService (F16). */
+function makeMethodService(): jest.Mocked<Partial<WithdrawMethodService>> {
+  return {
+    createWithdrawMethod: jest.fn().mockResolvedValue({ _id: 'm1' }),
+    getBankList: jest.fn().mockReturnValue([{ code: '004', name: 'KBANK' }]),
+    getMethodId: jest.fn().mockReturnValue({ _id: 'm1' }),
+    getMethodList: jest.fn().mockResolvedValue([{ _id: 'm1' }]),
+    deleteMethodData: jest.fn().mockReturnValue({ deleted: true }),
+    updateMethodData: jest.fn().mockReturnValue({ updated: true }),
+  } as jest.Mocked<Partial<WithdrawMethodService>>;
 }
 
 function reqWithUser(sub: string | undefined): AuthenticatedRequest {
@@ -199,6 +206,7 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
       controllers: [WithdrawController],
       providers: [
         { provide: WithdrawService, useValue: makeService() },
+        { provide: WithdrawMethodService, useValue: makeMethodService() },
         {
           provide: UserContactOtpService,
           useValue: {
@@ -254,15 +262,18 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
 describe('WithdrawController', () => {
   let controller: WithdrawController;
   let service: jest.Mocked<Partial<WithdrawService>>;
+  let methodService: jest.Mocked<Partial<WithdrawMethodService>>;
   let adminActivity: { appendRead: jest.Mock };
 
   beforeEach(async () => {
     service = makeService();
+    methodService = makeMethodService();
     adminActivity = { appendRead: jest.fn().mockResolvedValue(undefined) };
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [WithdrawController],
       providers: [
         { provide: WithdrawService, useValue: service },
+        { provide: WithdrawMethodService, useValue: methodService },
         {
           provide: UserContactOtpService,
           useValue: {
@@ -774,7 +785,7 @@ describe('WithdrawController', () => {
 
       await controller.createWithdrawMethod(body, reqWithUser('owner-1'));
 
-      expect(service.createWithdrawMethod).toHaveBeenCalledWith(
+      expect(methodService.createWithdrawMethod).toHaveBeenCalledWith(
         body,
         'owner-1',
       );
@@ -782,24 +793,27 @@ describe('WithdrawController', () => {
 
     it('getMethodList > given an authed user > then service is scoped to the caller sub', () => {
       controller.getMethodList(reqWithUser('owner-1'));
-      expect(service.getMethodList).toHaveBeenCalledWith('owner-1');
+      expect(methodService.getMethodList).toHaveBeenCalledWith('owner-1');
     });
 
     it('getMethodId > given a method id > then service.getMethodId is scoped to (id, caller sub) — IDOR guard', () => {
       const result = controller.getMethodId('m-1', reqWithUser('owner-1'));
-      expect(service.getMethodId).toHaveBeenCalledWith('m-1', 'owner-1');
+      expect(methodService.getMethodId).toHaveBeenCalledWith('m-1', 'owner-1');
       expect(result).toEqual({ _id: 'm1' });
     });
 
     it('getBankList > then it delegates to service.getBankList', () => {
       const result = controller.getBankList();
-      expect(service.getBankList).toHaveBeenCalledTimes(1);
+      expect(methodService.getBankList).toHaveBeenCalledTimes(1);
       expect(result).toEqual([{ code: '004', name: 'KBANK' }]);
     });
 
     it('deleteMethodData > given a method id > then service.deleteMethodData is scoped to (id, caller sub) — IDOR guard', () => {
       controller.deleteMethodData('m-1', reqWithUser('owner-1'));
-      expect(service.deleteMethodData).toHaveBeenCalledWith('m-1', 'owner-1');
+      expect(methodService.deleteMethodData).toHaveBeenCalledWith(
+        'm-1',
+        'owner-1',
+      );
     });
 
     it('updateMethodData > given an id and body > then service.updateMethodData is scoped to (id, caller sub, body) — IDOR guard', () => {
@@ -813,7 +827,7 @@ describe('WithdrawController', () => {
 
       controller.updateMethodData('m-1', body, reqWithUser('owner-1'));
 
-      expect(service.updateMethodData).toHaveBeenCalledWith(
+      expect(methodService.updateMethodData).toHaveBeenCalledWith(
         'm-1',
         'owner-1',
         body,

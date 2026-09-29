@@ -6,6 +6,7 @@ import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from '../src/withdraw/withdraw-telemetry.service';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import {
   Withdraw,
@@ -150,6 +151,7 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       ],
       providers: [
         WithdrawService,
+        WithdrawTelemetryService,
         { provide: InvolveService, useValue: {} },
         { provide: PointService, useValue: {} },
         // WithdrawService now dispatches an email on approval

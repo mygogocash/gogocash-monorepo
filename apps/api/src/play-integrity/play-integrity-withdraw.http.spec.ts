@@ -18,6 +18,7 @@ import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard
 import { UserContactOtpService } from 'src/withdraw/user-contact-otp.service';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WithdrawMethodService } from 'src/withdraw/withdraw-method.service';
 
 import { PlayIntegrityChallengeService } from './play-integrity-challenge.service';
 import { PlayIntegrityDecoder } from './play-integrity-decoder';
@@ -72,6 +73,7 @@ describe('Play Integrity on POST /withdraw/bank-transfer (real routing)', () => 
       controllers: [WithdrawController],
       providers: [
         { provide: WithdrawService, useValue: { createBankTransfer } },
+        { provide: WithdrawMethodService, useValue: {} },
         { provide: UserContactOtpService, useValue: {} },
         { provide: AdminActivityService, useValue: {} },
         { provide: PlayIntegrityChallengeService, useValue: { consume } },

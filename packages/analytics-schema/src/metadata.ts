@@ -840,7 +840,7 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     description: "Form validation error",
   },
   withdraw_requested: {
-    // "both": server fires the authoritative record (withdraw.service.ts);
+    // "both": server fires the authoritative record (withdraw-telemetry.service.ts);
     // trackWithdrawRequested (events.ts) also fires an optimistic client-side
     // copy so Ads/GA conversion pixels attach to the browser session that
     // holds the click ID — PH-1.2 runtime projection allows source:"both"

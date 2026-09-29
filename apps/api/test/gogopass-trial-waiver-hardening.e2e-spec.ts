@@ -65,6 +65,7 @@ import {
 import { WithdrawMethod } from '../src/withdraw/schemas/withdrawMethod.schema';
 import { AWAITING_PAYOUT_DETAILS } from '../src/withdraw/withdraw-status';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from '../src/withdraw/withdraw-telemetry.service';
 
 /**
  * Round 3 hardening of the owner-approved GoGoPass free-trial rules, on the
@@ -378,6 +379,7 @@ suite('GoGoPass trial waiver hardening — real Mongo', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         WithdrawService,
+        WithdrawTelemetryService,
         { provide: getConnectionToken(), useValue: connection },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },

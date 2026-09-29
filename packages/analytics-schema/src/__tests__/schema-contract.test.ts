@@ -17,10 +17,10 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
 > = {
   user_login: "apps/api/src/auth/auth.controller.ts",
   complete_registration: "apps/api/src/auth/auth.controller.ts",
-  withdraw_requested: "apps/api/src/withdraw/withdraw.service.ts",
-  withdraw_blocked: "apps/api/src/withdraw/withdraw.service.ts",
-  cashback_withdraw_success: "apps/api/src/withdraw/withdraw.service.ts",
-  withdraw_failed: "apps/api/src/withdraw/withdraw.service.ts",
+  withdraw_requested: "apps/api/src/withdraw/withdraw-telemetry.service.ts",
+  withdraw_blocked: "apps/api/src/withdraw/withdraw-telemetry.service.ts",
+  cashback_withdraw_success: "apps/api/src/withdraw/withdraw-telemetry.service.ts",
+  withdraw_failed: "apps/api/src/withdraw/withdraw-telemetry.service.ts",
   points_granted: "apps/api/src/point/point.service.ts",
   points_clawed_back: "apps/api/src/point/point.service.ts",
   quest_task_completed:

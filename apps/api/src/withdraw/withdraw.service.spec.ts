@@ -12,6 +12,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { WithdrawService } from './withdraw.service';
+import { WithdrawMethodService } from './withdraw-method.service';
+import { WithdrawTelemetryService } from './withdraw-telemetry.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from './schemas/withdraw.schema';
@@ -100,6 +102,7 @@ const queryResult = <T>(value: T) => {
 
 interface Mocks {
   service: WithdrawService;
+  methodService: WithdrawMethodService;
   userModel: ModelMock;
   withdrawModel: ModelMock;
   feeRateModel: ModelMock;
@@ -281,6 +284,8 @@ async function buildService(): Promise<Mocks> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       WithdrawService,
+      WithdrawTelemetryService,
+      WithdrawMethodService,
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
       { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
@@ -338,6 +343,7 @@ async function buildService(): Promise<Mocks> {
 
   return {
     service: moduleRef.get<WithdrawService>(WithdrawService),
+    methodService: moduleRef.get<WithdrawMethodService>(WithdrawMethodService),
     userModel,
     withdrawModel,
     feeRateModel,
@@ -5096,7 +5102,7 @@ describe('WithdrawService', () => {
       'createWithdrawMethod > given an %s account number > then rejects before any database query',
       async (_kind, accountNo) => {
         await expect(
-          mocks.service.createWithdrawMethod(
+          mocks.methodService.createWithdrawMethod(
             { account_no: accountNo } as never,
             VALID_USER_ID,
           ),
@@ -5115,7 +5121,7 @@ describe('WithdrawService', () => {
       'createWithdrawMethod > given an %s authenticated user id > then rejects before any database query',
       async (_kind, userId) => {
         await expect(
-          mocks.service.createWithdrawMethod(
+          mocks.methodService.createWithdrawMethod(
             { account_no: '00123999' } as never,
             userId as never,
           ),
@@ -5131,7 +5137,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findOne.mockResolvedValue(null);
 
       await expect(
-        mocks.service.createWithdrawMethod(
+        mocks.methodService.createWithdrawMethod(
           { account_no: '123' } as never,
           VALID_USER_ID,
         ),
@@ -5144,7 +5150,7 @@ describe('WithdrawService', () => {
       });
       mocks.withdrawMethodModel.findOne.mockResolvedValue({ _id: 'dup' });
 
-      const result = mocks.service.createWithdrawMethod(
+      const result = mocks.methodService.createWithdrawMethod(
         { account_no: '123' } as never,
         VALID_USER_ID,
       );
@@ -5174,7 +5180,7 @@ describe('WithdrawService', () => {
       );
 
       await expect(
-        mocks.service.createWithdrawMethod(
+        mocks.methodService.createWithdrawMethod(
           { account_no: '00123999' } as never,
           VALID_USER_ID,
         ),
@@ -5196,7 +5202,7 @@ describe('WithdrawService', () => {
       mocks.withdrawMethodModel.create.mockRejectedValue(failure);
 
       await expect(
-        mocks.service.createWithdrawMethod(
+        mocks.methodService.createWithdrawMethod(
           { account_no: '00123999' } as never,
           VALID_USER_ID,
         ),
@@ -5212,7 +5218,7 @@ describe('WithdrawService', () => {
       mocks.withdrawMethodModel.create.mockResolvedValue({ _id: 'm1' });
 
       const input = { account_no: '00123999' } as never;
-      const result = await mocks.service.createWithdrawMethod(
+      const result = await mocks.methodService.createWithdrawMethod(
         input,
         VALID_USER_ID,
       );
@@ -5241,7 +5247,7 @@ describe('WithdrawService', () => {
     it('getMethodId > given a method id + caller > then scopes findOne by owner user_id (not unscoped findById)', async () => {
       mocks.withdrawMethodModel.findOne.mockResolvedValue(null);
 
-      await mocks.service.getMethodId(METHOD_ID, VALID_USER_ID);
+      await mocks.methodService.getMethodId(METHOD_ID, VALID_USER_ID);
 
       expect(mocks.withdrawMethodModel.findById).not.toHaveBeenCalled();
       expect(mocks.withdrawMethodModel.findOne).toHaveBeenCalledTimes(1);
@@ -5253,7 +5259,7 @@ describe('WithdrawService', () => {
     it('deleteMethodData > given a method id + caller > then deletes only the caller-owned row (scoped findOneAndDelete, not findByIdAndDelete)', async () => {
       mocks.withdrawMethodModel.findOneAndDelete.mockResolvedValue(null);
 
-      await mocks.service.deleteMethodData(METHOD_ID, VALID_USER_ID);
+      await mocks.methodService.deleteMethodData(METHOD_ID, VALID_USER_ID);
 
       expect(
         mocks.withdrawMethodModel.findByIdAndDelete,
@@ -5273,7 +5279,7 @@ describe('WithdrawService', () => {
         account_no: '00123',
       });
 
-      await mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
+      await mocks.methodService.updateMethodData(METHOD_ID, VALID_USER_ID, {
         account_no: '00123',
       } as never);
 
@@ -5303,7 +5309,7 @@ describe('WithdrawService', () => {
       };
       mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(updatedDoc);
 
-      const result = await mocks.service.updateMethodData(
+      const result = await mocks.methodService.updateMethodData(
         METHOD_ID,
         VALID_USER_ID,
         { account_no: '00123' } as never,
@@ -5318,7 +5324,7 @@ describe('WithdrawService', () => {
 
     it('updateMethodData > given a malformed method id > then throws NotFoundException without a query', async () => {
       await expect(
-        mocks.service.updateMethodData('not-an-objectid', VALID_USER_ID, {
+        mocks.methodService.updateMethodData('not-an-objectid', VALID_USER_ID, {
           account_no: '00123',
         } as never),
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -5332,7 +5338,7 @@ describe('WithdrawService', () => {
       mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(null);
 
       await expect(
-        mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
+        mocks.methodService.updateMethodData(METHOD_ID, VALID_USER_ID, {
           account_no: '00123',
         } as never),
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -5453,7 +5459,7 @@ describe('WithdrawService', () => {
       });
 
       await expect(
-        mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
+        mocks.methodService.updateMethodData(METHOD_ID, VALID_USER_ID, {
           account_no: '00123',
         } as never),
       ).rejects.toMatchObject({
@@ -5463,7 +5469,7 @@ describe('WithdrawService', () => {
     });
 
     it('getMethodId > given a malformed method id > then returns null without a query (no CastError / no unscoped read)', async () => {
-      const res = await mocks.service.getMethodId(
+      const res = await mocks.methodService.getMethodId(
         'not-an-objectid',
         VALID_USER_ID,
       );
@@ -6901,7 +6907,7 @@ describe('WithdrawService', () => {
   // ---------------------------------------------------------------------------
   describe('getBankList', () => {
     it('getBankList > when called > then returns the Thai bank reference list', () => {
-      expect(mocks.service.getBankList()).toBe(thaiBanks);
+      expect(mocks.methodService.getBankList()).toBe(thaiBanks);
     });
   });
 });

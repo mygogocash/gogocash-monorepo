@@ -13,6 +13,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { WithdrawService } from './withdraw.service';
+import { WithdrawMethodService } from './withdraw-method.service';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -87,6 +88,7 @@ function assertExpectedAdminActor(
 export class WithdrawController {
   constructor(
     private readonly withdrawService: WithdrawService,
+    private readonly withdrawMethods: WithdrawMethodService,
     private readonly userContactOtpService: UserContactOtpService,
     private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
@@ -499,7 +501,7 @@ export class WithdrawController {
     // const analyticsContext = extractAnalyticsContext(req, {
     //   userId: id,
     // });
-    return this.withdrawService.createWithdrawMethod(createWithdrawMethod, id);
+    return this.withdrawMethods.createWithdrawMethod(createWithdrawMethod, id);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -507,7 +509,7 @@ export class WithdrawController {
   @ApiBearerAuth()
   @Get('banks')
   getBankList() {
-    return this.withdrawService.getBankList();
+    return this.withdrawMethods.getBankList();
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -518,7 +520,7 @@ export class WithdrawController {
     // V-3 IDOR: scope to the authenticated caller so a member can only read
     // their own saved payout method (was readable for ANY method ObjectId).
     const userId = req.user?.sub;
-    return this.withdrawService.getMethodId(id, userId);
+    return this.withdrawMethods.getMethodId(id, userId);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -528,7 +530,7 @@ export class WithdrawController {
   getMethodList(@Req() req: AuthenticatedRequest) {
     const user = req.user;
     const id = user?.sub;
-    return this.withdrawService.getMethodList(id);
+    return this.withdrawMethods.getMethodList(id);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -540,7 +542,7 @@ export class WithdrawController {
     // V-3 IDOR: scope to the authenticated caller so a member cannot delete
     // another user's saved payout method by guessing its _id.
     const userId = req.user?.sub;
-    return this.withdrawService.deleteMethodData(id, userId);
+    return this.withdrawMethods.deleteMethodData(id, userId);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
@@ -557,7 +559,7 @@ export class WithdrawController {
     // V-3 IDOR: scope to the authenticated caller so a member cannot overwrite
     // another user's bank details (payout redirect) by guessing its _id.
     const userId = req.user?.sub;
-    return this.withdrawService.updateMethodData(id, userId, body);
+    return this.withdrawMethods.updateMethodData(id, userId, body);
   }
 
   @UseGuards(

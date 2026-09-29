@@ -12,7 +12,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { amountBand } from '@gogocash/analytics-schema';
 import { buildWithdrawUserSummary } from './admin-user-summary';
 import {
   buildMyCashbackLinkOwnerFilter,
@@ -64,7 +63,6 @@ import {
   normalizePayoutDigits,
   SEEDED_COUNTRIES,
 } from '@gogocash/contracts';
-import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import { normalizePayoutCorrectionFields } from './payout-detail-correction';
 import { CountriesService } from 'src/countries/countries.service';
@@ -118,7 +116,7 @@ import {
 import { Withdraw, type WithdrawDocument } from './schemas/withdraw.schema';
 import { FeeRate } from './schemas/feeRate.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
-import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
+import { rateCurrencyUSD } from 'src/utils/helper';
 import { toMarket } from 'src/utils/market';
 import {
   buildAutoMyCashbackWithdrawFields,
@@ -148,8 +146,8 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
-import { NotificationService } from 'src/notification/notification.service';
-import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { WithdrawTelemetryService } from './withdraw-telemetry.service';
+import { withdrawMethodDuplicateConflict } from './withdraw-method.service';
 import { PointService } from 'src/point/point.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
@@ -171,7 +169,6 @@ import {
   resolveMaxCapEnforceFrom,
 } from './withdraw-conversion-cap';
 import {
-  mongoEq,
   mongoFilter,
   mongoSetUpdate,
   requireObjectId,
@@ -201,24 +198,17 @@ import {
   requireSuccessfulExactChainReceipt,
   resolveWithdrawChainConfig,
 } from './withdraw-chain';
-import { AnalyticsService } from 'src/analytics/analytics.service';
-import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
   WithdrawBlockedError,
-  type WithdrawBlockReason,
-  type WithdrawFailureReason,
 } from './withdraw-analytics';
 
 const MAX_UINT256 = (1n << 256n) - 1n;
 const CHAIN_RECORD_LEASE_MS = 10 * 60 * 1000;
 const SIGNATURE_RESERVATION_METHOD = 'on_chain_signature';
 const SIGNATURE_RECONCILIATION_GRACE_MS = 10 * 60 * 1000;
-const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
-const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
-  'This payout method is already saved.';
 const REWARD_IDEMPOTENCY_CONFLICT_MESSAGE =
   'This Idempotency-Key is already bound to a different reward grant.';
 
@@ -253,13 +243,6 @@ function isMongoDuplicateKeyError(error: unknown): boolean {
     typeof error === 'object' &&
     (error as { code?: unknown }).code === 11000
   );
-}
-
-function withdrawMethodDuplicateConflict(): ConflictException {
-  return new ConflictException({
-    code: WITHDRAW_METHOD_DUPLICATE_CODE,
-    message: WITHDRAW_METHOD_DUPLICATE_MESSAGE,
-  });
 }
 
 function normalizeRewardCommand(
@@ -465,21 +448,18 @@ export class WithdrawService {
     private readonly pointService: PointService,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
-    private readonly notifications: NotificationService,
-    // Required, not @Optional(): an ops alert that silently never fires is worse
-    // than a loud boot failure, because nothing anywhere would say so. Nest
-    // raising UnknownDependenciesException on a missing OpsAlertModule import is
-    // caught by `ops-alert.module.spec.ts` before it can reach a deploy.
-    private readonly opsAlerts: OpsAlertService,
+    // Post-commit analytics, ops alerts and member notifications. Required: it
+    // injects OpsAlertService and NotificationService non-optionally, so a
+    // module that forgets their imports fails at boot instead of going silent.
+    private readonly telemetry: WithdrawTelemetryService,
     @Inject(REVENUECAT_OPTIONS)
     private readonly revenueCatOptions: RevenueCatOptions,
     private readonly gogopassIndexReadiness: GoGoPassIndexReadinessService,
-    // Required for the same reason `opsAlerts` is: the per-market launch and
+    // Required for the same reason `telemetry` is: the per-market launch and
     // brake state moved off environment variables into `market_availability`,
     // and a gate that silently could not read it would fail OPEN on the money
     // path. A boot failure is the loud, correct alternative.
     private readonly marketAvailability: MarketAvailabilityService,
-    @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly countries?: CountriesService,
   ) {}
 
@@ -493,283 +473,6 @@ export class WithdrawService {
     return this.countries
       ? (await this.countries.list()).countries
       : SEEDED_COUNTRIES;
-  }
-
-  /**
-   * PDPA-safe withdraw funnel emit. Always called AFTER the durable write that
-   * justifies the event — never inside `session.withTransaction` (Mongo may
-   * retry the callback). Fire-and-forget: analytics must not fail a payout.
-   */
-  private captureWithdrawRequested(input: {
-    userId: string;
-    withdrawMethod: string;
-    amount: number | undefined;
-    currency?: string;
-    withdrawalId?: string;
-  }): void {
-    if (!this.analytics) return;
-    this.analytics
-      .capture(
-        'withdraw_requested',
-        { userId: input.userId, platform: 'api' },
-        {
-          withdraw_method: input.withdrawMethod,
-          amount_band: amountBand(input.amount),
-          currency: input.currency,
-          ...(input.withdrawalId
-            ? {
-                withdrawal_id_hash: hashAnalyticsId(
-                  'withdrawal',
-                  input.withdrawalId,
-                ),
-              }
-            : {}),
-        },
-      )
-      .catch((error: unknown) =>
-        this.logger.error(
-          `Analytics emit failed for withdraw_requested: ${
-            error instanceof Error ? error.name : 'unknown error'
-          }`,
-        ),
-      );
-  }
-
-  /**
-   * Internal ops alert for a new withdrawal request.
-   *
-   * Same discipline as `captureWithdrawRequested`: called only AFTER the
-   * reservation transaction has durably committed, never inside
-   * `session.withTransaction` (Mongo may retry the callback), and never on an
-   * idempotent replay.
-   *
-   * Fire-and-forget with an explicit `.catch()` rather than a bare `void`.
-   * `OpsAlertService.dispatch` is documented never to throw — but a bare `void`
-   * on a promise that rejects anyway is an UNHANDLED REJECTION, which terminates
-   * the Node process. Staking API liveness on another class keeping a
-   * documentation promise is not a trade worth making for an internal alert.
-   *
-   * PDPA: the member is identified only by the last 6 hex of their id. An ops
-   * distribution mailbox is a wider audience than one inbox, so no email, phone,
-   * bank account, or wallet address may cross this boundary.
-   */
-  private alertOpsWithdrawRequested(input: {
-    userId: string;
-    withdrawMethod: string;
-    amount: number | undefined;
-    currency?: string;
-    withdrawalId: string;
-  }): void {
-    const amount = Number(input.amount ?? Number.NaN);
-    this.opsAlerts
-      .dispatch({
-        event: 'ops.withdrawal.requested',
-        // The withdrawal id is the occurrence identity, so a retried request that
-        // resolves to the same record cannot produce a second alert.
-        occurrenceId: input.withdrawalId,
-        vars: {
-          amount: Number.isFinite(amount) ? amount.toFixed(2) : '',
-          currency: input.currency ?? '',
-          method: input.withdrawMethod,
-          reference: input.withdrawalId,
-          userRef: input.userId.slice(-6),
-          occurredAt: new Date().toISOString(),
-        },
-      })
-      .catch(() => {
-        // Recipient and provider detail must not reach the logs; the event name
-        // plus the ops ledger is enough to correlate.
-        this.logger.error(
-          'Ops alert for a new withdrawal request could not be dispatched.',
-        );
-      });
-  }
-
-  /**
-   * Internal ops receipt after money actually left — bank Approve with slip,
-   * or MiniPay mark-paid. Same PDPA and fire-and-forget rules as
-   * {@link alertOpsWithdrawRequested}.
-   */
-  private alertOpsWithdrawPaid(input: {
-    userId: string;
-    withdrawMethod: string;
-    amount: number | undefined;
-    currency?: string;
-    withdrawalId: string;
-  }): void {
-    const amount = Number(input.amount ?? Number.NaN);
-    this.opsAlerts
-      .dispatch({
-        event: 'ops.withdrawal.paid',
-        occurrenceId: input.withdrawalId,
-        vars: {
-          amount: Number.isFinite(amount) ? amount.toFixed(2) : '',
-          currency: input.currency ?? '',
-          method: input.withdrawMethod,
-          reference: input.withdrawalId,
-          userRef: input.userId.slice(-6),
-          occurredAt: new Date().toISOString(),
-        },
-      })
-      .catch(() => {
-        this.logger.error(
-          'Ops alert for a paid withdrawal could not be dispatched.',
-        );
-      });
-  }
-
-  private captureWithdrawBlocked(input: {
-    userId: string;
-    blockReason: WithdrawBlockReason;
-    amount?: number;
-  }): void {
-    if (!this.analytics) return;
-    this.analytics
-      .capture(
-        'withdraw_blocked',
-        { userId: input.userId, platform: 'api' },
-        {
-          block_reason: input.blockReason,
-          amount_band: amountBand(input.amount),
-        },
-      )
-      .catch((error: unknown) =>
-        this.logger.error(
-          `Analytics emit failed for withdraw_blocked: ${
-            error instanceof Error ? error.name : 'unknown error'
-          }`,
-        ),
-      );
-  }
-
-  private captureCashbackWithdrawSuccess(input: {
-    userId: string;
-    withdrawMethod: string;
-    amount: number | undefined;
-    createdAt?: Date | string | null;
-    withdrawalId?: string;
-  }): void {
-    if (!this.analytics) return;
-    let processing_duration_h: number | undefined;
-    if (input.createdAt) {
-      const createdMs = new Date(input.createdAt).getTime();
-      if (Number.isFinite(createdMs)) {
-        processing_duration_h =
-          Math.round(((Date.now() - createdMs) / 3_600_000) * 100) / 100;
-      }
-    }
-    this.analytics
-      .capture(
-        'cashback_withdraw_success',
-        { userId: input.userId, platform: 'api' },
-        {
-          withdraw_method: input.withdrawMethod,
-          amount_band: amountBand(input.amount),
-          ...(processing_duration_h !== undefined
-            ? { processing_duration_h }
-            : {}),
-          ...(input.withdrawalId
-            ? {
-                withdrawal_id_hash: hashAnalyticsId(
-                  'withdrawal',
-                  input.withdrawalId,
-                ),
-              }
-            : {}),
-        },
-      )
-      .catch((error: unknown) =>
-        this.logger.error(
-          `Analytics emit failed for cashback_withdraw_success: ${
-            error instanceof Error ? error.name : 'unknown error'
-          }`,
-        ),
-      );
-  }
-
-  private captureWithdrawFailed(input: {
-    userId: string;
-    failureReason: WithdrawFailureReason;
-    amount?: number;
-    withdrawalId?: string;
-  }): void {
-    if (!this.analytics) return;
-    this.analytics
-      .capture(
-        'withdraw_failed',
-        { userId: input.userId, platform: 'api' },
-        {
-          failure_reason: input.failureReason,
-          amount_band: amountBand(input.amount),
-          ...(input.withdrawalId
-            ? {
-                withdrawal_id_hash: hashAnalyticsId(
-                  'withdrawal',
-                  input.withdrawalId,
-                ),
-              }
-            : {}),
-        },
-      )
-      .catch((error: unknown) =>
-        this.logger.error(
-          `Analytics emit failed for withdraw_failed: ${
-            error instanceof Error ? error.name : 'unknown error'
-          }`,
-        ),
-      );
-  }
-
-  /**
-   * Fire-and-forget notification for a withdrawal lifecycle transition.
-   *
-   * Called only AFTER the state transition has durably won, so a member is never
-   * told about a transition that did not happen. Swallows every error: mail is
-   * not allowed to fail a payout that already settled on-chain. Idempotency is
-   * the notification service's job — the withdrawal id is the occurrence id, so
-   * a replayed admin action cannot email twice.
-   */
-  private async notifyWithdrawTransition(
-    event:
-      | 'withdrawal.requested'
-      | 'withdrawal.approved'
-      | 'withdrawal.paid'
-      | 'withdrawal.rejected',
-    record: {
-      _id: unknown;
-      user_id: unknown;
-      amount_net?: number;
-      currency?: string;
-      method?: string;
-    },
-    /**
-     * Member-facing explanation, only meaningful for `withdrawal.rejected`. Kept
-     * out of `record` on purpose: this is notification copy, not a field of the
-     * withdrawal document. Never pass the internal `flag_reason` through here —
-     * "on_chain_record_failed" is an operator string, not an explanation.
-     */
-    reason?: string,
-  ): Promise<void> {
-    try {
-      const reference = String(record._id ?? '');
-      const amountNet = Number(record.amount_net ?? 0);
-      await this.notifications.dispatch({
-        userId: String(record.user_id ?? ''),
-        event,
-        occurrenceId: reference,
-        vars: {
-          amount: Number.isFinite(amountNet) ? amountNet.toFixed(2) : '',
-          currency: String(record.currency ?? ''),
-          method: String(record.method ?? ''),
-          reference,
-          ...(reason ? { reason } : {}),
-        },
-      });
-    } catch {
-      this.logger.error(
-        `Withdrawal notification dispatch threw for event ${event}; the withdrawal transition is unaffected.`,
-      );
-    }
   }
 
   private toCouponLike(doc: WithdrawFeeCouponDocument): WithdrawFeeCouponLike {
@@ -3272,7 +2975,7 @@ export class WithdrawService {
   /** Re-emit `withdraw_blocked` only after a transaction has aborted. */
   private rethrowAfterWithdrawBlock(userId: string, err: unknown): never {
     if (err instanceof WithdrawBlockedError) {
-      this.captureWithdrawBlocked({
+      this.telemetry.captureWithdrawBlocked({
         userId,
         blockReason: mapWithdrawBlockReason(err.blockCause),
         amount: err.amount,
@@ -3662,14 +3365,14 @@ export class WithdrawService {
     // Emit only after the reservation transaction committed, and never on
     // idempotent replay — a lost-response retry must not double-count funnel.
     if (!reservation.replayed) {
-      this.captureWithdrawRequested({
+      this.telemetry.captureWithdrawRequested({
         userId: id,
         withdrawMethod: method,
         amount: amountNet,
         currency: createWithdrawDto.currency,
         withdrawalId: String(reservation.record._id),
       });
-      this.alertOpsWithdrawRequested({
+      this.telemetry.alertOpsWithdrawRequested({
         userId: id,
         withdrawMethod: method,
         amount: amountNet,
@@ -3858,13 +3561,13 @@ export class WithdrawService {
       // transaction but deliberately do NOT get their own email — one request,
       // one notification.
       if (rejectedRecord) {
-        this.captureWithdrawFailed({
+        this.telemetry.captureWithdrawFailed({
           userId: String(rejectedRecord.user_id),
           failureReason: WITHDRAW_FAILURE_REASON.ON_CHAIN_RECORD_FAILED,
           amount: Number(rejectedRecord.amount_net ?? 0),
           withdrawalId: String(rejectedRecord._id),
         });
-        await this.notifyWithdrawTransition(
+        await this.telemetry.notifyWithdrawTransition(
           'withdrawal.rejected',
           rejectedRecord,
           'the payout could not be recorded on-chain',
@@ -4335,21 +4038,21 @@ export class WithdrawService {
         },
       );
       if (!command.replayed) {
-        this.captureWithdrawRequested({
+        this.telemetry.captureWithdrawRequested({
           userId,
           withdrawMethod: 'minipay_manual',
           amount,
           currency,
           withdrawalId: String(command.record._id),
         });
-        this.alertOpsWithdrawRequested({
+        this.telemetry.alertOpsWithdrawRequested({
           userId,
           withdrawMethod: 'minipay_manual',
           amount: command.record.amount_net ?? amount,
           currency,
           withdrawalId: String(command.record._id),
         });
-        await this.notifyWithdrawTransition('withdrawal.requested', {
+        await this.telemetry.notifyWithdrawTransition('withdrawal.requested', {
           _id: command.record._id,
           user_id: user._id,
           amount_net: command.record.amount_net,
@@ -4364,7 +4067,7 @@ export class WithdrawService {
       };
     } catch (err: unknown) {
       if (err instanceof WithdrawBlockedError) {
-        this.captureWithdrawBlocked({
+        this.telemetry.captureWithdrawBlocked({
           userId,
           blockReason: mapWithdrawBlockReason(err.blockCause),
           amount: err.amount,
@@ -4689,21 +4392,21 @@ export class WithdrawService {
     if (updated) {
       // Only the CAS winner notifies / emits; the already-paid early return
       // above does not, so a replayed mark-paid sends one email and one event.
-      this.captureCashbackWithdrawSuccess({
+      this.telemetry.captureCashbackWithdrawSuccess({
         userId: String(updated.user_id),
         withdrawMethod: String(updated.method || 'minipay_manual'),
         amount: Number(updated.amount_net ?? 0),
         createdAt: (updated as { createdAt?: Date }).createdAt,
         withdrawalId: String(updated._id),
       });
-      await this.notifyWithdrawTransition('withdrawal.paid', {
+      await this.telemetry.notifyWithdrawTransition('withdrawal.paid', {
         _id: updated._id,
         user_id: updated.user_id,
         amount_net: updated.amount_net,
         currency: updated.currency,
         method: updated.method,
       });
-      this.alertOpsWithdrawPaid({
+      this.telemetry.alertOpsWithdrawPaid({
         userId: String(updated.user_id),
         withdrawMethod: String(updated.method || 'minipay_manual'),
         amount: Number(updated.amount_net ?? 0),
@@ -4871,21 +4574,21 @@ export class WithdrawService {
       // Only the CAS winner notifies / emits. The already-approved early
       // return above deliberately does not, so an admin double-click sends
       // one email and one analytics event, matching markWithdrawPaid.
-      this.captureCashbackWithdrawSuccess({
+      this.telemetry.captureCashbackWithdrawSuccess({
         userId: String(updated.user_id),
         withdrawMethod: String(updated.method || 'minipay_auto'),
         amount: Number(updated.amount_net ?? 0),
         createdAt: (updated as { createdAt?: Date }).createdAt,
         withdrawalId: String(updated._id),
       });
-      await this.notifyWithdrawTransition('withdrawal.paid', {
+      await this.telemetry.notifyWithdrawTransition('withdrawal.paid', {
         _id: updated._id,
         user_id: updated.user_id,
         amount_net: updated.amount_net,
         currency: updated.currency,
         method: updated.method,
       });
-      this.alertOpsWithdrawPaid({
+      this.telemetry.alertOpsWithdrawPaid({
         userId: String(updated.user_id),
         withdrawMethod: String(updated.method || 'bank_transfer'),
         amount: Number(updated.amount_net ?? 0),
@@ -5457,14 +5160,14 @@ export class WithdrawService {
         command.companionAmount,
         command.record.withdraw_fee_final,
       );
-      this.captureWithdrawRequested({
+      this.telemetry.captureWithdrawRequested({
         userId: id,
         withdrawMethod: 'bank_transfer',
         amount: amountNet,
         currency,
         withdrawalId: String(command.record._id),
       });
-      this.alertOpsWithdrawRequested({
+      this.telemetry.alertOpsWithdrawRequested({
         userId: id,
         withdrawMethod: 'bank_transfer',
         amount: transferAmount,
@@ -5541,173 +5244,6 @@ export class WithdrawService {
       pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
       totalAmount,
       ...dataall,
-    };
-  }
-
-  async createWithdrawMethod(
-    createWithdrawMethod: CreateWithdrawMethod,
-    id: string,
-  ) {
-    if (typeof id !== 'string') {
-      throw new BadRequestException('The user id you provided is not valid.');
-    }
-    const authenticatedUserId = requireObjectId(id, 'user id');
-
-    const rawAccountNo: unknown = createWithdrawMethod?.account_no;
-    if (typeof rawAccountNo !== 'string') {
-      throw new BadRequestException(
-        'The account number you provided is not valid.',
-      );
-    }
-    const accountNo = requireTrimmedString(
-      rawAccountNo,
-      rawAccountNo.length,
-      'account number',
-    );
-    if (accountNo !== rawAccountNo || !/^[0-9]+$/.test(accountNo)) {
-      throw new BadRequestException(
-        'The account number you provided is not valid.',
-      );
-    }
-
-    const user = await this.userModel.findOne({
-      _id: authenticatedUserId,
-    });
-    if (!user) {
-      throw new UnauthorizedException({ message: 'User not found' });
-    }
-    // #1906 — refuse to persist a Thai fiat payout method for a market with no
-    // fiat rail. Blocking only the withdrawal would still let a VN member save
-    // a Thai bank account and believe it is a usable payout destination.
-    assertPayoutRailAllowedForMarket(
-      (user as { market?: string }).market,
-      'bank',
-      await this.payoutRailCountries(),
-    );
-    const ownerId = new Types.ObjectId(user._id);
-    const checkDup = await this.withdrawMethodModel.findOne({
-      account_no: mongoEq(accountNo),
-      user_id: ownerId,
-    });
-    if (checkDup) {
-      throw withdrawMethodDuplicateConflict();
-    }
-    let dt: unknown;
-    try {
-      dt = await this.withdrawMethodModel.create({
-        account_no: accountNo,
-        account_name: createWithdrawMethod.account_name,
-        bank_name: createWithdrawMethod.bank_name,
-        bank_code: createWithdrawMethod.bank_code,
-        is_default: createWithdrawMethod.is_default,
-        user_id: ownerId,
-      });
-    } catch (error) {
-      // The pre-check keeps the common response cheap, while the compound
-      // unique index is the authority for concurrent writers.
-      if (isMongoDuplicateKeyError(error)) {
-        throw withdrawMethodDuplicateConflict();
-      }
-      throw error;
-    }
-    return {
-      message: 'Withdraw method created',
-      data: dt,
-      status: 'success',
-    };
-  }
-
-  getBankList() {
-    return thaiBanks;
-  }
-
-  // V-3: scope by owner so a member can only read their OWN saved payout method
-  // (was findById on a raw id — any user could read another's bank details).
-  getMethodId(id: string, userId: string) {
-    if (!isValidObjectId(id)) return null;
-    return this.withdrawMethodModel.findOne({
-      _id: new Types.ObjectId(id),
-      user_id: new Types.ObjectId(userId),
-    });
-  }
-
-  async getMethodList(id: string) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
-    if (!user) {
-      throw new UnauthorizedException({ message: 'User not found' });
-    }
-    return this.withdrawMethodModel.find({
-      user_id: new Types.ObjectId(user._id),
-    });
-  }
-
-  // V-3: scope the delete to the owner so a member cannot delete another user's
-  // saved payout method by guessing its _id (atomic findOneAndDelete).
-  deleteMethodData(id: string, userId: string) {
-    if (!isValidObjectId(id)) return null;
-    return this.withdrawMethodModel.findOneAndDelete({
-      _id: new Types.ObjectId(id),
-      user_id: new Types.ObjectId(userId),
-    });
-  }
-
-  // V-3: scope the update to the owner so a member cannot overwrite another
-  // user's bank details (payout-redirect) by guessing its _id.
-  async updateMethodData(
-    id: string,
-    userId: string,
-    updateData: Partial<CreateWithdrawMethod>,
-  ) {
-    // A bad/non-owned id must fail loudly, not resolve to `null` — the client
-    // reads the returned record, so a silent null looks like a lost save.
-    if (!isValidObjectId(id)) {
-      throw new NotFoundException('Withdraw method not found');
-    }
-    const patch: Partial<CreateWithdrawMethod> = {};
-    if (updateData.account_no !== undefined) {
-      patch.account_no = updateData.account_no;
-    }
-    if (updateData.account_name !== undefined) {
-      patch.account_name = updateData.account_name;
-    }
-    if (updateData.bank_name !== undefined) {
-      patch.bank_name = updateData.bank_name;
-    }
-    if (updateData.bank_code !== undefined) {
-      patch.bank_code = updateData.bank_code;
-    }
-    if (updateData.is_default !== undefined) {
-      patch.is_default = updateData.is_default;
-    }
-    let updated: unknown;
-    try {
-      updated = await this.withdrawMethodModel.findOneAndUpdate(
-        mongoFilter({
-          _id: requireObjectId(id),
-          user_id: requireObjectId(userId, 'user id'),
-        }),
-        mongoSetUpdate(patch),
-        { returnDocument: 'after' },
-      );
-    } catch (error) {
-      if (isMongoDuplicateKeyError(error)) {
-        throw withdrawMethodDuplicateConflict();
-      }
-      throw error;
-    }
-    // No match means the method does not exist or is not owned by this caller.
-    if (!updated) {
-      throw new NotFoundException('Withdraw method not found');
-    }
-    // Match createWithdrawMethod's envelope so the client reads the same
-    // `{ message, data, status }` shape on both create and edit (issue: edit
-    // save returned the bare document, so `response.data` was undefined).
-    return {
-      message: 'Withdraw method updated',
-      data: updated,
-      status: 'success',
     };
   }
 
