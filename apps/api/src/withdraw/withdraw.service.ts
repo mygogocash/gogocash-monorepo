@@ -115,10 +115,8 @@ import {
   Model,
   Types,
 } from 'mongoose';
-import { InvolveService } from 'src/involve/involve.service';
 import { Withdraw, type WithdrawDocument } from './schemas/withdraw.schema';
 import { FeeRate } from './schemas/feeRate.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
 import { toMarket } from 'src/utils/market';
@@ -447,7 +445,6 @@ export class WithdrawService {
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(Withdraw.name) private withdrawModel: Model<Withdraw>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(RewardList.name) private rewardListModel: Model<RewardList>,
     @InjectModel(Quest.name) private questModel: Model<Quest>,
@@ -465,7 +462,6 @@ export class WithdrawService {
     private membershipModel: Model<Membership>,
     @InjectModel(WalletAdjustment.name)
     private walletAdjustmentModel: Model<WalletAdjustment>,
-    private readonly involveService: InvolveService,
     private readonly pointService: PointService,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
@@ -2119,7 +2115,26 @@ export class WithdrawService {
       throw new NotFoundException({ message: 'User not found' });
     }
     assertInScope(marketCodesOf(user), access.countrySet);
-    const fee = await this.feeRateModel.findOne().exec();
+    // Three independent reads for this page (none is inside a session), so
+    // they run together instead of one after another.
+    //
+    // withdrawMethods are saved payout methods (distinct from withdrawList,
+    // which is past withdraw REQUESTS). Support triages a member's bank
+    // details from these; a member who saved a method but never withdrew has
+    // an empty withdrawList yet real methods here. Same source as
+    // GET /withdraw/methods-list, admin-scoped via the guard.
+    const userId = user._id;
+    const [fee, withdrawList, withdrawMethods] = await Promise.all([
+      this.feeRateModel.findOne().exec(),
+      this.withdrawModel
+        .find({ user_id: userId })
+        .sort({ createdAt: -1 })
+        .lean(),
+      this.withdrawMethodModel
+        .find({ user_id: userId })
+        .sort({ is_default: -1, createdAt: -1 })
+        .lean(),
+    ]);
     if (!fee) {
       this.logger.error('Withdrawal blocked: no FeeRate document configured.');
       throw new HttpException(
@@ -2135,21 +2150,6 @@ export class WithdrawService {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
-
-    const withdrawList = await this.withdrawModel
-      .find({
-        user_id: user._id, // user._id.toString(),
-      })
-      .sort({ createdAt: -1 })
-      .lean();
-    // Saved payout methods (distinct from withdrawList, which is past withdraw
-    // REQUESTS). Support triages a member's bank details from these; a member who
-    // saved a method but never withdrew has an empty withdrawList yet real methods
-    // here. Same source as GET /withdraw/methods-list, admin-scoped via the guard.
-    const withdrawMethods = await this.withdrawMethodModel
-      .find({ user_id: user._id })
-      .sort({ is_default: -1, createdAt: -1 })
-      .lean();
     // const allConversions1 = await this.conversionModel
     //   .find({
     //     aff_sub1: { $regex: `user_id:${user._id.toString()}` },

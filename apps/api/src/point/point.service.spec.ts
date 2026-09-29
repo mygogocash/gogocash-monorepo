@@ -904,7 +904,7 @@ describe('PointService', () => {
     const id = new Types.ObjectId().toHexString();
 
     it('getListReferral > given an unknown user > then it returns an empty list without querying points', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userModel.findOne.mockReturnValue(makeQuery(null));
 
       await expect(service.getListReferral(id)).resolves.toEqual([]);
       expect(pointModel.find).not.toHaveBeenCalled();
@@ -912,7 +912,7 @@ describe('PointService', () => {
 
     it('getListReferral > given a known user > then it queries referral points for that user', async () => {
       const userObjId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: userObjId }));
       const referrals = [{ _id: 'r1', referral_id: { _id: 'referee-1' } }];
       pointModel.find.mockReturnValue(makeQuery(referrals));
       userModel.find.mockReturnValue({ lean: async () => [] });
@@ -945,7 +945,7 @@ describe('PointService', () => {
     it('getListReferral > given a referred friend > then reports them as joined', async () => {
       const userObjId = new Types.ObjectId();
       const refereeId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: userObjId }));
       pointModel.find.mockReturnValue(makeQuery([]));
       userModel.find.mockReturnValue({
         lean: async () => [{ _id: refereeId, username: 'Ploy' }],
@@ -982,7 +982,7 @@ describe('PointService', () => {
      */
     it('getListReferral > populates only the fields the caller may see', async () => {
       const userObjId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: userObjId }));
       const query = makeQuery([]);
       pointModel.find.mockReturnValue(query);
       userModel.find.mockReturnValue({ lean: async () => [] });
@@ -1002,7 +1002,7 @@ describe('PointService', () => {
 
     it('getListReferral > never hands back a contact detail', async () => {
       const userObjId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: userObjId }));
       const query = makeQuery([]);
       pointModel.find.mockReturnValue(query);
       userModel.find.mockReturnValue({ lean: async () => [] });
@@ -1020,7 +1020,7 @@ describe('PointService', () => {
     it('getListReferral > given a friend already credited > then does not also list them as pending', async () => {
       const userObjId = new Types.ObjectId();
       const refereeId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: userObjId }));
       pointModel.find.mockReturnValue(
         makeQuery([{ _id: 'r1', referral_id: { _id: refereeId } }]),
       );
@@ -3949,11 +3949,16 @@ describe('PointService', () => {
     // Auth boundary: ranking is a per-user view; an unknown user must be
     // rejected rather than silently returning someone else's rank.
     it('getMyQuestRankList > given an unknown user > then it throws UnauthorizedException', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userModel.findOne.mockReturnValue(makeQuery(null));
 
       await expect(
         service.getMyQuestRankList(userId, '2026-01-01', '2026-01-31'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+      // Existence probe only: no full user document is hydrated.
+      expect(userModel.findOne).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(userId) },
+        { _id: 1 },
+      );
     });
 
     it('getMyQuestRankList > given the user sits second on the leaderboard > then it returns a 1-based rank', async () => {
@@ -3962,7 +3967,9 @@ describe('PointService', () => {
         { user_id: otherUserId },
         { user_id: userId },
       ]);
-      userModel.findOne.mockResolvedValueOnce({ _id: new Types.ObjectId() }); // auth check
+      userModel.findOne.mockReturnValueOnce(
+        makeQuery({ _id: new Types.ObjectId() }),
+      ); // auth check
       userModel.find.mockReturnValue(makeQuery([]));
       conversionModel.find.mockReturnValue(makeQuery([])); // no conversions => point 0
 
@@ -4133,6 +4140,21 @@ describe('PointService', () => {
           },
         ],
         datetime_conversion: { $gte: new Date(START), $lte: new Date(END) },
+      });
+    });
+
+    it('projects the conversion read to the fields the rank math reads', async () => {
+      conversionModel.find.mockReturnValue(makeQuery([]));
+
+      await service.getQuestRankList(START, END);
+
+      expect(conversionModel.find.mock.calls[0][1]).toEqual({
+        user_id: 1,
+        aff_sub1: 1,
+        conversion_status: 1,
+        currency: 1,
+        sale_amount: 1,
+        conversion_id: 1,
       });
     });
 
@@ -4555,7 +4577,7 @@ describe('PointService', () => {
     it('given a signed-in customer > then the bundle carries that quest board and their place in it', async () => {
       const meId = new Types.ObjectId();
       const leaderId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: meId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: meId }));
       questModel.findOne.mockReturnValue(
         makeQuery({
           _id: questId,
@@ -4598,7 +4620,7 @@ describe('PointService', () => {
 
     it('given a customer who has not scored > then their rank is zero rather than absent', async () => {
       const meId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: meId });
+      userModel.findOne.mockReturnValue(makeQuery({ _id: meId }));
       questModel.findOne.mockReturnValue(
         makeQuery({ _id: questId, reward_model: 'task_v2' }),
       );
@@ -4706,7 +4728,9 @@ describe('PointService', () => {
 
     it('getMyQuestRankListOfPoint > given an empty selected window > then the user is unranked for that window, not ranked from another one', async () => {
       const userId = new Types.ObjectId().toHexString();
-      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      userModel.findOne.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(userId) }),
+      );
       const rankSpy = jest
         .spyOn(service, 'getQuestRankListOfPoint')
         .mockResolvedValue([] as never);
@@ -4726,7 +4750,9 @@ describe('PointService', () => {
 
     it('getQuestLiveRankBundle > returns one PII-stripped leaderboard snapshot plus the authenticated rank', async () => {
       const userId = new Types.ObjectId().toHexString();
-      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      userModel.findOne.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(userId) }),
+      );
       const otherUserId = new Types.ObjectId().toHexString();
       const rows = [
         {

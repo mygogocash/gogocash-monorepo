@@ -25,7 +25,9 @@ function makeService(opts: {
   captureDistinctFilter?: (filter: unknown) => void;
 }) {
   const userModel = {
-    findOne: jest.fn().mockResolvedValue({ _id: REFERRER }),
+    findOne: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue({ _id: REFERRER }),
+    }),
     find: jest.fn().mockReturnValue({
       lean: jest.fn().mockResolvedValue(opts.invited),
     }),

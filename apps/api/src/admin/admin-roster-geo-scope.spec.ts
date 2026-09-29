@@ -61,7 +61,6 @@ function makeService(userAdminModel: {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
   );
 }
 
