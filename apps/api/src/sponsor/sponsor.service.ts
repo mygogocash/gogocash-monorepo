@@ -8,8 +8,8 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -185,6 +185,7 @@ export class SponsorService {
     private readonly eventModel: Model<AttributionEventDocument>,
     @InjectModel(SponsorInvoice.name)
     private readonly invoiceModel: Model<SponsorInvoiceDocument>,
+    @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
@@ -328,32 +329,88 @@ export class SponsorService {
   }
 
   /**
-   * PromptPay mark-slot-paid: pending_payment → paid, and marks the slot
+   * PromptPay mark-slot-paid: pending_payment → paid, and marks the latest slot
    * invoice paid when present.
+   *
+   * ONE TRANSACTION, CONDITIONAL WRITES. The campaign moving to `paid` and its
+   * slot invoice recording the payment commit together or not at all, so a
+   * failed invoice write can no longer leave a campaign `paid` with an unpaid
+   * invoice (the old code saved the campaign first, then the invoice).
+   *
+   * The campaign write is conditional on the status this request read, so two
+   * operators pressing the button at once cannot both succeed: the second
+   * write conflicts, the driver retries its callback, the retry matches
+   * nothing and the request answers 409 without touching the invoice. A repeat
+   * after success answers 409 from the transition check, as before.
    */
   async markSlotPaid(
     id: string,
     opts?: { promptpay_ref?: string },
   ): Promise<SponsorCampaignDocument> {
     const campaign = await this.requireCampaign(id);
-    const updated = await this.transitionCampaign(campaign, 'paid');
+    const from = campaign.status;
+    this.assertCampaignTransition(from, 'paid');
+    const rawRef = opts?.promptpay_ref;
+    const promptpayRef =
+      typeof rawRef === 'string' && rawRef.trim() ? rawRef.trim() : undefined;
 
-    const slotInvoice = await this.invoiceModel
-      .findOne({ campaign_id: campaign._id, kind: 'slot' })
-      .sort({ createdAt: -1 })
-      .exec();
-    if (slotInvoice && slotInvoice.status !== 'paid') {
-      if (
-        canTransition(SPONSOR_INVOICE_TRANSITIONS, slotInvoice.status, 'paid')
-      ) {
-        slotInvoice.status = 'paid';
-        if (opts?.promptpay_ref) {
-          slotInvoice.promptpay_ref = opts.promptpay_ref.trim();
+    const session = await this.connection.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        const updated = await this.campaignModel
+          .findOneAndUpdate(
+            { _id: campaign._id, status: from },
+            { $set: { status: 'paid' } },
+            { returnDocument: 'after', session },
+          )
+          .exec();
+        if (!updated) {
+          throw new ConflictException({
+            code: 'CAMPAIGN_STATUS_CHANGED',
+            message: `Campaign is no longer ${from}; refresh and retry`,
+          });
         }
-        await slotInvoice.save();
-      }
+
+        const slotInvoice = await this.invoiceModel
+          .findOne({ campaign_id: campaign._id, kind: 'slot' })
+          .sort({ createdAt: -1 })
+          .session(session)
+          .exec();
+        if (
+          !slotInvoice ||
+          slotInvoice.status === 'paid' ||
+          !canTransition(
+            SPONSOR_INVOICE_TRANSITIONS,
+            slotInvoice.status,
+            'paid',
+          )
+        ) {
+          return updated;
+        }
+        const paid = await this.invoiceModel
+          .updateOne(
+            { _id: slotInvoice._id, status: slotInvoice.status },
+            {
+              $set: {
+                status: 'paid',
+                ...(promptpayRef ? { promptpay_ref: promptpayRef } : {}),
+              },
+            },
+            { session },
+          )
+          .exec();
+        if (!paid.modifiedCount) {
+          // Rolls the campaign transition back with it.
+          throw new ConflictException({
+            code: 'SLOT_INVOICE_STATUS_CHANGED',
+            message: 'Slot invoice changed while marking paid; retry',
+          });
+        }
+        return updated;
+      });
+    } finally {
+      await session.endSession();
     }
-    return updated;
   }
 
   async createMission(
@@ -845,15 +902,22 @@ export class SponsorService {
     campaign: SponsorCampaignDocument,
     to: SponsorCampaignStatus,
   ): Promise<SponsorCampaignDocument> {
-    if (!canTransition(SPONSOR_CAMPAIGN_TRANSITIONS, campaign.status, to)) {
-      throw new ConflictException({
-        code: 'INVALID_CAMPAIGN_TRANSITION',
-        message: `Cannot transition campaign ${campaign.status} → ${to}`,
-      });
-    }
+    this.assertCampaignTransition(campaign.status, to);
     campaign.status = to;
     await campaign.save();
     return campaign;
+  }
+
+  private assertCampaignTransition(
+    from: SponsorCampaignStatus,
+    to: SponsorCampaignStatus,
+  ): void {
+    if (!canTransition(SPONSOR_CAMPAIGN_TRANSITIONS, from, to)) {
+      throw new ConflictException({
+        code: 'INVALID_CAMPAIGN_TRANSITION',
+        message: `Cannot transition campaign ${from} → ${to}`,
+      });
+    }
   }
 
   private async auditLiveException(

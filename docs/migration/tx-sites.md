@@ -80,6 +80,7 @@ changing. Add or remove the matching row in the same PR.
 | 48  | `point/referral-programme.service.ts:603` ReferralProgrammeService settings save (#2598)                                            | referral / W6             | yes          | WriteConflict on the referralprogrammes singleton                                          | SELECT ... FOR UPDATE, diff, UPDATE, audit INSERT                                                              | none                |
 | 49  | `admin/referrals/referral-attribution-repair.service.ts:184` inviter repair and undo (#2608)                                        | referral / W6             | yes          | Conditional update of the referee + unique repair-chain index                              | Referee FOR UPDATE, conditional UPDATE, chained INSERT                                                         | none                |
 | 50  | `admin/money-operations/admin-money-operations.service.ts:1185` held-conversion keep and MyCashback owner link (#2889)              | money-core / W7           | yes          | Conditional updates + uniq_user_mycashback_linked_id                                       | Row FOR UPDATE, conditional UPDATE, unique link table                                                          | none                |
+| 51  | `sponsor/sponsor.service.ts:360` SponsorService.markSlotPaid (campaign paid + slot invoice paid)                                    | money-core / W7           | yes          | Conditional update on sponsor_campaigns {_id, status: pending_payment}, plus doc-level Wr… | Conditional UPDATE (CAS) on sponsor_campaigns, then the invoice UPDATE, in one READ COMMITTED transaction      | none                |
 
 ## Site details
 
@@ -733,6 +734,19 @@ changing. Add or remove the matching row in the same PR.
 - **Concurrency test to write first:** mycashback_link_race: two admins link the same account to different members at once, and one admin links two accounts to one member at once. Invariant: at most one member per account, a member only gains a link onto an empty set, and exactly one audit row per committed link.
 - **Risks:** (a) The preview hash check runs before the transaction, so a change between the check and the conditional write is caught by the write's filter (it matches nothing), not by the hash. (b) admin_activity_events is written inside the transaction; see couplings.
 
+### 51. `apps/api/src/sponsor/sponsor.service.ts:360` — SponsorService.markSlotPaid (POST /admin/sponsors/campaigns/:id/mark-slot-paid)
+
+- **Protects:** A sponsor campaign moving `pending_payment` → `paid` together with its latest slot invoice moving to `paid` (and recording the PromptPay reference). Neither write commits without the other, and two concurrent or repeated presses cannot both succeed.
+- **Cluster / wave:** money-core / W7
+- **Reads:** `sponsor_campaigns (status, read before the transaction for the transition check)`, `sponsor_invoices (latest slot invoice for the campaign, read in-session)`
+- **Writes:** `sponsor_campaigns (findOneAndUpdate conditional on {_id, status: pending_payment})`, `sponsor_invoices (updateOne conditional on {_id, status: <read status>})`
+- **Serializes today on:** The campaign document. The conditional update matches only while the campaign is still `pending_payment`; a concurrent press either hits WriteConflict (the driver retries the callback, which then matches nothing) or matches nothing directly, and answers 409 CAMPAIGN_STATUS_CHANGED without touching the invoice.
+- **Mongo semantics relied on:** Conditional updates plus doc-level WriteConflict and the driver's withTransaction retry. An invoice update that matches nothing throws inside the callback, which aborts the campaign transition as well.
+- **External I/O inside the transaction:** none.
+- **Postgres approach:** READ COMMITTED. UPDATE sponsor_campaigns SET status='paid' WHERE id=$1 AND status='pending_payment' RETURNING (zero rows → 409), then UPDATE sponsor_invoices SET status='paid', promptpay_ref=COALESCE($ref, promptpay_ref) WHERE id=(latest slot invoice) AND status=$read, in the same transaction.
+- **Concurrency test to write first:** sponsor_mark_slot_paid_race: two admins mark the same campaign paid at once. Invariant: exactly one request succeeds, the campaign is `paid`, the slot invoice is written once, and the loser answers 409. Mirrors `sponsor.mark-slot-paid.spec.ts` on the in-memory double.
+- **Risks:** (a) No admin activity row is written for this money action today (pre-existing); adding one should use appendRequired inside this transaction. (b) The transition check runs before the transaction on a non-session read; the conditional filter is what actually guards the write.
+
 ## Cross-wave couplings (wave-plan implications)
 
 A transaction that writes or reads another wave's collection cannot split across stores. Each item below needs an explicit decision (move the tables together, or change the operation) before its waves are scheduled.
@@ -813,6 +827,7 @@ These scripts under `apps/api/scripts/` also open Mongo transactions. Each is po
   "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts": 1,
   "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts": 1,
   "apps/api/src/quest-task-engine/quest-task-state-inspector.service.ts": 1,
+  "apps/api/src/sponsor/sponsor.service.ts": 1,
   "apps/api/src/withdraw/withdraw.service.ts": 4
 }
 ```

@@ -78,6 +78,7 @@ describe('SponsorService (admin CRUD gates)', () => {
       linkModel as never,
       eventModel as never,
       invoiceModel as never,
+      {} as never,
       adminActivity as never,
     );
 

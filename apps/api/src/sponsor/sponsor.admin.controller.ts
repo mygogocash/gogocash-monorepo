@@ -26,6 +26,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { roleHasAccess } from 'src/admin/user-admin/schemas/user-admin.schema';
 
+import { SponsorMarkSlotPaidDto } from './dto/sponsor-mark-slot-paid.dto';
 import { SponsorMissionLiveDto } from './dto/sponsor-mission-live.dto';
 import {
   SponsorService,
@@ -114,10 +115,7 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Mark slot paid (PromptPay ref optional).' })
-  markSlotPaid(
-    @Param('id') id: string,
-    @Body() body?: { promptpay_ref?: string },
-  ) {
+  markSlotPaid(@Param('id') id: string, @Body() body: SponsorMarkSlotPaidDto) {
     return this.sponsors.markSlotPaid(id, body);
   }
 
