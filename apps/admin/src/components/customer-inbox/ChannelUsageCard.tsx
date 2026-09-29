@@ -19,22 +19,14 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import dynamic from "next/dynamic";
 
 import Badge from "@/components/ui/badge/Badge";
 import { ControlButton } from "@/components/ui/control/Control";
 import { surface } from "@/components/ui/control/controlTokens";
 import { useTheme } from "@/context/ThemeContext";
 import { useChartLayoutReady } from "@/hooks/useChartLayoutReady";
+import type { TrendPoint } from "./ChannelUsageTrendPlot";
 import {
   fetchChannelUsage,
   type ChannelUsageMonth,
@@ -304,7 +296,22 @@ function ShareTile({ row }: { row: ChannelUsageMonth }) {
   );
 }
 
-type TrendPoint = { month: string; line: number | null; inApp: number };
+function TrendPlaceholder() {
+  return (
+    <div
+      className="text-head-sm-desc flex h-full w-full items-center justify-center rounded-lg bg-gray-50 text-gray-400 dark:bg-white/[0.02] dark:text-gray-600"
+      aria-hidden
+    >
+      Loading chart…
+    </div>
+  );
+}
+
+// recharts loads client-side, on demand, into the sized h-56 box below.
+const ChannelUsageTrendPlot = dynamic(() => import("./ChannelUsageTrendPlot"), {
+  ssr: false,
+  loading: () => <TrendPlaceholder />,
+});
 
 function ChannelUsageTrend({
   points,
@@ -314,142 +321,19 @@ function ChannelUsageTrend({
   isDark: boolean;
 }) {
   const chartReady = useChartLayoutReady();
-  const colors = isDark ? SERIES_COLORS.dark : SERIES_COLORS.light;
-  const ink = isDark
-    ? {
-        grid: "#1d2939",
-        axis: "#98a2b3",
-        text: "#d0d5dd",
-        tooltipBg: "#101828",
-        tooltipBorder: "#344054",
-        cursor: "rgba(255,255,255,0.04)",
-      }
-    : {
-        grid: "#f2f4f7",
-        axis: "#667085",
-        text: "#475467",
-        tooltipBg: "#ffffff",
-        tooltipBorder: "#e4e7ec",
-        cursor: "rgba(16,24,40,0.04)",
-      };
-  const lastIndex = points.length - 1;
-  const directLabel = (
-    entry: { value: unknown },
-    index: number,
-  ): string | undefined =>
-    index === lastIndex && typeof entry.value === "number"
-      ? formatCount(entry.value)
-      : undefined;
 
   return (
     <div className="h-56 w-full min-w-0">
       {!chartReady ? (
-        <div
-          className="text-head-sm-desc flex h-full w-full items-center justify-center rounded-lg bg-gray-50 text-gray-400 dark:bg-white/[0.02] dark:text-gray-600"
-          aria-hidden
-        >
-          Loading chart…
-        </div>
+        <TrendPlaceholder />
       ) : (
-        <ResponsiveContainer width="100%" height="100%" debounce={50}>
-          <BarChart
-            data={points}
-            margin={{ top: 20, right: 8, left: 0, bottom: 0 }}
-            barGap={2}
-            barCategoryGap="30%"
-          >
-            <CartesianGrid vertical={false} stroke={ink.grid} />
-            <XAxis
-              dataKey="month"
-              tick={{ fontSize: 11, fill: ink.axis }}
-              stroke={ink.grid}
-              tickLine={false}
-            />
-            <YAxis
-              allowDecimals={false}
-              tickFormatter={(value: number) => formatCount(value)}
-              tick={{ fontSize: 11, fill: ink.axis }}
-              width={52}
-              axisLine={false}
-              tickLine={false}
-            />
-            <Tooltip
-              cursor={{ fill: ink.cursor }}
-              content={({ active, label }) => {
-                const point = active
-                  ? points.find((row) => row.month === label)
-                  : undefined;
-                if (!point) return null;
-                return (
-                  <div
-                    className="text-head-sm-desc rounded-lg border px-3 py-2 shadow-sm"
-                    style={{
-                      backgroundColor: ink.tooltipBg,
-                      borderColor: ink.tooltipBorder,
-                      color: ink.text,
-                    }}
-                  >
-                    <p className="font-semibold">{point.month}</p>
-                    <p className="mt-1 flex items-center gap-2">
-                      <span
-                        aria-hidden
-                        className="inline-block h-0.5 w-3"
-                        style={{ backgroundColor: colors.line }}
-                      />
-                      <strong className="tabular-nums">
-                        {point.line === null
-                          ? "Not connected"
-                          : formatCount(point.line)}
-                      </strong>
-                      <span>{SERIES_LABELS.line}</span>
-                    </p>
-                    <p className="mt-0.5 flex items-center gap-2">
-                      <span
-                        aria-hidden
-                        className="inline-block h-0.5 w-3"
-                        style={{ backgroundColor: colors.inApp }}
-                      />
-                      <strong className="tabular-nums">
-                        {formatCount(point.inApp)}
-                      </strong>
-                      <span>{SERIES_LABELS.inApp}</span>
-                    </p>
-                  </div>
-                );
-              }}
-            />
-            <Bar
-              dataKey="line"
-              name={SERIES_LABELS.line}
-              fill={colors.line}
-              maxBarSize={24}
-              radius={[4, 4, 0, 0]}
-              isAnimationActive={false}
-            >
-              <LabelList
-                position="top"
-                fill={ink.text}
-                fontSize={11}
-                valueAccessor={directLabel}
-              />
-            </Bar>
-            <Bar
-              dataKey="inApp"
-              name={SERIES_LABELS.inApp}
-              fill={colors.inApp}
-              maxBarSize={24}
-              radius={[4, 4, 0, 0]}
-              isAnimationActive={false}
-            >
-              <LabelList
-                position="top"
-                fill={ink.text}
-                fontSize={11}
-                valueAccessor={directLabel}
-              />
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+        <ChannelUsageTrendPlot
+          points={points}
+          isDark={isDark}
+          colors={isDark ? SERIES_COLORS.dark : SERIES_COLORS.light}
+          labels={SERIES_LABELS}
+          formatCount={formatCount}
+        />
       )}
     </div>
   );

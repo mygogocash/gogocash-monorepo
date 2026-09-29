@@ -12,21 +12,25 @@ import { ControlButton } from "@/components/ui/control/Control";
 import Input from "@/components/form/input/InputField";
 import toast from "react-hot-toast";
 import { validateBoundedAmount } from "@/lib/formValidation";
-import { formatMonthYear } from "@/lib/dateFormat";
 import NoData from "@/components/common/NoData";
 import StackedDateTime from "@/components/common/StackedDateTime";
 import { CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { usePermissions } from "@/hooks/usePermissions";
 import { ROLE_LABELS, roleBadgeClass, type Role } from "@/lib/rbac/roles";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import dynamic from "next/dynamic";
+
+// recharts loads client-side, on demand, into the sized h-56 box below.
+const ScoreHistoryPlot = dynamic(() => import("./ScoreHistoryPlot"), {
+  ssr: false,
+  loading: () => (
+    <div
+      className="text-head-sm-desc flex h-full w-full items-center justify-center rounded-lg bg-gray-50 text-gray-400 dark:bg-white/[0.02] dark:text-gray-600"
+      aria-hidden
+    >
+      Loading chart…
+    </div>
+  ),
+});
 
 /**
  * A single user's credit-score detail — score/tier/updated stat cards, history
@@ -129,42 +133,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
         </p>
         {history.length > 0 ? (
           <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={history.slice(-10)}
-                margin={{ top: 5, right: 24, bottom: 0, left: 0 }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  className="stroke-gray-200 dark:stroke-gray-700"
-                />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fontSize: 10 }}
-                  interval={0}
-                  tickFormatter={(d) => formatMonthYear(d)}
-                />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip
-                  labelFormatter={(d) =>
-                    formatMonthYear(
-                      typeof d === "string" ||
-                        typeof d === "number" ||
-                        d instanceof Date
-                        ? d
-                        : undefined,
-                    )
-                  }
-                />
-                <Line
-                  type="monotone"
-                  dataKey="score"
-                  stroke="#7c3aed"
-                  strokeWidth={2}
-                  dot={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <ScoreHistoryPlot data={history.slice(-10)} />
           </div>
         ) : (
           <NoData>No score history recorded for this user.</NoData>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import NoData from "@/components/common/NoData";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
@@ -25,7 +26,6 @@ import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
-import FormOffer from "./FormOffer";
 import ImportInvolveBrandDialog from "./ImportInvolveBrandDialog";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -56,6 +56,17 @@ import {
   pathWithOfferStatus,
 } from "@/lib/offerStatusFilter";
 import { isMaxCapOn, maxCapCurrency } from "@/lib/offerMaxCap";
+
+// FormOffer is ~5.4k lines and renders only once an offer is opened, so it
+// loads on demand instead of shipping in the Brands list's first-load JS.
+const FormOffer = dynamic(() => import("./FormOffer"), {
+  loading: () => (
+    <div
+      className="h-96 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/[0.02]"
+      aria-hidden
+    />
+  ),
+});
 
 export function offerVisibilityStatusLabel(
   disabled: boolean,

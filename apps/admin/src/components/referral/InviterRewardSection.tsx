@@ -6,8 +6,14 @@ import toast from "react-hot-toast";
 import Input from "@/components/form/input/InputField";
 import Switch from "@/components/form/switch/Switch";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
+import { useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import {
+  REFERRAL_PROGRAMME_LOAD_TOAST,
+  referralProgrammeQueryKey,
+  useReferralProgramme,
+} from "@/lib/query/referralProgrammeQueries";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -88,62 +94,22 @@ export default function InviterRewardSection() {
    * which purchases were ever eligible. There is no box for it.
    */
   const [startedAt, setStartedAt] = useState<Date | null>(null);
+  const queryClient = useQueryClient();
+  const programme = useReferralProgramme<ProgrammeResponse>();
   const [saved, setSaved] = useState<RewardSettings>(FALLBACK);
   const [draft, setDraft] = useState<RewardSettings>(FALLBACK);
-  const [loading, setLoading] = useState(true);
+  const [seededFrom, setSeededFrom] = useState<ProgrammeResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const loading = programme.isPending;
 
-  // Same shape as FeeForm's load: the work happens inside the effect and a
-  // cancelled flag stops a late response writing into an unmounted page.
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await apiClient.get<ProgrammeResponse>(
-          "/point/admin-referral-programme",
-        );
-        if (cancelled) return;
-        const next: RewardSettings = {
-          inviter_reward_percent: num(
-            res?.reward?.inviter_reward_percent,
-            num(res?.referral_bonus_percent, FALLBACK.inviter_reward_percent),
-          ),
-          inviter_max_cap: num(
-            res?.reward?.inviter_max_cap,
-            FALLBACK.inviter_max_cap,
-          ),
-          inviter_max_conversions: num(
-            res?.reward?.inviter_max_conversions,
-            FALLBACK.inviter_max_conversions,
-          ),
-          friend_purchase_window_days: num(
-            res?.reward?.friend_purchase_window_days,
-            FALLBACK.friend_purchase_window_days,
-          ),
-          referral_bonus_paused: res?.reward?.referral_bonus_paused === true,
-        };
-        setSaved(next);
-        setDraft(next);
-        const started = (res?.reward as { inviter_bonus_started_at?: unknown })
-          ?.inviter_bonus_started_at;
-        const parsed =
-          typeof started === "string" || started instanceof Date
-            ? new Date(started as string)
-            : null;
-        setStartedAt(parsed && !Number.isNaN(parsed.getTime()) ? parsed : null);
-      } catch (error) {
-        if (cancelled) return;
-        devError("inviter reward load failed", error);
-        toast.error(getApiErrorMessage(error));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!programme.error) return;
+    devError("inviter reward load failed", programme.error);
+    toast.error(getApiErrorMessage(programme.error), {
+      id: REFERRAL_PROGRAMME_LOAD_TOAST,
+    });
+  }, [programme.error]);
 
   const dirty = useMemo(
     () =>
@@ -154,6 +120,40 @@ export default function InviterRewardSection() {
       draft.referral_bonus_paused !== saved.referral_bonus_paused,
     [draft, saved],
   );
+
+  // Take the stored record whenever it changes, unless an edit is in progress.
+  const data = programme.data;
+  if (data && data !== seededFrom && !dirty) {
+    setSeededFrom(data);
+    const next: RewardSettings = {
+      inviter_reward_percent: num(
+        data?.reward?.inviter_reward_percent,
+        num(data?.referral_bonus_percent, FALLBACK.inviter_reward_percent),
+      ),
+      inviter_max_cap: num(
+        data?.reward?.inviter_max_cap,
+        FALLBACK.inviter_max_cap,
+      ),
+      inviter_max_conversions: num(
+        data?.reward?.inviter_max_conversions,
+        FALLBACK.inviter_max_conversions,
+      ),
+      friend_purchase_window_days: num(
+        data?.reward?.friend_purchase_window_days,
+        FALLBACK.friend_purchase_window_days,
+      ),
+      referral_bonus_paused: data?.reward?.referral_bonus_paused === true,
+    };
+    setSaved(next);
+    setDraft(next);
+    const started = (data?.reward as { inviter_bonus_started_at?: unknown })
+      ?.inviter_bonus_started_at;
+    const parsed =
+      typeof started === "string" || started instanceof Date
+        ? new Date(started as string)
+        : null;
+    setStartedAt(parsed && !Number.isNaN(parsed.getTime()) ? parsed : null);
+  }
 
   const set = (field: RewardNumberField, raw: string) => {
     const parsed = Number(raw);
@@ -208,6 +208,8 @@ export default function InviterRewardSection() {
       };
       setSaved(next);
       setDraft(next);
+      setSeededFrom(res);
+      queryClient.setQueryData(referralProgrammeQueryKey, res);
       setEditing(false);
       toast.success("Inviter reward saved");
     } catch (error) {

@@ -6,8 +6,14 @@ import toast from "react-hot-toast";
 import Badge from "@/components/ui/badge/Badge";
 import Input from "@/components/form/input/InputField";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
+import { useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import {
+  REFERRAL_PROGRAMME_LOAD_TOAST,
+  referralProgrammeQueryKey,
+  useReferralProgramme,
+} from "@/lib/query/referralProgrammeQueries";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -94,35 +100,22 @@ export default function BonusPeriodSection() {
   const { can } = usePermissions();
   const canManage = can("fee:manage");
 
+  const queryClient = useQueryClient();
+  const programme = useReferralProgramme<ProgrammeResponse>();
   const [saved, setSaved] = useState<PeriodDraft>(EMPTY);
   const [draft, setDraft] = useState<PeriodDraft>(EMPTY);
-  const [loading, setLoading] = useState(true);
+  const [seededFrom, setSeededFrom] = useState<ProgrammeResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const loading = programme.isPending;
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await apiClient.get<ProgrammeResponse>(
-          "/point/admin-referral-programme",
-        );
-        if (cancelled) return;
-        const next = draftFrom(res?.reward);
-        setSaved(next);
-        setDraft(next);
-      } catch (error) {
-        if (cancelled) return;
-        devError("bonus period load failed", error);
-        toast.error(getApiErrorMessage(error));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!programme.error) return;
+    devError("bonus period load failed", programme.error);
+    toast.error(getApiErrorMessage(programme.error), {
+      id: REFERRAL_PROGRAMME_LOAD_TOAST,
+    });
+  }, [programme.error]);
 
   const status = useMemo(
     () =>
@@ -143,6 +136,15 @@ export default function BonusPeriodSection() {
       draft.cap !== saved.cap,
     [draft, saved],
   );
+
+  // Take the stored record whenever it changes, unless an edit is in progress.
+  const data = programme.data;
+  if (data && data !== seededFrom && !dirty) {
+    setSeededFrom(data);
+    const next = draftFrom(data?.reward);
+    setSaved(next);
+    setDraft(next);
+  }
 
   const cancel = () => {
     setDraft(saved);
@@ -178,6 +180,8 @@ export default function BonusPeriodSection() {
       const next = draftFrom(res?.reward);
       setSaved(next);
       setDraft(next);
+      setSeededFrom(res);
+      queryClient.setQueryData(referralProgrammeQueryKey, res);
       setEditing(false);
       toast.success("Special bonus period saved");
     } catch (error) {
