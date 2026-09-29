@@ -1,4 +1,8 @@
-import { hasGoLinkProductPreview, type GoLinkProductPreview } from "@mobile/api/golinkPreview";
+import {
+  hasGoLinkProductPreview,
+  type GoLinkProductPreview,
+  type GoLinkServerDecisionReason,
+} from "@mobile/api/golinkPreview";
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
 import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
@@ -46,6 +50,8 @@ export type GoLinkResultV2 =
   | {
       readonly kind: "notice";
       readonly status: GoLinkResultV2NoticeStatus;
+      /** #2587 slice 2 — the server's reason; absent on the client path. */
+      readonly reason?: GoLinkServerDecisionReason;
       readonly sourceHost: string;
     }
   | {
@@ -81,7 +87,9 @@ export function deriveGoLinkResultV2(input: GoLinkResultV2Input): GoLinkResultV2
     return { kind: "loading" };
   }
   if (match.status !== "matched") {
-    return { kind: "notice", sourceHost, status: match.status };
+    return match.reason
+      ? { kind: "notice", reason: match.reason, sourceHost, status: match.status }
+      : { kind: "notice", sourceHost, status: match.status };
   }
   if (!matchedOffer) {
     return { kind: "empty" };

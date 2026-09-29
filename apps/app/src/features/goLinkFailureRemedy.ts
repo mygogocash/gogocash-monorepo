@@ -1,3 +1,5 @@
+import type { GoLinkServerDecisionReason } from "@mobile/api/golinkPreview";
+
 /**
  * What a GoGoLink click-out owes the member when the merchant did not open.
  *
@@ -91,4 +93,109 @@ export function goLinkConsentWallBrand(
     offer?.offer_name?.trim() ||
     "this shop"
   );
+}
+
+/** Every paste outcome that is neither loading nor a match. */
+export type GoLinkResolutionFailureStatus =
+  | "unmatched"
+  | "product_not_covered"
+  | "coverage_check_failed"
+  | "link_unresolved";
+
+/**
+ * The words a failed paste shows, in English. Callers pass `title` and `body`
+ * through `tc()`, so every string here needs an en/th/vi overlay entry.
+ *
+ * `retryable` says whether trying the same link again could work. The v2 sheet
+ * uses it to pick the GoGoLink plate (retryable) or the neutral plate (a
+ * verdict).
+ */
+export type GoLinkResolutionFailureCopy = {
+  readonly title: string;
+  readonly body: string | null;
+  readonly retryable: boolean;
+};
+
+/**
+ * #2587 slice 2 — the true reason, and the next step, for a paste that did not
+ * match.
+ *
+ * `reason` is the server's `decision.reason`. It is present only when the
+ * server resolver flag is on and the server decided the paste. On the client
+ * path it is absent, and every status keeps the copy it has always had, so
+ * turning the flag off changes nothing a member sees.
+ *
+ * The client path puts three different facts under `unmatched`, and its one
+ * sentence ("This store isn't supported by GoGoLink yet.") is true for only
+ * one of them. The server tells them apart:
+ *
+ * - `no_catalog_match`: we know the store and it has no live offer. The
+ *   verdict stands, and the next step is to pick a store that does earn.
+ * - `no_brand_token`: we could not tell which store the link belongs to. The
+ *   store may well be supported, so saying it is not would be false. The next
+ *   step is a product or store page link.
+ * - `invalid_url`: the paste is not a shop link at all (for example an IP
+ *   host). The next step is to copy the full link again.
+ *
+ * The other three statuses already name their reason on either path, so the
+ * server's reason does not change their copy:
+ *
+ * - `product_not_covered` (#1410): Shopee is supported, but this shop's
+ *   products cannot be tracked. Not retryable.
+ * - `coverage_check_failed` (#1410): the Xtra lookup failed. Coverage is
+ *   unknown, not absent, so the copy is retryable.
+ * - `link_unresolved` (#1410): a short link whose destination could not be
+ *   found. It cannot be judged, so no rate is shown. Retryable.
+ */
+export function goLinkResolutionFailureCopy(
+  status: GoLinkResolutionFailureStatus,
+  reason?: GoLinkServerDecisionReason | null,
+): GoLinkResolutionFailureCopy {
+  switch (status) {
+    case "unmatched":
+      if (reason === "invalid_url") {
+        return {
+          title: "This doesn't look like a shop link.",
+          body: "Copy the full link from the shop's app or website, then paste it again.",
+          retryable: false,
+        };
+      }
+      if (reason === "no_brand_token") {
+        return {
+          title: "We couldn't tell which store this link is from.",
+          body: "Paste a link to a product or store page from the shop's app or website.",
+          retryable: false,
+        };
+      }
+      return {
+        title: "This store isn't supported by GoGoLink yet.",
+        body:
+          reason === "no_catalog_match"
+            ? "Browse shops in GoGoCash to find stores where you can earn cashback."
+            : null,
+        retryable: false,
+      };
+    case "product_not_covered":
+      return {
+        title: "Cashback isn't available for this shop's products yet.",
+        body: "You can still buy it — you just won't earn cashback on this link.",
+        retryable: false,
+      };
+    case "coverage_check_failed":
+      return {
+        title: "We couldn't check cashback for this link.",
+        body: "Please close this and try again in a moment.",
+        retryable: true,
+      };
+    case "link_unresolved":
+      return {
+        title: "We couldn't check where this link leads.",
+        body: "Copy the link again and retry. Cashback can't be tracked without the destination.",
+        retryable: true,
+      };
+    default: {
+      const unreachable: never = status;
+      return unreachable;
+    }
+  }
 }

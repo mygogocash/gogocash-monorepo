@@ -94,9 +94,31 @@ docker-bake. With the flag on, the app still falls back to the client resolver
 on any error: a non-2xx response, a missing decision, or a malformed decision.
 Two client-side rules still apply on top of the server's answer. With
 `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` off, an Xtra outcome is downgraded to
-`product_not_covered`. A server `invalid_url` is rendered as `unmatched` /
-`no_brand_token`. `golink_paste_resolved` keeps the same properties on both
-paths.
+`product_not_covered`. A server `invalid_url` settles as `unmatched` and is
+reported as `no_brand_token`. `golink_paste_resolved` keeps the same
+properties on both paths.
+
+## Failure reasons (#2587 slice 2)
+
+With the server resolver on, the hook keeps the server's `decision.reason` on
+the resolution state. `goLinkResolutionFailureCopy` in
+`goLinkFailureRemedy.ts` turns the status and reason into a title, a next step
+and a retryable flag. The legacy dialog reads it directly. The v2 sheet keeps
+the same words as `tc()` literals, because its boundary test bans that module
+and non-literal `tc()` calls; a render test holds the two dialogs to the same
+words.
+
+| Server status / reason | What the member reads |
+| --- | --- |
+| `unmatched` / `no_catalog_match` | "This store isn't supported by GoGoLink yet." plus "Browse shops in GoGoCash…" |
+| `unmatched` / `no_brand_token` | "We couldn't tell which store this link is from." plus "Paste a link to a product or store page…" |
+| `invalid_url` | "This doesn't look like a shop link." plus "Copy the full link…" |
+| `product_not_covered`, `coverage_check_failed`, `link_unresolved` | Unchanged; each already names its reason and next step |
+
+With the flag off, the client path sets no reason, and every status keeps its
+existing copy. When the Xtra flag overrides the server's status, the reason is
+dropped, so the copy matches the status shown. The new strings live in
+`mobile-overlay.{en,th,vi}.json`.
 
 ## Live-flow requirements
 
