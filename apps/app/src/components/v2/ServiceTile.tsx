@@ -140,6 +140,30 @@ export function ServiceTile({
   );
 }
 
+/**
+ * A tile's exact footprint — the same cell, plate box and label box — with no
+ * art, animation, press handling or entrance: what Home holds in place while
+ * the member's saved order loads, so the real tiles mount once.
+ */
+export function ServiceTileFootprint({ label }: { readonly label: string }) {
+  return (
+    <View style={styles.cell}>
+      <View style={styles.content}>
+        <View style={styles.plateBox} />
+        <Text
+          adjustsFontSizeToFit
+          ellipsizeMode="tail"
+          maxFontSizeMultiplier={v2ChromeLabelMaxFontScale}
+          numberOfLines={v2ChromeLabelLines(label)}
+          style={styles.label}
+        >
+          {label}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   cell: {
     width: "25%",

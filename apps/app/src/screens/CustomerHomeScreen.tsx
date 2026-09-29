@@ -2,7 +2,7 @@ import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvide
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
-import { HomeServiceLauncher } from "./home/HomeServiceLauncher";
+import { HomeServiceLauncher, HomeServiceLauncherFootprint } from "./home/HomeServiceLauncher";
 import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
 import { HOME_V2_GREETING_ROW, HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
 import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from "./home/HomeV2HeroBand";
@@ -1045,11 +1045,12 @@ function HomeServices({ showsAds }: { showsAds: boolean }) {
         <HomeServiceLauncher entranceKey="home-v2:services" services={resolveHomeCustomerServices(services, preference)} />
       ) : (
         /*
-         * Until the member's saved order is read (a few ms from AsyncStorage on
-         * a native cold start), hold the default grid's footprint invisibly
-         * rather than showing the default and then swapping tiles in place. It
-         * is hidden from assistive tech and takes no touches, and its own
-         * entrance key leaves the real tiles to greet when they appear.
+         * Until the session and the member's saved order are read (a few ms
+         * from AsyncStorage on a native cold start), hold the default grid's
+         * footprint invisibly rather than showing the default and then
+         * swapping tiles in place. The footprint draws no art and runs no
+         * animation, so the tiles mount once, when they appear; it is hidden
+         * from assistive tech and takes no touches.
          */
         <View
           accessibilityElementsHidden
@@ -1058,7 +1059,7 @@ function HomeServices({ showsAds }: { showsAds: boolean }) {
           style={{ opacity: 0, pointerEvents: "none" }}
           testID="home-services-pending"
         >
-          <HomeServiceLauncher entranceKey="home-v2:services-pending" services={resolveHomeCustomerServices(services, null)} />
+          <HomeServiceLauncherFootprint services={resolveHomeCustomerServices(services, null)} />
         </View>
       )}
     </View>
