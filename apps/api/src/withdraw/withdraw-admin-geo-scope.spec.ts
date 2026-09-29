@@ -63,7 +63,6 @@ function makeService(deps: {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
     ),
   };
 }

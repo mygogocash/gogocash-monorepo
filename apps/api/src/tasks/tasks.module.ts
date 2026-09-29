@@ -36,6 +36,7 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -162,6 +163,13 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     ]),
   ],
   controllers: [TasksController],
-  providers: [TasksService, GoogleDriveService, JobService, WithdrawService],
+  providers: [
+    TasksService,
+    GoogleDriveService,
+    JobService,
+    WithdrawService,
+    // WithdrawService's post-commit analytics/ops-alert/notification seam.
+    WithdrawTelemetryService,
+  ],
 })
 export class TasksModule {}

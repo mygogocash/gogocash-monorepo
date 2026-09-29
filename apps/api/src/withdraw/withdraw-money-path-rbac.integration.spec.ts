@@ -7,6 +7,7 @@ import request from 'supertest';
 
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
+import { WithdrawMethodService } from './withdraw-method.service';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -115,6 +116,7 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
         AuthAdminGuard,
         RolesGuard,
         { provide: WithdrawService, useValue: withdrawServiceStub },
+        { provide: WithdrawMethodService, useValue: {} },
         { provide: UserContactOtpService, useValue: {} },
         {
           provide: AdminActivityService,

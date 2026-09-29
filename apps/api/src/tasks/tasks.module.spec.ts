@@ -5,6 +5,7 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 import { TasksModule } from './tasks.module';
 
 function collectDynamicProviderTokens(mod: unknown): unknown[] {
@@ -37,6 +38,7 @@ describe('TasksModule', () => {
     const modelTokens = collectDynamicProviderTokens(TasksModule);
 
     expect(providers).toContain(WithdrawService);
+    expect(providers).toContain(WithdrawTelemetryService);
     expect(imports).toEqual(expect.arrayContaining([AdminActivityModule]));
     expect(modelTokens).toEqual(
       expect.arrayContaining([

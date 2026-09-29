@@ -15,6 +15,7 @@ import { TasksModule } from 'src/tasks/tasks.module';
 import { User } from 'src/user/schemas/user.schema';
 import { WithdrawModule } from 'src/withdraw/withdraw.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 import { NotificationController } from './notification.controller';
 import { NotificationModule } from './notification.module';
 import { NotificationPreferenceService } from './notification-preference.service';
@@ -75,7 +76,13 @@ describe('NotificationModule wiring', () => {
     ];
 
     const offenders = candidates
-      .filter(([, mod]) => providersOf(mod).includes(WithdrawService))
+      // WithdrawService reaches NotificationService through the required
+      // WithdrawTelemetryService, re-provided beside it in each module.
+      .filter(
+        ([, mod]) =>
+          providersOf(mod).includes(WithdrawService) ||
+          providersOf(mod).includes(WithdrawTelemetryService),
+      )
       .filter(([, mod]) => !importsOf(mod).includes(NotificationModule))
       .map(([name]) => name);
 

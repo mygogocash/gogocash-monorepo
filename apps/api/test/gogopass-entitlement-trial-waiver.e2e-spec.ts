@@ -52,6 +52,7 @@ import {
 } from '../src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from '../src/withdraw/schemas/withdrawMethod.schema';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from '../src/withdraw/withdraw-telemetry.service';
 
 /**
  * The owner-approved GoGoPass free-trial waiver policy on the REAL withdraw
@@ -282,6 +283,7 @@ suite('GoGoPass free-trial withdraw waiver — real Mongo', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         WithdrawService,
+        WithdrawTelemetryService,
         { provide: getConnectionToken(), useValue: connection },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },

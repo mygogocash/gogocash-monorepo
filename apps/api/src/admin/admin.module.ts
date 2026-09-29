@@ -272,6 +272,7 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { PointModule } from 'src/point/point.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -476,6 +477,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     JwtService,
     JobService,
     WithdrawService,
+    // WithdrawService's post-commit analytics/ops-alert/notification seam.
+    // Re-provided with it; resolves from NotificationModule + OpsAlertModule.
+    WithdrawTelemetryService,
     RateLimitGuard,
     AuthAdminGuard,
     RolesGuard,

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import { WithdrawService } from './withdraw.service';
+import { WithdrawMethodService } from './withdraw-method.service';
+import { WithdrawTelemetryService } from './withdraw-telemetry.service';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -137,6 +139,8 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
   controllers: [WithdrawController],
   providers: [
     WithdrawService,
+    WithdrawTelemetryService,
+    WithdrawMethodService,
     StablecoinWithdrawFeeSeed,
     UserContactOtpService,
     JwtService,

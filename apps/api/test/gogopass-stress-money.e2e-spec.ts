@@ -70,6 +70,7 @@ import {
 } from '../src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from '../src/withdraw/schemas/withdrawMethod.schema';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from '../src/withdraw/withdraw-telemetry.service';
 import {
   applyRequiredIndexes,
   DAY,
@@ -342,6 +343,7 @@ suite('GoGoPass money stress — real Mongo', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         WithdrawService,
+        WithdrawTelemetryService,
         { provide: getConnectionToken(), useValue: connection },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },

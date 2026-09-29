@@ -18,6 +18,7 @@ import { TasksModule } from 'src/tasks/tasks.module';
 import { User } from 'src/user/schemas/user.schema';
 import { WithdrawModule } from 'src/withdraw/withdraw.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 import { OpsAlertModule } from './ops-alert.module';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
@@ -136,8 +137,10 @@ describe('OpsAlertModule wiring', () => {
   });
 
   /**
-   * WithdrawService injects OpsAlertService NON-optionally, so any module that
-   * provides WithdrawService and forgets this import fails Nest bootstrap with
+   * WithdrawTelemetryService (which WithdrawService requires, and which every
+   * module re-providing WithdrawService re-provides beside it) injects
+   * OpsAlertService NON-optionally, so any module that provides either and
+   * forgets this import fails Nest bootstrap with
    * UnknownDependenciesException — a failed Railway health check, not a local
    * error. This is the exact outage `notification.module.spec.ts` documents:
    * AdminModule provides WithdrawService directly, was missed, and took staging
@@ -155,8 +158,10 @@ describe('OpsAlertModule wiring', () => {
 
     // Guard the guard: if none of the candidates provides WithdrawService, the
     // assertion below would pass vacuously after a refactor.
-    const providing = candidates.filter(([, mod]) =>
-      providersOf(mod).includes(WithdrawService),
+    const providing = candidates.filter(
+      ([, mod]) =>
+        providersOf(mod).includes(WithdrawService) ||
+        providersOf(mod).includes(WithdrawTelemetryService),
     );
     expect(providing.length).toBeGreaterThan(0);
 
