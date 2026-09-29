@@ -127,6 +127,11 @@ export function projectGoGoPassMembershipStatus(
   const periodType = isActive
     ? normalizeGoGoPassPeriodType(membership?.provider_period_type)
     : undefined;
+  // An unreadable stored date is omitted rather than thrown from toISOString:
+  // a status read must not 500 on one bad row. (An unreadable end date also
+  // makes the row inactive above.)
+  const periodEnd = isRevenueCat ? validDate(membership?.end_date) : undefined;
+  const lastVerifiedAt = validDate(membership?.last_verified_at);
   let planChange: GoGoPassPlanChange | undefined;
   if (isActive && membership) {
     const pending = pendingPlanChange(membership, options, now);
@@ -149,9 +154,7 @@ export function projectGoGoPassMembershipStatus(
       : isRevenueCat
         ? 'expired'
         : 'none',
-    ...(membership?.end_date && isRevenueCat
-      ? { currentPeriodEnd: new Date(membership.end_date).toISOString() }
-      : {}),
+    ...(periodEnd ? { currentPeriodEnd: periodEnd.toISOString() } : {}),
     ...(membership?.provider_product_id
       ? { productId: membership.provider_product_id }
       : {}),
@@ -162,11 +165,7 @@ export function projectGoGoPassMembershipStatus(
     ...(typeof membership?.will_renew === 'boolean'
       ? { willRenew: membership.will_renew }
       : {}),
-    ...(membership?.last_verified_at
-      ? {
-          lastVerifiedAt: new Date(membership.last_verified_at).toISOString(),
-        }
-      : {}),
+    ...(lastVerifiedAt ? { lastVerifiedAt: lastVerifiedAt.toISOString() } : {}),
     ...(isRevenueCat ? { billingIssue } : {}),
     ...(periodType ? { periodType } : {}),
     ...(planChange ? { planChange } : {}),
