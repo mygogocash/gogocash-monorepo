@@ -42,6 +42,27 @@ const SHOPEEXTRA_FIXTURE = JSON.parse(
   ),
 );
 
+type UpsertOp = {
+  updateOne: {
+    filter: Record<string, unknown>;
+    update: { $set: Record<string, unknown> };
+    upsert: boolean;
+  };
+};
+
+/** Every upsert sent through bulkWrite, as [filter, update, options]. */
+function upserts(model: { bulkWrite: jest.Mock }) {
+  return model.bulkWrite.mock.calls.flatMap(([ops]: [UpsertOp[]]) =>
+    ops.map(({ updateOne }) => [
+      updateOne.filter,
+      updateOne.update,
+      { upsert: updateOne.upsert },
+    ]),
+  ) as Array<
+    [Record<string, unknown>, UpsertOp['updateOne']['update'], object]
+  >;
+}
+
 function makeService(
   overrides: {
     offerFindResult?: { _id: string } | null;
@@ -49,10 +70,12 @@ function makeService(
 ) {
   const shopModel = {
     updateOne: jest.fn().mockResolvedValue({}),
+    bulkWrite: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({ modifiedCount: 2 }),
   };
   const campaignModel = {
     updateOne: jest.fn().mockResolvedValue({}),
+    bulkWrite: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
   };
   const offerModel = {
@@ -92,9 +115,17 @@ describe('CommissionsXtraSyncService.syncShopeeXtra', () => {
     expect(summary.fetched).toBe(3);
     expect(summary.upserted).toBe(2);
     expect(summary.skipped).toBe(1);
-    expect(shopModel.updateOne).toHaveBeenCalledTimes(2);
+    expect(shopModel.updateOne).not.toHaveBeenCalled();
+    expect(shopModel.bulkWrite).toHaveBeenCalledTimes(1);
+    expect(shopModel.bulkWrite.mock.calls[0][1]).toEqual({ ordered: true });
+    expect(upserts(shopModel)).toHaveLength(2);
+    expect(upserts(shopModel)[0][0]).toEqual({
+      source: 'involve_shopeextra',
+      shopId: 1001,
+    });
+    expect(upserts(shopModel)[0][2]).toEqual({ upsert: true });
     // Every upsert marks the row active with a fresh syncedAt.
-    const firstSet = shopModel.updateOne.mock.calls[0][1].$set;
+    const firstSet = upserts(shopModel)[0][1].$set;
     expect(firstSet.active).toBe(true);
     expect(firstSet.shopId).toBe(1001);
     expect(firstSet.cashbackRate).toBe(0.015);
@@ -114,7 +145,7 @@ describe('CommissionsXtraSyncService.syncShopeeXtra', () => {
     await service.syncShopeeXtra();
 
     expect(offerModel.findOne).toHaveBeenCalled();
-    expect(shopModel.updateOne.mock.calls[0][1].$set.offerId).toBe('offer-abc');
+    expect(upserts(shopModel)[0][1].$set.offerId).toBe('offer-abc');
   });
 
   it('does NOT run the soft-delete sweep on an empty feed (empty-guard REQ-SYNC-4)', async () => {
@@ -128,6 +159,7 @@ describe('CommissionsXtraSyncService.syncShopeeXtra', () => {
     expect(summary.fetched).toBe(0);
     expect(summary.upserted).toBe(0);
     expect(shopModel.updateOne).not.toHaveBeenCalled();
+    expect(shopModel.bulkWrite).not.toHaveBeenCalled();
     expect(shopModel.updateMany).not.toHaveBeenCalled();
     expect(summary.softDeleted).toBe(0);
   });
@@ -142,6 +174,23 @@ describe('CommissionsXtraSyncService.syncShopeeXtra', () => {
 
     expect(involve.signIn).toHaveBeenCalledTimes(1);
     expect(summary.upserted).toBe(2);
+  });
+
+  it('is idempotent: a second identical pull sends the same filters and $set-only upserts', async () => {
+    mockedPost.mockResolvedValue({ data: SHOPEEXTRA_FIXTURE });
+    const { service, shopModel } = makeService();
+
+    await service.syncShopeeXtra();
+    await service.syncShopeeXtra();
+
+    const [first, second] = shopModel.bulkWrite.mock.calls.map(
+      ([ops]: [UpsertOp[]]) => ops.map((op) => op.updateOne.filter),
+    );
+    expect(second).toEqual(first);
+    for (const [, update, options] of upserts(shopModel)) {
+      expect(options).toEqual({ upsert: true });
+      expect(Object.keys(update)).toEqual(['$set']);
+    }
   });
 });
 
@@ -187,10 +236,16 @@ describe('CommissionsXtraSyncService.syncCampaigns market dimension', () => {
     const summary = await service.syncCampaigns();
 
     expect(summary.upserted).toBe(2);
-    const written = campaignModel.updateOne.mock.calls.map(
-      (call: unknown[]) =>
-        (call[1] as { $set: Record<string, unknown> }).$set.country,
+    const written = upserts(campaignModel).map(
+      ([, update]) => update.$set.country,
     );
     expect(written).toEqual(['Thailand', 'Vietnam']);
+    // One bulk write per market pull, not one round trip per row.
+    expect(campaignModel.updateOne).not.toHaveBeenCalled();
+    expect(campaignModel.bulkWrite).toHaveBeenCalledTimes(2);
+    expect(upserts(campaignModel).map(([filter]) => filter)).toEqual([
+      { source: 'involve_campaigns', campaignBannerId: 55 },
+      { source: 'involve_campaigns', campaignBannerId: 77 },
+    ]);
   });
 });

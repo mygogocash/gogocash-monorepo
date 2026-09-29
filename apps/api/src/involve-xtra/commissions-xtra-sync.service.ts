@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import { type AnyBulkWriteOperation, Model, Types } from 'mongoose';
 
 import { AnalyticsService } from '../analytics/analytics.service';
 import { InvolveService } from '../involve/involve.service';
@@ -114,6 +114,7 @@ export class CommissionsXtraSyncService {
       });
       pages += page.pages;
       fetched += page.rows.length;
+      const upserts: AnyBulkWriteOperation<InvolveShop>[] = [];
       for (const raw of page.rows) {
         const mapped = mapShopeeXtraRow(raw);
         if (!mapped) {
@@ -124,13 +125,24 @@ export class CommissionsXtraSyncService {
           mapped.parentOfferName,
           mapped.country,
         );
-        await this.shopModel.updateOne(
-          { source: mapped.source, shopId: mapped.shopId },
-          { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-          { upsert: true },
-        );
+        upserts.push({
+          updateOne: {
+            filter: { source: mapped.source, shopId: mapped.shopId },
+            update: {
+              $set: { ...mapped, offerId, active: true, syncedAt: now },
+            },
+            upsert: true,
+          },
+        });
         seenShopIds.push(mapped.shopId);
         upserted += 1;
+      }
+      // One round trip per market pull instead of one per row. Same filters and
+      // `$set` updates as the old per-row updateOne, so re-running a pull
+      // converges on the same rows; `ordered` keeps feed order, so a row the
+      // feed repeats still ends on its last version.
+      if (upserts.length > 0) {
+        await this.shopModel.bulkWrite(upserts, { ordered: true });
       }
     }
 
@@ -168,6 +180,7 @@ export class CommissionsXtraSyncService {
       });
       pages += page.pages;
       fetched += page.rows.length;
+      const upserts: AnyBulkWriteOperation<InvolveCampaign>[] = [];
       for (const raw of page.rows) {
         // #1912 — stamp the market this page was pulled for. The provider row
         // carries no country, so this request filter is the only place the
@@ -179,13 +192,24 @@ export class CommissionsXtraSyncService {
           continue;
         }
         const offerId = await this.resolveOfferId(mapped.offerName, undefined);
-        await this.campaignModel.updateOne(
-          { source: mapped.source, campaignBannerId: mapped.campaignBannerId },
-          { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-          { upsert: true },
-        );
+        upserts.push({
+          updateOne: {
+            filter: {
+              source: mapped.source,
+              campaignBannerId: mapped.campaignBannerId,
+            },
+            update: {
+              $set: { ...mapped, offerId, active: true, syncedAt: now },
+            },
+            upsert: true,
+          },
+        });
         seenIds.push(mapped.campaignBannerId);
         upserted += 1;
+      }
+      // Same single round trip per market pull as syncShopeeXtra.
+      if (upserts.length > 0) {
+        await this.campaignModel.bulkWrite(upserts, { ordered: true });
       }
     }
 

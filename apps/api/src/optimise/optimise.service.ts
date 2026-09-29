@@ -7,7 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
+import { type AnyBulkWriteOperation, Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   buildManagedAffiliateSyncUpdate,
@@ -168,6 +168,7 @@ export class OptimiseService {
   async syncOffers(): Promise<{ upserted: number }> {
     const campaigns = await this.fetchAllCampaigns();
     const ids: number[] = [];
+    const upserts: AnyBulkWriteOperation<Offer>[] = [];
     for (const campaign of campaigns) {
       const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
@@ -180,11 +181,19 @@ export class OptimiseService {
       );
       if (!update) continue;
       ids.push(offerId);
-      await this.offerModel.updateOne(
-        { source: 'optimise', offer_id: offerId },
-        update,
-        { upsert: true },
-      );
+      upserts.push({
+        updateOne: {
+          filter: { source: 'optimise', offer_id: offerId },
+          update,
+          upsert: true,
+        },
+      });
+    }
+    // One round trip instead of one per campaign. Same filters and updates as
+    // the old per-row updateOne; `ordered` keeps pull order, so a campaign
+    // listed twice still ends on its last version, and a re-run converges.
+    if (upserts.length > 0) {
+      await this.offerModel.bulkWrite(upserts, { ordered: true });
     }
     if (ids.length > 0) {
       await this.offerModel.updateMany(
