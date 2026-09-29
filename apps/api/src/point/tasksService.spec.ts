@@ -471,6 +471,7 @@ describe('Point TasksService legacy purchase writer', () => {
        */
       const referralProgramme = {
         ensureStartLine: jest.fn().mockResolvedValue(launchedAt),
+        ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
         rewardSettings: jest.fn().mockResolvedValue({
           ...REFERRAL_REWARD_DEFAULTS,
           inviter_bonus_started_at: launchedAt,
@@ -514,6 +515,8 @@ describe('Point TasksService legacy purchase writer', () => {
       await svc.handleCron();
 
       expect(referralProgramme.ensureStartLine).toHaveBeenCalled();
+      // #2586 — the nightly pass draws the referral v2 line too.
+      expect(referralProgramme.ensureReferralV2StartLine).toHaveBeenCalled();
       const plan = sweepPlanFor('pre-launch-conversion-id');
       expect(plan).toBeDefined();
       expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
@@ -830,6 +833,7 @@ describe('Point TasksService legacy purchase writer', () => {
           const referralProgramme = gate.paused
             ? {
                 ensureStartLine: jest.fn().mockResolvedValue(null),
+                ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
                 rewardSettings: jest.fn().mockResolvedValue({
                   ...REFERRAL_REWARD_DEFAULTS,
                   referral_bonus_paused: true,

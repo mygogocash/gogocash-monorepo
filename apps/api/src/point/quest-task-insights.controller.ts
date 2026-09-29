@@ -30,12 +30,14 @@ import {
   RecordQuestTaskActivityDto,
 } from './dto/quest-task-activity.dto';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
+import { QuestReferralEarningsService } from 'src/quest-task-engine/quest-referral-earnings.service';
 
 @ApiTags('Quest task insights')
 @Controller('point/quest-tasks')
 export class QuestTaskInsightsController {
   constructor(
     private readonly insights: QuestTaskInsightsService,
+    private readonly referralEarnings: QuestReferralEarningsService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -75,6 +77,30 @@ export class QuestTaskInsightsController {
       questId,
       query.from,
       query.to,
+      await this.resolveAccess(request),
+    );
+  }
+
+  /**
+   * #2586 — the rules a quest's friend-referral task runs, and who earned what
+   * under them: one line per friend with both halves. Read only. `viewer`, the
+   * same bar as the insights beside it, under the same country scope.
+   */
+  @Get(':questId/referral-earnings')
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Load the referral rules and per-inviter, per-friend referral points for a quest.',
+  })
+  async getReferralEarnings(
+    @Param('questId') questId: string,
+    @Req() request?: Request,
+  ) {
+    return this.referralEarnings.getQuestReferralEarnings(
+      questId,
       await this.resolveAccess(request),
     );
   }
