@@ -3819,7 +3819,10 @@ describe('InvolveService', () => {
           { offer_id: 1, merchant_id: 2, email: 'nobody@x.co' } as never,
           'nobody@x.co',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     it('createAffiliateAi > given an existing deeplink > then returns it without calling Involve', async () => {
@@ -4972,7 +4975,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           new Types.ObjectId().toString(),
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     // A malformed (non-24-hex) id must take the not-found path, not throw a raw
@@ -4984,7 +4990,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           'not-a-valid-object-id',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
       expect(userModel.findOne).not.toHaveBeenCalled();
     });
 
@@ -5029,7 +5038,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           new Types.ObjectId().toString(),
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     // A malformed (non-24-hex) id must take the not-found path, not throw a raw
@@ -5040,7 +5052,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           'not-a-valid-object-id',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
       expect(userModel.findOne).not.toHaveBeenCalled();
     });
 
