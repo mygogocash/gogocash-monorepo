@@ -305,8 +305,8 @@ export function shopV2TransparentOf(color: string): string {
   return "transparent";
 }
 
-/** The pill's rate recap: the real rate, or nothing (never "0%" or "—"). */
-export function resolveShopV2BarRate(cashback: string): string | null {
+/** The headline rate (the bar pill and the identity badge): the real rate, or nothing (never "0%" or "—"). */
+export function resolveShopV2HeadlineRate(cashback: string): string | null {
   return resolveListRate(cashback);
 }
 

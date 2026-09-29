@@ -20,7 +20,7 @@ import { v2Shape, v2StatusTone, v2Surfaces } from "@mobile/theme/v2Tokens";
 import {
   SHOP_V2_CARD_PADDING,
   SHOP_V2_SHEET_PADDING_TOP,
-  resolveShopV2BarRate,
+  resolveShopV2HeadlineRate,
   resolveShopV2Chips,
   type ShopDetailV2Shop,
 } from "./shopDetailV2Model";
@@ -65,7 +65,7 @@ export function ShopV2IdentityCard({
     categoryIconResource.source,
     categoryIconResource.data,
   );
-  const headlineRate = resolveShopV2BarRate(shop.cashback);
+  const headlineRate = resolveShopV2HeadlineRate(shop.cashback);
   const rateTone = v2StatusTone(colors, "success");
   const upsizeRates = shop.upsizeRates ?? [];
   const upsizeEndsOn =
