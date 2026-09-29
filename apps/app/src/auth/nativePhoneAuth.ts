@@ -1,7 +1,5 @@
-import {
-  PHONE_OTP_NO_CREDENTIAL_MESSAGE,
-  type PhoneOtpConfirmation,
-} from "@mobile/auth/firebasePhoneAuth";
+import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
+import { PHONE_OTP_NO_CREDENTIAL_MESSAGE } from "@mobile/auth/phoneOtpMessages";
 import { isOtpCodeExpiredError } from "@mobile/auth/authSendErrorKind";
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import { loadNativeFirebaseAuth } from "@mobile/auth/nativeFirebaseAuthModule";

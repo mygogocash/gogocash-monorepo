@@ -8,6 +8,7 @@ import { Platform } from "react-native";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
+import { PHONE_OTP_NO_CREDENTIAL_MESSAGE } from "@mobile/auth/phoneOtpMessages";
 import {
   getClientAuth,
   isFirebaseConfigured,
@@ -16,8 +17,7 @@ import {
 export const FIREBASE_NATIVE_RECAPTCHA_REQUIRED_MESSAGE =
   "Firebase phone sign-in on native requires a reCAPTCHA application verifier.";
 
-export const PHONE_OTP_NO_CREDENTIAL_MESSAGE =
-  "Phone sign-in did not return a credential.";
+export { PHONE_OTP_NO_CREDENTIAL_MESSAGE } from "@mobile/auth/phoneOtpMessages";
 
 /**
  * Minimal structural contract shared by BOTH phone-auth SDKs: firebase/auth's

@@ -35,6 +35,7 @@ import {
 import { resolveSocialLinkProviderSupport } from "@mobile/account/socialLinkPlatformSupport";
 import { getMobileEnv } from "@mobile/config/env";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
+import { loadFirebaseSocialLinkAuth } from "@mobile/auth/loadFirebaseAuth";
 
 /**
  * Owns the Profile social-link section's state: what is linked, what may be
@@ -74,7 +75,7 @@ let webFirebaseSocialLinkAuthPromise: Promise<
 
 function loadWebFirebaseSocialLinkAuth() {
   webFirebaseSocialLinkAuthPromise ??=
-    import("@mobile/auth/firebaseSocialLinkAuth");
+    loadFirebaseSocialLinkAuth();
   return webFirebaseSocialLinkAuthPromise;
 }
 

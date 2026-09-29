@@ -504,6 +504,48 @@ export function ShopsExploreV2Screen({ routeId }: { readonly routeId: ShopsExplo
 
   const favoriteHue = getServiceTone(colors, "favorite").fg;
 
+  // The list header (banner, shelves, categories) is memoized so scroll-driven
+  // state (sticky rail, back-to-top pill) and typing do not re-render it.
+  const onOpenCategories = useCallback(() => openLink("/category"), [openLink]);
+  const failedResource = data.phase === "error" ? data.failedResource : null;
+  const revealAnimated = skeletonShown.current;
+  const listHeader = useMemo(
+    () => (
+      <ShopsExploreListHeader
+        bannerTarget={data.bannerTarget}
+        browsing={browsing}
+        categories={data.categories}
+        config={config}
+        countLabel={countLabel}
+        couponCounts={couponCounts}
+        failedResource={failedResource}
+        loading={loading}
+        onLayout={onHeaderLayout}
+        onOpenCategories={onOpenCategories}
+        promo={data.promo}
+        revealAnimated={revealAnimated}
+        showSkeleton={showSkeleton}
+        shelves={shelves}
+      />
+    ),
+    [
+      browsing,
+      config,
+      countLabel,
+      couponCounts,
+      data.bannerTarget,
+      data.categories,
+      data.promo,
+      failedResource,
+      loading,
+      onHeaderLayout,
+      onOpenCategories,
+      revealAnimated,
+      shelves,
+      showSkeleton,
+    ],
+  );
+
   return (
     <View
       style={[styles.root, { backgroundColor: surfaces.page }]}
@@ -542,24 +584,7 @@ export function ShopsExploreV2Screen({ routeId }: { readonly routeId: ShopsExplo
       </ShopsV2PinnedHeader>
       <FlatList
         ListFooterComponent={footer}
-        ListHeaderComponent={
-          <ShopsExploreListHeader
-            bannerTarget={data.bannerTarget}
-            browsing={browsing}
-            categories={data.categories}
-            config={config}
-            countLabel={countLabel}
-            couponCounts={couponCounts}
-            failedResource={data.phase === "error" ? data.failedResource : null}
-            loading={loading}
-            onLayout={onHeaderLayout}
-            onOpenCategories={() => openLink("/category")}
-            promo={data.promo}
-            revealAnimated={skeletonShown.current}
-            showSkeleton={showSkeleton}
-            shelves={shelves}
-          />
-        }
+        ListHeaderComponent={listHeader}
         data={items}
         extraData={`${railStuck}|${signedIn}|${filters.join(",")}|${effectiveMinRate}|${sort}|${webMcpCategory ?? ""}`}
         getItemLayout={getItemLayout}

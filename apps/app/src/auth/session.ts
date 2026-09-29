@@ -5,6 +5,7 @@ import {
   type AuthProviderLifecycleLease,
 } from "@mobile/auth/authProviderLifecycle";
 import { DEMO_MOBILE_SESSION_TOKEN } from "@mobile/auth/sessionValidity";
+import { loadFirebaseClient } from "@mobile/auth/loadFirebaseAuth";
 
 export type MobileSession = Partial<
   Record<MobileSessionField, string | boolean | null>
@@ -929,7 +930,7 @@ async function clearMobileAppSessionOnce(
   // teardown error after all cleanup attempts run.
   const firebaseError = await runTeardownWithRetry(async () => {
     const { signOutFirebaseClient } =
-      await import("@mobile/auth/firebaseClient");
+      await loadFirebaseClient();
     await signOutFirebaseClient(providerLease);
   });
   if (firebaseError) {

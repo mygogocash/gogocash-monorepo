@@ -12,10 +12,6 @@ import {
   emailAuthErrorCopy,
   toEmailAuthErrorKind,
 } from "@mobile/auth/emailAuthErrorKind";
-import {
-  registerWithEmail,
-  signInWithEmail,
-} from "@mobile/auth/emailPasswordAuth";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -33,6 +29,7 @@ import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
+import { loadEmailPasswordAuth } from "@mobile/auth/loadFirebaseAuth";
 
 const MIN_PASSWORD_LENGTH = 6;
 
@@ -156,6 +153,10 @@ export function CustomerProfileLinkEmailScreen() {
         email: normalizedEmail,
         otp: otp.trim(),
       });
+      // Loaded here rather than statically: emailPasswordAuth pulls in the
+      // Firebase JS SDK, which must stay out of the web entry chunk.
+      const { registerWithEmail, signInWithEmail } =
+        await loadEmailPasswordAuth();
       let idToken: string;
       try {
         ({ idToken } = await registerWithEmail(normalizedEmail, password));

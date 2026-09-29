@@ -5,16 +5,9 @@ import {
   ThemeProvider as NavThemeProvider,
 } from "expo-router";
 import { Observe, ObserveRoot } from "expo-observe";
+import { Platform } from "react-native";
 
 import { CanonicalWebHostRedirect } from "@mobile/auth/CanonicalWebHostRedirect";
-import { redirectWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
-import { redirectLineAuthReturnToCallbackRoute } from "@mobile/auth/lineLogin";
-import {
-  lockLineMiniAppViewport,
-  startLineMiniAppAutoLogin,
-  startLineMiniAppSessionKeepAlive,
-} from "@mobile/auth/lineMiniApp";
-import { startMiniPaySiweAutoLogin } from "@mobile/auth/minipaySiwe";
 import { trackReferralInviteLanded } from "@mobile/analytics/events";
 import {
   setReferralLandAnalytics,
@@ -23,45 +16,27 @@ import {
 } from "@mobile/auth/pendingReferral";
 import { reportReferralLinkOpen } from "@mobile/auth/referralLinkOpen";
 import { getMobileEnv } from "@mobile/config/env";
-import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
 import { AppProviders } from "@mobile/providers/AppProviders";
-import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
+import { startWebLaunchHandoffs } from "@mobile/launch/webLaunchHandoffs";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 import { WebMcpRoot } from "@mobile/webmcp/WebMcpRoot";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
-// Alias hosts share this service but not provider registration/localStorage
-// with the app host. Canonicalize before auth UI or SDK initialization.
-redirectWebAliasToCanonicalHost();
+// Web-only launch handoffs, in order: alias-host canonical redirect, LINE OAuth
+// return re-route, Telegram / LINE / MiniPay Mini App auto-logins, LINE session
+// keep-alive and viewport lock, and the image download deterrent (#1264). All
+// of them are no-ops on iOS and Android, so native skips the call here and its
+// bundle resolves the no-op `webLaunchHandoffs.native.ts` instead of loading
+// those modules at startup. See src/launch/webLaunchHandoffs.web.ts.
+if (Platform.OS === "web") {
+  startWebLaunchHandoffs();
+}
 
-// LINE often returns to the LIFF Endpoint URL (`/`) with OAuth params instead
-// of our `/auth/line-callback` handoff — capture + re-route before the shell
-// treats it as a normal home visit.
-redirectLineAuthReturnToCallbackRoute();
-
-// Telegram Mini App launches carry signed initData in the URL fragment. Trade it
-// for a GoGoCash session so opening the app from the bot lands signed in instead
-// of on the auth screen. No-op (and never throws) outside a Mini App launch; the
-// session store notifies the auth guard, so no reload is needed.
-void startTelegramMiniAppAutoLogin();
-
-// LINE Mini App launches already carry a LIFF session. Trade it for a backend
-// session so opening from LINE lands signed in — and keep doing so on refocus, so
-// the deliberately short-lived JWT never surfaces as a "session timeout". No-op
-// (and never throws) outside the LINE in-app browser.
-void startLineMiniAppAutoLogin();
-startLineMiniAppSessionKeepAlive();
-lockLineMiniAppViewport();
-
-// MiniPay injects ethereum.isMiniPay. Trade a SIWE signature for a GoGoCash
-// session so opening the app inside MiniPay lands signed in. No-op outside
-// MiniPay; never clobbers an existing session.
-void startMiniPaySiweAutoLogin();
-
-// Invite links land as `/?referral_id=<userId>` (web) or a deep link (native).
+// Invite links land as `/?referral_id=<userId>` (web) or a deep link (native),
+// so referral capture runs on every platform and stays outside the web gate.
 // Stash the code before any auth surface mounts so the eventual signup can
 // credit the referrer — until 2026-08-11 nothing read the parameter at all and
 // every Firebase-path referral paid nobody. Never throws; no-op without a code.
@@ -91,12 +66,6 @@ setReferralLandRecorder((input) => {
   });
 });
 startReferralCapture();
-
-// Image download deterrent (founder request 2026-07-22): swallow right-click
-// "Save image" + drag-to-save on every image. Moved out of an inline
-// `public/index.html` <script> so the web CSP can drop `'unsafe-inline'` from
-// script-src (#1264). No pre-hydration ordering constraint; no-op off web.
-startImageDownloadDeterrent();
 
 // EAS Observe (performance + stability metrics). MUST run at module scope: the
 // expo-router integration snapshots this config when ObserveRoot's provider first

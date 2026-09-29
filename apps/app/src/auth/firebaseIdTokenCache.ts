@@ -1,4 +1,8 @@
-import { getFirebaseIdToken } from "@mobile/auth/firebaseClient";
+// No static import of firebaseClient: this module is reachable from
+// AppProviders (via sessionQueryCacheBridge, which only needs the synchronous
+// clear), so a static edge would put the Firebase JS SDK in the web entry
+// chunk. The SDK loads on the first token read instead.
+import { loadFirebaseClient } from "@mobile/auth/loadFirebaseAuth";
 
 const DEFAULT_TTL_MS = 55 * 60 * 1000;
 
@@ -26,6 +30,7 @@ export async function getCachedFirebaseIdToken(forceRefresh = false): Promise<st
 
   inflight = (async () => {
     try {
+      const { getFirebaseIdToken } = await loadFirebaseClient();
       const token = await getFirebaseIdToken(forceRefresh);
       if (!token) {
         cached = null;

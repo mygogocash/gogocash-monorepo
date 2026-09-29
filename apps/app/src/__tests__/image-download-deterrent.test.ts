@@ -167,15 +167,21 @@ describe("image download deterrent wiring (#1264)", () => {
       path.resolve(__dirname, "../../app/_layout.tsx"),
       "utf8",
     );
+    // The root layout runs the web launch handoffs (web only), which start it.
+    const webLaunchHandoffs = readFileSync(
+      path.resolve(__dirname, "../launch/webLaunchHandoffs.web.ts"),
+      "utf8",
+    );
     const indexHtml = readFileSync(
       path.resolve(__dirname, "../../public/index.html"),
       "utf8",
     );
 
-    expect(layout).toContain(
+    expect(layout).toContain("startWebLaunchHandoffs()");
+    expect(webLaunchHandoffs).toContain(
       'import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent"',
     );
-    expect(layout).toContain("startImageDownloadDeterrent()");
+    expect(webLaunchHandoffs).toContain("startImageDownloadDeterrent()");
     // The inline script must stay gone — bringing it back forces 'unsafe-inline'
     // back into script-src (or a new hash pin that this suite would not own).
     expect(indexHtml).not.toMatch(/addEventListener\(\s*['"]contextmenu['"]/i);
