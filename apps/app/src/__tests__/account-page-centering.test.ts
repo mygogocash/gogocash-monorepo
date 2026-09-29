@@ -2,9 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const screensDir = path.resolve(testDir, "../screens");
+const mobileRoot = path.resolve(testDir, "../..");
 
 const accountScreenFiles = fs
   .readdirSync(screensDir)
@@ -24,7 +26,8 @@ const negativeOuterSurfaceMargin =
 describe("AccountPageShell mobile content centering (#1337)", () => {
   it("keeps outer account surfaces inside the shell's equal horizontal gutters", () => {
     const offenders = accountScreenFiles.flatMap((fileName) => {
-      const source = fs.readFileSync(path.join(screensDir, fileName), "utf8");
+      // Split screens are read with their extracted modules (their styles live there).
+      const source = readSourceWithSplitModules(mobileRoot, `src/screens/${fileName}`);
       const matches = source.match(negativeOuterSurfaceMargin) ?? [];
 
       return matches.map((match) => `${fileName}: ${match.split("\n")[0]}`);

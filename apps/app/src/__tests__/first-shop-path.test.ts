@@ -13,6 +13,7 @@ import {
   canResumeMintOnSession,
   decideShopNowPath,
 } from "@mobile/features/firstShopPath";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -125,7 +126,10 @@ describe("continued_without_cashback is not a first-shop last_stage", () => {
 
   it("shop detail never emits continued_without_cashback", () => {
     const shop = readSrc("screens/CustomerShopDetailScreen.tsx");
-    expect(shop).not.toContain("continued_without_cashback");
+    // The screen and every module split out of it.
+    expect(readCustomerShopDetailSources(resolve(srcRoot, ".."))).not.toContain(
+      "continued_without_cashback",
+    );
     expect(shop).toContain("decideShopNowPath");
     expect(shop).toContain("canResumeMintOnSession");
   });

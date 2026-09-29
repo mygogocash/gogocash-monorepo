@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 
 // /login must not statically pull in the Firebase social-auth module (and with
 // it the Firebase JS SDK). The redirect-resume effect is the only place the
@@ -29,8 +30,13 @@ describe("CustomerAuthScreen Firebase import path", () => {
   });
 
   it("has no static import of firebaseSocialAuth or the Firebase SDK", () => {
-    expect(specifiers).not.toContain("@mobile/auth/firebaseSocialAuth");
-    expect(specifiers.filter((s) => s.startsWith("firebase/"))).toEqual([]);
+    // The screen statically imports the modules split out of it, so they are
+    // held to the same rule.
+    const allSpecifiers = staticImportSpecifiers(
+      readCustomerAuthSources(path.resolve(__dirname, "../..")),
+    );
+    expect(allSpecifiers).not.toContain("@mobile/auth/firebaseSocialAuth");
+    expect(allSpecifiers.filter((s) => s.startsWith("firebase/"))).toEqual([]);
   });
 
   it("loads completeFirebaseSocialRedirect through the lazy Firebase loader", () => {

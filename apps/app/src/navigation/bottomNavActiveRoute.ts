@@ -65,9 +65,13 @@ export function bottomNavRouteIdFromPathname(
     // /coupons is the Message module on its Promos tab (owner 2026-09-28),
     // so the bar's Message tab (`/wallet`) stays selected there.
     if (path === "/coupons" || path.startsWith("/coupons/")) return "wallet";
-    // Home services without a tab of their own keep Home selected. /quest and
-    // /golink have their own tabs and fall through to the shared mapping; if
-    // they mapped to Home, a tap on Quest would leave the marker on Quest
+    // /quest and /golink are always on the v2 bar (resolveCustomerV2PrimaryItems
+    // ignores the market chrome), so they map directly: the legacy mapping
+    // unselects /quest when a market's bottom_nav_4 is favorites or hidden.
+    if (path === "/quest" || path.startsWith("/quest/")) return "quest";
+    if (path === "/golink" || path.startsWith("/golink/")) return "golink";
+    // Home services without a tab of their own keep Home selected. If /quest
+    // or /golink mapped to Home, a tap on Quest would leave the marker on Quest
     // while Home read as selected, and tapping Home could not move it back.
     if (["/services", "/shops", "/category"].some((href) => path === href || path.startsWith(`${href}/`))) return "home";
     return toV2RouteId(bottomNavRouteIdFromPathname(path, bottomNav4));

@@ -9,11 +9,9 @@ import {
   mobileParityRoutes,
   type MobileRouteId,
 } from "@mobile/navigation/routes";
-import { readCustomerAuthSources } from "../test-support/customerAuthSource";
-import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 import { readDiscoverySources } from "../test-support/discoverySource";
 import { readHomeSources } from "../test-support/homeSource";
-import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 type FrontendFlowContract = {
   appFile: string;
@@ -1013,28 +1011,11 @@ function readScreenContractSources(screenFiles: string[]) {
     return readHomeSources(mobileRoot);
   }
 
-  if (
-    screenFiles.length === 1 &&
-    screenFiles[0] === "src/screens/CustomerAuthScreen.tsx"
-  ) {
-    return readCustomerAuthSources(mobileRoot);
-  }
-
-  if (
-    screenFiles.length === 1 &&
-    screenFiles[0] === "src/screens/CustomerShopDetailScreen.tsx"
-  ) {
-    return readCustomerShopDetailSources(mobileRoot);
-  }
-
-  if (
-    screenFiles.length === 1 &&
-    screenFiles[0] === "src/screens/CustomerMoneyActionScreen.tsx"
-  ) {
-    return readCustomerMoneyActionSources(mobileRoot);
-  }
-
-  return screenFiles.map((file) => readMobileFile(file)).join("\n");
+  // Split screens (auth, shop detail, money action, quest) come with every
+  // module extracted from them.
+  return screenFiles
+    .map((file) => readSourceWithSplitModules(mobileRoot, file))
+    .join("\n");
 }
 
 function readRepoFile(relativePath: string) {

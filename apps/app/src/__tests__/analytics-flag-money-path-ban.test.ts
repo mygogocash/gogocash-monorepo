@@ -27,7 +27,12 @@ const MONEY_PATH_APP_SCREEN_FILES = [
   "screens/CustomerLinkCashbackScreen.tsx",
 ].map((relPath) => join(APP_SRC, relPath));
 
-const MONEY_PATH_APP_DIRS = ["withdraw"].map((dir) => join(APP_SRC, dir));
+// screens/customerMoneyAction holds the sections split out of
+// CustomerMoneyActionScreen (withdraw amount, totals, payout forms), so the
+// ban covers them as well as the screen file.
+const MONEY_PATH_APP_DIRS = ["withdraw", "screens/customerMoneyAction"].map((dir) =>
+  join(APP_SRC, dir),
+);
 
 function listSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -81,7 +86,7 @@ describe("analytics-flag-money-path-ban (PH-4.2)", () => {
     expect(violations).toEqual([]);
   });
 
-  it("apps/app withdraw module never imports or calls feature flags", () => {
+  it("apps/app withdraw and money-action modules never import or call feature flags", () => {
     const violations: string[] = [];
     for (const dir of MONEY_PATH_APP_DIRS) {
       for (const file of listSourceFiles(dir)) {

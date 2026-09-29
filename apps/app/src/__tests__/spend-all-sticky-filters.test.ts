@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 /*
  * #2526 — on /spend/all the month dropdown, All / Income / Expense, and
@@ -107,7 +108,8 @@ describe("GoGoSpend records — sticky month and direction filters (#2526)", () 
 
   it("leaves every other frame page on the default scrolling header", () => {
     for (const file of OTHER_FRAME_PAGES) {
-      expect(read(file), file).not.toContain("stickyHeader=");
+      // A split screen is read with its extracted modules.
+      expect(readSourceWithSplitModules(mobileRoot, file), file).not.toContain("stickyHeader=");
     }
     // The frame itself declares the prop; it must not opt every page in.
     expect(read(FRAME)).not.toMatch(/stickyHeader=\{stickyHeader\s*\?\?\s*/);

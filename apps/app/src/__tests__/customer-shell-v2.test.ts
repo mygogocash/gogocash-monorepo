@@ -122,6 +122,25 @@ describe("customer shell rollout", () => {
       resolveBottomNavActiveRouteId({ pathname, shellVariant: "v2" }),
     ).toBe(expected);
   });
+  // The v2 bar always shows Quest and GoGoLink (resolveCustomerV2PrimaryItems
+  // ignores the market chrome), so the admin bottom_nav_4 must not unselect them.
+  it.each([
+    ["favorites", "/quest", "quest"],
+    ["favorites", "/quest/history", "quest"],
+    ["favorites", "/golink", "golink"],
+    ["favorites", "/golink/abc", "golink"],
+    ["hidden", "/quest", "quest"],
+    ["hidden", "/quest/history", "quest"],
+    ["hidden", "/golink", "golink"],
+    ["hidden", "/golink/abc", "golink"],
+  ] as const)(
+    "selects the v2 tab when bottomNav4 is %s for %s",
+    (bottomNav4, pathname, expected) => {
+      expect(
+        resolveBottomNavActiveRouteId({ pathname, bottomNav4, shellVariant: "v2" }),
+      ).toBe(expected);
+    },
+  );
   it.each(["/profile", "/profile/info", "/favorite", "/referral", "/language"])(
     "selects no v2 tab on Me's area %s (Me is not on the bar)",
     (pathname) => {

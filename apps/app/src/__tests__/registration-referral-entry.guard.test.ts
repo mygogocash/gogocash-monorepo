@@ -213,20 +213,26 @@ describe("client create-account referral forwarding (#2249)", () => {
   });
 
   it("document-leaving provider starts peek the pending referral first", () => {
-    const screen = allFiles.find(
-      (file) => file.rel === "screens/CustomerAuthScreen.tsx",
+    // The sign-in screen and every module split out of it, so a provider start
+    // moved into an extracted section is still checked.
+    const screens = allFiles.filter(
+      (file) =>
+        file.rel === "screens/CustomerAuthScreen.tsx" ||
+        file.rel.startsWith("screens/customerAuth/"),
     );
-    expect(screen).toBeDefined();
+    expect(screens.some((file) => file.rel === "screens/CustomerAuthScreen.tsx")).toBe(true);
     const missing: string[] = [];
-    for (const callee of ["requestLineLogin", "requestTelegramLogin"] as const) {
-      let from = 0;
-      while (from < screen!.source.length) {
-        const index = screen!.source.indexOf(`${callee}(`, from);
-        if (index < 0) break;
-        from = index + 1;
-        const window = screen!.source.slice(Math.max(0, index - 800), index);
-        if (!/peekPendingReferralId/.test(window)) {
-          missing.push(callee);
+    for (const screen of screens) {
+      for (const callee of ["requestLineLogin", "requestTelegramLogin"] as const) {
+        let from = 0;
+        while (from < screen.source.length) {
+          const index = screen.source.indexOf(`${callee}(`, from);
+          if (index < 0) break;
+          from = index + 1;
+          const window = screen.source.slice(Math.max(0, index - 800), index);
+          if (!/peekPendingReferralId/.test(window)) {
+            missing.push(`${screen.rel}:${callee}`);
+          }
         }
       }
     }

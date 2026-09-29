@@ -486,12 +486,10 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
 
 describe("invisible captcha wiring (source signals)", () => {
   it("the auth screen does not mount or preload an always-visible captcha", async () => {
-    const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
-    const screenSource = readFileSync(
-      resolve(__dirname, "../screens/CustomerAuthScreen.tsx"),
-      "utf8",
-    );
+    const { readCustomerAuthSources } = await import("../test-support/customerAuthSource");
+    // The screen plus every module split out of it, so a captcha cannot hide in one.
+    const screenSource = readCustomerAuthSources(resolve(__dirname, "../.."));
 
     expect(screenSource).not.toContain("RECAPTCHA_INLINE_CONTAINER_ID");
     expect(screenSource).not.toContain("preloadInlineRecaptcha");

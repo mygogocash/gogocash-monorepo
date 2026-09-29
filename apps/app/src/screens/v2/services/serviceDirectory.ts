@@ -115,6 +115,41 @@ export function movePinnedService(
   return next;
 }
 
+/**
+ * The order to save after an edit. `next` holds only the ids the member can
+ * see today; a saved id that is not eligible right now (its flag is off, or
+ * the member moved country) is kept, in its old position among the eligible
+ * slots, so an edit never unpins it for good. It shows again on Home when it
+ * becomes eligible. Invalid, duplicate and never-pinnable ids are dropped;
+ * the storage layer bounds the list length.
+ */
+export function keepIneligiblePins(
+  next: readonly string[],
+  stored: readonly string[] | null | undefined,
+  services: readonly CustomerServiceEntry[],
+): readonly string[] {
+  if (!stored || stored.length === 0) return next;
+  const eligible = new Set(services.map((service) => service.id));
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  const push = (id: string) => {
+    if (seen.has(id) || !isHomePinnableService(id)) return;
+    seen.add(id);
+    merged.push(id);
+  };
+  let cursor = 0;
+  for (const id of stored) {
+    if (!eligible.has(id)) {
+      if (!next.includes(id)) push(id);
+      continue;
+    }
+    // An eligible slot: the edit decides which eligible id sits here now.
+    if (cursor < next.length) push(next[cursor++]);
+  }
+  while (cursor < next.length) push(next[cursor++]);
+  return merged;
+}
+
 export function serviceGroupTitle(id: ServiceGroupId, tc: Translate): string {
   switch (id) {
     case "shop":

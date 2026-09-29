@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 /*
  * UX-09-AC04 — truthful activation. Repeated taps must not start concurrent
@@ -43,7 +44,8 @@ describe("shop detail handoff guards (UX-09-AC04)", () => {
   });
 
   it("stages no purchase celebration on the merchant screen", () => {
-    const source = shopDetail().toLowerCase();
+    // Every module split out of the screen, so a celebration cannot hide in one.
+    const source = readCustomerShopDetailSources(path.resolve(root, "..")).toLowerCase();
     expect(source).not.toContain("confetti");
     expect(source).not.toContain("celebrat");
   });

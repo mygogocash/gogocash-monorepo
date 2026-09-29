@@ -10,6 +10,8 @@ import {
   toastErrorMessages,
   userErrorMessageFromUnknown,
 } from "@mobile/i18n/toastMessages";
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -92,7 +94,7 @@ describe("toast error messages — canonical patterns", () => {
 describe("toast error messages — call-site hygiene", () => {
   it("given error UI source files > then deprecated English error copy is not present", () => {
     for (const relativePath of ERROR_UI_FILES) {
-      const source = readMobileFile(relativePath);
+      const source = readSourceWithSplitModules(mobileRoot, relativePath);
       for (const deprecated of DEPRECATED_ERROR_PATTERNS) {
         expect(source, `${relativePath} still contains "${deprecated}"`).not.toContain(deprecated);
       }
@@ -102,7 +104,7 @@ describe("toast error messages — call-site hygiene", () => {
   it("given withdrawal catch handling > then it uses the canonical withdrawal message constant", () => {
     const source = readMobileFile("src/screens/CustomerMoneyActionScreen.tsx");
     expect(source).toContain("toastErrorMessages.withdrawalFailed");
-    expect(source).not.toMatch(/error instanceof Error\s*\?\s*error\.message/);
+    expect(readCustomerMoneyActionSources(mobileRoot)).not.toMatch(/error instanceof Error\s*\?\s*error\.message/);
   });
 
   it("given profile hero copy failure > then it reuses the shared copyFailed constant", () => {

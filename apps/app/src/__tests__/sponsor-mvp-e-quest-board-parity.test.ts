@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -11,7 +12,8 @@ describe("Sponsor MVP-E Quest board wiring (#2465)", () => {
   it("Quest board mounts SponsoredMissionsSection behind the fail-closed flag", () => {
     const quest = read("src/screens/CustomerQuestScreen.tsx");
     expect(quest).toContain("SponsoredMissionsSection");
-    expect(quest).not.toMatch(/destination_url/);
+    // Every module split out of the Quest screen, so a raw URL cannot hide in one.
+    expect(readCustomerQuestSources(mobileRoot)).not.toMatch(/destination_url/);
   });
 
   it("SponsoredMissionCard routes taps through /go/{code} with Sponsored badge copy", () => {

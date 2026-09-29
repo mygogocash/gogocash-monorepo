@@ -1034,14 +1034,33 @@ function HomeScrollFrame({ children, offsetTop }: { children: ReactNode; offsetT
 
 function HomeServices({ showsAds }: { showsAds: boolean }) {
   const services = useCustomerServices();
-  // "Your services" order from All services (device preference); none = default grid.
-  const { preference } = useHomeServicePreference();
+  // "Your services" order from All services (saved per signed-in account); none = default grid.
+  const { preference, ready } = useHomeServicePreference();
   return <>
     <View style={{ marginTop: homeV2CashbackCardOffset(!showsAds), paddingHorizontal: v2Space.gutter }}>
       <HomeCashbackSummary referral={services.find((service) => service.id === "referral")} />
     </View>
     <View style={{ marginTop: -v2Space.xs, paddingHorizontal: v2Space.gridGutter }}>
-      <HomeServiceLauncher entranceKey="home-v2:services" services={resolveHomeCustomerServices(services, preference)} />
+      {ready ? (
+        <HomeServiceLauncher entranceKey="home-v2:services" services={resolveHomeCustomerServices(services, preference)} />
+      ) : (
+        /*
+         * Until the member's saved order is read (a few ms from AsyncStorage on
+         * a native cold start), hold the default grid's footprint invisibly
+         * rather than showing the default and then swapping tiles in place. It
+         * is hidden from assistive tech and takes no touches, and its own
+         * entrance key leaves the real tiles to greet when they appear.
+         */
+        <View
+          accessibilityElementsHidden
+          aria-hidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ opacity: 0, pointerEvents: "none" }}
+          testID="home-services-pending"
+        >
+          <HomeServiceLauncher entranceKey="home-v2:services-pending" services={resolveHomeCustomerServices(services, null)} />
+        </View>
+      )}
     </View>
     {/* Owner 2026-09-27: v2 Home drops the "Pick a shop, then tap Shop Now" CTA
         (the Shop tile and promotions carry that job); desktop keeps it. */}

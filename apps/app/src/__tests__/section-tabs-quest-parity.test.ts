@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readCustomerQuestSources } from "../test-support/customerQuestSource";
+import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 /*
  * Founder call 2026-08-13: the wallet's transaction tabs take the Quest tab strip's
@@ -144,7 +145,11 @@ describe("every account tab strip goes through CustomerSectionTabs", () => {
         .replace(/\/\*[\s\S]*?\*\//g, "");
 
       expect(code).toContain("<CustomerSectionTabs");
-      expect(code).not.toContain('accessibilityRole="tablist"');
+      // A split screen's extracted modules must not own a tablist either.
+      const allCode = readSourceWithSplitModules(mobileRoot, screen)
+        .replace(/\/\/.*$/gm, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(allCode).not.toContain('accessibilityRole="tablist"');
     });
   }
 });

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 
 /*
  * #2758: the Bank / PromptPay / Crypto switcher on Add/Edit payout method was a
@@ -20,15 +21,18 @@ const source = fs.readFileSync(
   "utf8",
 );
 // Line comments first — a `/*` inside one opens a fake block comment and swallows the code.
-const code = source
-  .replace(/\/\/.*$/gm, "")
-  .replace(/\/\*[\s\S]*?\*\//g, "");
+const stripComments = (text: string) =>
+  text.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+const code = stripComments(source);
+// Bans cover the modules split out of the screen too, so a hand-rolled strip
+// cannot come back through an extracted section.
+const allCode = stripComments(readCustomerMoneyActionSources(mobileRoot));
 
 describe("Add/Edit payout method tabs", () => {
   it("render the shared section tabs, not a hand-rolled strip", () => {
     expect(code).toContain('from "@mobile/components/CustomerSectionTabs"');
     expect(code).toContain("<CustomerSectionTabs");
-    expect(code).not.toContain('accessibilityRole="tablist"');
+    expect(allCode).not.toContain('accessibilityRole="tablist"');
   });
 
   it("leave no trace of the old local strip styles", () => {
@@ -47,7 +51,7 @@ describe("Add/Edit payout method tabs", () => {
       "tabText:",
       "tabTextActive:",
     ]) {
-      expect(code, `${dead} should be gone`).not.toContain(dead);
+      expect(allCode, `${dead} should be gone`).not.toContain(dead);
     }
   });
 
