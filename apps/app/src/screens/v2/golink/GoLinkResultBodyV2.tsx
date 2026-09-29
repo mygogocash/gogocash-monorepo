@@ -10,6 +10,7 @@ import Animated from "react-native-reanimated";
 
 import golinkResultProductImage from "../../../../assets/golink-result-product-demo.png";
 import golinkResultShopBadgeImage from "../../../../assets/golink-result-shop-badge.png";
+import type { GoLinkServerDecisionReason } from "@mobile/api/golinkPreview";
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { IllustrationCard } from "@mobile/components/v2/IllustrationCard";
 import { ServiceArt } from "@mobile/components/v2/serviceArt/ServiceArt";
@@ -102,6 +103,7 @@ export function GoLinkResultBodyV2({
         <ResultNoticeV2
           onCloseAction={onCloseAction}
           palette={palette}
+          reason={result.reason}
           sourceHost={result.sourceHost}
           status={result.status}
         />
@@ -226,11 +228,13 @@ function ResultLoadingV2({ palette }: { readonly palette: GoLinkV2Palette }) {
 function ResultNoticeV2({
   onCloseAction,
   palette,
+  reason,
   sourceHost,
   status,
 }: {
   readonly onCloseAction: () => void;
   readonly palette: GoLinkV2Palette;
+  readonly reason: GoLinkServerDecisionReason | undefined;
   readonly sourceHost: string;
   readonly status: GoLinkResultV2NoticeStatus;
 }) {
@@ -246,17 +250,33 @@ function ResultNoticeV2({
     if (next > 0 && next !== measuredWidth) setMeasuredWidth(next);
   };
 
-  // Exact legacy copy per status. A verdict (not supported, not covered) gets
-  // the neutral plate and a silhouette; a retryable failure keeps the
-  // GoGoLink colour, since trying again may well work.
+  // Exact legacy copy per status and, with the server resolver on, per server
+  // reason (#2587 slice 2). The legacy dialog reads the same words from
+  // `goLinkResolutionFailureCopy`; the strings stay literal here so the
+  // boundary test can check each one resolves in Thai and Vietnamese, and
+  // golink-failure-reason-copy.render.test.tsx holds the two to the same words.
+  // A verdict (not supported, not covered) gets the neutral plate and a
+  // silhouette; a retryable failure keeps the GoGoLink colour, since trying
+  // again may well work.
   let title: string;
   let body: string | null;
   let retryable: boolean;
   switch (status) {
     case "unmatched":
-      title = tc("This store isn't supported by GoGoLink yet.");
-      body = null;
       retryable = false;
+      if (reason === "invalid_url") {
+        title = tc("This doesn't look like a shop link.");
+        body = tc("Copy the full link from the shop's app or website, then paste it again.");
+      } else if (reason === "no_brand_token") {
+        title = tc("We couldn't tell which store this link is from.");
+        body = tc("Paste a link to a product or store page from the shop's app or website.");
+      } else {
+        title = tc("This store isn't supported by GoGoLink yet.");
+        body =
+          reason === "no_catalog_match"
+            ? tc("Browse shops in GoGoCash to find stores where you can earn cashback.")
+            : null;
+      }
       break;
     case "product_not_covered":
       title = tc("Cashback isn't available for this shop's products yet.");

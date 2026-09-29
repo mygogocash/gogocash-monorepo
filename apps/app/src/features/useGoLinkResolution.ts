@@ -24,6 +24,7 @@ import {
   fetchGoLinkServerResolution,
   type GoLinkProductPreview,
   type GoLinkServerDecision,
+  type GoLinkServerDecisionReason,
 } from "@mobile/api/golinkPreview";
 import { safeHttpUrl } from "../api/safeHttpUrl";
 import {
@@ -103,6 +104,12 @@ export type GoLinkResolutionState = {
     | "product_not_covered"
     | "coverage_check_failed"
     | "link_unresolved";
+  /**
+   * #2587 slice 2 — the server's `decision.reason`, set only when the server
+   * resolver decided this paste. The client path never sets it, so its copy is
+   * unchanged. `goLinkResolutionFailureCopy` reads it to name the true reason.
+   */
+  reason?: GoLinkServerDecisionReason;
 };
 
 type GoLinkSettledStatus = Exclude<GoLinkResolutionState["status"], "loading">;
@@ -119,7 +126,12 @@ type GoLinkSettledStatus = Exclude<GoLinkResolutionState["status"], "loading">;
  *   server is downgraded to that same verdict.
  * - `invalid_url` is not a state this hook renders: the paste validator
  *   rejects those before resolution, and a URL that slips through (an IP host)
- *   settled as `unmatched` / `no_brand_token` on the client path.
+ *   settled as `unmatched` / `no_brand_token` on the client path. The
+ *   analytics stay the same, but `reason` keeps `invalid_url` so the copy can
+ *   say what is actually wrong (#2587 slice 2).
+ *
+ * `reason` is null when a client rule overrode the server, because the
+ * server's reason then no longer describes the status shown.
  */
 export function settleGoLinkServerDecision(
   decision: GoLinkServerDecision,
@@ -127,6 +139,7 @@ export function settleGoLinkServerDecision(
 ): {
   status: GoLinkSettledStatus;
   offer: GoLinkOfferLike | null;
+  reason: GoLinkServerDecisionReason | null;
   analytics: {
     unmatchedReason?: "no_brand_token" | "no_catalog_match";
     isXtra?: boolean;
@@ -137,13 +150,14 @@ export function settleGoLinkServerDecision(
     ((decision.status === "matched" && decision.offer?.isXtra === true) ||
       decision.status === "coverage_check_failed")
   ) {
-    return { status: "product_not_covered", offer: null, analytics: {} };
+    return { status: "product_not_covered", offer: null, reason: null, analytics: {} };
   }
   switch (decision.status) {
     case "matched":
       return {
         status: "matched",
         offer: decision.offer,
+        reason: decision.reason,
         analytics: { isXtra: decision.offer?.isXtra === true },
       };
     case "unmatched":
@@ -151,13 +165,14 @@ export function settleGoLinkServerDecision(
       return {
         status: "unmatched",
         offer: null,
+        reason: decision.status === "invalid_url" ? "invalid_url" : decision.reason,
         analytics: {
           unmatchedReason:
             decision.reason === "no_catalog_match" ? "no_catalog_match" : "no_brand_token",
         },
       };
     default:
-      return { status: decision.status, offer: null, analytics: {} };
+      return { status: decision.status, offer: null, reason: decision.reason, analytics: {} };
   }
 }
 
@@ -256,7 +271,11 @@ export function useGoLinkResolution(
             });
             brandToken = server.decision.brandToken;
             wasShortLink = server.decision.wasShortLink;
-            setMatch({ offer: settled.offer, status: settled.status });
+            setMatch(
+              settled.reason
+                ? { offer: settled.offer, status: settled.status, reason: settled.reason }
+                : { offer: settled.offer, status: settled.status },
+            );
             // Same preview rules as the client path: a matched offer shows the
             // product card, and a short link keeps the walk it paid for so the
             // footer and the click target name the real destination (GGC-331).

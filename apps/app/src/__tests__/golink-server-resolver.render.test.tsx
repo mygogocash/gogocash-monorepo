@@ -142,7 +142,11 @@ describe("useGoLinkResolution — server resolver flag (#2587 slice 1)", () => {
       country: "TH",
       url: "https://shopee.co.th/shop/123456",
     });
-    expect(hook.result.current.match).toEqual({ offer: SERVER_OFFER, status: "matched" });
+    expect(hook.result.current.match).toEqual({
+      offer: SERVER_OFFER,
+      status: "matched",
+      reason: "catalog_match",
+    });
     expect(hook.result.current.productPreview).toEqual(PREVIEW);
     expect(catalogFetch).not.toHaveBeenCalled();
     expect(fetchGoLinkPreview).not.toHaveBeenCalled();
@@ -187,7 +191,11 @@ describe("useGoLinkResolution — server resolver flag (#2587 slice 1)", () => {
 
     const hook = await settle("https://www.konvy.com/product/123");
 
-    expect(hook.result.current.match).toEqual({ offer: null, status: "unmatched" });
+    expect(hook.result.current.match).toEqual({
+      offer: null,
+      status: "unmatched",
+      reason: "no_catalog_match",
+    });
     // An unmatched paste shows no product card, exactly like the client path.
     expect(hook.result.current.productPreview.title).toBeNull();
     expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
@@ -214,7 +222,11 @@ describe("useGoLinkResolution — server resolver flag (#2587 slice 1)", () => {
 
     const hook = await settle("https://s.shopee.co.th/3LPkLZg1iP");
 
-    expect(hook.result.current.match).toEqual({ offer: null, status: "link_unresolved" });
+    expect(hook.result.current.match).toEqual({
+      offer: null,
+      status: "link_unresolved",
+      reason: "short_link_unresolved",
+    });
     expect(hook.result.current.productPreview).toEqual(walk);
     expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
       status: "link_unresolved",
@@ -239,7 +251,12 @@ describe("settleGoLinkServerDecision", () => {
         },
         { xtraShopsEnabled: true },
       ),
-    ).toEqual({ status: "matched", offer: xtraOffer, analytics: { isXtra: true } });
+    ).toEqual({
+      status: "matched",
+      offer: xtraOffer,
+      reason: "xtra_shop_match",
+      analytics: { isXtra: true },
+    });
   });
 
   it("downgrades Xtra outcomes to product_not_covered while the Xtra flag is off", () => {
@@ -260,11 +277,11 @@ describe("settleGoLinkServerDecision", () => {
           { brandToken: "shopee", wasShortLink: false, ...decision },
           { xtraShopsEnabled: false },
         ),
-      ).toEqual({ status: "product_not_covered", offer: null, analytics: {} });
+      ).toEqual({ status: "product_not_covered", offer: null, reason: null, analytics: {} });
     }
   });
 
-  it("renders a server invalid_url as the client path's unmatched / no_brand_token", () => {
+  it("renders a server invalid_url as unmatched, reports no_brand_token, and keeps the reason", () => {
     expect(
       settleGoLinkServerDecision(
         {
@@ -279,6 +296,7 @@ describe("settleGoLinkServerDecision", () => {
     ).toEqual({
       status: "unmatched",
       offer: null,
+      reason: "invalid_url",
       analytics: { unmatchedReason: "no_brand_token" },
     });
   });
