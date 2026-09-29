@@ -31,8 +31,8 @@ const PILL_BUTTON_STYLES: ReadonlyArray<{ file: string; styleKey: string }> = [
   { file: "src/screens/CustomerCreditScoreScreen.tsx", styleKey: "stateButton" },
   { file: "src/screens/CustomerMissingOrdersScreen.tsx", styleKey: "attachmentButton" },
   { file: "src/screens/customerMoneyAction/moneyActionWithdrawStyles.ts", styleKey: "couponActionButton" },
-  { file: "src/screens/CustomerQuestScreen.tsx", styleKey: "questRetryButton" },
-  { file: "src/screens/CustomerQuestScreen.tsx", styleKey: "taskRetryButton" },
+  { file: "src/screens/customerQuest/questScreenStyles.ts", styleKey: "questRetryButton" },
+  { file: "src/screens/customerQuest/questScreenStyles.ts", styleKey: "taskRetryButton" },
 ];
 
 /** Fixed-size circular buttons: radius must stay exactly half the box. */

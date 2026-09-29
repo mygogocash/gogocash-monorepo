@@ -1,9 +1,9 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 /*
  * Founder call 2026-08-14: the selected period chip ("This round") gets a WHITE label.
@@ -18,10 +18,7 @@ import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
-const source = fs.readFileSync(
-  path.join(mobileRoot, "src/screens/CustomerQuestScreen.tsx"),
-  "utf8",
-);
+const source = readCustomerQuestSources(mobileRoot);
 
 function relativeLuminance(hex: string): number {
   const normalized = hex.replace("#", "");

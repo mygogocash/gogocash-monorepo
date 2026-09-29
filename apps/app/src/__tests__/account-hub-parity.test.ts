@@ -9,6 +9,7 @@ import {
   mobileShellLayout,
 } from "@mobile/design/webDesignParity";
 import { chunkDirectoryGridRows } from "@mobile/screens/discovery/directoryVirtualizedGrid";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -168,7 +169,7 @@ describe("Account hub route parity", () => {
   });
 
   it("quest page > given migrated account screen > then it renders quest tabs, task detail, and bottom nav", () => {
-    const questFile = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questFile = readCustomerQuestSources(mobileRoot);
     const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
@@ -228,7 +229,7 @@ describe("Account hub route parity", () => {
   });
 
   it("quest leaderboard > given the Leaderboard tab is selected > then it matches the staging rank panel", () => {
-    const questFile = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questFile = readCustomerQuestSources(mobileRoot);
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webQuestLeaderboardRows");
@@ -269,7 +270,7 @@ describe("Account hub route parity", () => {
   });
 
   it("quest tasks > given the Tasks tab is selected > then it matches the staging task rows", () => {
-    const questFile = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const questFile = readCustomerQuestSources(mobileRoot);
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webQuestTaskRows");

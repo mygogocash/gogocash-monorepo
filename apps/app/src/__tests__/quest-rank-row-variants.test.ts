@@ -1,7 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 /*
  * Founder call 2026-08-14: the leaderboard row was "way too big" at 72pt, and the two
@@ -19,10 +19,7 @@ import { describe, expect, it } from "vitest";
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
-const source = fs.readFileSync(
-  path.join(mobileRoot, "src/screens/CustomerQuestScreen.tsx"),
-  "utf8",
-);
+const source = readCustomerQuestSources(mobileRoot);
 /**
  * Comments stripped, for the assertions that say a thing is GONE.
  *
@@ -85,10 +82,10 @@ describe("Quest leaderboard row — two variants", () => {
     //
     // Structural rather than "within N characters of the ternary" — a distance rule breaks
     // the moment either branch grows a line, which says nothing about correctness.
-    const fn = code.slice(
-      code.indexOf("function QuestRankRows("),
-      code.indexOf("function QuestHistoryLeaderboard("),
-    );
+    // Bounded by the next top-level function, wherever QuestRankRows lives.
+    const start = code.indexOf("function QuestRankRows(");
+    const next = code.slice(start + 1).search(/\n(export )?function /);
+    const fn = code.slice(start, next === -1 ? undefined : start + 1 + next);
     const ternary = fn.indexOf("stacked ? (");
     const elseBranch = fn.indexOf(") : (", ternary);
 

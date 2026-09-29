@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { typography } from "@mobile/theme/tokens";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -128,7 +129,7 @@ describe("Expo typography parity", () => {
   // having an inverted hierarchy. Ordering, not the literals, is the contract:
   // this fails the moment any rung is flattened or reordered again.
   it("quest task list > given the typography ladder > then header > task title > points pill", () => {
-    const source = readMobileFile("src/screens/CustomerQuestScreen.tsx")
+    const source = readCustomerQuestSources(mobileRoot)
       // Read code, not prose: a comment mentioning fontSize is not a style.
       .replace(/\/\/.*$/gm, "");
 

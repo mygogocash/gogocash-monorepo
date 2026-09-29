@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
 import { readHomeSources } from "../test-support/homeSource";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 import { extractTcLiterals } from "../test-support/i18nSource";
 
 // Source-of-truth coverage for the parallel-wrapped wave-2 render sites: extract every static string
@@ -48,7 +49,9 @@ describe("i18n wave-2 tc() literal coverage (source-of-truth)", () => {
       const source =
         file === "screens/CustomerHomeScreen.tsx"
           ? readHomeSources(mobileRoot)
-          : readFileSync(resolve(srcRoot, file), "utf8");
+          : file === "screens/CustomerQuestScreen.tsx"
+            ? readCustomerQuestSources(mobileRoot)
+            : readFileSync(resolve(srcRoot, file), "utf8");
       const literals = extractTcLiterals(source);
       // Note: prop/constant-wrapped screens (e.g. AccountSetup, GoGoTrack) expose few/no inline tc("...")
       // literals — their copy is bare string props rendered via tc(prop). Those are covered by the

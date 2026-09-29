@@ -1,14 +1,13 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { darkColors, lightColors, pickThemed } from "@mobile/theme/colorPalettes";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
-const quest = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerQuestScreen.tsx"),
-  "utf8",
+const quest = readCustomerQuestSources(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
 );
 
 function styleBlock(key: string): string {

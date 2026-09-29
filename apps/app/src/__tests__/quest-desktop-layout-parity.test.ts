@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { readCustomerQuestSources } from "../test-support/customerQuestSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -21,7 +22,7 @@ function normalizeSource(source: string) {
 // Prod reference: homepage gutters + top gap; full-width hero; then equal
 // columns with a 96px gap — sub banner + tasks | tips + leaderboard.
 describe("Quest desktop two-column layout parity", () => {
-  const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+  const questScreen = readCustomerQuestSources(mobileRoot);
   const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
   const designFile = readMobileFile("src/design/webDesignParity.ts");
   const normalized = normalizeSource(questScreen);
