@@ -1,7 +1,7 @@
 /**
  * Maps Figma export categories to admin offer media fields (FormOffer "Logos & media").
  *
- * Admin UI fields (apps/admin/src/components/offer/FormOffer.tsx):
+ * Admin UI fields (apps/admin/src/components/offer/form-offer/MediaSection.tsx):
  *   Logo   (square 1:1, "shown on brand cards") → logo_desktop + logo_mobile
  *   Banner (wide hero 1200×410, shop detail)    → banner + banner_mobile
  *

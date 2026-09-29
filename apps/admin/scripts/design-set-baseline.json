@@ -4561,202 +4561,784 @@
       "count": 45
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "!text-gray-700",
-      "count": 3
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-amber-200",
-      "count": 2
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-amber-300",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-amber-400",
-      "count": 3
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-amber-800",
-      "count": 2
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-brand-100",
-      "count": 2
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-brand-200/70",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
       "rule": "color",
       "token": "text-brand-600",
-      "count": 4
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-brand-800/70",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-emerald-200",
       "count": 2
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-emerald-800",
-      "count": 2
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-gray-100",
-      "count": 20
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 15
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 55
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 27
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-green-400",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-green-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-red-400",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-violet-200",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "color",
-      "token": "text-violet-800",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "size",
-      "token": "!text-base",
-      "count": 12
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "size",
-      "token": "!text-sm",
-      "count": 12
-    },
-    {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "size",
-      "token": "!text-xs",
       "count": 3
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
       "rule": "size",
       "token": "text-[0.7rem]",
       "count": 1
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 7
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
+      "rule": "size",
+      "token": "text-theme-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoEditFields.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 7
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-brand-100",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-emerald-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-emerald-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-gray-100",
+      "count": 4
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-violet-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "color",
+      "token": "text-violet-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 4
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandInfoSummary.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 7
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandSection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandSection.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "color",
+      "token": "text-brand-100",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "color",
+      "token": "text-brand-200/70",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "color",
+      "token": "text-brand-800/70",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 4
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 7
+    },
+    {
+      "file": "src/components/offer/form-offer/BrandTagsEditor.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 7
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackRateFields.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackRateFields.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackRateFields.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackRateFields.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackRateFields.tsx",
+      "rule": "size",
+      "token": "text-theme-xs",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackRateFields.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackSection.tsx",
+      "rule": "color",
+      "token": "text-amber-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackSection.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackSection.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackSection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackSection.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/CashbackSection.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CompetitorRatesField.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/CompetitorRatesField.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
+      "rule": "color",
+      "token": "text-gray-100",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
       "rule": "size",
       "token": "text-[10px]",
       "count": 1
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
       "rule": "size",
       "token": "text-[11px]",
-      "count": 4
+      "count": 1
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
       "rule": "size",
       "token": "text-[13px]",
       "count": 1
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferBrandReferenceStrip.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "color",
+      "token": "text-emerald-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "color",
+      "token": "text-emerald-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "size",
+      "token": "text-[11px]",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
       "rule": "size",
       "token": "text-[32px]",
       "count": 1
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
       "rule": "size",
       "token": "text-base",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/FormOfferHeader.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/formOfferUi.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
       "count": 2
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
-      "rule": "size",
-      "token": "text-lg",
-      "count": 10
+      "file": "src/components/offer/form-offer/formOfferUi.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/formOfferUi.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 78
+      "count": 2
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/formOfferUi.tsx",
       "rule": "size",
       "token": "text-theme-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/formOfferUi.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/MediaSection.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/MediaSection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/MediaSection.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/MediaSection.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "color",
+      "token": "!text-gray-700",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "size",
+      "token": "!text-xs",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "size",
+      "token": "text-[11px]",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "size",
+      "token": "text-sm",
       "count": 6
     },
     {
-      "file": "src/components/offer/FormOffer.tsx",
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
+      "rule": "size",
+      "token": "text-theme-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/PolicySection.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 65
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "size",
+      "token": "!text-base",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "size",
+      "token": "!text-sm",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/ProductTypesPanel.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-amber-400",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-green-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-green-600",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "color",
+      "token": "text-red-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingEditFields.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "color",
+      "token": "text-brand-600",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "color",
+      "token": "text-gray-100",
+      "count": 4
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 10
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 4
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 8
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingPeriodSection.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 9
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSection.tsx",
+      "rule": "color",
+      "token": "text-gray-100",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSection.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 8
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSection.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSection.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 9
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSection.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 8
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSummary.tsx",
+      "rule": "color",
+      "token": "text-gray-100",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSummary.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSummary.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/TrackingSummary.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "color",
+      "token": "text-amber-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 5
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "size",
+      "token": "!text-base",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "size",
+      "token": "!text-sm",
+      "count": 6
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "size",
+      "token": "text-base",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 7
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeLineEditor.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizePeriodFields.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizePeriodFields.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizePeriodFields.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeRateFields.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeSection.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeSection.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 2
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeSection.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeSection.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 3
+    },
+    {
+      "file": "src/components/offer/form-offer/UpsizeSection.tsx",
+      "rule": "size",
+      "token": "text-theme-xs",
+      "count": 1
     },
     {
       "file": "src/components/offer/LandingRailsManagementPanel.tsx",

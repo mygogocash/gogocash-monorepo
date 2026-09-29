@@ -3,16 +3,14 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { readFormOfferSource } from "./__tests__/formOfferSource";
 
 const componentDir = dirname(fileURLToPath(import.meta.url));
 const offersTableSource = readFileSync(
   resolve(componentDir, "OffersTable.tsx"),
   "utf8",
 );
-const formOfferSource = readFileSync(
-  resolve(componentDir, "FormOffer.tsx"),
-  "utf8",
-);
+const formOfferSource = readFormOfferSource();
 
 describe("brand availability display contract (#334)", () => {
   it("uses the shared availability helper in both list and detail views", () => {
