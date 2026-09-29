@@ -1,4 +1,6 @@
 import {
+  HOME_SERVICE_SLOTS,
+  isHomePinnableService,
   resolveHomeCustomerServices,
   type CustomerServiceEntry,
 } from "@mobile/navigation/customerServiceRegistry";
@@ -61,10 +63,56 @@ export function groupCustomerServices(
 /** "Your services": exactly Home's service set, minus the More tile itself. */
 export function yourServices(
   services: readonly CustomerServiceEntry[],
+  preference?: readonly string[] | null,
 ): readonly CustomerServiceEntry[] {
-  return resolveHomeCustomerServices(services).filter(
+  return resolveHomeCustomerServices(services, preference).filter(
     (service) => service.id !== "more",
   );
+}
+
+/*
+ * Edits to "Your services" (edit mode on All services). Each takes the ids
+ * Home shows today and returns the next order, or `null` when the edit is not
+ * allowed: at least one service stays pinned, at most HOME_SERVICE_SLOTS, and
+ * GoGoPass / More are never pinnable. Pure, so the rules are unit-tested.
+ */
+export function canPinMoreServices(pinned: readonly string[]): boolean {
+  return pinned.length < HOME_SERVICE_SLOTS;
+}
+
+export function canUnpinService(pinned: readonly string[]): boolean {
+  return pinned.length > 1;
+}
+
+export function pinService(
+  pinned: readonly string[],
+  id: string,
+): readonly string[] | null {
+  if (!isHomePinnableService(id) || pinned.includes(id) || !canPinMoreServices(pinned))
+    return null;
+  return [...pinned, id];
+}
+
+export function unpinService(
+  pinned: readonly string[],
+  id: string,
+): readonly string[] | null {
+  if (!pinned.includes(id) || !canUnpinService(pinned)) return null;
+  return pinned.filter((pinnedId) => pinnedId !== id);
+}
+
+export function movePinnedService(
+  pinned: readonly string[],
+  id: string,
+  direction: "up" | "down",
+): readonly string[] | null {
+  const from = pinned.indexOf(id);
+  const to = direction === "up" ? from - 1 : from + 1;
+  if (from < 0 || to < 0 || to >= pinned.length) return null;
+  const next = [...pinned];
+  next[from] = pinned[to];
+  next[to] = id;
+  return next;
 }
 
 export function serviceGroupTitle(id: ServiceGroupId, tc: Translate): string {

@@ -1595,6 +1595,22 @@ export interface FloatingWidgetClickedProps extends FloatingWidgetProps {
   destination_kind: FloatingWidgetDestinationKind;
 }
 
+/** Edits to "Your services" on All services (/services), the Home grid order. */
+export const HOME_SERVICES_CUSTOMIZE_ACTIONS = ["add", "remove", "move", "reset"] as const;
+export type HomeServicesCustomizeAction = (typeof HOME_SERVICES_CUSTOMIZE_ACTIONS)[number];
+
+/** One saved edit to the member's Home services (device preference). */
+export interface HomeServicesCustomizedProps {
+  action: HomeServicesCustomizeAction;
+  /**
+   * Registry service id the edit touched (e.g. "travel", "gototrack") —
+   * a fixed product id, never a label. Absent for `reset`.
+   */
+  service_id?: string;
+  /** Services pinned on Home after the edit (1..7), More excluded. */
+  count: number;
+}
+
 // -----------------------------------------------------------------------------
 // EVENT DICTIONARY MAP
 // -----------------------------------------------------------------------------
@@ -1795,6 +1811,7 @@ export interface EventPayloadMap {
   floating_widget_viewed: FloatingWidgetProps;
   floating_widget_clicked: FloatingWidgetClickedProps;
   floating_widget_dismissed: FloatingWidgetProps;
+  home_services_customized: HomeServicesCustomizedProps;
 }
 
 export type EventName = keyof EventPayloadMap;
@@ -2010,6 +2027,8 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   floating_widget_viewed: ["PH"],
   floating_widget_clicked: ["PH"],
   floating_widget_dismissed: ["PH"],
+  // Home services customization — product analytics only.
+  home_services_customized: ["PH"],
 };
 
 // -----------------------------------------------------------------------------

@@ -169,6 +169,9 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "floating_widget_viewed",
   "floating_widget_clicked",
   "floating_widget_dismissed",
+  // apps/app/src/screens/v2/services/CustomerServicesV2Screen.tsx — "Your
+  // services" edit mode (add / remove / move / reset of the Home grid order).
+  "home_services_customized",
   // apps/app/src/onboarding/** — Welcome & Get started v2 (brief §9). Consent
   // still gates delivery: bus.ts drops these before the member answers.
   "onboarding_started",
@@ -1490,6 +1493,14 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "marketing",
     description: "Floating Home widget dismissed until the next Bangkok day",
+  },
+  home_services_customized: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "product",
+    description:
+      "Member edited Your services on All services (add, remove, move or reset of the Home grid order)",
   },
 };
 

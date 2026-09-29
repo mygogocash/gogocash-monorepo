@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useMemo } from "react";
-import { StyleSheet, View } from "react-native";
+import { Fragment, useCallback, useMemo, useState } from "react";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { trackClientEvent } from "@mobile/analytics/bus";
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { trackGoGoPassEntryTapped } from "@mobile/billing/gogopassTelemetry";
@@ -16,22 +17,40 @@ import { StatusChip } from "@mobile/components/v2/StatusChip";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
-import type { CustomerServiceEntry } from "@mobile/navigation/customerServiceRegistry";
+import {
+  HOME_SERVICE_SLOTS,
+  isHomePinnableService,
+  type CustomerServiceEntry,
+} from "@mobile/navigation/customerServiceRegistry";
+import {
+  clearHomeServicePreference,
+  saveHomeServicePreference,
+  useHomeServicePreference,
+} from "@mobile/navigation/homeServicePreference";
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { useOpenCustomerV2Link } from "@mobile/navigation/useOpenCustomerV2Link";
 import { Text } from "@mobile/theme/AppText";
 import { ChevronLeft } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
-import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
+import { v2Shape, v2Space, v2Surfaces, v2Type } from "@mobile/theme/v2Tokens";
 
 import {
+  canPinMoreServices,
   groupCustomerServices,
+  movePinnedService,
+  pinService,
   serviceDescription,
   serviceGroupTitle,
   serviceLabel,
+  unpinService,
   yourServices,
 } from "@mobile/screens/v2/services/serviceDirectory";
+import {
+  YourServicesAddControl,
+  YourServicesEditList,
+  YourServicesResetButton,
+} from "@mobile/screens/v2/services/YourServicesEditor";
 
 /**
  * Same rule as Home's launcher: a protected route goes through sign-in and
@@ -56,6 +75,70 @@ function useOpenService() {
 }
 
 /**
+ * "Your services" edit mode: every change saves at once (Home updates through
+ * the shared preference), is announced to screen readers, and reports one
+ * `home_services_customized` event with the registry id — never a label.
+ */
+function useYourServicesEditor(
+  services: readonly CustomerServiceEntry[],
+  pinned: readonly CustomerServiceEntry[],
+  tc: ReturnType<typeof useCopy>,
+) {
+  const ids = useMemo(() => pinned.map((service) => service.id), [pinned]);
+  const commit = useCallback(
+    (
+      next: readonly string[] | null,
+      action: "add" | "remove" | "move",
+      service: CustomerServiceEntry,
+      message: string,
+    ) => {
+      if (!next) return;
+      void saveHomeServicePreference(next);
+      trackClientEvent("home_services_customized", {
+        action,
+        service_id: service.id,
+        count: next.length,
+      });
+      AccessibilityInfo.announceForAccessibility(message);
+    },
+    [],
+  );
+  return {
+    add: (service: CustomerServiceEntry) =>
+      commit(
+        pinService(ids, service.id),
+        "add",
+        service,
+        tc("{service} added to your services", { service: serviceLabel(service, tc) }),
+      ),
+    remove: (service: CustomerServiceEntry) =>
+      commit(
+        unpinService(ids, service.id),
+        "remove",
+        service,
+        tc("{service} removed from your services", { service: serviceLabel(service, tc) }),
+      ),
+    move: (service: CustomerServiceEntry, direction: "up" | "down") =>
+      commit(
+        movePinnedService(ids, service.id, direction),
+        "move",
+        service,
+        direction === "up"
+          ? tc("{service} moved up", { service: serviceLabel(service, tc) })
+          : tc("{service} moved down", { service: serviceLabel(service, tc) }),
+      ),
+    reset: () => {
+      void clearHomeServicePreference();
+      trackClientEvent("home_services_customized", {
+        action: "reset",
+        count: yourServices(services, null).length,
+      });
+      AccessibilityInfo.announceForAccessibility(tc("Your services are back to the default"));
+    },
+  };
+}
+
+/**
  * v2 More (/services), Gojek "All services" pattern: a "Your services" tile
  * grid (Home's set) and then every eligible service in categorised rows with
  * a one-line description. Items come only from useCustomerServices(), so a
@@ -69,8 +152,23 @@ export function CustomerServicesV2Screen() {
   const insets = useSafeAreaInsets();
   const services = useCustomerServices();
   const openService = useOpenService();
-  const shortcuts = useMemo(() => yourServices(services), [services]);
+  const { preference } = useHomeServicePreference();
+  const [editing, setEditing] = useState(false);
+  const shortcuts = useMemo(
+    () => yourServices(services, preference),
+    [preference, services],
+  );
   const groups = useMemo(() => groupCustomerServices(services), [services]);
+  const editor = useYourServicesEditor(services, shortcuts, tc);
+  const pinnedIds = useMemo(
+    () => new Set(shortcuts.map((service) => service.id)),
+    [shortcuts],
+  );
+  const full = !canPinMoreServices([...pinnedIds]);
+  const limitNote = tc("You can pin up to {count} services", {
+    count: HOME_SERVICE_SLOTS,
+  });
+  const canEdit = shortcuts.length > 0;
 
   return (
     <AccountPageShell activeRouteId="home" contentEdgeToEdge title={tc("All services")}>
@@ -102,9 +200,43 @@ export function CustomerServicesV2Screen() {
             >
               {tc("All services")}
             </Text>
+            {canEdit ? (
+              <SpringPressable
+                accessibilityLabel={editing ? tc("Done") : tc("Edit your services")}
+                accessibilityRole="button"
+                contentStyle={[styles.editToggle, { backgroundColor: colors.primarySoft }]}
+                onPress={() => setEditing((current) => !current)}
+                pressScale={motion.scale.tabIconPress}
+                testID="services-v2-edit-toggle"
+              >
+                <Text style={[styles.editToggleText, { color: colors.accentSoft }]}>
+                  {editing ? tc("Done") : tc("Edit")}
+                </Text>
+              </SpringPressable>
+            ) : null}
           </View>
 
-          {shortcuts.length > 0 ? (
+          {canEdit && editing ? (
+            <View style={styles.section} testID="services-v2-editing">
+              <SectionHeaderV2
+                subtitle={tc("Add, remove or reorder the services on Home")}
+                title={tc("Your services")}
+              />
+              <YourServicesEditList
+                onMove={editor.move}
+                onRemove={editor.remove}
+                pinned={shortcuts}
+                tc={tc}
+              />
+              <YourServicesResetButton
+                disabled={preference === null}
+                label={tc("Reset to default")}
+                onPress={editor.reset}
+              />
+            </View>
+          ) : null}
+
+          {canEdit && !editing ? (
             <View style={styles.section}>
               <SectionHeaderV2 title={tc("Your services")} />
               <View style={styles.grid} testID="services-v2-grid">
@@ -155,13 +287,26 @@ export function CustomerServicesV2Screen() {
                           description ? `${label}, ${description}` : label
                         }
                         icon={serviceIcon(service.id)}
-                        onPress={soon ? undefined : () => openService(service)}
+                        // Editing never navigates away mid-edit.
+                        onPress={soon || editing ? undefined : () => openService(service)}
                         subtitle={description}
                         testID={`services-v2-row-${service.id}`}
                         title={label}
                         tone={soon ? "more" : service.id}
                         trailing={
-                          soon ? <StatusChip label={tc("Soon")} tone="neutral" /> : undefined
+                          editing ? (
+                            <YourServicesAddControl
+                              full={full}
+                              limitNote={limitNote}
+                              onAdd={editor.add}
+                              pinnable={isHomePinnableService(service.id)}
+                              pinned={pinnedIds.has(service.id)}
+                              service={service}
+                              tc={tc}
+                            />
+                          ) : soon ? (
+                            <StatusChip label={tc("Soon")} tone="neutral" />
+                          ) : undefined
                         }
                       />
                     </Fragment>
@@ -208,6 +353,17 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: v2Space.sm,
+  },
+  editToggle: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: v2Space.md,
+    borderRadius: v2Shape.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  editToggleText: {
+    ...v2Type.label,
   },
   grid: {
     flexDirection: "row",

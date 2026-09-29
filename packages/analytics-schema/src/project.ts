@@ -332,6 +332,7 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   floating_widget_viewed: ["widget_id"],
   floating_widget_clicked: ["widget_id", "destination_kind"],
   floating_widget_dismissed: ["widget_id"],
+  home_services_customized: ["action", "service_id", "count"],
 };
 
 function truncateValue(value: unknown): unknown {

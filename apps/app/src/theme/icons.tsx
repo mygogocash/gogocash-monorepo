@@ -78,6 +78,7 @@ import { PawPrint as PhPawPrint } from "phosphor-react-native/src/icons/PawPrint
 import { PencilSimple as PhPencilSimple } from "phosphor-react-native/src/icons/PencilSimple";
 import { PencilSimpleLine as PhPencilSimpleLine } from "phosphor-react-native/src/icons/PencilSimpleLine";
 import { Phone as PhPhone } from "phosphor-react-native/src/icons/Phone";
+import { Minus as PhMinus } from "phosphor-react-native/src/icons/Minus";
 import { Plus as PhPlus } from "phosphor-react-native/src/icons/Plus";
 import { PlusSquare as PhPlusSquare } from "phosphor-react-native/src/icons/PlusSquare";
 import { Pulse as PhPulse } from "phosphor-react-native/src/icons/Pulse";
@@ -216,6 +217,7 @@ export const PawPrint: IconComponent = adapt(PhPawPrint, "PawPrint");
 export const PencilLine: IconComponent = adapt(PhPencilSimpleLine, "PencilLine");
 export const Phone: IconComponent = adapt(PhPhone, "Phone");
 export const Plane: IconComponent = adapt(PhAirplane, "Plane");
+export const Minus: IconComponent = adapt(PhMinus, "Minus");
 export const Plus: IconComponent = adapt(PhPlus, "Plus");
 export const ReceiptText: IconComponent = adapt(PhReceipt, "ReceiptText");
 export const Save: IconComponent = adapt(PhFloppyDisk, "Save");
