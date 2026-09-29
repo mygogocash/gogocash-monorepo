@@ -481,11 +481,14 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
     expect(within(card).getByText("Second real deal")).toBeTruthy();
     expect(within(card).queryByText("Third real deal")).toBeNull();
 
-    // Placement: identity card → summary card → how it works.
+    // Placement: identity card → summary card → rates → how it works
+    // (owner, 2026-09-29: the rates card sits above the tracking period).
     const identity = screen.getByTestId("shop-detail-v2-identity");
+    const rates = screen.getByTestId("shop-detail-v2-rates");
     const howItWorks = screen.getByTestId("shop-detail-v2-how-it-works");
     expect(identity.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.compareDocumentPosition(howItWorks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(rates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rates.compareDocumentPosition(howItWorks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // It scrolls to the coupon list in place: no mint, no route, no handoff,
     // and the sticky bar keeps the page's only Shop Now.

@@ -195,8 +195,9 @@ export function ShopDetailV2Body({
           {couponSummary ? (
             <ShopV2CouponsSummaryCard onPress={scrollToCoupons} summary={couponSummary} />
           ) : null}
-          <ShopV2HowItWorks steps={shop.trackingPeriod} />
+          {/* Owner, 2026-09-29: rates first, then how tracking works. */}
           <ShopV2RatesCard onCheckExclusions={scrollToTerms} shop={shop} />
+          <ShopV2HowItWorks steps={shop.trackingPeriod} />
           {compareSlot}
           <ShopV2TermsCard
             note={shop.note}
