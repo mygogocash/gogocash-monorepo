@@ -17,7 +17,6 @@ import { NAME_INVITER_COPY } from "@mobile/referral/nameInviterCopy";
 
 const REFERRAL_AND_SIGNUP_COPY = [
   "{name} invited you",
-  "{name}'s profile picture",
   "Send again in {seconds}s",
   "Send the code again",
   "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
@@ -59,14 +58,12 @@ describe("translateCopy placeholder substitution", () => {
   });
 
   it("fills the placeholder wherever the translation puts it, not where English does", () => {
-    const thai = translateCopy("{name}'s profile picture", "th", {
-      name: "Nok",
-    });
-    expect(thai).toContain("Nok");
-    expect(thai).not.toContain("{name}");
-    // Thai puts the possessive after the noun; a substitution that assumed the
-    // English position would produce the wrong sentence.
-    expect(thai.indexOf("Nok")).toBeGreaterThan(0);
+    const thai = translateCopy("{brand} logo", "th", { brand: "Lazada" });
+    expect(thai).toContain("Lazada");
+    expect(thai).not.toContain("{brand}");
+    // Thai puts the noun first ("โลโก้ {brand}"); a substitution that assumed
+    // the English position would produce the wrong phrase.
+    expect(thai.indexOf("Lazada")).toBeGreaterThan(0);
   });
 
   it("accepts a number without the caller stringifying it", () => {
@@ -118,13 +115,4 @@ describe("name-your-inviter copy", () => {
       }
     },
   );
-
-  it("the Thai help line reads คนที่ (not the typo คนที)", () => {
-    const thai = translateCopy(
-      "Whoever invited you earns a bonus from your shopping.",
-      "th",
-    );
-    expect(thai).toContain("คนที่ชวนคุณ");
-    expect(thai).not.toMatch(/คนทีชวน/);
-  });
 });

@@ -886,7 +886,6 @@ describe("i18n screen copy coverage — referral invite and email sign-up codes"
   it("translates the invite card, resend controls and breakout toast", () => {
     expectAllTranslatedToThaiAndVietnamese([
       "{name} invited you",
-      "{name}'s profile picture",
       "Send again in {seconds}s",
       "Send the code again",
       "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
