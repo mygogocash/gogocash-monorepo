@@ -36,8 +36,24 @@ export const REFERRAL_NAME_INVITER_WINDOW_DAYS = 30;
 
 const MS_DAY = 86_400_000;
 
+/**
+ * How far up the named inviter's own chain the loop guard looks. The same
+ * limit as the admin repair's guard (`referral-attribution-repair.ts`), so
+ * both doors that write `referred_by` refuse the same loops.
+ */
+export const REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT = 25;
+
+/**
+ * `referral_cycle`: the member named somebody they themselves invited,
+ * directly or further down ("That person joined through your invite, so they
+ * can't be your inviter."). Recording it would make each the other's inviter.
+ */
 export type ReferralNameInviterRefusal =
-  'not_found' | 'self_referral' | 'already_referred' | 'window_closed';
+  | 'not_found'
+  | 'self_referral'
+  | 'already_referred'
+  | 'window_closed'
+  | 'referral_cycle';
 
 export type ReferralNameInviterDecision =
   { ok: true } | { ok: false; reason: ReferralNameInviterRefusal };
@@ -51,6 +67,11 @@ export interface ReferralNameInviterInput {
   accountCreatedAt?: unknown;
   now: Date;
   windowDays?: number;
+  /**
+   * Whether the named inviter's own chain (`referred_by` upwards) reaches the
+   * friend — see `inviterChainReaches`. Omitted means not known to.
+   */
+  inviterChainReachesFriend?: boolean;
 }
 
 export function decideNameInviter(
@@ -87,7 +108,59 @@ export function decideNameInviter(
     return { ok: false, reason: 'window_closed' };
   }
 
+  /*
+   * Last, on purpose. It is the only refusal that needs reads beyond the
+   * friend's own row, so callers walk the chain only once every cheaper answer
+   * has said yes; and every earlier refusal is one the friend should hear
+   * first — a loop is only worth mentioning to somebody who could otherwise
+   * have been credited.
+   */
+  if (input.inviterChainReachesFriend === true) {
+    return { ok: false, reason: 'referral_cycle' };
+  }
+
   return { ok: true };
+}
+
+const OBJECT_ID_HEX = /^[a-f0-9]{24}$/;
+
+function idOrEmpty(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const id = value.trim().toLowerCase();
+  return OBJECT_ID_HEX.test(id) ? id : '';
+}
+
+/**
+ * Does `startId`'s inviter chain (`referred_by` → `referred_by` …) contain
+ * `targetId`? Read-only and bounded: at most
+ * `REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT` reads, and it stops early at the top
+ * of the chain, at an id that is missing or not an ObjectId, or at a loop that
+ * does not include the target. A reader failure is thrown, never read as "no
+ * loop", so the caller refuses rather than credits on a guess.
+ *
+ * `readReferredBy` returns the member's stored `referred_by` (or nothing when
+ * the member does not exist).
+ */
+export async function inviterChainReaches(
+  readReferredBy: (userId: string) => Promise<unknown>,
+  startId: string,
+  targetId: string,
+  limit: number = REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT,
+): Promise<boolean> {
+  const target = idOrEmpty(targetId);
+  let cursor = idOrEmpty(startId);
+  if (!target || !cursor) return false;
+
+  const seen = new Set<string>([cursor]);
+  for (let hop = 0; hop < limit; hop += 1) {
+    const next = idOrEmpty(await readReferredBy(cursor));
+    if (!next) return false;
+    if (next === target) return true;
+    if (seen.has(next)) return false;
+    seen.add(next);
+    cursor = next;
+  }
+  return false;
 }
 
 function dateOrNull(value: unknown): Date | null {

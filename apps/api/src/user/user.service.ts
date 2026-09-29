@@ -45,11 +45,16 @@ import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
 import { routeConfirmsInviter } from './referral-attribution';
-import { recordReferralCodeEntry } from './referral-code-entry';
+import {
+  NAME_MY_INVITER_SOURCES,
+  type NameMyInviterSource,
+  recordReferralCodeEntry,
+} from './referral-code-entry';
 import { resolveReferralCodeToUserId } from './referral-code.util';
 import {
   type ReferralNameInviterRefusal,
   decideNameInviter,
+  inviterChainReaches,
 } from './referral-name-inviter';
 import {
   ReferralCodeEntry,
@@ -790,7 +795,11 @@ export class UserService {
    * an existing inviter is never overwritten and the condition rides in the
    * update filter rather than only in a read before it.
    */
-  async nameMyInviter(input: { userId: string; code: string }): Promise<{
+  async nameMyInviter(input: {
+    userId: string;
+    code: string;
+    source?: NameMyInviterSource;
+  }): Promise<{
     named: boolean;
     reason?: ReferralNameInviterRefusal | 'already_pending';
   }> {
@@ -821,20 +830,45 @@ export class UserService {
         { entryModel: this.referralCodeEntryModel },
         {
           resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
-          source: 'named_after',
+          // The DTO already refuses anything else; checked again here so a
+          // caller that skips it cannot write a label outside the enum.
+          source: (NAME_MY_INVITER_SOURCES as readonly unknown[]).includes(
+            input.source,
+          )
+            ? input.source!
+            : 'named_after',
           typed: input.code,
           userId: friendId,
         },
       );
     }
 
-    const decision = decideNameInviter({
+    const facts = {
       accountCreatedAt: (friend as { createdAt?: unknown } | null)?.createdAt,
       friendId: friendId.toHexString(),
       now: new Date(),
       referredBy: (friend as { referred_by?: unknown } | null)?.referred_by,
       resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
-    });
+    };
+    let decision = decideNameInviter(facts);
+    /*
+     * The loop guard reads the named inviter's chain, so it runs only once the
+     * cheap checks have passed (and it is last in the priority for the same
+     * reason). Lean, `_id`/`referred_by` only, at most 25 reads.
+     */
+    if (
+      decision.ok === true &&
+      (await inviterChainReaches(
+        (id) => this.readReferredBy(id),
+        resolvedInviterId!.toHexString(),
+        friendId.toHexString(),
+      ))
+    ) {
+      decision = decideNameInviter({
+        ...facts,
+        inviterChainReachesFriend: true,
+      });
+    }
     if (decision.ok !== true) {
       return { named: false, reason: decision.reason };
     }
@@ -860,6 +894,17 @@ export class UserService {
     if (!credited) return { named: false, reason: 'already_referred' };
 
     return { named: true };
+  }
+
+  /** One hop of the inviter-chain walk: the member's stored inviter only. */
+  private async readReferredBy(userId: string): Promise<unknown> {
+    if (!Types.ObjectId.isValid(userId)) return null;
+    const row = await this.userModel
+      .findById(new Types.ObjectId(userId))
+      .select('_id referred_by')
+      .lean()
+      .exec();
+    return (row as { referred_by?: unknown } | null)?.referred_by ?? null;
   }
 
   /**

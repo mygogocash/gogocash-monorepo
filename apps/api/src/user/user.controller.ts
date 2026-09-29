@@ -382,6 +382,7 @@ export class UserController {
     const user = req.user;
     const result = await this.userService.nameMyInviter({
       code: body?.code,
+      source: body?.source,
       userId: typeof user?.sub === 'string' ? user.sub : '',
     });
     return { named: result.named, reason: result.reason ?? null };

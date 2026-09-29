@@ -19,7 +19,23 @@ import { normalizeReferralCode } from '../common/referral-code';
  * a person can see the pattern, not so a rule can act on it.
  */
 
-export const REFERRAL_CODE_ENTRY_SOURCES = ['signup', 'named_after'] as const;
+/**
+ * Where the app asked "Did a friend invite you?" (owner-approved 2026-09-29):
+ * the card shown after sign-up, and the row on the Referral page. A caller
+ * that says neither is recorded as `named_after`, as before.
+ */
+export const NAME_MY_INVITER_SOURCES = [
+  'post_signup',
+  'referral_page',
+] as const;
+
+export type NameMyInviterSource = (typeof NAME_MY_INVITER_SOURCES)[number];
+
+export const REFERRAL_CODE_ENTRY_SOURCES = [
+  'signup',
+  'named_after',
+  ...NAME_MY_INVITER_SOURCES,
+] as const;
 
 export type ReferralCodeEntrySource =
   (typeof REFERRAL_CODE_ENTRY_SOURCES)[number];
