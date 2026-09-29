@@ -169,10 +169,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/*
+ * The paywall mounts a whole screen and waits on the (mocked) store offering
+ * before prices show. Testing Library's 1s default for findBy/waitFor is not
+ * enough on a loaded CI runner: "reports trial eligibility from the store
+ * offering" failed there once while passing locally. Every async wait on the
+ * screen gets the same explicit budget; the assertions are unchanged.
+ */
+const SCREEN_WAIT = { timeout: 10_000 } as const;
+
 describe("paywall (MembershipV2Screen)", () => {
   it("reports one paywall view, direct, once the store prices show", async () => {
     const { rerender } = render(createElement(MembershipV2Screen));
-    await screen.findByText("฿49.00");
+    await screen.findByText("฿49.00", undefined, SCREEN_WAIT);
     rerender(createElement(MembershipV2Screen));
 
     expect(eventsNamed("gogopass_paywall_viewed")).toEqual([
@@ -183,7 +192,7 @@ describe("paywall (MembershipV2Screen)", () => {
   it("attributes the view to the entry the member tapped, then forgets it on leaving", async () => {
     trackGoGoPassEntryTapped("me_card");
     const view = render(createElement(MembershipV2Screen));
-    await screen.findByText("฿49.00");
+    await screen.findByText("฿49.00", undefined, SCREEN_WAIT);
 
     expect(eventsNamed("gogopass_paywall_viewed")).toEqual([
       { surface: "me_card", trial_eligible: false, value_card_shown: false },
@@ -195,7 +204,7 @@ describe("paywall (MembershipV2Screen)", () => {
   it("waits for the value preview before reporting the view, so value_card_shown is true when the card shows", async () => {
     valuePreviewState.mockReturnValue({ preview: null, settled: false });
     const view = render(createElement(MembershipV2Screen));
-    await screen.findByText("฿49.00");
+    await screen.findByText("฿49.00", undefined, SCREEN_WAIT);
     expect(eventsNamed("gogopass_paywall_viewed")).toEqual([]);
 
     valuePreviewState.mockReturnValue({
@@ -212,17 +221,19 @@ describe("paywall (MembershipV2Screen)", () => {
       settled: true,
     });
     view.rerender(createElement(MembershipV2Screen));
-    await waitFor(() =>
-      expect(eventsNamed("gogopass_paywall_viewed")).toEqual([
-        { surface: "direct", trial_eligible: false, value_card_shown: true },
-      ]),
+    await waitFor(
+      () =>
+        expect(eventsNamed("gogopass_paywall_viewed")).toEqual([
+          { surface: "direct", trial_eligible: false, value_card_shown: true },
+        ]),
+      SCREEN_WAIT,
     );
   });
 
   it("reports trial eligibility from the store offering", async () => {
     readOffering.mockResolvedValue(TRIAL_OFFERING);
     render(createElement(MembershipV2Screen));
-    await screen.findByText("Start free month");
+    await screen.findByText("Start free month", undefined, SCREEN_WAIT);
 
     expect(eventsNamed("gogopass_paywall_viewed")).toEqual([
       { surface: "direct", trial_eligible: true, value_card_shown: false },
@@ -235,7 +246,7 @@ describe("paywall (MembershipV2Screen)", () => {
 
   it("reports a real period change only, then the purchase start for that period", async () => {
     render(createElement(MembershipV2Screen));
-    await screen.findByText("฿49.00");
+    await screen.findByText("฿49.00", undefined, SCREEN_WAIT);
 
     fireEvent.click(screen.getByText("Monthly"));
     expect(eventsNamed("gogopass_period_toggled")).toEqual([]);
@@ -256,7 +267,7 @@ describe("paywall (MembershipV2Screen)", () => {
       unavailableReason: "already_active",
     });
     render(createElement(MembershipV2Screen));
-    await screen.findByText("GoGoPass is active");
+    await screen.findByText("GoGoPass is active", undefined, SCREEN_WAIT);
     expect(eventsNamed("gogopass_paywall_viewed")).toEqual([]);
   });
 
@@ -277,10 +288,10 @@ describe("paywall (MembershipV2Screen)", () => {
     });
     render(createElement(MembershipV2Screen));
     await act(async () => {
-      fireEvent.click(await screen.findByText("Manage subscription"));
+      fireEvent.click(await screen.findByText("Manage subscription", undefined, SCREEN_WAIT));
     });
 
-    await waitFor(() => expect(openURL).toHaveBeenCalled());
+    await waitFor(() => expect(openURL).toHaveBeenCalled(), SCREEN_WAIT);
     expect(eventsNamed("gogopass_manage_opened")).toEqual([{ store: "web" }]);
     openURL.mockRestore();
   });

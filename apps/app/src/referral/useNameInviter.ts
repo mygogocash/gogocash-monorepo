@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { trackReferralInviterNamed } from "@mobile/analytics/events";
+import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
   isCompleteInviteCode,
   lookUpInviter,
@@ -104,8 +107,10 @@ function feedbackOf(
  *   friend sees WHO before confirming.
  * - Confirm posts the code; every answer maps to its own sentence.
  * - An answer that closes the question (named, already has an inviter, window
- *   closed) is remembered on the device so neither surface asks again. Skip is
- *   remembered too, but only hides the post-signup card.
+ *   closed) is remembered on the device, for this account only, so neither
+ *   surface asks this member again. Skip is remembered too, but only hides the
+ *   post-signup card. Another member signing in on the same phone is asked
+ *   afresh.
  */
 export function useNameInviter({
   source,
@@ -120,10 +125,18 @@ export function useNameInviter({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<NameInviterFeedback | null>(null);
   const requestRef = useRef(0);
+  const session = useMobileSessionSnapshot();
+  const sessionHydrated = useMobileSessionHydrated();
+  // Whose answer this is. Native reads the session asynchronously, so wait for
+  // it rather than read (and show) another account's memory first.
+  const account = resolveMobileSessionAccountScope(session);
+  const sessionKnown = sessionHydrated || session !== null;
 
   useEffect(() => {
+    setHydrated(false);
+    if (!sessionKnown) return;
     let alive = true;
-    void readNameInviterMemory().then((memory) => {
+    void readNameInviterMemory(account).then((memory) => {
       if (!alive) return;
       setHidden(
         memory.resolved || (source === "post_signup" && memory.skipped),
@@ -133,7 +146,7 @@ export function useNameInviter({
     return () => {
       alive = false;
     };
-  }, [source]);
+  }, [account, sessionKnown, source]);
 
   const code = normalizeInviteCode(typed);
   const ready = isCompleteInviteCode(code);
@@ -180,7 +193,7 @@ export function useNameInviter({
         const next = feedbackOf(result, nameAtSubmit);
         setFeedback(next);
         if (next.kind === "success" || next.kind === "closed") {
-          rememberNameInviterResolved();
+          rememberNameInviterResolved(account);
         }
         try {
           trackReferralInviterNamed({ source, outcome: outcomeOf(result) });
@@ -188,20 +201,20 @@ export function useNameInviter({
           // Analytics never costs the member their answer.
         }
       });
-  }, [canConfirm, code, inviterName, source, submit]);
+  }, [account, canConfirm, code, inviterName, source, submit]);
 
   const skip = useCallback(() => {
     setHidden(true);
-    rememberNameInviterSkipped();
+    rememberNameInviterSkipped(account);
     try {
       trackReferralInviterNamed({ source, outcome: "skipped" });
     } catch {
       // Analytics never costs the member their answer.
     }
-  }, [source]);
+  }, [account, source]);
 
   return {
-    /** False until the device memory is read; render nothing before then. */
+    /** False until this account's memory is read; render nothing before then. */
     hydrated,
     /** Resolved earlier, or skipped (post-signup card only). */
     hidden,

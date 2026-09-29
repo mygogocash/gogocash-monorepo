@@ -1,5 +1,5 @@
 /**
- * What this device remembers about "Did a friend invite you?".
+ * What this device remembers about "Did a friend invite you?", per account.
  *
  * - `skipped`: Skip on the post-signup card. That card never comes back; the
  *   Referral page row stays, for the friend who finds the code later.
@@ -10,10 +10,20 @@
  * Same safe-storage shape as `flashSaleDismissal.ts`: an injectable store,
  * web `localStorage` first, AsyncStorage on native, every access wrapped, and
  * an in-memory copy so a store that cannot be written still holds the answer
- * for the rest of the session. Two flags only: no code, no name, no account.
+ * for the rest of the session. Two flags only: no code, no name.
+ *
+ * Kept per signed-in account (the session's account scope), never device-wide:
+ * one phone can carry more than one member, and what member A answered must
+ * not decide what member B is asked. Without an account id nothing is written
+ * to the device; the in-memory copy still answers for this session. The first
+ * release's device-wide `gogocash.nameInviter.v1` value is never read: it
+ * cannot say whose answer it was, so it is applied to nobody.
  */
 
-const STORAGE_KEY = "gogocash.nameInviter.v1";
+const STORAGE_KEY_PREFIX = "gogocash.nameInviter.v2:";
+
+/** The in-memory bucket for a session with no account id; never persisted. */
+const NO_ACCOUNT = "\u0000no-account";
 
 export type NameInviterMemory = { skipped: boolean; resolved: boolean };
 
@@ -24,7 +34,20 @@ export type NameInviterStore = {
 };
 
 let storeOverride: NameInviterStore | null = null;
-let memory: NameInviterMemory = { skipped: false, resolved: false };
+const memory = new Map<string, NameInviterMemory>();
+
+function bucketOf(account: string | null): string {
+  const id = typeof account === "string" ? account.trim() : "";
+  return id ? id : NO_ACCOUNT;
+}
+
+function storageKeyOf(bucket: string): string | null {
+  return bucket === NO_ACCOUNT ? null : `${STORAGE_KEY_PREFIX}${bucket}`;
+}
+
+function sessionCopy(bucket: string): NameInviterMemory {
+  return memory.get(bucket) ?? { skipped: false, resolved: false };
+}
 
 function webStore(): NameInviterStore | null {
   try {
@@ -60,41 +83,59 @@ function parse(raw: string | null | undefined): NameInviterMemory {
   }
 }
 
-/** The stored answer merged over this session's, so a failed write still counts. */
-export async function readNameInviterMemory(): Promise<NameInviterMemory> {
+/**
+ * This account's stored answer merged over this session's, so a failed write
+ * still counts. `account` is the signed-in account scope, or null for none.
+ */
+export async function readNameInviterMemory(
+  account: string | null,
+): Promise<NameInviterMemory> {
+  const bucket = bucketOf(account);
+  const key = storageKeyOf(bucket);
   let stored: NameInviterMemory = { skipped: false, resolved: false };
-  try {
-    const store = await resolveStore();
-    stored = parse((await store?.getItem(STORAGE_KEY)) ?? null);
-  } catch {
-    // Unreadable store: this session's copy below still answers.
+  if (key) {
+    try {
+      const store = await resolveStore();
+      stored = parse((await store?.getItem(key)) ?? null);
+    } catch {
+      // Unreadable store: this session's copy below still answers.
+    }
   }
-  memory = {
-    skipped: memory.skipped || stored.skipped,
-    resolved: memory.resolved || stored.resolved,
+  const current = sessionCopy(bucket);
+  const merged = {
+    skipped: current.skipped || stored.skipped,
+    resolved: current.resolved || stored.resolved,
   };
-  return memory;
+  memory.set(bucket, merged);
+  return merged;
 }
 
-function remember(patch: Partial<NameInviterMemory>): void {
-  memory = { ...memory, ...patch };
-  const snapshot = JSON.stringify(memory);
+function remember(
+  account: string | null,
+  patch: Partial<NameInviterMemory>,
+): void {
+  const bucket = bucketOf(account);
+  const next = { ...sessionCopy(bucket), ...patch };
+  memory.set(bucket, next);
+  const key = storageKeyOf(bucket);
+  if (!key) return;
+  const snapshot = JSON.stringify(next);
   void (async () => {
     try {
       const store = await resolveStore();
-      await store?.setItem(STORAGE_KEY, snapshot);
+      await store?.setItem(key, snapshot);
     } catch {
       // Quota or private mode: the in-memory copy covers this session.
     }
   })();
 }
 
-export function rememberNameInviterSkipped(): void {
-  remember({ skipped: true });
+export function rememberNameInviterSkipped(account: string | null): void {
+  remember(account, { skipped: true });
 }
 
-export function rememberNameInviterResolved(): void {
-  remember({ resolved: true });
+export function rememberNameInviterResolved(account: string | null): void {
+  remember(account, { resolved: true });
 }
 
 /** @internal Test seam: swap the persistent store. */
@@ -106,5 +147,5 @@ export function setNameInviterStoreForTests(
 
 /** @internal Forget this session's copy, as a cold start would (the store is kept). */
 export function resetNameInviterMemoryForTests(): void {
-  memory = { skipped: false, resolved: false };
+  memory.clear();
 }

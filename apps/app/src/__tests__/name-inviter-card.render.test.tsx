@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -28,11 +29,35 @@ vi.mock("@mobile/analytics/events", async (importOriginal) => ({
 
 const h = vi.hoisted(() => ({
   guard: { isAuthed: true, ready: true },
+  // The signed-in member; the device memory is kept per account.
+  session: { _id: "user-a" } as Record<string, unknown> | null,
+  // What GET /user/profile answered (the raw user doc), or null for none yet.
+  profile: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
   useAuthGuardSession: () => h.guard,
 }));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => h.session,
+}));
+
+vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@mobile/account/customerAccountResource")
+    >();
+  return {
+    ...actual,
+    useCustomerAccountResource: ((options) => {
+      const result = actual.useCustomerAccountResource(options);
+      return options.resourceId === "profile" && h.profile
+        ? { ...result, data: h.profile, status: "ready" }
+        : result;
+    }) as typeof actual.useCustomerAccountResource,
+  };
+});
 
 // The Referral page mounts the card with production defaults; route both seams.
 const clientSubmit = vi.fn();
@@ -77,6 +102,8 @@ beforeEach(() => {
   setNameInviterStoreForTests(store);
   resetNameInviterMemoryForTests();
   h.guard = { isAuthed: true, ready: true };
+  h.session = { _id: "user-a" };
+  h.profile = null;
   trackReferralInviterNamed.mockReset();
   clientSubmit.mockReset();
   clientLookUp.mockReset();
@@ -181,7 +208,7 @@ describe("NameInviterCard — post-signup", () => {
       /ABC234|Nok/,
     );
     await waitFor(() => expect(store.data.size).toBe(1));
-    expect(await readNameInviterMemory()).toEqual({
+    expect(await readNameInviterMemory("user-a")).toEqual({
       resolved: true,
       skipped: false,
     });
@@ -231,7 +258,7 @@ describe("NameInviterCard — post-signup", () => {
         (await screen.findByTestId("name-inviter-feedback")).textContent,
       ).toBe(sentence);
       expect(screen.queryByRole("textbox", { name: LABEL })).toBeNull();
-      expect(await readNameInviterMemory()).toEqual({
+      expect(await readNameInviterMemory("user-a")).toEqual({
         resolved: true,
         skipped: false,
       });
@@ -356,7 +383,7 @@ describe("NameInviterCard — Referral page row", () => {
 
   it("is absent once the question was answered on this device", async () => {
     await store.setItem(
-      "gogocash.nameInviter.v1",
+      "gogocash.nameInviter.v2:user-a",
       JSON.stringify({ resolved: true }),
     );
     renderReferralPage();
@@ -368,7 +395,7 @@ describe("NameInviterCard — Referral page row", () => {
 
   it("stays after a post-signup Skip (the page is the later path)", async () => {
     await store.setItem(
-      "gogocash.nameInviter.v1",
+      "gogocash.nameInviter.v2:user-a",
       JSON.stringify({ skipped: true }),
     );
     renderReferralPage();
@@ -395,9 +422,144 @@ describe("NameInviterCard — Referral page row", () => {
     expect(
       screen.queryByRole("button", { name: "Have an invite code?" }),
     ).toBeNull();
-    expect(await readNameInviterMemory()).toEqual({
+    expect(await readNameInviterMemory("user-a")).toEqual({
       resolved: true,
       skipped: false,
     });
+  });
+});
+
+/*
+ * One phone, two members (P2): what member A answered must never decide what
+ * member B is asked. The memory is kept per signed-in account; the old
+ * device-wide value is applied to nobody.
+ */
+describe("NameInviterCard — per-account memory", () => {
+  it("member A's Skip does not hide the post-signup card from member B", async () => {
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(store.data.size).toBe(1));
+    cleanup();
+
+    // Cold start, member B signs in on the same device.
+    resetNameInviterMemoryForTests();
+    h.session = { _id: "user-b" };
+    renderCard();
+    expect(await screen.findByTestId("name-inviter-card")).toBeTruthy();
+  });
+
+  it("member A's Skip survives the same session when member B signs in (in-memory copy is per account too)", async () => {
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    cleanup();
+
+    h.session = { _id: "user-b" };
+    renderCard();
+    expect(await screen.findByTestId("name-inviter-card")).toBeTruthy();
+  });
+
+  it("member A's answer does not hide the Referral page row from member B", async () => {
+    await store.setItem(
+      "gogocash.nameInviter.v2:user-a",
+      JSON.stringify({ resolved: true }),
+    );
+    h.session = { _id: "user-b" };
+    renderReferralPage();
+    expect(
+      await screen.findByRole("button", { name: "Have an invite code?" }),
+    ).toBeTruthy();
+  });
+
+  it("already_referred for member A is remembered for member A only", async () => {
+    renderCard({ kind: "refused", reason: "already_referred" });
+    await typeCode("ABC234");
+    await screen.findByText("Invited by Nok", undefined, { timeout: 2000 });
+    fireEvent.click(confirmButton());
+    await screen.findByTestId("name-inviter-feedback");
+    await waitFor(() =>
+      expect([...store.data.keys()]).toEqual([
+        "gogocash.nameInviter.v2:user-a",
+      ]),
+    );
+    expect(await readNameInviterMemory("user-b")).toEqual({
+      resolved: false,
+      skipped: false,
+    });
+  });
+
+  it("the old device-wide value is applied to nobody", async () => {
+    await store.setItem(
+      "gogocash.nameInviter.v1",
+      JSON.stringify({ resolved: true, skipped: true }),
+    );
+    renderCard();
+    expect(await screen.findByTestId("name-inviter-card")).toBeTruthy();
+    cleanup();
+    renderReferralPage();
+    expect(
+      await screen.findByRole("button", { name: "Have an invite code?" }),
+    ).toBeTruthy();
+  });
+
+  it("with no account id nothing is written to the device; this session still remembers", async () => {
+    h.session = { username: "Nok" };
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    expect(screen.queryByTestId("name-inviter-card")).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(store.data.size).toBe(0);
+    expect(await readNameInviterMemory(null)).toEqual({
+      resolved: false,
+      skipped: true,
+    });
+  });
+});
+
+/*
+ * P3: the Referral page row is hidden when the profile already says the
+ * question cannot be answered: the account has an inviter, or its 30 days
+ * (the API's REFERRAL_NAME_INVITER_WINDOW_DAYS) are over.
+ */
+describe("NameInviterCard — Referral page row and the profile", () => {
+  const DAY_MS = 86_400_000;
+
+  it("is absent when the profile already has an inviter", async () => {
+    h.profile = {
+      _id: "user-a",
+      createdAt: new Date().toISOString(),
+      provider: "phone",
+      referred_by: "64b000000000000000000001",
+    };
+    renderReferralPage();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId("name-inviter-row")).toBeNull();
+  });
+
+  it("is absent once 30 days have passed since the account was created", async () => {
+    h.profile = {
+      _id: "user-a",
+      createdAt: new Date(Date.now() - 31 * DAY_MS).toISOString(),
+      provider: "phone",
+    };
+    renderReferralPage();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId("name-inviter-row")).toBeNull();
+  });
+
+  it("shows inside the window with no inviter yet", async () => {
+    h.profile = {
+      _id: "user-a",
+      createdAt: new Date(Date.now() - 29 * DAY_MS).toISOString(),
+      provider: "phone",
+      referred_by: "",
+    };
+    renderReferralPage();
+    expect(
+      await screen.findByRole("button", { name: "Have an invite code?" }),
+    ).toBeTruthy();
   });
 });
