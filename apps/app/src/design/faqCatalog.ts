@@ -95,11 +95,19 @@ export type CustomerFaqGroup = {
  * does ({@link membershipFaqItemsForPlatform}): iOS and Android never name web
  * subscription billing (no steering). Omitted, the list is the web one; only
  * callers that read headings and ids, never the answers, may omit it.
+ *
+ * `referralRules` (#2586) is `liveReferralRules(questRows)` — the gate the
+ * referral points card uses. "v2" swaps in the verified-phone payout answer;
+ * omitted, the referral group keeps the v1 answers.
  */
 export function customerFaqGroups(
-  options: { os?: string; referralLive?: boolean } = {},
+  options: {
+    os?: string;
+    referralLive?: boolean;
+    referralRules?: "v2" | null;
+  } = {},
 ): readonly CustomerFaqGroup[] {
-  const { os = "web", referralLive = true } = options;
+  const { os = "web", referralLive = true, referralRules = null } = options;
   const groups: CustomerFaqGroup[] = [
     {
       heading: webMissingOrdersPage.faqTitle,
@@ -114,7 +122,7 @@ export function customerFaqGroups(
     groups.push({
       heading: webReferralPage.faq.title,
       id: "referral",
-      items: referralFaqItems(),
+      items: referralFaqItems({ referralRules }),
       subLabel: webReferralPage.faq.title,
     });
   }

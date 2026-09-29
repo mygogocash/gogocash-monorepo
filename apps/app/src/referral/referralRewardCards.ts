@@ -111,6 +111,17 @@ function liveReferralTask(
 }
 
 /**
+ * #2586 — the referral rules the server says it runs, read off the same live
+ * referral task the points card is built from, so the FAQ and the card can
+ * never describe different rules. Null means the v1 copy.
+ */
+export function liveReferralRules(
+  tasks: readonly ReferralQuestTaskInput[],
+): "v2" | null {
+  return liveReferralTask(tasks)?.referralRules === "v2" ? "v2" : null;
+}
+
+/**
  * How the engine splits a two-stage task: the sign-up half floors, so an odd
  * total gives the extra point to the purchase. Mirrors
  * `referralStageAwardPoints` in the API.
