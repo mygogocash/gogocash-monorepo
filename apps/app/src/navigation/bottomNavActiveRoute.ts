@@ -30,8 +30,8 @@ export function bottomNavRouteIdFromHref(href: string): BottomNavRouteId {
 
 /**
  * The v2 bar is Home / GoGoLink / Quest / Message (Message's route id stays
- * `wallet`). Quest and GoLink are Home services, so they keep Home selected.
- * Me is not on the bar (Profile opens from Home's avatar), so Me's area —
+ * `wallet`). GoGoLink and Quest are their own tabs (owner 2026-09-27), so
+ * their routes select them. Me is not on the bar (Profile opens from Home's avatar), so Me's area —
  * /profile, its section pages and Favorites — selects no tab, like any other
  * route outside the bar.
  */
@@ -65,7 +65,11 @@ export function bottomNavRouteIdFromPathname(
     // /coupons is the Message module on its Promos tab (owner 2026-09-28),
     // so the bar's Message tab (`/wallet`) stays selected there.
     if (path === "/coupons" || path.startsWith("/coupons/")) return "wallet";
-    if (["/quest", "/golink", "/services", "/shops", "/category"].some((href) => path === href || path.startsWith(`${href}/`))) return "home";
+    // Home services without a tab of their own keep Home selected. /quest and
+    // /golink have their own tabs and fall through to the shared mapping; if
+    // they mapped to Home, a tap on Quest would leave the marker on Quest
+    // while Home read as selected, and tapping Home could not move it back.
+    if (["/services", "/shops", "/category"].some((href) => path === href || path.startsWith(`${href}/`))) return "home";
     return toV2RouteId(bottomNavRouteIdFromPathname(path, bottomNav4));
   }
   if (path === "/" || path === "") {
