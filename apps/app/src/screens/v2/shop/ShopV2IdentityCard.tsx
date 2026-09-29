@@ -15,11 +15,12 @@ import { compareCopy } from "@mobile/screens/compareCopy";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
-import { v2Shape, v2Surfaces } from "@mobile/theme/v2Tokens";
+import { v2Shape, v2StatusTone, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 import {
   SHOP_V2_CARD_PADDING,
   SHOP_V2_SHEET_PADDING_TOP,
+  resolveShopV2BarRate,
   resolveShopV2Chips,
   type ShopDetailV2Shop,
 } from "./shopDetailV2Model";
@@ -31,12 +32,14 @@ import {
  * deliberately NO Shop Now here: the floating bar owns the page's single
  * "Shop now at {brand}" control, and its pill already recaps the real rate.
  *
- * Owner, 2026-09-27: no stat strip. The rate lives in the bar's recap (only
- * when real, never "—"), the Max cap and per-type rates in the rates card, and
- * the tracking windows in "Cashback Tracking Period" — nothing is repeated
- * here, and no figure is ever clipped into a narrow cell. Terms live only in
- * the Terms & Conditions section, reached from the rates card's exclusions
- * row (owner, same day).
+ * Owner, 2026-09-27: no stat strip. The Max cap and per-type rates live in
+ * the rates card and the tracking windows in "Cashback Tracking Period", so no
+ * figure is ever clipped into a narrow cell. Terms live only in the Terms &
+ * Conditions section, reached from the rates card's exclusions row.
+ *
+ * Owner, 2026-09-29: the headline rate sits top right of the brand name, as on
+ * the shop cards ("Up to {rate}"), so it is visible without scrolling. Same
+ * rule as the bar's recap: only a real rate, never "0%" or "—".
  */
 export function ShopV2IdentityCard({
   bestRate,
@@ -62,6 +65,8 @@ export function ShopV2IdentityCard({
     categoryIconResource.source,
     categoryIconResource.data,
   );
+  const headlineRate = resolveShopV2BarRate(shop.cashback);
+  const rateTone = v2StatusTone(colors, "success");
   const upsizeRates = shop.upsizeRates ?? [];
   const upsizeEndsOn =
     upsizeRates.length > 0 ? formatUpsizeEndDate(shop.upsizeEndsOn, locale) : null;
@@ -87,14 +92,26 @@ export function ShopV2IdentityCard({
         ]}
         testID="shop-detail-v2-identity"
       >
-        <Text
-          accessibilityRole="header"
-          numberOfLines={2}
-          style={[styles.name, { color: surfaces.inkStrong }]}
-          testID="shop-detail-brand-name"
-        >
-          {shop.brand}
-        </Text>
+        <View style={styles.nameRow}>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={2}
+            style={[styles.name, { color: surfaces.inkStrong }]}
+            testID="shop-detail-brand-name"
+          >
+            {shop.brand}
+          </Text>
+          {headlineRate ? (
+            <View
+              style={[styles.rateBadge, { backgroundColor: rateTone.tint }]}
+              testID="shop-detail-v2-rate-badge"
+            >
+              <Text numberOfLines={1} style={[styles.rateBadgeText, { color: rateTone.fg }]}>
+                {tc("Up to {rate}", { rate: headlineRate })}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         <View style={styles.tagRow}>
           <Link asChild href={`/category/${encodeURIComponent(shop.category)}` as never}>
             <MotionPressable
@@ -196,9 +213,27 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     gap: 12,
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+  },
   name: {
+    flex: 1,
     fontSize: 22,
     lineHeight: 28,
+    fontWeight: "800",
+  },
+  rateBadge: {
+    flexShrink: 0,
+    minHeight: 28,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: v2Shape.pill,
+  },
+  rateBadgeText: {
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: "800",
   },
   tagRow: {

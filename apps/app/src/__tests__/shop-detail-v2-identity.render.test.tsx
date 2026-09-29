@@ -83,10 +83,23 @@ describe("ShopV2IdentityCard (GoFood sheet)", () => {
     expect(sheet.querySelectorAll("[data-testid^='shop-detail-v2-stat-']")).toHaveLength(0);
     expect(screen.queryByTestId("shop-detail-v2-terms-link")).toBeNull();
     expect(within(sheet).queryByText("Terms & Conditions")).toBeNull();
-    // The rate and the cap live in the bar and the rates card, not here.
-    expect(sheet.textContent).not.toContain("6%");
+    // The cap lives in the rates card, not here.
     expect(sheet.textContent).not.toContain("Max cap");
     expect(sheet.textContent).not.toContain("—");
+  });
+
+  it("owner, 2026-09-29: shows the real headline rate top right of the brand name", () => {
+    renderCard();
+    expect(screen.getByTestId("shop-detail-v2-rate-badge").textContent).toBe("Up to 6%");
+  });
+
+  it("shows no rate badge without a real rate (never '0%' or '—')", () => {
+    for (const cashback of ["—", "", "0%"]) {
+      const view = renderCard({ shop: { ...shop, cashback } });
+      expect(screen.queryByTestId("shop-detail-v2-rate-badge")).toBeNull();
+      expect(screen.getByTestId("shop-detail-v2-identity").textContent).not.toContain("—");
+      view.unmount();
+    }
   });
 
   it("the Extra Cashback chip is text only: no figure in colour, never 'Extra Cashback —'", () => {
