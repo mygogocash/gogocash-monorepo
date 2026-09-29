@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
-const screenSource = readFileSync(
-  resolve(__dirname, "../screens/CustomerShopDetailScreen.tsx"),
-  "utf8",
-);
+const screenSource = readCustomerShopDetailSources(resolve(__dirname, "../.."));
 
 /** Extract the heroBanner style block from the screen source. */
 function heroBannerStyleBlock(): string {

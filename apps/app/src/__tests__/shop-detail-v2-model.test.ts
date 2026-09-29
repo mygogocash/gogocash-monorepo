@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
 import { extractTcLiterals } from "../test-support/i18nSource";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 import { ALLOWED_FONT_SIZES } from "@mobile/theme/typeScale";
 import type { TrackingPeriodStep } from "@mobile/api/merchantMapper";
 import { buildTrackingPeriodSteps } from "@mobile/api/merchantMapper";
@@ -333,10 +334,7 @@ describe("shop detail v2 source guards", () => {
   });
 
   it("the controller branches once and keeps its single legacy Shop Now label", () => {
-    const screen = fs.readFileSync(
-      path.join(mobileRoot, "src/screens/CustomerShopDetailScreen.tsx"),
-      "utf8",
-    );
+    const screen = readCustomerShopDetailSources(mobileRoot);
     expect(screen.match(/<ShopDetailV2Body\b/g)).toHaveLength(1);
     expect(screen).toMatch(
       /const showV2Body =\s*shellVariant === "v2" && !isDesktop && !embeddedInDualPane;/,

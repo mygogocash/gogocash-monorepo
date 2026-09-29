@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -226,6 +225,7 @@ import {
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 import { lightColors } from "@mobile/theme/colorPalettes";
 import {
   getWebMcpSession,
@@ -250,12 +250,8 @@ import {
 // catalog key -> Thai, so no new copy), a hitSlop on the sub-44px icon+text share button,
 // and numberOfLines Thai-truncation guards on overflow-prone titles.
 // KeyboardAwareScreen is skipped: the screen has no text inputs.
-const shopSource = readFileSync(
-  resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    "../screens/CustomerShopDetailScreen.tsx",
-  ),
-  "utf8",
+const shopSource = readCustomerShopDetailSources(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
 );
 
 // Mount inside QueryClientProvider (useCustomerAccountResource calls useQuery

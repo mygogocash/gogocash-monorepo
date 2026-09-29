@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { filterShopCashbackTipsForCategory } from "@mobile/components/shop/shopCashbackTipsTypes";
 import { webShopDetailGroceryGalaxy } from "@mobile/design/webDesignParity";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -128,7 +129,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given selected staging shop detail > then Expo renders hero summary, cashback rail, tracking, deals, terms, and bottom nav", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("webShopDetailGroceryGalaxy");
     expect(shopFile).toContain("ShopHeroSummaryCard");
@@ -154,7 +155,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given selected staging GoGoQuest banner > then Expo locks the clickable image frame to 16:9 before deals", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("shop.questBanner.href");
     expect(shopFile).toContain("shop.questBanner.accessibilityLabel");
@@ -171,7 +172,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given selected staging Cashback Tips > then Expo renders structured panel after deals", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
     const panelFile = readMobileFile(
       "src/components/shop/ShopCashbackTipsPanel.tsx",
     );
@@ -208,7 +209,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given dark mode > then Shop Now CTA keeps contrast via pickThemed", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toMatch(
       /shopNowButton:\s*\{[\s\S]*?backgroundColor: pickThemed\(colors, colors\.ink, colors\.primary\)/,
@@ -217,7 +218,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given desktop web > then content uses full-bleed shell cap like category pages", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("desktopShellFrame");
     expect(shopFile).toContain("desktopContentCap");
@@ -229,7 +230,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given an unsigned user taps Shop Now > then login is required before redirect overlay", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("useAuthGuardSession");
     expect(shopFile).toContain("buildLoginRedirectWithCallback");
@@ -245,7 +246,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given WebMCP confirm > then existing Shop Now mint runs", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("confirmWebMcpActivate");
     expect(shopFile).toContain("getWebMcpSession().confirmActivate(shop.id)");
@@ -258,7 +259,7 @@ describe("Shop detail parity", () => {
 
   // #432 — Favorite is hidden (not login-gated) when the user is logged out.
   it("shop detail parity > given an unsigned user > then favorite is hidden until auth", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("handleToggleFavorite");
     expect(shopFile).toContain("const showFavorite = authReady && isAuthed");
@@ -271,7 +272,7 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given shop media URI changes > then banner failure state resets", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toMatch(
       /setBannerFailed\(false\)[\s\S]*?\[shop\.bannerUri\]/,
@@ -283,7 +284,7 @@ describe("Shop detail parity", () => {
   it("shop detail parity > given hero summary card > then name-only identity with actions on one row", () => {
     // #427 — remove the 1:1 logo chip before the brand name on shop detail.
     // Banner already represents the brand; cards keep using the square logo.
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain('testID="shop-detail-brand-name"');
     expect(shopFile).not.toContain('testID="shop-detail-brand-logo"');
@@ -303,7 +304,7 @@ describe("Shop detail parity", () => {
   // brand, so Travel wore a Fashion icon. It now uses the same glyph the rest
   // of the app derives from the category — admin `icon_key` first, label second.
   it("shop detail parity > given the category chip > then it wears the admin category icon, never a fixed glyph", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("<CategoryGlyph");
     expect(shopFile).toMatch(/category=\{shop\.category\}/);
@@ -319,7 +320,7 @@ describe("Shop detail parity", () => {
   // only the card) now switches at the 768 tablet breakpoint; the page layout
   // still switches at 1024.
   it("shop detail parity > given a tablet > then the hero card uses desktop sizing", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toMatch(
       /const wideSummaryCard =\s*width >= mobileShellLayout\.tabletBreakpoint/,
@@ -345,7 +346,7 @@ describe("Shop detail parity", () => {
       webShopDetailGroceryGalaxy.cashbackTips.title,
     );
 
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
     expect(shopFile).toContain('testID="shop-detail-terms-panel"');
     expect(shopFile).toMatch(/termBulletDot:[\s\S]*?color: colors\.muted/);
     expect(shopFile).not.toMatch(
@@ -358,7 +359,7 @@ describe("Shop detail parity", () => {
     // per-product rate rows rendered in bright 16-20px ink — louder than the
     // disclaimers around them and competing with the mint hero rate above.
     // They are secondary detail: muted 14px labels, 16px values.
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
     expect(shopFile).toMatch(/rateSummaryText: \{[^}]*color: colors\.muted/);
     expect(shopFile).toMatch(/rateSummaryText: \{[^}]*fontSize: 15/);
     expect(shopFile).toMatch(/productRateName: \{[^}]*color: colors\.muted/);
@@ -367,13 +368,13 @@ describe("Shop detail parity", () => {
   });
 
   it("shop detail parity > given cashback headline row > then label and value align on baseline", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toMatch(/cashbackHeader:[\s\S]*?alignItems: "baseline"/);
   });
 
   it("shop detail parity > given Explore other shops rail > then it renders shared BrandCards over the live catalog", () => {
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).toContain("resolveLiveDirectoryStores");
     expect(shopFile).toContain("getFixtureShopDirectoryResults");
@@ -401,7 +402,7 @@ describe("Shop detail parity", () => {
     // #1090 reference design (2026-07-28) removed the floating circle: the
     // reference has no back affordance on this screen, web has browser back, and
     // native has the OS gesture plus the bottom nav.
-    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     // The control, its handler, its icon import and its style are all gone —
     // not merely unrendered.

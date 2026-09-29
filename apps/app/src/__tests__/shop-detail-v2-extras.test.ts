@@ -23,6 +23,7 @@ import {
   toShopV2RelatedStore,
 } from "@mobile/screens/v2/shop/shopV2ExtrasModel";
 import { buildReferralCardCopy } from "@mobile/api/referralBonusCopy";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 /*
  * Lower v2 shop-detail sections (tips, referral, quest, related): pure
@@ -35,7 +36,6 @@ const read = (relative: string) => fs.readFileSync(path.join(mobileRoot, relativ
 const code = (source: string) =>
   source.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 
-const SCREEN = "src/screens/CustomerShopDetailScreen.tsx";
 const TIPS = "src/screens/v2/shop/ShopV2CashbackTips.tsx";
 const REFERRAL = "src/screens/v2/shop/ShopV2ReferralCard.tsx";
 const QUEST = "src/screens/v2/shop/ShopV2QuestCard.tsx";
@@ -176,7 +176,7 @@ describe("shop detail v2 extras — related stores", () => {
 });
 
 describe("shop detail v2 extras — source guards", () => {
-  const screen = read(SCREEN);
+  const screen = readCustomerShopDetailSources(mobileRoot);
   const v2Block = screen.slice(
     screen.indexOf("const v2PhoneDetailBody"),
     screen.indexOf("const detailBody"),

@@ -24,7 +24,7 @@ describe("brand_detail_opened five-source wiring (#1500)", () => {
     for (const path of [
       "screens/CustomerCategoryDetailScreen.tsx",
       "screens/ExploreOtherShopsSection.tsx",
-      "screens/CustomerShopDetailScreen.tsx",
+      "screens/customerShopDetail/ShopExploreRelated.tsx",
       "screens/discovery/CustomerBrandDirectoryScreen.tsx",
     ]) {
       expect(read(path), path).toContain('brandDetailSourceSection="explore"');

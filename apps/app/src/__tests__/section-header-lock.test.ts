@@ -67,7 +67,7 @@ const LOCKED: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerQuestScreen.tsx", "historySectionTitle"],
   /* Referral joined on 2026-08-14. Its three headings were 32/700, 24/700 and 22/700 — the
      Invitation one was the largest heading anywhere in the app. */
-  ["screens/CustomerShopDetailScreen.tsx", "sectionTitle"],
+  ["screens/customerShopDetail/shopDetailStyles.ts", "sectionTitle"],
   ["screens/CustomerWithdrawMethodScreen.tsx", "heading"],
   ["screens/ExploreOtherShopsSection.tsx", "sectionTitle"],
   ["screens/discovery/customerDiscoveryStyles.ts", "sectionTitle"],

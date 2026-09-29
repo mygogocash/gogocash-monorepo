@@ -80,7 +80,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerProfileDetailScreen.tsx", "primaryActionText"],
   ["screens/CustomerQuestScreen.tsx", "questRetryText"],
   ["screens/CustomerQuestScreen.tsx", "taskRetryText"],
-  ["screens/CustomerShopDetailScreen.tsx", "shareButtonText"],
+  ["screens/customerShopDetail/shopDetailStyles.ts", "shareButtonText"],
   ["screens/CustomerWalletScreen.tsx", "metricWithdrawText"],
   ["screens/CustomerWithdrawMethodScreen.tsx", "addButtonText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "primaryActionText"],
@@ -131,7 +131,7 @@ const ON_PRIMARY_ICONS: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerWithdrawMethodScreen.tsx", "<AddIcon"],
   ["screens/CustomerGoGoTrackScreen.tsx", "<ShieldIcon"],
   ["screens/CustomerMoneyActionScreen.tsx", "<PlusIcon"],
-  ["screens/CustomerShopDetailScreen.tsx", "<ShareIcon"],
+  ["screens/customerShopDetail/ShopReferralCard.tsx", "<ShareIcon"],
   // This file draws TWO search glyphs: one inside the input (on the field, primaryDark) and
   // one in the green submit button. Anchored on the button so the wrong one cannot pass.
   ["screens/search/SearchScreenHeader.tsx", "styles.submitButton"],
