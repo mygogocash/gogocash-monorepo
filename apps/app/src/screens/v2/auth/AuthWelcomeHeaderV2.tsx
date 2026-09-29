@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -64,6 +65,7 @@ export function AuthWelcomeHeaderV2({
 }: AuthWelcomeHeaderV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
+  const focused = useScreenFocused();
   const insets = useSafeAreaInsets();
   const tc = useCopy();
   const languageName = `${tc("Language")}: ${languageLabel}`;
@@ -77,8 +79,12 @@ export function AuthWelcomeHeaderV2({
       style={[styles.band, { backgroundColor: v2HomeHeaderGradient(colors).at(-1)?.[1] }]}
       testID="auth-v2-welcome-header"
     >
-      {/* Light status bar icons over the green band. */}
-      <StatusBar style="light" />
+      {/*
+        Light status bar icons over the green band, only while login is the
+        focused screen: expo-status-bar keeps a stack, so an unconditional
+        entry would stay "light" on Terms / Privacy pushed over login.
+      */}
+      {focused ? <StatusBar style="light" /> : null}
       <LinearGradientFill direction="diagonal135" stops={v2HomeHeaderGradient(colors)} />
       {/*
         The sheet's rounded top is drawn by the band itself, so the rise reads

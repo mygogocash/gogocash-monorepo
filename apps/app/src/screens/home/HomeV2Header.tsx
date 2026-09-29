@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useState } from "react";
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import Animated, {
   Extrapolation,
@@ -8,7 +8,7 @@ import Animated, {
   type AnimatedRef,
 } from "react-native-reanimated";
 import { StatusBar } from "expo-status-bar";
-import { NavigationContext } from "expo-router/react-navigation";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { SpringPressable } from "@mobile/components/SpringPressable";
@@ -108,7 +108,7 @@ export function HomeV2Header({
   // fold frame would re-render the header 60 times a second.
   const [width, setWidth] = useState<number | null>(null);
   const expandedHeight = homeV2HeaderHeight(insets.top);
-  const focused = useHomeFocused();
+  const focused = useScreenFocused();
   // First name only, never contact data (an email/phone username greets as "Hi!").
   const name = resolveHomeGreetingName(greetingName);
   const fold = useGreetingFold(scrollRef);
@@ -248,22 +248,6 @@ const styles = StyleSheet.create({
     lineHeight: SEARCH_HINT_LINE,
   },
 });
-
-/** Whether the Home screen is the focused route (true outside navigation, e.g. tests). */
-function useHomeFocused(): boolean {
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return;
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
-  return focused;
-}
 
 /**
  * Folds the greeting row away over the first HOME_V2_GREETING_ROW of scroll
