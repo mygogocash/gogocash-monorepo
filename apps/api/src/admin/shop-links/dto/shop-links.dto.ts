@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -211,4 +212,26 @@ export class UpdateShopLinkDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+}
+
+/** #2835 — Xtra import: Commissions Xtra shops for one country. */
+export class PreviewXtraImportDto {
+  @ApiProperty({ description: 'ISO-2 country, e.g. TH' })
+  @Transform(upper)
+  @Matches(COUNTRY, { message: COUNTRY_MESSAGE })
+  country!: string;
+}
+
+export class ApplyXtraImportDto extends PreviewXtraImportDto {
+  @ApiProperty({
+    description:
+      'plan_hash of the preview the admin approved; the import is refused if the plan changed since',
+  })
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/, { message: 'plan_hash must come from a preview.' })
+  plan_hash!: string;
+
+  @ApiProperty({ description: 'Must be true: the admin confirmed the preview' })
+  @Equals(true, { message: 'Confirm the import to apply it.' })
+  confirm!: boolean;
 }

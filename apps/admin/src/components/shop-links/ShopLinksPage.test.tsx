@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   getShopLinkProgrammes: vi.fn(),
   createShopLink: vi.fn(),
   updateShopLink: vi.fn(),
+  previewXtraImport: vi.fn(),
+  applyXtraImport: vi.fn(),
   replace: vi.fn(),
   searchParams: new URLSearchParams(),
   apiRole: "superadmin" as string | undefined,
@@ -30,6 +32,8 @@ vi.mock("@/lib/api", () => ({
     getShopLinkProgrammes: mocks.getShopLinkProgrammes,
     createShopLink: mocks.createShopLink,
     updateShopLink: mocks.updateShopLink,
+    previewXtraImport: mocks.previewXtraImport,
+    applyXtraImport: mocks.applyXtraImport,
   },
 }));
 
@@ -272,7 +276,58 @@ describe("ShopLinksPage (#2835)", () => {
     });
 
     expect(screen.queryByRole("button", { name: "New shop" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Import from Xtra" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
     expect(screen.getByText("View only")).toBeInTheDocument();
+  });
+
+  it("given a confirmed Xtra import > says what was imported and reloads the list", async () => {
+    mocks.previewXtraImport.mockReset().mockResolvedValue({
+      country: "TH",
+      counts: { create: 1, update: 0, skip: 0 },
+      skipped_by_reason: {},
+      create: [
+        {
+          involve_shop_id: 1001,
+          shop_name: "Alpha Mall Store",
+          shop_url: "https://shopee.co.th/alpha",
+          cashback_rate: 1.5,
+          xtra_valid_until: null,
+        },
+      ],
+      update: [],
+      skip: [],
+      truncated: false,
+      plan_hash: "a".repeat(64),
+    });
+    mocks.applyXtraImport.mockReset().mockResolvedValue({
+      country: "TH",
+      created: 1,
+      updated: 0,
+      skipped: 0,
+      plan_hash: "a".repeat(64),
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Xiaomi Thailand", {
+      selector: "[data-shop-name]",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Import from Xtra" }));
+    await user.click(screen.getByRole("button", { name: "Preview import" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Import 1 shop" }),
+    );
+
+    expect(mocks.applyXtraImport).toHaveBeenCalledWith("TH", "a".repeat(64));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Imported from Xtra for Thailand: 1 added (off), 0 updated, 0 skipped.",
+    );
+    expect(
+      screen.queryByRole("region", { name: "Import from Commissions Xtra" }),
+    ).toBeNull();
+    await waitFor(() => expect(mocks.getShopLinks).toHaveBeenCalledTimes(2));
   });
 });

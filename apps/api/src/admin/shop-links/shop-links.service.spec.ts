@@ -274,6 +274,59 @@ describe('ShopLinksService (#2835)', () => {
       };
     }
 
+    it('given an admin edits an imported shop > marks it so the Xtra import leaves it alone', async () => {
+      const row = {
+        ...stored(),
+        source: 'involve_xtra',
+        involve_shop_id: 1001,
+      };
+      const { service, shopLinkModel } = makeService([row]);
+
+      await service.update(
+        String(row._id),
+        { cashback_rate: 4 },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const [, update] = shopLinkModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.admin_edited_at).toBeInstanceOf(Date);
+    });
+
+    it('given only the switch changes on an imported shop > does not mark it edited', async () => {
+      const row = {
+        ...stored(),
+        source: 'involve_xtra',
+        involve_shop_id: 1001,
+      };
+      const { service, shopLinkModel } = makeService([row]);
+
+      await service.update(
+        String(row._id),
+        { enabled: true },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const [, update] = shopLinkModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('admin_edited_at');
+    });
+
+    it('given an edit to an admin-added shop > does not set the import marker', async () => {
+      const row = stored();
+      const { service, shopLinkModel } = makeService([row]);
+
+      await service.update(
+        String(row._id),
+        { cashback_rate: 4 },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const [, update] = shopLinkModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('admin_edited_at');
+    });
+
     it('given a new rate and the switch on > PATCHes only those fields and logs them', async () => {
       const row = stored();
       const { service, shopLinkModel, activity } = makeService([row]);

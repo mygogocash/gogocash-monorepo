@@ -18,6 +18,8 @@ import type {
   ShopLinksQuery,
   ShopLinksResponse,
   ShopMarketplace,
+  XtraImportPreview,
+  XtraImportResult,
 } from "@/types/shopLinks";
 import type {
   AdminNotificationInboxResponse,
@@ -1896,6 +1898,30 @@ class ApiClient {
         body: JSON.stringify(patch),
       },
     );
+  }
+
+  /** What an Xtra import would create, update and skip. Writes nothing. */
+  async previewXtraImport(country: string): Promise<XtraImportPreview> {
+    return this.request<XtraImportPreview>(
+      "/admin/shop-links/xtra-import/preview",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ country }),
+      },
+    );
+  }
+
+  /** Applies the previewed import; the API refuses if the plan changed. */
+  async applyXtraImport(
+    country: string,
+    planHash: string,
+  ): Promise<XtraImportResult> {
+    return this.request<XtraImportResult>("/admin/shop-links/xtra-import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ country, plan_hash: planHash, confirm: true }),
+    });
   }
 
   // Brand-country pages (Brands › country › brand › programmes).

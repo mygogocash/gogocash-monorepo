@@ -603,6 +603,10 @@ describe('API route inventory', () => {
     //   /{id} (+3 paths, +5 total, +5 role_gated). Reads are `viewer`;
     //   writes are `superadmin` with no catalog permission, like the brand
     //   pages. Admin only; nothing customer-facing reads shop links yet.
+    // 2026-09-29: #2835 Xtra import adds POST /admin/shop-links/xtra-import
+    //   and POST /admin/shop-links/xtra-import/preview (+2 paths, +2 total,
+    //   +2 role_gated), both `superadmin`. Preview writes nothing; apply
+    //   needs the preview's plan_hash and confirm: true.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -612,12 +616,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 616,
+      total: 618,
       controllers: 100,
-      paths: 532,
+      paths: 534,
       public: 96,
       authenticated: 136,
-      role_gated: 377,
+      role_gated: 379,
       partner_scoped: 1,
       internal: 6,
     });
@@ -658,6 +662,21 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: admin,
         roles: [role],
+      });
+    }
+  });
+
+  // #2835: the Xtra import preview and apply both write-gate at `superadmin`,
+  // the bar every shop-link write keeps.
+  it('classifies the shop-link Xtra import routes', () => {
+    for (const path of [
+      '/admin/shop-links/xtra-import/preview',
+      '/admin/shop-links/xtra-import',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['superadmin'],
       });
     }
   });
