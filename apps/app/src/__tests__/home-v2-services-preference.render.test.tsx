@@ -177,4 +177,32 @@ describe("v2 Home grid follows Your services", () => {
     expect(screen.queryByTestId("home-services-pending")).toBeNull();
     expect(tiles()).toEqual(["Promos", "Shop", "More"]);
   });
+
+  it("holds the grid until a native cold start has read the session", async () => {
+    memory.set(homeServicePreferenceStorageKey("user-a"), '["deals","shop"]');
+    const pendingReads: ((session: MobileSession | null) => void)[] = [];
+    resetSharedSessionStoreForTests();
+    await getSharedSessionStore(async () => ({
+      clearSession: vi.fn(async () => {}),
+      getSession: () =>
+        new Promise<MobileSession | null>((resolve) => {
+          pendingReads.push(resolve);
+        }),
+      setSession: vi.fn(async () => {}),
+    }) as never);
+    // Native: nothing is known until the store's first read lands.
+    resetMobileSessionSnapshotCacheForTests({ hydrated: false });
+    renderHome();
+    await settle();
+    // Not the signed-out default grid: the member's order is not read yet.
+    expect(screen.getByTestId("home-services-pending")).toBeTruthy();
+    expect(screen.queryByTestId("customer-service-launcher")).toBeNull();
+
+    await act(async () => {
+      for (const resolve of pendingReads) resolve(member("user-a"));
+    });
+    await settle();
+    expect(screen.queryByTestId("home-services-pending")).toBeNull();
+    expect(tiles()).toEqual(["Promos", "Shop", "More"]);
+  });
 });

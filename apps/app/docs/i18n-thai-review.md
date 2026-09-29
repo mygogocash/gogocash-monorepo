@@ -2,7 +2,7 @@
 
 > **AUTO-GENERATED — do not hand-edit.** Run `npm run gen:i18n-review` to regenerate from the overlay.
 
-These 1582 strings are **mobile-only** copy with no web-catalog equivalent. Their Thai was **machine-authored** during the Phase 3 i18n pass and needs a native-speaker review. To correct one, edit its value in `src/messages/mobile-overlay.th.json` (match the key), then re-run the generator.
+These 1579 strings are **mobile-only** copy with no web-catalog equivalent. Their Thai was **machine-authored** during the Phase 3 i18n pass and needs a native-speaker review. To correct one, edit its value in `src/messages/mobile-overlay.th.json` (match the key), then re-run the generator.
 
 | ✔ | Key | English | Thai (machine-authored) |
 | --- | --- | --- | --- |
@@ -1180,7 +1180,6 @@ These 1582 strings are **mobile-only** copy with no web-catalog equivalent. Thei
 | ☐ | `spendCategoryAdd` | Add this category | เพิ่มหมวดนี้ |
 | ☐ | `spendCategoryAddFailed` | Could not add that category. Try again. | เพิ่มหมวดไม่สำเร็จ ลองใหม่อีกครั้ง |
 | ☐ | `referrerInviteCardInvitedYou` | {name} invited you | {name} ชวนคุณ |
-| ☐ | `referrerInviteCardAvatarAlt` | {name}'s profile picture | รูปโปรไฟล์ของ {name} |
 | ☐ | `linkEmailResendCountdown` | Send again in {seconds}s | ส่งอีกครั้งใน {seconds} วินาที |
 | ☐ | `linkEmailResendCode` | Send the code again | ส่งรหัสอีกครั้ง |
 | ☐ | `linkEmailSpamFolderHint` | No code yet? Check your spam folder, then send it again — the newest code is the one that works. | ยังไม่ได้รับรหัส? ตรวจสอบในโฟลเดอร์สแปม แล้วส่งอีกครั้ง — รหัสล่าสุดเท่านั้นที่ใช้ได้ |
@@ -1359,11 +1358,9 @@ These 1582 strings are **mobile-only** copy with no web-catalog equivalent. Thei
 | ☐ | `referralClaimReportsTitle` | Friends we could not find | เพื่อนที่เราหาไม่พบ |
 | ☐ | `referralClaimReportsNotFound` | Not found | ไม่พบบัญชี |
 | ☐ | `referralClaimReportsNoMatch` | Nothing matches that. | ไม่พบรายการที่ตรงกัน |
-| ☐ | `inviteCodeFieldToggle` | Have an invite code from a friend? | มีรหัสเชิญจากเพื่อน? |
 | ☐ | `inviteCodeFieldPlaceholder` | Your friend's invite code | รหัสเชิญของเพื่อน |
 | ☐ | `inviteCodeFieldChecking` | Checking… | กำลังตรวจสอบ… |
 | ☐ | `inviteCodeFieldMissed` | We don't know that code. Check it with your friend. | ไม่พบรหัสนี้ ลองตรวจสอบกับเพื่อนอีกครั้ง |
-| ☐ | `inviteCodeFieldHelp` | Whoever invited you earns a bonus from your shopping. | คนที่ชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ |
 | ☐ | `referralTallyLine` | {count} of {total} friends have shopped | เพื่อน {count} จาก {total} คนเริ่มช้อปแล้ว |
 | ☐ | `referralTallyShopped` | shopped | ช้อปแล้ว |
 | ☐ | `referralTallyNotYet` | not yet | ยังไม่ช้อป |

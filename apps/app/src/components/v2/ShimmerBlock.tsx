@@ -1,5 +1,4 @@
-import { useContext, useEffect, useState } from "react";
-import { NavigationContext } from "expo-router/react-navigation";
+import { useEffect, useState } from "react";
 import {
   Platform,
   StyleSheet,
@@ -19,6 +18,7 @@ import Animated, {
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
@@ -52,19 +52,7 @@ export function ShimmerBlock({
   const surfaces = v2Surfaces(colors);
   const reducedMotion = useReducedMotion();
   const [blockWidth, setBlockWidth] = useState(0);
-  // Plain context read (undefined outside a navigator = treat as focused), so the
-  // primitive needs no router hook and works in any tree.
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return;
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
+  const focused = useScreenFocused();
   const progress = useSharedValue(0);
   const band = Math.max(80, blockWidth * 0.4);
 

@@ -84,6 +84,35 @@ function readReferralParam(url: string): string | null {
   );
 }
 
+/** The `ref=` code on one URL, bare or inside LINE's `liff.state` wrapper. */
+function readInviteCodeParam(url: string): string | null {
+  const direct = REFERRAL_CODE_PARAM_PATTERN.exec(url)?.[1];
+  if (direct) return direct;
+  const state = LIFF_STATE_PARAM_PATTERN.exec(url)?.[1];
+  if (!state) return null;
+  let unwrapped = state;
+  try {
+    unwrapped = decodeURIComponent(state);
+  } catch {
+    // Malformed percent-encoding: read the wrapper's raw text.
+  }
+  return REFERRAL_CODE_PARAM_PATTERN.exec(unwrapped)?.[1] ?? null;
+}
+
+/**
+ * The invite code in text a member pasted: the first `ref=` short link in it,
+ * bare or wrapped by LINE. `referral_id=` links carry an account id, not a
+ * code a friend can type, so they are not read here. `null` when there is no
+ * link code; the caller keeps the text as typed.
+ */
+export function readInviteCodeFromText(text: string): string | null {
+  for (const word of text.split(/\s+/)) {
+    const code = readInviteCodeParam(word);
+    if (code) return code;
+  }
+  return null;
+}
+
 type PendingReferral = { capturedAt: number; id: string };
 
 /** How the invite arrived. Never the code or the referrer id (#2248). */

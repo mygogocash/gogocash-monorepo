@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ComponentRef, type Ref } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { announcePolitely } from "@mobile/a11y/announce";
 import { SpringPressable } from "@mobile/components/SpringPressable";
-import { announcePolitely } from "@mobile/components/v2/chat/announcePolitely";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webSearchInputFocusReset } from "@mobile/screens/home/homeAssets";
 import { Text, TextInput } from "@mobile/theme/AppText";

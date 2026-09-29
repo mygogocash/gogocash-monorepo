@@ -10,7 +10,6 @@ import {
   type MobileRouteId,
 } from "@mobile/navigation/routes";
 import { readDiscoverySources } from "../test-support/discoverySource";
-import { readHomeSources } from "../test-support/homeSource";
 import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 
 type FrontendFlowContract = {
@@ -1004,15 +1003,8 @@ function readScreenContractSources(screenFiles: string[]) {
     return readDiscoverySources(mobileRoot);
   }
 
-  if (
-    screenFiles.length === 1 &&
-    screenFiles[0] === "src/screens/CustomerHomeScreen.tsx"
-  ) {
-    return readHomeSources(mobileRoot);
-  }
-
-  // Split screens (auth, shop detail, money action, quest) come with every
-  // module extracted from them.
+  // Split screens (auth, home, shop detail, money action, quest) come with
+  // every module extracted from them.
   return screenFiles
     .map((file) => readSourceWithSplitModules(mobileRoot, file))
     .join("\n");

@@ -3,7 +3,7 @@ import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { trackGoGoPassEntryTapped } from "@mobile/billing/gogopassTelemetry";
 import { useRouter } from "expo-router";
 import { View, StyleSheet } from "react-native";
-import { ServiceTile } from "@mobile/components/v2/ServiceTile";
+import { ServiceTile, ServiceTileFootprint } from "@mobile/components/v2/ServiceTile";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { CustomerServiceEntry } from "@mobile/navigation/customerServiceRegistry";
 
@@ -63,6 +63,22 @@ export function HomeServiceLauncher({
     </View>
   );
 }
+/** The grid's footprint for `services`, drawn with nothing (ServiceTileFootprint). */
+export function HomeServiceLauncherFootprint({
+  services,
+}: {
+  services: readonly CustomerServiceEntry[];
+}) {
+  const tc = useCopy();
+  return (
+    <View style={styles.grid}>
+      {services.map((service) => (
+        <ServiceTileFootprint key={service.id} label={tc(service.label)} />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   grid: {
     flexDirection: "row",

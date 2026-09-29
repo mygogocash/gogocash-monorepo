@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
-import { readHomeSources } from "../test-support/homeSource";
 import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
 import { extractTcLiterals } from "../test-support/i18nSource";
 
@@ -44,11 +43,8 @@ const ENGLISH_ALLOWLIST = new Set<string>([
 describe("i18n wave-2 tc() literal coverage (source-of-truth)", () => {
   for (const file of WAVE2_SOURCES) {
     it(`every tc() literal in ${file} resolves to Thai`, () => {
-      const source =
-        file === "screens/CustomerHomeScreen.tsx"
-          ? readHomeSources(mobileRoot)
-          : // Split screens (quest, money action) come with their extracted modules.
-            readSourceWithSplitModules(mobileRoot, `src/${file}`);
+      // Split screens (home, quest, money action) come with their extracted modules.
+      const source = readSourceWithSplitModules(mobileRoot, `src/${file}`);
       const literals = extractTcLiterals(source);
       // Note: prop/constant-wrapped screens (e.g. AccountSetup, GoGoTrack) expose few/no inline tc("...")
       // literals — their copy is bare string props rendered via tc(prop). Those are covered by the

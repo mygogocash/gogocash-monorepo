@@ -49,4 +49,19 @@ describe("useScreenFocused", () => {
     act(() => navigation.emit("focus"));
     expect(screen.getByTestId("focus").textContent).toBe("true");
   });
+
+  it("re-syncs when focus changes between the first render and the effect", () => {
+    // The initial state reads true, then the route blurs before the listeners
+    // attach: the effect must pick up the new value rather than miss the event.
+    const reads = [true, false];
+    const navigation = { ...fakeNavigation(true), isFocused: () => reads.shift() ?? false };
+    render(
+      createElement(
+        NavigationContext.Provider,
+        { value: navigation as never },
+        createElement(Probe),
+      ),
+    );
+    expect(screen.getByTestId("focus").textContent).toBe("false");
+  });
 });

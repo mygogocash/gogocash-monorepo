@@ -17,14 +17,13 @@ import {
   v2Shape,
   v2Space,
   v2Surfaces,
+  v2Type,
 } from "@mobile/theme/v2Tokens";
 
 import logoMarkImage from "../../../../assets/nav/logo.png";
-import { AUTH_V2_TARGET, AuthDecorative } from "./authV2Parts";
+import { AUTH_V2_COLUMN_MAX_WIDTH, AUTH_V2_TARGET, AuthDecorative } from "./authV2Parts";
 import type { CustomerAuthV2Welcome } from "./authV2ViewModel";
 
-/** The form column cap on tablets and web; the band content shares it. */
-const AUTH_WELCOME_COLUMN_MAX_WIDTH = 480;
 const LOGO = 40;
 const AVATAR = 28;
 const CHIP_HEIGHT = 32;
@@ -65,6 +64,7 @@ export function AuthWelcomeHeaderV2({
 }: AuthWelcomeHeaderV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
+  const bandStops = v2HomeHeaderGradient(colors);
   const focused = useScreenFocused();
   const insets = useSafeAreaInsets();
   const tc = useCopy();
@@ -76,7 +76,7 @@ export function AuthWelcomeHeaderV2({
     <View
       // A solid base under the gradient: the SVG fill can size short of the
       // band on Android, which left white text over a white strip.
-      style={[styles.band, { backgroundColor: v2HomeHeaderGradient(colors).at(-1)?.[1] }]}
+      style={[styles.band, { backgroundColor: bandStops.at(-1)?.[1] }]}
       testID="auth-v2-welcome-header"
     >
       {/*
@@ -85,7 +85,7 @@ export function AuthWelcomeHeaderV2({
         entry would stay "light" on Terms / Privacy pushed over login.
       */}
       {focused ? <StatusBar style="light" /> : null}
-      <LinearGradientFill direction="diagonal135" stops={v2HomeHeaderGradient(colors)} />
+      <LinearGradientFill direction="diagonal135" stops={bandStops} />
       {/*
         The sheet's rounded top is drawn by the band itself, so the rise reads
         the same on every platform (a negative-margin sibling does not always
@@ -242,7 +242,7 @@ const styles = StyleSheet.create({
   },
   column: {
     alignSelf: "center",
-    maxWidth: AUTH_WELCOME_COLUMN_MAX_WIDTH,
+    maxWidth: AUTH_V2_COLUMN_MAX_WIDTH,
     paddingHorizontal: v2Space.gutter,
     width: "100%",
   },
@@ -268,8 +268,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: v2Space.sm,
   },
   chipLabel: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...v2Type.caption,
     fontWeight: "700",
   },
   logo: {
@@ -279,9 +278,7 @@ const styles = StyleSheet.create({
     width: LOGO,
   },
   headline: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: "800",
+    ...v2Type.headline,
     marginTop: v2Space.sm,
   },
   checks: {
@@ -305,8 +302,7 @@ const styles = StyleSheet.create({
     // when the row sizes to its content, and wrapped the last word onto a
     // clipped second line ("Withdraw to your").
     flex: 1,
-    fontSize: 15,
-    lineHeight: 22,
+    ...v2Type.body,
     fontWeight: "600",
   },
   invite: {
@@ -328,24 +324,17 @@ const styles = StyleSheet.create({
     width: AVATAR,
   },
   avatarInitial: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...v2Type.caption,
     fontWeight: "700",
   },
   inviteText: {
     flexShrink: 1,
-    fontSize: 15,
-    lineHeight: 22,
+    ...v2Type.body,
     fontWeight: "600",
   },
-  sheetTitle: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: "800",
-  },
+  sheetTitle: { ...v2Type.headline },
   subtitle: {
-    fontSize: 15,
-    lineHeight: 22,
+    ...v2Type.body,
     marginTop: v2Space.xs,
   },
 });

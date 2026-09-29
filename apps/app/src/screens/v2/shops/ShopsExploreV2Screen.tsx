@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -11,7 +11,6 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { usePathname, useRouter } from "expo-router";
-import { NavigationContext } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
@@ -61,6 +60,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
 import { resolveCustomerV2NavigationAction } from "@mobile/navigation/customerV2Navigation";
 import { useOpenCustomerV2Link } from "@mobile/navigation/useOpenCustomerV2Link";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import { Text } from "@mobile/theme/AppText";
 import { ChevronLeft, Heart } from "@mobile/theme/icons";
@@ -109,25 +109,6 @@ type ExploreItem =
 
 const RAIL_ITEM: ExploreItem = { kind: "rail", key: "rail" };
 const TERMS_ROUTE = "/terms-of-service";
-
-/*
- * Focus without a router hook: outside a navigator (render tests, previews)
- * the screen counts as focused, the same rule ShimmerBlock uses.
- */
-function useScreenFocused(): boolean {
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return;
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
-  return focused;
-}
 
 /*
  * Rows never animate in one by one (spec: no per-row entrances). A filter,

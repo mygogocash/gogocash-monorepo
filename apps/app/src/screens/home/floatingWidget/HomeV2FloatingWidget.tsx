@@ -35,6 +35,7 @@ import { isFloatingWidgetEnabled } from "@mobile/config/featureFlags";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useOpenCustomerV2Link } from "@mobile/navigation/useOpenCustomerV2Link";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { X } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
@@ -69,7 +70,6 @@ import {
   useAppActive,
   useFloatingWidget,
   useFloatingWidgetPrefs,
-  useScreenFocused,
 } from "./useFloatingWidget";
 
 /** The × badge is 20dp to look at and 44dp to hit. */

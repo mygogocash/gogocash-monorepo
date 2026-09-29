@@ -18,7 +18,7 @@ import {
   formatShopV2MaxCap,
   isShopV2DefaultTrackingPeriod,
   isShopV2LogoShapedBanner,
-  resolveShopV2BarRate,
+  resolveShopV2HeadlineRate,
   resolveShopV2Chips,
   resolveShopV2CouponSummary,
   resolveShopV2HeaderThresholds,
@@ -234,9 +234,9 @@ describe("shop detail v2 model", () => {
     });
 
     it("the floating pill recaps only a real rate", () => {
-      expect(resolveShopV2BarRate("7%")).toBe("7%");
-      expect(resolveShopV2BarRate("0%")).toBeNull();
-      expect(resolveShopV2BarRate("—")).toBeNull();
+      expect(resolveShopV2HeadlineRate("7%")).toBe("7%");
+      expect(resolveShopV2HeadlineRate("0%")).toBeNull();
+      expect(resolveShopV2HeadlineRate("—")).toBeNull();
     });
   });
 });

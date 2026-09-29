@@ -17,7 +17,7 @@ import {
   SHOP_V2_ACTIVATION_PILL_HEIGHT,
   SHOP_V2_CONTENT_MAX_WIDTH,
   formatShopV2MaxCap,
-  resolveShopV2BarRate,
+  resolveShopV2HeadlineRate,
   type ShopDetailV2Shop,
 } from "./shopDetailV2Model";
 
@@ -73,7 +73,7 @@ export function ShopV2ActivationBar({
   const tc = useCopy();
   const { locale } = useIntl();
   const { style: entrance } = useSessionEntrance("shop-detail-v2:bar", 2, "rise");
-  const rate = resolveShopV2BarRate(shop.cashback);
+  const rate = resolveShopV2HeadlineRate(shop.cashback);
   const maxCap = rate ? formatShopV2MaxCap(shop.maxCap, shop.maxCapCurrency, locale) : null;
   const disabled = !authReady;
   const buttonFill = colors.isDark ? colors.primaryDark : colors.accentSoft;

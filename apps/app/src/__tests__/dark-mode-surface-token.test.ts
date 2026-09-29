@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,14 +5,9 @@ import { describe, expect, it } from "vitest";
 
 import { readDiscoverySources } from "../test-support/discoverySource";
 import { readSourceWithSplitModules } from "../test-support/splitScreenSources";
-import { readHomeSources } from "../test-support/homeSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "..", "..");
-
-function readMobileFile(relativePath: string) {
-  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
-}
 
 const phaseTwoScreenFiles = [
   "src/screens/CustomerCreditScoreScreen.tsx",
@@ -34,10 +28,8 @@ function readPhaseThreeSource(relativePath: string) {
   if (relativePath === "src/screens/CustomerDiscoveryScreen.tsx") {
     return readDiscoverySources(mobileRoot);
   }
-  if (relativePath === "src/screens/CustomerHomeScreen.tsx") {
-    return readHomeSources(mobileRoot);
-  }
-  return readMobileFile(relativePath);
+  // Home comes with every module split out of it.
+  return readSourceWithSplitModules(mobileRoot, relativePath);
 }
 
 const phaseFourComponentFiles = [

@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { NavigationContext } from "expo-router/react-navigation";
 
 import { getMobileEnv } from "@mobile/config/env";
 import { isFlashSaleEnabled } from "@mobile/config/featureFlags";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
+import { useScreenFocused } from "@mobile/navigation/useScreenFocused";
 import { captureHandledException } from "@mobile/observability/client";
 
 import { fetchFlashSaleCurrent, FlashSaleFetchError } from "./flashSaleApi";
@@ -47,27 +47,6 @@ export type UseFlashSaleResult = {
   readonly active: boolean;
   readonly refetch: () => Promise<void>;
 };
-
-/**
- * Focus without a router hook: undefined outside a navigator reads as
- * focused (the same approach as ShimmerBlock), so the hook works on Home, on
- * the page and in the render harness.
- */
-function useScreenFocused(): boolean {
-  const navigation = useContext(NavigationContext);
-  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
-  useEffect(() => {
-    if (!navigation) return;
-    setFocused(navigation.isFocused());
-    const offFocus = navigation.addListener("focus", () => setFocused(true));
-    const offBlur = navigation.addListener("blur", () => setFocused(false));
-    return () => {
-      offFocus();
-      offBlur();
-    };
-  }, [navigation]);
-  return focused;
-}
 
 function useAppActive(): boolean {
   const [active, setActive] = useState(() => AppState.currentState !== "background");

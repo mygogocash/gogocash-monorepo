@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useMemo, useState } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { announcePolitely } from "@mobile/a11y/announce";
 import { trackClientEvent } from "@mobile/analytics/bus";
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
@@ -14,7 +15,6 @@ import { SectionHeaderV2 } from "@mobile/components/v2/SectionHeaderV2";
 import { ServiceTile } from "@mobile/components/v2/ServiceTile";
 import { serviceIcon } from "@mobile/components/v2/serviceIcons";
 import { StatusChip } from "@mobile/components/v2/StatusChip";
-import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -48,6 +48,7 @@ import {
   yourServices,
 } from "@mobile/screens/v2/services/serviceDirectory";
 import {
+  ServiceRowsCard,
   YourServicesAddControl,
   YourServicesEditList,
   YourServicesResetButton,
@@ -103,7 +104,7 @@ function useYourServicesEditor(
         service_id: service.id,
         count: next.length,
       });
-      AccessibilityInfo.announceForAccessibility(message);
+      announcePolitely(message);
     },
     [services, stored],
   );
@@ -137,7 +138,7 @@ function useYourServicesEditor(
         action: "reset",
         count: yourServices(services, null).length,
       });
-      AccessibilityInfo.announceForAccessibility(tc("Your services are back to the default"));
+      announcePolitely(tc("Your services are back to the default"));
     },
   };
 }
@@ -273,52 +274,43 @@ export function CustomerServicesV2Screen() {
           {groups.map((group) => (
             <View key={group.id} style={styles.section} testID={`services-v2-group-${group.id}`}>
               <SectionHeaderV2 title={serviceGroupTitle(group.id, tc)} />
-              <SurfaceCard style={styles.groupCard}>
-                {group.services.map((service, index) => {
+              <ServiceRowsCard>
+                {group.services.map((service) => {
                   const label = serviceLabel(service, tc);
                   const description = serviceDescription(service.id, tc) ?? undefined;
                   const soon = service.state === "comingSoon";
                   return (
-                    <Fragment key={service.id}>
-                      {index > 0 ? (
-                        <View
-                          style={[
-                            styles.divider,
-                            { backgroundColor: surfaces.borderSubtle },
-                          ]}
-                        />
-                      ) : null}
-                      <ListRowV2
-                        accessibilityLabel={
-                          description ? `${label}, ${description}` : label
-                        }
-                        icon={serviceIcon(service.id)}
-                        // Editing never navigates away mid-edit.
-                        onPress={soon || editing ? undefined : () => openService(service)}
-                        subtitle={description}
-                        testID={`services-v2-row-${service.id}`}
-                        title={label}
-                        tone={soon ? "more" : service.id}
-                        trailing={
-                          editing ? (
-                            <YourServicesAddControl
-                              full={full}
-                              limitNote={limitNote}
-                              onAdd={editor.add}
-                              pinnable={isHomePinnableService(service.id)}
-                              pinned={pinnedIds.has(service.id)}
-                              service={service}
-                              tc={tc}
-                            />
-                          ) : soon ? (
-                            <StatusChip label={tc("Soon")} tone="neutral" />
-                          ) : undefined
-                        }
-                      />
-                    </Fragment>
+                    <ListRowV2
+                      accessibilityLabel={
+                        description ? `${label}, ${description}` : label
+                      }
+                      icon={serviceIcon(service.id)}
+                      key={service.id}
+                      // Editing never navigates away mid-edit.
+                      onPress={soon || editing ? undefined : () => openService(service)}
+                      subtitle={description}
+                      testID={`services-v2-row-${service.id}`}
+                      title={label}
+                      tone={soon ? "more" : service.id}
+                      trailing={
+                        editing ? (
+                          <YourServicesAddControl
+                            full={full}
+                            limitNote={limitNote}
+                            onAdd={editor.add}
+                            pinnable={isHomePinnableService(service.id)}
+                            pinned={pinnedIds.has(service.id)}
+                            service={service}
+                            tc={tc}
+                          />
+                        ) : soon ? (
+                          <StatusChip label={tc("Soon")} tone="neutral" />
+                        ) : undefined
+                      }
+                    />
                   );
                 })}
-              </SurfaceCard>
+              </ServiceRowsCard>
             </View>
           ))}
         </View>
@@ -375,12 +367,5 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     rowGap: v2Space.md,
-  },
-  groupCard: {
-    paddingHorizontal: v2Space.md,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 52,
   },
 });

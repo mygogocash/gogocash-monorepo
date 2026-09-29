@@ -21,6 +21,7 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import logoMarkImage from "../../../../../assets/nav/logo.png";
+import { announcePolitely } from "@mobile/a11y/announce";
 import {
   newestIncomingMessageId,
   useSupportChatThread,
@@ -41,7 +42,6 @@ import {
 } from "@mobile/chat/supportChatTelemetry";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { SpringPressable } from "@mobile/components/SpringPressable";
-import { announcePolitely } from "@mobile/components/v2/chat/announcePolitely";
 import { ChatComposerV2, type ChatComposerInput } from "@mobile/components/v2/chat/ChatComposerV2";
 import { ChatSheetV2 } from "@mobile/components/v2/chat/ChatSheetV2";
 import { ContextCardV2 } from "@mobile/components/v2/chat/ContextCardV2";

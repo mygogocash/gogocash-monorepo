@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { trackReferralInviterNamed } from "@mobile/analytics/events";
-import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
-import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
-import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
   isCompleteInviteCode,
   lookUpInviter,
   normalizeInviteCode,
 } from "@mobile/auth/inviterLookup";
+import { readInviteCodeFromText } from "@mobile/auth/pendingReferral";
 import { getMobileEnv } from "@mobile/config/env";
+import { useStorageAccount } from "@mobile/storage/useStorageAccount";
 
 import {
   nameMyInviter,
@@ -26,12 +25,10 @@ import {
 /** Long enough that a six-character code is typed, short enough to feel live. */
 const LOOKUP_DEBOUNCE_MS = 400;
 
-/** The short-link form members share, `...?ref=K7M2QX` (pendingReferral.ts). */
-const REF_PARAM_PATTERN = /[?&]ref=([^&#\s]+)/i;
-
 /**
  * A pasted invite link becomes its code; anything else is kept as typed, in
- * capitals. Only the `ref=` form carries a code the lookup can check.
+ * capitals. Only the `ref=` form (bare, or inside LINE's `liff.state`) carries
+ * a code the lookup can check.
  */
 function extractInviteCode(text: string): string {
   let decoded = text;
@@ -40,7 +37,7 @@ function extractInviteCode(text: string): string {
   } catch {
     // Malformed percent-encoding: read the raw text.
   }
-  const fromLink = REF_PARAM_PATTERN.exec(decoded)?.[1];
+  const fromLink = readInviteCodeFromText(decoded);
   return (fromLink ?? text).toUpperCase();
 }
 
@@ -125,12 +122,9 @@ export function useNameInviter({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<NameInviterFeedback | null>(null);
   const requestRef = useRef(0);
-  const session = useMobileSessionSnapshot();
-  const sessionHydrated = useMobileSessionHydrated();
   // Whose answer this is. Native reads the session asynchronously, so wait for
   // it rather than read (and show) another account's memory first.
-  const account = resolveMobileSessionAccountScope(session);
-  const sessionKnown = sessionHydrated || session !== null;
+  const { accountId: account, known: sessionKnown } = useStorageAccount();
 
   useEffect(() => {
     setHydrated(false);
@@ -195,22 +189,16 @@ export function useNameInviter({
         if (next.kind === "success" || next.kind === "closed") {
           rememberNameInviterResolved(account);
         }
-        try {
-          trackReferralInviterNamed({ source, outcome: outcomeOf(result) });
-        } catch {
-          // Analytics never costs the member their answer.
-        }
+        // trackClientEvent swallows its own failures: analytics never costs
+        // the member their answer.
+        trackReferralInviterNamed({ source, outcome: outcomeOf(result) });
       });
   }, [account, canConfirm, code, inviterName, source, submit]);
 
   const skip = useCallback(() => {
     setHidden(true);
     rememberNameInviterSkipped(account);
-    try {
-      trackReferralInviterNamed({ source, outcome: "skipped" });
-    } catch {
-      // Analytics never costs the member their answer.
-    }
+    trackReferralInviterNamed({ source, outcome: "skipped" });
   }, [account, source]);
 
   return {

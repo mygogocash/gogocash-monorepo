@@ -1,23 +1,28 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { resolveMobileSessionIdentity } from "@mobile/auth/session";
-import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import {
+  isStorableAccountId,
+  resolveDeviceStore,
+  type DeviceStore,
+} from "@mobile/storage/deviceStore";
+import { useStorageAccount } from "@mobile/storage/useStorageAccount";
 
 /**
- * "Your services" order a member chose on All services (/services), kept on
- * the device (no account field) so Home and All services share one list.
+ * "Your services" order a member chose on All services (/services), stored on
+ * this device so Home and All services share one list (nothing is synced to
+ * the server).
  *
  * The saved order belongs to the signed-in account, not the device: it is
- * stored under a key that carries the account id, so a second member signing
- * in on the same phone never sees the first member's pins. Signed out, Home
- * shows the default grid and nothing is written (an edit made while signed out
- * holds in memory for that session only). The old device-wide key
- * (`gogocash.homeServices.v1`) is never read: nothing tells us whose order it
- * was, so every member starts from the default.
+ * stored under a key that carries the account scope (useStorageAccount), so a
+ * second member signing in on the same phone never sees the first member's
+ * pins. Signed out, Home shows the default grid and nothing is written (an
+ * edit made while signed out holds in memory for that session only). The old
+ * device-wide key (`gogocash.homeServices.v1`) is never read: nothing tells us
+ * whose order it was, so every member starts from the default.
  *
  * Same safe-storage shape as `screens/home/flashSale/flashSaleDismissal.ts`:
- * an injectable store (the suite runs on node), web `localStorage` first,
- * AsyncStorage on native, every access wrapped in try/catch, and an in-memory
+ * an injectable store (the suite runs on node), the shared device store
+ * (`storage/deviceStore.ts`), every access wrapped in try/catch, and an in-memory
  * value that wins for the rest of the session when the store cannot be
  * written. Only registry service ids are stored — no labels or copy.
  *
@@ -32,19 +37,12 @@ export function homeServicePreferenceStorageKey(accountId: string): string {
   return `${STORAGE_KEY_PREFIX}${accountId}`;
 }
 
-/** Account ids that are safe to put in a storage key; anything else is not persisted. */
-const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
 /** Bound on stored ids; the registry has about a dozen services. */
 const MAX_STORED_IDS = 32;
 const SERVICE_ID = /^[a-z0-9-]{1,64}$/;
 
 /** The subset of Storage/AsyncStorage this module needs, sync or async. */
-export type HomeServicePreferenceStore = {
-  getItem(key: string): Promise<string | null> | string | null;
-  setItem(key: string, value: string): Promise<unknown> | unknown;
-  removeItem(key: string): Promise<unknown> | unknown;
-};
+export type HomeServicePreferenceStore = DeviceStore;
 
 let storeOverride: HomeServicePreferenceStore | null = null;
 /**
@@ -84,24 +82,8 @@ export function resetHomeServicePreferenceForTests(): void {
   notify();
 }
 
-function webStore(): HomeServicePreferenceStore | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    // Some embedded webviews throw on property access rather than returning null.
-    return null;
-  }
-}
-
-async function resolveStore(): Promise<HomeServicePreferenceStore | null> {
-  if (storeOverride) return storeOverride;
-  const web = webStore();
-  if (web) return web;
-  try {
-    return (await import("@react-native-async-storage/async-storage")).default;
-  } catch {
-    return null;
-  }
+function resolveStore(): Promise<HomeServicePreferenceStore | null> {
+  return resolveDeviceStore(storeOverride);
 }
 
 /**
@@ -129,15 +111,13 @@ export function parseStoredHomeServicePreference(
 }
 
 /**
- * The account a saved order belongs to: the signed-in account id, or `null`
- * when signed out (or when the id cannot be used in a storage key).
+ * The account a saved order belongs to: the signed-in account scope, or
+ * `null` when signed out (or when it cannot be used in a storage key).
  */
 export function resolveHomeServicePreferenceOwner(
   accountId: string | null | undefined,
 ): string | null {
-  return typeof accountId === "string" && ACCOUNT_ID.test(accountId)
-    ? accountId
-    : null;
+  return isStorableAccountId(accountId) ? accountId : null;
 }
 
 function hydrate(forOwner: string): Promise<void> {
@@ -234,26 +214,27 @@ function subscribe(listener: () => void): () => void {
 /**
  * `{ ready, preference }` for the signed-in account, shared by every mounted
  * screen: a change on All services re-renders Home's grid without a restart.
- * `ready` is false until that account's saved order has been read (always
- * true while signed out), so a screen can hold its grid back rather than show
- * the default and then swap to the member's order.
+ * `ready` is false until the session is known and that account's saved order
+ * has been read (true at once while signed out), so a screen can hold its
+ * grid back rather than show the default and then swap to the member's order.
  */
 export function useHomeServicePreference(): {
   readonly ready: boolean;
   readonly preference: readonly string[] | null;
 } {
-  const session = useMobileSessionSnapshot();
-  const accountOwner = resolveHomeServicePreferenceOwner(
-    resolveMobileSessionIdentity(session)?.accountId,
-  );
+  const { accountId: accountOwner, known } = useStorageAccount();
   useSyncExternalStore(
     subscribe,
     () => version,
     () => version,
   );
   useEffect(() => {
+    // A native cold start reads the session asynchronously: until it is known,
+    // "no account" may only mean "not read yet".
+    if (!known) return;
     void activateHomeServicePreferenceOwner(accountOwner);
-  }, [accountOwner]);
+  }, [accountOwner, known]);
+  if (!known) return { ready: false, preference: null };
   // Until the effect switches the module over, never show another account's order.
   if (owner !== accountOwner) {
     return { ready: accountOwner === null, preference: null };

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
-import { announcePolitely } from "@mobile/components/v2/chat/announcePolitely";
+import { announcePolitely } from "@mobile/a11y/announce";
 import { StatusChip } from "@mobile/components/v2/StatusChip";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -110,7 +110,9 @@ export function NameInviterCard({
       })
     : null;
 
-  // Spoken once per change: the lookup result, then Confirm's answer.
+  // Spoken once per change: the lookup result, then Confirm's answer. This is
+  // the only announcement (no live region on the same text, which would make
+  // TalkBack read it twice), and unlike a live region it reaches VoiceOver.
   const spokenRef = useRef<string | null>(null);
   const announcement =
     feedbackText ?? (invite.lookup === "checking" ? null : lookupText);
@@ -160,11 +162,7 @@ export function NameInviterCard({
         testID="name-inviter-input"
         value={invite.typed}
       />
-      <View
-        accessibilityLiveRegion="polite"
-        style={styles.status}
-        testID="name-inviter-lookup"
-      >
+      <View style={styles.status} testID="name-inviter-lookup">
         {invite.lookup === "checking" ? (
           <View style={styles.checkingRow}>
             <ActivityIndicator color={colors.muted} size="small" />
@@ -215,11 +213,7 @@ export function NameInviterCard({
 
   const doneLine =
     invite.done && feedbackText ? (
-      <View
-        accessibilityLiveRegion="polite"
-        style={styles.doneRow}
-        testID="name-inviter-feedback"
-      >
+      <View style={styles.doneRow} testID="name-inviter-feedback">
         {invite.feedback?.kind === "success" ? (
           <AuthDecorative>
             <Check color={success.fg} size={18} weight="bold" />
