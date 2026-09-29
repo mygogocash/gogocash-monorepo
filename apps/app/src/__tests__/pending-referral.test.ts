@@ -6,6 +6,7 @@ import {
   captureReferralId,
   consumePendingReferralId,
   peekPendingReferralId,
+  readInviteCodeFromText,
   type ReferralStore,
   resetPendingReferralForTests,
   setReferralLandAnalytics,
@@ -299,6 +300,27 @@ describe("pendingReferral", () => {
  * asserted the code actually travelled between them, so referrals silently
  * paid nobody. These are the tests that would have caught it.
  */
+describe("readInviteCodeFromText", () => {
+  it("reads the code from a pasted short link inside other text", () => {
+    expect(
+      readInviteCodeFromText("Join me! https://gogocash.co/?ref=K7M2QX&utm=line"),
+    ).toBe("K7M2QX");
+  });
+
+  it("reads the code inside LINE's liff.state wrapper", () => {
+    expect(
+      readInviteCodeFromText(
+        "https://liff.line.me/123-abc?liff.state=%2F%3Fref%3DK7M2QX",
+      ),
+    ).toBe("K7M2QX");
+  });
+
+  it("ignores referral_id links and plain typed text", () => {
+    expect(readInviteCodeFromText(`https://gogocash.co/?referral_id=${ANN}`)).toBeNull();
+    expect(readInviteCodeFromText("K7M2QX")).toBeNull();
+  });
+});
+
 describe("referral code reaches the signup request", () => {
   function failingFetch() {
     return vi.fn(

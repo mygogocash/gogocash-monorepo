@@ -1,3 +1,9 @@
+import {
+  accountStorageKey,
+  resolveDeviceStore,
+  type DeviceStore,
+} from "@mobile/storage/deviceStore";
+
 /**
  * What this device remembers about "Did a friend invite you?", per account.
  *
@@ -8,16 +14,17 @@
  *   hide for good.
  *
  * Same safe-storage shape as `flashSaleDismissal.ts`: an injectable store,
- * web `localStorage` first, AsyncStorage on native, every access wrapped, and
+ * the shared device store (`storage/deviceStore.ts`), every access wrapped, and
  * an in-memory copy so a store that cannot be written still holds the answer
  * for the rest of the session. Two flags only: no code, no name.
  *
- * Kept per signed-in account (the session's account scope), never device-wide:
+ * Kept per signed-in account (useStorageAccount), never device-wide:
  * one phone can carry more than one member, and what member A answered must
- * not decide what member B is asked. Without an account id nothing is written
- * to the device; the in-memory copy still answers for this session. The first
- * release's device-wide `gogocash.nameInviter.v1` value is never read: it
- * cannot say whose answer it was, so it is applied to nobody.
+ * not decide what member B is asked. Without an account id (or with one that
+ * cannot be used in a storage key) nothing is written to the device; the
+ * in-memory copy still answers for this session. The first release's
+ * device-wide `gogocash.nameInviter.v1` value is never read: it cannot say
+ * whose answer it was, so it is applied to nobody.
  */
 
 const STORAGE_KEY_PREFIX = "gogocash.nameInviter.v2:";
@@ -28,10 +35,7 @@ const NO_ACCOUNT = "\u0000no-account";
 export type NameInviterMemory = { skipped: boolean; resolved: boolean };
 
 /** The subset of Storage/AsyncStorage this module needs, sync or async. */
-export type NameInviterStore = {
-  getItem(key: string): Promise<string | null> | string | null;
-  setItem(key: string, value: string): Promise<unknown> | unknown;
-};
+export type NameInviterStore = Pick<DeviceStore, "getItem" | "setItem">;
 
 let storeOverride: NameInviterStore | null = null;
 const memory = new Map<string, NameInviterMemory>();
@@ -42,31 +46,17 @@ function bucketOf(account: string | null): string {
 }
 
 function storageKeyOf(bucket: string): string | null {
-  return bucket === NO_ACCOUNT ? null : `${STORAGE_KEY_PREFIX}${bucket}`;
+  return bucket === NO_ACCOUNT
+    ? null
+    : accountStorageKey(STORAGE_KEY_PREFIX, bucket);
 }
 
 function sessionCopy(bucket: string): NameInviterMemory {
   return memory.get(bucket) ?? { skipped: false, resolved: false };
 }
 
-function webStore(): NameInviterStore | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    // Some embedded webviews throw on property access rather than returning null.
-    return null;
-  }
-}
-
-async function resolveStore(): Promise<NameInviterStore | null> {
-  if (storeOverride) return storeOverride;
-  const web = webStore();
-  if (web) return web;
-  try {
-    return (await import("@react-native-async-storage/async-storage")).default;
-  } catch {
-    return null;
-  }
+function resolveStore(): Promise<NameInviterStore | null> {
+  return resolveDeviceStore(storeOverride);
 }
 
 function parse(raw: string | null | undefined): NameInviterMemory {

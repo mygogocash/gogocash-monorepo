@@ -462,5 +462,11 @@ describe("home service preference store", () => {
     expect(resolveHomeServicePreferenceOwner("")).toBeNull();
     expect(resolveHomeServicePreferenceOwner("a/b")).toBeNull();
     expect(resolveHomeServicePreferenceOwner("x".repeat(129))).toBeNull();
+    // The account scope's fallback for a session without an id (useStorageAccount).
+    expect(resolveHomeServicePreferenceOwner("jwt-sub:firebase-uid_1")).toBe(
+      "jwt-sub:firebase-uid_1",
+    );
+    expect(resolveHomeServicePreferenceOwner("jwt-sub:")).toBeNull();
+    expect(resolveHomeServicePreferenceOwner("other:abc")).toBeNull();
   });
 });
