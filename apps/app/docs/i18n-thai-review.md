@@ -1363,7 +1363,7 @@ These 1582 strings are **mobile-only** copy with no web-catalog equivalent. Thei
 | ☐ | `inviteCodeFieldPlaceholder` | Your friend's invite code | รหัสเชิญของเพื่อน |
 | ☐ | `inviteCodeFieldChecking` | Checking… | กำลังตรวจสอบ… |
 | ☐ | `inviteCodeFieldMissed` | We don't know that code. Check it with your friend. | ไม่พบรหัสนี้ ลองตรวจสอบกับเพื่อนอีกครั้ง |
-| ☐ | `inviteCodeFieldHelp` | Whoever invited you earns a bonus from your shopping. | คนทีชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ |
+| ☐ | `inviteCodeFieldHelp` | Whoever invited you earns a bonus from your shopping. | คนที่ชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ |
 | ☐ | `referralTallyLine` | {count} of {total} friends have shopped | เพื่อน {count} จาก {total} คนเริ่มช้อปแล้ว |
 | ☐ | `referralTallyShopped` | shopped | ช้อปแล้ว |
 | ☐ | `referralTallyNotYet` | not yet | ยังไม่ช้อป |

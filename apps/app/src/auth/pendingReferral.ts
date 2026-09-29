@@ -139,6 +139,13 @@ export type ReferralStore = {
 
 let pending: PendingReferral | null = null;
 let captureStarted = false;
+/**
+ * Whether a signup in this app session spent an invite link's referral. Memory
+ * only, like the You're in latch it is read beside: it answers "did this
+ * brand-new account arrive by a link?" for the screen straight after sign-up,
+ * and a cold start forgets it.
+ */
+let consumedThisSession = false;
 let storeOverride: ReferralStore | null = null;
 
 function webStore(): ReferralStore | null {
@@ -363,7 +370,19 @@ export async function peekPendingReferralId(): Promise<string | null> {
 export async function consumePendingReferralId(): Promise<string | null> {
   const id = await peekPendingReferralId();
   await clearStored();
+  if (id) {
+    consumedThisSession = true;
+  }
   return id;
+}
+
+/**
+ * True once a signup in this app session consumed an invite link's referral.
+ * You're in reads it to decide whether to ask "Did a friend invite you?": a
+ * friend who arrived by a link already sent their inviter at /auth/register.
+ */
+export function wasPendingReferralConsumed(): boolean {
+  return consumedThisSession;
 }
 
 /**
@@ -404,6 +423,7 @@ export function setReferralStoreForTests(store: ReferralStore | null): void {
 export async function resetPendingReferralForTests(): Promise<void> {
   pending = null;
   captureStarted = false;
+  consumedThisSession = false;
   landAnalytics = undefined;
   await clearStored();
   storeOverride = null;

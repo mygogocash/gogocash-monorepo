@@ -73,6 +73,7 @@ export const ANALYTICS_EVENTS = {
   favoriteRemoved: "favorite_removed",
   referralLinkShared: "referral_link_shared",
   referralInviteLanded: "referral_invite_landed",
+  referralInviterNamed: "referral_inviter_named",
   couponViewed: "coupon_viewed",
   couponCopied: "coupon_copied",
   compareKitOpen: "compare_kit_open",

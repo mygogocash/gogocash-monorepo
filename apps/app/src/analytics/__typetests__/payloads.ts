@@ -214,6 +214,11 @@ const referral_invite_landed = {
   link_shape: "ref",
 } satisfies EventPayloadMap["referral_invite_landed"];
 
+const referral_inviter_named = {
+  source: "post_signup",
+  outcome: "named",
+} satisfies EventPayloadMap["referral_inviter_named"];
+
 const coupon_viewed = {
   coupon_id: "coupon-1",
   brand_id: "shop-1",
@@ -313,6 +318,7 @@ void [
   favorite_removed,
   referral_link_shared,
   referral_invite_landed,
+  referral_inviter_named,
   coupon_viewed,
   coupon_copied,
   gogopass_entry_viewed,

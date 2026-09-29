@@ -22,7 +22,6 @@ import { AuthStepTransition } from "./AuthStepTransition";
 import { AuthWelcomeHeaderV2 } from "./AuthWelcomeHeaderV2";
 import { AUTH_V2_TARGET, AuthTextButtonV2 } from "./authV2Parts";
 import type { CustomerAuthV2ViewModel } from "./authV2ViewModel";
-import { InviteCodeFieldV2 } from "./InviteCodeFieldV2";
 
 /** The form column cap on tablets (phones use the full width). */
 const FORM_MAX_WIDTH = 480;
@@ -48,8 +47,9 @@ const CONTENT_BOTTOM_GAP = 32;
  * "Log in or sign up" page. A compact header with Close and a language chip
  * replaces the hero; one Continue; consent stays above Continue and above
  * every provider; LINE, Google and Apple up front with the rest and email
- * under More options; a collapsed invite-code link; "Try another method" on
- * the code step; and no tab bar. Local state here is presentation only (is
+ * under More options; "Try another method" on the code step; and no tab bar.
+ * No invite-code field: a friend without an invite link names their inviter
+ * after sign-up (owner 2026-09-29). Local state here is presentation only (is
  * More options open, is the language sheet open).
  */
 export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
@@ -147,7 +147,6 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
                     ) : null}
                   </View>
                 ) : null}
-                {vm.phase === "phone" ? <InviteCodeFieldV2 {...welcome.invite} /> : null}
               </>
             ) : null
           ) : vm.providers && showProviders ? (

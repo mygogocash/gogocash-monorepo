@@ -327,7 +327,7 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     expect(codes).toHaveLength(webAuthPage.countries.length);
   });
 
-  it("an invite link shows who invited them at the top, and opens the code field pre-filled", async () => {
+  it("an invite link shows who invited them at the top, with no code field to fill", async () => {
     h.pendingReferral = "ABC234";
     h.inviter = { username: "Nok", picture: null };
     renderAuth();
@@ -339,25 +339,44 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     const header = screen.getByTestId("auth-v2-welcome-header");
     expect(precedes(header, screen.getByRole("textbox", { name: "Phone Number" }))).toBe(true);
     expect(header.contains(banner)).toBe(true);
-    expect(
-      (screen.getByRole("textbox", { name: "Your friend's invite code" }) as HTMLInputElement).value,
-    ).toBe("ABC234");
-    expect(captureReferralId).toHaveBeenCalledWith("ABC234");
+    // Owner 2026-09-29: the typed invite code moved to after sign-up. The link's
+    // code is already in the pending store; the banner only reads it.
+    expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
+    expect(captureReferralId).not.toHaveBeenCalled();
     // D3: no welcome-reward copy for the friend.
     expect(document.body.textContent ?? "").not.toMatch(/reward|฿/i);
   });
 
-  it("the invite code link is collapsed and never blocks Continue", () => {
+  it("a raw-id invite link (no six-character code) shows no banner and no lookup", async () => {
+    h.pendingReferral = "0123456789abcdef01234567";
+    h.inviter = { username: "Nok", picture: null };
     renderAuth();
 
-    const toggle = screen.getByRole("button", { name: "Have an invite code?" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByTestId("auth-v2-invite-banner")).toBeNull();
+  });
+
+  it("the sign-in screen has no invite code field, and Continue never waits on one", () => {
+    renderAuth();
+
+    expect(screen.queryByRole("button", { name: "Have an invite code?" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
+    expect(screen.queryByTestId("auth-v2-invite-field")).toBeNull();
     fillValidPhoneAndConsent();
     expect(isDisabled(screen.getByRole("button", { name: "Continue" }))).toBe(false);
+  });
 
-    fireEvent.click(toggle);
-    expect(screen.getByRole("textbox", { name: "Your friend's invite code" })).toBeTruthy();
+  it("the classic v2 and legacy sign-in screens have no invite code field either", () => {
+    const { unmount } = renderAuth({ welcomeV2: false });
+    expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
+    expect(screen.queryByText("Have an invite code from a friend?")).toBeNull();
+    unmount();
+
+    renderAuth({ presentation: "legacy", welcomeV2: false });
+    expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
+    expect(screen.queryByText("Have an invite code from a friend?")).toBeNull();
   });
 
   it("the code step offers Try another method back to the phone and providers", () => {

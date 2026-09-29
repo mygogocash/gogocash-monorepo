@@ -26,6 +26,7 @@ import {
   webWalletTransactionTabs,
   webWithdrawMethodPage,
 } from "@mobile/design/webDesignParity";
+import { NAME_INVITER_COPY } from "@mobile/referral/nameInviterCopy";
 
 // Phase 3 screen keying guards the one failure mode `tc()` wrapping can hit silently: a screen wraps an
 // English string that has NO catalog match, so Thai mode falls back to English with no error. For each
@@ -872,6 +873,12 @@ describe("i18n screen copy coverage — Daily Bonus card", () => {
       "Could not play the ad. Please try again.",
       "Bonus ads are not available on this build.",
     ]);
+  });
+});
+
+describe("i18n screen copy coverage — name your inviter after sign-up", () => {
+  it("translates the post-signup card and the Referral page row", () => {
+    expectAllTranslatedToThaiAndVietnamese(Object.values(NAME_INVITER_COPY));
   });
 });
 

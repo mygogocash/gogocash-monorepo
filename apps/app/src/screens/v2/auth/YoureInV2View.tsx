@@ -1,7 +1,9 @@
-import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { type GradientFillStop } from "@mobile/components/GradientFill";
+import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { IllustrationCard } from "@mobile/components/v2/IllustrationCard";
 import { ServiceArt } from "@mobile/components/v2/serviceArt/ServiceArt";
 import { SparkleField, type SparkleSpec } from "@mobile/components/v2/SparkleField";
@@ -46,6 +48,11 @@ export type YoureInV2ViewProps = {
   firstName: string | undefined;
   onStartShopping(): void;
   onSetUpPayout(): void;
+  /**
+   * "Did a friend invite you?" for a new member who did not arrive by an
+   * invite link. The route decides and builds it; this view only places it.
+   */
+  inviterSlot?: ReactNode;
 };
 
 /*
@@ -61,7 +68,12 @@ export type YoureInV2ViewProps = {
  * is decorative; the greeting is the screen's header. Nothing animates, so
  * Reduce Motion needs no special case, and the page scrolls at large text.
  */
-export function YoureInV2View({ firstName, onStartShopping, onSetUpPayout }: YoureInV2ViewProps) {
+export function YoureInV2View({
+  firstName,
+  onStartShopping,
+  onSetUpPayout,
+  inviterSlot,
+}: YoureInV2ViewProps) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const insets = useSafeAreaInsets();
@@ -76,7 +88,8 @@ export function YoureInV2View({ firstName, onStartShopping, onSetUpPayout }: You
 
   return (
     <View style={[styles.root, { backgroundColor: surfaces.page }]} testID="youre-in-screen">
-      <ScrollView
+      {/* Keyboard-aware: the inviter card below has a text field. */}
+      <KeyboardAwareScreen
         contentContainerStyle={[
           styles.content,
           { paddingBottom: insets.bottom + v2Space.xl, paddingTop: insets.top + v2Space.xl },
@@ -122,6 +135,8 @@ export function YoureInV2View({ firstName, onStartShopping, onSetUpPayout }: You
             {tc("You're ready to earn cashback.")}
           </Text>
 
+          {inviterSlot ? <View style={styles.inviterSlot}>{inviterSlot}</View> : null}
+
           <View style={styles.actions}>
             <AuthPrimaryButtonV2
               disabled={false}
@@ -140,7 +155,7 @@ export function YoureInV2View({ firstName, onStartShopping, onSetUpPayout }: You
             </Text>
           </View>
         </View>
-      </ScrollView>
+      </KeyboardAwareScreen>
     </View>
   );
 }
@@ -187,6 +202,9 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     marginTop: v2Space.xs,
     textAlign: "center",
+  },
+  inviterSlot: {
+    marginTop: v2Space.module,
   },
   actions: {
     gap: v2Space.xs,

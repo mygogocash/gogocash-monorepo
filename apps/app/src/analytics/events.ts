@@ -23,6 +23,8 @@ import {
   type CashbackActivationLastStage,
   type GoLinkPasteStatus,
   type GoLinkUnmatchedReason,
+  type ReferralInviterNamedOutcome,
+  type ReferralInviterNamedSource,
 } from "@gogocash/analytics-schema";
 
 import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
@@ -877,6 +879,20 @@ export function trackReferralInviteLanded(
       link_shape: args.linkShape,
     }),
   );
+}
+
+/**
+ * A friend named (or tried to name) their inviter by code after sign-up. The
+ * source and how it ended only: never the typed code or who it belongs to.
+ */
+export function trackReferralInviterNamed(args: {
+  source: ReferralInviterNamedSource;
+  outcome: ReferralInviterNamedOutcome;
+}): void {
+  trackClientEvent(ANALYTICS_EVENTS.referralInviterNamed, {
+    source: args.source,
+    outcome: args.outcome,
+  });
 }
 
 export function trackCouponViewed(

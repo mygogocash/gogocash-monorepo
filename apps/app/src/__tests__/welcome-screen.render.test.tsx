@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -68,6 +68,15 @@ vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
 
 import WelcomeRoute from "../../app/welcome";
 import {
+  captureReferralId,
+  consumePendingReferralId,
+  resetPendingReferralForTests,
+} from "@mobile/auth/pendingReferral";
+import {
+  resetNameInviterMemoryForTests,
+  setNameInviterStoreForTests,
+} from "@mobile/referral/nameInviterMemory";
+import {
   isConsentPromptBlocked,
   resetConsentPromptBlockersForTests,
 } from "@mobile/pdpa/consentPromptBlockers";
@@ -78,7 +87,17 @@ import {
   resetYoureInLatchForTests,
 } from "@mobile/screens/v2/auth/youreInLatch";
 
-beforeEach(() => {
+beforeEach(async () => {
+  await resetPendingReferralForTests();
+  // A fresh device for "Did a friend invite you?" (never the shared localStorage).
+  const stored = new Map<string, string>();
+  setNameInviterStoreForTests({
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => {
+      stored.set(key, value);
+    },
+  });
+  resetNameInviterMemoryForTests();
   resetConsentPromptBlockersForTests();
   resetYoureInLatchForTests();
   // The sign-in that just created this account (CustomerAuthScreen).
@@ -229,5 +248,27 @@ describe("/welcome route", () => {
     markYoureInDue();
     render(createElement(WelcomeRoute));
     expect(screen.getByTestId("welcome-loading")).toBeTruthy();
+  });
+
+  it("a new member who came without an invite link is asked who invited them (skippable)", async () => {
+    render(createElement(WelcomeRoute));
+
+    expect(await screen.findByTestId("name-inviter-card")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Did a friend invite you?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
+    // The primary action is still there, and still Start shopping.
+    expect(screen.getByRole("button", { name: "Start shopping" })).toBeTruthy();
+  });
+
+  it("a new member whose signup spent an invite link's referral is not asked again", async () => {
+    // What CustomerAuthScreen does for an is_new_user signup that sent referral_id.
+    expect(captureReferralId("ABC234")).toBe(true);
+    await expect(consumePendingReferralId()).resolves.toBe("ABC234");
+
+    render(createElement(WelcomeRoute));
+    expect(screen.getByRole("heading", { name: "Welcome to GoGoCash, Nok" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("name-inviter-card")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId("name-inviter-card")).toBeNull();
   });
 });

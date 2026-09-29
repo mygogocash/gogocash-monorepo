@@ -29,7 +29,10 @@ import {
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
 import { isReferralResourceBlocking } from "@mobile/auth/referralInviteUrl";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
+import { NameInviterCard } from "@mobile/referral/NameInviterCard";
+import { canStillNameInviter } from "@mobile/referral/nameInviterEligibility";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -102,6 +105,21 @@ export function CustomerReferralScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const inviteLink = useReferralInviteLink();
+  const authGuard = useAuthGuardSession();
+  // Same cached query useReferralInviteLink reads above: no extra request.
+  const profileResource = useCustomerAccountResource({
+    fixtureData: null,
+    resourceId: "profile",
+  });
+  // Hidden while the profile loads (no flash of a row that then vanishes) and
+  // when it already says the answer would be refused. A profile that failed
+  // or says nothing keeps the row; the API decides on Confirm.
+  const inviterQuestionOpen =
+    profileResource.status !== "loading" &&
+    canStillNameInviter(
+      profileResource.status === "ready" ? profileResource.data : null,
+      new Date(),
+    );
   const referralResource = useCustomerAccountResource({
     fixtureData: webReferralPage,
     resourceId: "referral",
@@ -152,6 +170,15 @@ export function CustomerReferralScreen() {
         referralCode={inviteLink.referralCode}
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} resource={referralResource} />
+      {/* "Have an invite code?" (owner 2026-09-29): the friend's own later
+          answer to who invited them, for a member who skipped it after sign-up
+          or found the code afterwards. Signed-in only; it hides itself once
+          answered or once the API says it can no longer be asked, and is not
+          offered when the profile already has an inviter or is past the
+          30-day window. */}
+      {authGuard.ready && authGuard.isAuthed && inviterQuestionOpen ? (
+        <NameInviterCard source="referral_page" />
+      ) : null}
       <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}

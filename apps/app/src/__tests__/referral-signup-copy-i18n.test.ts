@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { NAME_INVITER_COPY } from "@mobile/referral/nameInviterCopy";
 
 /**
  * #2245 — every user-facing string added by #2208 (referral) and #2212 (email
@@ -90,5 +91,40 @@ describe("translateCopy placeholder substitution", () => {
     expect(translateCopy("{name} invited you", "en", { name: "{name}" })).toBe(
       "{name} invited you",
     );
+  });
+});
+
+/**
+ * "Did a friend invite you?" (owner 2026-09-29) replaced the typed code field on
+ * sign-in. Every sentence it can show, refusals included, needs Thai and
+ * Vietnamese: the API sends reasons only, never wording.
+ */
+describe("name-your-inviter copy", () => {
+  const strings = Object.values(NAME_INVITER_COPY);
+
+  it.each(strings)("translates %j to Thai and Vietnamese", (english) => {
+    expect(translateCopy(english, "th")).not.toBe(english);
+    expect(translateCopy(english, "vi")).not.toBe(english);
+  });
+
+  it.each(strings)(
+    "keeps every placeholder in the %j translations",
+    (english) => {
+      const placeholders = english.match(/\{[a-z]+\}/gi) ?? [];
+      for (const locale of ["th", "vi"] as const) {
+        for (const placeholder of placeholders) {
+          expect(translateCopy(english, locale)).toContain(placeholder);
+        }
+      }
+    },
+  );
+
+  it("the Thai help line reads คนที่ (not the typo คนที)", () => {
+    const thai = translateCopy(
+      "Whoever invited you earns a bonus from your shopping.",
+      "th",
+    );
+    expect(thai).toContain("คนที่ชวนคุณ");
+    expect(thai).not.toMatch(/คนทีชวน/);
   });
 });
