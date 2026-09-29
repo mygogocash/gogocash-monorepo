@@ -6472,19 +6472,7 @@
       "file": "src/components/quest/QuestTable.tsx",
       "rule": "color",
       "token": "text-amber-200",
-      "count": 9
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-amber-300",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-amber-800",
-      "count": 8
+      "count": 1
     },
     {
       "file": "src/components/quest/QuestTable.tsx",
@@ -6496,151 +6484,703 @@
       "file": "src/components/quest/QuestTable.tsx",
       "rule": "color",
       "token": "text-brand-600",
-      "count": 5
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-emerald-200",
       "count": 1
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-emerald-800",
-      "count": 1
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-gray-200",
-      "count": 5
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 75
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 13
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-red-200",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-red-400",
-      "count": 4
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-success-300",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-success-400",
-      "count": 4
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-success-700",
-      "count": 4
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-success-800",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-warning-300",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-warning-400",
-      "count": 4
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-warning-500",
-      "count": 1
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-warning-600",
-      "count": 1
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "color",
-      "token": "text-warning-700",
-      "count": 4
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "size",
-      "token": "text-[10px]",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "size",
-      "token": "text-[11px]",
-      "count": 3
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "size",
-      "token": "text-2xl",
-      "count": 2
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "size",
-      "token": "text-base",
-      "count": 4
-    },
-    {
-      "file": "src/components/quest/QuestTable.tsx",
-      "rule": "size",
-      "token": "text-lg",
-      "count": 5
     },
     {
       "file": "src/components/quest/QuestTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 85
+      "count": 3
     },
     {
-      "file": "src/components/quest/QuestTable.tsx",
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 3
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "color",
+      "token": "text-red-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "color",
+      "token": "text-success-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "color",
+      "token": "text-success-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "color",
+      "token": "text-warning-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "color",
+      "token": "text-warning-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
       "rule": "size",
-      "token": "text-theme-xs",
+      "token": "text-[10px]",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "size",
+      "token": "text-[11px]",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestBannerSlots.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 3
+    },
+    {
+      "file": "src/components/quest/questTable/QuestDetailTabList.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestDetailTabList.tsx",
+      "rule": "size",
+      "token": "text-xs",
       "count": 2
     },
     {
-      "file": "src/components/quest/QuestTable.tsx",
+      "file": "src/components/quest/questTable/QuestEditorDialogs.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorDialogs.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorDialogs.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 7
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorDialogs.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 3
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorDialogs.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 10
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorDialogs.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 48
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorHeader.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorHeader.tsx",
+      "rule": "color",
+      "token": "text-red-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorHeader.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestEditorHeader.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 7
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-red-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-success-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-success-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-success-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-success-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-warning-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-warning-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "color",
+      "token": "text-warning-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 4
+    },
+    {
+      "file": "src/components/quest/questTable/QuestGeneralStep.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 8
+    },
+    {
+      "file": "src/components/quest/questTable/QuestLeaderboardPanel.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestLeaderboardPanel.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestLeaderboardPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 4
+    },
+    {
+      "file": "src/components/quest/questTable/QuestLeaderboardPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestLeaderboardPanel.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 7
+    },
+    {
+      "file": "src/components/quest/questTable/QuestLeaderboardPanel.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "color",
+      "token": "text-brand-600",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 6
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "size",
+      "token": "text-[11px]",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "size",
+      "token": "text-base",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 10
+    },
+    {
+      "file": "src/components/quest/questTable/QuestListView.tsx",
+      "rule": "size",
+      "token": "text-theme-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-amber-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-emerald-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-emerald-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 8
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "color",
+      "token": "text-red-400",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 11
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRevisionPanel.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 5
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardDistributionCard.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardDistributionCard.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 6
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardDistributionCard.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 5
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardDistributionCard.tsx",
+      "rule": "size",
+      "token": "text-theme-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardDistributionCard.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 5
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-brand-600",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 7
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-success-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-success-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-success-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-success-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-warning-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-warning-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "color",
+      "token": "text-warning-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "size",
+      "token": "text-[10px]",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "size",
+      "token": "text-2xl",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "size",
+      "token": "text-base",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "size",
+      "token": "text-lg",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 8
+    },
+    {
+      "file": "src/components/quest/questTable/QuestRewardsStep.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestStepFooter.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 3
+    },
+    {
+      "file": "src/components/quest/questTable/QuestStepFooter.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 3
+    },
+    {
+      "file": "src/components/quest/questTable/questTableDrafts.ts",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/questTableDrafts.ts",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-success-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-success-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-warning-400",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "color",
+      "token": "text-warning-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "size",
+      "token": "text-[11px]",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "size",
+      "token": "text-base",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTableUi.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 3
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskConfigFields.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 7
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskConfigFields.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 5
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskConfigFields.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 5
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskRow.tsx",
+      "rule": "color",
+      "token": "text-amber-300",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskRow.tsx",
+      "rule": "color",
+      "token": "text-brand-600",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskRow.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 11
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskRow.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 5
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskRow.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 9
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTaskRow.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 10
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-amber-200",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-amber-800",
+      "count": 2
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-gray-700",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-red-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-warning-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "color",
+      "token": "text-warning-600",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "size",
+      "token": "text-2xl",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "size",
+      "token": "text-base",
+      "count": 1
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 7
+    },
+    {
+      "file": "src/components/quest/questTable/QuestTasksStep.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
     },
     {
       "file": "src/components/quest/QuestTaskBrandSelect.tsx",

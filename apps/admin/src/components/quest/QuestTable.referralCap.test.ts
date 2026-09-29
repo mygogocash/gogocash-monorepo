@@ -12,6 +12,7 @@ import {
   validateTaskConfig,
 } from "./QuestTable";
 import { questTaskErrors, type TaskDraft } from "./questTaskEditor";
+import { readQuestTableSource } from "./__tests__/questTableSource";
 
 /**
  * #2819 (owner decision D1): referral points are capped per inviter again.
@@ -29,7 +30,7 @@ import { questTaskErrors, type TaskDraft } from "./questTaskEditor";
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const questTableSource = readFileSync(resolve(here, "QuestTable.tsx"), "utf8");
+const questTableSource = readQuestTableSource();
 const apiPointDir = resolve(
   here,
   "..",

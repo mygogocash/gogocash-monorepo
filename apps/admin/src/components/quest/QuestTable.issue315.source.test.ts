@@ -1,10 +1,8 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const source = readFileSync(
-  new URL("./QuestTable.tsx", import.meta.url),
-  "utf8",
-);
+import { readQuestTableSource } from "./__tests__/questTableSource";
+
+const source = readQuestTableSource();
 
 describe("QuestTable issue #315 contract", () => {
   it("uses a read-only derived status and one combined save action", () => {

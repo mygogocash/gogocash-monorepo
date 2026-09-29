@@ -10,7 +10,7 @@ const remainingTables = [
   "src/components/banner/BannerInactiveSlotsSection.tsx",
   "src/components/category/CategoryTable.tsx",
   "src/components/policy/PolicyTable.tsx",
-  "src/components/quest/QuestTable.tsx",
+  "src/components/quest/questTable/QuestListView.tsx",
   "src/components/partners/PartnersTable.tsx",
   "src/components/membership/MembershipManagement.tsx",
   "src/components/subscription/SubscriptionManagement.tsx",
