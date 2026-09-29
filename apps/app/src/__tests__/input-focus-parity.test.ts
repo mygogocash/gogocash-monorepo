@@ -3,10 +3,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
 function readMobileFile(relativePath: string): string {
+  // The payout form's inputs and their styles live in files split out of the screen.
+  if (relativePath === "src/screens/CustomerMoneyActionScreen.tsx") {
+    return readCustomerMoneyActionSources(mobileRoot);
+  }
   return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 }
 
@@ -102,7 +108,7 @@ describe("input focus parity", () => {
  */
 const WRAPPER_CLIP_FIELD_STYLES = [
   { file: "src/screens/CustomerGoLinkScreen.tsx", styleName: "inputShell" },
-  { file: "src/screens/CustomerMoneyActionScreen.tsx", styleName: "inputBox" },
+  { file: "src/screens/customerMoneyAction/moneyActionStyles.ts", styleName: "inputBox" },
   // App-wide sweep (search boxes + the withdraw select bar) — same rounded-wrapper structure.
   { file: "src/components/DesktopHeaderSearch.tsx", styleName: "shell" },
   { file: "src/screens/home/customerHomeStyles.ts", styleName: "searchPill" },
@@ -111,7 +117,7 @@ const WRAPPER_CLIP_FIELD_STYLES = [
   { file: "src/screens/discovery/customerDiscoveryStyles.ts", styleName: "productDiscoverySearchBox" },
   { file: "src/screens/discovery/customerDiscoveryStyles.ts", styleName: "categorySearchBox" },
   { file: "src/screens/CustomerCategoryDetailScreen.tsx", styleName: "searchBox" },
-  { file: "src/screens/CustomerMoneyActionScreen.tsx", styleName: "selectBar" },
+  { file: "src/screens/customerMoneyAction/moneyActionWithdrawStyles.ts", styleName: "selectBar" },
 ] as const;
 
 describe("rounded input wrappers clip to their radius (no focus-corner horns)", () => {

@@ -182,9 +182,23 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/home/DesktopGoLinkBanner.tsx",
     why: "Desktop-only banner field; the default is a mobile call.",
   },
+  // Withdraw and payout-method text boxes live in the sections split out of
+  // CustomerMoneyActionScreen.
   {
-    file: "src/screens/CustomerMoneyActionScreen.tsx",
+    file: "src/screens/customerMoneyAction/WithdrawAmountSection.tsx",
+    why: "Withdraw amount: the large centered money field, not a default box.",
+  },
+  {
+    file: "src/screens/customerMoneyAction/WithdrawMethodField.tsx",
+    why: "Withdraw MiniPay address: shares the amount field's style; heights pinned by withdraw-field-height-parity.",
+  },
+  {
+    file: "src/screens/customerMoneyAction/WithdrawCouponCard.tsx",
     why: "Withdraw: heights already pinned to this same reference by withdraw-field-height-parity.",
+  },
+  {
+    file: "src/screens/customerMoneyAction/PayoutMethodForms.tsx",
+    why: "Add/Edit payout method: heights already pinned to this same reference by withdraw-field-height-parity.",
   },
   // v2 sign-in (Gojek pattern, 2026-09-27): underline fields rather than boxes,
   // so there is no box shape to match. Listed until the browser check lands.

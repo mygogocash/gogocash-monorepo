@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
@@ -97,9 +99,8 @@ describe("posthog native config > env and dependencies", () => {
     const gateNative = readMobileFile(
       "src/analytics/SessionReplayGate.native.tsx",
     );
-    const moneyScreen = readMobileFile(
-      "src/screens/CustomerMoneyActionScreen.tsx",
-    );
+    // The money fields render in the sections split out of the screen.
+    const moneyScreen = readCustomerMoneyActionSources(mobileRoot);
 
     expect(appProviders).toContain("SessionReplayGate");
     expect(gateWeb).toContain("usePathname");

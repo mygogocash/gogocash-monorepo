@@ -1,7 +1,8 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 
 /*
  * Add/Edit Withdrawal Method adopts the locked sub-page layout (ProfileSubPageFrame).
@@ -15,10 +16,8 @@ import { describe, expect, it } from "vitest";
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
-const source = fs.readFileSync(
-  path.join(mobileRoot, "src/screens/CustomerMoneyActionScreen.tsx"),
-  "utf8",
-);
+// The screen plus the sections and styles split out of it (screens/customerMoneyAction/).
+const source = readCustomerMoneyActionSources(mobileRoot);
 
 describe("Add/Edit Withdrawal Method — locked sub-page layout", () => {
   it("phone > given the add/edit form > then it renders inside the shared frame", () => {
@@ -81,9 +80,10 @@ describe("Add/Edit Withdrawal Method — edit is not add", () => {
     expect(source).not.toContain('tc("Update Payout Method")');
     expect(source).not.toContain('tc("Save Payout Method")');
     expect(source).toContain("payoutActionsRow");
-    expect(source).toMatch(
-      /onPress=\{goBackToOrigin\}[\s\S]{0,200}tc\("Cancel"\)/,
-    );
+    // Cancel is PayoutMethodActions (screens/customerMoneyAction/); the screen hands
+    // it goBackToOrigin.
+    expect(source).toContain("onCancel={goBackToOrigin}");
+    expect(source).toMatch(/onPress=\{onCancel\}[\s\S]{0,200}tc\("Cancel"\)/);
     expect(source).toMatch(/tc\("Save"\)/);
   });
 
@@ -129,8 +129,9 @@ describe("Withdraw — locked sub-page layout on phone", () => {
   it("title > the phone body no longer repeats what the back row says", () => {
     // Desktop has no back row — the persistent rail navigates — so the in-body heading
     // is kept there rather than deleted.
+    expect(source).toMatch(/isDesktop \? <WithdrawScreenTitle \/> : null/);
     expect(source).toMatch(
-      /isDesktop \? \(\s*<Text style=\{styles\.withdrawScreenTitle\}>/,
+      /export function WithdrawScreenTitle\(\)[\s\S]{0,300}<Text style=\{styles\.withdrawScreenTitle\}>/,
     );
   });
 

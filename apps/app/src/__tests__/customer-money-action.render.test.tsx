@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -55,6 +54,7 @@ import {
   shouldStackWithdrawMyCashbackToggle,
 } from "@mobile/screens/CustomerMoneyActionScreen";
 import { scannableAnalyticsPayload } from "../test-support/analyticsPayloadScan";
+import { readCustomerMoneyActionSources } from "../test-support/customerMoneyActionSource";
 
 // Bug-hunt fixes for CustomerMoneyActionScreen:
 //  #2 — withdrawal amount was parsed with raw parseFloat ("1,500.00" -> 1, "500abc" -> 500).
@@ -69,12 +69,10 @@ import { scannableAnalyticsPayload } from "../test-support/analyticsPayloadScan"
 // Skeleton/RefreshControl are intentionally NOT adopted: this is a form/action surface, not a
 // data list. The screen has no Animated timelines and no icon-only sub-44px button (the back
 // control is a full-width >=44px text action), so reduce-motion + hitSlop have no target here.
-const moneyActionSource = readFileSync(
-  resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    "../screens/CustomerMoneyActionScreen.tsx",
-  ),
-  "utf8",
+// The screen plus the sections, styles and copy split out of it
+// (src/screens/customerMoneyAction/).
+const moneyActionSource = readCustomerMoneyActionSources(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
 );
 
 function renderWithdrawScreen() {

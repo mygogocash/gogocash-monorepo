@@ -95,7 +95,7 @@ describe("the style block scanner", () => {
     // keeps this honest: the scanner cannot vouch for itself.
     for (const [file, expected] of [
       ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaDangerButton"],
-      ["src/screens/CustomerMoneyActionScreen.tsx", "radioOuter"],
+      ["src/screens/customerMoneyAction/moneyActionStyles.ts", "radioOuter"],
       ["src/screens/CustomerMissingOrdersScreen.tsx", "formPanel"],
       ["src/components/PayoutMethodCard.tsx", "seal"],
       ["src/components/PayoutMethodCard.tsx", "topRow"],
