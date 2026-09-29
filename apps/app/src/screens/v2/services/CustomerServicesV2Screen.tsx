@@ -156,7 +156,7 @@ export function CustomerServicesV2Screen() {
   const insets = useSafeAreaInsets();
   const services = useCustomerServices();
   const openService = useOpenService();
-  const { preference } = useHomeServicePreference();
+  const { preference, ready: preferenceReady } = useHomeServicePreference();
   const [editing, setEditing] = useState(false);
   const shortcuts = useMemo(
     () => yourServices(services, preference),
@@ -172,7 +172,9 @@ export function CustomerServicesV2Screen() {
   const limitNote = tc("You can pin up to {count} services", {
     count: HOME_SERVICE_SLOTS,
   });
-  const canEdit = shortcuts.length > 0;
+  // Edit only once the saved order is read: an edit built on the default list
+  // before then would overwrite the member's saved order.
+  const canEdit = preferenceReady && shortcuts.length > 0;
 
   return (
     <AccountPageShell activeRouteId="home" contentEdgeToEdge title={tc("All services")}>
