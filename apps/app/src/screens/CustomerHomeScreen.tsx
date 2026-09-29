@@ -1,6 +1,7 @@
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
+import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
 import { HomeServiceLauncher } from "./home/HomeServiceLauncher";
 import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
 import { HOME_V2_GREETING_ROW, HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
@@ -1033,12 +1034,14 @@ function HomeScrollFrame({ children, offsetTop }: { children: ReactNode; offsetT
 
 function HomeServices({ showsAds }: { showsAds: boolean }) {
   const services = useCustomerServices();
+  // "Your services" order from All services (device preference); none = default grid.
+  const { preference } = useHomeServicePreference();
   return <>
     <View style={{ marginTop: homeV2CashbackCardOffset(!showsAds), paddingHorizontal: v2Space.gutter }}>
       <HomeCashbackSummary referral={services.find((service) => service.id === "referral")} />
     </View>
     <View style={{ marginTop: -v2Space.xs, paddingHorizontal: v2Space.gridGutter }}>
-      <HomeServiceLauncher entranceKey="home-v2:services" services={resolveHomeCustomerServices(services)} />
+      <HomeServiceLauncher entranceKey="home-v2:services" services={resolveHomeCustomerServices(services, preference)} />
     </View>
     {/* Owner 2026-09-27: v2 Home drops the "Pick a shop, then tap Shop Now" CTA
         (the Shop tile and promotions carry that job); desktop keeps it. */}

@@ -77,6 +77,7 @@ export {
   StubIcon as PencilSimple,
   StubIcon as PencilSimpleLine,
   StubIcon as Phone,
+  StubIcon as Minus,
   StubIcon as Plus,
   StubIcon as PlusSquare,
   StubIcon as Pulse,

@@ -86,9 +86,38 @@ export const HOME_SERVICE_SLOTS = 7;
 // It therefore never fills a Home grid slot either.
 const HOME_GRID_EXCLUDED = new Set(["membership"]);
 
+/** A service a member may pin to Home: never GoGoPass, never More itself. */
+export function isHomePinnableService(id: string): boolean {
+  return id !== "more" && !HOME_GRID_EXCLUDED.has(id);
+}
+
+/**
+ * Home grid for a member's saved order ("Your services" on All services).
+ *
+ * Takes the saved ids IN ORDER that `services` still contains — `services` is
+ * resolveCustomerServices' output, so country, platform, product-access and
+ * flag policy already hold and a saved id can never make a hidden service
+ * visible — skips GoGoPass, More, unknown ids and duplicates, and stops at
+ * HOME_SERVICE_SLOTS. More is always appended last. With no saved order, or
+ * one where nothing is still eligible, Home keeps today's default grid.
+ */
 export function resolveHomeCustomerServices(
   services: readonly CustomerServiceEntry[],
+  preference?: readonly string[] | null,
 ): readonly CustomerServiceEntry[] {
+  if (preference && preference.length > 0) {
+    const byId = new Map(services.map((service) => [service.id, service]));
+    const picked: CustomerServiceEntry[] = [];
+    const seen = new Set<string>();
+    for (const id of preference) {
+      if (picked.length >= HOME_SERVICE_SLOTS) break;
+      const service = byId.get(id);
+      if (!service || seen.has(id) || !isHomePinnableService(id)) continue;
+      seen.add(id);
+      picked.push(service);
+    }
+    if (picked.length > 0) return [...picked, entry("more", "More", "/services")];
+  }
   const primary = new Set([
     "shop",
     "travel",
