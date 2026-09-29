@@ -247,6 +247,20 @@ describe('toCouponFlashSaleItem', () => {
     ).toBe('Shopee');
   });
 
+  it('names the card without partner programme text (#2839)', () => {
+    expect(
+      toCouponFlashSaleItem(
+        couponRow(),
+        offerRow({ offer_name_display: 'Shopee TH (KOL) - CPS' }),
+      )?.brandName,
+    ).toBe('Shopee');
+    expect(
+      toBrandFlashSaleItem(
+        offerRow({ offer_name_display: '', offer_name: 'Adidas MY - CPS' }),
+      ),
+    ).toMatchObject({ brandName: 'Adidas', title: 'Adidas' });
+  });
+
   it('skips a coupon with no usable title or brand name', () => {
     expect(
       toCouponFlashSaleItem(couponRow({ name: '   ' }), offerRow()),

@@ -14,6 +14,7 @@ import {
 } from 'src/point/schemas/referral-programme.schema';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
   ReferralClaim,
@@ -120,6 +121,10 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       // imports THIS module — the dependency would be a cycle.
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       { name: Quest.name, schema: QuestSchema },
+      // Read-only here (#2839): the customer progress read names a task's
+      // shop after its linked Brand. QuestTaskProgressService injects it
+      // @Optional(); quest-task-engine.brand-model.module.spec asserts it.
+      { name: Brand.name, schema: BrandSchema },
       // Read-only here (#2819 C2): QuestTaskProgressService asks it how a
       // friend's inviter was established before paying their referral. It is
       // @Optional() there, so a missing entry would silently pay inviter-word

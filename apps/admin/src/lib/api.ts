@@ -1929,6 +1929,22 @@ class ApiClient {
     );
   }
 
+  /**
+   * Delete (switch off) a brand. The API refuses with a 409
+   * `BRAND_DELETE_BLOCKED` while the brand still has links or an active
+   * grouping; `force` (superadmin only) deletes anyway and is audited (#2875).
+   */
+  async deleteBrand(
+    brandId: string,
+    options: { force?: boolean } = {},
+  ): Promise<{ id: string; disabled: true; forced?: true }> {
+    const query = options.force ? "?force=true" : "";
+    return this.request<{ id: string; disabled: true; forced?: true }>(
+      `/brand/${encodeURIComponent(brandId)}${query}`,
+      { method: "DELETE" },
+    );
+  }
+
   async listBrandGroupings(
     country: string,
   ): Promise<{ data: BrandGroupingRecord[] }> {

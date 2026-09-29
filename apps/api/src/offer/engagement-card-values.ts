@@ -3,6 +3,7 @@ import {
   type EngagementPromoValue,
 } from '@gogocash/contracts';
 
+import { resolveCustomerOfferName } from './offer-display-name';
 import { parseOptionalNumber } from './public-coupon-eligibility';
 
 /**
@@ -83,13 +84,19 @@ export function couponPromoValue(coupon: Row): EngagementPromoValue | null {
 /**
  * The name a card shows for a brand: the linked, enabled Brand's
  * `brand_name` first (the same Brand that supplies the card's logo and
- * cover), then the offer's display name, then its catalogue name. '' when
- * none is usable, and the caller drops the card.
+ * cover), then the offer's display name, then its catalogue name — the last
+ * two without partner programme text ("Adidas MY - CPS" -> "Adidas", #2839),
+ * exactly as the browse and shop reads show them. '' when none is usable, and
+ * the caller drops the card.
  */
 export function engagementBrandName(offer: Row, brand?: Row | null): string {
-  return (
-    boundedCardText(brand?.brand_name) ||
-    boundedCardText(offer.offer_name_display) ||
-    boundedCardText(offer.offer_name)
+  const text = (value: unknown) =>
+    typeof value === 'string' ? value : undefined;
+  return boundedCardText(
+    resolveCustomerOfferName({
+      brandName: text(brand?.brand_name),
+      offer_name_display: text(offer.offer_name_display),
+      offer_name: text(offer.offer_name),
+    }),
   );
 }

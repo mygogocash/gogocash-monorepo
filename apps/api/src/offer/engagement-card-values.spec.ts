@@ -61,6 +61,22 @@ describe('engagementBrandName', () => {
     expect(engagementBrandName({}, { brand_name: 42 })).toBe('');
   });
 
+  it('drops partner programme text from the display and catalogue names (#2839)', () => {
+    expect(
+      engagementBrandName({ offer_name_display: 'Adidas MY - CPS' }, null),
+    ).toBe('Adidas');
+    expect(
+      engagementBrandName({ offer_name: 'Shopee TH (KOL) - CPS' }, null),
+    ).toBe('Shopee');
+    // The linked Brand still wins over any cleaned partner name.
+    expect(
+      engagementBrandName(
+        { offer_name_display: 'Uniqlo MY - CPS' },
+        { brand_name: 'UNIQLO' },
+      ),
+    ).toBe('UNIQLO');
+  });
+
   it('caps a long name at 160 code points', () => {
     const name = engagementBrandName({ offer_name_display: 'ก'.repeat(200) });
     expect(Array.from(name)).toHaveLength(160);
