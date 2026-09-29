@@ -208,18 +208,54 @@ afterEach(() => {
 });
 
 describe("Welcome v2 auth (merged Log in or sign up)", () => {
-  it("replaces the hero with a compact header: Log in or sign up, one-account subtitle", () => {
+  it("replaces the hero with a brand band and a sheet: Log in or sign up, one-account subtitle", () => {
     renderAuth();
 
     expect(screen.getByTestId("login-screen")).toBeTruthy();
     expect(screen.getByTestId("auth-v2-welcome-header")).toBeTruthy();
     expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Log in or sign up" })).toBeTruthy();
+    const sheet = screen.getByTestId("auth-v2-sheet");
+    const title = screen.getByRole("heading", { name: "Log in or sign up" });
+    expect(sheet.contains(title)).toBe(true);
+    expect(sheet.contains(screen.getByTestId("auth-card"))).toBe(true);
     expect(screen.getByText("One account for cashback at every brand.")).toBeTruthy();
     expect(screen.queryByText("Welcome to GoGoCash!")).toBeNull();
     // Preserved hooks for e2e and Maestro.
     expect(screen.getByTestId("auth-card").getAttribute("aria-label")).toBe("Sign in form");
     expect(screen.getByText("Phone number")).toBeTruthy();
+  });
+
+  it("the band carries the headline and three checks as one list, above the sheet", () => {
+    renderAuth();
+
+    const band = screen.getByTestId("auth-v2-welcome-header");
+    const headline = within(band).getByRole("heading", {
+      name: "Get paid back every time you shop",
+    });
+    expect(headline).toBeTruthy();
+    const list = within(band).getByRole("list");
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Cashback at 10,000 brands", "Free to join", "Withdraw to your bank"]);
+    // The mark is decorative: hidden from assistive tech, no new asset.
+    expect(screen.getByTestId("auth-v2-band-logo").closest("[aria-hidden]")).toBeTruthy();
+    expect(precedes(band, screen.getByTestId("auth-v2-sheet"))).toBe(true);
+    // Close and language sit on the band, labelled, with 44pt targets.
+    expect(band.contains(screen.getByRole("button", { name: "Close sign in" }))).toBe(true);
+    expect(band.contains(screen.getByRole("button", { name: "Language: EN" }))).toBe(true);
+    expect(screen.queryByTestId("auth-v2-invite-banner")).toBeNull();
+    // No reward or member-count copy on the band (D3, D4).
+    expect(band.textContent ?? "").not.toMatch(/reward|bonus|฿/i);
+  });
+
+  it("the old three-icon art strip is gone", () => {
+    const { container } = renderAuth();
+
+    expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
+    // The strip drew link, bag and wallet ServiceArt; the band draws none.
+    expect(container.querySelector('[data-testid^="service-art"]')).toBeNull();
   });
 
   it("one Continue replaces Sign in, with the same enable rule", () => {
@@ -339,6 +375,12 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     const header = screen.getByTestId("auth-v2-welcome-header");
     expect(precedes(header, screen.getByRole("textbox", { name: "Phone Number" }))).toBe(true);
     expect(header.contains(banner)).toBe(true);
+    // The inviter chip takes the checks' place; the headline stays.
+    expect(within(header).queryByRole("list")).toBeNull();
+    expect(screen.queryByText("Free to join")).toBeNull();
+    expect(
+      within(header).getByRole("heading", { name: "Get paid back every time you shop" }),
+    ).toBeTruthy();
     // Owner 2026-09-29: the typed invite code moved to after sign-up. The link's
     // code is already in the pending store; the banner only reads it.
     expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
