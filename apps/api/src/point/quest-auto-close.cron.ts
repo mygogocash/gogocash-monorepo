@@ -5,7 +5,7 @@ import { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 
-import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
 import { Quest } from './schemas/quest.schema';
 import {
   AutoCloseQuestCandidate,
@@ -37,7 +37,7 @@ export class QuestAutoCloseCron {
 
   constructor(
     @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
-    private readonly pointService: PointService,
+    private readonly questAdmin: QuestAdminService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -82,7 +82,7 @@ export class QuestAutoCloseCron {
       if (!shouldAutoCloseQuest(quest, now)) continue;
 
       try {
-        await this.pointService.closeQuest({
+        await this.questAdmin.closeQuest({
           quest_id: String(quest._id),
           expected_campaign_revision: questAutoCloseExpectedRevision(quest),
           status: 'close',

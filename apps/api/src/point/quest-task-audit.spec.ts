@@ -43,7 +43,7 @@ describe('quest task mid-campaign audit (#1300)', () => {
 
   describe('wiring', () => {
     const serviceSource = require('node:fs').readFileSync(
-      require('node:path').join(__dirname, 'point.service.ts'),
+      require('node:path').join(__dirname, 'quest-admin.service.ts'),
       'utf8',
     );
     // Read code, not prose: a comment naming appendRequired is not a call.

@@ -14,6 +14,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { SaveReferralProgrammeDto } from './dto/save-referral-programme.dto';
 import { AdminCreatePointDto, CreatePointDto } from './dto/create-point.dto';
@@ -74,6 +76,8 @@ export class PointController {
     private readonly questTaskCatalog: QuestTaskCatalogService,
     private readonly questRevision: QuestRevisionService,
     private readonly referralProgramme: ReferralProgrammeService,
+    private readonly questAdmin: QuestAdminService,
+    private readonly questLeaderboard: QuestLeaderboardService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -135,7 +139,7 @@ export class PointController {
     @Param('endDate') endDate: string,
     @Req() req?: Request,
   ) {
-    return this.pointService.getQuestRankList(
+    return this.questLeaderboard.getQuestRankList(
       startDate,
       endDate,
       undefined,
@@ -157,7 +161,11 @@ export class PointController {
     const user = req.user;
     const id = user?.sub;
     // return this.pointService.getMyQuestRankList(id);
-    return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
+    return this.questLeaderboard.getMyQuestRankListOfPoint(
+      id,
+      startDate,
+      endDate,
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -177,7 +185,7 @@ export class PointController {
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
   ) {
-    return this.pointService.getQuestLiveRankBundle(
+    return this.questLeaderboard.getQuestLiveRankBundle(
       req.user.sub,
       startDate,
       endDate,
@@ -208,7 +216,7 @@ export class PointController {
     @Req() req: AuthenticatedRequest,
     @Param('questId') questId: string,
   ) {
-    return this.pointService.getQuestLiveRankBundleForQuest(
+    return this.questLeaderboard.getQuestLiveRankBundleForQuest(
       req.user.sub,
       questId,
     );
@@ -226,7 +234,7 @@ export class PointController {
   })
   @Get('quest-leaderboard/:questId')
   getQuestLeaderboardForQuest(@Param('questId') questId: string) {
-    return this.pointService.getQuestLeaderboardForQuest(questId);
+    return this.questLeaderboard.getQuestLeaderboardForQuest(questId);
   }
 
   // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
@@ -246,7 +254,7 @@ export class PointController {
     @Param('endDate') endDate: string,
   ) {
     // return this.tasksService.handleCron();
-    return this.pointService.getPublicQuestLeaderboard(startDate, endDate);
+    return this.questLeaderboard.getPublicQuestLeaderboard(startDate, endDate);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -332,7 +340,7 @@ export class PointController {
     @UploadedFiles()
     files: QuestBannerFiles,
   ) {
-    return this.pointService.createQuest(createQuestDto, files);
+    return this.questAdmin.createQuest(createQuestDto, files);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -370,7 +378,7 @@ export class PointController {
   @Roles('superadmin')
   @ApiBody({ type: CloseQuestDto })
   closeQuest(@Body() closeQuestDto: CloseQuestDto) {
-    return this.pointService.closeQuest(closeQuestDto);
+    return this.questAdmin.closeQuest(closeQuestDto);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -381,11 +389,11 @@ export class PointController {
   @Get('admin-get-quest')
   getAdminQuestOpen(@Req() req?: Request) {
     if (!this.adminScope) {
-      return this.pointService.getQuestAdmin();
+      return this.questAdmin.getQuestAdmin();
     }
     return this.adminScope
       .resolveFromRequest(req ?? {})
-      .then((access) => this.pointService.getQuestAdmin(access));
+      .then((access) => this.questAdmin.getQuestAdmin(access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -394,7 +402,7 @@ export class PointController {
   @Roles('viewer')
   @Get('admin-quest-capabilities')
   getQuestManagementCapabilities() {
-    return this.pointService.getQuestManagementCapabilities();
+    return this.questAdmin.getQuestManagementCapabilities();
   }
 
   @UseInterceptors(
@@ -415,7 +423,7 @@ export class PointController {
     @Body() updateQuestCampaignDto: UpdateQuestCampaignDto,
     @UploadedFiles() files: QuestBannerFiles,
   ) {
-    return this.pointService.updateQuestCampaign(
+    return this.questAdmin.updateQuestCampaign(
       id,
       updateQuestCampaignDto,
       files,
@@ -436,7 +444,7 @@ export class PointController {
     // #1300 — task economics may now move mid-campaign, so who changed them is
     // part of the record. requireAdminActor fails closed on a token with no
     // stable subject rather than writing an anonymous audit row.
-    return this.pointService.updateQuestTasks(
+    return this.questAdmin.updateQuestTasks(
       id,
       updateQuestTasksDto,
       requireAdminActor(request),
@@ -453,7 +461,7 @@ export class PointController {
     @Param('id') id: string,
     @Body() updateQuestRewardsDto: UpdateQuestRewardsDto,
   ) {
-    return this.pointService.updateQuestRewards(id, updateQuestRewardsDto);
+    return this.questAdmin.updateQuestRewards(id, updateQuestRewardsDto);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -465,7 +473,7 @@ export class PointController {
     @Param('id') id: string,
     @Req() req?: Request,
   ) {
-    return this.pointService.getQuestAdminLeaderboard(
+    return this.questLeaderboard.getQuestAdminLeaderboard(
       id,
       await this.resolveAccess(req),
     );
@@ -477,7 +485,7 @@ export class PointController {
   @Roles('superadmin')
   @Get('admin-quest/:id/score-status')
   getQuestProvisionalScoreStatus(@Param('id') id: string) {
-    return this.pointService.getQuestProvisionalScoreStatus(id);
+    return this.questAdmin.getQuestProvisionalScoreStatus(id);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -538,7 +546,7 @@ export class PointController {
     @Param('id') id: string,
     @Req() req?: Request,
   ) {
-    return this.pointService.getQuestTaskDeeplinkSummary(
+    return this.questAdmin.getQuestTaskDeeplinkSummary(
       id,
       await this.resolveAccess(req),
     );
@@ -649,7 +657,7 @@ export class PointController {
   getMyPointSumAllMonth(@Req() req: AuthenticatedRequest) {
     const user = req.user;
     const id = user?.sub;
-    return this.pointService.getMyPointSumEveryMonth(id);
+    return this.questLeaderboard.getMyPointSumEveryMonth(id);
   }
 
   // Admin/internal special-point round calculation — returns user PII
@@ -663,7 +671,7 @@ export class PointController {
     @Param('endDate') endDate: string,
     @Req() req?: Request,
   ) {
-    return this.pointService.getSpacialPointNextRound(
+    return this.questLeaderboard.getSpacialPointNextRound(
       startDate,
       endDate,
       await this.resolveAccess(req),

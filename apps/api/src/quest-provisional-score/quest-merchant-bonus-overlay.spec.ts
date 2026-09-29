@@ -112,7 +112,7 @@ describe('resolveMerchantBonusPoints', () => {
 });
 
 /**
- * `getQuestExtraPointTasksForRange` (point.service.ts) needs the merged
+ * `getQuestExtraPointTasksForRange` (quest-leaderboard.service.ts) needs the merged
  * CATALOGUE, not a per-user total: it returns a list that feeds the legacy
  * leaderboard aggregation. Its legacy list is deliberately un-deduped and
  * sort_order-ordered, so the merge must preserve both properties or the no-op
@@ -149,7 +149,7 @@ describe('mergeMerchantPriceCatalogue', () => {
   /**
    * The consumer sums this list per entry:
    *   $sum: catalogue.map(o => $cond[$in[o.merchant_id, unique_merchants], o.extra_point, 0])
-   * (point.service.ts, getQuestRankListOfPoint). Its own comment reads
+   * (quest-leaderboard.service.ts, getQuestRankListOfPoint). Its own comment reads
    * "ให้แต้มพิเศษ (ครั้งเดียว)" — award the bonus ONCE — so a merchant appearing
    * twice double-pays, against the stated intent. Every other pricing path in
    * the codebase already folds max-per-merchant.

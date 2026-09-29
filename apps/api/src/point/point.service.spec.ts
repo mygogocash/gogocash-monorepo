@@ -14,6 +14,8 @@ import {
 } from 'src/common/conversion-status';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -98,14 +100,9 @@ function buildPointService(
     {} as Model<User>,
     pointModelStub,
     {} as Model<Conversion>,
-    {} as Model<Offer>,
     analyticsStub,
     {} as Model<Quest>,
     {} as Model<SocialReward>,
-    {} as Model<Deeplink>,
-    {} as Model<MembershipTier>,
-    {} as QuestMediaWriteService,
-    {} as QuestEconomicMutationPolicy,
     adminActivityStub(),
     {} as never,
     undefined,
@@ -129,6 +126,8 @@ function reconciledLegacySocialQuest(_id: Types.ObjectId) {
 
 describe('PointService', () => {
   let service: PointService;
+  let questAdmin: QuestAdminService;
+  let questLeaderboard: QuestLeaderboardService;
 
   let userModel: Record<string, jest.Mock>;
   let pointModel: Record<string, jest.Mock> & jest.Mock;
@@ -232,6 +231,8 @@ describe('PointService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         PointService,
+        QuestAdminService,
+        QuestLeaderboardService,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Point.name), useValue: pointModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
@@ -273,6 +274,10 @@ describe('PointService', () => {
     }).compile();
 
     service = moduleRef.get<PointService>(PointService);
+    questAdmin = moduleRef.get<QuestAdminService>(QuestAdminService);
+    questLeaderboard = moduleRef.get<QuestLeaderboardService>(
+      QuestLeaderboardService,
+    );
   });
 
   afterEach(() => jest.clearAllMocks());
@@ -665,14 +670,9 @@ describe('PointService', () => {
           findOne: jest.fn(),
         } as unknown as Model<Point>,
         {} as Model<Conversion>,
-        {} as Model<Offer>,
         analyticsStub as unknown as AnalyticsService,
         {} as Model<Quest>,
         {} as Model<SocialReward>,
-        {} as Model<Deeplink>,
-        {} as Model<MembershipTier>,
-        {} as QuestMediaWriteService,
-        {} as QuestEconomicMutationPolicy,
         adminActivityStub(),
         {} as never,
         undefined,
@@ -725,14 +725,9 @@ describe('PointService', () => {
           findOne: jest.fn(),
         } as unknown as Model<Point>,
         {} as Model<Conversion>,
-        {} as Model<Offer>,
         analyticsStub as unknown as AnalyticsService,
         {} as Model<Quest>,
         {} as Model<SocialReward>,
-        {} as Model<Deeplink>,
-        {} as Model<MembershipTier>,
-        {} as QuestMediaWriteService,
-        {} as QuestEconomicMutationPolicy,
         undefined,
         {} as never,
       );
@@ -1118,7 +1113,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           // Caps differ from the stored quest so this is a real change that
           // reaches the write path — the refusal is about emptying the task
           // list, not about a save that changes nothing.
@@ -1154,7 +1149,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...configMin([referralTask()]),
           reward_model: 'legacy_v1',
         } as never),
@@ -1174,7 +1169,7 @@ describe('PointService', () => {
         makeQuery(futureQuest({ reward_model: 'legacy_v1' })),
       );
 
-      const rejection = await service
+      const rejection = await questAdmin
         .updateQuestTasks(questId, {
           ...configMin([referralTask()]),
           reward_model: 'legacy_v1',
@@ -1204,7 +1199,7 @@ describe('PointService', () => {
         ),
       );
 
-      const rejection = await service
+      const rejection = await questAdmin
         .updateQuestTasks(questId, config([referralTask()]))
         .then(() => null)
         .catch((error: unknown) => error);
@@ -1240,7 +1235,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(questId, config([])),
+        questAdmin.updateQuestTasks(questId, config([])),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
           message: 'A running quest must keep at least one task.',
@@ -1262,7 +1257,7 @@ describe('PointService', () => {
         questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
         await expect(
-          service.updateQuestTasks(
+          questAdmin.updateQuestTasks(
             questId,
             configMin([
               referralTask(),
@@ -1286,7 +1281,7 @@ describe('PointService', () => {
         questModel.findById.mockReturnValue(makeQuery(quest));
         questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-        await service.updateQuestTasks(
+        await questAdmin.updateQuestTasks(
           questId,
           config([
             referralTask(),
@@ -1307,7 +1302,7 @@ describe('PointService', () => {
           questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
           await expect(
-            service.updateQuestTasks(questId, {
+            questAdmin.updateQuestTasks(questId, {
               ...configMin([referralTask()]),
               reward_caps: {
                 max_awards_per_user: 1,
@@ -1329,7 +1324,7 @@ describe('PointService', () => {
         questModel.findById.mockReturnValue(makeQuery(quest));
         questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-        await service.updateQuestTasks(questId, {
+        await questAdmin.updateQuestTasks(questId, {
           ...configMin([referralTask()]),
           reward_caps: { max_awards_per_user: null, max_referrals_per_user: 3 },
         } as never);
@@ -1343,7 +1338,7 @@ describe('PointService', () => {
         questModel.findById.mockReturnValue(makeQuery(quest));
         questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-        await service.updateQuestTasks(questId, {
+        await questAdmin.updateQuestTasks(questId, {
           ...configMin([]),
           reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
         } as never);
@@ -1358,7 +1353,7 @@ describe('PointService', () => {
         questModel.findById.mockReturnValue(makeQuery(quest));
         questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-        await service.updateQuestTasks(questId, {
+        await questAdmin.updateQuestTasks(questId, {
           ...config([referralTask({ enabled: false }), ...fillerTasks(5)]),
           reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
         } as never);
@@ -1412,7 +1407,7 @@ describe('PointService', () => {
         tasks: Array<Record<string, unknown>>,
         caps: Record<string, unknown> = NO_CAP,
       ) =>
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config(tasks),
           reward_caps: caps,
         } as never);
@@ -1656,7 +1651,7 @@ describe('PointService', () => {
         makeQuery({ _id: new Types.ObjectId(questId), tasks: [] }),
       );
 
-      await service.updateQuestTasks(questId, {
+      await questAdmin.updateQuestTasks(questId, {
         ...config([
           {
             task_key: 'task_existing_brand',
@@ -1703,7 +1698,7 @@ describe('PointService', () => {
 
       try {
         await expect(
-          service.updateQuestTasks(
+          questAdmin.updateQuestTasks(
             questId,
             config([
               {
@@ -1750,7 +1745,7 @@ describe('PointService', () => {
 
         try {
           await expect(
-            service.updateQuestTasks(questId, config([referralTask()])),
+            questAdmin.updateQuestTasks(questId, config([referralTask()])),
           ).rejects.toMatchObject({
             status: 400,
             response: expect.objectContaining({
@@ -1789,7 +1784,7 @@ describe('PointService', () => {
         );
 
         await expect(
-          service.updateQuestTasks(questId, {
+          questAdmin.updateQuestTasks(questId, {
             ...config([task]),
             reward_model: 'legacy_v1',
           }),
@@ -1817,7 +1812,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config([]),
           reward_model: 'legacy_v1',
           audience: {
@@ -1856,7 +1851,7 @@ describe('PointService', () => {
         );
 
         await expect(
-          service.updateQuestTasks(questId, {
+          questAdmin.updateQuestTasks(questId, {
             ...config([]),
             reward_model: 'legacy_v1',
             audience: { kind: 'all' },
@@ -1889,7 +1884,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(legacyQuest));
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config([]),
           reward_model: 'legacy_v1',
           audience: { kind: 'all' },
@@ -1914,7 +1909,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config([]),
           reward_model: 'legacy_v1',
           reward_caps: {
@@ -1973,7 +1968,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           reward_model: 'legacy_v1',
           expected_config_revision: 0,
           timezone: 'Asia/Bangkok',
@@ -2009,7 +2004,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
       await expect(
-        service.updateQuestTasks(
+        questAdmin.updateQuestTasks(
           questId,
           config([
             referralTask({
@@ -2050,7 +2045,7 @@ describe('PointService', () => {
         }),
       );
 
-      const result = await service.updateQuestTasks(
+      const result = await questAdmin.updateQuestTasks(
         questId,
         configMin([
           {
@@ -2110,7 +2105,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-      await service.updateQuestTasks(
+      await questAdmin.updateQuestTasks(
         questId,
         configMin([
           referralTask({ task_key: taskKey, wording_en: 'Invite one friend' }),
@@ -2131,7 +2126,7 @@ describe('PointService', () => {
         makeQuery({ ...quest, config_revision: 1 }),
       );
 
-      await service.updateQuestTasks(
+      await questAdmin.updateQuestTasks(
         questId,
         configMin([referralTask({ wording: 'Invite a friend' })]),
       );
@@ -2171,7 +2166,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-      await service.updateQuestTasks(
+      await questAdmin.updateQuestTasks(
         questId,
         config([
           {
@@ -2241,7 +2236,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(
+        questAdmin.updateQuestTasks(
           questId,
           config([
             {
@@ -2281,7 +2276,7 @@ describe('PointService', () => {
       });
       questModel.findById.mockReturnValue(makeQuery(quest));
 
-      const result = await service.updateQuestTasks(
+      const result = await questAdmin.updateQuestTasks(
         questId,
         config([referralTask({ task_key: taskKey })]),
       );
@@ -2307,7 +2302,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
 
       await expect(
-        service.updateQuestTasks(
+        questAdmin.updateQuestTasks(
           questId,
           config([referralTask({ task_key: taskKey })]),
         ),
@@ -2333,7 +2328,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-      await service.updateQuestTasks(
+      await questAdmin.updateQuestTasks(
         questId,
         configMin([referralTask({ task_key: taskKey, points: 75 })]),
       );
@@ -2362,7 +2357,7 @@ describe('PointService', () => {
       const payload = configMin([
         referralTask({ task_key: taskKey }),
       ]) as unknown as Record<string, unknown>;
-      await service.updateQuestTasks(questId, {
+      await questAdmin.updateQuestTasks(questId, {
         ...payload,
         audience: {
           kind: 'membership_tiers',
@@ -2396,7 +2391,7 @@ describe('PointService', () => {
           ),
       );
 
-      await service.updateQuestTasks(questId, {
+      await questAdmin.updateQuestTasks(questId, {
         // A task is present because a quest may no longer be saved empty; this
         // test is about tier normalisation, not about the task list.
         ...configMin([referralTask()]),
@@ -2430,7 +2425,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config([]),
           audience: { kind: 'membership_tiers', tier_ids: ['gogopass'] },
         }),
@@ -2454,7 +2449,7 @@ describe('PointService', () => {
         membershipTierModel.find.mockReturnValue(makeQuery([]));
 
         await expect(
-          service.updateQuestTasks(questId, {
+          questAdmin.updateQuestTasks(questId, {
             ...config([]),
             audience: {
               kind: 'membership_tiers',
@@ -2492,7 +2487,7 @@ describe('PointService', () => {
       membershipTierModel.find.mockReturnValue(makeQuery([]));
 
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config([referralTask({ task_key: taskKey, points: 75 })]),
           audience: {
             kind: 'membership_tiers',
@@ -2529,7 +2524,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-      await service.updateQuestTasks(questId, {
+      await questAdmin.updateQuestTasks(questId, {
         ...config([
           referralTask({
             task_key: taskKey,
@@ -2550,7 +2545,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
       await expect(
-        service.updateQuestTasks(
+        questAdmin.updateQuestTasks(
           questId,
           config([referralTask({ task_key: 'task_forged_key_12345' })]),
         ),
@@ -2585,7 +2580,7 @@ describe('PointService', () => {
 
       // The write itself may still fail on the mocked revision CAS; what this
       // pins is that the freeze no longer blocks it from being attempted.
-      await service
+      await questAdmin
         .updateQuestTasks(
           questId,
           config([referralTask({ task_key: taskKey, points: 75 })]),
@@ -2621,7 +2616,7 @@ describe('PointService', () => {
         });
 
       questModel.findById.mockReturnValue(makeQuery(runningQuest()));
-      await service
+      await questAdmin
         .updateQuestTasks(
           questId,
           config([referralTask({ task_key: taskKey, points: 75 })]),
@@ -2632,7 +2627,7 @@ describe('PointService', () => {
       questModel.findOneAndUpdate.mockClear();
       questModel.findById.mockReturnValue(makeQuery(runningQuest()));
       await expect(
-        service.updateQuestTasks(questId, {
+        questAdmin.updateQuestTasks(questId, {
           ...config([referralTask({ task_key: taskKey })]),
           reward_caps: {
             max_awards_per_user: 99,
@@ -2653,7 +2648,7 @@ describe('PointService', () => {
       for (const cap of [21, 19]) {
         questModel.findById.mockReturnValue(makeQuery(runningQuest()));
         await expect(
-          service.updateQuestTasks(questId, {
+          questAdmin.updateQuestTasks(questId, {
             ...config([referralTask({ task_key: taskKey })]),
             reward_caps: {
               max_awards_per_user: 1,
@@ -2687,7 +2682,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
 
       await expect(
-        service.updateQuestTasks(
+        questAdmin.updateQuestTasks(
           questId,
           config([referralTask({ task_key: taskKey, points: 75 })]),
         ),
@@ -2723,7 +2718,7 @@ describe('PointService', () => {
         );
 
         await expect(
-          service.updateQuestTasks(
+          questAdmin.updateQuestTasks(
             questId,
             config([referralTask({ task_key: taskKey, points: 75 })]),
           ),
@@ -2753,7 +2748,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(quest));
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
 
-      await service.updateQuestTasks(
+      await questAdmin.updateQuestTasks(
         questId,
         config([
           referralTask({
@@ -2782,11 +2777,11 @@ describe('PointService', () => {
     it('fails closed for task_v2 when the state inspector is unavailable', async () => {
       questModel.findById.mockReturnValue(makeQuery(futureQuest()));
       (
-        service as unknown as { questTaskStateInspector?: unknown }
+        questAdmin as unknown as { questTaskStateInspector?: unknown }
       ).questTaskStateInspector = undefined;
 
       await expect(
-        service.updateQuestTasks(questId, config([referralTask()])),
+        questAdmin.updateQuestTasks(questId, config([referralTask()])),
       ).rejects.toMatchObject({
         status: 503,
         response: expect.objectContaining({
@@ -2811,7 +2806,7 @@ describe('PointService', () => {
         );
 
         await expect(
-          service.updateQuestTasks(questId, config([referralTask()])),
+          questAdmin.updateQuestTasks(questId, config([referralTask()])),
         ).rejects.toMatchObject({
           status: 503,
           response: expect.objectContaining({
@@ -2829,7 +2824,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestTasks(questId, config([referralTask()], 2)),
+        questAdmin.updateQuestTasks(questId, config([referralTask()], 2)),
       ).rejects.toMatchObject({
         status: 409,
         response: expect.objectContaining({
@@ -2866,7 +2861,7 @@ describe('PointService', () => {
         ]),
       );
 
-      const [quest] = await service.getQuestAdmin();
+      const [quest] = await questAdmin.getQuestAdmin();
 
       expect(quest).toEqual(
         expect.objectContaining({
@@ -2919,7 +2914,7 @@ describe('PointService', () => {
         ]),
       );
 
-      const [quest] = await service.getQuestAdmin();
+      const [quest] = await questAdmin.getQuestAdmin();
 
       expect(quest).toEqual(
         expect.objectContaining({
@@ -2965,7 +2960,7 @@ describe('PointService', () => {
 
       await expect(
         (
-          service as unknown as {
+          questLeaderboard as unknown as {
             getQuestExtraPointTasksForRange: (
               start: string,
               end: string,
@@ -2995,7 +2990,7 @@ describe('PointService', () => {
     // with zero stored tasks, verified 2026-08-01) and must not move.
     const extraPointTasksForRange = () =>
       (
-        service as unknown as {
+        questLeaderboard as unknown as {
           getQuestExtraPointTasksForRange: (
             start: string,
             end: string,
@@ -3124,7 +3119,7 @@ describe('PointService', () => {
       );
       deeplinkModel.aggregate.mockResolvedValue([]);
 
-      const result = await service.getQuestTaskDeeplinkSummary(questId);
+      const result = await questAdmin.getQuestTaskDeeplinkSummary(questId);
 
       expect(deeplinkModel.aggregate.mock.calls[0][0][0].$match).toEqual({
         $or: [{ offer_id: 101, merchant_id: 1001 }],
@@ -3163,7 +3158,7 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(makeQuery(running));
 
       await expect(
-        service.updateQuestRewards(String(questId), {
+        questAdmin.updateQuestRewards(String(questId), {
           expected_config_revision: 0,
           rewards: [
             { rank: 1, reward: 3000, currency: 'THB' },
@@ -3200,7 +3195,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestRewards(String(questId), {
+        questAdmin.updateQuestRewards(String(questId), {
           expected_config_revision: 0,
           rewards: [
             { rank: 1, reward: 3000, currency: 'THB' },
@@ -3233,7 +3228,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestRewards(String(questId), {
+        questAdmin.updateQuestRewards(String(questId), {
           expected_config_revision: 0,
           rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
           reward_distribution_mode: 'campaign_end',
@@ -3253,7 +3248,7 @@ describe('PointService', () => {
      */
     it('updateQuestRewards > given no prizes > then it refuses before writing', async () => {
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 0,
           rewards: [],
         }),
@@ -3275,7 +3270,7 @@ describe('PointService', () => {
      */
     it('updateQuestRewards > given a prize place above 100 > then it refuses', async () => {
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 0,
           rewards: [{ rank: 101, reward: 1000, currency: 'THB' }],
         }),
@@ -3289,7 +3284,7 @@ describe('PointService', () => {
     it('updateQuestRewards > given place 100 > then the place itself is accepted', async () => {
       // The boundary is inclusive; only 101 is out.
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 0,
           rewards: [{ rank: 100, reward: 1000, currency: 'THB' }],
         }),
@@ -3300,7 +3295,7 @@ describe('PointService', () => {
 
     it('updateQuestRewards > given duplicate ranks > then it rejects before writing', async () => {
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 0,
           rewards: [
             { rank: 1, reward: 1200, currency: 'THB' },
@@ -3334,7 +3329,7 @@ describe('PointService', () => {
         }),
       );
 
-      const result = await service.updateQuestRewards(questId, {
+      const result = await questAdmin.updateQuestRewards(questId, {
         expected_config_revision: 0,
         rewards: [
           { rank: 2, reward: 800, currency: 'THB' },
@@ -3380,7 +3375,7 @@ describe('PointService', () => {
       );
       questModel.findOneAndUpdate.mockReturnValue(makeQuery({ _id: questId }));
 
-      await service.updateQuestRewards(questId, {
+      await questAdmin.updateQuestRewards(questId, {
         expected_config_revision: 0,
         reward_distribution_mode: 'after_days',
         reward_distribution_delay_days: 7,
@@ -3427,7 +3422,7 @@ describe('PointService', () => {
       );
       questModel.findOneAndUpdate.mockReturnValue(makeQuery({ _id: questId }));
 
-      await service.updateQuestRewards(questId, {
+      await questAdmin.updateQuestRewards(questId, {
         expected_config_revision: 2,
         rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
       });
@@ -3451,7 +3446,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 0,
           reward_distribution_mode: 'after_days',
           reward_distribution_delay_days: 0,
@@ -3481,7 +3476,7 @@ describe('PointService', () => {
         makeQuery({ _id: questId, config_revision: 5 }),
       );
 
-      await service.updateQuestRewards(questId, {
+      await questAdmin.updateQuestRewards(questId, {
         expected_config_revision: 4,
         rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
         reward_distribution_mode: 'campaign_end',
@@ -3531,7 +3526,7 @@ describe('PointService', () => {
       };
       questModel.findById.mockReturnValue(makeQuery(quest));
 
-      const result = await service.updateQuestRewards(questId, {
+      const result = await questAdmin.updateQuestRewards(questId, {
         expected_config_revision: 4,
         rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
         reward_distribution_mode: 'campaign_end',
@@ -3569,7 +3564,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 4,
           rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
         }),
@@ -3597,7 +3592,7 @@ describe('PointService', () => {
       // prompt, which asked whether the operator MEANT to reprice a prize
       // people were already competing for rather than stopping them.
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 4,
           rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
         }),
@@ -3629,7 +3624,7 @@ describe('PointService', () => {
       // Rank 1 is left exactly as saved; rank 2 is new. Adding takes nothing
       // from anyone already competing, so it is the one live change allowed —
       // and it still carries the acknowledgement.
-      await service
+      await questAdmin
         .updateQuestRewards(questId, {
           expected_config_revision: 4,
           rewards: [
@@ -3661,7 +3656,7 @@ describe('PointService', () => {
       // what has to refuse it. Changing rank 1 would be caught earlier and
       // would no longer prove anything about the closed window.
       await expect(
-        service.updateQuestRewards(questId, {
+        questAdmin.updateQuestRewards(questId, {
           expected_config_revision: 4,
           rewards: [
             { rank: 1, reward: 1200, currency: 'THB' },
@@ -3705,7 +3700,7 @@ describe('PointService', () => {
         );
 
         await expect(
-          service.updateQuestRewards(questId, {
+          questAdmin.updateQuestRewards(questId, {
             expected_config_revision: 2,
             rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
           }),
@@ -3739,30 +3734,32 @@ describe('PointService', () => {
           ],
         }),
       );
-      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
-        {
-          user_id: new Types.ObjectId('000000000000000000000001'),
-          username: 'winner',
-          email: 'winner@gogocash.co',
-          point: 500,
-        },
-        {
-          user_id: new Types.ObjectId('000000000000000000000002'),
-          username: 'runner',
-          email: 'runner@gogocash.co',
-          point: 300,
-        },
-        {
-          user_id: new Types.ObjectId('000000000000000000000003'),
-          username: 'third',
-          email: 'third@gogocash.co',
-          point: 100,
-        },
-      ] as never);
+      jest
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
+        .mockResolvedValue([
+          {
+            user_id: new Types.ObjectId('000000000000000000000001'),
+            username: 'winner',
+            email: 'winner@gogocash.co',
+            point: 500,
+          },
+          {
+            user_id: new Types.ObjectId('000000000000000000000002'),
+            username: 'runner',
+            email: 'runner@gogocash.co',
+            point: 300,
+          },
+          {
+            user_id: new Types.ObjectId('000000000000000000000003'),
+            username: 'third',
+            email: 'third@gogocash.co',
+            point: 100,
+          },
+        ] as never);
 
-      const result = await service.getQuestAdminLeaderboard(questId);
+      const result = await questLeaderboard.getQuestAdminLeaderboard(questId);
 
-      expect(service.getQuestRankListOfPoint).toHaveBeenCalledWith(
+      expect(questLeaderboard.getQuestRankListOfPoint).toHaveBeenCalledWith(
         '2026-06-01',
         '2026-06-30',
       );
@@ -3805,20 +3802,22 @@ describe('PointService', () => {
           ],
         }),
       );
-      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
-        {
-          user_id: winnerId,
-          username: 'winner',
-          email: 'winner@gogocash.co',
-          point: 52224,
-        },
-        {
-          user_id: new Types.ObjectId('000000000000000000000002'),
-          username: 'runner',
-          email: 'runner@gogocash.co',
-          point: 43484,
-        },
-      ] as never);
+      jest
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
+        .mockResolvedValue([
+          {
+            user_id: winnerId,
+            username: 'winner',
+            email: 'winner@gogocash.co',
+            point: 52224,
+          },
+          {
+            user_id: new Types.ObjectId('000000000000000000000002'),
+            username: 'runner',
+            email: 'runner@gogocash.co',
+            point: 43484,
+          },
+        ] as never);
       conversionModel.find.mockReturnValue(
         makeQuery([
           {
@@ -3836,7 +3835,7 @@ describe('PointService', () => {
         ]),
       );
 
-      const result = await service.getQuestAdminLeaderboard(questId);
+      const result = await questLeaderboard.getQuestAdminLeaderboard(questId);
 
       expect(result.data[0]).toEqual(
         expect.objectContaining({
@@ -3866,10 +3865,12 @@ describe('PointService', () => {
           rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
         }),
       );
-      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([]);
+      jest
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
+        .mockResolvedValue([]);
 
       try {
-        const result = await service.getQuestAdminLeaderboard(questId);
+        const result = await questLeaderboard.getQuestAdminLeaderboard(questId);
         expect(result.quest.status).toBe('open');
       } finally {
         jest.useRealTimers();
@@ -3886,10 +3887,10 @@ describe('PointService', () => {
         }),
       );
       const rankSpy = jest
-        .spyOn(service, 'getQuestRankListOfPoint')
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
         .mockResolvedValue([] as never);
 
-      await service.getQuestAdminLeaderboard(questId);
+      await questLeaderboard.getQuestAdminLeaderboard(questId);
 
       expect(rankSpy).toHaveBeenCalledWith('2026-08-01', '2026-08-31');
     });
@@ -3904,7 +3905,7 @@ describe('PointService', () => {
         }),
       );
       const rankSpy = jest
-        .spyOn(service, 'getQuestRankListOfPoint')
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
         .mockResolvedValueOnce([] as never)
         .mockResolvedValueOnce([
           {
@@ -3919,7 +3920,7 @@ describe('PointService', () => {
         { latestConversionDate: new Date('2026-06-17T00:00:00.000Z') },
       ]);
 
-      const result = await service.getQuestAdminLeaderboard(questId);
+      const result = await questLeaderboard.getQuestAdminLeaderboard(questId);
 
       expect(rankSpy).toHaveBeenNthCalledWith(1, '2026-07-01', '2026-07-30');
       expect(rankSpy).toHaveBeenNthCalledWith(2, '2026-06-01', '2026-06-30');
@@ -3952,7 +3953,7 @@ describe('PointService', () => {
       userModel.findOne.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.getMyQuestRankList(userId, '2026-01-01', '2026-01-31'),
+        questLeaderboard.getMyQuestRankList(userId, '2026-01-01', '2026-01-31'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       // Existence probe only: no full user document is hydrated.
       expect(userModel.findOne).toHaveBeenCalledWith(
@@ -3973,7 +3974,7 @@ describe('PointService', () => {
       userModel.find.mockReturnValue(makeQuery([]));
       conversionModel.find.mockReturnValue(makeQuery([])); // no conversions => point 0
 
-      const result = await service.getMyQuestRankList(
+      const result = await questLeaderboard.getMyQuestRankList(
         userId,
         '2026-01-01',
         '2026-01-31',
@@ -4000,7 +4001,11 @@ describe('PointService', () => {
       const scopedUserId = new Types.ObjectId().toHexString();
       conversionModel.aggregate.mockResolvedValue([]);
 
-      await service.getQuestRankList('2026-01-01', '2026-01-31', scopedUserId);
+      await questLeaderboard.getQuestRankList(
+        '2026-01-01',
+        '2026-01-31',
+        scopedUserId,
+      );
 
       const matchStage = conversionModel.aggregate.mock.calls[0][0][0].$match;
       expect(matchStage).toEqual(
@@ -4014,7 +4019,7 @@ describe('PointService', () => {
     it('getQuestRankList > given no user id > then aggregate $match scopes by indexed user_id (no $regex)', async () => {
       conversionModel.aggregate.mockResolvedValue([]);
 
-      await service.getQuestRankList('2026-01-01', '2026-01-31');
+      await questLeaderboard.getQuestRankList('2026-01-01', '2026-01-31');
 
       const matchStage = conversionModel.aggregate.mock.calls[0][0][0].$match;
       expect(matchStage).toEqual(
@@ -4055,7 +4060,7 @@ describe('PointService', () => {
       );
       convertToTHB.mockResolvedValue({ amount: 350, exchangeRate: 35 });
 
-      const result = (await service.getQuestRankList(
+      const result = (await questLeaderboard.getQuestRankList(
         '2026-01-01',
         '2026-01-31',
       )) as unknown as Array<{
@@ -4083,7 +4088,7 @@ describe('PointService', () => {
         ]),
       );
 
-      const result = (await service.getQuestRankList(
+      const result = (await questLeaderboard.getQuestRankList(
         '2026-01-01',
         '2026-01-31',
       )) as unknown as Array<{ point: number }>;
@@ -4118,7 +4123,7 @@ describe('PointService', () => {
     it('loads every ranked user in ONE projected $in read and every conversion in ONE query', async () => {
       conversionModel.find.mockReturnValue(makeQuery([]));
 
-      await service.getQuestRankList(START, END);
+      await questLeaderboard.getQuestRankList(START, END);
 
       expect(userModel.findOne).not.toHaveBeenCalled();
       expect(userModel.find).toHaveBeenCalledTimes(1);
@@ -4146,7 +4151,7 @@ describe('PointService', () => {
     it('projects the conversion read to the fields the rank math reads', async () => {
       conversionModel.find.mockReturnValue(makeQuery([]));
 
-      await service.getQuestRankList(START, END);
+      await questLeaderboard.getQuestRankList(START, END);
 
       expect(conversionModel.find.mock.calls[0][1]).toEqual({
         user_id: 1,
@@ -4193,7 +4198,7 @@ describe('PointService', () => {
         ]),
       );
 
-      const result = (await service.getQuestRankList(
+      const result = (await questLeaderboard.getQuestRankList(
         START,
         END,
       )) as unknown as Array<{
@@ -4226,7 +4231,10 @@ describe('PointService', () => {
       ]);
       conversionModel.find.mockReturnValue(makeQuery([]));
 
-      const result = (await service.getQuestRankList(START, END)) as Array<{
+      const result = (await questLeaderboard.getQuestRankList(
+        START,
+        END,
+      )) as Array<{
         user_id: string;
       }>;
 
@@ -4239,7 +4247,9 @@ describe('PointService', () => {
     it('given no ranked users > then no user or conversion read runs', async () => {
       conversionModel.aggregate.mockResolvedValue([]);
 
-      await expect(service.getQuestRankList(START, END)).resolves.toEqual([]);
+      await expect(
+        questLeaderboard.getQuestRankList(START, END),
+      ).resolves.toEqual([]);
       expect(userModel.find).not.toHaveBeenCalled();
       expect(conversionModel.find).not.toHaveBeenCalled();
     });
@@ -4290,7 +4300,10 @@ describe('PointService', () => {
         },
       ]);
 
-      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+      const rows = await questLeaderboard.getQuestRankListOfPoint(
+        startDate,
+        endDate,
+      );
 
       expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
       const [pipeline] = pointModel.aggregate.mock.calls[0];
@@ -4311,7 +4324,10 @@ describe('PointService', () => {
       );
       pointModel.aggregate.mockResolvedValue([]);
 
-      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+      const rows = await questLeaderboard.getQuestRankListOfPoint(
+        startDate,
+        endDate,
+      );
 
       expect(rows).toEqual([]);
       const [pipeline] = pointModel.aggregate.mock.calls[0];
@@ -4332,7 +4348,7 @@ describe('PointService', () => {
       );
       jest
         .spyOn(
-          service as unknown as {
+          questLeaderboard as unknown as {
             getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
           },
           'getQuestExtraPointTasksForRange',
@@ -4356,7 +4372,10 @@ describe('PointService', () => {
         ])
         .mockResolvedValueOnce([]); // social sidecar
 
-      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+      const rows = await questLeaderboard.getQuestRankListOfPoint(
+        startDate,
+        endDate,
+      );
 
       expect(pointModel.aggregate).toHaveBeenCalledTimes(3);
       const pointsListPipeline = pointModel.aggregate.mock.calls[1][0];
@@ -4394,7 +4413,7 @@ describe('PointService', () => {
       );
       jest
         .spyOn(
-          service as unknown as {
+          questLeaderboard as unknown as {
             getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
           },
           'getQuestExtraPointTasksForRange',
@@ -4408,8 +4427,14 @@ describe('PointService', () => {
         .mockResolvedValueOnce([row(lowerUserId), row(higherUserId)])
         .mockResolvedValueOnce([]);
 
-      const first = await service.getQuestRankListOfPoint(startDate, endDate);
-      const second = await service.getQuestRankListOfPoint(startDate, endDate);
+      const first = await questLeaderboard.getQuestRankListOfPoint(
+        startDate,
+        endDate,
+      );
+      const second = await questLeaderboard.getQuestRankListOfPoint(
+        startDate,
+        endDate,
+      );
       const identity = (entry: { user_id: unknown; point: number }) => ({
         user_id: String(entry.user_id),
         point: Number(entry.point),
@@ -4454,7 +4479,7 @@ describe('PointService', () => {
         },
       ]);
 
-      const result = (await service.getPublicQuestLeaderboard(
+      const result = (await questLeaderboard.getPublicQuestLeaderboard(
         startDate,
         endDate,
       )) as Array<Record<string, unknown>>;
@@ -4485,7 +4510,7 @@ describe('PointService', () => {
       pointModel.aggregate.mockResolvedValue([]);
 
       try {
-        const result = await service.getQuestAdminLeaderboard(questId);
+        const result = await questLeaderboard.getQuestAdminLeaderboard(questId);
         expect(result.data_source).toBe('quest_range');
         expect(result.data).toEqual([]);
         // One ledger aggregate only — no conversion "latest available" probe.
@@ -4535,7 +4560,7 @@ describe('PointService', () => {
         },
       ]);
 
-      const rows = (await service.getQuestLeaderboardForQuest(
+      const rows = (await questLeaderboard.getQuestLeaderboardForQuest(
         questId,
       )) as Array<Record<string, unknown>>;
 
@@ -4556,20 +4581,20 @@ describe('PointService', () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.getQuestLeaderboardForQuest(questId),
+        questLeaderboard.getQuestLeaderboardForQuest(questId),
       ).rejects.toThrow(/not found/i);
     });
 
     it('given an id that is not an object id > then it is rejected before any query', async () => {
       await expect(
-        service.getQuestLeaderboardForQuest('not-an-id'),
+        questLeaderboard.getQuestLeaderboardForQuest('not-an-id'),
       ).rejects.toThrow(/invalid quest id/i);
     });
 
     it('given the reserved path segment leaderboard > then it is rejected as an invalid quest id', async () => {
       questModel.findOne.mockClear();
       await expect(
-        service.getQuestLeaderboardForQuest('leaderboard'),
+        questLeaderboard.getQuestLeaderboardForQuest('leaderboard'),
       ).rejects.toThrow(/invalid quest id/i);
       expect(questModel.findOne).not.toHaveBeenCalled();
     });
@@ -4591,7 +4616,7 @@ describe('PointService', () => {
         { _id: meId, user_id: meId, username: 'me', point: 40 },
       ]);
 
-      const bundle = (await service.getQuestLiveRankBundleForQuest(
+      const bundle = (await questLeaderboard.getQuestLiveRankBundleForQuest(
         meId.toHexString(),
         questId,
       )) as { leaderboard: unknown[]; my_rank: { rank: number } };
@@ -4614,7 +4639,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.getQuestLeaderboardForQuest(questId),
+        questLeaderboard.getQuestLeaderboardForQuest(questId),
       ).rejects.toThrow(/task_v2/);
     });
 
@@ -4626,7 +4651,7 @@ describe('PointService', () => {
       );
       pointModel.aggregate.mockResolvedValue([]);
 
-      const bundle = (await service.getQuestLiveRankBundleForQuest(
+      const bundle = (await questLeaderboard.getQuestLiveRankBundleForQuest(
         meId.toHexString(),
         questId,
       )) as { my_rank: { rank: number } };
@@ -4640,7 +4665,7 @@ describe('PointService', () => {
       const userObjectId = new Types.ObjectId();
       jest
         .spyOn(
-          service as unknown as {
+          questLeaderboard as unknown as {
             getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
           },
           'getQuestExtraPointTasksForRange',
@@ -4663,7 +4688,7 @@ describe('PointService', () => {
         ]) // pointsList
         .mockResolvedValueOnce([]); // addPointSocial
 
-      const result = (await service.getPublicQuestLeaderboard(
+      const result = (await questLeaderboard.getPublicQuestLeaderboard(
         '2026-01-01',
         '2026-01-31',
       )) as Array<Record<string, unknown>>;
@@ -4692,7 +4717,7 @@ describe('PointService', () => {
     const emptyWindowAggregates = () => {
       jest
         .spyOn(
-          service as unknown as {
+          questLeaderboard as unknown as {
             getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
           },
           'getQuestExtraPointTasksForRange',
@@ -4713,7 +4738,10 @@ describe('PointService', () => {
 
       try {
         await expect(
-          service.getPublicQuestLeaderboard('2026-02-01', '2026-02-28'),
+          questLeaderboard.getPublicQuestLeaderboard(
+            '2026-02-01',
+            '2026-02-28',
+          ),
         ).resolves.toEqual([]);
       } finally {
         process.env.NODE_ENV = previousEnv;
@@ -4732,10 +4760,10 @@ describe('PointService', () => {
         makeQuery({ _id: new Types.ObjectId(userId) }),
       );
       const rankSpy = jest
-        .spyOn(service, 'getQuestRankListOfPoint')
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
         .mockResolvedValue([] as never);
 
-      const result = await service.getMyQuestRankListOfPoint(
+      const result = await questLeaderboard.getMyQuestRankListOfPoint(
         userId,
         '2026-02-01',
         '2026-02-28',
@@ -4774,10 +4802,10 @@ describe('PointService', () => {
         },
       ];
       const rankSpy = jest
-        .spyOn(service, 'getQuestRankListOfPoint')
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
         .mockResolvedValue(rows as never);
 
-      const result = await service.getQuestLiveRankBundle(
+      const result = await questLeaderboard.getQuestLiveRankBundle(
         userId,
         '2026-07-01',
         '2026-07-31',
@@ -4955,7 +4983,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.closeQuest({
+        questAdmin.closeQuest({
           quest_id: questId.toHexString(),
           expected_campaign_revision: 3,
           status: 'close',
@@ -4983,7 +5011,7 @@ describe('PointService', () => {
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await expect(
-        service.closeQuest({
+        questAdmin.closeQuest({
           quest_id: questId.toHexString(),
           expected_campaign_revision: 0,
           status: 'close',
@@ -5137,17 +5165,19 @@ describe('PointService', () => {
     // be applied independently and stacked, and users earning nothing must be
     // dropped from the payout list.
     it('getSpacialPointNextRound > given a top-10 social spender over 300 > then bonuses stack to 190', async () => {
-      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
-        {
-          user_id: 'whale',
-          username: 'w',
-          email: 'e',
-          point: 500,
-          point_social_reward: 80,
-        },
-      ] as never);
+      jest
+        .spyOn(questLeaderboard, 'getQuestRankListOfPoint')
+        .mockResolvedValue([
+          {
+            user_id: 'whale',
+            username: 'w',
+            email: 'e',
+            point: 500,
+            point_social_reward: 80,
+          },
+        ] as never);
 
-      const result = await service.getSpacialPointNextRound(
+      const result = await questLeaderboard.getSpacialPointNextRound(
         '2026-01-01',
         '2026-01-31',
       );
@@ -5163,7 +5193,7 @@ describe('PointService', () => {
     });
 
     it('getSpacialPointNextRound > given a user who qualifies for nothing > then they are filtered out of the payout', async () => {
-      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue(
+      jest.spyOn(questLeaderboard, 'getQuestRankListOfPoint').mockResolvedValue(
         // 11 rows so the 11th is outside top-10, with no social reward and < 300 spend.
         Array.from({ length: 11 }, (_, i) => ({
           user_id: `u${i}`,
@@ -5174,7 +5204,7 @@ describe('PointService', () => {
         })) as never,
       );
 
-      const result = await service.getSpacialPointNextRound(
+      const result = await questLeaderboard.getSpacialPointNextRound(
         '2026-01-01',
         '2026-01-31',
       );
@@ -5185,7 +5215,7 @@ describe('PointService', () => {
     });
 
     it('getSpacialPointNextRound > given an exactly-300 spender outside top-10 with no social > then only the spend bonus of 30 applies', async () => {
-      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue(
+      jest.spyOn(questLeaderboard, 'getQuestRankListOfPoint').mockResolvedValue(
         Array.from({ length: 11 }, (_, i) => ({
           user_id: `u${i}`,
           username: 'n',
@@ -5195,7 +5225,7 @@ describe('PointService', () => {
         })) as never,
       );
 
-      const result = await service.getSpacialPointNextRound(
+      const result = await questLeaderboard.getSpacialPointNextRound(
         '2026-01-01',
         '2026-01-31',
       );
@@ -5268,7 +5298,7 @@ describe('PointService', () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
       const questIdHex = '6942b79d7b9f8214ada6eed5';
 
-      await service
+      await questAdmin
         .updateQuestCampaign(questIdHex, dto() as never, allFiles())
         .catch(() => undefined);
 
@@ -5287,7 +5317,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.createQuest(dto(), allFiles()),
+        questAdmin.createQuest(dto(), allFiles()),
       ).rejects.toMatchObject({
         status: 409,
         response: expect.objectContaining({ code: 'QUEST_WINDOW_OVERLAP' }),
@@ -5310,7 +5340,7 @@ describe('PointService', () => {
         makeQuery({ _id: 'live-ggq', name: 'GGQ September 2026' }),
       );
 
-      await service
+      await questAdmin
         .createQuest(dto({ quest_type: 'sponsor' }), allFiles())
         .catch(() => undefined);
 
@@ -5325,7 +5355,7 @@ describe('PointService', () => {
     it('given a GGQ > then the window check only looks at other GGQs', async () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+      await questAdmin.createQuest(dto(), allFiles()).catch(() => undefined);
 
       const overlapCall = questModel.findOne.mock.calls
         .map((call: unknown[]) => call[0] as Record<string, unknown>)
@@ -5347,7 +5377,7 @@ describe('PointService', () => {
     it('given a description > then both languages are saved', async () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service
+      await questAdmin
         .createQuest(
           dto({
             description_en: 'Shop at Lotus and win',
@@ -5368,7 +5398,7 @@ describe('PointService', () => {
       // and must not blank a stored description either.
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+      await questAdmin.createQuest(dto(), allFiles()).catch(() => undefined);
 
       expect(JSON.stringify(questMediaWrite.execute.mock.calls)).not.toContain(
         'description_en',
@@ -5378,7 +5408,7 @@ describe('PointService', () => {
     it('given an empty description > then it is written, because that is the operator clearing the box', async () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service
+      await questAdmin
         .createQuest(dto({ description_en: '' }), allFiles())
         .catch(() => undefined);
 
@@ -5401,7 +5431,7 @@ describe('PointService', () => {
         .mockReturnValueOnce(makeQuery({ _id: questIdHex, quest_type: 'ggq' }))
         .mockReturnValue(makeQuery(null));
 
-      await service
+      await questAdmin
         .updateQuestCampaign(
           questIdHex,
           dto({ quest_type: 'sponsor' }) as never,
@@ -5426,7 +5456,7 @@ describe('PointService', () => {
     it('given a new sponsor quest > then it is created on the per-quest scoring model', async () => {
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service
+      await questAdmin
         .createQuest(dto({ quest_type: 'sponsor' }), allFiles())
         .catch(() => undefined);
 
@@ -5447,7 +5477,7 @@ describe('PointService', () => {
       // change the replay identity of every ordinary create.
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+      await questAdmin.createQuest(dto(), allFiles()).catch(() => undefined);
 
       const written = questMediaWrite.execute.mock.calls
         .map(
@@ -5464,7 +5494,7 @@ describe('PointService', () => {
       // would change `questMediaPayloadHash` for every ordinary create.
       questModel.findOne.mockReturnValue(makeQuery(null));
 
-      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+      await questAdmin.createQuest(dto(), allFiles()).catch(() => undefined);
 
       const written = questMediaWrite.execute.mock.calls
         .map(
@@ -5496,7 +5526,7 @@ describe('PointService', () => {
 
       let caught: unknown = null;
       try {
-        await service.createQuest(dto(), allFiles());
+        await questAdmin.createQuest(dto(), allFiles());
       } catch (error) {
         caught = error;
       } finally {
@@ -5525,7 +5555,7 @@ describe('PointService', () => {
       process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'true';
       try {
         await expect(
-          service.createQuest(dto(), allFiles()),
+          questAdmin.createQuest(dto(), allFiles()),
         ).rejects.toMatchObject({
           status: 409,
           response: expect.objectContaining({
@@ -5558,7 +5588,7 @@ describe('PointService', () => {
 
       try {
         await expect(
-          service.createQuest(
+          questAdmin.createQuest(
             dto({
               request_key: 'quest-media:qa:revision-workflow-test',
               qa_marker: 'quest-media-qa:revision-workflow-test',
@@ -5593,7 +5623,7 @@ describe('PointService', () => {
       questModel.findById.mockResolvedValue(null);
 
       await expect(
-        service.createQuest(
+        questAdmin.createQuest(
           dto({
             banner_en: 'stored:untrusted-en',
             banner_th: 'stored:untrusted-th',
@@ -5617,7 +5647,7 @@ describe('PointService', () => {
       const files = allFiles();
       files.banner_th = [image('banner_th', Buffer.from('spoofed'))];
 
-      await expect(service.createQuest(dto(), files)).rejects.toMatchObject({
+      await expect(questAdmin.createQuest(dto(), files)).rejects.toMatchObject({
         message:
           "Banner TH isn't a picture we can use. Save it as PNG, JPG or WebP.",
       });
@@ -5631,7 +5661,7 @@ describe('PointService', () => {
       questModel.findById.mockResolvedValue(null);
 
       await expect(
-        service.createQuest(
+        questAdmin.createQuest(
           dto({ _id: String(missingQuestId), campaign_revision: 0 }),
           { banner_en: [image('banner_en')] },
         ),
@@ -5662,7 +5692,7 @@ describe('PointService', () => {
 
       try {
         await expect(
-          service.createQuest(
+          questAdmin.createQuest(
             dto({
               _id: String(questId),
               campaign_revision: 2,
@@ -5701,7 +5731,7 @@ describe('PointService', () => {
       };
       questMediaWrite.execute.mockResolvedValue(saved);
 
-      const result = await service.createQuest(dto(), allFiles());
+      const result = await questAdmin.createQuest(dto(), allFiles());
       expect(result).toEqual(
         expect.objectContaining({
           _id: 'quest-with-media',
@@ -5740,7 +5770,10 @@ describe('PointService', () => {
         campaign_revision: 1,
       });
 
-      await service.createQuest(dto({ name: 'GGQ August 2026' }), allFiles());
+      await questAdmin.createQuest(
+        dto({ name: 'GGQ August 2026' }),
+        allFiles(),
+      );
 
       expect(questMediaWrite.execute).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -5756,7 +5789,7 @@ describe('PointService', () => {
         campaign_revision: 1,
       });
 
-      await service.createQuest(dto(), allFiles());
+      await questAdmin.createQuest(dto(), allFiles());
 
       const [{ questPatch }] = questMediaWrite.execute.mock.calls[0] as [
         { questPatch: Record<string, unknown> },
@@ -5781,8 +5814,8 @@ describe('PointService', () => {
         campaign_revision: 1,
       });
 
-      await service.createQuest(dto(), allFiles());
-      await service.createQuest(dto(), allFiles());
+      await questAdmin.createQuest(dto(), allFiles());
+      await questAdmin.createQuest(dto(), allFiles());
 
       const initial = questMediaWrite.execute.mock.calls[0][0];
       const replay = questMediaWrite.execute.mock.calls[1][0];
@@ -5847,8 +5880,8 @@ describe('PointService', () => {
       });
       const files = { banner_en: [image('banner_en')] };
 
-      await service.createQuest(request, files);
-      await service.createQuest(request, files);
+      await questAdmin.createQuest(request, files);
+      await questAdmin.createQuest(request, files);
 
       const initial = questMediaWrite.execute.mock.calls[0][0];
       const replay = questMediaWrite.execute.mock.calls[1][0];
@@ -5883,7 +5916,7 @@ describe('PointService', () => {
       const secondNonce = 'b'.repeat(32);
 
       try {
-        await service.createQuest(
+        await questAdmin.createQuest(
           dto({
             request_key: 'quest-media:qa:point-service-test',
             qa_marker: marker,
@@ -5891,7 +5924,7 @@ describe('PointService', () => {
           }),
           allFiles(),
         );
-        await service.createQuest(
+        await questAdmin.createQuest(
           dto({
             request_key: 'quest-media:qa:point-service-test',
             qa_marker: marker,
@@ -5970,7 +6003,7 @@ describe('PointService', () => {
       delete body.facebook_page;
       delete body.line;
 
-      await service.createQuest(body as never, {});
+      await questAdmin.createQuest(body as never, {});
 
       // No banner uploads, so the save goes straight through the quest model
       // rather than the media write command.
@@ -6005,7 +6038,7 @@ describe('PointService', () => {
       });
       questModel.findOneAndUpdate.mockResolvedValue(existingQuestRecord);
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({ _id: String(questId), campaign_revision: 1 }),
         {},
       );
@@ -6050,7 +6083,7 @@ describe('PointService', () => {
       });
 
       try {
-        await service.createQuest(
+        await questAdmin.createQuest(
           dto({
             _id: String(questId),
             request_key: 'quest-media:qa:replacement-test',
@@ -6100,7 +6133,7 @@ describe('PointService', () => {
 
       try {
         await expect(
-          service.createQuest(
+          questAdmin.createQuest(
             dto({
               _id: String(questId),
               request_key: 'quest-media:qa:replacement-owner-test',
@@ -6138,7 +6171,7 @@ describe('PointService', () => {
         campaign_revision: 8,
       });
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({ _id: String(questId), campaign_revision: 7 }),
         { banner_en: [image('banner_en')] },
       );
@@ -6175,7 +6208,7 @@ describe('PointService', () => {
         campaign_revision: 8,
       });
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({
           _id: String(questId),
           campaign_revision: 7,
@@ -6227,7 +6260,7 @@ describe('PointService', () => {
         campaign_revision: 8,
       });
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({
           _id: String(questId),
           campaign_revision: 7,
@@ -6288,7 +6321,7 @@ describe('PointService', () => {
       });
       questModel.findOneAndUpdate.mockResolvedValue(saved);
 
-      const result = await service.createQuest(
+      const result = await questAdmin.createQuest(
         dto({
           _id: String(questId),
           campaign_revision: 3,
@@ -6356,7 +6389,7 @@ describe('PointService', () => {
         config_revision: 1,
       });
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({
           _id: String(questId),
           campaign_revision: 0,
@@ -6423,7 +6456,7 @@ describe('PointService', () => {
         config_revision: 6,
       });
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({
           _id: String(questId),
           campaign_revision: 3,
@@ -6497,7 +6530,7 @@ describe('PointService', () => {
         config_revision: 5,
       });
 
-      await service.createQuest(
+      await questAdmin.createQuest(
         dto({
           _id: String(questId),
           campaign_revision: 7,
@@ -6556,7 +6589,7 @@ describe('PointService', () => {
       });
 
       await expect(
-        service.createQuest(
+        questAdmin.createQuest(
           dto({
             _id: String(questId),
             campaign_revision: 2,
@@ -6592,7 +6625,7 @@ describe('PointService', () => {
       });
 
       await expect(
-        service.createQuest(
+        questAdmin.createQuest(
           dto({
             _id: String(questId),
             campaign_revision: 2,
@@ -6618,7 +6651,7 @@ describe('PointService', () => {
       questModel.findById.mockResolvedValue(null);
 
       await expect(
-        service.createQuest(
+        questAdmin.createQuest(
           dto({
             start_date: new Date(Date.now() - 60_000),
             end_date: new Date('2099-06-30T00:00:00.000Z'),

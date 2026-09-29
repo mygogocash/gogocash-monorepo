@@ -34,7 +34,7 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { NotificationService } from 'src/notification/notification.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
-import { PointService } from 'src/point/point.service';
+import { QuestLeaderboardService } from 'src/point/quest-leaderboard.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { thaiBanks } from 'src/utils/helper';
 import {
@@ -120,7 +120,7 @@ interface Mocks {
     append: jest.Mock;
     appendRequired: jest.Mock;
   };
-  pointService: {
+  questLeaderboard: {
     getQuestRankListOfPoint: jest.Mock;
     getQuestAdminLeaderboard: jest.Mock;
   };
@@ -220,7 +220,7 @@ async function buildService(): Promise<Mocks> {
   walletAdjustmentModel.find.mockReturnValue({
     lean: jest.fn().mockResolvedValue([]),
   });
-  const pointService = {
+  const questLeaderboard = {
     getQuestRankListOfPoint: jest.fn(),
     getQuestAdminLeaderboard: jest.fn(),
   };
@@ -320,7 +320,7 @@ async function buildService(): Promise<Mocks> {
         provide: getModelToken(WalletAdjustment.name),
         useValue: walletAdjustmentModel,
       },
-      { provide: PointService, useValue: pointService },
+      { provide: QuestLeaderboardService, useValue: questLeaderboard },
       { provide: getConnectionToken(), useValue: connection },
       {
         provide: AdminActivityService,
@@ -358,7 +358,7 @@ async function buildService(): Promise<Mocks> {
     membershipModel,
     walletAdjustmentModel,
     adminActivity,
-    pointService,
+    questLeaderboard,
     notifications,
     opsAlerts,
     analytics,
@@ -1857,7 +1857,7 @@ describe('WithdrawService', () => {
       process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
       jest.useFakeTimers({ now: new Date('2026-09-09T12:00:00.000Z') });
       mocks.questModel.findById.mockReturnValue(queryResult(closedQuest));
-      mocks.pointService.getQuestAdminLeaderboard.mockResolvedValue({
+      mocks.questLeaderboard.getQuestAdminLeaderboard.mockResolvedValue({
         data: [
           {
             rank: 1,
@@ -1907,7 +1907,7 @@ describe('WithdrawService', () => {
     });
 
     it('refuses when the rank holder no longer matches the reviewed user', async () => {
-      mocks.pointService.getQuestAdminLeaderboard.mockResolvedValue({
+      mocks.questLeaderboard.getQuestAdminLeaderboard.mockResolvedValue({
         data: [
           {
             rank: 1,
@@ -6017,7 +6017,9 @@ describe('WithdrawService', () => {
       await mocks.service.adminAddRewardConversionForQuest();
 
       expect(mocks.rewardListModel.findOne).not.toHaveBeenCalled();
-      expect(mocks.pointService.getQuestRankListOfPoint).not.toHaveBeenCalled();
+      expect(
+        mocks.questLeaderboard.getQuestRankListOfPoint,
+      ).not.toHaveBeenCalled();
       expect(mocks.conversionModel.updateOne).toHaveBeenCalledTimes(2);
       expect(mocks.conversionModel.updateOne).toHaveBeenNthCalledWith(
         1,
@@ -6361,7 +6363,7 @@ describe('WithdrawService', () => {
       setRankManifest(questId, [
         { user_id: frozenUser, rank: 1, amount: 1200 },
       ]);
-      mocks.pointService.getQuestRankListOfPoint.mockResolvedValue([
+      mocks.questLeaderboard.getQuestRankListOfPoint.mockResolvedValue([
         { user_id: new Types.ObjectId().toHexString(), point: 9999 },
       ]);
       mocks.conversionModel.updateOne.mockResolvedValue({ upsertedCount: 1 });
@@ -6369,7 +6371,9 @@ describe('WithdrawService', () => {
 
       await mocks.service.adminAddRewardConversionForQuest();
 
-      expect(mocks.pointService.getQuestRankListOfPoint).not.toHaveBeenCalled();
+      expect(
+        mocks.questLeaderboard.getQuestRankListOfPoint,
+      ).not.toHaveBeenCalled();
       expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
         {
           quest_payout_key: legacyRankPayoutKey(questId, frozenUser, 1),

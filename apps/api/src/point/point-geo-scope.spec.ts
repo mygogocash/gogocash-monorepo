@@ -2,7 +2,8 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -33,7 +34,22 @@ function makeConversionModel() {
   };
 }
 
-function makePointService(
+function makeQuestAdmin(questModel: {
+  find?: jest.Mock;
+  findById?: jest.Mock;
+}) {
+  return new QuestAdminService(
+    {} as never,
+    questModel as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { record: jest.fn() } as never,
+  );
+}
+
+function makeQuestLeaderboard(
   questModel: {
     find?: jest.Mock;
     findById?: jest.Mock;
@@ -41,20 +57,12 @@ function makePointService(
   userModel?: { find?: jest.Mock },
   conversionModel?: { find?: jest.Mock },
 ) {
-  return new PointService(
+  return new QuestLeaderboardService(
     (userModel ?? {}) as never,
     {} as never,
     (conversionModel ?? makeConversionModel()) as never,
     {} as never,
-    { capture: jest.fn() } as never,
     questModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    { record: jest.fn() } as never,
-    {} as never,
   );
 }
 
@@ -98,7 +106,7 @@ describe('PointService geo scope', () => {
         ]),
       ),
     };
-    const service = makePointService(questModel);
+    const service = makeQuestAdmin(questModel);
 
     const scoped = await service.getQuestAdmin(TH_ACCESS);
     expect(scoped.map((quest) => String(quest._id))).toEqual(['th-quest']);
@@ -120,7 +128,7 @@ describe('PointService geo scope', () => {
         tasks: [{ offer: { countries_iso: ['VN'] } }],
       }),
     });
-    const service = makePointService({ findById });
+    const service = makeQuestLeaderboard({ findById });
 
     await expect(
       service.getQuestAdminLeaderboard(vnQuestId, TH_ACCESS),
@@ -143,7 +151,7 @@ describe('PointService geo scope', () => {
     const find = jest.fn().mockReturnValue({
       select: jest.fn().mockReturnValue({ lean }),
     });
-    const service = makePointService({ findById }, { find });
+    const service = makeQuestLeaderboard({ findById }, { find });
     jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
       {
         user_id: VN_USER,
@@ -191,7 +199,7 @@ describe('PointService geo scope', () => {
       }),
     });
     const find = jest.fn();
-    const service = makePointService({ findById }, { find });
+    const service = makeQuestLeaderboard({ findById }, { find });
     const leaderboard = jest.spyOn(service, 'getQuestRankListOfPoint');
 
     const result = await service.getQuestAdminLeaderboard(
@@ -213,7 +221,7 @@ describe('PointService geo scope', () => {
         tasks: [{ offer: { countries_iso: ['VN'] } }],
       }),
     });
-    const service = makePointService({ findById });
+    const service = makeQuestAdmin({ findById });
 
     await expect(
       service.getQuestTaskDeeplinkSummary(vnQuestId, TH_ACCESS),

@@ -40,7 +40,7 @@ import {
   planQuestTaskSeed,
 } from '../src/point/quest-task-seed-from-offers';
 
-/** Mirrors ACTIVE_OFFER_FILTER at point.service.ts:91 and offer.service.ts:95. */
+/** Mirrors ACTIVE_OFFER_FILTER in point/quest-service-shared.ts and offer.service.ts:95. */
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },

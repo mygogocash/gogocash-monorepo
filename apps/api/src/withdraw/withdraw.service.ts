@@ -148,7 +148,7 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { RewardList } from './schemas/rewardList.schema';
 import { WithdrawTelemetryService } from './withdraw-telemetry.service';
 import { withdrawMethodDuplicateConflict } from './withdraw-method.service';
-import { PointService } from 'src/point/point.service';
+import { QuestLeaderboardService } from 'src/point/quest-leaderboard.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.dto';
@@ -445,7 +445,7 @@ export class WithdrawService {
     private membershipModel: Model<Membership>,
     @InjectModel(WalletAdjustment.name)
     private walletAdjustmentModel: Model<WalletAdjustment>,
-    private readonly pointService: PointService,
+    private readonly questLeaderboard: QuestLeaderboardService,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
     // Post-commit analytics, ops alerts and member notifications. Required: it
@@ -6046,7 +6046,7 @@ export class WithdrawService {
       });
     }
 
-    const board = await this.pointService.getQuestAdminLeaderboard(
+    const board = await this.questLeaderboard.getQuestAdminLeaderboard(
       questId,
       access,
     );

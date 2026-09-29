@@ -3,7 +3,7 @@
  *
  * Replaces the all-or-nothing rule this codebase used before: `merchantBonuses`
  * (quest-provisional-score.service.ts) and `getQuestExtraPointTasksForRange`
- * (point.service.ts) both took `configured.length > 0 ? configured : offers`,
+ * (quest-leaderboard.service.ts) both took `configured.length > 0 ? configured : offers`,
  * so a SINGLE matching task suppressed the Offer fallback for that user
  * entirely — a user who shopped at one task merchant and one offer merchant
  * scored only the task.
@@ -122,7 +122,7 @@ export function resolveMerchantBonusPoints(
 /**
  * The catalogue form of the overlay, for callers that need the priced merchant
  * LIST rather than one user's total — `getQuestExtraPointTasksForRange`
- * (point.service.ts) returns exactly this into the legacy leaderboard
+ * (quest-leaderboard.service.ts) returns exactly this into the legacy leaderboard
  * aggregation.
  *
  * A stored task shadows its own merchant's offer; every other qualifying offer

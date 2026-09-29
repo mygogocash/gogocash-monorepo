@@ -6,6 +6,8 @@ import type {
 } from 'src/auth/authenticated-request';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
+import { QuestAdminService } from './quest-admin.service';
+import { QuestLeaderboardService } from './quest-leaderboard.service';
 import { TasksService } from './tasksService';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -31,6 +33,8 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 describe('PointController', () => {
   let controller: PointController;
   let pointService: jest.Mocked<PointService>;
+  let questAdmin: jest.Mocked<QuestAdminService>;
+  let questLeaderboard: jest.Mocked<QuestLeaderboardService>;
   let tasksService: jest.Mocked<TasksService>;
   let questMediaQa: jest.Mocked<QuestMediaQaService>;
   let questTaskCatalog: jest.Mocked<QuestTaskCatalogService>;
@@ -45,24 +49,28 @@ describe('PointController', () => {
     findAll: jest.fn().mockReturnValue(RESULT),
     getPoint: jest.fn().mockReturnValue(RESULT),
     getListReferral: jest.fn().mockReturnValue(RESULT),
-    getQuestRankList: jest.fn().mockReturnValue(RESULT),
-    getMyQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
-    getQuestLiveRankBundle: jest.fn().mockReturnValue(RESULT),
-    getQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
-    getPublicQuestLeaderboard: jest.fn().mockReturnValue(RESULT),
-    createQuest: jest.fn().mockReturnValue(RESULT),
-    updateQuestCampaign: jest.fn().mockReturnValue(RESULT),
-    closeQuest: jest.fn().mockReturnValue(RESULT),
-    getQuestAdmin: jest.fn().mockReturnValue(RESULT),
-    getQuestAdminLeaderboard: jest.fn().mockReturnValue(RESULT),
-    getQuestTaskDeeplinkSummary: jest.fn().mockReturnValue(RESULT),
-    getQuestManagementCapabilities: jest.fn().mockReturnValue(RESULT),
     getQuestOpen: jest.fn().mockReturnValue(RESULT),
     getQuestSocial: jest.fn().mockReturnValue(RESULT),
     getQuestAll: jest.fn().mockReturnValue(RESULT),
     getQuestEndTRound: jest.fn().mockReturnValue(RESULT),
     questSocial: jest.fn().mockReturnValue(RESULT),
     updateQuestSocial: jest.fn().mockReturnValue(RESULT),
+  };
+  const questAdminMock = {
+    createQuest: jest.fn().mockReturnValue(RESULT),
+    updateQuestCampaign: jest.fn().mockReturnValue(RESULT),
+    closeQuest: jest.fn().mockReturnValue(RESULT),
+    getQuestAdmin: jest.fn().mockReturnValue(RESULT),
+    getQuestTaskDeeplinkSummary: jest.fn().mockReturnValue(RESULT),
+    getQuestManagementCapabilities: jest.fn().mockReturnValue(RESULT),
+  };
+  const questLeaderboardMock = {
+    getQuestRankList: jest.fn().mockReturnValue(RESULT),
+    getMyQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
+    getQuestLiveRankBundle: jest.fn().mockReturnValue(RESULT),
+    getQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
+    getPublicQuestLeaderboard: jest.fn().mockReturnValue(RESULT),
+    getQuestAdminLeaderboard: jest.fn().mockReturnValue(RESULT),
     getMyPointSumEveryMonth: jest.fn().mockReturnValue(RESULT),
     getSpacialPointNextRound: jest.fn().mockReturnValue(RESULT),
   };
@@ -98,6 +106,8 @@ describe('PointController', () => {
       controllers: [PointController],
       providers: [
         { provide: PointService, useValue: pointServiceMock },
+        { provide: QuestAdminService, useValue: questAdminMock },
+        { provide: QuestLeaderboardService, useValue: questLeaderboardMock },
         { provide: TasksService, useValue: tasksServiceMock },
         { provide: QuestMediaQaService, useValue: questMediaQaMock },
         { provide: QuestTaskCatalogService, useValue: questTaskCatalogMock },
@@ -117,6 +127,8 @@ describe('PointController', () => {
 
     controller = module.get<PointController>(PointController);
     pointService = module.get(PointService);
+    questAdmin = module.get(QuestAdminService);
+    questLeaderboard = module.get(QuestLeaderboardService);
     tasksService = module.get(TasksService);
     questMediaQa = module.get(QuestMediaQaService);
     questTaskCatalog = module.get(QuestTaskCatalogService);
@@ -134,9 +146,7 @@ describe('PointController', () => {
 
   it('getQuestManagementCapabilities delegates the protected admin capability read', () => {
     expect(controller.getQuestManagementCapabilities()).toBe(RESULT);
-    expect(pointService.getQuestManagementCapabilities).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(questAdmin.getQuestManagementCapabilities).toHaveBeenCalledTimes(1);
   });
 
   it('rate-limits the public task catalog to sixty reads per minute per edge IP', () => {
@@ -162,7 +172,7 @@ describe('PointController', () => {
     await expect(controller.getQuestAdminLeaderboard('quest-1')).resolves.toBe(
       RESULT,
     );
-    expect(pointService.getQuestAdminLeaderboard).toHaveBeenCalledWith(
+    expect(questLeaderboard.getQuestAdminLeaderboard).toHaveBeenCalledWith(
       'quest-1',
       HQ_ACCESS,
     );
@@ -172,7 +182,7 @@ describe('PointController', () => {
     await expect(
       controller.getQuestTaskDeeplinkSummary('quest-1'),
     ).resolves.toBe(RESULT);
-    expect(pointService.getQuestTaskDeeplinkSummary).toHaveBeenCalledWith(
+    expect(questAdmin.getQuestTaskDeeplinkSummary).toHaveBeenCalledWith(
       'quest-1',
       HQ_ACCESS,
     );
@@ -295,12 +305,12 @@ describe('PointController', () => {
   });
 
   describe('getQuestRankList', () => {
-    it('getQuestRankList > given a start and end date > then it forwards both to PointService.getQuestRankList', async () => {
+    it('getQuestRankList > given a start and end date > then it forwards both to QuestLeaderboardService.getQuestRankList', async () => {
       await expect(
         controller.getQuestRankList('2024-01-01', '2024-01-31'),
       ).resolves.toBe(RESULT);
 
-      expect(pointService.getQuestRankList).toHaveBeenCalledWith(
+      expect(questLeaderboard.getQuestRankList).toHaveBeenCalledWith(
         '2024-01-01',
         '2024-01-31',
         undefined,
@@ -319,7 +329,7 @@ describe('PointController', () => {
         '2024-02-29',
       );
 
-      expect(pointService.getMyQuestRankListOfPoint).toHaveBeenCalledWith(
+      expect(questLeaderboard.getMyQuestRankListOfPoint).toHaveBeenCalledWith(
         'me-99',
         '2024-02-01',
         '2024-02-29',
@@ -335,7 +345,7 @@ describe('PointController', () => {
         '2024-02-29',
       );
 
-      expect(pointService.getQuestLiveRankBundle).toHaveBeenCalledWith(
+      expect(questLeaderboard.getQuestLiveRankBundle).toHaveBeenCalledWith(
         'me-99',
         '2024-02-01',
         '2024-02-29',
@@ -372,12 +382,12 @@ describe('PointController', () => {
     it('addPoint > given a date range > then it delegates to the PII-stripped getPublicQuestLeaderboard (read-only, not a points mutation)', () => {
       const result = controller.addPoint('2024-03-01', '2024-03-31');
 
-      expect(pointService.getPublicQuestLeaderboard).toHaveBeenCalledWith(
+      expect(questLeaderboard.getPublicQuestLeaderboard).toHaveBeenCalledWith(
         '2024-03-01',
         '2024-03-31',
       );
       // must NOT call the full-shape method directly on the public route.
-      expect(pointService.getQuestRankListOfPoint).not.toHaveBeenCalled();
+      expect(questLeaderboard.getQuestRankListOfPoint).not.toHaveBeenCalled();
       expect(tasksService.handleCron).not.toHaveBeenCalled();
       expect(result).toBe(RESULT);
     });
@@ -410,7 +420,7 @@ describe('PointController', () => {
   describe('createQuest', () => {
     // Admin quest creation with banner uploads: both the DTO and the uploaded
     // file map must reach the service unmodified, or banners would be dropped.
-    it('createQuest > given a quest dto and uploaded files > then it forwards both to PointService.createQuest', () => {
+    it('createQuest > given a quest dto and uploaded files > then it forwards both to QuestAdminService.createQuest', () => {
       const dto = {
         start_date: new Date('2024-01-01'),
         end_date: new Date('2024-01-31'),
@@ -423,7 +433,7 @@ describe('PointController', () => {
 
       const result = controller.createQuest(dto, files);
 
-      expect(pointService.createQuest).toHaveBeenCalledWith(dto, files);
+      expect(questAdmin.createQuest).toHaveBeenCalledWith(dto, files);
       expect(result).toBe(RESULT);
     });
   });
@@ -446,7 +456,7 @@ describe('PointController', () => {
 
       const result = controller.updateQuestCampaign('quest-636', dto, files);
 
-      expect(pointService.updateQuestCampaign).toHaveBeenCalledWith(
+      expect(questAdmin.updateQuestCampaign).toHaveBeenCalledWith(
         'quest-636',
         dto,
         files,
@@ -481,7 +491,7 @@ describe('PointController', () => {
   });
 
   describe('closeQuest', () => {
-    it('closeQuest > given a CloseQuestDto > then it forwards it to PointService.closeQuest', () => {
+    it('closeQuest > given a CloseQuestDto > then it forwards it to QuestAdminService.closeQuest', () => {
       const dto = {
         quest_id: new Types.ObjectId().toHexString(),
         expected_campaign_revision: 2,
@@ -490,15 +500,15 @@ describe('PointController', () => {
 
       controller.closeQuest(dto);
 
-      expect(pointService.closeQuest).toHaveBeenCalledWith(dto);
+      expect(questAdmin.closeQuest).toHaveBeenCalledWith(dto);
     });
   });
 
   describe('getAdminQuestOpen', () => {
-    it('getAdminQuestOpen > when called > then it delegates to PointService.getQuestAdmin', () => {
+    it('getAdminQuestOpen > when called > then it delegates to QuestAdminService.getQuestAdmin', () => {
       const result = controller.getAdminQuestOpen();
 
-      expect(pointService.getQuestAdmin).toHaveBeenCalledTimes(1);
+      expect(questAdmin.getQuestAdmin).toHaveBeenCalledTimes(1);
       expect(result).toBe(RESULT);
     });
   });
@@ -600,17 +610,17 @@ describe('PointController', () => {
     it('getMyPointSumAllMonth > given an authenticated request > then it sums months for req.user.sub', () => {
       controller.getMyPointSumAllMonth(reqWithUser('sum-user'));
 
-      expect(pointService.getMyPointSumEveryMonth).toHaveBeenCalledWith(
+      expect(questLeaderboard.getMyPointSumEveryMonth).toHaveBeenCalledWith(
         'sum-user',
       );
     });
   });
 
   describe('getSpacialPointNextRound', () => {
-    it('getSpacialPointNextRound > given a date range > then it forwards both dates to PointService.getSpacialPointNextRound', async () => {
+    it('getSpacialPointNextRound > given a date range > then it forwards both dates to QuestLeaderboardService.getSpacialPointNextRound', async () => {
       await controller.getSpacialPointNextRound('2024-05-01', '2024-05-31');
 
-      expect(pointService.getSpacialPointNextRound).toHaveBeenCalledWith(
+      expect(questLeaderboard.getSpacialPointNextRound).toHaveBeenCalledWith(
         '2024-05-01',
         '2024-05-31',
         HQ_ACCESS,

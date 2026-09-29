@@ -27,7 +27,7 @@ const mongoQueryHelperSources = [
   'src/catalog/media.service.ts',
   'src/gototrack/gototrack.service.ts',
   'src/offer/offer.service.ts',
-  'src/point/point.service.ts',
+  'src/point/quest-admin.service.ts',
   'src/telegram-bot/telegram-auth.controller.ts',
   'src/withdraw/withdraw.service.ts',
 ] as const;

@@ -38,10 +38,10 @@ import {
 } from '../src/quest-provisional-score/quest-overlay-divergence';
 
 /**
- * Mirrors ACTIVE_OFFER_FILTER at point.service.ts:91 (itself a duplicate of
- * offer.service.ts:95 — neither is exported). The audit must query the offer
- * set the scorer prices from; a drifted copy here would report a false
- * all-clear.
+ * Mirrors ACTIVE_OFFER_FILTER in point/quest-service-shared.ts (itself a
+ * duplicate of offer.service.ts:95, which is not exported). The audit must
+ * query the offer set the scorer prices from; a drifted copy here would report
+ * a false all-clear.
  */
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
