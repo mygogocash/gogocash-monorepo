@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -95,7 +96,7 @@ describe("brand logo tile convergence", () => {
     // radius), and a decorative heart that was a plain View. The rail keeps
     // its horizontal scroll but the cards are the standard compact BrandCard
     // with the provider-backed heart.
-    const shopDetail = read("src/screens/CustomerShopDetailScreen.tsx");
+    const shopDetail = readCustomerShopDetailSources(mobileRoot);
     expect(shopDetail).toContain("<BrandCard");
     expect(shopDetail).toContain("showFavoriteHeart");
     expect(shopDetail).not.toContain("relatedLogoImage");

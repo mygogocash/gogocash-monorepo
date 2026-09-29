@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { CUSTOMER_QUERY_STALE_TIME_MS } from "../query/queryDefaults";
 import { readHomeSources } from "../test-support/homeSource";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -110,7 +111,7 @@ describe("perf wave 4 — query cache, carousel driver, expo-image", () => {
   });
 
   it("shop detail related cards > given remote logos > then the shared BrandCard renders them", () => {
-    const shopDetail = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    const shopDetail = readCustomerShopDetailSources(mobileRoot);
     expect(shopDetail).toContain("<BrandCard");
 
     // contain + cache + card-vs-tint background live in the ONE shared tile.

@@ -1,7 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 /*
  * UX-05 — Thai screens must not retain hard-coded English action sentences.
@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
  */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shopDetail = () =>
-  fs.readFileSync(path.join(root, "screens/CustomerShopDetailScreen.tsx"), "utf8");
+  readCustomerShopDetailSources(path.resolve(root, ".."));
 
 describe("CustomerShopDetailScreen accessible labels (UX-05-AC01)", () => {
   it("has no hard-coded accessibilityLabel literals", () => {

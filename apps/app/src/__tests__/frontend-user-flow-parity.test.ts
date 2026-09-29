@@ -12,6 +12,7 @@ import {
 import { readCustomerAuthSources } from "../test-support/customerAuthSource";
 import { readDiscoverySources } from "../test-support/discoverySource";
 import { readHomeSources } from "../test-support/homeSource";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 type FrontendFlowContract = {
   appFile: string;
@@ -1016,6 +1017,13 @@ function readScreenContractSources(screenFiles: string[]) {
     screenFiles[0] === "src/screens/CustomerAuthScreen.tsx"
   ) {
     return readCustomerAuthSources(mobileRoot);
+  }
+
+  if (
+    screenFiles.length === 1 &&
+    screenFiles[0] === "src/screens/CustomerShopDetailScreen.tsx"
+  ) {
+    return readCustomerShopDetailSources(mobileRoot);
   }
 
   return screenFiles.map((file) => readMobileFile(file)).join("\n");

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -38,7 +39,7 @@ const OVERLAP_TOLERANCE = 0.02;
 
 describe("brand detail hero vs reference design (#1090)", () => {
   it("card overlap matches the reference share of cover height", () => {
-    const shopFile = read("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
     const marginTop = /marginTop: "(-[\d.]+)%"/.exec(shopFile)?.[1];
 
     expect(marginTop, "summaryCard marginTop percentage").toBeDefined();
@@ -53,14 +54,14 @@ describe("brand detail hero vs reference design (#1090)", () => {
   });
 
   it("stages no back control over the cover art", () => {
-    const shopFile = read("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
 
     expect(shopFile).not.toContain("heroBackButton");
     expect(shopFile).not.toContain("onBack");
   });
 
   it("favorite heart carries no chip behind it", () => {
-    const shopFile = read("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
     const favoriteBlock = /favoriteButton: \{[\s\S]*?\},/.exec(shopFile)?.[0];
 
     expect(favoriteBlock, "favoriteButton style block").toBeDefined();
@@ -74,7 +75,7 @@ describe("brand detail hero vs reference design (#1090)", () => {
   });
 
   it("keeps the reference row order: name, heart, Shop Now", () => {
-    const shopFile = read("src/screens/CustomerShopDetailScreen.tsx");
+    const shopFile = readCustomerShopDetailSources(mobileRoot);
     const row = shopFile.indexOf("styles.summaryMobileRow");
 
     expect(row).toBeGreaterThan(0);

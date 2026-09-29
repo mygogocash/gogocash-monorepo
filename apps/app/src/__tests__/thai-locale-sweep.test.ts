@@ -11,6 +11,7 @@ import {
   webLocaleRegionPanel,
 } from "@mobile/design/webDesignParity";
 import { extractStringRecordValues } from "../test-support/i18nSource";
+import { readCustomerShopDetailSources } from "../test-support/customerShopDetailSource";
 
 const read = (rel: string) => readFileSync(resolve(__dirname, "..", rel), "utf8");
 
@@ -190,7 +191,7 @@ describe("Thai locale sweep — catalog coverage", () => {
 
 describe("Thai locale sweep — render sites are tc()-wrapped", () => {
   it("shop detail wraps its section chrome", () => {
-    const s = read("screens/CustomerShopDetailScreen.tsx");
+    const s = readCustomerShopDetailSources(resolve(__dirname, "../.."));
     for (const needle of [
       'tc("Cashback up to")',
       'tc("Extra Cashback")',
