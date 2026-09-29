@@ -92,7 +92,6 @@ export function AuthWelcomeHeaderV2({
         paint over this band on Android). The band pads for it.
       */}
       <View
-        pointerEvents="none"
         style={[styles.sheetLip, { backgroundColor: surfaces.page }]}
         testID="auth-v2-sheet-lip"
       />
@@ -205,6 +204,7 @@ export function AuthWelcomeSheetTitleV2({ header }: AuthWelcomeSheetTitleV2Props
 
 const styles = StyleSheet.create({
   sheetLip: {
+    pointerEvents: "none",
     borderTopLeftRadius: v2Shape.sheet,
     borderTopRightRadius: v2Shape.sheet,
     bottom: 0,
