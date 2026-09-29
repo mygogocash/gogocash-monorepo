@@ -34,6 +34,7 @@ describe('InvolveController tracking taps (#2873)', () => {
       service as never,
       { capture: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
+      {} as never,
       taps,
     );
     return { controller, taps, create };
@@ -174,6 +175,7 @@ describe('InvolveController tracking taps (#2873)', () => {
         createAffiliate: jest.fn().mockResolvedValue({ deeplink: 'x' }),
       } as never,
       { capture: jest.fn() } as never,
+      {} as never,
       {} as never,
     );
     await expect(

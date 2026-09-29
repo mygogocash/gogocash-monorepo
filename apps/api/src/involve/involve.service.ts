@@ -11,7 +11,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import {
   CreateAffiliateAiDto,
@@ -38,14 +38,8 @@ import {
   brandMintSuccessCircuitSet,
   mintOfferLookupAvailabilityFilter,
 } from './brand-mint-circuit';
-import { convertToTHB, convertToUSD } from 'src/utils/helper';
 import { Category } from 'src/offer/schemas/category.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
-import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
-import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
-import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -103,6 +97,25 @@ import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidde
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import {
+  AFFILIATE_SOURCE,
+  canonicalRequestedDestination,
+  canonicalTrackedDestination,
+  destinationIdentityHash,
+  type DestinationIdentity,
+  ProviderTrackingUrlRejected,
+  reservationId,
+  trustedInvolveTrackingDestination,
+} from './involve-destination-identity';
+import {
+  isDefinitiveProviderRejection,
+  isDuplicateKeyError,
+  parseRetryAfterMs,
+  providerHttpStatus,
+  providerRejectionException,
+  providerRejectionFailureCode,
+  sanitizedIndexErrorContext,
+} from './involve-provider-errors';
+import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
   MANUAL_OFFER_ACTIVATION_TTL_INDEX,
@@ -150,10 +163,7 @@ export class InvolveConversionSyncError extends Error {
 /** Stable error code: Involve /authenticate rejected our credentials. */
 const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
-const AFFILIATE_SOURCE = 'involve';
 const DESTINATION_IDENTITY_INDEX = 'affiliate_destination_identity_unique_v1';
-const GENERAL_DESTINATION_SENTINEL =
-  'gogocash:affiliate:general-destination:v1';
 // One mint can include authentication, a 401 refresh, and one retried provider
 // request. Keep the lease longer than that bounded sequence so a successful
 // owner still has time to durably fence the provider result.
@@ -196,15 +206,6 @@ const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
  * upstream did, and distinguishable from a real provider 4xx.
  */
 const PROVIDER_ANSWERED_STATUS = 200;
-type DestinationIdentity = {
-  source: typeof AFFILIATE_SOURCE;
-  user_id: Types.ObjectId;
-  offer_id: number;
-  merchant_id: number;
-  destination_hash: string;
-  destination_url: string;
-};
-
 type DeeplinkCacheRow = {
   _id?: unknown;
   source?: string;
@@ -256,214 +257,6 @@ function affiliateMintDiagnosticStatus(
   }
 }
 
-function sanitizedIndexErrorContext(error: unknown): string {
-  const candidate =
-    typeof error === 'object' && error !== null
-      ? (error as { code?: unknown; codeName?: unknown; name?: unknown })
-      : {};
-  const name =
-    typeof candidate.name === 'string' && candidate.name.trim()
-      ? candidate.name.trim()
-      : 'unknown';
-  const code =
-    typeof candidate.code === 'number' || typeof candidate.code === 'string'
-      ? String(candidate.code)
-      : 'unknown';
-  const codeName =
-    typeof candidate.codeName === 'string' && candidate.codeName.trim()
-      ? candidate.codeName.trim()
-      : 'unknown';
-  return `name=${name} code=${code} codeName=${codeName}`;
-}
-
-function canonicalCredentialFreeHttpUrl(
-  value: unknown,
-  allowEmpty: boolean,
-): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed) return allowEmpty ? '' : null;
-  try {
-    const url = new URL(trimmed);
-    const safeProtocol = url.protocol === 'https:' || url.protocol === 'http:';
-    if (!safeProtocol || url.username || url.password) return null;
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
-function canonicalRequestedDestination(value: unknown): string {
-  const canonical = canonicalCredentialFreeHttpUrl(value, true);
-  if (canonical === null) {
-    throw new BadRequestException(
-      'deeplink must be empty or a credential-free HTTP(S) URL',
-    );
-  }
-  return canonical;
-}
-
-/**
- * #2153 — raised when the provider answered but WE refused the tracking URL it
- * returned. A distinct type, not a bare `BadGatewayException`, because the mint
- * reservation must be able to tell this apart from a provider outage: here the
- * provider demonstrably acted and we discarded the result, so the attempt is
- * not ambiguous and must not take the permanent `provider_started` fence.
- *
- * Extends `BadGatewayException` with the same string payload it used to throw,
- * so every existing caller and assertion sees an unchanged 502 shape.
- */
-class ProviderTrackingUrlRejected extends BadGatewayException {}
-
-function canonicalTrackedDestination(value: unknown): string {
-  const canonical = canonicalCredentialFreeHttpUrl(value, false);
-  if (canonical === null) {
-    throw new ProviderTrackingUrlRejected(
-      'Affiliate provider returned an invalid tracking URL',
-    );
-  }
-  return canonical;
-}
-
-function trustedInvolveTrackingDestination(value: unknown): string {
-  const canonical = canonicalTrackedDestination(value);
-  if (!isTrustedInvolveTrackingLink(canonical)) {
-    throw new ProviderTrackingUrlRejected(
-      'Affiliate provider returned an untrusted tracking URL',
-    );
-  }
-  return canonical;
-}
-
-function destinationHash(destination: string): string {
-  return createHash('sha256').update(destination, 'utf8').digest('hex');
-}
-
-function destinationIdentityHash(destination: string): string {
-  return destinationHash(
-    destination ? destination : GENERAL_DESTINATION_SENTINEL,
-  );
-}
-
-function reservationId(identity: DestinationIdentity): string {
-  return destinationHash(
-    [
-      identity.source,
-      identity.user_id.toHexString(),
-      identity.offer_id,
-      identity.merchant_id,
-      identity.destination_hash,
-    ].join(':'),
-  );
-}
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
-/**
- * Involve HTTP status from an axios-shaped failure.
- * Prefers the transport status; falls back to Involve's body `status_code`.
- */
-function providerHttpStatus(error: unknown): number | null {
-  if (typeof error !== 'object' || error === null) return null;
-  const response = (
-    error as {
-      response?: { status?: unknown; data?: { status_code?: unknown } };
-    }
-  ).response;
-  if (typeof response?.status === 'number' && response.status > 0) {
-    return response.status;
-  }
-  if (
-    typeof response?.data?.status_code === 'number' &&
-    response.data.status_code > 0
-  ) {
-    return response.data.status_code;
-  }
-  return null;
-}
-
-/**
- * Definitive provider rejections where Involve could not have minted a link.
- *
- * Only response codes with an established no-mint meaning are reclaimable.
- * Ambiguous 4xx responses such as 408/409, timeouts, 5xx, and network drops
- * stay uncertain (`provider_started` fenced) because the provider may have
- * acted. Lazada CPS 422 "Program is not available in Involve Asia" is the
- * production recovery case for #1232.
- *
- * 429 belongs here for the same reason (#1243): the provider refused the
- * request at its cap BEFORE generating a deeplink, so no mint can have
- * occurred and reclaiming cannot double-spend the 1,000-unique/30-day
- * `/deeplink/generate` budget. Omitting it had two costs — the reservation
- * stayed `provider_started` forever, so every later Shop Now for that
- * user×offer hard-503'd (the stuck state 2b6bf6a6 fixed for the other
- * definitive 4xx codes), and the error left as a plain axios Error that the
- * global filter rendered as 500, so a provider cap reached error tracking as
- * `affiliate_mint_fallback:server_error` instead of a triageable
- * `:rate_limited:provider`. `providerRejectionFailureCode` and
- * `providerRejectionException` already had their 429 branches written; both
- * were unreachable purely because of this omission.
- */
-function isDefinitiveProviderRejection(error: unknown): boolean {
-  const status = providerHttpStatus(error);
-  return status === 400 || status === 404 || status === 422 || status === 429;
-}
-
-function providerRejectionFailureCode(
-  status: number,
-): AffiliateMintReservationFailureCode {
-  if (status === 422) return 'provider_program_unavailable';
-  if (status === 404) return 'provider_offer_not_found';
-  if (status === 429) return 'provider_rate_limited';
-  return 'provider_rejected';
-}
-
-function providerRejectionException(
-  status: number,
-  error: unknown,
-): HttpException {
-  const messageFromBody = (() => {
-    if (typeof error !== 'object' || error === null) return undefined;
-    const message = (error as { response?: { data?: { message?: unknown } } })
-      .response?.data?.message;
-    return typeof message === 'string' && message.trim()
-      ? message.trim()
-      : undefined;
-  })();
-  if (status === 422) {
-    return new UnprocessableEntityException({
-      message:
-        messageFromBody ||
-        'This cashback program is not available right now. Please try another shop.',
-      code: 'PROVIDER_PROGRAM_UNAVAILABLE',
-    });
-  }
-  if (status === 429) {
-    return new HttpException(
-      {
-        message:
-          'Cashback tracking is busy right now. Please try again in a moment.',
-        code: 'PROVIDER_RATE_LIMITED',
-      },
-      429,
-    );
-  }
-  return new BadGatewayException({
-    message:
-      messageFromBody ||
-      "We couldn't start cashback tracking for this shop. Please try again later.",
-    code: 'PROVIDER_REJECTED',
-    upstreamStatusCode: status,
-  });
-}
-
 @Injectable()
 export class InvolveService implements OnModuleInit {
   private readonly logger = new Logger(InvolveService.name);
@@ -484,7 +277,6 @@ export class InvolveService implements OnModuleInit {
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(Category.name) private categoryModel: Model<Category>,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel: Model<InvolveShop>,
@@ -3417,31 +3209,6 @@ export class InvolveService implements OnModuleInit {
     }
   }
 
-  async getCategoryList() {
-    // Only the one field, as plain objects: no document hydration per offer.
-    // Not `distinct`, which would change the first-seen order of the list.
-    const categoriesAll = await this.offerModel
-      .find({}, { categories: 1, _id: 0 })
-      .lean<Array<Pick<Offer, 'categories'>>>();
-    const uniqueCategories = new Set();
-    categoriesAll.forEach((offer) => {
-      if (offer.categories) {
-        const categoriesArray = offer.categories;
-        uniqueCategories.add(categoriesArray);
-      }
-    });
-    return Array.from(uniqueCategories);
-  }
-
-  async checkOfferDuplicate() {
-    const duplicateOffers = await this.offerModel.aggregate([
-      { $group: { _id: '$offer_id', count: { $sum: 1 } } },
-      { $match: { count: { $gt: 1 } } },
-      { $sort: { count: -1 } },
-    ]);
-    return duplicateOffers;
-  }
-
   update(id: number, updateInvolveDto: UpdateInvolveDto) {
     this.logger.debug(`updateInvolveDto: ${JSON.stringify(updateInvolveDto)}`);
 
@@ -3624,320 +3391,4 @@ export class InvolveService implements OnModuleInit {
       throw new Error(error.message || 'Failed to get conversion');
     }
   }
-
-  async getConversationAllPage(payload: RequestGetConversion, id: string) {
-    // const conversions = await this.getConversionAll({
-    //   page: payload.page || '1',
-    //   limit: payload.limit || '10',
-    // });
-
-    // let allConversions = conversions.data.data;
-    // let currentPage = 1;
-
-    // while (conversions.data.nextPage) {
-    //   currentPage++;
-    //   const nextConversions = await this.getConversionAll({
-    //     page: currentPage.toString(),
-    //     limit: payload.limit || '10',
-    //   });
-    //   allConversions = allConversions.concat(nextConversions.data.data);
-    //   conversions.data.nextPage = nextConversions.data.nextPage;
-    // }
-    // old version
-    if (payload && 'data' in payload && payload.data) {
-      payload = payload.data as RequestGetConversion;
-    }
-    if (!isValidObjectId(id)) {
-      throw new NotFoundException('User not found');
-    }
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-    const fee = await this.feeRateModel.findOne().exec();
-    if (!fee) {
-      throw new HttpException({ message: 'Fee rate not found' }, 400);
-    }
-    // #998: same disclosure cutoff as checkWithdraw / listCheckWithdrawNew
-    // (F7 lockstep) — pre-cutoff conversions are fee-only, no Max cap.
-    const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
-      process.env.MAX_CAP_ENFORCE_FROM,
-    );
-    // const allConversions = await this.conversionModel
-    //   .find({
-    //     aff_sub1: { $regex: `user_id:${id}` },
-    //   })
-    //   .sort({ datetime_conversion: -1 })
-    //   .lean();
-    const allConversions = await this.conversionModel
-      .aggregate([
-        {
-          $match: buildUserConversionScopeFilter(user._id),
-        },
-        {
-          // Canonicalise conversion_status ONCE, up front: lowercased, and
-          // `paid` folded into `approved`. Every downstream stage and every
-          // `=== 'approved'` filter below then sees a single vocabulary.
-          //
-          // Without this a legacy `paid` row is excluded from the approved
-          // totals AND rendered to the member with a "Paid" label while
-          // contributing 0 to their balance. Also closes the casing gap.
-          $addFields: {
-            conversion_status: {
-              $let: {
-                vars: {
-                  // Missing status stays EMPTY, never 'pending'. This is a read
-                  // path: defaulting here would push status-less legacy rows
-                  // into the `=== 'pending'` filters below and inflate the
-                  // pending USD/THB totals with money of unknown state. Empty
-                  // matches neither the approved nor the pending filter, which
-                  // is the pre-existing behaviour for those rows.
-                  // Mirrors canonicalConversionStatus: TRIM then lowercase.
-                  // Without $trim a padded legacy value like '  PAID  ' lowers
-                  // to '  paid  ', fails the fold below, and drops out of the
-                  // approved USD/THB totals this endpoint returns.
-                  lowered: {
-                    $toLower: {
-                      $trim: { input: { $ifNull: ['$conversion_status', ''] } },
-                    },
-                  },
-                },
-                in: {
-                  $cond: [
-                    { $eq: ['$$lowered', 'paid'] },
-                    'approved',
-                    '$$lowered',
-                  ],
-                },
-              },
-            },
-          },
-        },
-        {
-          // Source-constrained lookup: offer_id is only unique WITHIN a source
-          // (Involve vs Optimise/Accesstrade can share a numeric offer_id). A
-          // naive localField/foreignField join would match both and $unwind
-          // would double-count the conversion's payout. Pin offer.source to the
-          // CONVERSION's own source ($ifNull -> 'involve' for legacy rows that
-          // predate the schema field) so each conversion joins only its own
-          // network's offer. For Involve-only data $$src === 'involve', i.e.
-          // byte-identical to the previous hardcoded literal.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the wallet's own payoutNew rule, so a member's purchase list
-        // shows what the wallet pays — including referral bonuses and
-        // quest-synthetic rewards, which are paid in full. Legacy `paid` rows
-        // fold into the approved totals and are pre-cutoff by construction.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom,
-        }),
-        {
-          $project: {
-            conversion_id: 1,
-            adv_sub1: 1,
-            adv_sub2: 1,
-            adv_sub3: 1,
-            adv_sub4: 1,
-            adv_sub5: 1,
-            aff_sub1: 1,
-            aff_sub2: 1,
-            aff_sub3: 1,
-            aff_sub4: 1,
-            aff_sub5: 1,
-            affiliate_remarks: 1,
-            base_payout: 1,
-            bonus_payout: 1,
-            conversion_status: 1,
-            currency: 1,
-            datetime_conversion: 1,
-            merchant_id: 1,
-            offer_id: 1,
-            offer_name: 1,
-            payout: 1,
-            sale_amount: 1,
-            add_point: 1,
-            payoutNew: 1,
-            catalog_policy_resolved: 1,
-            _id: 1,
-          },
-        },
-        // {
-        //   $group: {
-        //     _id: {
-        //       merchant_id: '$merchant_id',
-        //       offer_name: '$offer.offer_name',
-        //     },
-        //     count: { $sum: 1 },
-        //     totalPayout: { $sum: '$payoutNew' },
-        //   },
-        // },
-        {
-          $sort: { datetime_conversion: -1 },
-        },
-      ])
-      .exec();
-    // const fee = await this.feeRateModel.findOne().exec();
-
-    // const conversationByUser = [];
-    // for (const conversion of allConversions) {
-    //   // const payout =
-    //   //   conversion.offer_name === 'reward_conversion_quest'
-    //   //     ? conversion.payout
-    //   //     : conversion.payout >= fee.max_cap
-    //   //       ? fee.max_cap
-    //   //       : conversion.payout;
-    //   // @TODO ลบ feePercent ออก 30%
-
-    //   const payout = conversion.payoutNew || 0;
-    //   conversationByUser.push({ ...conversion, payout: payout });
-    // }
-    const totalUSDApproved = await allConversions
-      ?.filter((ele) => ele.conversion_status === 'approved')
-      ?.reduce(async (accPromise, item) => {
-        const acc = await accPromise;
-        // const payout =
-        //   Number(item.payout || 0) >= fee.max_cap
-        //     ? Number(fee.max_cap)
-        //     : Number(item.payout || 0);
-        const payout = item.payoutNew || 0;
-        if (item.currency === 'USD') {
-          return acc + payout;
-        } else {
-          // For non-USD currencies, you'll need to handle conversion separately
-          // This assumes you have the USD equivalent stored or calculated elsewhere
-          const { usdAmount } = await convertToUSD(item.currency, payout);
-          if (usdAmount) {
-            return acc + usdAmount;
-          } else {
-            return acc;
-          }
-          // return acc + Number(item.payout_amount);
-        }
-      }, 0);
-
-    const totalUSDPending = await allConversions
-      ?.filter((ele) => ele.conversion_status === 'pending')
-      .reduce(async (accPromise, item) => {
-        const acc = await accPromise;
-        // const payout =
-        //   Number(item.payout || 0) >= fee.max_cap
-        //     ? Number(fee.max_cap)
-        //     : Number(item.payout || 0);
-        const payout = item.payoutNew || 0;
-        if (item.currency === 'USD') {
-          return acc + payout;
-        } else {
-          // For non-USD currencies, you'll need to handle conversion separately
-          // This assumes you have the USD equivalent stored or calculated elsewhere
-          const { usdAmount } = await convertToUSD(item.currency, payout);
-          if (usdAmount) {
-            return acc + usdAmount;
-          } else {
-            return acc;
-          }
-          // return acc + Number(item.payout_amount);
-        }
-      }, 0);
-
-    const totalTHBPending = await allConversions
-      ?.filter((ele) => ele.conversion_status === 'pending')
-      .reduce(async (accPromise, item) => {
-        const acc = await accPromise;
-        // const payout =
-        //   Number(item.payout || 0) >= fee.max_cap
-        //     ? Number(fee.max_cap)
-        //     : Number(item.payout || 0);
-        const payout = item.payoutNew || 0;
-        if (item.currency === 'THB') {
-          return acc + payout;
-        } else {
-          // For non-USD currencies, you'll need to handle conversion separately
-          // This assumes you have the USD equivalent stored or calculated elsewhere
-          const { amount } = await convertToTHB(item.currency, payout);
-          if (amount) {
-            return acc + amount;
-          } else {
-            return acc;
-          }
-          // return acc + Number(item.payout_amount);
-        }
-      }, 0);
-
-    const totalTHBApproved = await allConversions
-      ?.filter((ele) => ele.conversion_status === 'approved')
-      .reduce(async (accPromise, item) => {
-        const acc = await accPromise;
-        const payout = item.payoutNew || 0;
-        if (item.currency === 'THB') {
-          return acc + payout;
-        } else {
-          // For non-USD currencies, you'll need to handle conversion separately
-          // This assumes you have the USD equivalent stored or calculated elsewhere
-          const { amount } = await convertToTHB(item.currency, payout);
-          if (amount) {
-            return acc + amount;
-          } else {
-            return acc;
-          }
-          // return acc + Number(item.payout_amount);
-        }
-      }, 0);
-
-    return {
-      data: allConversions,
-      totalUSD: { pending: totalUSDPending, approved: totalUSDApproved },
-      totalTHB: { pending: totalTHBPending, approved: totalTHBApproved },
-      pagination: {
-        total: allConversions.length,
-        limit: payload?.limit || 10,
-        page: payload?.page || 1,
-        totalPages: Math.ceil(
-          allConversions.length / Number(payload?.limit || 10),
-        ),
-      },
-    };
-  }
-}
-
-function parseRetryAfterMs(
-  value: unknown,
-  nowMs = Date.now(),
-): number | undefined {
-  const first = Array.isArray(value) ? value[0] : value;
-  if (typeof first === 'number' && Number.isFinite(first)) {
-    return boundedRetryAfterMs(first * 1_000);
-  }
-  if (typeof first !== 'string' || !first.trim()) return undefined;
-  const seconds = Number(first);
-  if (Number.isFinite(seconds)) {
-    return boundedRetryAfterMs(seconds * 1_000);
-  }
-  const at = Date.parse(first);
-  return Number.isNaN(at)
-    ? undefined
-    : boundedRetryAfterMs(Math.max(0, at - nowMs));
-}
-
-function boundedRetryAfterMs(value: number): number {
-  return Math.min(24 * 60 * 60 * 1_000, Math.max(1_000, Math.ceil(value)));
 }
