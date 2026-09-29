@@ -14,7 +14,7 @@ const pageContentSource = readFileSync(
   "utf8",
 );
 const apiSource = readFileSync(
-  new URL("../../lib/api.ts", import.meta.url),
+  new URL("../../lib/api/client/brands.ts", import.meta.url),
   "utf8",
 );
 
