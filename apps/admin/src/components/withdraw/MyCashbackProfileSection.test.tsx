@@ -28,4 +28,23 @@ describe("MyCashbackProfileSection", () => {
       screen.getByText(formatPhoneDisplay("+66910000001")),
     ).toBeInTheDocument();
   });
+
+  it("shows only the masked buyer token preview, with no copy button for it", () => {
+    render(
+      <MyCashbackProfileSection
+        loading={false}
+        error={false}
+        user={
+          {
+            email: "mcb_2@example.com",
+            buyerId: "b_2",
+            buyerTokenPreview: "…9876",
+          } as MyCashbackResponse
+        }
+      />,
+    );
+    const row = screen.getByText("…9876").closest("div");
+    expect(row).not.toBeNull();
+    expect(row?.querySelector("button")).toBeNull();
+  });
 });

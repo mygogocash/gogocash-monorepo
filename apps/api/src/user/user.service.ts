@@ -126,6 +126,7 @@ import {
   buildReferralPhoneVerifiedOutboxDoc,
   parseReferredBy,
 } from 'src/quest-task-engine/referral-phone-verified-recovery';
+import { toPublicMyCashbackRow } from './mycashback-public-row';
 
 /**
  * Coerce any `country` field on an arbitrary DTO to canonical ISO-2 in place
@@ -2802,7 +2803,7 @@ export class UserService {
       {},
     );
     return {
-      userMyCashback: myCashbackDataList,
+      userMyCashback: myCashbackDataList.map(toPublicMyCashbackRow),
       sumBalance: myCashbackDataGroupCurrency,
       user,
     };
