@@ -279,18 +279,20 @@ function HowCashbackWorksCard({
           style={styles.howMain}
           testID="home-v2-guest-how-open"
         >
-          <View style={[styles.plate, { backgroundColor: tone.tint }]}>
-            <CircleHelp color={tone.fg} size={22} weight="fill" />
+          {/*
+            Owner, 2026-09-30: a compact one-line strip like "Sign in to see
+            your cashback". The subtitle stays as the accessibility hint.
+          */}
+          <View style={[styles.howPlate, { backgroundColor: tone.tint }]}>
+            <CircleHelp color={tone.fg} size={16} weight="fill" />
           </View>
-          <View style={styles.copy}>
-            <Text style={[styles.title, { color: surfaces.inkStrong }]}>
-              {tc("How cashback works")}
-            </Text>
-            <Text style={[styles.body, { color: colors.muted }]}>
-              {tc("Three steps from tap to cashback.")}
-            </Text>
-          </View>
-          <ChevronRight color={colors.muted} size={18} />
+          <Text
+            numberOfLines={1}
+            style={[styles.howTitle, { color: surfaces.inkStrong }]}
+          >
+            {tc("How cashback works")}
+          </Text>
+          <ChevronRight color={colors.muted} size={16} />
         </Pressable>
         <Pressable
           accessibilityLabel={tc("Hide this card")}
@@ -408,7 +410,21 @@ const styles = StyleSheet.create({
   howCard: {
     flexDirection: "row",
     alignItems: "center",
-    paddingRight: v2Space.xs,
+    paddingVertical: 0,
+    paddingLeft: v2Space.sm,
+    paddingRight: 0,
+  },
+  howPlate: {
+    width: 32,
+    height: 32,
+    borderRadius: v2Shape.tile,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  howTitle: {
+    ...v2Type.body,
+    flex: 1,
+    fontWeight: "700",
   },
   row: {
     flexDirection: "row",
