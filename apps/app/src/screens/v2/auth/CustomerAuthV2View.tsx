@@ -2,9 +2,6 @@ import { Link } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { SpringPressable } from "@mobile/components/SpringPressable";
-import { ChevronDown, ChevronUp } from "@mobile/theme/icons";
-import { motion } from "@mobile/theme/motion";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
@@ -26,7 +23,7 @@ import { AuthProviderListV2 } from "./AuthProviderListV2";
 import { AuthStepTransition } from "./AuthStepTransition";
 import { AuthWelcomeTitleV2, AuthWelcomeTopBarV2 } from "./AuthWelcomeHeaderV2";
 import { AuthAgreeSheetV2 } from "./AuthAgreeSheetV2";
-import { AUTH_V2_COLUMN_MAX_WIDTH, AUTH_V2_TARGET, AuthTextButtonV2 } from "./authV2Parts";
+import { AUTH_V2_COLUMN_MAX_WIDTH, AUTH_V2_TARGET } from "./authV2Parts";
 import type { AuthV2Provider, CustomerAuthV2ViewModel } from "./authV2ViewModel";
 
 /** An action held while the agree sheet is open, replayed after "I agree". */
@@ -54,19 +51,19 @@ const CONTENT_BOTTOM_GAP = 32;
  * stay mounted: native phone sign-in presents its check through it.
  *
  * Welcome v2 (`vm.welcome`, the market's feature.welcome_v2) follows the
- * Gojek sign-in flow (owner call 2026-09-30, option C):
- *   1. Intro: illustration, value line, "Log in" / "I'm new, sign me up" and
- *      the passive legal notice (skipped for a shop intent).
- *   2. Phone: plain top bar (back, language), "Welcome to GoGoCash!", the
- *      phone field with the keypad up, Continue, the legal notice (no
- *      checkboxes), and "Issue with number?" opening every other way in
- *      (the rest of the providers, email). LINE, Google and Apple (where the
- *      device offers it) sit under "or" by default (owner call 2026-09-30).
- *   3. Code: "Try another method" returns to the phone screen with those
- *      other ways open.
+ * Gojek flow (owner calls 2026-09-30):
+ *   1. Welcome: the shared WelcomeCarouselV2 (also first-launch onboarding),
+ *      skipped for a shop intent or right after the onboarding welcome.
+ *   2. Phone: plain top bar (back or close, language), "Welcome to
+ *      GoGoCash!", the phone field with the keypad up, Continue, the legal
+ *      notice, then under "or" LINE / Google / Apple (as the device offers),
+ *      any other enabled provider, and Continue with Email.
+ *   3. Consent: the first action opens the "I agree" sheet (AuthAgreeSheetV2)
+ *      and is replayed after "I agree".
+ *   4. Code: "Try another method" returns to the phone screen.
  * No tab bar and no invite-code field (asked after sign-up, owner
- * 2026-09-29). Local state here is presentation only (intro left, other ways
- * open, language sheet open).
+ * 2026-09-29). Local state here is presentation only (welcome left, agree
+ * sheet and held action, language sheet open).
  */
 export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
   const { colors } = useTheme();
@@ -74,13 +71,9 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
   const insets = useSafeAreaInsets();
   const tc = useCopy();
   const [languageOpen, setLanguageOpen] = useState(false);
-  // Welcome v2 follows the Gojek sign-in flow (owner call 2026-09-30, option
-  // C). Presentation state only: has the member left the intro, and is the
-  // "Issue with number?" list of other ways to sign in open.
   const welcome = vm.welcome;
   // A member who just came through the onboarding welcome opens on the phone.
   const [introDone, setIntroDone] = useState(() => Boolean(welcome?.skipIntro));
-  const [otherOpen, setOtherOpen] = useState(false);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [agreeOpen, setAgreeOpen] = useState(false);
   const agreed = welcome ? welcome.agreed : true;
@@ -194,7 +187,6 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
                       ? () => {
                           // Back to the phone screen with the other ways open.
                           setIntroDone(true);
-                          setOtherOpen(true);
                           welcome.onTryAnotherMethod();
                         }
                       : undefined
@@ -207,52 +199,20 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
             {welcome ? (
               vm.phase === "phone" ? (
                 <>
-                  {/* Owner call 2026-09-30: LINE, Google and Apple (where the
-                      device offers it) stay one tap away under "or"; the rest
-                      and email wait behind "Issue with number?" (Gojek). */}
-                  {providerProps && welcome.primaryProviders.length > 0 ? (
-                    <AuthProviderListV2 {...providerProps} list={welcome.primaryProviders} />
-                  ) : null}
-                  <SpringPressable
-                    accessibilityLabel={tc("Issue with number?")}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: otherOpen }}
-                    aria-expanded={otherOpen}
-                    contentStyle={[
-                      styles.issueChip,
-                      { backgroundColor: colors.card, borderColor: surfaces.borderSubtle },
-                    ]}
-                    onPress={() => setOtherOpen((open) => !open)}
-                    pressScale={motion.scale.subtlePress}
-                    style={styles.issueChipOuter}
-                    testID="auth-v2-issue-with-number"
-                  >
-                    <Text style={[styles.issueChipLabel, { color: colors.ink }]}>
-                      {tc("Issue with number?")}
-                    </Text>
-                    {otherOpen ? (
-                      <ChevronUp color={colors.muted} size={16} />
-                    ) : (
-                      <ChevronDown color={colors.muted} size={16} />
-                    )}
-                  </SpringPressable>
-                  {otherOpen ? (
-                    <View testID="auth-v2-other-methods">
-                      {providerProps && welcome.moreProviders.length > 0 ? (
-                        <AuthProviderListV2
-                          {...providerProps}
-                          // The chip above already says what this list is.
-                          dividerText={null}
-                          list={welcome.moreProviders}
-                          testID="auth-v2-provider-list-more"
-                        />
-                      ) : null}
-                      <AuthTextButtonV2
-                        disabled={vm.phone.disabled}
-                        label={vm.phone.emailLinkLabel}
-                        onPress={vm.phone.onEmailPress}
-                      />
-                    </View>
+                  {/* Owner call 2026-09-30: under "or", LINE, Google and Apple
+                      (where the device offers them), any other provider the
+                      build enables, then Continue with Email. No
+                      "Issue with number?" step. */}
+                  {providerProps ? (
+                    <AuthProviderListV2
+                      {...providerProps}
+                      emailPill={{
+                        disabled: vm.phone.disabled,
+                        label: tc("Continue with {provider}", { provider: tc("Email") }),
+                        onPress: vm.phone.onEmailPress,
+                      }}
+                      list={[...welcome.primaryProviders, ...welcome.moreProviders]}
+                    />
                   ) : null}
                 </>
               ) : null
@@ -301,24 +261,6 @@ const styles = StyleSheet.create({
   },
   introContent: {
     flexGrow: 1,
-  },
-  issueChipOuter: {
-    alignSelf: "flex-start",
-    marginTop: v2Space.md,
-  },
-  issueChip: {
-    alignItems: "center",
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: v2Space.xxs,
-    minHeight: AUTH_V2_TARGET,
-    paddingHorizontal: v2Space.md,
-  },
-  issueChipLabel: {
-    fontSize: 15,
-    lineHeight: 22,
-    fontWeight: "600",
   },
   form: {
     alignSelf: "center",

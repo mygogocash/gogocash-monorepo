@@ -301,43 +301,37 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     expect(isDisabled(screen.getByRole("button", { name: "Continue" }))).toBe(false);
   });
 
-  it("LINE, Google and Apple sit under or by default; the rest and email wait behind Issue with number?", () => {
+  it("under or: LINE, Google, Apple, the other enabled providers, then Continue with Email; no Issue with number?", () => {
     renderAuth();
     openPhoneScreen();
 
-    const primary = screen.getByTestId("auth-v2-provider-list");
-    expect(within(primary).getByText("or")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Issue with number?" })).toBeNull();
+    const list = screen.getByTestId("auth-v2-provider-list");
+    expect(within(list).getByText("or")).toBeTruthy();
     expect(
-      within(primary)
-        .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Continue with LINE", "Continue with Google", "Continue with Apple"]);
-    // The providers come after Continue and its legal notice.
-    expect(precedes(screen.getByTestId("auth-v2-legal-notice"), primary)).toBe(true);
-    // Not consent-blocked: the tap asks on the agree sheet first.
-    expect(isDisabled(screen.getByRole("button", { name: "Continue with LINE" }))).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Continue with LINE" }));
-    expect(screen.getByTestId("auth-v2-agree-sheet")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("auth-v2-agree-sheet-close"));
-    expect(screen.queryByRole("button", { name: "Continue with Facebook" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Use email instead" })).toBeNull();
-
-    const issue = screen.getByRole("button", { name: "Issue with number?" });
-    expect(issue.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(issue);
-    expect(issue.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      within(screen.getByTestId("auth-v2-provider-list-more"))
+      within(list)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
+      "Continue with LINE",
+      "Continue with Google",
+      "Continue with Apple",
       "Continue with Facebook",
       "Continue with Telegram",
       "Continue with X",
       "Continue with Microsoft",
       "Connect Wallet",
+      "Continue with Email",
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
+    // The providers come after Continue and its legal notice.
+    expect(precedes(screen.getByTestId("auth-v2-legal-notice"), list)).toBe(true);
+    // Not consent-blocked: a provider tap asks on the agree sheet first.
+    expect(isDisabled(screen.getByRole("button", { name: "Continue with LINE" }))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with LINE" }));
+    expect(screen.getByTestId("auth-v2-agree-sheet")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("auth-v2-agree-sheet-close"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Email" }));
     expect(screen.getByRole("textbox", { name: "Email address" })).toBeTruthy();
     // The email step shows the notice too, never the boxes.
     expect(screen.getByTestId("auth-v2-legal-notice")).toBeTruthy();
@@ -486,7 +480,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     expect(screen.queryByText("Have an invite code from a friend?")).toBeNull();
   });
 
-  it("the code step's Try another method returns to the phone screen with the other ways open", () => {
+  it("the code step's Try another method returns to the phone screen and its other ways in", () => {
     vi.useFakeTimers();
     renderAuth();
     openPhoneScreen();
@@ -498,8 +492,8 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
 
     expect(screen.queryByRole("textbox", { name: "Verification code" })).toBeNull();
     expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
-    expect(screen.getByTestId("auth-v2-other-methods")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Continue with LINE" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue with Email" })).toBeTruthy();
   });
 
   it("a returning member hears Welcome back after the code", async () => {

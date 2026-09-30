@@ -65,7 +65,7 @@ export type AuthPhoneStepV2Props = {
   /**
    * `merged` is the Welcome v2 layout (Gojek flow): the keypad opens at once,
    * a passive legal notice under Continue replaces the consent rows, and the
-   * email route moves behind "Issue with number?" (rendered by the view).
+   * email route becomes "Continue with Email" among the providers (rendered by the view).
    * `classic` (the default) is today's step.
    */
   layout?: "classic" | "merged";

@@ -146,7 +146,6 @@ describe("Welcome v2 auth copy is translated (TH first, VI too)", () => {
     "Enter or create an account in a few easy steps.",
     "Log in",
     "I'm new, sign me up",
-    "Issue with number?",
     "By continuing, you agree to our",
     "You also confirm you are at least 20 years old.",
     "Back",

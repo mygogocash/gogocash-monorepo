@@ -4,12 +4,13 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Text } from "@mobile/theme/AppText";
+import { Mail } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 import { AuthDecorative } from "./authV2Parts";
-import type { AuthV2Provider, CustomerAuthV2ViewModel } from "./authV2ViewModel";
+import type { CustomerAuthV2ViewModel } from "./authV2ViewModel";
 
 /** Pill height (dp). Taller than the 44dp floor so the icon has air. */
 const PILL_HEIGHT = 48;
@@ -24,6 +25,11 @@ type AuthProviderListV2Props = Omit<
   /** `null` drops the divider row (the More options group has none). */
   dividerText: string | null;
   testID?: string;
+  /**
+   * Welcome v2 (owner call 2026-09-30): "Continue with Email" as the last
+   * pill of the same list, so email reads as one more way in.
+   */
+  emailPill?: { label: string; onPress(): void; disabled: boolean };
 };
 
 /*
@@ -48,6 +54,7 @@ export function AuthProviderListV2({
   busyProviderId,
   renderIcon,
   testID = "auth-v2-provider-list",
+  emailPill,
 }: AuthProviderListV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
@@ -76,10 +83,22 @@ export function AuthProviderListV2({
                 : tc("Continue with {provider}", { provider: provider.label })
             }
             onPress={() => onPress(provider)}
-            provider={provider}
-            renderIcon={renderIcon}
+            icon={renderIcon(provider)}
+            testID={`auth-v2-provider-${provider.id}`}
           />
         ))}
+        {emailPill ? (
+          <ProviderPill
+            blocked={false}
+            blockedHint={undefined}
+            busy={false}
+            disabled={emailPill.disabled}
+            icon={<Mail color={colors.ink} size={ICON_SIZE} />}
+            label={emailPill.label}
+            onPress={emailPill.onPress}
+            testID="auth-v2-provider-email"
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -92,8 +111,8 @@ function ProviderPill({
   disabled,
   label,
   onPress,
-  provider,
-  renderIcon,
+  icon,
+  testID,
 }: {
   blocked: boolean;
   blockedHint: string | undefined;
@@ -101,8 +120,8 @@ function ProviderPill({
   disabled: boolean;
   label: string;
   onPress(): void;
-  provider: AuthV2Provider;
-  renderIcon(provider: AuthV2Provider): ReactNode;
+  icon: ReactNode;
+  testID: string;
 }) {
   const { colors } = useTheme();
 
@@ -129,13 +148,13 @@ function ProviderPill({
       }}
       pressScale={motion.scale.subtlePress}
       style={styles.pillOuter}
-      testID={`auth-v2-provider-${provider.id}`}
+      testID={testID}
     >
       <View style={styles.iconSlot}>
         {busy ? (
           <ActivityIndicator color={colors.ink} size="small" />
         ) : (
-          <AuthDecorative>{renderIcon(provider)}</AuthDecorative>
+          <AuthDecorative>{icon}</AuthDecorative>
         )}
       </View>
       <Text numberOfLines={1} style={[styles.label, { color: colors.ink }]}>
