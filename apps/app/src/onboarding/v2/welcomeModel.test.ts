@@ -94,29 +94,39 @@ describe("payout rails", () => {
 });
 
 describe("buildWelcomeModel", () => {
-  const th = { market: "TH", golinkEnabled: true };
+  const th = { market: "TH", questsLive: true, brandCount: 128 };
 
-  it("given Thailand with GoGoLink live > then it has all three slides in order", () => {
+  it("given Thailand > then it is the three-slide mascot flow in order (owner call 2026-09-30)", () => {
     const model = buildWelcomeModel(th);
-    expect(model.slides).toEqual(["hook", "how_it_works", "golink"]);
+    expect(model.slides).toEqual(["hook", "brands_wall", "rewards"]);
     expect(model.market).toBe("TH");
-    expect(model.rails).toEqual(["bank", "promptpay", "crypto"]);
-    expect(model.railsLine).toBe(TH_RAILS_LINE);
-    expect(model.golinkDemo).toEqual(WELCOME_GOLINK_DEMOS.TH);
   });
 
-  it("given GoGoLink not live in the market > then the GoGoLink slide is left out", () => {
-    const model = buildWelcomeModel({ ...th, golinkEnabled: false });
-    expect(model.slides).toEqual(["hook", "how_it_works"]);
-    expect(model.golinkDemo).toBeNull();
-  });
+  it.each([
+    [128, 120],
+    [120, 120],
+    [70, 70],
+    [10, 10],
+  ])(
+    "given %i shoppable brands > then the wall claims %i+, rounded down so it is never an overstatement",
+    (brandCount, floor) => {
+      expect(buildWelcomeModel({ ...th, brandCount }).brandCountFloor).toBe(floor);
+    },
+  );
 
-  it("given a market with GoGoLink live but no authored link demo > then the slide is left out rather than showing a Thai store", () => {
-    // The demo URL is shopee.co.th; showing it to a Vietnamese member would
-    // claim a store that is not theirs.
-    const model = buildWelcomeModel({ market: "VN", golinkEnabled: true });
-    expect(model.slides).toEqual(["hook", "how_it_works"]);
-    expect(model.golinkDemo).toBeNull();
+  it.each([[null], [undefined], [0], [9], [Number.NaN], [-5]])(
+    "given a brand count of %s > then no number is claimed at all",
+    (brandCount) => {
+      expect(
+        buildWelcomeModel({ ...th, brandCount: brandCount as number | null })
+          .brandCountFloor,
+      ).toBeNull();
+    },
+  );
+
+  it("given quests live or not > then the rewards slide says so", () => {
+    expect(buildWelcomeModel(th).questsLive).toBe(true);
+    expect(buildWelcomeModel({ ...th, questsLive: false }).questsLive).toBe(false);
   });
 
   it("given Thailand > then the logo wall is the authored Thai set", () => {
@@ -127,25 +137,22 @@ describe("buildWelcomeModel", () => {
   it.each(["VN", "PH", "LA", "US", "SEA"])(
     "given %s, which has no authored logo set > then the wall is empty rather than borrowing Thai-only brands (KTC)",
     (market) => {
-      expect(buildWelcomeModel({ market, golinkEnabled: true }).logoIds).toEqual([]);
+      expect(buildWelcomeModel({ ...th, market }).logoIds).toEqual([]);
     },
   );
 
-  it("given Vietnam > then W2 names a crypto wallet only", () => {
-    const model = buildWelcomeModel({ market: "VN", golinkEnabled: false });
-    expect(model.rails).toEqual(["crypto"]);
-    expect(model.railsLine).toBe(CRYPTO_RAILS_LINE);
-  });
-
   it("given no market > then nothing market-specific is claimed", () => {
-    const model = buildWelcomeModel({ market: undefined, golinkEnabled: true });
+    const model = buildWelcomeModel({
+      market: undefined,
+      questsLive: false,
+      brandCount: null,
+    });
     expect(model).toEqual({
       market: undefined,
-      slides: ["hook", "how_it_works"],
+      slides: ["hook", "brands_wall", "rewards"],
       logoIds: [],
-      rails: [],
-      railsLine: null,
-      golinkDemo: null,
+      brandCountFloor: null,
+      questsLive: false,
     });
   });
 

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   shell: "v2" as "legacy" | "v2",
   welcomeV2: "live" as "hidden" | "live",
   golink: "live" as "hidden" | "coming_soon" | "live",
+  quest: "live" as "hidden" | "coming_soon" | "live",
   source: "network" as "network" | "persisted" | "seed",
   fetched: false,
   replace: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
           ...COMPILED_DEFAULT_APP_CHROME.features,
           golink: h.golink,
           onboarding: "live",
+          quest: h.quest,
           welcome_v2: h.welcomeV2,
         },
       },
@@ -99,6 +101,7 @@ beforeEach(() => {
   h.shell = "v2";
   h.welcomeV2 = "live";
   h.golink = "live";
+  h.quest = "live";
   h.source = "network";
   h.fetched = false;
   resetLaunchStoreForTests();
@@ -189,11 +192,28 @@ describe("/onboarding", () => {
     ).toBe(true);
   });
 
-  it("given GoGoLink not live in the market > then the Welcome is two slides", () => {
+  it("given any market > then the Welcome is the three mascot slides (owner call 2026-09-30)", () => {
     h.golink = "coming_soon";
     render(<OnboardingRoute />);
+    for (const id of ["hook", "brands_wall", "rewards"]) {
+      expect(screen.getByTestId(`onboarding-card-${id}`)).toBeTruthy();
+    }
     expect(screen.queryByTestId("onboarding-card-golink")).toBeNull();
-    expect(events("onboarding_step_viewed")[0]?.total_steps).toBe(2);
+    expect(events("onboarding_step_viewed")[0]?.total_steps).toBe(3);
+  });
+
+  it("given quests live or not > then the rewards slide names them only when live", () => {
+    const view = render(<OnboardingRoute />);
+    expect(screen.getByTestId("onboarding-card-rewards").textContent).toContain(
+      "cashback, quests and perks",
+    );
+    view.unmount();
+
+    h.quest = "coming_soon";
+    render(<OnboardingRoute />);
+    const rewards = screen.getByTestId("onboarding-card-rewards").textContent;
+    expect(rewards).toContain("cashback and perks");
+    expect(rewards).not.toMatch(/quest/i);
   });
 
   it("given Welcome 2.0 flips after the screen opened > then the member keeps the screen they are on", () => {

@@ -32,6 +32,8 @@ import { useLocale, useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { welcomeCards } from "@mobile/onboarding/onboardingCards";
 import { buildWelcomeModel } from "@mobile/onboarding/v2/welcomeModel";
+import { useWelcomeBrandCount } from "@mobile/onboarding/v2/useWelcomeBrandCount";
+import { useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { Text } from "@mobile/theme/AppText";
 import {
   useCallback,
@@ -772,9 +774,20 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
     });
   // The Gojek welcome's slides on the sign-in intro: the same builder as
   // first-launch onboarding, for this market.
+  // The same answers as first-launch onboarding: the market's live brand
+  // count, and quests named only where the chrome says they are live.
+  const welcomeBrandCount = useWelcomeBrandCount(marketRegion);
+  const welcomeQuestsLive = useSessionAppChrome().features.quest === "live";
   const welcomeIntroCards = useMemo(
-    () => welcomeCards(buildWelcomeModel({ golinkEnabled: false, market: marketRegion })),
-    [marketRegion],
+    () =>
+      welcomeCards(
+        buildWelcomeModel({
+          brandCount: welcomeBrandCount,
+          market: marketRegion,
+          questsLive: welcomeQuestsLive,
+        }),
+      ),
+    [marketRegion, welcomeBrandCount, welcomeQuestsLive],
   );
   const canResendOtp =
     resendSecondsRemaining <= 0 &&

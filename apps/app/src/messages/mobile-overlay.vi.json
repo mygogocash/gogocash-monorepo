@@ -1858,5 +1858,12 @@
   "shellV2MessageSections": "Các mục tin nhắn",
   "shellV2MessageTabUnreadOne": "Tin nhắn, 1 tin nhắn chưa đọc",
   "shellV2MessageTabUnreadMany": "Tin nhắn, {count} tin nhắn chưa đọc",
-  "shopDetailUnnamedShop": "Cửa hàng chưa có tên"
+  "shopDetailUnnamedShop": "Cửa hàng chưa có tên",
+  "welcomeV2BrandsTitle": "Mua sắm mọi thương hiệu bạn yêu thích",
+  "welcomeV2BrandsBodyCount": "Ưu đãi từ hơn {count} đối tác hàng đầu.",
+  "welcomeV2BrandsBody": "Ưu đãi từ các đối tác hàng đầu, gom trong một ứng dụng.",
+  "welcomeV2RewardsTitle": "Tích lũy và đổi thêm nhiều phần thưởng",
+  "welcomeV2RewardsBodyQuests": "Càng mua càng được: hoàn tiền, nhiệm vụ và đặc quyền.",
+  "welcomeV2RewardsBody": "Càng mua càng được: hoàn tiền và đặc quyền.",
+  "welcomeV2RewardsChip": "Đã nhận hoàn tiền!"
 }

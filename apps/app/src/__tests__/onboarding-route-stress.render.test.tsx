@@ -232,11 +232,13 @@ describe("stress: region change mid-Welcome", () => {
     );
     const view = render(<OnboardingRoute />);
     await waitFor(() => expect(screen.getByTestId("onboarding-get-started")).toBeTruthy());
-    expect(screen.getByTestId("onboarding-card-golink")).toBeTruthy();
+    // Thailand's brands slide rings real Thai partners; Vietnam has no
+    // authored set, so its ring is empty rather than borrowing Thai brands.
+    expect(screen.getByTestId("onboarding-logo-shopee")).toBeTruthy();
 
     h.market = "VN";
     view.rerender(<OnboardingRoute />);
-    await waitFor(() => expect(screen.queryByTestId("onboarding-card-golink")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("onboarding-logo-shopee")).toBeNull());
     expect(screen.getByTestId("onboarding-get-started")).toBeTruthy();
     expect(events("onboarding_started")).toHaveLength(1);
     expect(events("onboarding_abandoned")).toEqual([]);

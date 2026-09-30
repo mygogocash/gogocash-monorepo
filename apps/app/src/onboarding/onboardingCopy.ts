@@ -21,7 +21,7 @@ import type { CountryPayoutRail } from "@gogocash/contracts";
 /** Today's cards (the `feature.welcome_v2` Off experience). */
 export type OnboardingCardId = "brands" | "payouts" | "golink";
 /** Welcome 2.0 slides (brief §4.1). GoGoLink is the same slide in both. */
-export type WelcomeSlideId = "hook" | "how_it_works" | "golink";
+export type WelcomeSlideId = "hook" | "brands_wall" | "rewards";
 export type OnboardingSlideId = OnboardingCardId | WelcomeSlideId;
 
 export type OnboardingCardCopy = {
@@ -71,6 +71,27 @@ export const ONBOARDING_GOLINK_COPY = {
 export const WELCOME_HOOK_COPY = {
   title: ONBOARDING_BRANDS_COPY.title,
   body: "Shop the brands you already use. Part of every order comes back to you.",
+} as const;
+
+/**
+ * The brands slide (owner mockup 2026-09-30). The number is the live
+ * catalogue count for the member's market, rounded down (`brandCountFloor`);
+ * without one the slide claims no number.
+ */
+export const WELCOME_BRANDS_WALL_COPY = {
+  title: "Shop all your favourite brands",
+  bodyWithCount: "Deals from {count}+ leading partners.",
+  body: "Deals from leading partners, all in one app.",
+} as const;
+
+/** The rewards slide. Quests are named only where they are live. */
+export const WELCOME_REWARDS_COPY = {
+  title: "Collect even more rewards",
+  bodyWithQuests:
+    "The more you shop, the more you get: cashback, quests and perks.",
+  body: "The more you shop, the more you get: cashback and perks.",
+  /** The chip the app draws beside the mascot. It never shows an amount. */
+  chip: "Cashback received!",
 } as const;
 
 export const WELCOME_HOW_IT_WORKS_TITLE = "How you earn";
@@ -151,6 +172,8 @@ export const ONBOARDING_COPY: readonly string[] = [
   WELCOME_HOOK_COPY.body,
   WELCOME_HOW_IT_WORKS_TITLE,
   ...HOW_IT_WORKS_STEPS,
+  ...Object.values(WELCOME_BRANDS_WALL_COPY),
+  ...Object.values(WELCOME_REWARDS_COPY),
   WELCOME_FREE_NOTE.title,
   WELCOME_FREE_NOTE.body,
   ...PAYOUT_RAIL_LINES.map((entry) => entry.line),

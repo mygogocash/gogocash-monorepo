@@ -12,6 +12,7 @@ import {
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
@@ -19,10 +20,12 @@ import type { OnboardingCard } from "@mobile/onboarding/onboardingCards";
 import { WELCOME_FREE_NOTE } from "@mobile/onboarding/onboardingCopy";
 import { OnboardingHowItWorksArt } from "@mobile/onboarding/v2/OnboardingHowItWorksArt";
 import { OnboardingSlideArt } from "@mobile/onboarding/v2/OnboardingSlideArt";
+import { WelcomeSceneArt } from "@mobile/onboarding/v2/WelcomeSceneArt";
 import {
   ONBOARDING_V2_SLIDE_STATUS,
   onboardingV2CardSize,
   onboardingV2Palette,
+  welcomeSceneSize,
 } from "@mobile/onboarding/v2/onboardingV2Model";
 import { AuthLegalNoticeV2 } from "@mobile/screens/v2/auth/AuthLegalNoticeV2";
 import { AuthPrimaryButtonV2 } from "@mobile/screens/v2/auth/AuthPrimaryButtonV2";
@@ -103,6 +106,15 @@ export function WelcomeCarouselV2({
     columnWidth - 2 * ART_PADDING,
     viewport.fontScale,
   );
+  const scene = welcomeSceneSize(
+    columnWidth - 2 * v2Space.gutter,
+    viewport.fontScale,
+  );
+  const hasScenes = cards.some((card) => card.art === "scene");
+  // The mockup's mint band: from the top edge down through the scene, then
+  // into the page colour, so dark mode fades into near-black the same way.
+  const bandHeight =
+    insets.top + v2Space.xs + TARGET + v2Space.md + scene.height;
   const languageChipLabel =
     LANGUAGE_CHIP_LABEL[locale as keyof typeof LANGUAGE_CHIP_LABEL] ??
     LANGUAGE_CHIP_LABEL.en;
@@ -147,6 +159,24 @@ export function WelcomeCarouselV2({
       ]}
       testID={`${testIDPrefix}-screen`}
     >
+      {hasScenes ? (
+        <View
+          aria-hidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.band, { height: bandHeight }]}
+          testID={`${testIDPrefix}-band`}
+        >
+          <LinearGradientFill
+            direction="toBottom"
+            size={{ height: bandHeight, width: pageWidth }}
+            stops={[
+              ["0", colors.primarySoft],
+              ["0.72", colors.primarySoft],
+              ["1", surfaces.page],
+            ]}
+          />
+        </View>
+      ) : null}
       <View style={[styles.column, styles.topBar]}>
         <View style={styles.topLeft}>
           {onClose ? (
@@ -218,26 +248,40 @@ export function WelcomeCarouselV2({
           return (
             <View
               key={card.id}
-              style={[styles.page, { width: pageWidth }]}
+              style={[
+                styles.page,
+                card.art === "scene" ? styles.scenePage : null,
+                { width: pageWidth },
+              ]}
               testID={`${testIDPrefix}-card-${card.id}`}
             >
               <View style={[styles.column, styles.pageColumn]}>
-                <View
-                  style={[
-                    styles.artCard,
-                    { backgroundColor: palette.top, padding: ART_PADDING },
-                  ]}
-                >
-                  <OnboardingSlideArt
+                {card.art === "scene" ? (
+                  <WelcomeSceneArt
                     active={slide === current}
                     card={card}
-                    height={art.height}
-                    palette={palette}
+                    height={scene.height}
                     reducedMotion={reducedMotion}
-                    twinkle={false}
-                    width={art.width}
+                    width={scene.width}
                   />
-                </View>
+                ) : (
+                  <View
+                    style={[
+                      styles.artCard,
+                      { backgroundColor: palette.top, padding: ART_PADDING },
+                    ]}
+                  >
+                    <OnboardingSlideArt
+                      active={slide === current}
+                      card={card}
+                      height={art.height}
+                      palette={palette}
+                      reducedMotion={reducedMotion}
+                      twinkle={false}
+                      width={art.width}
+                    />
+                  </View>
+                )}
                 <Text
                   accessibilityRole="header"
                   style={[styles.title, { color: surfaces.inkStrong }]}
@@ -246,7 +290,7 @@ export function WelcomeCarouselV2({
                 </Text>
                 {card.body ? (
                   <Text style={[styles.body, { color: colors.muted }]}>
-                    {tc(card.body)}
+                    {tc(card.body, card.bodyValues)}
                   </Text>
                 ) : null}
                 {card.art === "timeline" ? (
@@ -397,6 +441,18 @@ const styles = StyleSheet.create({
   },
   page: {
     justifyContent: "center",
+  },
+  // Scenes hang from the top so they sit on the mint band behind them.
+  scenePage: {
+    justifyContent: "flex-start",
+    paddingTop: v2Space.md,
+  },
+  band: {
+    left: 0,
+    pointerEvents: "none",
+    position: "absolute",
+    right: 0,
+    top: 0,
   },
   pageColumn: {
     alignItems: "center",

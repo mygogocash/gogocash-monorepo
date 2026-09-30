@@ -3,10 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
-import {
-  resolveMarketGoLinkMode,
-  useSessionAppChromeStatus,
-} from "@mobile/navigation/appChrome";
+import { useSessionAppChromeStatus } from "@mobile/navigation/appChrome";
 import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
 import {
   legacyOnboardingCards,
@@ -18,6 +15,7 @@ import {
   type OnboardingExperience,
 } from "@mobile/onboarding/onboardingSeen";
 import { buildWelcomeModel } from "@mobile/onboarding/v2/welcomeModel";
+import { useWelcomeBrandCount } from "@mobile/onboarding/v2/useWelcomeBrandCount";
 
 export type OnboardingExperienceState = {
   readonly kind: OnboardingExperience;
@@ -49,9 +47,9 @@ export const ONBOARDING_EXPERIENCE_WAIT_MS = 1_500;
  * GET has already resolved without an answer (`fetched` on the seed: offline),
  * because nothing better is coming. A refetch that lands after the latch must
  * not swap the screen under the member. The slides are not latched: if the
- * member changes region from the language sheet, the rails, logos and
- * GoGoLink slide follow the new market, so a slide never claims another
- * market's payout rails.
+ * member changes region from the language sheet, the partner logos, the brand
+ * count and the quests mention follow the new market, so a slide never claims
+ * another market's brands.
  *
  * Market: the same one app-chrome is keyed by (session market, else the
  * region), so the slides and the chrome answer agree.
@@ -89,19 +87,16 @@ export function useOnboardingExperience(): OnboardingExperienceState | null {
     );
     return () => clearTimeout(timer);
   }, [deciding]);
-  const golinkEnabled =
-    resolveMarketGoLinkMode(
-      chrome,
-      process.env.EXPO_PUBLIC_ENABLE_GOLINK === "0",
-    ) === "enabled";
+  const questsLive = chrome.features.quest === "live";
+  const brandCount = useWelcomeBrandCount(market);
   const cards = useMemo(
     () =>
       kind === null
         ? []
         : kind === "welcome_v2"
-          ? welcomeCards(buildWelcomeModel({ market, golinkEnabled }))
+          ? welcomeCards(buildWelcomeModel({ market, questsLive, brandCount }))
           : legacyOnboardingCards(market),
-    [golinkEnabled, kind, market],
+    [brandCount, kind, market, questsLive],
   );
   return kind === null ? null : { kind, cards };
 }
