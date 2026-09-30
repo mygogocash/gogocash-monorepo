@@ -772,7 +772,7 @@ test('ci.yml runs the standalone packages suites', () => {
   // Pinned here so the job cannot be dropped and quietly restore that hole.
   const ci = read(CI);
   assert.match(ci, /^\s{2}packages:/m, 'ci.yml must define a packages job');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
     assert.match(
       ci,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -811,7 +811,7 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
