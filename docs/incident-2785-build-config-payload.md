@@ -104,6 +104,24 @@ promotion can produce:
 Direct unsigned pushes to `main` now fail this check by design. Land changes
 through a pull request, or sign your commits.
 
+## Third-party agent tooling
+
+`.claude/settings.json` used to enable the third-party `checklist-design`
+plugin, and register its marketplace, for everyone who opened the repository
+in Claude Code. The marketplace was a GitHub repository with no commit pin.
+The plugin ships a `UserPromptSubmit` hook that runs `node` on every prompt.
+
+The reviewed version (3.2.4) is benign: its hook matches the prompt against a
+regular expression and makes no network or process calls. But any upstream
+commit would have run on every contributor's machine, with that machine's
+credentials, without review.
+
+It was removed on 2026-10-01. If you installed it, also remove it locally
+(`claude plugin --help` lists the uninstall and marketplace-remove commands).
+Only `claude-plugins-official` plugins stay enabled at repository level. Add a
+third-party plugin only pinned to a reviewed commit, and only after reading its
+hooks and scripts.
+
 ## Detect
 
 ```sh
