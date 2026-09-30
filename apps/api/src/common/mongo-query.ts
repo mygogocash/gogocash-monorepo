@@ -85,6 +85,22 @@ export function mongoIn<T extends string | number | Types.ObjectId>(
 }
 
 /**
+ * Match a typed identifier whether the row stores it as a number or as text.
+ * Aggregation `$match` does not cast to the schema, so the text '763322654'
+ * alone never equals the stored number 763322654. The number is offered only
+ * for a plain safe integer, so '1e3' or a 20-digit string never folds into a
+ * different id.
+ */
+export function mongoNumberOrTextIn(value: string): {
+  $in: readonly (string | number)[];
+} {
+  const asNumber = Number(value);
+  return /^-?\d+$/.test(value) && Number.isSafeInteger(asNumber)
+    ? mongoIn([value, asNumber])
+    : mongoIn([value]);
+}
+
+/**
  * Wrap a validated scalar in Mongo's $eq operator so user input is interpreted
  * as a literal value, not a query object (CodeQL nosql-injection mitigation).
  */
