@@ -401,6 +401,45 @@ describe("Activity v2 — detail sheet", () => {
     expect(announce).not.toHaveBeenCalledWith("Copied");
   });
 
+  it("says why a failed order was not paid, in the row and the sheet, never the partner's note (#3052)", async () => {
+    const reason =
+      "The store did not confirm this order in its sales report (e.g. cancelled/returned, or another link was clicked before payment)";
+    serve({
+      history: {
+        ...fullHistory(0),
+        allConversions: [
+          {
+            conversion_id: 763322654,
+            conversion_status: "rejected",
+            affiliate_remarks: "Not match with advertiser report",
+            currency: "THB",
+            datetime_conversion: NOW_ISO,
+            offer_name_display: "Shopee",
+            payoutNew: 170.13,
+          },
+        ],
+        withdrawList: [],
+      },
+    });
+    mount();
+    const listRow = await screen.findByTestId("activity-row-conv-763322654");
+    // The row carries the short form so its time still fits beside it, and
+    // screen readers hear the reason without opening the sheet.
+    expect(within(listRow).getByText(/^The store did not confirm this order · \d/)).toBeTruthy();
+    expect(listRow.getAttribute("aria-label")).toMatch(
+      /^Shopee, Failed, The store did not confirm this order, \+170\.13 THB, \S/,
+    );
+    expect(screen.queryByText(/advertiser report/i)).toBeNull();
+
+    fireEvent.click(listRow);
+    const sheet = await screen.findByTestId("activity-detail-sheet");
+    expect(within(screen.getByTestId("activity-step-not-approved")).getByText(reason)).toBeTruthy();
+    expect(within(sheet).queryByText(/advertiser report/i)).toBeNull();
+    // What the member can do next stays on the sheet.
+    expect(within(sheet).getByTestId("activity-detail-missing-orders")).toBeTruthy();
+    expect(within(sheet).getByTestId("activity-detail-support")).toBeTruthy();
+  });
+
   it("gives a minted reward a Reward added step, never Purchase tracked", async () => {
     serve({
       history: {

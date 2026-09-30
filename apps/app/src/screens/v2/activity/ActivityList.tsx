@@ -4,7 +4,7 @@ import Animated from "react-native-reanimated";
 
 import {
   formatWalletTxBrand,
-  formatWalletTxInfo,
+  formatWalletTxListInfo,
   type WalletTxRow,
 } from "@mobile/api/walletTransactions";
 import { SpringPressable } from "@mobile/components/SpringPressable";
@@ -94,7 +94,7 @@ export const ActivityTxRow = memo(function ActivityTxRow({
   const status = ACTIVITY_STATUS[resolveActivityStatus(row)];
   const statusLabel = tc(status.label);
   const brand = formatWalletTxBrand(row, tc);
-  const info = formatWalletTxInfo(row, tc);
+  const info = formatWalletTxListInfo(row, tc);
   const time = formatActivityTime(row.ts, locale);
   const subtitle = [info, time].filter(Boolean).join(" · ");
   const ended = resolveActivityStatus(row) === "failed";
@@ -103,7 +103,15 @@ export const ActivityTxRow = memo(function ActivityTxRow({
   return (
     <Animated.View style={entrance.style}>
       <ListRowV2
-        accessibilityLabel={[brand, statusLabel, amountLabel, formatActivityDateTime(row.ts, locale)]
+        accessibilityLabel={[
+          brand,
+          statusLabel,
+          // A failed order's reason is the row's meaning, so screen readers
+          // hear it too rather than only after opening the sheet (#3052).
+          row.failureReason ? info : "",
+          amountLabel,
+          formatActivityDateTime(row.ts, locale),
+        ]
           .filter(Boolean)
           .join(", ")}
         icon={activityRowIcon(row)}
