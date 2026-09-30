@@ -79,6 +79,49 @@ export function isSuperadminApiRole(apiRole: unknown): boolean {
   return apiRole === "superadmin" || apiRole === "super_admin";
 }
 
+/** The API's built-in tiers, lowest first, as named by `@Roles(...)`. */
+export type ApiRoleFloor = "viewer" | "support" | "approver" | "superadmin";
+
+const API_ROLE_RANK: Record<ApiRoleFloor, number> = {
+  viewer: 0,
+  support: 1,
+  approver: 2,
+  superadmin: 3,
+};
+
+/** Both vocabularies of the built-in tiers, mapped onto the API names. */
+const BUILT_IN_ROLE_TO_API: Record<string, ApiRoleFloor> = {
+  viewer: "viewer",
+  support: "support",
+  approver: "approver",
+  superadmin: "superadmin",
+  editor: "support",
+  admin: "approver",
+  super_admin: "superadmin",
+};
+
+/**
+ * True when the signed-in admin passes an API `@Roles(floor)` guard, so a
+ * control is shown only when its save would be accepted.
+ *
+ * Mirrors the API's RolesGuard: a built-in role (either vocabulary) passes on
+ * rank alone; a missing role counts as viewer. A custom role passes only when
+ * the route also declares `@RequirePermission(...)` and the role holds every
+ * one of those permissions, which the caller checks through `hasPermissions`.
+ * Without that callback a custom role is refused, as the API refuses it.
+ */
+export function meetsApiRoleFloor(
+  apiRole: unknown,
+  floor: ApiRoleFloor,
+  hasPermissions?: () => boolean,
+): boolean {
+  const role =
+    typeof apiRole === "string" && apiRole !== "" ? apiRole : "viewer";
+  const builtIn = BUILT_IN_ROLE_TO_API[role];
+  if (builtIn) return API_ROLE_RANK[builtIn] >= API_ROLE_RANK[floor];
+  return hasPermissions ? hasPermissions() : false;
+}
+
 /**
  * Coerce an unknown value (token/db field) into a Role, falling back safely.
  * API ranks are mapped first so `approver` is admin, not a silent viewer.
