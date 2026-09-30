@@ -141,6 +141,27 @@ describe("Welcome v2 auth copy is translated (TH first, VI too)", () => {
     expect(translateCopy(english, "vi")).not.toBe(english);
   });
 
+  it.each([
+    "Welcome to GoGoCash!",
+    "Enter or create an account in a few easy steps.",
+    "Log in",
+    "I'm new, sign me up",
+    "By continuing, you agree to our",
+    "You also confirm you are at least 20 years old.",
+    "Back",
+  ])("Gojek-flow copy %s has Thai and Vietnamese (owner call 2026-09-30)", (english) => {
+    expect(translateCopy(english, "th")).not.toBe(english);
+    expect(translateCopy(english, "vi")).not.toBe(english);
+  });
+
+  it("the legal notice keeps the 20-year threshold in every language", () => {
+    for (const locale of ["th", "vi"] as const) {
+      expect(translateCopy("You also confirm you are at least 20 years old.", locale)).toContain(
+        "20",
+      );
+    }
+  });
+
   it("the band's only figure is the owner-confirmed 10,000 brands", () => {
     expect(translateCopy("Cashback at 10,000 brands", "th")).toContain("10,000");
     expect(translateCopy("Cashback at 10,000 brands", "vi")).toContain("10.000");
@@ -174,5 +195,33 @@ describe("signup_started wiring on /login (source read; the render suite covers 
     expect(
       screenSource.split('emitSignupStarted("phone", authIntent.sourceSection);').length - 1,
     ).toBe(2);
+  });
+});
+
+describe("v2 sign-in primary button (owner call 2026-09-30: white label)", () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const source = fs.readFileSync(
+    path.resolve(testDir, "../screens/v2/auth/AuthPrimaryButtonV2.tsx"),
+    "utf8",
+  );
+
+  function luminance(hex: string): number {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  it("uses the white on-primary label on the deep brand green, in both themes", () => {
+    expect(source).toContain("lightColors.accentSoft");
+    expect(source).toContain("colors.onPrimary;");
+  });
+
+  it("that pair clears WCAG AA (white on the bright green would be 2.08:1)", async () => {
+    const { lightColors } = await import("@mobile/theme/colorPalettes");
+    const ratio = 1.05 / (luminance(lightColors.accentSoft) + 0.05);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+    expect(lightColors.onPrimary).toBe("#FFFFFF");
   });
 });

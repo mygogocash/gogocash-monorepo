@@ -30,6 +30,8 @@ import {
 } from "@mobile/analytics/events";
 import { useLocale, useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { welcomeCards } from "@mobile/onboarding/onboardingCards";
+import { buildWelcomeModel } from "@mobile/onboarding/v2/welcomeModel";
 import { Text } from "@mobile/theme/AppText";
 import {
   useCallback,
@@ -533,6 +535,21 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   const isTabletShell = deviceClass === "tablet";
   const isDesktopShell = deviceClass === "desktop";
   const isWideDesktop = isDesktopShell && width >= 1280;
+  /*
+   * Welcome v2 follows the Gojek sign-in flow (owner call 2026-09-30, B1): no
+   * consent checkboxes on the page. The first Continue (or provider, or email
+   * submit) opens Gojek's "To continue, please agree to our terms and
+   * policies first" sheet, and its "I agree" is the explicit act that accepts
+   * the Terms, the Privacy Notice and the 20+ age line (AuthAgreeSheetV2).
+   * Registration sends the same evidence as the checkboxes (age_attested plus
+   * the terms version and hash). Only where the v2 view renders; the desktop
+   * fallback keeps the checkboxes.
+   */
+  const consentBySheet = welcomeV2 && !isDesktopShell;
+  const acceptTermsFromSheet = useCallback(() => {
+    setPrivacyAccepted(true);
+    setAgeAttested(true);
+  }, []);
   const tabletFrame = isTabletShell ? getTabletContentFrame(width) : null;
   const usesMobileFormLayout = isMobileShell;
   const usesFullWidthPrimaryAction = isMobileShell || isTabletShell;
@@ -743,6 +760,22 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
       phoneIsValid: Boolean(phoneE164),
       privacyAccepted,
     });
+  // Welcome v2: Continue lights up on a valid number alone; consent is asked by
+  // the sheet on the tap (the handler itself still refuses without it).
+  const canSubmitPhoneBeforeAgreement =
+    !authOperationBusy &&
+    canAttemptPhoneOtpSend({
+      ageAttested: true,
+      cooldownSecondsRemaining: sendCooldownSeconds,
+      phoneIsValid: Boolean(phoneE164),
+      privacyAccepted: true,
+    });
+  // The Gojek welcome's slides on the sign-in intro: the same builder as
+  // first-launch onboarding, for this market.
+  const welcomeIntroCards = useMemo(
+    () => welcomeCards(buildWelcomeModel({ golinkEnabled: false, market: marketRegion })),
+    [marketRegion],
+  );
   const canResendOtp =
     resendSecondsRemaining <= 0 &&
     sendCooldownSeconds <= 0 &&
@@ -2381,7 +2414,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
         consent,
         layout: welcomeV2 ? "merged" : "classic",
         submitLabel: welcomeV2 ? tc("Continue") : title,
-        canSubmit: canSubmitPhone,
+        canSubmit: consentBySheet ? canSubmitPhoneBeforeAgreement : canSubmitPhone,
         busy: otpSendBusy,
         emailLinkLabel: tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email"),
         onEmailPress: handleOpenEmailAuth,
@@ -2430,7 +2463,8 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
               list: authSocialProviders,
               dividerText: welcomeV2 ? tc("or") : tc(dividerText),
               onPress: handleSocialSignIn,
-              blocked: socialConsentMissing,
+              // The sheet asks for consent first on Welcome v2.
+              blocked: consentBySheet ? false : socialConsentMissing,
               blockedHint: consentBlockedHint,
               disabled: socialSignInDisabled,
               busyProviderId: socialBusyProviderId,
@@ -2453,6 +2487,10 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
             },
             ...splitWelcomeProviderGroups(authSocialProviders),
             onTryAnotherMethod: handleChangePhone,
+            agreed: privacyAccepted && ageAttested,
+            onAgree: acceptTermsFromSheet,
+            introCards: welcomeIntroCards,
+            skipIntro: authIntent.welcomeSeen,
           }
         : null,
       shell: {

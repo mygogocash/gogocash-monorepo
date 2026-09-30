@@ -15,6 +15,7 @@ import {
 } from "@mobile/onboarding/useOnboardingExperience";
 import { useOnboardingTelemetry } from "@mobile/onboarding/useOnboardingTelemetry";
 import { OnboardingV2Screen } from "@mobile/onboarding/v2/OnboardingV2Screen";
+import { WelcomeCarouselV2 } from "@mobile/onboarding/v2/WelcomeCarouselV2";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
 
 /**
@@ -43,10 +44,11 @@ function markSeenWithin(ms: number): Promise<void> {
  * Thin by design: the route owns navigation, the seen flag and the events;
  * the screens own the experience. Which experience:
  *
- * - Welcome 2.0 (`feature.welcome_v2` live): Get started goes to guest Home
- *   (D1); I already have an account goes to sign-in, over Home so Back lands
- *   there. The language chip opens the language and region sheet, which works
- *   before sign-in.
+ * - Welcome 2.0 (`feature.welcome_v2` live): the Gojek welcome
+ *   (WelcomeCarouselV2, owner call 2026-09-30). "Log in" and "I'm new, sign
+ *   me up" both open sign-in over Home, so Back lands there (this replaces
+ *   D1's guest Home). The language chip opens the language and region sheet,
+ *   which works before sign-in.
  * - Otherwise today's intro: the v2 story in the v2 shell, the original in
  *   legacy and desktop. Skip and Start earning both land on Home.
  *
@@ -96,7 +98,18 @@ function OnboardingExperienceRoute({ kind, cards }: OnboardingExperienceState) {
   const [languageOpen, setLanguageOpen] = useState(false);
   const leaving = useRef(false);
 
-  async function exit(action: OnboardingExitAction): Promise<void> {
+  /*
+   * `signIn`: where sign-in opens over Home, or null to stay on Home. Welcome
+   * 2.0 follows Gojek (owner call 2026-09-30, option A2): both buttons lead to
+   * sign-in, "I'm new" tagged so signup_started names it; there is no guest
+   * path from the welcome any more. Today's intros still land on Home.
+   */
+  async function exit(
+    action: OnboardingExitAction,
+    signIn: "have_account" | "welcome_signup" | null = action === "have_account"
+      ? "have_account"
+      : null,
+  ): Promise<void> {
     // One exit per visit: a double tap must not navigate twice.
     if (leaving.current) return;
     leaving.current = true;
@@ -108,14 +121,14 @@ function OnboardingExperienceRoute({ kind, cards }: OnboardingExperienceState) {
     // leave the button dead: the exit goes ahead after SEEN_WRITE_WAIT_MS.
     await markSeenWithin(SEEN_WRITE_WAIT_MS);
     router.replace("/" as never);
-    if (action === "have_account") {
+    if (signIn) {
       // Sign-in opens over Home once its tab scene has painted (the same
       // deferral Home uses to reach a root screen). `source` lets the auth
       // screen attribute `signup_started` to this button.
       deferRootNavigation(() =>
         router.push({
           pathname: "/login",
-          params: { source: "have_account" },
+          params: { source: signIn },
         } as never),
       );
     }
@@ -124,14 +137,12 @@ function OnboardingExperienceRoute({ kind, cards }: OnboardingExperienceState) {
   return (
     <>
       {kind === "welcome_v2" ? (
-        <OnboardingV2Screen
+        <WelcomeCarouselV2
           cards={cards}
+          onLogIn={() => void exit("have_account")}
+          onOpenLanguage={() => setLanguageOpen(true)}
+          onSignUp={() => void exit("get_started", "welcome_signup")}
           onStepViewed={telemetry.stepViewed}
-          welcome={{
-            onGetStarted: () => void exit("get_started"),
-            onHaveAccount: () => void exit("have_account"),
-            onOpenLanguage: () => setLanguageOpen(true),
-          }}
         />
       ) : kind === "story_v2" ? (
         <OnboardingV2Screen

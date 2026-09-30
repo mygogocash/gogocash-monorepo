@@ -55,7 +55,14 @@ export function splitWelcomeProviders<T extends { id: string }>(
  * Entry points a caller may name with `/login?source=…`. Closed on purpose:
  * the value lands in analytics, so a crafted link cannot write free text.
  */
-const AUTH_SOURCE_HINTS = ["have_account", "home_card"] as const;
+const AUTH_SOURCE_HINTS = ["have_account", "home_card", "welcome_signup"] as const;
+
+/**
+ * Sources that mean the member has just come through the Gojek welcome
+ * (first-launch onboarding), so sign-in opens straight on the phone screen
+ * instead of showing the same welcome again.
+ */
+const WELCOME_SEEN_SOURCES: readonly string[] = ["have_account", "welcome_signup"];
 type AuthSourceHint = (typeof AUTH_SOURCE_HINTS)[number];
 
 function isAuthSourceHint(value: unknown): value is AuthSourceHint {
@@ -69,6 +76,8 @@ export type AuthIntent = {
   resumes: boolean;
   /** `signup_started.source_section`. */
   sourceSection: string;
+  /** The member just saw the welcome carousel: open on the phone screen. */
+  welcomeSeen: boolean;
 };
 
 /**
@@ -88,13 +97,14 @@ export function resolveAuthIntent({
 }): AuthIntent {
   const pathname = callbackPath.split(/[?#]/)[0] ?? "/";
   if (/^\/shop\/[^/]+$/.test(pathname)) {
-    return { kind: "shop", resumes: true, sourceSection: "shop_intent" };
+    return { kind: "shop", resumes: true, sourceSection: "shop_intent", welcomeSeen: false };
   }
   if (pathname === "/" || pathname === "") {
     return {
       kind: "generic",
       resumes: false,
       sourceSection: isAuthSourceHint(source) ? source : mode,
+      welcomeSeen: typeof source === "string" && WELCOME_SEEN_SOURCES.includes(source),
     };
   }
   const section =
@@ -105,7 +115,7 @@ export function resolveAuthIntent({
         : pathname === "/golink"
           ? "golink"
           : "protected_route";
-  return { kind: "generic", resumes: true, sourceSection: section };
+  return { kind: "generic", resumes: true, sourceSection: section, welcomeSeen: false };
 }
 
 /**

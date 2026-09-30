@@ -63,13 +63,14 @@ describe("resolveAuthIntent (what the member was doing when sign-in was asked)",
       kind: "shop",
       resumes: true,
       sourceSection: "shop_intent",
+      welcomeSeen: false,
     });
     expect(
       resolveAuthIntent({
         callbackPath: "/shop/abc123?xtra=1&xtraShopId=9",
         mode: "login",
       }),
-    ).toEqual({ kind: "shop", resumes: true, sourceSection: "shop_intent" });
+    ).toEqual({ kind: "shop", resumes: true, sourceSection: "shop_intent", welcomeSeen: false });
   });
 
   it("names the other intent entry points for signup_started.source_section", () => {
@@ -87,7 +88,12 @@ describe("resolveAuthIntent (what the member was doing when sign-in was asked)",
     );
     expect(
       resolveAuthIntent({ callbackPath: "/profile/info", mode: "login" }),
-    ).toEqual({ kind: "generic", resumes: true, sourceSection: "protected_route" });
+    ).toEqual({
+      kind: "generic",
+      resumes: true,
+      sourceSection: "protected_route",
+      welcomeSeen: false,
+    });
   });
 
   it("a root callback is not an intent; the entry point comes from a closed source list", () => {
@@ -95,6 +101,7 @@ describe("resolveAuthIntent (what the member was doing when sign-in was asked)",
       kind: "generic",
       resumes: false,
       sourceSection: "login",
+      welcomeSeen: false,
     });
     expect(resolveAuthIntent({ callbackPath: "/", mode: "register" }).sourceSection).toBe(
       "register",
@@ -105,6 +112,21 @@ describe("resolveAuthIntent (what the member was doing when sign-in was asked)",
     expect(
       resolveAuthIntent({ callbackPath: "/", mode: "login", source: "home_card" }).sourceSection,
     ).toBe("home_card");
+    // The Gojek welcome's "I'm new" (onboarding, owner call 2026-09-30).
+    const fromWelcome = resolveAuthIntent({
+      callbackPath: "/",
+      mode: "login",
+      source: "welcome_signup",
+    });
+    expect(fromWelcome.sourceSection).toBe("welcome_signup");
+    // Both welcome exits skip the sign-in welcome; other entry points do not.
+    expect(fromWelcome.welcomeSeen).toBe(true);
+    expect(
+      resolveAuthIntent({ callbackPath: "/", mode: "login", source: "have_account" }).welcomeSeen,
+    ).toBe(true);
+    expect(
+      resolveAuthIntent({ callbackPath: "/", mode: "login", source: "home_card" }).welcomeSeen,
+    ).toBe(false);
     // Anything outside the list is dropped, never echoed into analytics.
     expect(
       resolveAuthIntent({ callbackPath: "/", mode: "login", source: "https://evil.example" })

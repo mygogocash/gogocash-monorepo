@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from "react";
 import type { ScrollView } from "react-native";
 
 import type { webAuthPage } from "@mobile/design/webDesignParity";
+import type { OnboardingCard } from "@mobile/onboarding/onboardingCards";
 
 import type { AuthEmailStepV2Props } from "./AuthEmailStepV2";
 import type { AuthOtpStepV2Props } from "./AuthOtpStepV2";
@@ -90,4 +91,16 @@ export type CustomerAuthV2Welcome = {
   moreProviders: readonly AuthV2Provider[];
   /** Code step: back to the phone number and the providers. */
   onTryAnotherMethod(): void;
+  /**
+   * Gojek flow (owner call 2026-09-30, B1): whether the Terms, Privacy Notice
+   * and age line are accepted. Until they are, the view opens the agree sheet
+   * on the first action and replays that action after "I agree".
+   */
+  agreed: boolean;
+  /** "I agree" on the sheet. */
+  onAgree(): void;
+  /** The welcome carousel's slides (the same builder as onboarding). */
+  introCards: readonly OnboardingCard[];
+  /** The member just came through the welcome: open on the phone screen. */
+  skipIntro: boolean;
 };

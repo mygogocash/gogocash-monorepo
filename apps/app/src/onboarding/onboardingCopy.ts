@@ -133,6 +133,11 @@ export const ONBOARDING_CHROME_COPY = [
   "I already have an account",
   /** The language chip's accessible name ("Language: EN"); it opens the language sheet. */
   "Language",
+  /** The Gojek welcome (WelcomeCarouselV2, owner call 2026-09-30). */
+  "Log in",
+  "I'm new, sign me up",
+  "Close sign in",
+  "{name} invited you",
 ] as const;
 
 export const ONBOARDING_COPY: readonly string[] = [

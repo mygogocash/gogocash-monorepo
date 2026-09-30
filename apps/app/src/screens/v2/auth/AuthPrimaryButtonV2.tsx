@@ -2,6 +2,7 @@ import { ActivityIndicator, StyleSheet } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { Text } from "@mobile/theme/AppText";
+import { lightColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape } from "@mobile/theme/v2Tokens";
 
@@ -9,9 +10,8 @@ import { v2Shape } from "@mobile/theme/v2Tokens";
  * The v2 sign-in pill (Gojek P4, SEEN gojek-onboarding-06: a full-width pill
  * directly under the field, grey while it cannot be pressed). 52dp tall.
  *
- * Enabled: brand green fill with the dark on-primary label (#04231B, 7.5:1 or
- * better in both themes; white on #00CC99 is only 2.08:1). Disabled: the
- * shared disabled-action pair.
+ * Enabled: deep brand green (#007D5E) with a white label, 5.13:1 in both
+ * themes (owner call 2026-09-30). Disabled: the shared disabled-action pair.
  *
  * Pure presentation. It never decides whether it can be pressed; `disabled`
  * and `busy` come from the screen's existing rules. While busy a spinner
@@ -37,8 +37,12 @@ export function AuthPrimaryButtonV2({
   testID,
 }: AuthPrimaryButtonV2Props) {
   const { colors } = useTheme();
-  const fill = disabled ? colors.disabledAction : colors.primary;
-  const ink = disabled ? colors.onDisabledAction : colors.onPrimaryDark;
+  // Owner call 2026-09-30: white label, Gojek-style. White on the bright
+  // #00CC99 is only 2.08:1, so the fill is the deep brand green instead:
+  // white on #007D5E is 5.13:1 (WCAG AA). Taken from the light palette in both
+  // themes, like the v2 illustration cards, so it reads the same in dark mode.
+  const fill = disabled ? colors.disabledAction : lightColors.accentSoft;
+  const ink = disabled ? colors.onDisabledAction : colors.onPrimary;
 
   return (
     <SpringPressable

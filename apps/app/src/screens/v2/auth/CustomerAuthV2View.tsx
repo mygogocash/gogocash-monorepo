@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
@@ -8,6 +9,7 @@ import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieCo
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { WelcomeCarouselV2 } from "@mobile/onboarding/v2/WelcomeCarouselV2";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
@@ -19,9 +21,16 @@ import { AuthOtpStepV2 } from "./AuthOtpStepV2";
 import { AuthPhoneStepV2 } from "./AuthPhoneStepV2";
 import { AuthProviderListV2 } from "./AuthProviderListV2";
 import { AuthStepTransition } from "./AuthStepTransition";
-import { AuthWelcomeHeaderV2, AuthWelcomeSheetTitleV2 } from "./AuthWelcomeHeaderV2";
-import { AUTH_V2_COLUMN_MAX_WIDTH, AUTH_V2_TARGET, AuthTextButtonV2 } from "./authV2Parts";
-import type { CustomerAuthV2ViewModel } from "./authV2ViewModel";
+import { AuthWelcomeTitleV2, AuthWelcomeTopBarV2 } from "./AuthWelcomeHeaderV2";
+import { AuthAgreeSheetV2 } from "./AuthAgreeSheetV2";
+import { AUTH_V2_COLUMN_MAX_WIDTH, AUTH_V2_TARGET } from "./authV2Parts";
+import type { AuthV2Provider, CustomerAuthV2ViewModel } from "./authV2ViewModel";
+
+/** An action held while the agree sheet is open, replayed after "I agree". */
+type PendingAction =
+  | { kind: "phone" }
+  | { kind: "email" }
+  | { kind: "provider"; provider: AuthV2Provider };
 
 /** Space under the last control, above the home indicator (dp). */
 const CONTENT_BOTTOM_GAP = 32;
@@ -41,31 +50,82 @@ const CONTENT_BOTTOM_GAP = 32;
  * and the step components' own labels and test IDs. The reCAPTCHA modal must
  * stay mounted: native phone sign-in presents its check through it.
  *
- * Welcome v2 (`vm.welcome`, the market's feature.welcome_v2): one merged
- * "Log in or sign up" page. A full-bleed brand band (Close, language chip,
- * value headline and checks, or the inviter chip) replaces the hero, and a
- * white sheet with the intent title and the form rises over its bottom
- * edge; one Continue; consent stays above Continue and above every provider; LINE, Google and Apple up front with the rest and email
- * under More options; "Try another method" on the code step; and no tab bar.
- * No invite-code field: a friend without an invite link names their inviter
- * after sign-up (owner 2026-09-29). Local state here is presentation only (is
- * More options open, is the language sheet open).
+ * Welcome v2 (`vm.welcome`, the market's feature.welcome_v2) follows the
+ * Gojek flow (owner calls 2026-09-30):
+ *   1. Welcome: the shared WelcomeCarouselV2 (also first-launch onboarding),
+ *      skipped for a shop intent or right after the onboarding welcome.
+ *   2. Phone: plain top bar (back or close, language), "Welcome to
+ *      GoGoCash!", the phone field with the keypad up, Continue, the legal
+ *      notice, then under "or" LINE / Google / Apple (as the device offers),
+ *      any other enabled provider, and Continue with Email.
+ *   3. Consent: the first action opens the "I agree" sheet (AuthAgreeSheetV2)
+ *      and is replayed after "I agree".
+ *   4. Code: "Try another method" returns to the phone screen.
+ * No tab bar and no invite-code field (asked after sign-up, owner
+ * 2026-09-29). Local state here is presentation only (welcome left, agree
+ * sheet and held action, language sheet open).
  */
 export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const insets = useSafeAreaInsets();
   const tc = useCopy();
-  const [moreOpen, setMoreOpen] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
   const welcome = vm.welcome;
+  // A member who just came through the onboarding welcome opens on the phone.
+  const [introDone, setIntroDone] = useState(() => Boolean(welcome?.skipIntro));
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [agreeOpen, setAgreeOpen] = useState(false);
+  const agreed = welcome ? welcome.agreed : true;
+
+  // Replays the held action once "I agree" has landed, with this render's
+  // handlers (the screen's rules read the accepted consent from here on).
+  useEffect(() => {
+    if (!agreed || !pending) return;
+    setPending(null);
+    if (pending.kind === "phone") vm.phone.onSubmit();
+    else if (pending.kind === "email") vm.email.onSubmit();
+    else vm.providers?.onPress(pending.provider);
+  }, [agreed, pending, vm.email, vm.phone, vm.providers]);
+
+  /** Gojek flow: the first action asks for consent on the sheet first. */
+  const guard = (action: PendingAction, run: () => void) => {
+    if (agreed) {
+      run();
+      return;
+    }
+    setPending(action);
+    setAgreeOpen(true);
+  };
+  const phoneProps = welcome
+    ? { ...vm.phone, onSubmit: () => guard({ kind: "phone" }, vm.phone.onSubmit) }
+    : vm.phone;
+  const emailProps = welcome
+    ? { ...vm.email, onSubmit: () => guard({ kind: "email" }, vm.email.onSubmit) }
+    : vm.email;
+  const providerProps =
+    welcome && vm.providers
+      ? {
+          ...vm.providers,
+          onPress: (provider: AuthV2Provider) =>
+            guard({ kind: "provider", provider }, () => vm.providers?.onPress(provider)),
+        }
+      : vm.providers;
+  // A shop intent already asked "sign in for cashback", so it opens straight
+  // on the phone screen; so does any step past the phone.
+  const introOffered = Boolean(welcome) && welcome?.header.kind === "generic";
+  const showIntro = introOffered && vm.phase === "phone" && !introDone;
   const showProviders = vm.phase !== "otp";
-  const hasMoreProviders = Boolean(vm.providers && welcome && welcome.moreProviders.length > 0);
-  // The email route lives under More options on the phone step only.
-  const hasMoreOptions = hasMoreProviders || vm.phase === "phone";
-  // The band and its rising sheet frame the phone and email steps; the code
-  // step keeps a plain top gap (one question per screen).
-  const showBand = Boolean(welcome) && vm.phase !== "otp";
+  const languageLabel = welcome?.language.label ?? "";
+  const topBar = (kind: "back" | "close") =>
+    welcome ? (
+      <AuthWelcomeTopBarV2
+        kind={kind}
+        languageLabel={languageLabel}
+        onLanguagePress={() => setLanguageOpen(true)}
+        onPress={kind === "back" ? () => setIntroDone(false) : welcome.onClose}
+      />
+    ) : null;
 
   return (
     <View
@@ -74,90 +134,85 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
     >
       <KeyboardAwareScreen
         {...bottomNavScrollProps}
-        contentContainerStyle={{
-          paddingBottom: insets.bottom + CONTENT_BOTTOM_GAP,
-        }}
+        contentContainerStyle={
+          showIntro
+            ? styles.introContent
+            : { paddingBottom: insets.bottom + CONTENT_BOTTOM_GAP }
+        }
         scrollRef={vm.pageScrollRef}
         showsVerticalScrollIndicator={false}
       >
-        {welcome ? (
+        {welcome && showIntro ? (
+          <WelcomeCarouselV2
+            cards={welcome.introCards}
+            inviterName={welcome.inviterName}
+            onClose={welcome.onClose}
+            onLogIn={() => setIntroDone(true)}
+            onOpenLanguage={() => setLanguageOpen(true)}
+            onSignUp={() => setIntroDone(true)}
+            testIDPrefix="auth-v2-intro"
+          />
+        ) : welcome ? (
           vm.phase === "otp" ? (
             <View style={{ height: insets.top + v2Space.md }} />
           ) : (
-            <AuthWelcomeHeaderV2
-              inviterName={welcome.inviterName}
-              languageLabel={welcome.language.label}
-              onClose={welcome.onClose}
-              onLanguagePress={() => setLanguageOpen(true)}
-            />
+            <>
+              {/* Back to the welcome only when this visit showed it; a member
+                  who came through the onboarding welcome gets Close. */}
+              {topBar(vm.phase === "phone" && introOffered && !welcome.skipIntro ? "back" : "close")}
+              <AuthWelcomeTitleV2 header={welcome.header} inviterName={welcome.inviterName} />
+            </>
           )
         ) : vm.phase === "phone" ? (
           <AuthHeroV2 mode={vm.mode} />
         ) : (
           <View style={{ height: insets.top + v2Space.md }} />
         )}
-        <View
-          style={showBand ? [styles.sheet, { backgroundColor: surfaces.page }] : null}
-          testID={showBand ? "auth-v2-sheet" : undefined}
-        >
-          {welcome && showBand ? (
-            <View style={styles.sheetTitle}>
-              <AuthWelcomeSheetTitleV2 header={welcome.header} />
-            </View>
-          ) : null}
+        {showIntro ? null : (
           <View
             accessibilityLabel={`${vm.title} form`}
-            style={[styles.form, showBand ? styles.formInSheet : null]}
+            style={styles.form}
             testID="auth-card"
           >
             <AuthBannersV2 {...vm.banners} />
             <AuthStepTransition phase={vm.phase}>
               {vm.phase === "phone" ? (
-                <AuthPhoneStepV2 {...vm.phone} />
+                <AuthPhoneStepV2 {...phoneProps} />
               ) : vm.phase === "otp" ? (
                 <AuthOtpStepV2
                   {...vm.otp}
                   autoFocus
-                  onTryAnotherMethod={welcome ? welcome.onTryAnotherMethod : undefined}
+                  onTryAnotherMethod={
+                    welcome
+                      ? () => {
+                          // Back to the phone screen with the other ways open.
+                          setIntroDone(true);
+                          welcome.onTryAnotherMethod();
+                        }
+                      : undefined
+                  }
                 />
               ) : (
-                <AuthEmailStepV2 {...vm.email} />
+                <AuthEmailStepV2 {...emailProps} legalNotice={Boolean(welcome)} />
               )}
             </AuthStepTransition>
-            {/* One question per screen: the code step offers no other method. */}
             {welcome ? (
-              showProviders ? (
+              vm.phase === "phone" ? (
                 <>
-                  {vm.providers && welcome.primaryProviders.length > 0 ? (
-                    <AuthProviderListV2 {...vm.providers} list={welcome.primaryProviders} />
-                  ) : null}
-                  {hasMoreOptions ? (
-                    <AuthTextButtonV2
-                      disabled={false}
-                      expanded={moreOpen}
-                      label={tc(moreOpen ? "Fewer options" : "More options")}
-                      onPress={() => setMoreOpen((open) => !open)}
-                      testID="auth-v2-more-options"
+                  {/* Owner call 2026-09-30: under "or", LINE, Google and Apple
+                      (where the device offers them), any other provider the
+                      build enables, then Continue with Email. No
+                      "Issue with number?" step. */}
+                  {providerProps ? (
+                    <AuthProviderListV2
+                      {...providerProps}
+                      emailPill={{
+                        disabled: vm.phone.disabled,
+                        label: tc("Continue with {provider}", { provider: tc("Email") }),
+                        onPress: vm.phone.onEmailPress,
+                      }}
+                      list={[...welcome.primaryProviders, ...welcome.moreProviders]}
                     />
-                  ) : null}
-                  {moreOpen && hasMoreOptions ? (
-                    <View testID="auth-v2-more-options-panel">
-                      {vm.providers && hasMoreProviders ? (
-                        <AuthProviderListV2
-                          {...vm.providers}
-                          dividerText={null}
-                          list={welcome.moreProviders}
-                          testID="auth-v2-provider-list-more"
-                        />
-                      ) : null}
-                      {vm.phase === "phone" ? (
-                        <AuthTextButtonV2
-                          disabled={vm.phone.disabled}
-                          label={vm.phone.emailLinkLabel}
-                          onPress={vm.phone.onEmailPress}
-                        />
-                      ) : null}
-                    </View>
                   ) : null}
                 </>
               ) : null
@@ -175,13 +230,25 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
             ) : null}
             <Text style={[styles.footer, { color: colors.accentSoft }]}>{tc("By GoGo")}</Text>
           </View>
-        </View>
+        )}
       </KeyboardAwareScreen>
       {/* Welcome v2 is a full-screen step with its own Close: no tab bar. */}
       {vm.shell.showLegacyBottomNav && !welcome ? (
         <CustomerMobileBottomNav bottomInset={vm.shell.bottomInset} />
       ) : null}
       <CustomerCookieConsentBanner isDesktop={false} />
+      {welcome && agreeOpen ? (
+        <AuthAgreeSheetV2
+          onAgree={() => {
+            setAgreeOpen(false);
+            welcome.onAgree();
+          }}
+          onClose={() => {
+            setAgreeOpen(false);
+            setPending(null);
+          }}
+        />
+      ) : null}
       {welcome && languageOpen ? welcome.language.renderSheet(() => setLanguageOpen(false)) : null}
       {vm.shell.recaptchaModal}
     </View>
@@ -192,20 +259,8 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  sheet: {
-    // The band draws the sheet's rounded top (its sheetLip), so the sheet
-    // itself starts flush under the band.
-    paddingTop: v2Space.sm,
-    width: "100%",
-  },
-  sheetTitle: {
-    alignSelf: "center",
-    maxWidth: AUTH_V2_COLUMN_MAX_WIDTH,
-    paddingHorizontal: v2Space.gutter,
-    width: "100%",
-  },
-  formInSheet: {
-    paddingTop: v2Space.lg,
+  introContent: {
+    flexGrow: 1,
   },
   form: {
     alignSelf: "center",
