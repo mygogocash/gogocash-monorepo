@@ -467,9 +467,14 @@ export function fetchAppChrome(
   const cacheKey = chromeCacheKey(market);
 
   if (!apiUrl) {
-    // Nothing is configured to answer, so nothing better is coming.
-    markResolved(cacheKey);
-    return Promise.resolve(lastGoodByMarket.get(cacheKey));
+    // Nothing is configured to answer, so nothing better is coming. Resolve
+    // on a microtask: this can be reached from a render body (the launch
+    // shell source), and notifying subscribers there updates other
+    // components mid-render.
+    return Promise.resolve().then(() => {
+      markResolved(cacheKey);
+      return lastGoodByMarket.get(cacheKey);
+    });
   }
 
   const flightKey = `${apiUrl}\n${cacheKey}`;
@@ -505,13 +510,23 @@ async function requestAppChrome(
     const marketParam = cacheKey
       ? `?market=${encodeURIComponent(cacheKey)}`
       : "";
-    const response = await Promise.race([
-      fetchImpl(`${apiUrl.replace(/\/+$/, "")}/app-chrome${marketParam}`, {
-        headers: { Accept: "application/json" },
-        signal: controller.signal,
-      }),
-      expired,
-    ]);
+    // The request starts synchronously (callers share it), but a transport
+    // that throws synchronously becomes a rejection: the `finally` below, and
+    // its subscriber notification, must run after an await, never inside the
+    // render body that may have started this (see fetchAppChrome).
+    let transport: Promise<Response>;
+    try {
+      transport = fetchImpl(
+        `${apiUrl.replace(/\/+$/, "")}/app-chrome${marketParam}`,
+        {
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        },
+      );
+    } catch (error) {
+      transport = Promise.reject(error);
+    }
+    const response = await Promise.race([transport, expired]);
     if (!response.ok) {
       return lastGoodByMarket.get(cacheKey);
     }

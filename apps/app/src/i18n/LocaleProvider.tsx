@@ -188,10 +188,13 @@ export function LocaleProvider({ children, fallback = null }: PropsWithChildren<
   // subscribers (useThemedStyles / useUiFontFamilyVersion, e.g. the bottom bar
   // icons) are notified here, after render. Notifying them during this
   // render is React's "Cannot update a component while rendering a different
-  // component" error. A layout effect still runs before paint.
+  // component" error. A layout effect still runs before paint. It runs after
+  // every commit, not only when `locale` changes: the prime can also happen
+  // on the render where `region` resolves, and a flush with nothing pending
+  // is a no-op.
   useLayoutEffect(() => {
     flushUiFontFamily();
-  }, [locale]);
+  });
 
   // Keep brand-only startup content visible without flashing the default
   // locale/region. The fallback must not depend on locale context or fonts.
