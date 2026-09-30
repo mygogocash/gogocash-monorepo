@@ -4150,6 +4150,143 @@ describe('AdminService', () => {
       ]);
     });
 
+    describe('Shop now page (#3054)', () => {
+      const tiktokRow = {
+        _id: offerId,
+        source: 'involve',
+        offer_id: 5005,
+        merchant_id: 103851,
+        tracking_link: 'https://invl.us/c/5005',
+        merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+      };
+      const productPage =
+        'https://shop.tiktok.com/view/product/1729384756102938475?region=TH';
+
+      it.each(['enforced', 'legacy'] as const)(
+        'updateOffer > given a product page on a reviewed domain > persists it on the %s path',
+        async (path) => {
+          if (path === 'legacy') {
+            categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+              legacy(),
+            );
+          }
+          offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(offerId, {
+            shop_now_url: ` ${productPage} `,
+          });
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted.shop_now_url).toBe(productPage);
+        },
+      );
+
+      it.each(['enforced', 'legacy'] as const)(
+        'updateOffer > given null > clears the page on the %s path',
+        async (path) => {
+          if (path === 'legacy') {
+            categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+              legacy(),
+            );
+          }
+          offerModel.findById.mockReturnValue(
+            makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId }),
+          );
+
+          await service.updateOffer(offerId, { shop_now_url: null });
+
+          const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+          expect(persisted).toHaveProperty('shop_now_url', null);
+        },
+      );
+
+      it('updateOffer > given no Shop now page field > leaves the saved page alone', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { offer_name_display: 'TikTok' });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted).not.toHaveProperty('shop_now_url');
+      });
+
+      it('updateOffer > given a page off the reviewed domains > refuses before persistence and names the host', async () => {
+        offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+
+        await expect(
+          service.updateOffer(offerId, {
+            shop_now_url:
+              'https://shop.example.com/view/product/1729384756102938475',
+          }),
+        ).rejects.toThrow('shop.example.com');
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateOffer > given a store page > refuses it', async () => {
+        offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+
+        await expect(
+          service.updateOffer(offerId, {
+            shop_now_url: 'https://www.tiktok.com/@gogocash.shop',
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateOffer > given a page and its new domain in one save > checks against the new domains', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...tiktokRow, merchant_domains: ['tiktok.com'] }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, {
+          merchant_domains: ['shop.tiktok.com'],
+          shop_now_url: productPage,
+        });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.shop_now_url).toBe(productPage);
+        expect(persisted.merchant_domains).toEqual(['shop.tiktok.com']);
+      });
+
+      it('updateOffer > given domains that drop the saved page host > refuses the save', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ ...tiktokRow, shop_now_url: productPage }),
+        );
+
+        await expect(
+          service.updateOffer(offerId, { merchant_domains: ['tiktok.com.my'] }),
+        ).rejects.toThrow('Shop now page');
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateOffer > given domains changed on an offer with no page > does not check one', async () => {
+        offerModel.findById.mockReturnValue(makeQuery(tiktokRow));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, {
+          merchant_domains: ['tiktok.com.my'],
+        });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.merchant_domains).toEqual(['tiktok.com.my']);
+      });
+    });
+
     it.each([
       'https://shopee.co.th/path',
       'localhost',

@@ -4,10 +4,24 @@ import {
   availableAffiliateSyncPatch,
   buildManagedAffiliateRefreshPatch,
   buildManagedAffiliateSyncUpdate,
+  fenceAffiliateSyncPatch,
   seedOnlyPartnerPreviewUrl,
   unavailableAffiliateSyncPatch,
   missingFromFeedUnavailableFilter,
 } from './affiliate-commercial-sync';
+
+describe('fenceAffiliateSyncPatch', () => {
+  // #3054: the Shop now page is admin-reviewed routing, like merchant_domains.
+  // A partner refresh must never set or clear it.
+  it('drops the Shop now page from a provider refresh patch', () => {
+    expect(
+      fenceAffiliateSyncPatch({
+        commissions: [{ commission: '5%' }],
+        shop_now_url: 'https://partner.example/product/1',
+      }),
+    ).toEqual({ commissions: [{ commission: '5%' }] });
+  });
+});
 
 describe('buildManagedAffiliateSyncUpdate', () => {
   const syncedAt = new Date('2026-08-02T00:00:00.000Z');

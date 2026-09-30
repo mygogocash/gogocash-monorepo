@@ -5961,6 +5961,12 @@ async function handleMockPATCH(
         offer.tracking_link = link;
       }
     }
+    // #3054: same snap-back risk as tracking_link above. The API checks the
+    // page; the mock only stores it, and "" clears it.
+    if (b.shop_now_url !== undefined) {
+      const page = (b.shop_now_url ?? "").trim();
+      offer.shop_now_url = page.length > 0 ? page : null;
+    }
     if (b.offer_display_tags != null) {
       try {
         const parsed: unknown = JSON.parse(b.offer_display_tags);

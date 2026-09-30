@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-30** [offer](./cashback/offer.md): per-offer **Shop now page**
+  (`shop_now_url`, #3054). A brand-level Shop now mints the member's link to
+  that product page instead of the network default, which opened TikTok's web
+  page on iPhone for TikTok Shop TH (5005). Records the Involve mint endpoint
+  and parameters.
+
 - **2026-09-27** — [eas-profiles](./delivery/eas-profiles.md): the mobile
   workspace `postinstall` guards the dead `React/RCTTextView.h` import in
   `@sentry/react-native` 7.11.x (React Native 0.88 no longer ships the

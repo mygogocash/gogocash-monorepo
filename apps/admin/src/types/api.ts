@@ -883,6 +883,11 @@ export interface Offer {
   /** Admin-reviewed hostname-only advertiser authority for product-level redirects; never derived from tracking or preview URLs. */
   merchant_domains?: string[];
   /**
+   * #3054: product page a brand-level Shop now opens instead of the network's
+   * default link. Must be on `merchant_domains`; the API checks it on save.
+   */
+  shop_now_url?: string | null;
+  /**
    * Which integration the row came from. Mirrors `OfferSource` in the API
    * schema. The admin list branch of `findAll` applies no projection, so this
    * has always been on the wire; it was simply never declared here.

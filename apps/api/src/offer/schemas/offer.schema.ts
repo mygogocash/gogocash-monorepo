@@ -76,6 +76,15 @@ export class Offer {
   @Prop({ type: [String], required: false })
   merchant_domains?: string[];
 
+  /**
+   * #3054: the product page a Shop now with no product picked opens, instead
+   * of the network's default link. Admin-set, and checked on save against
+   * `merchant_domains` with the mint's own host rule. Absent or null keeps the
+   * network default. Admin-only: the public list projection excludes it.
+   */
+  @Prop({ type: String, required: false })
+  shop_now_url?: string | null;
+
   /** Whether upstream affiliate network supports product-level deep linking. */
   @Prop({ type: Boolean, required: false })
   allows_deep_linking?: boolean;
