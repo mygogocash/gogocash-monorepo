@@ -326,6 +326,23 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     });
   });
 
+  it("shows maintenance copy when saving a payout method is refused for maintenance (#3041)", async () => {
+    payoutMethods.saveMethod.mockRejectedValue(
+      new ApiError("Service is under maintenance.", 503, "MAINTENANCE", 120),
+    );
+
+    renderMethodCreateScreen();
+    enterValidBankMethod();
+    fireEvent.click(screen.getByText("Save"));
+
+    expect(
+      await screen.findByText(
+        /GoGoCash is having a short maintenance break\. Please try again in a few minutes\./,
+      ),
+    ).toBeTruthy();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
+  });
+
   it("continues reporting unexpected payout method save failures", async () => {
     const unexpectedError = new ApiError("Service unavailable", 503);
     payoutMethods.saveMethod.mockRejectedValue(unexpectedError);
@@ -659,6 +676,46 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     expect(observability.captureHandledException).not.toHaveBeenCalledWith(
       rejection,
       { surface: "CustomerMoneyActionScreen.withdraw" },
+    );
+  });
+
+  /*
+   * #3041 — a maintenance window refuses the withdraw before anything is
+   * written. The member is owed "try again in a few minutes" with the Withdraw
+   * button still there to retry, and a planned window must not open one Error
+   * Tracking issue per member who tried.
+   */
+  it("shows maintenance copy for a maintenance refusal and keeps it off error tracking", async () => {
+    const rejection = new ApiError(
+      "Service is under maintenance.",
+      503,
+      "MAINTENANCE",
+      120,
+    );
+    backend.post.mockImplementation((path: string) => {
+      if (path !== "/withdraw/bank-transfer") {
+        throw new Error(`Unexpected POST ${path}`);
+      }
+      return Promise.reject(rejection);
+    });
+
+    renderWithdrawScreen();
+    enterValidWithdrawal();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    expect(
+      await screen.findByText(
+        /GoGoCash is having a short maintenance break\. Please try again in a few minutes\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Withdraw" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
     );
   });
 

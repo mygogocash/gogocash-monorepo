@@ -81,6 +81,37 @@ describe("toast error messages — canonical patterns", () => {
     ).toBe(toastErrorMessages.saveWithdrawalMethodFailed);
   });
 
+  /*
+   * #3041 — a maintenance window refuses the write before it starts. The
+   * caller's "Could not <action>" fallback blames an action that was never
+   * attempted; the member is owed "try again in a few minutes".
+   */
+  it("given a maintenance refusal > then it says it is a short break, whatever 5xx carried it", () => {
+    expect(
+      userErrorMessageFromUnknown(
+        { code: "MAINTENANCE", status: 503 },
+        toastErrorMessages.withdrawalFailed,
+      ),
+    ).toBe(toastErrorMessages.maintenance);
+    expect(
+      userErrorMessageFromUnknown(
+        new ApiError("Service in maintenance", 504, "MAINTENANCE", 60),
+        toastErrorMessages.submitRequestFailed,
+      ),
+    ).toBe(toastErrorMessages.maintenance);
+    // Approved copy, so the call-site hygiene rule below still holds.
+    expect(isApprovedUserErrorMessage(toastErrorMessages.maintenance)).toBe(true);
+  });
+
+  it("given the maintenance code outside 5xx > then it keeps the caller's own fallback", () => {
+    expect(
+      userErrorMessageFromUnknown(
+        new ApiError("Too many", 429, "MAINTENANCE"),
+        toastErrorMessages.withdrawalFailed,
+      ),
+    ).toBe(toastErrorMessages.withdrawalFailed);
+  });
+
   it("given userErrorMessageFromUnknown > then it never returns raw provider error text", () => {
     expect(userErrorMessageFromUnknown(new Error("Request failed with status 500"))).toBe(
       toastErrorMessages.generic,

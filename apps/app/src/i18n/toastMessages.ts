@@ -1,3 +1,5 @@
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
+
 /**
  * Canonical English strings for user-facing error toasts and inline error UI.
  * Pass through tc() at call sites for locale resolution.
@@ -193,6 +195,10 @@ export function isApprovedUserErrorMessage(message: string): boolean {
  * can act on — a request that never left the device is not a failed save, and telling
  * someone to "try again" while they are offline sends them round the same wall.
  *
+ * #3041 — the maintenance refusal is the second: also our own string, chosen from the
+ * code, and the member can act on it (wait a few minutes) where "Could not <action>"
+ * blames an action that was never allowed to start.
+ *
  * Everything else keeps the caller's own fallback. In particular a 500 must NOT claim
  * the member is offline: that sends them to check a connection that is working fine.
  */
@@ -204,9 +210,13 @@ export function userErrorMessageFromUnknown(
   // error surface in the app imports it, and `@mobile/api/client` pulls in analytics,
   // which pulls in consent storage, which imports copy from here. That cycle left
   // module-level constants undefined at import time across a third of the suite.
+  // `isMaintenanceError` reads the shape too, and imports only the contracts package.
   const code = (error as { code?: unknown } | null)?.code;
   if (code === "NETWORK_ERROR") {
     return toastErrorMessages.connectionFailed;
+  }
+  if (isMaintenanceError(error)) {
+    return toastErrorMessages.maintenance;
   }
   return fallback;
 }

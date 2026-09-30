@@ -20,6 +20,7 @@ import {
   type PayoutMethodTab,
 } from "@mobile/api/backendIntegrationScope";
 import { ApiError } from "@mobile/api/client";
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
 import { isStaleWithdrawCommandError } from "@mobile/withdraw/staleWithdrawCommand";
 import {
   trackWithdrawBlocked,
@@ -298,8 +299,15 @@ function isDuplicateWithdrawMethodError(error: unknown): error is ApiError {
  * balance, blocked, invalid method) and the client-side pre-submit guards
  * (session changed, invalid confirmation, no session store). Genuine crashes
  * and network/unknown failures still get captured. Mirrors the save path.
+ *
+ * #3041 — a maintenance refusal is a 5xx but expected too: a planned window
+ * refused the request before anything was written, and capturing it would open
+ * one issue per member who tried during the window.
  */
 function isExpectedWithdrawOutcome(error: unknown): boolean {
+  if (isMaintenanceError(error)) {
+    return true;
+  }
   if (error instanceof ApiError) {
     return error.status >= 400 && error.status < 500;
   }
@@ -977,10 +985,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             attemptNumber: methodSaveAttemptRef.current,
           });
         }
+        // #3041 — same verdict as the withdraw path: a planned window.
         if (
           !isDuplicateMethod &&
           !isClientAccountValidation &&
-          !isIntegrityRefusal
+          !isIntegrityRefusal &&
+          !isMaintenanceError(error)
         ) {
           captureHandledException(error, {
             surface: "CustomerMoneyActionScreen.saveMethod",

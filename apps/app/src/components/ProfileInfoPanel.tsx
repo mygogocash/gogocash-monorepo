@@ -49,10 +49,12 @@ import {
 } from "@mobile/auth/session";
 import { haptics } from "@mobile/lib/haptics";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { minimumTapTargetStyle } from "@mobile/theme/tapTarget";
 import { useToast } from "@mobile/hooks/useToast";
 import { persistProfileUpdate } from "@mobile/account/persistProfileUpdate";
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
 import {
   emptyProfileFormValues,
   mapUserProfileToProfileFormValues,
@@ -381,13 +383,18 @@ export function ProfileInfoPanel({
       setEditBaseline(updatedValues);
       setFormOwnerIdentity(requestIdentity);
       hydratedProfileRef.current = updatedProfile;
-    } catch {
+    } catch (error) {
       if (!ownsActiveSave()) {
         return;
       }
       // Never claim success we did not get. The member keeps their typing and
-      // stays in edit mode so a retry costs nothing.
-      setErrors(["We couldn't save your changes. Please try again."]);
+      // stays in edit mode so a retry costs nothing. #3041 — a maintenance
+      // refusal says when that retry will work instead of blaming the save.
+      setErrors([
+        isMaintenanceError(error)
+          ? toastErrorMessages.maintenance
+          : "We couldn't save your changes. Please try again.",
+      ]);
       void haptics.error();
       return;
     } finally {
