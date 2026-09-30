@@ -828,6 +828,28 @@ test('pre-push runs the standalone packages suites', () => {
   }
 });
 
+test('the float8::numeric migration-SQL ban runs in a gate (#3047)', () => {
+  // No migration SQL is tracked yet, so a ban that nothing runs would stay
+  // green until the first lossy cast shipped. Repo-wide, not path-filtered:
+  // its targets sit outside packages/** (apps/sync-bridge, scripts/migration).
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(
+    manifest.scripts['test:migration-sql'] ?? '',
+    /scripts\/check-migration-sql\.test\.mjs/,
+    'package.json must expose test:migration-sql',
+  );
+  assert.match(
+    jobBlock(read(CI), 'repo-wide'),
+    /npm run test:migration-sql/,
+    'repo-wide must run the migration-SQL ban',
+  );
+  assert.match(
+    stripComments(read(PRE_PUSH)),
+    /npm run test:migration-sql/,
+    'pre-push must run the migration-SQL ban',
+  );
+});
+
 test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
   const ci = read(CI);
   assert.match(ci, /^\s{2}gototrack:/m, 'ci.yml must define a gototrack targeted-suites job');

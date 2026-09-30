@@ -357,6 +357,8 @@ jobs:
       # The hidden-code gate itself runs in `changes`, before any install.
       - run: npm run test:hidden-code
       - run: npm run test:branch-protection
+      # #3047: bans float8::numeric in migration SQL, and runs over the tree.
+      - run: npm run test:migration-sql
 
   secrets:
     name: secret scan · gitleaks (clean tree)
