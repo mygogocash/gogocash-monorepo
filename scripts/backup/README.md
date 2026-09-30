@@ -134,10 +134,15 @@ Expected log tail:
 
 ```
 [backup] dumping to s3://gogocash-mongo-backups/mongo/.incoming/railway-<stamp>.archive.gz
+[mongodump] <timestamp>	done dumping <db>.<collection> (<N> documents)
 [backup] uploaded <N> bytes
-[backup] promoted mongo/railway-<stamp>.archive.gz
+[backup] promoted mongo/railway-<stamp>.archive.gz with SHA-256 sidecar
 [backup] done
 ```
+
+Routine lines, including mongodump's own progress, go to stdout (info level).
+Only `[backup] WARN:` and `[backup] ERROR:` lines, plus the output of a command
+that failed, go to stderr, so a clean run shows no error-level lines.
 
 The job exits 0 and the service goes idle. That is correct, not a crash.
 

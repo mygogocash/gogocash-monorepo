@@ -26,7 +26,11 @@
 #   BACKUP_LABEL          Prefix for the object key. Default: railway.
 set -euo pipefail
 
-log() { printf '[backup] %s\n' "$1" >&2; }
+# Routine progress goes to stdout and problems to stderr, so the log viewer can
+# tell a normal night from a failing one (stderr reads as error-level). Never
+# pass the URI or any other secret value to these.
+log() { printf '[backup] %s\n' "$1"; }
+warn() { printf '[backup] WARN: %s\n' "$1" >&2; }
 die() { printf '[backup] ERROR: %s\n' "$1" >&2; exit 1; }
 # Railway template MONGO_URL has no replicaSet query. keyFile rs0 needs it.
 # Append only when absent so an explicit URI (Atlas, custom user) is untouched.
@@ -150,6 +154,7 @@ bucket="$MONGO_BACKUP_R2_BUCKET"
 checksum_dir="$(mktemp -d)"
 checksum_fifo="${checksum_dir}/archive.fifo"
 checksum_file="${checksum_dir}/archive.sha256"
+dump_log="${checksum_dir}/mongodump.log"
 checksum_pid=''
 
 cleanup_checksum() {
@@ -159,7 +164,7 @@ cleanup_checksum() {
     kill "$checksum_pid" >/dev/null 2>&1 || true
     wait "$checksum_pid" >/dev/null 2>&1 || true
   fi
-  rm -f "$checksum_fifo" "$checksum_file"
+  rm -f "$checksum_fifo" "$checksum_file" "$dump_log"
   rmdir "$checksum_dir" 2>/dev/null || true
   exit "$cleanup_exit"
 }
@@ -176,9 +181,16 @@ mkfifo "$checksum_fifo"
 log "dumping to s3://${bucket}/${tmp_key}"
 sha256sum < "$checksum_fifo" > "$checksum_file" &
 checksum_pid=$!
-mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive --oplog \
+# mongodump reports progress on stderr (namespaces and counts, no values). Hold
+# it in the private temp dir and replay it at the level its outcome deserves.
+if ! mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive --oplog 2>"$dump_log" \
   | tee "$checksum_fifo" \
   | aws_r2 s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress
+then
+  tail -n 40 "$dump_log" | sed 's/^/[mongodump] /' >&2
+  die 'dump or upload failed'
+fi
+sed 's/^/[mongodump] /' "$dump_log"
 wait "$checksum_pid"
 checksum_pid=''
 archive_sha="$(awk '{print $1}' "$checksum_file")"

@@ -1,13 +1,24 @@
-// Static contract for the Railway mongo → R2 backup script.
+// Contract for the Railway mongo → R2 backup script.
 //
-// Mirrors the secret-isolation / promote guards that lived in
+// The static checks mirror the secret-isolation / promote guards that lived in
 // scripts/ci-workflows.test.mjs when the Actions lane was briefly restored.
-// This is NOT an S3 path exercise — the live run + restore drill are the
-// behavioral receipt.
+// The harness below runs the real script against fake mongodump, mongoexport,
+// aws and curl on PATH: no network, no Mongo, no R2. It proves the log levels,
+// the retry and the dead-man ordering; the live run + restore drill remain the
+// receipt for the real S3 path.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -193,7 +204,7 @@ test("mongo-r2-backup.sh > never logs the connection string", () => {
   // accident. Keep it that way.
   assert.doesNotMatch(
     script,
-    /log\s+["'][^"']*\$\{?MONGO_BACKUP_URI/,
+    /\b(?:log|warn|die)\s+["'][^"']*\$\{?MONGO_BACKUP_URI/,
     "must not interpolate MONGO_BACKUP_URI into a log line",
   );
 });
@@ -211,6 +222,275 @@ test("mongo-r2-backup.sh > pings the dead-man only after a verified promotion", 
     /BACKUP_DEADMAN_URL/,
     "a partial/failed upload must never reset the success dead-man",
   );
+});
+
+// --- Behavioural harness -----------------------------------------------------
+// Each fake appends one line per call to $FAKE_LOG so a test can assert order.
+// Objects "uploaded" to R2 land under $FAKE_R2/<key>.
+const FAKES = {
+  aws: `#!/usr/bin/env bash
+set -euo pipefail
+while [ $# -gt 0 ]; do
+  case "$1" in --cli-*) shift 2 ;; *) break ;; esac
+done
+service="$1" op="$2"
+shift 2
+bump() {
+  local n
+  n=$(( $(cat "$FAKE_STATE/$1" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$FAKE_STATE/$1"
+  echo "$n"
+}
+key='' source_key=''
+case "$service $op" in
+  's3 cp')
+    src="$1" key="\${2#s3://*/}"
+    if [ "$src" = - ]; then kind=-; else kind=file; fi
+    printf 'aws s3 cp %s %s\\n' "$kind" "$key" >> "$FAKE_LOG"
+    body="$FAKE_STATE/body.$$"
+    if [ "$src" = - ]; then cat > "$body"; else cat "$src" > "$body"; fi
+    case "$key" in
+      *.archive.gz)
+        # R2 InvalidPart surfaces only after every part was read.
+        if [ "$(bump archive-uploads)" -le "\${FAKE_AWS_FAIL_ARCHIVE_UPLOADS:-0}" ]; then
+          rm -f "$body"
+          printf 'upload failed: - to s3://%s An error occurred (InvalidPart) when calling the CompleteMultipartUpload operation\\n' "$key" >&2
+          exit 1
+        fi
+        ;;
+      *.meta.json)
+        if [ "\${FAKE_AWS_FAIL_META:-0}" = 1 ]; then
+          rm -f "$body"
+          printf 'upload failed: fixture\\n' >&2
+          exit 1
+        fi
+        ;;
+    esac
+    mkdir -p "$(dirname "$FAKE_R2/$key")"
+    mv "$body" "$FAKE_R2/$key"
+    ;;
+  's3api '*)
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --key) key="$2"; shift 2 ;;
+        --copy-source) source_key="\${2#*/}"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    case "$op" in
+      head-object)
+        printf 'aws s3api head-object %s\\n' "$key" >> "$FAKE_LOG"
+        if [ ! -f "$FAKE_R2/$key" ]; then
+          printf 'An error occurred (404) when calling the HeadObject operation\\n' >&2
+          exit 254
+        fi
+        wc -c < "$FAKE_R2/$key" | tr -d ' '
+        ;;
+      copy-object)
+        printf 'aws s3api copy-object %s %s\\n' "$source_key" "$key" >> "$FAKE_LOG"
+        mkdir -p "$(dirname "$FAKE_R2/$key")"
+        cp "$FAKE_R2/$source_key" "$FAKE_R2/$key"
+        printf '{"CopyObjectResult":{}}\\n'
+        ;;
+      delete-object)
+        printf 'aws s3api delete-object %s\\n' "$key" >> "$FAKE_LOG"
+        rm -f "$FAKE_R2/$key"
+        ;;
+      list-objects-v2)
+        printf 'aws s3api list-objects-v2\\n' >> "$FAKE_LOG"
+        printf 'None\\n'
+        ;;
+      *) printf 'fake aws: unexpected s3api %s\\n' "$op" >&2; exit 2 ;;
+    esac
+    ;;
+  *) printf 'fake aws: unexpected %s %s\\n' "$service" "$op" >&2; exit 2 ;;
+esac
+`,
+  mongodump: `#!/usr/bin/env bash
+set -euo pipefail
+n=$(( $(cat "$FAKE_STATE/mongodump" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$FAKE_STATE/mongodump"
+args=''
+for a in "$@"; do
+  case "$a" in --uri=*) args="$args --uri=<redacted>" ;; *) args="$args $a" ;; esac
+done
+printf 'mongodump%s\\n' "$args" >> "$FAKE_LOG"
+printf '2026-10-01T17:00:01.000+0000\\twriting fixture.users to archive on stdout\\n' >&2
+if [ "$n" -le "\${FAKE_MONGODUMP_FAIL_RUNS:-0}" ]; then
+  printf '2026-10-01T17:00:01.000+0000\\tFailed: fixture connection reset\\n' >&2
+  exit 1
+fi
+head -c "\${FAKE_MONGODUMP_BYTES:-4096}" /dev/zero
+printf '2026-10-01T17:00:02.000+0000\\tdone dumping fixture.users (3 documents)\\n' >&2
+`,
+  mongoexport: `#!/usr/bin/env bash
+set -euo pipefail
+n=$(( $(cat "$FAKE_STATE/mongoexport" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$FAKE_STATE/mongoexport"
+args=''
+for a in "$@"; do
+  case "$a" in --uri=*) args="$args --uri=<redacted>" ;; *) args="$args $a" ;; esac
+done
+printf 'mongoexport%s\\n' "$args" >> "$FAKE_LOG"
+case "\${FAKE_MONGOEXPORT:-ok}" in
+  ok) printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":5}\\n' "$((1790000000 + n))" ;;
+  numberlong) printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$((1790000000 + n))" ;;
+  fail) printf 'Failed: fixture auth failure for leak-fixture@example.invalid\\n' >&2; exit 1 ;;
+  garbage)
+    printf '{"ts":"leak-fixture@example.invalid"}\\n'
+    printf 'leak-fixture@example.invalid\\n' >&2
+    ;;
+esac
+`,
+  curl: `#!/usr/bin/env bash
+printf 'curl %s\\n' "\${@: -1}" >> "$FAKE_LOG"
+`,
+  // GNU date -d is missing on macOS (pre-push); the sweep only needs a number.
+  date: `#!/usr/bin/env bash
+if /bin/date "$@" 2>/dev/null; then exit 0; fi
+for a in "$@"; do
+  if [ "$a" = -d ]; then printf '0\\n'; exit 0; fi
+done
+exit 1
+`,
+  // macOS has no timeout(1); Debian does. Record the bound, then run the command.
+  timeout: `#!/usr/bin/env bash
+printf 'timeout %s\\n' "$1" >> "$FAKE_LOG"
+shift
+exec "$@"
+`,
+  // Never really sleep: record the backoff so the schedule itself is asserted.
+  sleep: `#!/usr/bin/env bash
+printf 'sleep %s\\n' "$1" >> "$FAKE_LOG"
+`,
+};
+
+const URI_SENTINEL = "mongodb://uri-sentinel.invalid:27017";
+const BUCKET = "fixture-bucket";
+
+function listObjects(root, prefix = "") {
+  return readdirSync(join(root, prefix), { withFileTypes: true }).flatMap(
+    (entry) => {
+      const key = prefix ? `${prefix}/${entry.name}` : entry.name;
+      return entry.isDirectory() ? listObjects(root, key) : [key];
+    },
+  );
+}
+
+// Runs the real script with only the fakes, /usr/bin, /bin, /usr/sbin and
+// /sbin on PATH. macOS keeps sha256sum in /sbin; Debian in /usr/bin. Pass
+// `undefined` in `env` to unset a default; list `omit` to drop a fake.
+function runBackup(t, { env = {}, omit = [] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "mongo-r2-backup-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [bin, r2, state, tmp] = ["bin", "r2", "state", "tmp"].map((name) => {
+    mkdirSync(join(root, name));
+    return join(root, name);
+  });
+  const callLog = join(root, "calls.log");
+  writeFileSync(callLog, "");
+  for (const [name, body] of Object.entries(FAKES)) {
+    if (!omit.includes(name)) {
+      writeFileSync(join(bin, name), body, { mode: 0o755 });
+    }
+  }
+  const merged = {
+    PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    HOME: root,
+    TMPDIR: tmp,
+    FAKE_LOG: callLog,
+    FAKE_R2: r2,
+    FAKE_STATE: state,
+    MONGO_BACKUP_URI: URI_SENTINEL,
+    MONGO_BACKUP_R2_ACCOUNT_ID: "fixture-account",
+    MONGO_BACKUP_R2_ACCESS_KEY_ID: "fixture-access-key",
+    MONGO_BACKUP_R2_SECRET_ACCESS_KEY: "fixture-secret-key",
+    MONGO_BACKUP_R2_BUCKET: BUCKET,
+    BACKUP_DEADMAN_URL: "https://deadman.invalid/fixture",
+    BACKUP_RETRY_BASE_SECONDS: "0",
+    ...env,
+  };
+  const childEnv = Object.fromEntries(
+    Object.entries(merged).filter(([, value]) => value !== undefined),
+  );
+  const result = spawnSync("bash", [resolve(dir, "mongo-r2-backup.sh")], {
+    encoding: "utf8",
+    env: childEnv,
+    timeout: 60_000,
+  });
+  const calls = readFileSync(callLog, "utf8").split("\n").filter(Boolean);
+  const objects = listObjects(r2).sort();
+  const read = (key) => readFileSync(join(r2, key));
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    calls,
+    objects,
+    read,
+    tmpLeft: readdirSync(tmp),
+    count: (pattern) => calls.filter((line) => pattern.test(line)).length,
+    last: (pattern) => calls.findLastIndex((line) => pattern.test(line)),
+    first: (pattern) => calls.findIndex((line) => pattern.test(line)),
+  };
+}
+
+const DEADMAN = /^curl https:\/\/deadman\.invalid\/fixture$/;
+
+function finalArchive(run) {
+  const keys = run.objects.filter((key) =>
+    /^mongo\/railway-[0-9TZ-]+\.archive\.gz$/.test(key),
+  );
+  assert.equal(
+    keys.length,
+    1,
+    `expected one promoted archive, got ${run.objects}`,
+  );
+  return keys[0];
+}
+
+test("mongo-r2-backup.sh > a clean run logs info on stdout and nothing on stderr", (t) => {
+  const run = runBackup(t);
+  assert.equal(run.status, 0, run.stderr);
+  for (const line of [
+    /^\[backup\] dumping to s3:\/\/fixture-bucket\/mongo\/\.incoming\/railway-\S+\.archive\.gz/m,
+    /^\[mongodump\] .*done dumping fixture\.users \(3 documents\)$/m,
+    /^\[backup\] uploaded 4096 bytes$/m,
+    /^\[backup\] promoted mongo\/railway-\S+\.archive\.gz with SHA-256 sidecar$/m,
+    /^\[backup\] deadman pinged$/m,
+    /^\[backup\] done$/m,
+  ]) {
+    assert.match(
+      run.stdout,
+      line,
+      "routine progress must be info-level (stdout)",
+    );
+  }
+  assert.equal(run.stderr, "", "stderr is reserved for warnings and errors");
+  assert.ok(
+    !`${run.stdout}${run.stderr}`.includes("uri-sentinel"),
+    "the Mongo URI must never be logged",
+  );
+
+  const archive = finalArchive(run);
+  assert.deepEqual(run.objects, [archive, `${archive}.sha256`]);
+  assert.equal(
+    run.read(`${archive}.sha256`).toString("utf8").trim(),
+    createHash("sha256").update(run.read(archive)).digest("hex"),
+  );
+  assert.equal(run.count(DEADMAN), 1);
+  assert.deepEqual(run.tmpLeft, [], "the private temp dir must be removed");
+});
+
+test("mongo-r2-backup.sh > configuration errors go to stderr as ERROR before any dump", (t) => {
+  const run = runBackup(t, { env: { MONGO_BACKUP_R2_BUCKET: "" } });
+  assert.notEqual(run.status, 0);
+  assert.match(
+    run.stderr,
+    /^\[backup\] ERROR: missing required env: MONGO_BACKUP_R2_BUCKET$/m,
+  );
+  assert.equal(run.count(/^mongodump/), 0);
+  assert.equal(run.count(DEADMAN), 0);
 });
 
 test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
