@@ -69,6 +69,7 @@ import {
 } from "@mobile/api/walletMapper";
 import {
   formatWalletTxBrand,
+  formatWalletTxFailureReason,
   formatWalletTxInfo,
   mapListCheckToWalletTxRows,
   type WalletTxIdentifier,
@@ -680,6 +681,14 @@ export function WalletTransactions({
                   {row.info ? (
                     <Text numberOfLines={1} style={styles.txInfo}>
                       {formatWalletTxInfo(row, tc)}
+                    </Text>
+                  ) : null}
+                  {/* Failed orders only: why the store did not pay (#3052).
+                      This list has no detail sheet, so the full reason gets
+                      room here rather than being cut after a few words. */}
+                  {row.failureReason ? (
+                    <Text numberOfLines={3} style={styles.txInfo}>
+                      {formatWalletTxFailureReason(row, tc)}
                     </Text>
                   ) : null}
                   {/* Withdrawals only: whose account the money went to. A

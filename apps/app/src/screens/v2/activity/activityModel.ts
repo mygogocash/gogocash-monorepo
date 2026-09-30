@@ -477,7 +477,10 @@ const REWARD_STEP_STATE: Record<ActivityStatusId, ActivityStepState> = {
  * countdowns or "returned to your balance" claims the API does not make.
  */
 export function buildActivityTimeline(
-  row: Pick<WalletTxRow, "brand" | "brandIsLabel" | "kind" | "status" | "statusLabel" | "ts">,
+  row: Pick<
+    WalletTxRow,
+    "brand" | "brandIsLabel" | "failureReason" | "kind" | "status" | "statusLabel" | "ts"
+  >,
 ): ActivityStep[] {
   const status = resolveActivityStatus(row);
   const dated: ActivityStepMeta | undefined =
@@ -508,9 +511,18 @@ export function buildActivityTimeline(
       case "confirmed":
         return [first, { id: "approved", title: "Cashback approved", state: "done" }];
       case "failed":
+        // The reason, when the store gave one, rides on the step it explains
+        // and is never cut short there (#3052).
         return [
           first,
-          { id: "not-approved", title: "Cashback not approved", state: "failed" },
+          {
+            id: "not-approved",
+            title: "Cashback not approved",
+            state: "failed",
+            ...(row.failureReason
+              ? { meta: { type: "copy", english: row.failureReason } }
+              : {}),
+          },
         ];
       case "onHold":
         return [

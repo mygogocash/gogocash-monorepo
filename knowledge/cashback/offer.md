@@ -1,9 +1,9 @@
 ---
 type: Entity
 title: Offer
-description: The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant.
+description: The admin catalog offer, which owns Involve commissions, optional Max cap and the Shop now page. Not the GoGoTrack merchant.
 tags: [audience:public, cashback]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-09-30T00:00:00Z
 ---
 
 # Offer
@@ -60,10 +60,49 @@ That disclosure date is why ledger Max-cap enforcement is gated — see
 Global fallback when offer has no `max_cap`: `FeeRate.max_cap` in
 [fee-structure](../admin/fee-structure.md).
 
+## Shop now page (#3054)
+
+A brand-level Shop now (no product picked) posts `POST /affiliate/tracking-link`
+with `deeplink: ""`. For an Involve offer the API then calls
+`POST https://api.involve.asia/api/deeplink/generate` with
+`{ offer_id, merchant_id, aff_sub: "user_id:<member id>", deeplink: "" }`,
+authorized by a Bearer token from `POST /authenticate` (`INVOLVE_SECRET`,
+`key: general`). An empty `deeplink` returns the network's default link for the
+offer. For TikTok Shop TH (5005 / 103851) that default opened TikTok's web page
+and then the For You feed on iPhone (28 Sep 2026).
+
+`shop_now_url` is an admin-set product page on the offer's reviewed
+`merchant_domains`. When set, a general mint sends it as `deeplink`, the path a
+pasted GoGoLink product URL already takes. That covers Shop now and no-code
+coupons (which ask for a general mint) on web and on every native build since
+3 Aug 2026 with no app release, because the server chooses the destination.
+Empty keeps the network default. Set it in admin: brand page, **Info from
+partner**, **Shop now page**.
+
+| Rule | Where |
+| --- | --- |
+| Save refuses non-https links, credentials, `aff_sub*` params, partner tracking links, hosts off `merchant_domains`, paths that are not a product shape (`/view/product/`, `/product(s)/`, `/item/`, TikTok `/pdp/<slug>/<id>`), and the #2254 device-blocked campaign | `apps/api/src/affiliate/shop-now-url.ts` |
+| A save that changes only `merchant_domains` re-checks the saved page | `AdminService.updateOffer` |
+| Mint and status poll derive the same destination | `AffiliateTrackingService.resolveMintTarget` |
+| A saved page that fails at mint time refuses (400 `SHOP_NOW_PAGE_REFUSED`); it never falls back to the default | same |
+| Admin-only: not in public lists; partner sync never writes it | `PUBLIC_LIST_EXCLUDED_FIELDS_SELECT`, `AFFILIATE_SYNC_FORBIDDEN_FIELDS` |
+
+Not covered: the legacy `POST /involve/create-affiliate` (builds before 3 Aug
+2026), `create-affiliate-ai` and GoGoTrack activation still mint the default.
+
+An Involve smart link cannot go here: it is a tracking link, not a merchant
+page. Do not pin one by binding a `source: manual` offer to the live provider
+ids either. `hasManualProviderBinding` would then quarantine every other
+conversion on that provider offer, including GoGoLink purchases.
+
+Proof is a physical device: Shop now opens the product and the click shows in
+the Involve dashboard. No server probe can see where TikTok lands.
+
 ## Related
 
 [commission-parsing](./commission-parsing.md), [rate-display](./rate-display.md),
-[conversion-net](../ledger/conversion-net.md)
+[conversion-net](../ledger/conversion-net.md), [golink](./golink.md),
+[first-shop](./first-shop.md)
 
 > **Correction, 2026-07-26.** This concept originally attributed `offerId`,
 > `networkMerchantId`, and `commissions` all to the GoGoTrack search route.

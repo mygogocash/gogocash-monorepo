@@ -378,6 +378,19 @@ describe("Activity v2 timeline (truthful)", () => {
     );
   });
 
+  it("says why a failed order was not approved, and says nothing it does not know (#3052)", () => {
+    const reason = "The store did not confirm this order";
+    const failed = (partial: Partial<WalletTxRow>) =>
+      buildActivityTimeline(row({ kind: "earn", status: "failed", statusLabel: "Failed", ...partial }));
+    expect(failed({ failureReason: reason })[1]).toEqual({
+      id: "not-approved",
+      title: "Cashback not approved",
+      state: "failed",
+      meta: { type: "copy", english: reason },
+    });
+    expect(failed({})[1].meta).toBeUndefined();
+  });
+
   it("never says Reward added for a minted reward that is not confirmed", () => {
     const steps = buildActivityTimeline(
       row({ brand: "Referral bonus", brandIsLabel: true, status: "pending", statusLabel: "Pending" }),

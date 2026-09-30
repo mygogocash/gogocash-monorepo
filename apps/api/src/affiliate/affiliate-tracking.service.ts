@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { getDomain } from 'tldts';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -24,7 +23,11 @@ import {
   AFFILIATE_DESTINATION_UNVERIFIED_CODE,
   isUnverifiedProductDeeplinkRequest,
 } from './product-deeplink-policy';
-import { reviewedMerchantAuthorities } from './merchant-authorities';
+import { SHOP_NOW_PAGE_REFUSED_CODE } from './shop-now-url';
+import {
+  belongsToAuthoritativeHost,
+  reviewedMerchantAuthorities,
+} from './merchant-authorities';
 import {
   BACKUP_MIN_REMAINING_MS,
   BACKUP_STATUS_WINDOW_MS,
@@ -53,60 +56,9 @@ type ResolvedMintTarget = {
     Offer,
     'offer_id' | 'merchant_id' | 'tracking_link' | 'preview_url'
   > &
-    Partial<Pick<Offer, 'merchant_domains'>>;
+    Partial<Pick<Offer, 'merchant_domains' | 'shop_now_url'>>;
   providerTargetUrl: string | undefined;
 };
-
-function normalizedHostname(value: string): string {
-  return new URL(value).hostname.toLowerCase().replace(/^www\./, '');
-}
-
-/**
- * Short domains a merchant owns alongside its storefront, keyed by the
- * storefront's registrable domain.
- *
- * A share sheet hands the member a link on one of these rather than on the
- * storefront host, and a short domain is by construction not a suffix of the
- * storefront it points at — so the host test below can never accept one no
- * matter what the catalog stores in `preview_url`.
- *
- * This is a lookup, not a relaxation. An entry only adds hosts to an authority
- * the catalog already named for this offer, so it cannot make a merchant
- * reachable that the offer did not select, and it leaves the subdomain rules
- * below untouched. Extend it only for a domain confirmed to be merchant-owned.
- */
-const MERCHANT_OWNED_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
-  ['shopee.co.th', ['shp.ee']],
-]);
-
-function isMerchantOwnedAlias(
-  candidateHost: string,
-  authorityHost: string,
-): boolean {
-  const registrable = getDomain(authorityHost, { allowPrivateDomains: true });
-  if (!registrable) return false;
-  return MERCHANT_OWNED_ALIASES.get(registrable)?.includes(candidateHost)
-    ? true
-    : false;
-}
-
-/** A product host may equal or be a subdomain of the catalog-owned host. */
-function belongsToAuthoritativeHost(
-  candidate: string,
-  authorities: readonly unknown[],
-): boolean {
-  const candidateHost = normalizedHostname(candidate);
-  return authorities.some((authoritative) => {
-    const safeAuthority = safeTrackingUrlOrNull(authoritative);
-    if (!safeAuthority) return false;
-    const authorityHost = normalizedHostname(safeAuthority);
-    return (
-      candidateHost === authorityHost ||
-      candidateHost.endsWith(`.${authorityHost}`) ||
-      isMerchantOwnedAlias(candidateHost, authorityHost)
-    );
-  });
-}
 
 /**
  * Host for a diagnostic log line, never the full URL — a product link carries
@@ -555,7 +507,7 @@ export class AffiliateTrackingService {
         ...ACTIVE_OFFER_FILTER,
       })
       .select(
-        'source offer_id merchant_id preview_url tracking_link merchant_domains',
+        'source offer_id merchant_id preview_url tracking_link merchant_domains shop_now_url',
       )
       .lean();
     if (!offer) {
@@ -605,8 +557,32 @@ export class AffiliateTrackingService {
     // destination. Treat that exact server-owned value as a general mint, not
     // as a caller-selected merchant product URL (and never feed a provider
     // redirect back into the provider as its own target).
-    const providerTargetUrl =
+    const requestedTargetUrl =
       targetUrl && storedTrackingLink === targetUrl ? undefined : targetUrl;
+    // #3054: a general mint (no product picked) opens the offer's Shop now
+    // page when an admin set one, instead of the network's default link, which
+    // opened TikTok's web page rather than a product on iPhone. The page passes
+    // the same host and device checks below as a member's product URL.
+    const storedShopNowUrl = requestedTargetUrl
+      ? undefined
+      : typeof offer.shop_now_url === 'string'
+        ? offer.shop_now_url.trim()
+        : undefined;
+    const shopNowUrl = storedShopNowUrl
+      ? safeTrackingUrlOrNull(storedShopNowUrl)
+      : undefined;
+    if (shopNowUrl === null) {
+      // Saves are checked, so only a write outside the admin API lands here.
+      // Refuse rather than fall back to the default link the page replaces.
+      this.logger.warn(
+        `Offer ${request.offer_id} has a Shop now page that is not a safe web link. Fix or clear shop_now_url. #3054`,
+      );
+      throw new BadRequestException({
+        message: 'The Shop now page for this offer is not a valid link',
+        code: SHOP_NOW_PAGE_REFUSED_CODE,
+      });
+    }
+    const providerTargetUrl = requestedTargetUrl ?? shopNowUrl;
     const { authorities, discarded, fellBack } = reviewedMerchantAuthorities(
       request.source,
       offer,
@@ -671,8 +647,18 @@ export class AffiliateTrackingService {
       // catalog data rather than member data, so not a privacy issue, but it
       // turns the line into an apples-to-oranges comparison.
       this.logger.warn(
-        `Offer ${request.offer_id} rejected a product URL: host ${hostOrUnparseable(providerTargetUrl)} is not among [${authorities.map(hostOrUnparseable).join(', ')}]. Add the real host to merchant_domains.`,
+        `Offer ${request.offer_id} rejected ${shopNowUrl ? 'its Shop now page' : 'a product URL'}: host ${hostOrUnparseable(providerTargetUrl)} is not among [${authorities.map(hostOrUnparseable).join(', ')}]. Add the real host to merchant_domains${shopNowUrl ? ', or change the Shop now page' : ''}.`,
       );
+      if (shopNowUrl) {
+        // Coded so Error Tracking can tell a catalogue fault from a member's
+        // bad paste. Not a backup-partner code: a sibling's default link is
+        // what the Shop now page replaces.
+        throw new BadRequestException({
+          message:
+            'The Shop now page for this offer is not on its merchant domains',
+          code: SHOP_NOW_PAGE_REFUSED_CODE,
+        });
+      }
       throw new BadRequestException(
         'deeplink host does not match the selected merchant',
       );

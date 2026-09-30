@@ -19,6 +19,8 @@ export function TrackingEditFields({ model }: { model: OfferFormModel }) {
     merchantDomainsOverride,
     setMerchantDomainsOverride,
     merchantDomainsDraft,
+    setShopNowUrlOverride,
+    shopNowUrlDraft,
   } = model;
   return (
     <>
@@ -193,6 +195,28 @@ export function TrackingEditFields({ model }: { model: OfferFormModel }) {
               )
             )}
           </div>
+        </div>
+        <div>
+          {/* #3054: unlike the tracking URL above, this IS where members
+              land: a Shop now with no product picked mints the member's link
+              to this page instead of the partner's default link. */}
+          <FieldLabel
+            label="Shop now page"
+            description="The product page Shop now opens when a member has not picked a product. It replaces the partner's default link, so use it when that link lands in the wrong place. It must be a product page on the merchant website domains above; store, campaign and share links are refused. Leave empty to use the partner's default link."
+          />
+          <Input
+            type="url"
+            name="offer_shop_now_url"
+            placeholder="https://…"
+            value={shopNowUrlDraft}
+            onChange={(e) =>
+              setShopNowUrlOverride(
+                offer ? { offerId: offer._id, value: e.target.value } : null,
+              )
+            }
+            disabled={isLoading}
+            autoComplete="off"
+          />
         </div>
         <div>
           <FieldLabel

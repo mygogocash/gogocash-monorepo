@@ -801,6 +801,8 @@ describe("FormOffer behavior", () => {
     // #516 regression guard: the whitelisted partner fields must still be sent.
     expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
     expect(submitted.get("deeplink_store_id")).toBe("global");
+    // #3054: an untouched Shop now page is not sent, so this save keeps it.
+    expect(submitted.get("shop_now_url")).toBeNull();
     // Single-link mode carries no product_types.
     expect(submitted.get("product_types")).toBeNull();
     // The manual commission-deeplink mutation is gone — the app link is
@@ -810,6 +812,54 @@ describe("FormOffer behavior", () => {
     );
     expect(deeplinkCall).toBeUndefined();
     expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
+  });
+
+  // #3054: the Shop now page is where a brand-level Shop now lands, so it is
+  // edited next to the tracking URL and saved with the same PATCH.
+  it("shows the saved Shop now page, and saves an edit or a clear through update-offer", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/admin/category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    const saved = "https://merchant.example/view/product/1729384756";
+    render(root(queryClient, form(), { ...offer(), shop_now_url: saved }));
+
+    expect(
+      within(section("offer-section-tracking")).getByText(saved),
+    ).toBeInTheDocument();
+
+    const tracking = section("offer-section-tracking");
+    await user.click(within(tracking).getByRole("button", { name: "Edit" }));
+    const page = trackingInput("offer_shop_now_url");
+    if (!page) throw new Error("Expected the Shop now page input to render");
+    expect(page).toHaveValue(saved);
+
+    fireEvent.change(page, {
+      target: { value: "https://merchant.example/view/product/42" },
+    });
+    await user.click(
+      within(tracking).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const edited = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(edited.get("shop_now_url")).toBe(
+      "https://merchant.example/view/product/42",
+    );
+
+    await user.click(within(tracking).getByRole("button", { name: "Edit" }));
+    const again = trackingInput("offer_shop_now_url");
+    if (!again) throw new Error("Expected the Shop now page input to render");
+    fireEvent.change(again, { target: { value: "   " } });
+    await user.click(
+      within(tracking).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2));
+    const cleared = mocks.patch.mock.calls[1]?.[1] as FormData;
+    // An empty value is what clears it; the API turns "" into null.
+    expect(cleared.get("shop_now_url")).toBe("");
   });
 
   // #1203 / #1204 — product-type rows only differ by rate; tracking is brand-
