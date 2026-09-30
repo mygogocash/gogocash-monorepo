@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: "approver",
     can: () => true,
     canAny: () => true,
     ready: true,

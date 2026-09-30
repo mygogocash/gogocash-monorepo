@@ -13,6 +13,7 @@ import type { OfferFormModel } from "./useOfferForm";
 /** Brand Info (or Programme status on a brand page) with its own Edit / Save. */
 export function BrandSection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     pageLayout,
     inBrand,
     offer,
@@ -45,9 +46,11 @@ export function BrandSection({ model }: { model: OfferFormModel }) {
           </h4>
           <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-2">
             {!editingBrand ? (
-              <SecondaryButton onClick={beginEditBrand} disabled={!offer}>
-                Edit
-              </SecondaryButton>
+              canEdit ? (
+                <SecondaryButton onClick={beginEditBrand} disabled={!offer}>
+                  Edit
+                </SecondaryButton>
+              ) : null
             ) : (
               <>
                 <button

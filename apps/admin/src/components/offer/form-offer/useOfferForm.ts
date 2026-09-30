@@ -29,6 +29,7 @@ export function useOfferForm(props: FormOfferProps) {
   const cashback = useCashbackEditor({ ...core, ...commission });
   const upsize = useUpsizeEditor({ ...core, ...commission });
   return {
+    canEdit: props.canEdit ?? true,
     ...core,
     ...commission,
     ...productTypes,

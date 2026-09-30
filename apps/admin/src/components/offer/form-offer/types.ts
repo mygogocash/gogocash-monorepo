@@ -19,4 +19,11 @@ export interface FormOfferProps {
    * and each section is a card on the page.
    */
   pageLayout?: boolean;
+  /**
+   * Whether this admin may change the brand. Every section saves through
+   * `PATCH /admin/update-offer/:id`, which the API allows for superadmin only,
+   * so callers pass `meetsApiRoleFloor(apiRole, "superadmin")`. When false the
+   * section Edit buttons are hidden. Defaults to true.
+   */
+  canEdit?: boolean;
 }

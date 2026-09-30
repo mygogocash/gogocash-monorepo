@@ -17,6 +17,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import toast from "react-hot-toast";
 import { PendingOfferReviewPage } from "./PendingOfferReviewContent";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 /**
  * Review screen for one offer awaiting approval, backed by the real API.
@@ -53,7 +54,12 @@ export default function PendingOfferReviewRouteClient({
     null,
   );
   const [rejectionReason, setRejectionReason] = useState("");
-  const { countrySet = "all" } = usePermissions();
+  const { countrySet = "all", apiRole, can } = usePermissions();
+  // POST /admin/offer/:id/approve and /reject: approver, or a custom role with
+  // brands:manage (#2890 role check).
+  const canDecide = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("brands:manage"),
+  );
   const canFetch = canFetchForCountrySet(countrySet);
   const pendingOffersQueryKey = [
     "offers",
@@ -252,6 +258,7 @@ export default function PendingOfferReviewRouteClient({
         onApprove={handleApprove}
         onReject={handleReject}
         busy={approve.isPending || reject.isPending || Boolean(rejectingOffer)}
+        canDecide={canDecide}
       />
       <Modal
         isOpen={Boolean(rejectingOffer)}

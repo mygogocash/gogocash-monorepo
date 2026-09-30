@@ -20,6 +20,7 @@ import type { OfferFormModel } from "./useOfferForm";
 /** Upsize event card: launch toggle, promo window and upsize rates, with its own Edit / Save. */
 export function UpsizeSection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     form,
     setForm,
     isLoading,
@@ -56,9 +57,11 @@ export function UpsizeSection({ model }: { model: OfferFormModel }) {
       {/* Section actions — Edit unlocks; Save persists via PATCH (#471). */}
       <div className="absolute top-4 right-4 z-10">
         {!editingUpsize ? (
-          <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
-            Edit
-          </SecondaryButton>
+          canEdit ? (
+            <SecondaryButton onClick={beginEditUpsize} disabled={!offer}>
+              Edit
+            </SecondaryButton>
+          ) : null
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <button

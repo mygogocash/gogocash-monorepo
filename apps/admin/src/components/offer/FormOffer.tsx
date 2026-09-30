@@ -12,6 +12,7 @@ import { TrackingSection } from "./form-offer/TrackingSection";
 import { TrackingPeriodSection } from "./form-offer/TrackingPeriodSection";
 import { PolicySection } from "./form-offer/PolicySection";
 import type { FormOfferProps } from "./form-offer/types";
+import { READ_ONLY_NOTICE_CLASS } from "./form-offer/formOfferUi";
 import { useOfferForm } from "./form-offer/useOfferForm";
 
 /**
@@ -21,7 +22,7 @@ import { useOfferForm } from "./form-offer/useOfferForm";
  */
 const FormOffer = (props: FormOfferProps) => {
   const model = useOfferForm(props);
-  const { openModal, offer, form, inBrand, pageLayout } = model;
+  const { openModal, offer, form, inBrand, pageLayout, canEdit } = model;
 
   if (!openModal) return null;
 
@@ -44,6 +45,12 @@ const FormOffer = (props: FormOfferProps) => {
             pageLayout={pageLayout}
           />
         ) : null}
+
+        {canEdit ? null : (
+          <p role="note" className={READ_ONLY_NOTICE_CLASS}>
+            Only a Super Admin can change this brand&apos;s details.
+          </p>
+        )}
 
         <BrandSection model={model} />
 

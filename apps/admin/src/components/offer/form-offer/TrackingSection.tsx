@@ -15,6 +15,7 @@ import type { OfferFormModel } from "./useOfferForm";
 /** Partner & tracking link card: partner rates, affiliate network and tracking URL. */
 export function TrackingSection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     pageLayout,
     offer,
     editingTracking,
@@ -35,9 +36,11 @@ export function TrackingSection({ model }: { model: OfferFormModel }) {
       {/* Section actions — pinned top-right, out of normal flow (ignores auto layout) */}
       <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
         {!editingTracking ? (
-          <SecondaryButton onClick={beginEditTracking} disabled={!offer}>
-            Edit
-          </SecondaryButton>
+          canEdit ? (
+            <SecondaryButton onClick={beginEditTracking} disabled={!offer}>
+              Edit
+            </SecondaryButton>
+          ) : null
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <button

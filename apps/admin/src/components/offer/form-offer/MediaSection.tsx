@@ -14,6 +14,7 @@ import type { OfferFormModel } from "./useOfferForm";
 /** Logo and banner uploads with their own Edit / Save. */
 export function MediaSection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     openModal,
     form,
     setForm,
@@ -43,9 +44,11 @@ export function MediaSection({ model }: { model: OfferFormModel }) {
           Logos & media
         </h4>
         {!editingMedia ? (
-          <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
-            Edit
-          </SecondaryButton>
+          canEdit ? (
+            <SecondaryButton onClick={beginEditMedia} disabled={!offer}>
+              Edit
+            </SecondaryButton>
+          ) : null
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <SecondaryButton onClick={cancelEditMedia} disabled={savingMedia}>
