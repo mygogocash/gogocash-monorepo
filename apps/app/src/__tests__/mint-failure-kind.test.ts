@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { MintFallbackReason } from "@mobile/api/affiliateDeeplink";
 import { translateCopy } from "@mobile/i18n/messages";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
   isRetryableMintFailure,
   isRetryableMintFailureKind,
@@ -22,6 +23,7 @@ const ALL_REASONS: readonly MintFallbackReason[] = [
   "timeout",
   "network_error",
   "invalid_url",
+  "maintenance",
 ];
 
 describe("mintFailureKind", () => {
@@ -120,6 +122,7 @@ describe("mintFailureKind", () => {
         "unrecoverable",
         "consent",
         "quota",
+        "maintenance",
       ]).toContain(mintFailureKind(reason));
     }
   });
@@ -202,5 +205,38 @@ describe("quota_rationed (#2258)", () => {
       "This month's cashback-link budget for new shops is used up. Shops you already activated still work. Use one of those, or come back next month.";
     expect(translateCopy(english, "th")).not.toBe(english);
     expect(translateCopy(english, "vi")).not.toBe(english);
+  });
+});
+
+/**
+ * #3041 — a maintenance window refuses the mint with 504 (every other write
+ * with 503) and the code MAINTENANCE. Before this, a 503 read as the permanent
+ * `provider_started` fence: "could not be activated" and a trip back to Home,
+ * for a refusal that clears in minutes.
+ */
+describe("maintenance (#3041)", () => {
+  it.each([503, 504])(
+    "is its own kind and retryable whatever 5xx carried it (%i)",
+    (status) => {
+      expect(mintFailureKind("maintenance", status)).toBe("maintenance");
+      expect(isRetryableMintFailure("maintenance", status)).toBe(true);
+    },
+  );
+
+  it("offers the retry from an already-classified kind too", () => {
+    expect(isRetryableMintFailureKind("maintenance")).toBe(true);
+  });
+
+  it("keeps Thai and Vietnamese for the maintenance disclosure", () => {
+    const english = toastErrorMessages.maintenance;
+    expect(english).toBe(
+      "GoGoCash is having a short maintenance break. Please try again in a few minutes.",
+    );
+    expect(translateCopy(english, "th")).toBe(
+      "GoGoCash กำลังปิดปรับปรุงระบบชั่วคราว กรุณาลองใหม่อีกครั้งในอีกไม่กี่นาที",
+    );
+    expect(translateCopy(english, "vi")).toBe(
+      "GoGoCash đang bảo trì trong thời gian ngắn. Vui lòng thử lại sau vài phút.",
+    );
   });
 });

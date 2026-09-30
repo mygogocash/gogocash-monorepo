@@ -12,6 +12,7 @@ import logoMarkImage from "../../assets/nav/logo.png";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
 import type { MintFailureKind } from "@mobile/features/mintFailureKind";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -59,6 +60,9 @@ const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
     "Cashback tracking needs the updated Terms of Service accepted first. Review and accept now, then start this shopping trip again.",
   quota:
     "This month's cashback-link budget for new shops is used up. Shops you already activated still work. Use one of those, or come back next month.",
+  // #3041 — a maintenance window, not a failure of this shop. The same string
+  // the rest of the app shows for it, and the retry leads below.
+  maintenance: toastErrorMessages.maintenance,
 };
 
 export function ShopRedirectOverlay({

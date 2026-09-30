@@ -1,3 +1,4 @@
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 
@@ -120,6 +121,13 @@ export type MintFallbackReason =
    */
   | "offer_unavailable"
   | "quota_rationed"
+  /**
+   * #3041 — the API is in a maintenance window (any 5xx with the code
+   * `MAINTENANCE`; the mint family answers 504, other writes 503). It clears in
+   * minutes, so it must never be read as the 503 reservation fence that sends
+   * the member home.
+   */
+  | "maintenance"
   | "http_error"
   | "timeout"
   | "network_error"
@@ -251,6 +259,12 @@ export function mintFallbackReasonForHttpError(
   status: number,
   code?: string,
 ): MintFallbackReason {
+  // #3041 — checked on the code, not the status: a bare 503 is still the
+  // `provider_started` fence, and the maintenance status is whatever 5xx the
+  // API or the edge rule chose.
+  if (isMaintenanceError({ code, status })) {
+    return "maintenance";
+  }
   if (status === 422 && code === "AFFILIATE_DESTINATION_UNVERIFIED") {
     return "destination_mismatch";
   }
@@ -424,6 +438,10 @@ export function shouldReportMintFallbackException(
       // #2258 — expected once the rolling generate cap is rationing. Ops
       // already get the 70% warning email; Error Tracking would just flood.
       return false;
+    case "maintenance":
+      // #3041 — a planned window. One issue per member who tapped Shop Now
+      // during it, with no stack to fix.
+      return false;
     case "rate_limited":
       // Self = member hit our RateLimitGuard (expected UX). Provider = Involve
       // cap (ops). Unknown still pages so a missing code does not go dark.
@@ -581,7 +599,9 @@ export async function registerXtraClick({
     if (status !== null) {
       const code = readApiErrorCode(error);
       const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
-      onFallback?.(fallbackReasonForStatus(status), {
+      // #3041 — with the code, like the sibling paths. On the status alone a
+      // 504 maintenance refusal read as a plain server_error.
+      onFallback?.(mintFallbackReasonForHttpError(status, code), {
         status,
         ...(code ? { code } : {}),
         ...(bucket ? { bucket } : {}),

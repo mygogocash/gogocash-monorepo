@@ -29,6 +29,15 @@ export const toastErrorMessages = {
    * Approved below so the call-site hygiene rule still covers it.
    */
   connectionFailed: "No connection. Check your internet, then try again.",
+  /**
+   * #3041 — the API is refusing writes for a maintenance window. Outside the
+   * "Could not <action>" shape for the same reason as `connectionFailed`: the
+   * action did not fail, it was never allowed to start, and the honest advice
+   * is to wait a few minutes. One string for toasts, inline errors and the Shop
+   * Now wall, so there is one translation to review. Approved below.
+   */
+  maintenance:
+    "GoGoCash is having a short maintenance break. Please try again in a few minutes.",
 } as const;
 
 export type ToastErrorMessage =
@@ -151,6 +160,7 @@ export const approvedNonStandardErrorMessages = [
   authEmailErrorMessages.invalidEmail,
   authEmailErrorMessages.requiresRecentLogin,
   toastErrorMessages.connectionFailed,
+  toastErrorMessages.maintenance,
   playIntegrityErrorMessages.deviceNotVerified,
   playIntegrityErrorMessages.verificationUnavailable,
 ] as const;

@@ -202,6 +202,38 @@ describe("ShopRedirectOverlay consent gate (#1398)", () => {
   });
 });
 
+/*
+ * #3041. A maintenance window refuses the mint for minutes, not for good. The
+ * wall must say so and lead with the retry, instead of the "could not be
+ * activated" wording that tells the member to give up.
+ */
+describe("ShopRedirectOverlay maintenance (#3041)", () => {
+  const MAINTENANCE_COPY =
+    "GoGoCash is having a short maintenance break. Please try again in a few minutes.";
+
+  it("says it is a short break and offers a retry that re-runs the mint", () => {
+    const onRetry = vi.fn();
+    const onCancel = vi.fn();
+
+    renderOverlay({
+      failed: true,
+      failureKind: "maintenance",
+      onCancel,
+      onRetry,
+    });
+
+    expect(screen.getByText(MAINTENANCE_COPY)).toBeTruthy();
+    expect(screen.queryByText(UNRECOVERABLE_COPY)).toBeNull();
+    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // Walking away stays available and forfeits nothing.
+    fireEvent.click(screen.getByText("Stay on GoGoCash"));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ShopRedirectOverlay pending escape (#1405)", () => {
   it("keeps the escape hidden while a redirect is still within its normal bound", () => {
     renderOverlay({

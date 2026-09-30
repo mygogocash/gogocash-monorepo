@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@mobile/api/client";
+import { mintFallbackReasonForHttpError } from "@mobile/api/affiliateDeeplink";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
   FROZEN_SHOP_COPY,
@@ -109,5 +110,28 @@ describe("destination_mismatch keeps the offer_unavailable treatment (#2254)", (
 describe("quota_rationed (#2258)", () => {
   it("returns home so Shop Now is not retried against a monthly cap", () => {
     expect(frozenTrackingShouldReturnHome("quota_rationed")).toBe(true);
+  });
+});
+
+/**
+ * #3041 — the frozen-shop exit is for refusals a retry cannot clear. A
+ * maintenance window clears in minutes, so the member must stay on the shop
+ * with a retry, whichever 5xx the refusal arrived on. Classified through the
+ * same HTTP ladder Shop Detail uses, because that is where a bare 503 check
+ * would otherwise catch it.
+ */
+describe("maintenance never takes the frozen-shop exit (#3041)", () => {
+  it.each([503, 504])(
+    "stays on the shop for a %i MAINTENANCE refusal",
+    (status) => {
+      const reason = mintFallbackReasonForHttpError(status, "MAINTENANCE");
+      expect(frozenTrackingShouldReturnHome(reason, status)).toBe(false);
+    },
+  );
+
+  it("still sends the bare 503 fence home", () => {
+    expect(
+      frozenTrackingShouldReturnHome(mintFallbackReasonForHttpError(503), 503),
+    ).toBe(true);
   });
 });

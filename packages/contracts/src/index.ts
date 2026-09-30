@@ -231,6 +231,14 @@ export {
 export type { CategoryIconKey } from "./category-icon-keys.ts";
 export { GUEST_AFF_SUB_ID } from "./aff-sub.ts";
 export {
+  MAINTENANCE_CLICKOUT_HTTP_STATUS,
+  MAINTENANCE_ERROR_CODE,
+  MAINTENANCE_HTTP_STATUS,
+  MAINTENANCE_RETRY_AFTER_MAX_SECONDS,
+  isMaintenanceRefusal,
+} from "./maintenance.ts";
+export type { MaintenanceErrorBody } from "./maintenance.ts";
+export {
   APP_OPEN_POPUP_DURATIONS,
   APP_OPEN_POPUP_TIMEZONE,
   APP_OPEN_POPUP_UI_STATUSES,
