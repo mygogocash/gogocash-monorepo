@@ -493,6 +493,116 @@ test("mongo-r2-backup.sh > configuration errors go to stderr as ERROR before any
   assert.equal(run.count(DEADMAN), 0);
 });
 
+const ARCHIVE_UPLOAD =
+  /^aws s3 cp - mongo\/\.incoming\/railway-\S+\.archive\.gz$/;
+const ARCHIVE_PROMOTE =
+  /^aws s3api copy-object \S+\.archive\.gz mongo\/railway-\S+\.archive\.gz$/;
+const CHECKSUM_PROMOTE =
+  /^aws s3api copy-object \S+\.sha256 mongo\/railway-\S+\.sha256$/;
+
+// Production 2026-09-27: R2 answered InvalidPart on CompleteMultipartUpload
+// after a finished dump, and the night had no backup. A stream cannot be
+// re-sent, so the retry re-runs the whole streamed dump.
+test("mongo-r2-backup.sh > an induced upload failure is re-dumped and promoted once", (t) => {
+  const run = runBackup(t, { env: { FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "1" } });
+  assert.equal(run.status, 0, run.stderr);
+
+  const uploads = run.calls.filter((line) => ARCHIVE_UPLOAD.test(line));
+  assert.equal(uploads.length, 2, "one failed and one good upload");
+  assert.equal(
+    uploads[0],
+    uploads[1],
+    "the retry reuses the same .incoming/ key",
+  );
+  assert.equal(run.count(/^mongodump /), 2, "a stream cannot be re-sent");
+  assert.match(run.stderr, /InvalidPart/);
+  assert.match(
+    run.stderr,
+    /^\[backup\] WARN: attempt 1\/4 failed \(mongodump exit 0, upload exit 1\); re-dumping in 0s$/m,
+  );
+  assert.doesNotMatch(run.stderr, /ERROR/);
+
+  assert.ok(run.first(CHECKSUM_PROMOTE) < run.first(ARCHIVE_PROMOTE));
+  assert.equal(run.count(ARCHIVE_PROMOTE), 1);
+  assert.equal(run.count(DEADMAN), 1, "the dead-man pings once, on success");
+  assert.ok(run.first(DEADMAN) > run.last(/^aws s3api (copy|delete)-object /));
+
+  const archive = finalArchive(run);
+  assert.deepEqual(run.objects, [archive, `${archive}.sha256`]);
+  assert.equal(
+    run.read(`${archive}.sha256`).toString("utf8").trim(),
+    createHash("sha256").update(run.read(archive)).digest("hex"),
+    "the promoted sidecar must hash the promoted archive, not a failed attempt",
+  );
+  assert.deepEqual(run.tmpLeft, []);
+});
+
+test("mongo-r2-backup.sh > a failed mongodump is retried too", (t) => {
+  const run = runBackup(t, { env: { FAKE_MONGODUMP_FAIL_RUNS: "2" } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.count(/^mongodump /), 3);
+  assert.match(
+    run.stderr,
+    /^\[mongodump\] .*Failed: fixture connection reset$/m,
+  );
+  assert.match(
+    run.stderr,
+    /^\[backup\] WARN: attempt 2\/4 failed \(mongodump exit 1,/m,
+  );
+  assert.equal(run.count(DEADMAN), 1);
+  finalArchive(run);
+});
+
+test("mongo-r2-backup.sh > backs off 1x, 4x, 9x BACKUP_RETRY_BASE_SECONDS between attempts", (t) => {
+  const run = runBackup(t, {
+    env: { BACKUP_RETRY_BASE_SECONDS: "2", FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "3" },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(
+    run.calls.filter((line) => line.startsWith("sleep ")),
+    ["sleep 2", "sleep 8", "sleep 18"],
+  );
+  assert.equal(run.count(ARCHIVE_UPLOAD), 4);
+});
+
+for (const [name, env] of [
+  ["every upload fails", { FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "99" }],
+  [
+    "every staged archive is suspiciously small",
+    { FAKE_MONGODUMP_BYTES: "100" },
+  ],
+]) {
+  test(`mongo-r2-backup.sh > gives up after 4 attempts when ${name}, with no ping`, (t) => {
+    const run = runBackup(t, { env });
+    assert.notEqual(run.status, 0);
+    assert.match(
+      run.stderr,
+      /^\[backup\] ERROR: dump and upload failed after 4 attempts; nothing was promoted$/m,
+    );
+    assert.equal(run.count(/^mongodump /), 4, "bounded: exactly 4 attempts");
+    assert.equal(run.count(/^aws s3api copy-object /), 0);
+    assert.equal(
+      run.count(DEADMAN),
+      0,
+      "a failed night must never reset the dead-man",
+    );
+    assert.ok(
+      run.objects.every((key) => key.startsWith("mongo/.incoming/")),
+      `nothing may be promoted: ${run.objects}`,
+    );
+    assert.deepEqual(run.tmpLeft, [], "the private temp dir must be removed");
+  });
+}
+
+test("mongo-r2-backup.sh > rejects a malformed BACKUP_RETRY_BASE_SECONDS before dumping", (t) => {
+  for (const value of ["abc", "-1", "1.5", "015", "601"]) {
+    const run = runBackup(t, { env: { BACKUP_RETRY_BASE_SECONDS: value } });
+    assert.notEqual(run.status, 0, `accepted ${JSON.stringify(value)}`);
+    assert.match(run.stderr, /^\[backup\] ERROR: BACKUP_RETRY_BASE_SECONDS /m);
+    assert.equal(run.count(/^mongodump /), 0);
+  }
+});
+
 test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
   assert.equal(railwayJson.deploy?.restartPolicyType, "NEVER");
   assert.equal(railwayJson.deploy?.cronSchedule, "0 17 * * *");

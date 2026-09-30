@@ -142,7 +142,9 @@ Expected log tail:
 
 Routine lines, including mongodump's own progress, go to stdout (info level).
 Only `[backup] WARN:` and `[backup] ERROR:` lines, plus the output of a command
-that failed, go to stderr, so a clean run shows no error-level lines.
+that failed, go to stderr, so a clean run shows no error-level lines. A retried
+attempt shows as `[backup] WARN: attempt 1/4 failed (…); re-dumping in 15s`
+followed by a second `dumping to` line.
 
 The job exits 0 and the service goes idle. That is correct, not a crash.
 
@@ -194,6 +196,12 @@ Full closure for [#1088](https://github.com/mygogocash/gogocash-monorepo/issues/
   during the dump; recurring restore uses `--oplogReplay`.
 - **Streamed, never staged on disk.** `mongodump | aws s3 cp -` means no PII is
   written to a container layer.
+- **Retry by re-dumping.** A stream cannot be re-sent, so when an attempt fails
+  (for example R2 `InvalidPart` on `CompleteMultipartUpload`, or a size check),
+  the job re-runs the whole streamed dump into the same `.incoming/` key. It
+  makes at most 4 attempts, waiting 15, 60 and 135 s between them
+  (`BACKUP_RETRY_BASE_SECONDS` sets the 15). Only a verified attempt is promoted,
+  and the dead-man is pinged once, after promotion, never on a failed night.
 - **Namespaced R2 vars.** `MONGO_BACKUP_R2_*` cannot collide with the public
   media bucket's `R2_*` names.
 - **Least-privilege database credential.** The producer uses MongoDB's built-in
