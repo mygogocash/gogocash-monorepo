@@ -603,6 +603,166 @@ test("mongo-r2-backup.sh > rejects a malformed BACKUP_RETRY_BASE_SECONDS before 
   }
 });
 
+// Plan §6.1 producer sidecar: optional, best effort, off by default.
+const META_UPLOAD =
+  /^aws s3 cp file mongo\/railway-\S+\.archive\.gz\.meta\.json$/;
+const OPLOG_READ =
+  /^mongoexport --uri=<redacted> --db=local --collection=oplog\.rs --fields=ts,t --sort=\{"\$natural":-1\} --limit=1 --quiet$/;
+const LEAK = "leak-fixture@example.invalid";
+
+function readMeta(run) {
+  const archive = finalArchive(run);
+  assert.ok(run.objects.includes(`${archive}.meta.json`), `${run.objects}`);
+  const meta = JSON.parse(run.read(`${archive}.meta.json`).toString("utf8"));
+  assert.deepEqual(Object.keys(meta), [
+    "v",
+    "archive_key",
+    "pre_dump_optime",
+    "post_dump_optime",
+    "oplog_last_ts",
+    "generated_at",
+  ]);
+  assert.equal(meta.v, 1);
+  assert.equal(meta.archive_key, archive);
+  assert.match(meta.generated_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  return meta;
+}
+
+for (const mode of ["ok", "numberlong"]) {
+  test(`mongo-r2-backup.sh > BACKUP_SIDECAR=1 writes the oplog sidecar after promotion (${mode})`, (t) => {
+    const run = runBackup(t, {
+      env: { BACKUP_SIDECAR: "1", FAKE_MONGOEXPORT: mode },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, "");
+    assert.equal(run.count(OPLOG_READ), 2, "one read before and one after");
+    const reads = run.calls.flatMap((line, i) =>
+      OPLOG_READ.test(line) ? [i] : [],
+    );
+    for (const i of reads) {
+      assert.equal(
+        run.calls[i - 1],
+        "timeout 60",
+        "a hung read must be bounded",
+      );
+    }
+    assert.ok(
+      reads[0] < run.first(/^mongodump /) &&
+        reads[1] > run.first(/^mongodump /),
+    );
+
+    const meta = readMeta(run);
+    assert.deepEqual(meta.pre_dump_optime, {
+      ts: { t: 1790000001, i: 7 },
+      t: 5,
+    });
+    assert.deepEqual(meta.post_dump_optime, {
+      ts: { t: 1790000002, i: 7 },
+      t: 5,
+    });
+    assert.deepEqual(meta.oplog_last_ts, meta.post_dump_optime.ts);
+
+    assert.ok(run.first(META_UPLOAD) > run.last(ARCHIVE_PROMOTE));
+    assert.ok(run.first(META_UPLOAD) < run.first(DEADMAN));
+    assert.match(
+      run.stdout,
+      /^\[backup\] sidecar written mongo\/railway-\S+\.archive\.gz\.meta\.json$/m,
+    );
+    assert.deepEqual(run.tmpLeft, []);
+  });
+}
+
+test("mongo-r2-backup.sh > the sidecar brackets the attempt that was promoted", (t) => {
+  const run = runBackup(t, {
+    env: { BACKUP_SIDECAR: "1", FAKE_AWS_FAIL_ARCHIVE_UPLOADS: "1" },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const meta = readMeta(run);
+  // Read 1 preceded the failed attempt; reads 2 and 3 bracket the good one.
+  assert.equal(run.count(OPLOG_READ), 3);
+  assert.equal(meta.pre_dump_optime.ts.t, 1790000002);
+  assert.equal(meta.post_dump_optime.ts.t, 1790000003);
+});
+
+test("mongo-r2-backup.sh > the sidecar is off unless BACKUP_SIDECAR is exactly 1", (t) => {
+  for (const value of [undefined, "", "0", "true", "yes"]) {
+    const run = runBackup(t, { env: { BACKUP_SIDECAR: value } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.count(/^mongoexport/), 0, `BACKUP_SIDECAR=${value}`);
+    assert.ok(!run.objects.some((key) => key.endsWith(".meta.json")));
+  }
+});
+
+for (const [name, options] of [
+  ["mongoexport fails", { env: { FAKE_MONGOEXPORT: "fail" } }],
+  [
+    "mongoexport prints something unexpected",
+    { env: { FAKE_MONGOEXPORT: "garbage" } },
+  ],
+  // Also the no-timeout(1) path, as on a macOS shell.
+  ["mongoexport is not installed", { omit: ["mongoexport", "timeout"] }],
+]) {
+  test(`mongo-r2-backup.sh > a sidecar read never fails the backup when ${name}`, (t) => {
+    const run = runBackup(t, {
+      ...options,
+      env: { BACKUP_SIDECAR: "1", ...options.env },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.count(DEADMAN), 1);
+    assert.match(
+      run.stderr,
+      /^\[backup\] WARN: sidecar: pre-dump optime unavailable/m,
+    );
+    assert.match(
+      run.stderr,
+      /^\[backup\] WARN: sidecar: post-dump optime unavailable/m,
+    );
+    assert.doesNotMatch(run.stderr, /ERROR/);
+
+    const meta = readMeta(run);
+    assert.equal(meta.pre_dump_optime, null);
+    assert.equal(meta.post_dump_optime, null);
+    assert.equal(meta.oplog_last_ts, null);
+    for (const text of [
+      run.stdout,
+      run.stderr,
+      ...run.objects.map((key) => run.read(key).toString("latin1")),
+    ]) {
+      assert.ok(
+        !text.includes(LEAK),
+        "mongoexport output must never be echoed",
+      );
+    }
+  });
+}
+
+test("mongo-r2-backup.sh > skips a sidecar whose key would not be valid JSON", (t) => {
+  const run = runBackup(t, {
+    env: { BACKUP_SIDECAR: "1", BACKUP_LABEL: 'odd"label' },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stderr,
+    /^\[backup\] WARN: sidecar: archive key is not JSON-safe; skipped$/m,
+  );
+  assert.ok(!run.objects.some((key) => key.endsWith(".meta.json")));
+  assert.equal(run.count(DEADMAN), 1);
+});
+
+test("mongo-r2-backup.sh > a failed sidecar upload never fails the backup", (t) => {
+  const run = runBackup(t, {
+    env: { BACKUP_SIDECAR: "1", FAKE_AWS_FAIL_META: "1" },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stderr,
+    /^\[backup\] WARN: sidecar upload failed; the archive is unaffected$/m,
+  );
+  assert.equal(run.count(DEADMAN), 1);
+  assert.ok(!run.objects.some((key) => key.endsWith(".meta.json")));
+  finalArchive(run);
+});
+
 test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
   assert.equal(railwayJson.deploy?.restartPolicyType, "NEVER");
   assert.equal(railwayJson.deploy?.cronSchedule, "0 17 * * *");
@@ -613,14 +773,28 @@ test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
   );
 });
 
-test("backup image > pins MongoDB 8.3-compatible tools and copies only mongodump", () => {
+test("backup image > pins MongoDB 8.3-compatible tools and ships exactly mongodump and mongoexport", () => {
   assert.match(dockerfile, /MONGO_TOOLS_VERSION=100\.17\.0/);
-  assert.match(dockerfile, /bin\/mongodump/);
   assert.doesNotMatch(
     dockerfile,
     /bin\/\*/,
     "the producer image must not ship unused database tools",
   );
+  // Positive allow-list: a wildcard ban alone would miss an extra named tool.
+  const shipped = [
+    ...dockerfile.matchAll(/mongodb-database-tools-\*\/bin\/(\S+)/g),
+  ].map((m) => m[1]);
+  assert.deepEqual(
+    shipped,
+    ["mongodump", "mongoexport"],
+    "mongoexport (sidecar) comes from the same pinned tarball; nothing else ships",
+  );
+  assert.equal(
+    dockerfile.match(/https:\/\//g)?.length,
+    2,
+    "the sidecar must not add a download: only the tools tarball and aws-cli",
+  );
+  assert.match(dockerfile, /mongoexport --version/);
 });
 
 // aws-cli v2.23.0+ turns on default CRC checksums that Cloudflare R2 rejects

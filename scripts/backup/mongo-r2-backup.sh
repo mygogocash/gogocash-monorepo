@@ -26,6 +26,8 @@
 #   BACKUP_LABEL          Prefix for the object key. Default: railway.
 #   BACKUP_RETRY_BASE_SECONDS  Backoff unit between the 4 dump attempts: waits
 #                         are 1x, 4x and 9x this. Default 15 (15/60/135 s).
+#   BACKUP_SIDECAR        1 writes <key>.meta.json with oplog optimes around the
+#                         dump (best effort; section 5). Off otherwise.
 set -euo pipefail
 
 # Routine progress goes to stdout and problems to stderr, so the log viewer can
@@ -128,6 +130,10 @@ case "$retry_base" in
   ''|*[!0-9]*|0?*) die 'BACKUP_RETRY_BASE_SECONDS must be a whole number of seconds' ;;
 esac
 [ "$retry_base" -le 600 ] || die 'BACKUP_RETRY_BASE_SECONDS must be at most 600'
+sidecar_on=0
+if [ "${BACKUP_SIDECAR:-}" = 1 ]; then
+  sidecar_on=1
+fi
 
 # Never log the URI itself — it carries the backup credential.
 uri_before="$MONGO_BACKUP_URI"
@@ -168,6 +174,7 @@ checksum_dir="$(mktemp -d)"
 checksum_fifo="${checksum_dir}/archive.fifo"
 checksum_file="${checksum_dir}/archive.sha256"
 dump_log="${checksum_dir}/mongodump.log"
+meta_file="${checksum_dir}/archive.meta.json"
 checksum_pid=''
 
 cleanup_checksum() {
@@ -177,7 +184,7 @@ cleanup_checksum() {
     kill "$checksum_pid" >/dev/null 2>&1 || true
     wait "$checksum_pid" >/dev/null 2>&1 || true
   fi
-  rm -f "$checksum_fifo" "$checksum_file" "$dump_log"
+  rm -f "$checksum_fifo" "$checksum_file" "$dump_log" "$meta_file"
   rmdir "$checksum_dir" 2>/dev/null || true
   exit "$cleanup_exit"
 }
@@ -194,8 +201,45 @@ mkfifo "$checksum_fifo"
 # the same .incoming/ key, overwriting any partial. The key keeps the first
 # attempt's stamp, so it never postdates the data inside it.
 stage_error=''
+pre_optime=null
+post_optime=null
+post_ts=null
+
+# Newest oplog entry, read with mongoexport from the same pinned tools tarball as
+# mongodump. Sets optime_json to {"ts":{"t":..,"i":..},"t":..} and optime_ts to
+# {"t":..,"i":..}, or both to null. Best effort: a failure, a hang (60 s cap
+# where timeout exists) or any unexpected output becomes null plus a warning,
+# and mongoexport's own output is never echoed.
+optime_re='^[{]"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])[}]$'
+read_optime() {
+  local out='' status=0 term
+  local -a cmd=(mongoexport --uri="$MONGO_BACKUP_URI" --db=local --collection=oplog.rs
+    --fields=ts,t --sort='{"$natural":-1}' --limit=1 --quiet)
+  optime_json=null
+  optime_ts=null
+  if command -v timeout >/dev/null 2>&1; then
+    cmd=(timeout 60 "${cmd[@]}")
+  fi
+  out="$("${cmd[@]}" 2>/dev/null)" || status=$?
+  if [ "$status" -ne 0 ]; then
+    warn "sidecar: $1 optime unavailable (mongoexport exit ${status})"
+    return 0
+  fi
+  if ! [[ $out =~ $optime_re ]]; then
+    warn "sidecar: $1 optime unavailable (unexpected mongoexport output)"
+    return 0
+  fi
+  term="${BASH_REMATCH[5]:-${BASH_REMATCH[3]}}"
+  optime_ts="{\"t\":${BASH_REMATCH[1]},\"i\":${BASH_REMATCH[2]}}"
+  optime_json="{\"ts\":${optime_ts},\"t\":${term}}"
+}
+
 stream_archive() {
   local dump_status=0 tee_status=0 upload_status=0
+  if [ "$sidecar_on" = 1 ]; then
+    read_optime pre-dump
+    pre_optime="$optime_json"
+  fi
   log "dumping to s3://${bucket}/${tmp_key}"
   sha256sum < "$checksum_fifo" > "$checksum_file" &
   checksum_pid=$!
@@ -217,6 +261,11 @@ stream_archive() {
     checksum_pid=''
     stage_error="mongodump exit ${dump_status}, upload exit ${upload_status}"
     return 1
+  fi
+  if [ "$sidecar_on" = 1 ]; then
+    read_optime post-dump
+    post_optime="$optime_json"
+    post_ts="$optime_ts"
   fi
   if ! wait "$checksum_pid"; then
     checksum_pid=''
@@ -305,7 +354,32 @@ aws_r2 s3api delete-object \
   --endpoint-url "$endpoint" >/dev/null
 log "promoted ${final_key} with SHA-256 sidecar"
 
-# --- 5. Sweep abandoned partials ----------------------------------------------
+# --- 5. Oplog sidecar (BACKUP_SIDECAR=1, best effort) -------------------------
+# Value-free metadata for the migration's snapshot point (plan §6.1).
+# pre_dump_optime is read just before the promoted attempt's mongodump starts and
+# post_dump_optime just after it ends, so the archive's own oplog window lies
+# between them. oplog_last_ts is post_dump_optime.ts: an upper bound on the
+# archive's last oplog ts, for which reading the archive itself is authoritative.
+# Restore selection never picks *.meta.json, and nothing here fails the backup.
+write_sidecar() {
+  case "$final_key" in
+    *[!A-Za-z0-9._/-]*)
+      warn 'sidecar: archive key is not JSON-safe; skipped'
+      return 0
+      ;;
+  esac
+  printf '{"v":1,"archive_key":"%s","pre_dump_optime":%s,"post_dump_optime":%s,"oplog_last_ts":%s,"generated_at":"%s"}\n' \
+    "$final_key" "$pre_optime" "$post_optime" "$post_ts" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$meta_file" || return 1
+  aws_r2 s3 cp "$meta_file" "s3://${bucket}/${final_key}.meta.json" \
+    --endpoint-url "$endpoint" --no-progress || return 1
+  log "sidecar written ${final_key}.meta.json"
+}
+if [ "$sidecar_on" = 1 ] && ! write_sidecar; then
+  warn 'sidecar upload failed; the archive is unaffected'
+fi
+
+# --- 6. Sweep abandoned partials ----------------------------------------------
 # Partials from FAILED past runs linger under .incoming/. Single cron, so
 # clearing them after a successful promote is safe. Age filter keeps a concurrent
 # sibling run's in-flight object if schedules ever overlap.
@@ -326,7 +400,7 @@ aws_r2 s3api list-objects-v2 \
       fi
     done || true
 
-# --- 6. Prune old final archives (opt-in) -------------------------------------
+# --- 7. Prune old final archives (opt-in) -------------------------------------
 if [ -n "${BACKUP_RETENTION_DAYS:-}" ]; then
   cutoff="$(date -u -d "-${BACKUP_RETENTION_DAYS} days" +%s)"
   log "pruning archives older than ${BACKUP_RETENTION_DAYS} days"
@@ -349,7 +423,7 @@ else
   log 'BACKUP_RETENTION_DAYS unset — keeping all archives'
 fi
 
-# --- 7. Dead-man's switch, success only ---------------------------------------
+# --- 8. Dead-man's switch, success only ---------------------------------------
 # Pinged ONLY on success. If this job dies, stops being scheduled, or silently
 # stops running, the ping stops and the monitor alerts. A backup nobody is
 # watching is a backup nobody knows is broken.
