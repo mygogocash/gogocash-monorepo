@@ -97,6 +97,8 @@
     "check:hidden-code:branches": "node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/",
     "security:sweep-hidden-payload": "node scripts/security/sweep-hidden-payload.mjs",
     "test:sweep-hidden-payload": "node --test scripts/security/sweep-hidden-payload.test.mjs",
+    "check:branch-protection": "node scripts/security/check-branch-protection.mjs",
+    "test:branch-protection": "node --test scripts/security/check-branch-protection.test.mjs",
     "check:provenance": "node scripts/check-commit-provenance.mjs",
     "test:provenance": "node --test scripts/check-commit-provenance.test.mjs",
     "test:check-links": "node --test scripts/check-markdown-links.test.mjs scripts/check-migration-docs.test.mjs",

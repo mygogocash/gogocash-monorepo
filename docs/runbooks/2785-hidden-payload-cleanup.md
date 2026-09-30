@@ -89,11 +89,30 @@ For each of `KunanonJ`, `ladykirsah`, `janPhat`:
   token fails.
 
 Branch protection (needs GitHub Team): block force-pushes and deletions on
-`main`, `preview`, `production`; require pull requests. Required signatures
-need squash-only merges first.
+`main`, `preview`, `production`, with "Do not allow bypassing" on (classic
+`enforce_admins`; for a ruleset, no admin role, org admin, team, user or deploy
+key in its bypass list). `main` requires pull requests. `preview` and
+`production` take no pull-request rule, because `promote.yml` fast-forwards
+them directly; restrict their pushes to the automation identity instead.
+Required signatures need squash-only merges first.
 
-Verify: `npm run check:provenance` passes on the next lane push, and a test
-force-push to a protected lane is refused.
+Verify the settings with the read-only checker. It makes only GET requests,
+reads the token from `GH_TOKEN` (never the command line; the token must be able
+to read the repository's administration settings), and exits 0 only when the
+repository is squash-only and every lane meets the rules above:
+
+```sh
+GH_TOKEN="$(gh auth token)" npm run check:branch-protection
+```
+
+It prints a JSON report with no secret values: one failure code per gap (for
+example `main:force-push-allowed`, `preview:unprotected`,
+`production:admins-can-bypass`, `main:pr-not-required`,
+`repo:merge-commits-allowed`) and, per lane, the actors allowed to push. Exit
+1 means a rule is missing; exit 2 means GitHub could not be read.
+
+Then confirm that `npm run check:provenance` passes on the next lane push, and
+that a test force-push to a throwaway protected branch (not a lane) is refused.
 
 ## 4. Rotate application secrets
 
