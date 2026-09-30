@@ -1930,5 +1930,12 @@
   "shellV2MessageSections": "ส่วนของข้อความ",
   "shellV2MessageTabUnreadOne": "ข้อความ มีข้อความที่ยังไม่ได้อ่าน 1 ข้อความ",
   "shellV2MessageTabUnreadMany": "ข้อความ มีข้อความที่ยังไม่ได้อ่าน {count} ข้อความ",
-  "shopDetailUnnamedShop": "ร้านค้าที่ไม่มีชื่อ"
+  "shopDetailUnnamedShop": "ร้านค้าที่ไม่มีชื่อ",
+  "welcomeV2BrandsTitle": "ช้อปแบรนด์โปรดได้ครบ",
+  "welcomeV2BrandsBodyCount": "ดีลจาก {count}+ พาร์ทเนอร์ชั้นนำ",
+  "welcomeV2BrandsBody": "ดีลจากพาร์ทเนอร์ชั้นนำ รวมไว้ในแอปเดียว",
+  "welcomeV2RewardsTitle": "สะสมแลกรับรางวัลได้อีกมากมาย",
+  "welcomeV2RewardsBodyQuests": "ยิ่งช้อป ยิ่งได้ ทั้งเงินคืน เควสต์ และสิทธิพิเศษ",
+  "welcomeV2RewardsBody": "ยิ่งช้อป ยิ่งได้ ทั้งเงินคืนและสิทธิพิเศษ",
+  "welcomeV2RewardsChip": "เงินคืนเข้าแล้ว!"
 }

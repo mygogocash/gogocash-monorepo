@@ -37,7 +37,8 @@ export const ONBOARDING_V2_TONE: Readonly<
   payouts: { toneId: "spend", heroArtId: "spend" },
   golink: { toneId: "golink", heroArtId: "golink" },
   hook: { toneId: "shop", heroArtId: "shop" },
-  how_it_works: { toneId: "gototrack", heroArtId: "spend" },
+  brands_wall: { toneId: "shop", heroArtId: "shop" },
+  rewards: { toneId: "spend", heroArtId: "spend" },
 };
 
 export type OnboardingV2Palette = {
@@ -386,8 +387,9 @@ export const ONBOARDING_V2_SPARKLES: Readonly<
 > = {
   brands: BRANDS_SPARKLES,
   hook: BRANDS_SPARKLES,
-  // Around the edges and in the gap under the hero, clear of the journey art.
-  how_it_works: [
+  brands_wall: BRANDS_SPARKLES,
+  // Around the edges, clear of the chip in the top-right corner.
+  rewards: [
     { x: -0.05, y: 0.3, size: 12, tone: "goldLight" },
     { x: 0.14, y: -0.09, size: 10, tone: "shine" },
     { x: 0.5, y: 1.07, size: 13, tone: "shine" },
@@ -426,3 +428,60 @@ export function progressSegmentFill(
   if (segment > active) return { fill: 0, current: false };
   return { fill: 1, current: true };
 }
+
+/*
+ * The v2 welcome's mascot scenes (owner mockup 2026-09-30): transparent art on
+ * a full-width mint band, no coloured card. Fractions are of the scene box.
+ */
+export const WELCOME_SCENE = {
+  /** height = width x aspect */
+  aspect: 0.86,
+  maxWidth: 400,
+  /** Logo tile edge as a fraction of the scene width. */
+  logoTile: 0.18,
+} as const;
+
+export function welcomeSceneSize(
+  columnWidth: number,
+  fontScale = 1,
+): { readonly width: number; readonly height: number } {
+  const width = Math.round(
+    Math.max(0, Math.min(columnWidth, WELCOME_SCENE.maxWidth)) *
+      onboardingV2ArtScale(fontScale),
+  );
+  return { width, height: Math.round(width * WELCOME_SCENE.aspect) };
+}
+
+/**
+ * Where the mascot art sits. With a logo ring (the brands slide) it shrinks to
+ * the middle so no logo covers it; otherwise it fills the scene.
+ */
+export type WelcomeFractionBox = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+export function welcomeMascotBox(withLogoRing: boolean): WelcomeFractionBox {
+  return withLogoRing
+    ? { x: 0.24, y: 0.24, width: 0.52, height: 0.72 }
+    : { x: 0.02, y: 0.02, width: 0.96, height: 0.96 };
+}
+
+/**
+ * The brands slide's logo ring: a top arc, both sides and the lower corners,
+ * in reading order. Centres, as fractions of the scene box. The market's
+ * authored set decides which logos (and how many) are placed.
+ */
+export const WELCOME_LOGO_RING: readonly { readonly x: number; readonly y: number }[] = [
+  { x: 0.5, y: 0.11 },
+  { x: 0.29, y: 0.12 },
+  { x: 0.71, y: 0.12 },
+  { x: 0.1, y: 0.25 },
+  { x: 0.9, y: 0.25 },
+  { x: 0.1, y: 0.54 },
+  { x: 0.9, y: 0.54 },
+  { x: 0.12, y: 0.83 },
+  { x: 0.88, y: 0.83 },
+];

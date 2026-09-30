@@ -5,7 +5,8 @@ import {
   ONBOARDING_BRANDS_COPY,
   ONBOARDING_GOLINK_COPY,
   WELCOME_HOOK_COPY,
-  WELCOME_HOW_IT_WORKS_TITLE,
+  WELCOME_BRANDS_WALL_COPY,
+  WELCOME_REWARDS_COPY,
   onboardingPayoutsTitle,
   type OnboardingCardCopy,
 } from "@mobile/onboarding/onboardingCopy";
@@ -46,7 +47,21 @@ export type OnboardingLogo = {
  * with a generic icon and the rail's name. `golink` draws the result of a
  * pasted link. `timeline` is W2's decorative journey (shop, track, spend).
  */
-export type OnboardingArt = "cluster" | "stack" | "golink" | "timeline";
+export type OnboardingArt =
+  | "cluster"
+  | "stack"
+  | "golink"
+  | "timeline"
+  | "scene";
+
+/** One v2 welcome mascot scene (owner mockup 2026-09-30). */
+export type WelcomeScene = {
+  readonly id: "cashback" | "brands" | "rewards";
+  /** The still: under Reduce Motion, and the first frame of any loop. */
+  readonly still: ImageSourcePropType;
+  /** Optional seamless loop, same framing as the still. */
+  readonly animated: ImageSourcePropType | null;
+};
 
 export type OnboardingGoLinkDemo = {
   readonly url: string;
@@ -62,6 +77,12 @@ export type OnboardingCard = OnboardingCardCopy & {
   readonly railsLine: string | null;
   /** The mock pasted link for `golink`. */
   readonly golinkDemo: OnboardingGoLinkDemo | null;
+  /** The mascot scene for `scene` art. */
+  readonly scene: WelcomeScene | null;
+  /** Values for `{placeholders}` in the body (the brand count). */
+  readonly bodyValues?: Readonly<Record<string, number>>;
+  /** A short line the app draws on the art (rewards), English key. */
+  readonly chip?: string;
 };
 
 type BrandLogo = OnboardingLogo & { readonly id: OnboardingBrandLogoId };
@@ -163,7 +184,32 @@ const NO_ART = {
   rails: [],
   railsLine: null,
   golinkDemo: null,
+  scene: null,
 } as const;
+
+/*
+ * The v2 welcome's mascot scenes: transparent art the app lays on the mint
+ * band, logos and chip drawn by the app. PLACEHOLDER art (the #3050 pack's
+ * transparent scenes) until the owner's clean exports replace these files;
+ * `animated` stays null until each scene has a loop.
+ */
+const WELCOME_SCENES: Readonly<Record<WelcomeScene["id"], WelcomeScene>> = {
+  cashback: {
+    id: "cashback",
+    still: require("../../assets/welcome/welcome-scene-cashback.webp"),
+    animated: null,
+  },
+  brands: {
+    id: "brands",
+    still: require("../../assets/welcome/welcome-scene-brands.webp"),
+    animated: null,
+  },
+  rewards: {
+    id: "rewards",
+    still: require("../../assets/welcome/welcome-scene-rewards.webp"),
+    animated: null,
+  },
+};
 
 /**
  * Today's three cards (`feature.welcome_v2` Off), with the product-truth
@@ -208,7 +254,7 @@ export function legacyOnboardingCards(
   return cards;
 }
 
-/** Welcome 2.0's slides for one market, straight from `buildWelcomeModel`. */
+/** The v2 welcome's slides for one market, straight from `buildWelcomeModel`. */
 export function welcomeCards(model: WelcomeModel): readonly OnboardingCard[] {
   return model.slides.map((slide): OnboardingCard => {
     if (slide === "hook") {
@@ -216,31 +262,36 @@ export function welcomeCards(model: WelcomeModel): readonly OnboardingCard[] {
         id: "hook",
         ...WELCOME_HOOK_COPY,
         ...NO_ART,
-        art: "cluster",
+        art: "scene",
+        scene: WELCOME_SCENES.cashback,
+      };
+    }
+    if (slide === "brands_wall") {
+      const count = model.brandCountFloor;
+      return {
+        id: "brands_wall",
+        title: WELCOME_BRANDS_WALL_COPY.title,
+        body:
+          count === null
+            ? WELCOME_BRANDS_WALL_COPY.body
+            : WELCOME_BRANDS_WALL_COPY.bodyWithCount,
+        ...(count === null ? {} : { bodyValues: { count } }),
+        ...NO_ART,
+        art: "scene",
+        scene: WELCOME_SCENES.brands,
         logos: model.logoIds.flatMap((id) => brandLogo(id) ?? []),
       };
     }
-    if (slide === "how_it_works") {
-      return {
-        id: "how_it_works",
-        title: WELCOME_HOW_IT_WORKS_TITLE,
-        body: "",
-        ...NO_ART,
-        art: "timeline",
-        rails: model.rails,
-        railsLine: model.railsLine,
-      };
-    }
-    const brand = model.golinkDemo
-      ? brandLogo(model.golinkDemo.brandId)
-      : undefined;
     return {
-      id: "golink",
-      ...ONBOARDING_GOLINK_COPY,
+      id: "rewards",
+      title: WELCOME_REWARDS_COPY.title,
+      body: model.questsLive
+        ? WELCOME_REWARDS_COPY.bodyWithQuests
+        : WELCOME_REWARDS_COPY.body,
       ...NO_ART,
-      art: "golink",
-      golinkDemo:
-        model.golinkDemo && brand ? { url: model.golinkDemo.url, brand } : null,
+      art: "scene",
+      scene: WELCOME_SCENES.rewards,
+      chip: WELCOME_REWARDS_COPY.chip,
     };
   });
 }

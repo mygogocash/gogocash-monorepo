@@ -114,8 +114,14 @@ function onPhone(width = 390, fontScale = 1) {
 
 /** Today's story cards (the real Thai ones; the harness stubs their WebP). */
 const TH_STORY = legacyOnboardingCards("TH");
-/** Welcome 2.0's slides for Thailand with GoGoLink live. */
-const TH_WELCOME = welcomeCards(buildWelcomeModel({ market: "TH", golinkEnabled: true }));
+/**
+ * The v2 welcome's slides for Thailand. Production draws them with
+ * WelcomeCarouselV2; this screen's welcome mode keeps the same pager
+ * mechanics, which is what these cases pin.
+ */
+const TH_WELCOME = welcomeCards(
+  buildWelcomeModel({ market: "TH", questsLive: true, brandCount: 128 }),
+);
 
 function welcomeActions() {
   return {
@@ -457,7 +463,7 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
     return screen.getByTestId("onboarding-slides");
   }
 
-  it("given Thailand with GoGoLink live > then W1, W2 and W3 are mounted, in order", () => {
+  it("given Thailand > then the three welcome slides are mounted, in order", () => {
     render(<OnboardingV2Screen cards={TH_WELCOME} welcome={welcomeActions()} />);
     expect(
       screen
@@ -465,8 +471,8 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
         .map((node) => node.getAttribute("data-testid")),
     ).toEqual([
       "onboarding-card-hook",
-      "onboarding-card-how_it_works",
-      "onboarding-card-golink",
+      "onboarding-card-brands_wall",
+      "onboarding-card-rewards",
     ]);
   });
 
@@ -530,9 +536,9 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
   it("given a tap on the art's right third > then it moves on, and the left third moves back", () => {
     render(<OnboardingV2Screen cards={TH_WELCOME} welcome={welcomeActions()} />);
     fireEvent.click(screen.getByTestId("onboarding-tap-next-hook"));
-    expect(slides().getAttribute("aria-valuetext")).toBe("Slide 2 of 3, How you earn");
-    expect(slides().getAttribute("aria-label")).toContain("How you earn");
-    fireEvent.click(screen.getByTestId("onboarding-tap-previous-how_it_works"));
+    expect(slides().getAttribute("aria-valuetext")).toBe("Slide 2 of 3, Shop all your favourite brands");
+    expect(slides().getAttribute("aria-label")).toContain("Shop all your favourite brands");
+    fireEvent.click(screen.getByTestId("onboarding-tap-previous-brands_wall"));
     expect(slides().getAttribute("aria-valuetext")).toBe(
       "Slide 1 of 3, Cashback every time you shop",
     );
@@ -543,16 +549,16 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
     // value. "Slide 2 of 3" alone would never say what the slide is.
     render(<OnboardingV2Screen cards={TH_WELCOME} welcome={welcomeActions()} />);
     adjust(slides(), "increment");
-    expect(slides().getAttribute("aria-valuetext")).toBe("Slide 2 of 3, How you earn");
+    expect(slides().getAttribute("aria-valuetext")).toBe("Slide 2 of 3, Shop all your favourite brands");
     expect(hostProp<{ text: string }>(slides(), "accessibilityValue").text).toBe(
-      "Slide 2 of 3, How you earn",
+      "Slide 2 of 3, Shop all your favourite brands",
     );
     adjust(slides(), "increment");
     expect(slides().getAttribute("aria-valuetext")).toBe(
-      "Slide 3 of 3, Paste a link. Earn cashback.",
+      "Slide 3 of 3, Collect even more rewards",
     );
     adjust(slides(), "decrement");
-    expect(slides().getAttribute("aria-valuetext")).toBe("Slide 2 of 3, How you earn");
+    expect(slides().getAttribute("aria-valuetext")).toBe("Slide 2 of 3, Shop all your favourite brands");
     adjust(slides(), "decrement");
     expect(hostProp<{ text: string }>(slides(), "accessibilityValue").text).toBe(
       "Slide 1 of 3, Cashback every time you shop",
@@ -567,9 +573,9 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
       "Slide 1 of 3, Cashback every time you shop",
     );
     fireEvent.click(screen.getByTestId("onboarding-segment-2"));
-    fireEvent.click(screen.getByTestId("onboarding-tap-next-golink"));
+    fireEvent.click(screen.getByTestId("onboarding-tap-next-rewards"));
     expect(slides().getAttribute("aria-valuetext")).toBe(
-      "Slide 3 of 3, Paste a link. Earn cashback.",
+      "Slide 3 of 3, Collect even more rewards",
     );
     expect(actions.onGetStarted).not.toHaveBeenCalled();
     expect(actions.onHaveAccount).not.toHaveBeenCalled();
@@ -590,9 +596,9 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
     expect(third.getAttribute("aria-label")).toBe("Slide 3 of 3");
     fireEvent.click(third);
     expect(slides().getAttribute("aria-valuetext")).toBe(
-      "Slide 3 of 3, Paste a link. Earn cashback.",
+      "Slide 3 of 3, Collect even more rewards",
     );
-    expect(slides().getAttribute("aria-label")).toContain("Paste a link. Earn cashback.");
+    expect(slides().getAttribute("aria-label")).toContain("Collect even more rewards");
   });
 
   it("given the story segments > then each is a real 44dp-tall target around the same 3dp bar", () => {
@@ -619,55 +625,6 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
     expect(getComputedStyle(column).zIndex).toBe("1");
   });
 
-  it("given W2 in Thailand > then it shows the three steps, the registry rails and why it is free", () => {
-    render(<OnboardingV2Screen cards={TH_WELCOME} welcome={welcomeActions()} />);
-    const w2 = screen.getByTestId("onboarding-card-how_it_works");
-    expect(w2.textContent).toContain("How you earn");
-    expect(screen.getByTestId("onboarding-step-0").textContent).toBe("Tap Shop Now on a brand.");
-    expect(screen.getByTestId("onboarding-step-1").textContent).toBe(
-      "Buy as usual in the store's app or site.",
-    );
-    expect(screen.getByTestId("onboarding-step-2").textContent).toContain(
-      "We track your cashback, then confirm it.",
-    );
-    expect(screen.getByTestId("onboarding-rails-line").textContent).toBe(
-      "Withdraw to a bank account, PromptPay or a crypto wallet.",
-    );
-    expect(screen.getByTestId("onboarding-free-note").textContent).toBe(
-      "Why is it free? Stores pay us for sending shoppers, and we share it with you.",
-    );
-    // The step dots are Shop, GoGoTrack and Spend, and decorative.
-    for (const tone of ["shop", "gototrack", "spend"]) {
-      const dot = screen.getByTestId(`onboarding-step-dot-${tone}`);
-      expect(dot.closest('[aria-hidden="true"]')).not.toBeNull();
-    }
-    // The journey art is decorative too.
-    expect(screen.getByTestId("onboarding-journey-shop")).toBeTruthy();
-    expect(screen.getByTestId("onboarding-journey-gototrack")).toBeTruthy();
-    expect(w2.textContent).not.toMatch(/LINE Pay|minute|hour|day|bonus|reward/i);
-  });
-
-  it("given Vietnam > then W2 names a crypto wallet only, W1 borrows no Thai brands, and there is no Thai GoGoLink demo", () => {
-    const cards = welcomeCards(buildWelcomeModel({ market: "VN", golinkEnabled: true }));
-    render(<OnboardingV2Screen cards={cards} welcome={welcomeActions()} />);
-    expect(screen.getByTestId("onboarding-rails-line").textContent).toBe(
-      "Withdraw to a crypto wallet.",
-    );
-    expect(screen.queryAllByTestId(/^onboarding-logo-/)).toEqual([]);
-    expect(screen.queryByTestId("onboarding-card-golink")).toBeNull();
-    expect(screen.getByTestId("onboarding-dots").children).toHaveLength(2);
-    expect(slides().getAttribute("aria-valuetext")).toBe(
-      "Slide 1 of 2, Cashback every time you shop",
-    );
-  });
-
-  it("given GoGoLink not live > then the story is two slides", () => {
-    const cards = welcomeCards(buildWelcomeModel({ market: "TH", golinkEnabled: false }));
-    render(<OnboardingV2Screen cards={cards} welcome={welcomeActions()} />);
-    expect(screen.queryByTestId("onboarding-card-golink")).toBeNull();
-    expect(screen.getByTestId("onboarding-dots").children).toHaveLength(2);
-  });
-
   it("given the slides settle > then each one is reported once, the first on mount", () => {
     const onStepViewed = vi.fn();
     render(
@@ -684,9 +641,6 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
     render(<OnboardingV2Screen cards={TH_WELCOME} welcome={welcomeActions()} />);
     fireEvent.click(screen.getByTestId("onboarding-tap-next-hook"));
     expect(pager.scrollTo).toHaveBeenLastCalledWith({ animated: false, x: 390 });
-    // The W2 steps start drawn (opacity 1), not waiting on a timer.
-    const step = screen.getByTestId("onboarding-step-0");
-    expect(step.style.opacity).toBe("1");
   });
 
   it.each([320, 390, 430])(
@@ -695,7 +649,7 @@ describe("OnboardingV2Screen > Welcome 2.0", () => {
       onPhone(phone);
       render(<OnboardingV2Screen cards={TH_WELCOME} welcome={welcomeActions()} />);
       const expected = onboardingV2CardSize(phone);
-      for (const id of ["hook", "how_it_works", "golink"]) {
+      for (const id of ["hook", "brands_wall", "rewards"]) {
         const art = screen.getByTestId(`onboarding-art-${id}`);
         expect(art.style.width).toBe(`${expected.width}px`);
       }

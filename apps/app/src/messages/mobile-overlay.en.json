@@ -1930,5 +1930,12 @@
   "shellV2MessageSections": "Message sections",
   "shellV2MessageTabUnreadOne": "Message, 1 unread message",
   "shellV2MessageTabUnreadMany": "Message, {count} unread messages",
-  "shopDetailUnnamedShop": "Unnamed shop"
+  "shopDetailUnnamedShop": "Unnamed shop",
+  "welcomeV2BrandsTitle": "Shop all your favourite brands",
+  "welcomeV2BrandsBodyCount": "Deals from {count}+ leading partners.",
+  "welcomeV2BrandsBody": "Deals from leading partners, all in one app.",
+  "welcomeV2RewardsTitle": "Collect even more rewards",
+  "welcomeV2RewardsBodyQuests": "The more you shop, the more you get: cashback, quests and perks.",
+  "welcomeV2RewardsBody": "The more you shop, the more you get: cashback and perks.",
+  "welcomeV2RewardsChip": "Cashback received!"
 }

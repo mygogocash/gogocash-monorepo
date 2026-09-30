@@ -66,8 +66,8 @@ function contrastRatio(foreground: string, background: string): number {
 /** Today's story cards, in order (the last one carries Start earning). */
 const CARD_IDS: readonly OnboardingSlideId[] = ["brands", "payouts", "golink"];
 const LAST_ID = CARD_IDS[CARD_IDS.length - 1];
-/** Welcome 2.0's slides. */
-const WELCOME_IDS: readonly OnboardingSlideId[] = ["hook", "how_it_works", "golink"];
+/** The v2 welcome's mascot slides (owner mockup 2026-09-30). */
+const WELCOME_IDS: readonly OnboardingSlideId[] = ["hook", "brands_wall", "rewards"];
 const ALL_IDS: readonly OnboardingSlideId[] = [...new Set([...CARD_IDS, ...WELCOME_IDS])];
 
 describe("onboarding v2 slide palettes", () => {
@@ -76,10 +76,11 @@ describe("onboarding v2 slide palettes", () => {
       brands: { toneId: "shop", heroArtId: "shop" },
       payouts: { toneId: "spend", heroArtId: "spend" },
       golink: { toneId: "golink", heroArtId: "golink" },
-      // Welcome 2.0 (brief §4.1): W1 in Shop, W2 in the GoGoTrack hue with
-      // the Spend art (tracked, then withdrawn), W3 shares GoLink.
+      // The v2 welcome's scenes sit on one mint band; these tones only matter
+      // if a scene card is ever drawn on the story's coloured card.
       hook: { toneId: "shop", heroArtId: "shop" },
-      how_it_works: { toneId: "gototrack", heroArtId: "spend" },
+      brands_wall: { toneId: "shop", heroArtId: "shop" },
+      rewards: { toneId: "spend", heroArtId: "spend" },
     });
     // Every rendered card has a tone: a new card without one would fall back
     // to nothing and paint an unmeasured colour.
@@ -166,8 +167,7 @@ describe("onboarding v2 slide palettes", () => {
   it("gives each slide its own colour, so a swipe visibly changes the story", () => {
     const tops = CARD_IDS.map((id) => onboardingV2Palette(id, false).top);
     expect(new Set(tops).size).toBe(CARD_IDS.length);
-    const welcomeTops = WELCOME_IDS.map((id) => onboardingV2Palette(id, false).top);
-    expect(new Set(welcomeTops).size).toBe(WELCOME_IDS.length);
+    // The v2 welcome is exempt by design: its scenes share one mint band.
   });
 });
 
@@ -362,22 +362,6 @@ describe("onboarding v2 payout rails and W2 journey art", () => {
     },
   );
 
-  it.each(PHONE_WIDTHS)(
-    "given a %ipt phone > then no W2 sparkle lands on the journey art",
-    (phone) => {
-      const card = onboardingV2CardSize(phone);
-      const { shop, gototrack } = onboardingV2TimelineLayout(card);
-      for (const sparkle of ONBOARDING_V2_SPARKLES.how_it_works) {
-        const cx = sparkle.x * card.width;
-        const cy = sparkle.y * card.height;
-        for (const box of [shop, gototrack]) {
-          const inside =
-            cx > box.left && cx < box.left + box.width && cy > box.top && cy < box.top + box.height;
-          expect(inside, `${sparkle.x},${sparkle.y}`).toBe(false);
-        }
-      }
-    },
-  );
 });
 
 describe("onboarding v2 sparkles", () => {

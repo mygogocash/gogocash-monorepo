@@ -67,12 +67,28 @@ export type WelcomeModel = {
   /** ISO-2, or undefined for a region with no country (SEA) or none at all. */
   readonly market: string | undefined;
   readonly slides: readonly WelcomeSlideId[];
+  /** The brands slide's logo ring: real partners of this market only. */
   readonly logoIds: readonly OnboardingBrandLogoId[];
-  readonly rails: readonly CountryPayoutRail[];
-  /** English catalogue key for W2's withdraw line, or null to omit it. */
-  readonly railsLine: string | null;
-  readonly golinkDemo: WelcomeGoLinkDemo | null;
+  /**
+   * The brands slide's "{count}+", rounded down to a multiple of ten so it is
+   * never an overstatement, or null to claim no number at all.
+   */
+  readonly brandCountFloor: number | null;
+  /** `feature.quest` is live in the market, so the rewards slide may name it. */
+  readonly questsLive: boolean;
 };
+
+/** Below this many brands a "{count}+" reads as small, so none is claimed. */
+const MIN_CLAIMED_BRAND_COUNT = 10;
+
+/** The live count rounded down to ten, or null when it is unknown or small. */
+export function brandCountFloor(
+  count: number | null | undefined,
+): number | null {
+  if (typeof count !== "number" || !Number.isFinite(count)) return null;
+  const floor = Math.floor(count / 10) * 10;
+  return floor >= MIN_CLAIMED_BRAND_COUNT ? floor : null;
+}
 
 /**
  * The market's payout rails from the compiled registry, in registry order.
@@ -104,28 +120,28 @@ export function payoutRailsLine(
   return match?.line ?? null;
 }
 
+/*
+ * The v2 welcome is three mascot slides (owner call 2026-09-30): cashback on
+ * every order, the brands you love, and rewards. Every slide exists in every
+ * market; what varies is what each may claim.
+ */
 export function buildWelcomeModel(input: {
   readonly market: string | null | undefined;
+  /** `feature.quest` resolves to "live" for the market. Unknown is not live. */
+  readonly questsLive: boolean;
   /**
-   * `feature.golink` resolves to enabled for the market (chrome "live" and no
-   * store kill switch). "Soon" is not live: the slide would promise a
-   * feature the member cannot use.
+   * Shoppable brands in the member's market, from the live catalogue, or
+   * null while it is unknown (a guest offline, a first launch still loading).
    */
-  readonly golinkEnabled: boolean;
+  readonly brandCount: number | null | undefined;
 }): WelcomeModel {
   const market = parseIso2(input.market);
-  const rails = payoutRailsForMarket(market);
-  const demo = market ? WELCOME_GOLINK_DEMOS[market] : undefined;
-  const golinkDemo = input.golinkEnabled && demo ? demo : null;
   return {
     market,
-    slides: golinkDemo
-      ? ["hook", "how_it_works", "golink"]
-      : ["hook", "how_it_works"],
+    slides: ["hook", "brands_wall", "rewards"],
     logoIds: market ? (WELCOME_LOGO_SETS[market] ?? []) : [],
-    rails,
-    railsLine: payoutRailsLine(rails),
-    golinkDemo,
+    brandCountFloor: brandCountFloor(input.brandCount),
+    questsLive: input.questsLive,
   };
 }
 
