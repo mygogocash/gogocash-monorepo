@@ -1068,4 +1068,213 @@ describe('AffiliateTrackingService', () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
   });
+
+  /**
+   * #3054: TikTok Shop TH (offer 5005) Shop now. A mint with no destination
+   * gets the network's default link, which on iPhone opened the TikTok web page
+   * and then the For You feed instead of a product. An admin can set the offer's
+   * Shop now page (`shop_now_url`, a product page on a reviewed merchant
+   * domain), and a general mint then targets it, the same path a pasted product
+   * link already takes.
+   */
+  describe('Shop now page (#3054)', () => {
+    const shopNowUrl =
+      'https://shop.tiktok.com/view/product/1730422880263113480?region=TH';
+    const tiktokOffer = {
+      offer_id: 5005,
+      merchant_id: 103851,
+      source: 'involve',
+      preview_url: 'https://shop.tiktok.com',
+      tracking_link: 'https://invl.us/c/5005',
+      merchant_domains: ['shop.tiktok.com', 'tiktok.com'],
+      shop_now_url: shopNowUrl,
+    };
+    const generalRequest = {
+      source: 'involve' as const,
+      offer_id: 5005,
+      merchant_id: 103851,
+      deeplink: '',
+    };
+
+    it('targets the Shop now page when the member picked no product', async () => {
+      const { service, provider, offerModel } = build({ offer: tiktokOffer });
+
+      await service.mintForUser(generalRequest, userId);
+
+      expect(provider.mintTrackingLink).toHaveBeenCalledWith({
+        userId,
+        offerId: 5005,
+        merchantId: 103851,
+        targetUrl: shopNowUrl,
+      });
+      // The fixture returns the field whatever is selected, so assert the read
+      // asks for it: without this the mint would never see a saved page.
+      const select = offerModel.findOne.mock.results[0].value.select;
+      expect(select).toHaveBeenCalledWith(
+        expect.stringContaining('shop_now_url'),
+      );
+    });
+
+    it('keeps the product the member picked', async () => {
+      const { service, provider } = build({ offer: tiktokOffer });
+
+      await service.mintForUser(
+        {
+          ...generalRequest,
+          deeplink: 'https://shop.tiktok.com/view/product/1731337572969776994',
+        },
+        userId,
+      );
+
+      expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetUrl: 'https://shop.tiktok.com/view/product/1731337572969776994',
+        }),
+      );
+    });
+
+    it('also targets it for a no-code coupon, which asks for a general mint', async () => {
+      const { service, provider } = build({ offer: tiktokOffer });
+
+      await service.mintForUser(
+        { ...generalRequest, deeplink: tiktokOffer.tracking_link },
+        userId,
+      );
+
+      expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+        expect.objectContaining({ targetUrl: shopNowUrl }),
+      );
+    });
+
+    it('keeps the network default when no Shop now page is set', async () => {
+      const { service, provider } = build({
+        offer: { ...tiktokOffer, shop_now_url: undefined },
+      });
+
+      await service.mintForUser(generalRequest, userId);
+
+      expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+        expect.objectContaining({ targetUrl: undefined }),
+      );
+    });
+
+    it('refuses a stored value that is not a safe web link instead of minting the default', async () => {
+      const { service, provider } = build({
+        offer: { ...tiktokOffer, shop_now_url: 'javascript:alert(1)' },
+      });
+
+      await expect(
+        service.mintForUser(generalRequest, userId),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'SHOP_NOW_PAGE_REFUSED' },
+      });
+      expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+    });
+
+    it('treats a blank stored value as no Shop now page', async () => {
+      const { service, provider } = build({
+        offer: { ...tiktokOffer, shop_now_url: '   ' },
+      });
+
+      await service.mintForUser(generalRequest, userId);
+
+      expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+        expect.objectContaining({ targetUrl: undefined }),
+      );
+    });
+
+    it('fails closed when the page is not on a reviewed merchant domain, and says it was the Shop now page', async () => {
+      const { service, provider } = build({
+        offer: {
+          ...tiktokOffer,
+          shop_now_url: 'https://elsewhere.example/view/product/1?uid=7',
+        },
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      try {
+        await expect(
+          service.mintForUser(generalRequest, userId),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'SHOP_NOW_PAGE_REFUSED' },
+        });
+        expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+        const logged = warn.mock.calls
+          .map((call) => String(call[0]))
+          .join('\n');
+        expect(logged).toContain('Shop now page');
+        expect(logged).toContain('elsewhere.example');
+        expect(logged).not.toContain('uid=7');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('still refuses a product page on a campaign that failed device acceptance', async () => {
+      const { service, provider } = build({
+        offer: {
+          offer_id: 5031,
+          merchant_id: 103877,
+          source: 'involve',
+          preview_url: 'https://shopee.co.th',
+          tracking_link: 'https://invol.co/c/5031',
+          merchant_domains: ['shopee.co.th'],
+          shop_now_url: 'https://shopee.co.th/product/12700335/43081183143',
+        },
+      });
+
+      await expect(
+        service.mintForUser(
+          {
+            source: 'involve',
+            offer_id: 5031,
+            merchant_id: 103877,
+            deeplink: '',
+          },
+          userId,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'AFFILIATE_DESTINATION_UNVERIFIED' },
+      });
+      expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+    });
+
+    it('status > polls the same Shop now destination the mint wrote', async () => {
+      const lean = jest.fn().mockResolvedValue(tiktokOffer);
+      const offerModel = {
+        findOne: jest
+          .fn()
+          .mockReturnValue({ select: jest.fn().mockReturnValue({ lean }) }),
+      };
+      const provider = {
+        isEnabled: jest.fn().mockReturnValue(true),
+        mintTrackingLink: jest.fn(),
+        isTrustedTrackingLink: jest.fn().mockReturnValue(true),
+        readCachedTrackingLink: jest
+          .fn()
+          .mockResolvedValue({ deeplink: 'https://invl.us/member-link' }),
+      };
+      const service = new AffiliateTrackingService(
+        offerModel as never,
+        { providerFor: jest.fn().mockReturnValue(provider) } as never,
+      );
+
+      await expect(
+        service.readMintStatus(generalRequest, userId),
+      ).resolves.toEqual({
+        status: 'ready',
+        deeplink: 'https://invl.us/member-link',
+      });
+      expect(provider.readCachedTrackingLink).toHaveBeenCalledWith({
+        userId,
+        offerId: 5005,
+        merchantId: 103851,
+        targetUrl: shopNowUrl,
+      });
+    });
+  });
 });

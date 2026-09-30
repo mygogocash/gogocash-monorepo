@@ -650,14 +650,14 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'offers',
     field: 'max_cap',
     assetScale: byCurrency('currency', MARKET_SCALES),
-    source: `${OFFER}:263`,
+    source: `${OFFER}:272`,
     note: 'Per-offer Max cap, in the offer currency.',
   },
   {
     collection: 'offers',
     field: 'upsize_max_cap',
     assetScale: byCurrency('currency', MARKET_SCALES),
-    source: `${OFFER}:310`,
+    source: `${OFFER}:319`,
     note: 'Upsize-window Max cap, in the offer currency.',
   },
   {

@@ -67,7 +67,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **Impact source (skeleton)** — OfferSource impact dual-rail — admin Live gate; mint/postback locked until ≥1 Active Impact contract. `knowledge/cashback/impact-source.md`
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`
-- **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
+- **Offer** — The admin catalog offer, which owns Involve commissions, optional Max cap and the Shop now page. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
 - **GoGoQuest Sponsor MVP-E shopper board** — Quest-board SponsoredMission cards reuse Week A mint path; badge gate blocks live without sponsored_badge_required. `knowledge/cashback/sponsor-mvp-e-quest-board.md`

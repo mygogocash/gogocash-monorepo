@@ -218,6 +218,16 @@ export function useOfferFormCore({
       ? merchantDomainsOverride.value
       : (offer?.merchant_domains ?? []).join(", ");
 
+  // #3054: same offerId-scoped override as the merchant domains above.
+  const [shopNowUrlOverride, setShopNowUrlOverride] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+  const shopNowUrlDraft =
+    shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
+      ? shopNowUrlOverride.value
+      : (offer?.shop_now_url ?? "");
+
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
    * parent populates `form` before opening the modal, so the first render for a
@@ -281,6 +291,9 @@ export function useOfferFormCore({
     merchantDomainsOverride,
     setMerchantDomainsOverride,
     merchantDomainsDraft,
+    shopNowUrlOverride,
+    setShopNowUrlOverride,
+    shopNowUrlDraft,
     formBaseline,
     setFormBaseline,
     policyCategories,

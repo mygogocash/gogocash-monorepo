@@ -10,6 +10,7 @@ export function TrackingSummary({ model }: { model: OfferFormModel }) {
     offerDeeplinkDraft,
     affiliateUrlDraft,
     merchantDomainsDraft,
+    shopNowUrlDraft,
   } = model;
   return (
     <div className="mt-5 space-y-4">
@@ -60,6 +61,14 @@ export function TrackingSummary({ model }: { model: OfferFormModel }) {
           </p>
           <p className="mt-0.5 text-sm break-all text-gray-900 dark:text-gray-100">
             {merchantDomainsDraft.trim() ? merchantDomainsDraft : "—"}
+          </p>
+        </div>
+        <div>
+          <p className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
+            Shop now page
+          </p>
+          <p className="text-head-sm mt-0.5 break-all text-gray-900 dark:text-white">
+            {shopNowUrlDraft.trim() ? shopNowUrlDraft : "—"}
           </p>
         </div>
         <div>

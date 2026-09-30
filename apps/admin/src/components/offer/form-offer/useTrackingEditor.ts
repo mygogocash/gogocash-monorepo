@@ -19,6 +19,9 @@ type Deps = Pick<
   | "merchantDomainsOverride"
   | "setMerchantDomainsOverride"
   | "merchantDomainsDraft"
+  | "shopNowUrlOverride"
+  | "setShopNowUrlOverride"
+  | "shopNowUrlDraft"
   | "setFormBaseline"
 >;
 
@@ -36,6 +39,9 @@ export function useTrackingEditor({
   merchantDomainsOverride,
   setMerchantDomainsOverride,
   merchantDomainsDraft,
+  shopNowUrlOverride,
+  setShopNowUrlOverride,
+  shopNowUrlDraft,
   setFormBaseline,
 }: Deps) {
   // Info from partner: read-only by default with its own Edit → Cancel/Save
@@ -49,6 +55,7 @@ export function useTrackingEditor({
     deeplink: string | null;
     affiliateUrl: string | null;
     merchantDomains: string | null;
+    shopNowUrl: string | null;
   } | null>(null);
   const [trackingSaveError, setTrackingSaveError] = useState<string | null>(
     null,
@@ -73,6 +80,10 @@ export function useTrackingEditor({
         offer &&
         merchantDomainsOverride.offerId === offer._id
           ? merchantDomainsOverride.value
+          : null,
+      shopNowUrl:
+        shopNowUrlOverride && offer && shopNowUrlOverride.offerId === offer._id
+          ? shopNowUrlOverride.value
           : null,
     });
     setTrackingSaveError(null);
@@ -101,6 +112,11 @@ export function useTrackingEditor({
           ? { offerId: offer._id, value: trackingSnapshot.merchantDomains }
           : null,
       );
+      setShopNowUrlOverride(
+        trackingSnapshot.shopNowUrl !== null && offer
+          ? { offerId: offer._id, value: trackingSnapshot.shopNowUrl }
+          : null,
+      );
     }
     setTrackingSaveError(null);
     setEditingTracking(false);
@@ -126,6 +142,12 @@ export function useTrackingEditor({
       if (raw) fd.append("tracking_link", raw);
       if (merchantDomainsOverride !== null) {
         fd.append("merchant_domains", merchantDomainsDraft);
+      }
+      // #3054: sent only when edited, so this save never wipes a page it did
+      // not touch. An empty value clears it (the API stores null).
+      const shopNowUrl = shopNowUrlDraft.trim();
+      if (shopNowUrlOverride !== null) {
+        fd.append("shop_now_url", shopNowUrl);
       }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
@@ -155,6 +177,11 @@ export function useTrackingEditor({
       setMerchantDomainsOverride(
         merchantDomainsOverride !== null && offer
           ? { offerId: offer._id, value: merchantDomainsDraft }
+          : null,
+      );
+      setShopNowUrlOverride(
+        shopNowUrlOverride !== null && offer
+          ? { offerId: offer._id, value: shopNowUrl }
           : null,
       );
       setDeeplinkOverride(null);
