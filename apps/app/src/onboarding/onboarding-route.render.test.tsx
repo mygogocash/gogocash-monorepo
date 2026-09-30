@@ -127,17 +127,31 @@ describe("/onboarding", () => {
     ]);
   });
 
-  it("given Get started > then the device is marked seen, the member lands on guest Home, and completed says so", async () => {
+  it("given I'm new, sign me up > then the device is marked seen and sign-in opens over Home, tagged welcome_signup (Gojek flow, A2)", async () => {
     render(<OnboardingRoute />);
+    expect(screen.getByRole("button", { name: "I'm new, sign me up" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("onboarding-get-started"));
     await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/"));
     expect(store.map.get(ONBOARDING_SEEN_STORAGE_KEY)).toBe("1");
     expect(events("onboarding_completed")).toEqual([
       { duration_s: 0, steps_skipped: 2, exit_action: "get_started" },
     ]);
-    // Guest Home, not sign-in (D1).
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(h.push).not.toHaveBeenCalled();
+    // No guest path from the welcome any more (owner call 2026-09-30, A2).
+    await waitFor(() =>
+      expect(h.push).toHaveBeenCalledWith({
+        pathname: "/login",
+        params: { source: "welcome_signup" },
+      }),
+    );
+  });
+
+  it("given the Gojek welcome > then logo, language, slides with dots, Log in, I'm new and the legal line show", () => {
+    render(<OnboardingRoute />);
+    expect(screen.getByTestId("onboarding-card-hook")).toBeTruthy();
+    expect(screen.getByTestId("onboarding-dots")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log in" })).toBeTruthy();
+    expect(screen.getByTestId("auth-v2-legal-notice")).toBeTruthy();
+    expect(screen.queryByText("Skip")).toBeNull();
   });
 
   it("given I already have an account > then sign-in opens over Home, tagged with where it came from", async () => {

@@ -212,6 +212,12 @@ function openPhoneScreen(button: "Log in" | "I'm new, sign me up" = "Log in") {
   fireEvent.click(screen.getByRole("button", { name: button }));
 }
 
+/** Continue, then "I agree" on the Gojek consent sheet (shown on the first action). */
+function continueAndAgree() {
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  fireEvent.click(screen.getByRole("button", { name: "I agree" }));
+}
+
 /** Welcome v2 has no consent boxes: a valid number is all Continue needs. */
 function fillValidPhone() {
   fireEvent.change(screen.getByRole("textbox", { name: "Phone Number" }), {
@@ -220,31 +226,37 @@ function fillValidPhone() {
 }
 
 describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
-  it("opens on the intro: value line, three checks, Log in and I'm new, and the legal notice", () => {
+  it("opens on the Gojek welcome: slides with dots, Log in and I'm new, and the legal notice", () => {
     renderAuth();
 
     expect(screen.getByTestId("login-screen")).toBeTruthy();
-    const intro = screen.getByTestId("auth-v2-welcome-intro");
+    const intro = screen.getByTestId("auth-v2-intro-screen");
+    expect(within(intro).getByTestId("auth-v2-intro-card-hook")).toBeTruthy();
     expect(
-      within(intro).getByRole("heading", { name: "Get paid back every time you shop" }),
+      within(intro).getByRole("heading", { name: "Cashback every time you shop" }),
     ).toBeTruthy();
-    expect(
-      within(within(intro).getByRole("list"))
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["Cashback at 10,000 brands", "Free to join", "Withdraw to your bank"]);
+    expect(within(intro).getByTestId("auth-v2-intro-dots")).toBeTruthy();
     const logIn = within(intro).getByRole("button", { name: "Log in" });
     const signUp = within(intro).getByRole("button", { name: "I'm new, sign me up" });
     expect(precedes(logIn, signUp)).toBe(true);
     expect(within(intro).getByTestId("auth-v2-legal-notice")).toBeTruthy();
-    // Close and language, labelled; no phone field or provider yet.
     expect(within(intro).getByRole("button", { name: "Close sign in" })).toBeTruthy();
     expect(within(intro).getByRole("button", { name: "Language: EN" })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Phone Number" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Continue with LINE" })).toBeNull();
     expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
-    // No reward or member-count copy (D3, D4).
-    expect(intro.textContent ?? "").not.toMatch(/reward|bonus|฿/i);
+    // No guest way out of the welcome (A2): only Close back to where it came from.
+    expect(screen.queryByRole("button", { name: "Get started" })).toBeNull();
+  });
+
+  it("coming from the onboarding welcome opens straight on the phone screen", () => {
+    h.params = { source: "welcome_signup" };
+    renderAuth();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Welcome to GoGoCash!" })).toBeTruthy();
+    // Nothing to go back to inside sign-in: the way out is Close.
+    expect(screen.getByRole("button", { name: "Close sign in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
   it.each(["Log in", "I'm new, sign me up"] as const)(
@@ -253,7 +265,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
       renderAuth();
       openPhoneScreen(button);
 
-      expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+      expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
       expect(screen.getByRole("heading", { name: "Welcome to GoGoCash!" })).toBeTruthy();
       expect(screen.getByText("Enter or create an account in a few easy steps.")).toBeTruthy();
       // Preserved hooks for e2e and Maestro.
@@ -266,7 +278,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     renderAuth();
     openPhoneScreen();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByTestId("auth-v2-welcome-intro")).toBeTruthy();
+    expect(screen.getByTestId("auth-v2-intro-screen")).toBeTruthy();
   });
 
   it("no consent boxes: the legal notice sits under Continue, and a valid number enables it", () => {
@@ -302,8 +314,11 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     ).toEqual(["Continue with LINE", "Continue with Google", "Continue with Apple"]);
     // The providers come after Continue and its legal notice.
     expect(precedes(screen.getByTestId("auth-v2-legal-notice"), primary)).toBe(true);
-    // Continuing is the agreement, so no provider is consent-blocked.
+    // Not consent-blocked: the tap asks on the agree sheet first.
     expect(isDisabled(screen.getByRole("button", { name: "Continue with LINE" }))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with LINE" }));
+    expect(screen.getByTestId("auth-v2-agree-sheet")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("auth-v2-agree-sheet-close"));
     expect(screen.queryByRole("button", { name: "Continue with Facebook" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Use email instead" })).toBeNull();
 
@@ -327,6 +342,46 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     // The email step shows the notice too, never the boxes.
     expect(screen.getByTestId("auth-v2-legal-notice")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("the first Continue asks for consent on the Gojek sheet; Close sends nothing, I agree sends the code", () => {
+    vi.useFakeTimers();
+    renderAuth();
+    openPhoneScreen();
+    fillValidPhone();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    const sheet = screen.getByTestId("auth-v2-agree-sheet");
+    expect(
+      within(sheet).getByRole("heading", {
+        name: "To continue, please agree to our terms and policies first",
+      }),
+    ).toBeTruthy();
+    expect(sheet.textContent).toContain("Terms of Service");
+    expect(sheet.textContent).toContain("Privacy Notice");
+    expect(sheet.textContent).toContain("at least 20 years old");
+    expect(screen.queryByRole("textbox", { name: "Verification code" })).toBeNull();
+
+    // Close: nothing sent, still on the phone screen.
+    fireEvent.click(screen.getByTestId("auth-v2-agree-sheet-close"));
+    expect(screen.queryByTestId("auth-v2-agree-sheet")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Verification code" })).toBeNull();
+
+    // I agree: the held Continue goes through.
+    continueAndAgree();
+    expect(screen.queryByTestId("auth-v2-agree-sheet")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Verification code" })).toBeTruthy();
+  });
+
+  it("once agreed, the sheet is not asked again in the same visit", () => {
+    vi.useFakeTimers();
+    renderAuth();
+    openPhoneScreen();
+    fillValidPhone();
+    continueAndAgree();
+    fireEvent.click(screen.getByRole("button", { name: "Try another method" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.queryByTestId("auth-v2-agree-sheet")).toBeNull();
   });
 
   it("hides the tab bar: sign-in is a full-screen step with its own Close", () => {
@@ -357,7 +412,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     h.params = { callbackUrl: "/shop/abc123" };
     renderAuth();
 
-    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
     expect(screen.getByRole("heading", { name: "Sign in to get your cashback" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Welcome to GoGoCash!" })).toBeNull();
     // Nothing to go back to inside sign-in: the way out is Close.
@@ -377,22 +432,17 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     expect(codes).toHaveLength(webAuthPage.countries.length);
   });
 
-  it("an invite link shows who invited them on the intro and the phone screen, with no code field", async () => {
+  it("an invite link shows who invited them on the welcome and the phone screen, with no code field", async () => {
     h.pendingReferral = "ABC234";
     h.inviter = { username: "Nok", picture: null };
     renderAuth();
 
-    const intro = screen.getByTestId("auth-v2-welcome-intro");
+    const intro = screen.getByTestId("auth-v2-intro-screen");
     const banner = await screen.findByTestId("auth-v2-invite-banner");
     await waitFor(() => expect(within(banner).getByText("Nok invited you")).toBeTruthy(), {
       timeout: 2000,
     });
     expect(intro.contains(banner)).toBe(true);
-    // The inviter chip takes the checks' place; the headline stays.
-    expect(within(intro).queryByRole("list")).toBeNull();
-    expect(
-      within(intro).getByRole("heading", { name: "Get paid back every time you shop" }),
-    ).toBeTruthy();
 
     openPhoneScreen();
     const phoneBanner = screen.getByTestId("auth-v2-invite-banner");
@@ -441,13 +491,13 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     renderAuth();
     openPhoneScreen();
     fillValidPhone();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    continueAndAgree();
 
     expect(screen.getByRole("textbox", { name: "Verification code" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try another method" }));
 
     expect(screen.queryByRole("textbox", { name: "Verification code" })).toBeNull();
-    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
     expect(screen.getByTestId("auth-v2-other-methods")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Continue with LINE" })).toBeTruthy();
   });
@@ -457,7 +507,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     renderAuth();
     openPhoneScreen();
     fillValidPhone();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    continueAndAgree();
     fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
       target: { value: "123456" },
     });
@@ -477,7 +527,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     renderAuth();
     openPhoneScreen("I'm new, sign me up");
     fillValidPhone();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    continueAndAgree();
     fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
       target: { value: "123456" },
     });
@@ -494,7 +544,7 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     vi.useFakeTimers();
     renderAuth();
     fillValidPhone();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    continueAndAgree();
     fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
       target: { value: "123456" },
     });
@@ -511,7 +561,7 @@ describe("Welcome v2 off: the v2 view is unchanged", () => {
     renderAuth({ welcomeV2: false });
 
     expect(screen.getByTestId("auth-v2-hero")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     // The checkboxes stay wherever Welcome v2 is off.
     expect(screen.getByTestId("legal-consent-row")).toBeTruthy();
@@ -613,7 +663,7 @@ describe("/login route: who gets Welcome v2", () => {
     h.welcome = "live";
     renderRoute();
 
-    expect(screen.getByTestId("auth-v2-welcome-intro")).toBeTruthy();
+    expect(screen.getByTestId("auth-v2-intro-screen")).toBeTruthy();
     expect(screen.queryByTestId("menu-wrapper")).toBeNull();
     expect(screen.queryByTestId("mock-bottom-nav")).toBeNull();
   });
@@ -624,7 +674,7 @@ describe("/login route: who gets Welcome v2", () => {
 
     expect(screen.getByTestId("menu-wrapper")).toBeTruthy();
     expect(screen.getByTestId("auth-v2-hero")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
   });
 
   it("legacy shell never gets it, even with welcome_v2 live", () => {
@@ -632,7 +682,7 @@ describe("/login route: who gets Welcome v2", () => {
     renderRoute();
 
     expect(screen.getByTestId("menu-wrapper")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
     expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
   });
 
@@ -652,7 +702,7 @@ describe("/login route: who gets Welcome v2", () => {
       ),
     );
 
-    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-intro-screen")).toBeNull();
     expect(
       (screen.getByRole("textbox", { name: "Phone Number" }) as HTMLInputElement).value,
     ).toBe("0812346789");
