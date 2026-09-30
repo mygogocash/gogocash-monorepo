@@ -28,7 +28,8 @@ export interface MyCashbackResponse {
   _id: string;
   metadata: Metadata;
   flags: Flags;
-  buyerToken: string;
+  /** Last four buyer-token characters (`…1234`); the API never returns the token. */
+  buyerTokenPreview?: string;
   pictureProfile: null;
   firstName: string;
   lastName: string;
