@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -30,7 +31,7 @@ import {
   type RegionCode,
   type RegionSource,
 } from "@mobile/i18n/regionTypes";
-import { syncUiFontFamily } from "@mobile/theme/uiFontFamily";
+import { flushUiFontFamily, primeUiFontFamily } from "@mobile/theme/uiFontFamily";
 
 type LocaleContextValue = {
   readonly locale: Locale;
@@ -182,6 +183,16 @@ export function LocaleProvider({ children, fallback = null }: PropsWithChildren<
     [locale, region]
   );
 
+  // Locale-reactive UI typeface (Phase 4 #1148). The render body only primes
+  // the family (below), so text rendering in this pass gets the right face;
+  // subscribers (useThemedStyles / useUiFontFamilyVersion, e.g. the bottom bar
+  // icons) are notified here, after render. Notifying them during this
+  // render is React's "Cannot update a component while rendering a different
+  // component" error. A layout effect still runs before paint.
+  useLayoutEffect(() => {
+    flushUiFontFamily();
+  }, [locale]);
+
   // Keep brand-only startup content visible without flashing the default
   // locale/region. The fallback must not depend on locale context or fonts.
   // Placed after all hooks so hook order stays stable across renders.
@@ -192,9 +203,9 @@ export function LocaleProvider({ children, fallback = null }: PropsWithChildren<
   // Sync bus ambient locale before children mount/effects so page_view super
   // properties never ship the hardcoded "en" default (D1).
   setAnalyticsLocale(value.locale);
-  // Locale-reactive UI typeface (Phase 4 #1148) — rematerialize StyleSheets via
-  // useThemedStyles / useUiFontFamilyVersion when th ↔ en flips.
-  syncUiFontFamily(value.locale);
+  // Record the family for this locale without notifying anyone (see the
+  // layout effect above).
+  primeUiFontFamily(value.locale);
 
   return (
     <LocaleContext.Provider value={value}>
