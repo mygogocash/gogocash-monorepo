@@ -289,36 +289,39 @@ describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
     expect(isDisabled(screen.getByRole("button", { name: "Continue" }))).toBe(false);
   });
 
-  it("the phone screen asks one thing: other ways in wait behind Issue with number?", () => {
+  it("LINE, Google and Apple sit under or by default; the rest and email wait behind Issue with number?", () => {
     renderAuth();
     openPhoneScreen();
 
-    expect(screen.queryByRole("button", { name: "Continue with LINE" })).toBeNull();
+    const primary = screen.getByTestId("auth-v2-provider-list");
+    expect(within(primary).getByText("or")).toBeTruthy();
+    expect(
+      within(primary)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Continue with LINE", "Continue with Google", "Continue with Apple"]);
+    // The providers come after Continue and its legal notice.
+    expect(precedes(screen.getByTestId("auth-v2-legal-notice"), primary)).toBe(true);
+    // Continuing is the agreement, so no provider is consent-blocked.
+    expect(isDisabled(screen.getByRole("button", { name: "Continue with LINE" }))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Continue with Facebook" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Use email instead" })).toBeNull();
+
     const issue = screen.getByRole("button", { name: "Issue with number?" });
     expect(issue.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(issue);
     expect(issue.getAttribute("aria-expanded")).toBe("true");
-
-    const list = within(screen.getByTestId("auth-v2-other-methods")).getByTestId(
-      "auth-v2-provider-list",
-    );
     expect(
-      within(list)
+      within(screen.getByTestId("auth-v2-provider-list-more"))
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
-      "Continue with LINE",
-      "Continue with Google",
-      "Continue with Apple",
       "Continue with Facebook",
       "Continue with Telegram",
       "Continue with X",
       "Continue with Microsoft",
       "Connect Wallet",
     ]);
-    // Continuing is the agreement, so no provider is consent-blocked.
-    expect(isDisabled(screen.getByRole("button", { name: "Continue with LINE" }))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
     expect(screen.getByRole("textbox", { name: "Email address" })).toBeTruthy();
     // The email step shows the notice too, never the boxes.

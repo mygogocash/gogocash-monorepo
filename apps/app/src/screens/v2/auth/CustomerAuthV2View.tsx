@@ -53,7 +53,8 @@ const CONTENT_BOTTOM_GAP = 32;
  *   2. Phone: plain top bar (back, language), "Welcome to GoGoCash!", the
  *      phone field with the keypad up, Continue, the legal notice (no
  *      checkboxes), and "Issue with number?" opening every other way in
- *      (LINE, Google, Apple, the rest, email).
+ *      (the rest of the providers, email). LINE, Google and Apple (where the
+ *      device offers it) sit under "or" by default (owner call 2026-09-30).
  *   3. Code: "Try another method" returns to the phone screen with those
  *      other ways open.
  * No tab bar and no invite-code field (asked after sign-up, owner
@@ -78,10 +79,11 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
   const showIntro = introOffered && vm.phase === "phone" && !introDone;
   const showProviders = vm.phase !== "otp";
   const languageLabel = welcome?.language.label ?? "";
-  const topBar = (kind: "back" | "close") =>
+  const topBar = (kind: "back" | "close", logo = false) =>
     welcome ? (
       <AuthWelcomeTopBarV2
         kind={kind}
+        logo={logo}
         languageLabel={languageLabel}
         onLanguagePress={() => setLanguageOpen(true)}
         onPress={kind === "back" ? () => setIntroDone(false) : welcome.onClose}
@@ -107,7 +109,7 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
           <AuthWelcomeIntroV2
             inviterName={welcome.inviterName}
             onContinue={() => setIntroDone(true)}
-            topBar={topBar("close")}
+            topBar={topBar("close", true)}
           />
         ) : welcome ? (
           vm.phase === "otp" ? (
@@ -155,8 +157,12 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
             {welcome ? (
               vm.phase === "phone" ? (
                 <>
-                  {/* Gojek: the phone screen asks one thing. Every other way
-                      in sits behind "Issue with number?". */}
+                  {/* Owner call 2026-09-30: LINE, Google and Apple (where the
+                      device offers it) stay one tap away under "or"; the rest
+                      and email wait behind "Issue with number?" (Gojek). */}
+                  {vm.providers && welcome.primaryProviders.length > 0 ? (
+                    <AuthProviderListV2 {...vm.providers} list={welcome.primaryProviders} />
+                  ) : null}
                   <SpringPressable
                     accessibilityLabel={tc("Issue with number?")}
                     accessibilityRole="button"
@@ -182,12 +188,13 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
                   </SpringPressable>
                   {otherOpen ? (
                     <View testID="auth-v2-other-methods">
-                      {vm.providers ? (
+                      {vm.providers && welcome.moreProviders.length > 0 ? (
                         <AuthProviderListV2
                           {...vm.providers}
                           // The chip above already says what this list is.
                           dividerText={null}
-                          list={[...welcome.primaryProviders, ...welcome.moreProviders]}
+                          list={welcome.moreProviders}
+                          testID="auth-v2-provider-list-more"
                         />
                       ) : null}
                       <AuthTextButtonV2

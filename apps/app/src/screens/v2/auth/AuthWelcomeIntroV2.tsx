@@ -24,11 +24,10 @@ import { AUTH_V2_COLUMN_MAX_WIDTH, AuthDecorative } from "./authV2Parts";
 import { AuthInviteChipV2 } from "./AuthWelcomeHeaderV2";
 
 const CARD_MAX_WIDTH = 400;
-const CARD_HEIGHT = 200;
+const CARD_HEIGHT = 240;
 const CARD_RADIUS = 32;
-const SHOP_ART = 120;
-const SIDE_ART = 56;
-const CHECK_DOT = 20;
+const SHOP_ART = 144;
+const SIDE_ART = 68;
 const BUTTON_HEIGHT = 52;
 
 /* Same brand-green plate as the rest of v2 sign-in; the same in dark mode. */
@@ -93,7 +92,8 @@ export function AuthWelcomeIntroV2({
       testID="auth-v2-welcome-intro"
     >
       {topBar}
-      <View style={styles.column}>
+      {/* The story sits centred in the space between the bar and the actions. */}
+      <View style={[styles.column, styles.story]}>
         <View style={styles.cardSlot}>
           <IllustrationCard
             direction="diagonal135"
@@ -145,7 +145,9 @@ export function AuthWelcomeIntroV2({
           {tc("Get paid back every time you shop")}
         </Text>
         {inviterName ? (
-          <AuthInviteChipV2 inviterName={inviterName} />
+          <View style={styles.inviteSlot}>
+            <AuthInviteChipV2 inviterName={inviterName} />
+          </View>
         ) : (
           <View
             accessibilityRole="list"
@@ -153,16 +155,16 @@ export function AuthWelcomeIntroV2({
             testID="auth-v2-intro-checks"
           >
             {checks.map((check) => (
-              <View key={check} role="listitem" style={styles.checkRow}>
+              <View
+                key={check}
+                role="listitem"
+                style={[
+                  styles.checkRow,
+                  { backgroundColor: colors.primarySoft },
+                ]}
+              >
                 <AuthDecorative>
-                  <View
-                    style={[
-                      styles.checkDot,
-                      { backgroundColor: colors.primarySoft },
-                    ]}
-                  >
-                    <Check color={colors.accentSoft} size={12} weight="bold" />
-                  </View>
+                  <Check color={colors.accentSoft} size={14} weight="bold" />
                 </AuthDecorative>
                 <Text style={[styles.checkText, { color: colors.ink }]}>
                   {check}
@@ -195,7 +197,7 @@ export function AuthWelcomeIntroV2({
             {signUpLabel}
           </Text>
         </SpringPressable>
-        <AuthLegalNoticeV2 />
+        <AuthLegalNoticeV2 centered />
       </View>
     </View>
   );
@@ -211,43 +213,48 @@ const styles = StyleSheet.create({
     paddingHorizontal: v2Space.gutter,
     width: "100%",
   },
+  story: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingVertical: v2Space.lg,
+  },
   cardSlot: {
     alignSelf: "center",
-    marginTop: v2Space.lg,
+  },
+  inviteSlot: {
+    alignItems: "center",
   },
   art: {
     pointerEvents: "none",
     position: "absolute",
   },
   headline: {
-    ...v2Type.headline,
+    ...v2Type.display,
     marginTop: v2Space.xl,
+    textAlign: "center",
   },
+  /* Three short checks as centred chips (Gojek welcome: one line of value). */
   checks: {
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: v2Space.xs,
+    justifyContent: "center",
     marginTop: v2Space.md,
   },
   checkRow: {
     alignItems: "center",
+    borderRadius: v2Shape.pill,
     flexDirection: "row",
-    gap: v2Space.xs,
-  },
-  checkDot: {
-    alignItems: "center",
-    borderRadius: CHECK_DOT / 2,
-    height: CHECK_DOT,
-    justifyContent: "center",
-    width: CHECK_DOT,
+    gap: v2Space.xxs,
+    paddingHorizontal: v2Space.sm,
+    paddingVertical: 6,
   },
   checkText: {
-    flex: 1,
-    ...v2Type.body,
+    ...v2Type.caption,
     fontWeight: "600",
   },
   actions: {
     gap: v2Space.sm,
-    marginTop: "auto",
-    paddingTop: v2Space.xl,
   },
   outline: {
     alignItems: "center",

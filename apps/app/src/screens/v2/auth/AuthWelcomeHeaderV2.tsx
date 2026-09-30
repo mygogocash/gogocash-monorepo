@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
@@ -9,6 +9,7 @@ import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2Surfaces, v2Type } from "@mobile/theme/v2Tokens";
 
+import logoMarkImage from "../../../../assets/nav/logo.png";
 import {
   AUTH_V2_COLUMN_MAX_WIDTH,
   AUTH_V2_TARGET,
@@ -17,6 +18,7 @@ import {
 import type { CustomerAuthV2Welcome } from "./authV2ViewModel";
 
 const AVATAR = 28;
+const LOGO = 36;
 const CHIP_HEIGHT = 32;
 const CHIP_HIT_SLOP = (AUTH_V2_TARGET - CHIP_HEIGHT) / 2;
 
@@ -26,6 +28,8 @@ export type AuthWelcomeTopBarV2Props = {
   onPress(): void;
   languageLabel: string;
   onLanguagePress(): void;
+  /** The intro shows the GoGoCash mark between Close and the language chip. */
+  logo?: boolean;
 };
 
 /*
@@ -38,6 +42,7 @@ export function AuthWelcomeTopBarV2({
   onPress,
   languageLabel,
   onLanguagePress,
+  logo = false,
 }: AuthWelcomeTopBarV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
@@ -62,6 +67,19 @@ export function AuthWelcomeTopBarV2({
             <Icon color={surfaces.inkStrong} size={24} />
           </AuthDecorative>
         </Pressable>
+        {logo ? (
+          // Centred on the bar, whatever the widths of Close and the chip.
+          <View style={styles.logoSlot}>
+            <AuthDecorative>
+              <Image
+                alt=""
+                source={logoMarkImage}
+                style={styles.logo}
+                testID="auth-v2-intro-logo"
+              />
+            </AuthDecorative>
+          </View>
+        ) : null}
         <SpringPressable
           accessibilityLabel={`${tc("Language")}: ${languageLabel}`}
           accessibilityRole="button"
@@ -166,6 +184,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     minHeight: AUTH_V2_TARGET,
+  },
+  logoSlot: {
+    alignItems: "center",
+    left: 0,
+    pointerEvents: "none",
+    position: "absolute",
+    right: 0,
+  },
+  logo: {
+    borderRadius: v2Shape.strip,
+    height: LOGO,
+    width: LOGO,
   },
   close: {
     alignItems: "center",

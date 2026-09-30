@@ -198,3 +198,31 @@ describe("signup_started wiring on /login (source read; the render suite covers 
     ).toBe(2);
   });
 });
+
+describe("v2 sign-in primary button (owner call 2026-09-30: white label)", () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const source = fs.readFileSync(
+    path.resolve(testDir, "../screens/v2/auth/AuthPrimaryButtonV2.tsx"),
+    "utf8",
+  );
+
+  function luminance(hex: string): number {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  it("uses the white on-primary label on the deep brand green, in both themes", () => {
+    expect(source).toContain("lightColors.accentSoft");
+    expect(source).toContain("colors.onPrimary;");
+  });
+
+  it("that pair clears WCAG AA (white on the bright green would be 2.08:1)", async () => {
+    const { lightColors } = await import("@mobile/theme/colorPalettes");
+    const ratio = 1.05 / (luminance(lightColors.accentSoft) + 0.05);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+    expect(lightColors.onPrimary).toBe("#FFFFFF");
+  });
+});

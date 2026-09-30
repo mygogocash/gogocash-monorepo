@@ -14,10 +14,20 @@ import { v2Space, v2Type } from "@mobile/theme/v2Tokens";
  * (CustomerAuthScreen `consentByNotice`). Both documents open in-app; the age
  * line keeps the 20-year threshold the checkbox carried.
  */
-export function AuthLegalNoticeV2() {
+export function AuthLegalNoticeV2({
+  centered = false,
+}: {
+  centered?: boolean;
+}) {
   const { colors } = useTheme();
   const tc = useCopy();
-  const copy = [styles.copy, { color: colors.muted }];
+  const copy = [
+    styles.copy,
+    {
+      color: colors.muted,
+      textAlign: centered ? ("center" as const) : ("left" as const),
+    },
+  ];
   // A plain object, not an array: Link asChild passes it through <Slot>,
   // which refuses style arrays on native.
   const link = { ...styles.link, color: colors.accentSoft };
