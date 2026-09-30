@@ -15,6 +15,7 @@ import {
   useFeatureStatus,
 } from "@/lib/api/featureStatusApi";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 const COUNTRIES = [
   "Thailand",
@@ -60,8 +61,9 @@ export default function BrandFirstCreateForm() {
     featureStatus.data,
     "brand_affiliate_linking",
   );
+  // POST /brand/:id/integrations is superadmin only.
   const canManageAffiliateRoutes =
-    (apiRole === "superadmin" || apiRole === "super_admin") && !routingOff;
+    meetsApiRoleFloor(apiRole, "superadmin") && !routingOff;
   const [submitting, setSubmitting] = useState(false);
   const [brandName, setBrandName] = useState("");
   const [categories, setCategories] = useState("Shopping");

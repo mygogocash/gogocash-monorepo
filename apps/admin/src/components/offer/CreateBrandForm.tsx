@@ -63,6 +63,7 @@ import {
   resolveManualTrackingPeriodDays,
   resolveTrackingPeriodPreview,
 } from "@/lib/offerTrackingPeriod";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 function FieldLabel({
   label,
@@ -198,8 +199,12 @@ const COUNTRY_OPTIONS = [
 export default function CreateBrandForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { can, canMutateGlobal, countrySet } = usePermissions();
-  const canManageBrands = can("brands:manage");
+  const { can, canMutateGlobal, countrySet, apiRole } = usePermissions();
+  // POST /offer needs approver, or a custom role with brands:manage (#2890
+  // role check); brands:manage alone also lets support-level editors in.
+  const canManageBrands = meetsApiRoleFloor(apiRole, "approver", () =>
+    can("brands:manage"),
+  );
   const mayMutateGlobal = canMutateGlobal ?? true;
   const scopedCountrySet = countrySet ?? "all";
   const countryOptions = filterCountryOptions(
@@ -780,8 +785,8 @@ export default function CreateBrandForm() {
       </p>
       {!canManageBrands ? (
         <p className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
-          You do not have permission to create brands. Ask an admin with Brands
-          Management access to create or update offers.
+          You do not have permission to create brands. Ask an Approver or Super
+          Admin to create or update offers.
         </p>
       ) : null}
       <form onSubmit={handleSubmit} className="mt-6 max-w-4xl space-y-4">

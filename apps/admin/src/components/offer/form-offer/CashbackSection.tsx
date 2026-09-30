@@ -12,6 +12,7 @@ import type { OfferFormModel } from "./useOfferForm";
 /** Cashback Management card: commission, max cap, competitor rates and product types. */
 export function CashbackSection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     form,
     isLoading,
     pageLayout,
@@ -44,9 +45,11 @@ export function CashbackSection({ model }: { model: OfferFormModel }) {
         Save PATCHes cashback to the API, Cancel reverts. */}
         <div className="absolute top-0 right-0 z-10">
           {!editingCashback ? (
-            <SecondaryButton onClick={beginEditCashback} disabled={!offer}>
-              Edit
-            </SecondaryButton>
+            canEdit ? (
+              <SecondaryButton onClick={beginEditCashback} disabled={!offer}>
+                Edit
+              </SecondaryButton>
+            ) : null
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <button

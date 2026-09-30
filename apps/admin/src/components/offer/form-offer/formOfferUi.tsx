@@ -83,6 +83,10 @@ export function FieldLabel({
 
 export const OFFER_FORM_SECTION_SCROLL_CLASS = "scroll-mt-24";
 
+/** One-line notice shown in place of the section Edit buttons for read-only admins. */
+export const READ_ONLY_NOTICE_CLASS =
+  "rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-head-sm text-gray-800 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300";
+
 /**
  * On a brand page the sections stand on the page as its cards, like the rest
  * of the brand page: plain sections take the card surface, tinted ones keep

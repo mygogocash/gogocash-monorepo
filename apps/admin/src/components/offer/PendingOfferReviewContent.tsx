@@ -395,12 +395,18 @@ export function PendingOfferReviewPage({
   onApprove,
   onReject,
   busy = false,
+  canDecide = true,
 }: {
   offer: PendingOfferRow;
   onClose: () => void;
   onApprove: (o: PendingOfferRow) => void;
   onReject: (o: PendingOfferRow) => void;
   busy?: boolean;
+  /**
+   * Whether this admin may approve or reject. The API routes need approver,
+   * or a custom role with brands:manage; callers pass `meetsApiRoleFloor`.
+   */
+  canDecide?: boolean;
 }) {
   return (
     <OfferFullscreenCardShell
@@ -440,17 +446,26 @@ export function PendingOfferReviewPage({
             >
               Close
             </Button>
-            <button
-              type="button"
-              onClick={() => onReject(offer)}
-              disabled={busy}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50 dark:border-red-800 dark:bg-gray-900 dark:text-red-400 dark:ring-red-900/50 dark:hover:bg-red-950/40"
-            >
-              Reject
-            </button>
-            <ControlButton onClick={() => onApprove(offer)} disabled={busy}>
-              Approve only
-            </ControlButton>
+            {canDecide ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onReject(offer)}
+                  disabled={busy}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50 dark:border-red-800 dark:bg-gray-900 dark:text-red-400 dark:ring-red-900/50 dark:hover:bg-red-950/40"
+                >
+                  Reject
+                </button>
+                <ControlButton onClick={() => onApprove(offer)} disabled={busy}>
+                  Approve only
+                </ControlButton>
+              </>
+            ) : (
+              <p className="text-head-sm text-gray-600 dark:text-gray-400">
+                Only an Approver or Super Admin can approve or reject new
+                brands.
+              </p>
+            )}
           </div>
         </div>
       }

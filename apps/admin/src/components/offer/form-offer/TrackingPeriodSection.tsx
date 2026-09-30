@@ -16,6 +16,7 @@ import type { OfferFormModel } from "./useOfferForm";
 /** Cashback tracking period (Purchase, Tracking, Confirm) with its own Edit / Save. */
 export function TrackingPeriodSection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     form,
     setForm,
     pageLayout,
@@ -39,9 +40,14 @@ export function TrackingPeriodSection({ model }: { model: OfferFormModel }) {
     >
       <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
         {!editingTrackingPeriod ? (
-          <SecondaryButton onClick={beginEditTrackingPeriod} disabled={!offer}>
-            Edit
-          </SecondaryButton>
+          canEdit ? (
+            <SecondaryButton
+              onClick={beginEditTrackingPeriod}
+              disabled={!offer}
+            >
+              Edit
+            </SecondaryButton>
+          ) : null
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <button

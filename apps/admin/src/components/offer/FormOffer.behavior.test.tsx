@@ -161,9 +161,11 @@ function form(id = "offer-1", commissionStore = 7): OfferRequestForm {
 function Harness({
   loadedForm,
   loadedOffer,
+  canEdit,
 }: {
   loadedForm: OfferRequestForm;
   loadedOffer: Offer;
+  canEdit?: boolean;
 }) {
   const [currentForm, setCurrentForm] = useState(loadedForm);
   const [loadedFormId, setLoadedFormId] = useState(loadedForm.id);
@@ -186,6 +188,7 @@ function Harness({
         setForm={setCurrentForm}
         isLoading={false}
         setIsLoading={vi.fn()}
+        canEdit={canEdit}
       />
     </>
   );
@@ -195,10 +198,15 @@ function root(
   queryClient: QueryClient,
   loadedForm: OfferRequestForm,
   loadedOffer: Offer,
+  canEdit?: boolean,
 ) {
   return (
     <QueryClientProvider client={queryClient}>
-      <Harness loadedForm={loadedForm} loadedOffer={loadedOffer} />
+      <Harness
+        loadedForm={loadedForm}
+        loadedOffer={loadedOffer}
+        canEdit={canEdit}
+      />
     </QueryClientProvider>
   );
 }
@@ -226,6 +234,42 @@ function rawCommissionInput(): HTMLInputElement {
   }
   return input;
 }
+
+// Every section saves through PATCH /admin/update-offer/:id, which the API
+// allows for superadmin only (#2890 role check).
+describe("FormOffer role gate", () => {
+  afterEach(() => {
+    cleanup();
+    mocks.patch.mockReset();
+  });
+
+  function editButtons(): HTMLElement[] {
+    return screen.queryAllByRole("button", { name: /^Edit$/ });
+  }
+
+  it("given canEdit false > then no section offers Edit and a read-only line explains why", () => {
+    const queryClient = new QueryClient();
+    render(root(queryClient, form(), offer(), false));
+
+    expect(editButtons()).toEqual([]);
+    expect(
+      screen.getByText("Only a Super Admin can change this brand's details."),
+    ).toBeTruthy();
+    expect(mocks.patch).not.toHaveBeenCalled();
+  });
+
+  it("given canEdit omitted > then every section keeps its Edit button", () => {
+    const queryClient = new QueryClient();
+    render(root(queryClient, form(), offer()));
+
+    // Brand info, Cashback, Upsize, Logos & media, Tracking, Tracking period
+    // and Terms each have one.
+    expect(editButtons()).toHaveLength(7);
+    expect(
+      screen.queryByText("Only a Super Admin can change this brand's details."),
+    ).toBeNull();
+  });
+});
 
 describe("FormOffer behavior", () => {
   it("lets an admin save the suggested partner name without retyping it", async () => {

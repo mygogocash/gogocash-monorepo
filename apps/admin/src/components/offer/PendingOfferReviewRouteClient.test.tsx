@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   approveOffer: vi.fn(),
   rejectOffer: vi.fn(),
   countrySet: "all" as "all" | readonly string[],
+  apiRole: "approver" as string | undefined,
+  brandsManage: true,
   push: vi.fn(),
   lastPageProps: null as ComponentProps<typeof PendingOfferReviewPage> | null,
 }));
@@ -33,7 +35,9 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: mocks.countrySet,
-    can: () => true,
+    apiRole: mocks.apiRole,
+    can: (permission: string) =>
+      permission !== "brands:manage" || mocks.brandsManage,
     isHq: mocks.countrySet === "all",
   }),
 }));
@@ -145,6 +149,8 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     mocks.push.mockReset();
     mocks.lastPageProps = null;
     mocks.countrySet = "all";
+    mocks.apiRole = "approver";
+    mocks.brandsManage = true;
     mocks.approveOffer.mockReset();
     mocks.rejectOffer.mockReset();
     mocks.getOffers.mockReset().mockResolvedValue({
@@ -254,6 +260,28 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     ).toHaveAttribute("href", "/brands/o1");
     expect(screen.getByRole("button", { name: "Approve only" })).toBeEnabled();
   });
+
+  it.each([
+    ["support", true, false],
+    ["viewer", true, false],
+    ["approver", true, true],
+    ["superadmin", true, true],
+    ["ops_lead", true, true],
+    ["ops_lead", false, false],
+  ])(
+    "given API role %s (brands:manage=%s) > then Approve and Reject show: %s",
+    async (apiRole, brandsManage, shown) => {
+      mocks.apiRole = apiRole;
+      mocks.brandsManage = brandsManage;
+      renderPending();
+      await screen.findByTestId("pending-review-page");
+
+      expect(mocks.lastPageProps?.canDecide).toBe(shown);
+      expect(
+        screen.queryByRole("button", { name: "Approve only" }) !== null,
+      ).toBe(shown);
+    },
+  );
 
   it("disables both decisions during a rejection request and submits once", async () => {
     mocks.rejectOffer.mockReturnValue(new Promise(() => {}));

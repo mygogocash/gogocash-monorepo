@@ -38,6 +38,7 @@ const policyPreviewBox = (
 /** Terms & Conditions (template or custom writing) and the note to users. */
 export function PolicySection({ model }: { model: OfferFormModel }) {
   const {
+    canEdit,
     form,
     setForm,
     pageLayout,
@@ -74,9 +75,11 @@ export function PolicySection({ model }: { model: OfferFormModel }) {
           Terms &amp; conditions (policy)
         </h4>
         {!editingPolicy ? (
-          <SecondaryButton onClick={beginEditPolicy} disabled={!offer}>
-            Edit
-          </SecondaryButton>
+          canEdit ? (
+            <SecondaryButton onClick={beginEditPolicy} disabled={!offer}>
+              Edit
+            </SecondaryButton>
+          ) : null
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <button
