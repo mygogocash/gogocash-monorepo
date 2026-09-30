@@ -775,7 +775,7 @@ test('ci.yml runs the standalone packages suites', () => {
   // Scoped to the packages job: a step moved into a job that never runs on a
   // packages/** change must not satisfy this pin.
   const job = jobBlock(ci, 'packages');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money']) {
     assert.match(
       job,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -814,7 +814,7 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money']) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),

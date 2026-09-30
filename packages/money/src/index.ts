@@ -1,0 +1,20 @@
+export {
+  bitsToF64,
+  classifyF64,
+  f64ToBits,
+  type F64Class,
+  type F64Kind,
+} from "./float64";
+export {
+  decimalToDouble,
+  numericTextToFloat8Model,
+  toShortestDecimal,
+  type ShortestDecimal,
+} from "./shortest-decimal";
+export {
+  ASSET_SCALES,
+  classifyAtScale,
+  POINTS_SCALE,
+  type ResidueClass,
+  type ScaleCheck,
+} from "./scale";

@@ -1,0 +1,22 @@
+{
+  "name": "@gogocash/money",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bit-exact conversion between stored money doubles and their shortest round-trip decimal text, plus the exact-at-scale classifier for the Mongo to Postgres migration.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}
