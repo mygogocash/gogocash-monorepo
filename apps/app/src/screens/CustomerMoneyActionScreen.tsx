@@ -1502,8 +1502,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               $exception_fingerprint: `withdraw_failed:${classifyClientError(error)}`,
             });
           }
+          // #3041 — a maintenance refusal is never uncertain: the server
+          // refused before writing, whatever words its message happens to use.
           const uncertainNetworkFailure =
             !catalogCopy &&
+            !isMaintenanceError(error) &&
             mapWithdrawClientFailure(error) ===
               WITHDRAW_CLIENT_FAILURE_REASON.NETWORK;
           setErrors([

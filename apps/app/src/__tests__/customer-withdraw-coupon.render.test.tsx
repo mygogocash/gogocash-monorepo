@@ -686,8 +686,11 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
    * Tracking issue per member who tried.
    */
   it("shows maintenance copy for a maintenance refusal and keeps it off error tracking", async () => {
+    // The server's wording is not ours to rely on: a message that happens to
+    // say "network" must not turn a definite refusal into the "we could not
+    // confirm your withdrawal" copy.
     const rejection = new ApiError(
-      "Service is under maintenance.",
+      "Payouts are paused while the network is under maintenance.",
       503,
       "MAINTENANCE",
       120,
