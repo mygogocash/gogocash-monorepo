@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -230,8 +231,13 @@ test("mongo-r2-backup.sh > pings the dead-man only after a verified promotion", 
 const FAKES = {
   aws: `#!/usr/bin/env bash
 set -euo pipefail
+read_timeout=''
 while [ $# -gt 0 ]; do
-  case "$1" in --cli-*) shift 2 ;; *) break ;; esac
+  case "$1" in
+    --cli-read-timeout) read_timeout="$2"; shift 2 ;;
+    --cli-*) shift 2 ;;
+    *) break ;;
+  esac
 done
 service="$1" op="$2"
 shift 2
@@ -251,6 +257,7 @@ case "$service $op" in
     if [ "$src" = - ]; then cat > "$body"; else cat "$src" > "$body"; fi
     case "$key" in
       *.archive.gz)
+        ls -A "$TMPDIR" >> "$FAKE_STATE/tmp-seen" 2>/dev/null || true
         # R2 InvalidPart surfaces only after every part was read.
         if [ "$(bump archive-uploads)" -le "\${FAKE_AWS_FAIL_ARCHIVE_UPLOADS:-0}" ]; then
           rm -f "$body"
@@ -259,6 +266,13 @@ case "$service $op" in
         fi
         ;;
       *.meta.json)
+        # The best-effort sidecar runs after promotion: an unbounded read
+        # (0 = never time out) could hold the job and the dead-man forever.
+        if [ "$read_timeout" = 0 ] || [ -z "$read_timeout" ]; then
+          rm -f "$body"
+          printf 'fake aws: unbounded read timeout for a sidecar upload\\n' >&2
+          exit 3
+        fi
         if [ "\${FAKE_AWS_FAIL_META:-0}" = 1 ]; then
           rm -f "$body"
           printf 'upload failed: fixture\\n' >&2
@@ -320,6 +334,9 @@ if [ "$n" -le "\${FAKE_MONGODUMP_FAIL_RUNS:-0}" ]; then
   printf '2026-10-01T17:00:01.000+0000\\tFailed: fixture connection reset\\n' >&2
   exit 1
 fi
+# Attempt-specific bytes, so a hash or archive left over from a failed
+# attempt can never pass for the promoted one.
+printf 'attempt %s\\n' "$n"
 head -c "\${FAKE_MONGODUMP_BYTES:-4096}" /dev/zero
 printf '2026-10-01T17:00:02.000+0000\\tdone dumping fixture.users (3 documents)\\n' >&2
 `,
@@ -429,6 +446,13 @@ function runBackup(t, { env = {}, omit = [] } = {}) {
     objects,
     read,
     tmpLeft: readdirSync(tmp),
+    // What $TMPDIR held while the archive streamed: proves tmpLeft looked in
+    // the directory the script really used.
+    tmpSeen: existsSync(join(state, "tmp-seen"))
+      ? readFileSync(join(state, "tmp-seen"), "utf8")
+          .split("\n")
+          .filter(Boolean)
+      : [],
     count: (pattern) => calls.filter((line) => pattern.test(line)).length,
     last: (pattern) => calls.findLastIndex((line) => pattern.test(line)),
     first: (pattern) => calls.findIndex((line) => pattern.test(line)),
@@ -455,7 +479,8 @@ test("mongo-r2-backup.sh > a clean run logs info on stdout and nothing on stderr
   for (const line of [
     /^\[backup\] dumping to s3:\/\/fixture-bucket\/mongo\/\.incoming\/railway-\S+\.archive\.gz/m,
     /^\[mongodump\] .*done dumping fixture\.users \(3 documents\)$/m,
-    /^\[backup\] uploaded 4096 bytes$/m,
+    // The fake writes "attempt 1\n" (10 bytes), then 4096 zero bytes.
+    /^\[backup\] uploaded 4106 bytes$/m,
     /^\[backup\] promoted mongo\/railway-\S+\.archive\.gz with SHA-256 sidecar$/m,
     /^\[backup\] deadman pinged$/m,
     /^\[backup\] done$/m,
@@ -749,6 +774,33 @@ test("mongo-r2-backup.sh > skips a sidecar whose key would not be valid JSON", (
   assert.equal(run.count(DEADMAN), 1);
 });
 
+test("mongo-r2-backup.sh > its private temp dir lives under TMPDIR and is removed", (t) => {
+  const run = runBackup(t);
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(
+    run.tmpSeen.some((name) => name.startsWith("mongo-r2-backup.")),
+    `the temp dir was not under TMPDIR while the archive streamed: ${run.tmpSeen}`,
+  );
+  assert.deepEqual(run.tmpLeft, [], "the private temp dir must be removed");
+});
+
+test("mongo-r2-backup.sh > the sidecar upload is bounded in time", (t) => {
+  const run = runBackup(t, { env: { BACKUP_SIDECAR: "1" } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr, "");
+  const upload = run.calls.findIndex((line) => META_UPLOAD.test(line));
+  assert.ok(upload > 0, run.calls.join("\n"));
+  assert.equal(
+    run.calls[upload - 1],
+    "timeout 120",
+    "a stalled sidecar PUT must be bounded",
+  );
+  assert.ok(
+    upload < run.first(DEADMAN),
+    "the dead-man waits for nothing unbounded",
+  );
+});
+
 test("mongo-r2-backup.sh > a failed sidecar upload never fails the backup", (t) => {
   const run = runBackup(t, {
     env: { BACKUP_SIDECAR: "1", FAKE_AWS_FAIL_META: "1" },
@@ -782,7 +834,8 @@ test("backup image > pins MongoDB 8.3-compatible tools and ships exactly mongodu
   );
   // Positive allow-list: a wildcard ban alone would miss an extra named tool.
   const shipped = [
-    ...dockerfile.matchAll(/mongodb-database-tools-\*\/bin\/(\S+)/g),
+    // Any copy out of the tools tarball, by glob or by its explicit versioned path.
+    ...dockerfile.matchAll(/mongodb-database-tools-[^/\s]*\/bin\/(\S+)/g),
   ].map((m) => m[1]);
   assert.deepEqual(
     shipped,

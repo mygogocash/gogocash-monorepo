@@ -170,7 +170,8 @@ tmp_checksum_key="${tmp_key}.sha256"
 final_checksum_key="${final_key}.sha256"
 endpoint="https://${MONGO_BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 bucket="$MONGO_BACKUP_R2_BUCKET"
-checksum_dir="$(mktemp -d)"
+# An explicit template: macOS mktemp -d ignores TMPDIR without one.
+checksum_dir="$(mktemp -d "${TMPDIR:-/tmp}/mongo-r2-backup.XXXXXX")"
 checksum_fifo="${checksum_dir}/archive.fifo"
 checksum_file="${checksum_dir}/archive.sha256"
 dump_log="${checksum_dir}/mongodump.log"
@@ -371,8 +372,15 @@ write_sidecar() {
   printf '{"v":1,"archive_key":"%s","pre_dump_optime":%s,"post_dump_optime":%s,"oplog_last_ts":%s,"generated_at":"%s"}\n' \
     "$final_key" "$pre_optime" "$post_optime" "$post_ts" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$meta_file" || return 1
-  aws_r2 s3 cp "$meta_file" "s3://${bucket}/${final_key}.meta.json" \
-    --endpoint-url "$endpoint" --no-progress || return 1
+  # Unlike the archive upload (aws_r2: read timeout 0), this small PUT runs
+  # after promotion and before the dead-man, so it must never wait forever.
+  local cmd=(aws --cli-read-timeout 60 --cli-connect-timeout 30 \
+    s3 cp "$meta_file" "s3://${bucket}/${final_key}.meta.json" \
+    --endpoint-url "$endpoint" --no-progress)
+  if command -v timeout >/dev/null 2>&1; then
+    cmd=(timeout 120 "${cmd[@]}")
+  fi
+  "${cmd[@]}" || return 1
   log "sidecar written ${final_key}.meta.json"
 }
 if [ "$sidecar_on" = 1 ] && ! write_sidecar; then
