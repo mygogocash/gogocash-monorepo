@@ -1,0 +1,2 @@
+# Exactly one key: the founder's presence-required signing key.
+# Format: founder namespaces="gogocash-migration-ledger" <key type> <public key>
