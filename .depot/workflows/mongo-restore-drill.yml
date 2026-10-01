@@ -17,9 +17,12 @@ on:
 permissions:
   contents: read
 
+# Queue, never cancel. G4 (migration plan §2.1) needs a scheduled PASS no older
+# than 7 days before every Gate-2 apply, and the drill is weekly: a dispatch
+# that cancelled the Monday run (or the reverse) would block applies for a week.
 concurrency:
   group: mongo-restore-drill
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   MONGO_TOOLS_VERSION: "100.17.0"
