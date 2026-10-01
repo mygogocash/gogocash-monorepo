@@ -212,6 +212,84 @@ test("check-migration-docs > given redacted material back in a plan doc > then e
   }
 });
 
+test("check-migration-docs > given G3 or D3 evidence ids and host:port pairs in a plan doc > then each line fires, without echoing it", () => {
+  // Synthetic shapes of what a gate's evidence would paste in: a Neon endpoint
+  // host, a Thai zone, Neon project/endpoint/branch ids, a 32-hex account id
+  // (built at runtime so no fixture holds one) and bare or dotted host:port.
+  const hexId = "0123456789abcdef".repeat(2);
+  const lines = [
+    "# Zero-data-loss plan",
+    "The endpoint is ep-x-a1b2c3d4.ap-southeast-1.aws.neon.tech today.",
+    "The Thai zone is shop.example.co.th for now.",
+    "The project is steep-forest-12345678.",
+    "The endpoint id is ep-cool-darkness-a1b2c3d4.",
+    "The branch id is br-wild-sun-a5x8k3l2.",
+    `The account id is ${hexId}.`,
+    "Mongo listens on mongo-preview:27017.",
+    "The proxy forwards to db.example.co.uk:5432.",
+    "",
+  ];
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": lines.join("\n"),
+    "docs/migration/approved-program.md": "# Approved\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    const expected = [
+      [2, "hostname"],
+      [3, "hostname"],
+      [4, "neon-id"],
+      [5, "neon-id"],
+      [6, "neon-id"],
+      [7, "hex-id"],
+      [8, "host-port"],
+      [9, "hostname"],
+      [9, "host-port"],
+    ];
+    for (const [line, rule] of expected) {
+      assert.match(
+        result.stderr,
+        new RegExp(`zero-loss-plan\\.md:${line}: redaction rule "${rule}"`),
+        `line ${line} should trip ${rule}`,
+      );
+    }
+    assert.doesNotMatch(
+      result.stderr,
+      /neon\.tech|co\.th|steep-forest|darkness|wild-sun|0123456789|27017/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given code citations, image tags, keys, times and regions > then they are not hosts, ports or ids", () => {
+  // The plans cite code as file:line, pin images, quote config keys and name
+  // the Neon region. None of these is a host, a port or an account id.
+  const lines = [
+    "# Zero-data-loss plan",
+    "See `withdraw.service.ts:5615`, `.githooks/pre-push:283` and nginx.conf.template:12.",
+    "Run `postgres:17` with `{minRetentionHours:72}` and `limit:200` at 03:30.",
+    "Scripts: `scripts/backup/mongo-r2-backup.sh`, railway-apply-secrets.sh, tsconfig.app.json.",
+    "Region `aws-ap-southeast-1`, slug activate-current-quest-20260728, sha 99f469d1f.",
+    "",
+  ];
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": lines.join("\n"),
+    "docs/migration/approved-program.md": "# Approved\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("check-migration-docs > given the reviewed control statement 'no public domain' > then it is allowed", () => {
   const root = repo({
     "docs/migration/README.md": INDEX,

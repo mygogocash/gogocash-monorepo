@@ -12,11 +12,13 @@
 //      a `#fragment` must land on a heading slug (GitHub's rules) or an explicit
 //      `<a id>` in the target. Scoped to links FROM docs/migration, so legacy
 //      docs elsewhere cannot fail this gate.
-//   2. REDACTION. The two plan docs must not contain URLs, hostnames, IPs,
-//      emails, reference variables, local paths, the held v2 plan, or the
-//      exposure wording the issue lists. Literal tokens (a bucket name, a Neon
-//      project that shares a person's name) are matched by the SHA-256 of each
-//      lowercased word, so this file never re-commits them.
+//   2. REDACTION. The two plan docs must not contain URLs, hostnames on the
+//      TLD allowlist below, host:port pairs, IPs, emails, 32-hex and Neon ids,
+//      reference variables, local paths, the held v2 plan, or the exposure
+//      wording the issue lists. Literal tokens (a bucket name, a Neon project
+//      that shares a person's name) are matched by the SHA-256 of each
+//      lowercased word, so this file never re-commits them. It is a deny-list
+//      of known shapes, not a proof: new evidence still gets a human review.
 //   3. INDEX. docs/migration/README.md links both plan docs.
 //
 // Findings name the file, the line and the rule, never the matched text: the
@@ -40,11 +42,32 @@ const EXPOSURE_WORDING =
   /public|0\.0\.0\.0|fails? open|accepted risk|takeover|open proxy|guessable|likely root/i;
 const REVIEWED_PHRASES = [/no public domain/gi];
 
-const TLDS = 'com|co|net|org|io|dev|app|internal|cloud|ai';
+// A TLD allowlist, not every TLD: the plans are full of dotted code names
+// (`sync.ownership`, `rs.initiate`) that a generic last label would flag. `sh`
+// is left out because script names (`mongo-r2-backup.sh`) share the suffix.
+// A listed label followed by a file extension (`tsconfig.app.json`) is a file;
+// followed by anything else (`x.co.uk`) it is still a host.
+const TLDS = 'com|co|net|org|io|dev|app|internal|cloud|ai|tech|th';
+const FILE_EXT =
+  'ts|tsx|js|jsx|mjs|cjs|json|jsonc|ya?ml|md|mdx|sh|py|sql|toml|txt|lock|css|html|env|conf|template|ini|cfg|xml|csv|log';
 const HOSTNAME = new RegExp(
-  `\\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:${TLDS})\\b(?!\\.[a-z0-9])`,
+  `\\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+(?:${TLDS})\\b(?!\\.(?:${FILE_EXT})\\b)(?!-)`,
   'i',
 );
+const CITED_FILE = new RegExp(`\\.(?:${FILE_EXT})$`);
+// Lowercase `host:port`, so camelCase keys (`{minRetentionHours:72}`) and
+// times (`03:30`) never match. A path before it (`.githooks/pre-push:283`) or a
+// file extension (`user.service.ts:1729`) makes it a code citation. A bare
+// label needs a 4-5 digit port, so image tags (`postgres:17`) and keys
+// (`limit:200`) pass while `mongo-preview:27017` does not.
+const HOST_PORT = /(?<![\w./-])([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*):(\d{2,5})(?![\w:]|\.\d)/g;
+function hasHostPort(line) {
+  for (const [, host, port] of line.matchAll(HOST_PORT)) {
+    if (CITED_FILE.test(host)) continue;
+    if (host.includes('.') || port.length >= 4) return true;
+  }
+  return false;
+}
 const RULES = [
   ['exposure-wording', (line) => EXPOSURE_WORDING.test(stripReviewed(line))],
   ['railway-host', (line) => /railway\.(?:app|internal)/i.test(line)],
@@ -70,6 +93,18 @@ const RULES = [
   [
     'uuid',
     (line) => /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i.test(line),
+  ],
+  ['host-port', hasHostPort],
+  // Cloudflare account and zone ids. Git SHAs are 40 hex and do not match.
+  ['hex-id', (line) => /\b[0-9a-f]{32}\b/i.test(line)],
+  // Neon endpoint/branch ids (`ep-…-a1b2c3d4`, `br-…`) and project ids
+  // (`adjective-noun-12345678`). Exactly two words before the digits, so dated
+  // slugs like `activate-current-quest-20260728` are not project ids.
+  [
+    'neon-id',
+    (line) =>
+      /\b(?:ep|br)(?:-[a-z]+)+-(?=[a-z0-9]{6,}\b)[a-z0-9]*\d[a-z0-9]*\b/i.test(line) ||
+      /(?<![\w-])[a-z]+-[a-z]+-\d{6,8}(?![\w-])/i.test(line),
   ],
   ['denied-token', (line) => wordHashes(line).some((hash) => DENIED_SHA256.has(hash))],
 ];

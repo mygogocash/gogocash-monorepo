@@ -8,8 +8,12 @@ touches Neon.
 
 Every migration issue cites these by section. Passages that name credentials,
 hostnames, buckets or unremediated exposures live in the private risk register,
-not in git. `npm run check:links` fails if one comes back or a section link
-stops resolving (`scripts/check-migration-docs.mjs`).
+not in git. `npm run check:links` fails when a section link stops resolving, or
+when either plan gains a known sensitive shape: a URL, a hostname on its TLD
+allowlist, a host:port pair, an IP, an email, a 32-hex or Neon id, a credential
+pattern, the issue's exposure wording, or a deny-listed bucket or project name
+(`scripts/check-migration-docs.mjs`). It is a deny-list, not a proof, so review
+any new gate evidence by hand before it lands here.
 
 | Document                                     | What it answers                                                                                                                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
