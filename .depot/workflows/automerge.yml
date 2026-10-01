@@ -95,6 +95,26 @@ jobs:
             # on itself forever), and a previous failed run — e.g. before the
             # PAT existed — would otherwise poison the PR permanently.
             head_sha="$(gh pr view "$pr" --repo "$REPO" --json headRefOid --jq .headRefOid)"
+
+            # Plan §2.2 (#3043): a ledger entry records a founder approval,
+            # and this job merges with the founder's own PAT, so a ledger PR
+            # is merged interactively by the founder, never here. Bound to
+            # head_sha; rename sources count; case-insensitive for macOS
+            # checkouts. The compare API lists at most 300 files, so a PR it
+            # cannot list in full is refused rather than trusted.
+            changed="$(gh api "repos/$REPO/compare/main...$head_sha" \
+              --jq '{count: (.files | length), paths: [.files[] | .filename, (.previous_filename // empty)]}')"
+            if [ "$(printf '%s' "$changed" | jq '.count')" -ge 300 ]; then
+              echo "::error::PR $pr changes 300 or more files; automerge cannot rule out a docs/migration/ledger/** change — merge it by hand."
+              any_unmerged=1
+              continue
+            fi
+            if printf '%s' "$changed" | jq -e '[.paths[] | ascii_downcase | select(startswith("docs/migration/ledger/"))] | length > 0' >/dev/null; then
+              echo "::error::PR $pr touches docs/migration/ledger/** — ledger entries are merged interactively by the founder, never by automerge."
+              any_unmerged=1
+              continue
+            fi
+
             merged=0
             for attempt in $(seq 1 80); do
               checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
