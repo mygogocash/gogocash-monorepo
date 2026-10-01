@@ -1,0 +1,135 @@
+{
+  "version": "1.0.0",
+  "created": "2026-10-01",
+  "characterDirection": "approved by owner in conversation 2026-10-01; approval applies to greeting character direction",
+  "assetState": "development handoff; individual pose and in-app QA still required",
+  "kind": "static raster poses + native vector bubble shells",
+  "animatedFiles": [],
+  "anchorConvention": "normalized fraction of entire canvas, top-left origin",
+  "layoutAnchors": {
+    "ground": [
+      0.5,
+      0.9375
+    ],
+    "transformOrigin": [
+      0.5,
+      0.82
+    ],
+    "bubbleSide": "upper-left of character",
+    "peekClipY": 0.8,
+    "peekNote": "Clip container at 80% image height, above bottom navigation. Preserve complete face. Do not use cover cropping."
+  },
+  "assets": [
+    {
+      "file": "poses/gogocash-announcement-288.webp",
+      "pose": "announcement",
+      "width": 288,
+      "height": 288,
+      "format": "WEBP",
+      "transparent": true,
+      "frames": 1,
+      "bytes": 42354,
+      "sha256": "99251ddfc3015af1ec8b386b7cf404e8320d710366b6ff1da4cf843a4018252c",
+      "alphaBounds": [
+        0.059,
+        0.0972,
+        0.941,
+        0.941
+      ],
+      "groundAnchor": [
+        0.5,
+        0.9375
+      ],
+      "reducedMotionFallback": "poses/gogocash-announcement-288.webp"
+    },
+    {
+      "file": "poses/gogocash-celebrate-288.webp",
+      "pose": "celebrate",
+      "width": 288,
+      "height": 288,
+      "format": "WEBP",
+      "transparent": true,
+      "frames": 1,
+      "bytes": 37774,
+      "sha256": "86bb65c0e69584d165db68ab6e82d967d18669c1af6e1df0b2510638ff462afb",
+      "alphaBounds": [
+        0.059,
+        0.1562,
+        0.941,
+        0.941
+      ],
+      "groundAnchor": [
+        0.5,
+        0.9375
+      ],
+      "reducedMotionFallback": "poses/gogocash-celebrate-288.webp"
+    },
+    {
+      "file": "poses/gogocash-greeting-288.webp",
+      "pose": "greeting",
+      "width": 288,
+      "height": 288,
+      "format": "WEBP",
+      "transparent": true,
+      "frames": 1,
+      "bytes": 44478,
+      "sha256": "79f86edb053ef676d8fb351c2fba2f9b472fe345ebccdf4f9f21cd4d42290329",
+      "alphaBounds": [
+        0.059,
+        0.066,
+        0.941,
+        0.941
+      ],
+      "groundAnchor": [
+        0.5,
+        0.9375
+      ],
+      "reducedMotionFallback": "poses/gogocash-greeting-288.webp"
+    },
+    {
+      "file": "poses/gogocash-idle-288.webp",
+      "pose": "idle",
+      "width": 288,
+      "height": 288,
+      "format": "WEBP",
+      "transparent": true,
+      "frames": 1,
+      "bytes": 41130,
+      "sha256": "da01334bfa50eeb296dc2a09a55e133fc011d7b64b245352a023154b8a6dfa8e",
+      "alphaBounds": [
+        0.0903,
+        0.059,
+        0.9097,
+        0.941
+      ],
+      "groundAnchor": [
+        0.5,
+        0.9375
+      ],
+      "reducedMotionFallback": "poses/gogocash-idle-288.webp"
+    },
+    {
+      "file": "poses/gogocash-promo-288.webp",
+      "pose": "promo",
+      "width": 288,
+      "height": 288,
+      "format": "WEBP",
+      "transparent": true,
+      "frames": 1,
+      "bytes": 42048,
+      "sha256": "7eeea3efc2440a7ca9d5f8280e2b13e60e00af93016e54d7c4940d361a9b45cb",
+      "alphaBounds": [
+        0.184,
+        0.059,
+        0.816,
+        0.941
+      ],
+      "groundAnchor": [
+        0.5,
+        0.9375
+      ],
+      "reducedMotionFallback": "poses/gogocash-promo-288.webp"
+    }
+  ],
+  "delivery": "Compact GitHub runtime handoff: five 288px static WebP poses. Full 75-export/source pack was separately delivered to owner."
+}

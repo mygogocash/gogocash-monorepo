@@ -1,0 +1,19 @@
+{
+  "transparentPoseFiles": 75,
+  "allStatic": true,
+  "allAlphaBoundsInsideCanvas": true,
+  "max288WebpBytes": 44478,
+  "visualReview": "Five poses inspected full size and contact-sheet on #F1F1F1 and #0F1110; recognizable identity and face preserved. Generated variants differ slightly in angle; no frame-by-frame animation continuity claimed.",
+  "releaseChecksRemaining": [
+    "Owner accepts individual variant poses",
+    "Native preview at 64/96dp in light/dark and 320/390/430pt layout",
+    "Screen-reader controls and localized long-copy test",
+    "Real app contrast and safe-area/keyboard overlap",
+    "Confirm brand provenance before external distribution"
+  ],
+  "githubDelivery": {
+    "poseFiles": 5,
+    "sourcePoseFiles": 75,
+    "scope": "Selected 288px WebP files are byte-identical to the QA-checked full pack; no image modification for GitHub delivery."
+  }
+}

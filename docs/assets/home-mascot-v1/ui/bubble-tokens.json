@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "status": "proposed component tokens; reuse existing theme values without changing global theme",
+  "light": {
+    "surface": "#D8F8EF",
+    "ink": "#005D46",
+    "button": "#005D46",
+    "onButton": "#FFFFFF",
+    "focus": "#005D46"
+  },
+  "dark": {
+    "surface": "#0D3D32",
+    "ink": "#E8ECEA",
+    "button": "#00CC99",
+    "onButton": "#04231B",
+    "focus": "#5EEAD4"
+  },
+  "layout": {
+    "radius": 20,
+    "padding": 16,
+    "buttonMinHeight": 44,
+    "dismissMinTarget": 44,
+    "gap": 8,
+    "mascotDisplaySize": 96,
+    "mobileMaxBubbleWidth": 280,
+    "webMaxBubbleWidth": 320,
+    "safeAreaGap": 12
+  },
+  "motion": {
+    "default": "static",
+    "reducedMotion": "static",
+    "animatedFilesIncluded": false
+  }
+}
