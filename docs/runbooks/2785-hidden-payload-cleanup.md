@@ -91,9 +91,11 @@ For each of `KunanonJ`, `ladykirsah`, `janPhat`:
 Branch protection (needs GitHub Team): block force-pushes and deletions on
 `main`, `preview`, `production`, with "Do not allow bypassing" on (classic
 `enforce_admins`; for a ruleset, no admin role, org admin, team, user or deploy
-key in its bypass list). `main` requires pull requests. `preview` and
-`production` take no pull-request rule, because `promote.yml` fast-forwards
-them directly; restrict their pushes to the automation identity instead.
+key in its bypass list). `main` requires pull requests, with no user or team in
+the classic pull-request bypass list. `preview` and `production` take no
+pull-request rule, because `promote.yml` fast-forwards them directly; restrict
+their pushes to the automation identity instead. A push restriction lists who
+may push, so name that identity only, never an admin role or org admin.
 Required signatures need squash-only merges first.
 
 Verify the settings with the read-only checker. It makes only GET requests,

@@ -18,15 +18,17 @@
  *   every lane   force pushes and deletion blocked, and no admin or human can
  *                bypass: classic protection needs enforce_admins, and a
  *                ruleset may list only GitHub Apps as bypass actors
- *   main         pull requests required
+ *   main         pull requests required; a user or team in the classic
+ *                bypass_pull_request_allowances fails it (an app is reported)
  *   preview,     no pull-request rule (promote.yml fast-forwards them), but
  *   production   pushes restricted; the allowed actors are reported, not judged
  *
  * A ruleset whose rules on a lane are only `update` / `creation` is a push
  * restriction: its bypass actors are the actors allowed to push, so they are
- * reported. A bypass actor on any other ruleset also skips that ruleset's
- * force-push and deletion rules, so an admin role, org admin, team, user or
- * deploy key there fails the lane.
+ * reported, except an admin role or org admin, which lets every admin push and
+ * fails the lane. A bypass actor on any other ruleset also skips that
+ * ruleset's force-push and deletion rules, so an admin role, org admin, team,
+ * user or deploy key there fails the lane.
  *
  * The token comes from GH_TOKEN only, never argv. Classic protection and
  * ruleset bypass actors are visible only to a token that can read the
@@ -51,6 +53,8 @@ export const LANES = {
 
 /** Rules that only limit who may push; their bypass actors are the allowed pushers. */
 const PUSH_RESTRICTION_RULES = new Set(["update", "creation"]);
+/** Bypass actors that grant every holder of a role, not one named identity. */
+const ADMIN_GRANTS = new Set(["OrganizationAdmin", "RepositoryRole"]);
 const WRITE_FLAG = /^--(fix|delete|push|write|apply|set|patch|put|post)\b/;
 
 /** Minimal read-only GitHub REST client: one GET per call, status and body back. */
@@ -134,6 +138,22 @@ async function checkLane(reader, lane, policy, fail, rulesets) {
   if (classic && classic.enforce_admins?.enabled !== true) {
     bypassers.push("classic protection does not enforce admins");
   }
+  const allowances = classic?.required_pull_request_reviews?.bypass_pull_request_allowances;
+  if (allowances != null) {
+    const { users = [], teams = [], apps = [] } = allowances;
+    if (typeof allowances !== "object" || ![users, teams, apps].every(Array.isArray)) {
+      throw new Error(`${lane}: bypass_pull_request_allowances is not users/teams/apps arrays`);
+    }
+    // Whoever is listed may push without a pull request. A GitHub App may, as on a ruleset.
+    const humans = [
+      ...users.map((user) => `user:${user.login}`),
+      ...teams.map((team) => `team:${team.slug}`),
+    ];
+    bypassActors.push(...humans, ...apps.map((app) => `app:${app.slug}`));
+    if (policy.prRequired && humans.length) {
+      bypassers.push(`classic pull-request bypass: ${humans.join(", ")}`);
+    }
+  }
   for (const ruleset of active) {
     if (!Array.isArray(ruleset.bypass)) {
       fail(
@@ -146,9 +166,12 @@ async function checkLane(reader, lane, policy, fail, rulesets) {
     for (const actor of ruleset.bypass) {
       const name = actorName(actor);
       if (ruleset.types.includes("update")) pushActors.push(name);
-      if (pushOnly) continue;
-      bypassActors.push(name);
-      if (actor.actor_type !== "Integration") bypassers.push(`ruleset ${ruleset.id}: ${name}`);
+      if (!pushOnly) bypassActors.push(name);
+      // A push restriction may name a team, user, deploy key or app. An admin
+      // role or org admin there is the ruleset form of enforce_admins off.
+      const allowed =
+        actor.actor_type === "Integration" || (pushOnly && !ADMIN_GRANTS.has(actor.actor_type));
+      if (!allowed) bypassers.push(`ruleset ${ruleset.id}: ${name}`);
     }
   }
 

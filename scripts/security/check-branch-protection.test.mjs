@@ -185,6 +185,71 @@ test("fails <lane>:admins-can-bypass when an admin role or a human can bypass a 
   }
 });
 
+test("fails <lane>:admins-can-bypass when an admin role or org admin may push past a push restriction", async () => {
+  // An update-only ruleset that lets every admin push is the ruleset form of enforce_admins off.
+  for (const actor of [
+    { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
+    { actor_id: 1, actor_type: "OrganizationAdmin", bypass_mode: "always" },
+  ]) {
+    const responses = passing();
+    responses["rulesets/8"] = ok(ruleset(8, [APP, actor]));
+    const { codes, report, lane } = await verify(responses);
+    assert.deepEqual(codes, ["preview:admins-can-bypass"], actor.actor_type);
+    assert.match(report.failures[0].detail, /ruleset 8/, actor.actor_type);
+    assert.equal(lane("preview").push_actors.length, 2, actor.actor_type);
+  }
+});
+
+test("fails main:admins-can-bypass when a user or team may skip the classic pull-request rule", async () => {
+  const allowances = (users, teams, apps) => ({
+    required_pull_request_reviews: {
+      required_approving_review_count: 1,
+      bypass_pull_request_allowances: { users, teams, apps },
+    },
+  });
+  for (const [users, teams, named] of [
+    [[{ login: "KunanonJ" }], [], "user:KunanonJ"],
+    [[], [{ slug: "maintainers" }], "team:maintainers"],
+  ]) {
+    const responses = passing();
+    responses["branches/main/protection"] = ok(classic(allowances(users, teams, [])));
+    const { codes, report, lane } = await verify(responses);
+    assert.deepEqual(codes, ["main:admins-can-bypass"], named);
+    assert.match(report.failures[0].detail, new RegExp(named), named);
+    assert.deepEqual(lane("main").bypass_actors, [named]);
+  }
+  // A GitHub App may skip it, as it may bypass a ruleset: reported, not failed.
+  const app = passing();
+  app["branches/main/protection"] = ok(
+    classic(allowances([], [], [{ slug: "gogocash-automation" }])),
+  );
+  const appRun = await verify(app);
+  assert.deepEqual(appRun.codes, []);
+  assert.deepEqual(appRun.lane("main").bypass_actors, ["app:gogocash-automation"]);
+  // preview and production need no pull requests, so an allowance there is only reported.
+  const lanes = passing();
+  const production = lanes["branches/production/protection"].body;
+  lanes["branches/production/protection"] = ok({
+    ...production,
+    ...allowances([{ login: "KunanonJ" }], [], []),
+  });
+  const laneRun = await verify(lanes);
+  assert.deepEqual(laneRun.codes, []);
+  assert.deepEqual(laneRun.lane("production").bypass_actors, ["user:KunanonJ"]);
+  // An allowance GitHub returned in an unexpected shape cannot be judged: exit 2.
+  for (const shape of [
+    allowances("KunanonJ", [], []),
+    { required_pull_request_reviews: { bypass_pull_request_allowances: "KunanonJ" } },
+  ]) {
+    const odd = passing();
+    odd["branches/main/protection"] = ok(classic(shape));
+    const unreadable = await verify(odd);
+    assert.equal(unreadable.code, 2);
+    assert.equal(unreadable.report, null);
+    assert.match(unreadable.stderr, /bypass_pull_request_allowances/);
+  }
+});
+
 test("a GitHub App may bypass a ruleset; it is reported, not failed", async () => {
   const responses = passing();
   responses["rulesets/7"] = ok(ruleset(7, [APP]));
@@ -341,17 +406,32 @@ test("exits 2 without GH_TOKEN, before any request", async () => {
   assert.match(stderr, /GH_TOKEN/);
 });
 
-test("refuses a token, a write flag or any other argument on argv, without echoing it", () => {
-  const pasted = "ghp_pastedvalue";
-  for (const args of [
-    [`--token=${pasted}`],
-    ["--token", pasted],
-    [pasted],
-    ["--fix"],
-    ["--delete"],
-    ["--apply"],
-    ["--nope"],
-  ]) {
+const pasted = "ghp_pastedvalue";
+const REFUSED_ARGV = [
+  [`--token=${pasted}`],
+  ["--token", pasted],
+  [pasted],
+  ["--fix"],
+  ["--delete"],
+  ["--apply"],
+  ["--nope"],
+];
+const REFUSAL = /refusing --token|refusing --(fix|delete|apply)|unknown argument|positional/;
+
+test("refuses a token, a write flag or any other argument on argv before any request", async () => {
+  for (const args of REFUSED_ARGV) {
+    // GH_TOKEN is set, so only the argv refusal can stop the requests.
+    const { code, calls, stdout, stderr } = await verify(passing(), { argv: args });
+    assert.equal(code, 2, args.join(" "));
+    assert.equal(calls.length, 0, `a request was made for ${args.join(" ")}`);
+    assert.equal(stdout, "", args.join(" "));
+    assert.match(stderr, REFUSAL, args.join(" "));
+    assert.ok(!stderr.includes(pasted), `argv value echoed for ${args.join(" ")}`);
+  }
+});
+
+test("the CLI refuses the same arguments, without echoing them", () => {
+  for (const args of REFUSED_ARGV) {
     // No GH_TOKEN in the child's environment, so it cannot reach GitHub either way.
     const result = spawnSync(process.execPath, [script, ...args], {
       encoding: "utf8",
@@ -359,6 +439,8 @@ test("refuses a token, a write flag or any other argument on argv, without echoi
     });
     assert.equal(result.status, 2, args.join(" "));
     assert.equal(result.stdout, "", args.join(" "));
+    assert.match(result.stderr, REFUSAL, args.join(" "));
+    assert.doesNotMatch(result.stderr, /GH_TOKEN is required/, args.join(" "));
     assert.ok(!result.stderr.includes(pasted), `argv value echoed for ${args.join(" ")}`);
   }
 });
