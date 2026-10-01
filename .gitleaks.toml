@@ -74,6 +74,41 @@ secretGroup = 1
 keywords = ["token=", "jwt="]
 
 # ---------------------------------------------------------------------------
+# Signing material for the dApp Store and Solana work (#2974, #2995). The paths
+# are git-ignored too; these rules catch the contents if a copy lands elsewhere.
+# Canaries for all three: scripts/gitleaks-baseline.test.mjs.
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "gogocash-android-keystore-password"
+description = "Android keystore or key password (EAS credentials.json, Gradle signing config)"
+# Matches "keystorePassword": "...", keyPassword: '...', storePassword '...'
+# (Groovy) and KEYSTORE_PASSWORD="...". The value must be quoted, so a getenv()
+# call never matches. "$VAR" references are not reported: the upstream default
+# allowlist (useDefault) drops them, and this file's $VAR entry is a second layer.
+regex = '''(?i)\b(?:android_)?(?:keystore|store|key)_?password\b["']?\s*[:=]?\s*["']([^"'\s]{6,})["']'''
+secretGroup = 1
+keywords = ["password"]
+
+[[rules]]
+id = "gogocash-solana-keypair-json"
+description = "Solana keypair file contents: a JSON array of exactly 64 byte values"
+# The format solana-keygen, Anchor and keygen scripts write: a 32-byte seed
+# plus the 32-byte public key. 8-byte discriminators and 32-byte seeds or
+# public keys do not match.
+regex = '''\[\s*(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\s*,\s*){63}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\s*\]'''
+
+[[rules]]
+id = "gogocash-solana-secret-key-base58"
+description = "Base58 64-byte Solana secret key assigned to a key-like name"
+# A base58 64-byte key is 86-89 characters. Transaction signatures have the
+# same length but are public, so only a value assigned to a secret-looking name
+# (SOLANA_*_KEYPAIR=..., "secretKey": "...") matches.
+regex = '''(?i)\b[a-z0-9_]*(?:secret[_-]?key|private[_-]?key|keypair)\b["']?\s*[:=]\s*["']?([1-9A-HJ-NP-Za-km-z]{86,89})\b'''
+secretGroup = 1
+keywords = ["secret", "private", "keypair"]
+
+# ---------------------------------------------------------------------------
 # Allowlist — every entry below was manually verified NON-secret on 2026-07-24
 # (issue #539). A baseline `gitleaks dir .` produced 28 hits; all were fixtures,
 # placeholders, client config, or public identifiers — no real credential.

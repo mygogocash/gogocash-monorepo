@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -425,4 +425,148 @@ test("#1760: secret-scan fails loudly when the config is missing", () => {
   const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
   const script = pkg.scripts["secret-scan"];
   assert.match(script, /test -f \.gitleaks\.toml/);
+});
+
+/**
+ * #2974 / #2995 — signing material for the dApp Store and Solana work.
+ *
+ * `eas build --local` with `credentialsSource: local` reads apps/app/credentials.json,
+ * which holds the keystore passwords in plaintext, next to a keystore file in the
+ * shared working tree. Solana tooling writes 64-byte secret keys as JSON arrays or
+ * base58 strings. None of these may ever be committable or pass the scan. Fixtures
+ * are generated at runtime so this file never holds a scannable value itself.
+ */
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+function base58(bytes) {
+  let value = BigInt(`0x${Buffer.from(bytes).toString("hex")}`);
+  let out = "";
+  while (value > 0n) {
+    out = BASE58_ALPHABET[Number(value % 58n)] + out;
+    value /= 58n;
+  }
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    out = `1${out}`;
+  }
+  return out;
+}
+
+function scanCanaryFiles(files) {
+  const root = mkdtempSync(join(tmpdir(), "gitleaks-signing-canary-"));
+  temporaryRoots.push(root);
+  const reportPath = join(root, "report.json");
+  const fixtureConfig = join(root, ".gitleaks.toml");
+  cpSync(configPath, fixtureConfig);
+
+  git(root, "init", "-q", "--initial-branch=main");
+  for (const [name, body] of Object.entries(files)) {
+    writeFileSync(join(root, name), body, { mode: 0o600 });
+  }
+  git(root, "add", ".");
+  git(root, "commit", "-q", "-m", "canary");
+
+  const result = spawnSync(
+    "gitleaks",
+    [
+      "git",
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      fixtureConfig,
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+      "--log-opts=HEAD",
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(result.error, undefined, `gitleaks did not start: ${result.error}`);
+  return {
+    status: result.status,
+    output: `${result.stdout}${result.stderr}`,
+    report: JSON.parse(readFileSync(reportPath, "utf8")),
+  };
+}
+
+function assertReported(report, file, ruleId) {
+  assert.ok(
+    report.some(
+      (finding) =>
+        finding.File === file && finding.RuleID === ruleId && finding.Secret === "REDACTED",
+    ),
+    `${file} must be reported by ${ruleId}, redacted; got ${JSON.stringify(
+      report.map((finding) => [finding.File, finding.RuleID]),
+    )}`,
+  );
+}
+
+test("#2974: keystores, local EAS credentials and Solana keypairs are git-ignored", () => {
+  const mustBeIgnored = [
+    "apps/app/credentials.json",
+    "apps/app/credentials/android/keystore.jks",
+    "apps/app/dappstore-release.jks",
+    "dappstore-upload.keystore",
+    "apps/app/credentials/ios/dist-cert.p12",
+    "release-signing.p12",
+    "deployer-keypair.json",
+    "apps/api/fee-payer.keypair.json",
+  ];
+  const notIgnored = mustBeIgnored.filter(
+    (path) =>
+      spawnSync("git", ["check-ignore", "-q", "--no-index", path], { cwd: repoRoot }).status !== 0,
+  );
+  assert.deepEqual(notIgnored, [], `must be git-ignored: ${notIgnored.join(", ")}`);
+});
+
+test("regression canary > Android keystore passwords are caught (#2974)", () => {
+  const password = () => randomUUID().replaceAll("-", "").slice(0, 20);
+  const credentials = {
+    android: {
+      keystore: {
+        keystorePath: "credentials/android/keystore.jks",
+        keystorePassword: password(),
+        keyAlias: "upload",
+        keyPassword: password(),
+      },
+    },
+  };
+  const { status, output, report } = scanCanaryFiles({
+    "credentials.json.txt": `${JSON.stringify(credentials, null, 2)}\n`,
+    "signing.gradle": `storePassword '${password()}'\n`,
+  });
+
+  assert.equal(status, 1, `expected leak exit 1, got ${status}\n${output}`);
+  assertReported(report, "credentials.json.txt", "gogocash-android-keystore-password");
+  assertReported(report, "signing.gradle", "gogocash-android-keystore-password");
+});
+
+test("regression canary > a Solana secret key is caught as a JSON array or base58 (#2974)", () => {
+  const { status, output, report } = scanCanaryFiles({
+    "devnet-wallet.json.txt": `${JSON.stringify([...randomBytes(64)])}\n`,
+    "settings.txt": `SOLANA_CLAIM_AUTHORITY_KEYPAIR=${base58(randomBytes(64))}\n`,
+  });
+
+  assert.equal(status, 1, `expected leak exit 1, got ${status}\n${output}`);
+  assertReported(report, "devnet-wallet.json.txt", "gogocash-solana-keypair-json");
+  assertReported(report, "settings.txt", "gogocash-solana-secret-key-base58");
+});
+
+test("#2974: public keys, short byte arrays and env references are not flagged", () => {
+  const { status, output } = scanCanaryFiles({
+    "deployment.json.txt": `${JSON.stringify(
+      {
+        programId: base58(randomBytes(32)),
+        publicKey: base58(randomBytes(32)),
+        discriminator: [...randomBytes(8)],
+        seed: [...randomBytes(32)],
+      },
+      null,
+      2,
+    )}\n`,
+    "eas-env.txt": 'keystorePassword: "$ANDROID_KEYSTORE_PASSWORD"\n',
+  });
+
+  assert.equal(status, 0, `public data and env references must not be flagged\n${output}`);
 });
