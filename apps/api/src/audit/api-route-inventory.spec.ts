@@ -841,6 +841,28 @@ describe('API route inventory', () => {
     ).toMatchObject({ classification: 'role-gated' });
   });
 
+  it('flags the routes that verify a signature over the raw body (#3039)', () => {
+    // The cutover's inbound hold must store these requests byte-exact.
+    expect(inventory.schema).toBe('gogocash.api-route-inventory.v2');
+    expect(
+      inventory.routes
+        .filter((route) => route.raw_body)
+        .map((route) => `${route.method} ${route.path}`),
+    ).toEqual([
+      'GET /ads/rewarded/ssv',
+      'POST /ads/rewarded/ssv',
+      'POST /commerce/payments/stripe/webhook',
+      'POST /customer-billing/webhooks/revenuecat',
+      'POST /spend/bank-link/callbacks',
+      'POST /v1/partner/events',
+      'POST /webhooks/facebook-messenger',
+      'POST /webhooks/line-messaging',
+    ]);
+    expect(
+      findRoute(inventory, 'GET', '/webhooks/facebook-messenger').raw_body,
+    ).toBe(false);
+  });
+
   it('classifies Sponsor Partner Connect + Quest-board routes (#2464/#2465/#2467)', () => {
     expect(findRoute(inventory, 'POST', '/v1/partner/events')).toMatchObject({
       classification: 'public',

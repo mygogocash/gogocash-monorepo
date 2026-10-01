@@ -22,6 +22,7 @@ import { CreateRewardedAdPermitDto } from './dto/create-rewarded-ad-permit.dto';
 import { isRewardedAdsEnabled } from './rewarded-ads-enabled';
 import { extractSsvQueryString, RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
+import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
 
 @ApiTags('ads')
 @Controller('ads/rewarded')
@@ -66,6 +67,7 @@ export class RewardedAdsController {
     return this.rewardedAds.getStatus(this.requireUserId(req));
   }
 
+  @ConsumesRawBody()
   @Get('ssv')
   @HttpCode(200)
   @UseGuards(RateLimitGuard)
@@ -82,6 +84,7 @@ export class RewardedAdsController {
     return this.handleSsv(req);
   }
 
+  @ConsumesRawBody()
   @Post('ssv')
   @HttpCode(200)
   @UseGuards(RateLimitGuard)

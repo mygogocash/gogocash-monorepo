@@ -56,6 +56,7 @@ import { isSpendParseFail, parseSpendUpload } from './mappers/parse-spend-file';
 import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
+import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
 
 /** The two mappers `parseSpendUpload` uses for a photograph. */
 const SLIP_MAPPERS: ReadonlySet<string> = new Set(['slip_qr', 'slip_ocr']);
@@ -446,6 +447,7 @@ export class SpendBankLinkCallbackController {
 
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30, key: 'spend:bank-link-callback' })
+  @ConsumesRawBody()
   @Post('callbacks')
   handleCallback(
     @Body() body: Record<string, unknown>,

@@ -8,11 +8,13 @@ import {
   Req,
 } from '@nestjs/common';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
+import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
 
 @Controller('customer-billing/webhooks')
 export class RevenueCatWebhookController {
   constructor(private readonly webhooks: RevenueCatWebhookService) {}
 
+  @ConsumesRawBody()
   @Post('revenuecat')
   @HttpCode(200)
   handleRevenueCatWebhook(

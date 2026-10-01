@@ -41,6 +41,7 @@ import {
   UpdateShopDto,
   UpsertCartItemDto,
 } from './dto/catalog.dto';
+import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
 
 type RequestUser = {
   userId?: string;
@@ -350,6 +351,7 @@ export class AdminCommerceController {
 export class CommercePaymentsController {
   constructor(private readonly commerceService: CommerceService) {}
 
+  @ConsumesRawBody()
   @Post('stripe/webhook')
   handleStripeWebhook(
     @Req() req: { rawBody?: Buffer; body?: unknown },
