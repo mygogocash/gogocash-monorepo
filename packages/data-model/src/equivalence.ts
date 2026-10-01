@@ -77,11 +77,10 @@ const TYPE_NAMES: ReadonlyMap<number, keyof typeof BSON_TYPE> = new Map(
 const OPTION_PATH =
   /^[A-Za-z_$][A-Za-z0-9_$-]*(\[\])*(\.[A-Za-z_$][A-Za-z0-9_$-]*(\[\])*)*$/;
 const OPTION_SEGMENT = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
-// A name reported as itself looks like schema: an identifier of at most 64
-// characters that is not an all-hex id. Anything else (digits, '@', '.',
-// non-ASCII, invalid UTF-8, hex ids) may be a value and renders as <key:i>.
+// A name reported as itself looks like schema (see schemaLike). Anything else
+// may be a value and renders as <key:i>.
 const SCHEMA_NAME = /^[A-Za-z_$][A-Za-z0-9_$-]{0,63}$/;
-const HEX_ID = /^[0-9A-Fa-f]{16,}$/;
+const HEX_RUN = /[0-9A-Fa-f]{12,}/;
 
 interface Side {
   readonly bytes: Uint8Array;
@@ -265,16 +264,56 @@ function fields(bytes: Uint8Array, elements: readonly BsonElement[]): Field[] {
 }
 
 /**
+ * Whether a name reads like schema rather than a value (ADR-0001): an ASCII
+ * identifier of at most 64 characters with fewer than four digits (phone
+ * numbers, dates), no run of 12 or more hex characters once '-' and '_' are
+ * dropped (ObjectIds, UUIDs, LINE user ids, with or without a prefix) and no
+ * word that looks random (Firebase uids, nanoids, API ids). A heuristic: it
+ * errs towards <key:i>, never towards printing.
+ */
+function schemaLike(name: string): boolean {
+  return (
+    SCHEMA_NAME.test(name) &&
+    (name.match(/[0-9]/g)?.length ?? 0) < 4 &&
+    !HEX_RUN.test(name.replace(/[-_]/g, "")) &&
+    !name.split(/[-_$]+/).some(randomWord)
+  );
+}
+
+/**
+ * A word of 8 or more characters looks random when it switches between lower
+ * case, upper case and digits often (camelCase switches about twice a word;
+ * a random token about every other character), or when under a fifth of its
+ * letters are vowels. The word holds only [A-Za-z0-9] (see schemaLike).
+ */
+function randomWord(word: string): boolean {
+  if (word.length < 8) return false;
+  const charClass = (i: number): number => {
+    const code = word.charCodeAt(i);
+    return code >= 0x61 ? 0 : code >= 0x41 ? 1 : 2;
+  };
+  let switches = 0;
+  for (let i = 1; i < word.length; i += 1) {
+    if (charClass(i) !== charClass(i - 1)) switches += 1;
+  }
+  const letters = word.replace(/[0-9]/g, "");
+  const vowels = letters.replace(/[^aeiouyAEIOUY]/g, "").length;
+  return (
+    switches / (word.length - 1) >= (word.length >= 20 ? 0.35 : 0.45) ||
+    vowels < letters.length / 5
+  );
+}
+
+/**
  * A value-like name renders as its position in the document that holds it:
  * side a for a field both sides hold, otherwise the side that has it.
  */
 function fieldLocation(parent: Location, field: Field): Location {
-  const segment =
-    !SCHEMA_NAME.test(field.name) || HEX_ID.test(field.name)
-      ? `<key:${field.ordinal}>`
-      : field.occurrence > 1
-        ? `${field.name}~${field.occurrence}`
-        : field.name;
+  const segment = !schemaLike(field.name)
+    ? `<key:${field.ordinal}>`
+    : field.occurrence > 1
+      ? `${field.name}~${field.occurrence}`
+      : field.name;
   const spellable = parent.pattern !== null && OPTION_SEGMENT.test(field.name);
   return {
     path: parent.path === "" ? segment : `${parent.path}.${segment}`,

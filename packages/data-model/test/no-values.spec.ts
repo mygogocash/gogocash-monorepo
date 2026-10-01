@@ -39,11 +39,32 @@ const LEAKS = [
   "424242.5",
   "1234567890123",
 ];
-// Field names that are really values: an email, a phone number and a hex id.
+// Field names that are really values: an email, phone numbers, hex ids with
+// and without a prefix, a UUID, a LINE user id, a Firebase-style uid, a nanoid
+// and a Stripe-style id.
 const VALUE_LIKE_NAMES = [
   "alice@example.test",
   "0812345678",
+  "c0812345678",
   "5f1d7c3e9b1e8a0012345678",
+  "user_5f1d7c3e9b1e8a0012345678",
+  "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  "U4af4980629aaaabbbbccccddddeeee00",
+  "Xq3kP9vLmN2bR7tY8wZ1aB4cD5eF",
+  "V1StGXR8_Z5jdHi6B-myT",
+  "cus_NffrFeUfNV2Hib",
+];
+// Real GoGoCash schema names, which must still print as themselves.
+const SCHEMA_NAMES = [
+  "joinedStairSequenceBonusAt",
+  "isRedirectedFromBrowser",
+  "conflictedMyCashbackIds",
+  "payout_correction_previous_account_number",
+  "verified_phone_e164",
+  "body_sha256",
+  "mycashback_id",
+  "dateOfBirth",
+  "isReSeller",
 ];
 
 const MONEY: EquivalenceOptionsV1 = { numericNormalizedPaths: ["amount"] };
@@ -191,10 +212,11 @@ describe("value-free output", () => {
         equivalentV1(doc(int32(name, 1)), doc(int32(name, 2))).diffs[0]?.path,
       ).toBe("<key:0>");
     }
-    expect(
-      equivalentV1(doc(int32("user_id", 1)), doc(int32("user_id", 2))).diffs[0]
-        ?.path,
-    ).toBe("user_id");
+    for (const name of ["user_id", ...SCHEMA_NAMES]) {
+      expect(
+        equivalentV1(doc(int32(name, 1)), doc(int32(name, 2))).diffs[0]?.path,
+      ).toBe(name);
+    }
     expect(
       equivalentV1(doc(int32("$date", 1)), doc(int32("$date", 2))).diffs[0]
         ?.path,

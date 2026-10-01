@@ -120,16 +120,34 @@ A diff carries a path, a kind and two type names, never a value. Paths are
 built so that field names which are really values do not leak either:
 
 - The root document is the empty path `''`.
-- A schema-like name (an identifier of at most 64 characters, matching
-  `[A-Za-z_$][A-Za-z0-9_$-]*`, that is not an all-hex id of 16 or more
-  characters) is written as itself, joined with `.`.
+- A schema-like name is written as itself, joined with `.`. A name is
+  schema-like when all of these hold:
+  - it is an identifier of at most 64 characters matching
+    `[A-Za-z_$][A-Za-z0-9_$-]*`;
+  - it has fewer than four digits;
+  - with `-` and `_` removed, it has no run of 12 or more hex characters;
+  - no word of 8 or more characters between `-`, `_` and `$` looks random.
+    A word looks random when it switches between lower case, upper case and
+    digits at 45% or more of its character boundaries (35% for words of 20 or
+    more characters), or when fewer than a fifth of its letters are vowels
+    (`aeiouy`).
 - The second and later occurrences of a duplicated name get a `~k` suffix:
   `a`, `a~2`, `a~3`.
 - An array position is written `[i]`, from its position, not its stored key.
-- Every other name (digits only, containing `@` or `.`, non-ASCII, invalid
-  UTF-8, a hex id) is written `<key:i>`, where `i` is the field's position in
-  its document. The position is taken from `a` when both sides hold the field,
-  and from the side that holds it otherwise.
+- Every other name is written `<key:i>`, where `i` is the field's position in
+  its document. This covers digits, `@` or `.`, non-ASCII, invalid UTF-8,
+  ObjectIds, UUIDs, LINE user ids and phone numbers (with or without a
+  prefix), and random tokens such as Firebase uids and nanoids. The position
+  is taken from `a` when both sides hold the field, and from the side that
+  holds it otherwise.
+
+The schema-like test is a heuristic, and it errs towards `<key:i>`. When this
+ADR was written it kept all 1468 property names declared in
+`apps/api/src/**/*.schema.ts` readable. Its tests pin real schema names and
+identifier shapes. A value that reads like a
+word can still print, for example a short referral code or a lowercase handle.
+Treat diff paths as operational metadata, not as proof that no identifier is
+present.
 
 Walker errors carry an error code and a byte offset only.
 
