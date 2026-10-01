@@ -33,6 +33,14 @@ The mint and click-out family is `POST /affiliate/tracking-link`,
 - **Session refresh.** The server exempts `POST /auth/refresh` (#3040). As a
   second line of defence, the app keeps the session if a refresh is refused
   for maintenance.
+- **Reads that use POST (open item for #3040).** The app loads some account
+  data with POST: `POST /withdraw/check` (the wallet balance),
+  `POST /withdraw/list-check`, `POST /withdraw/check-my-cashback`,
+  `POST /withdraw/preview-fee`, `POST /withdraw/coupons/lookup` and
+  `POST /offer/my-offers`. A rule that refuses every non-GET refuses these
+  too, and members cannot see their balance during the window. #3040 should
+  exempt each one that it confirms is read-only. Until then, the app shows the
+  maintenance sentence with **Try again** in place of the data.
 
 ## What the app shows
 
@@ -47,8 +55,10 @@ overlay catalogs:
 | Shop Now: mint, mint status poll, Xtra click, manual click | The redirect wall shows the maintenance sentence and a **Try again** button. The member stays on the shop, and no Error Tracking issue is opened. |
 | GoGoLink                                                   | Unchanged. The existing "please try again" toast already fits.                                                                                    |
 | Withdraw, and saving a payout method                       | Inline maintenance copy. The Withdraw or Save button is the retry, and no Error Tracking issue is opened.                                         |
+| Account data loads (wallet balance, transactions, offers)  | The load's error state shows the maintenance sentence, never the server's English, with **Try again**.                                            |
 | Profile: Personal Information save and account settings    | Maintenance copy. The form keeps what the member typed, so tapping Save again is the retry.                                                       |
 | Session refresh                                            | The member stays signed in. The request that needed the refresh fails with the maintenance refusal, so its screen shows the handling above.       |
+| Background polls and loaders (Terms status, catalog)       | Treated as expected, like offline or an expired session, so no Error Tracking issue is opened.                                                    |
 
 ## OTA or native build
 

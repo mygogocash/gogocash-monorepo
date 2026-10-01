@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createMobileApiClient } from "@mobile/api/client";
 import type { MobileSessionStore } from "@mobile/auth/session";
+import { isExpectedClientException } from "@mobile/observability/exceptionIdentity";
 
 /**
  * #3041 — a refresh refused for maintenance is not a verdict on the session.
@@ -113,6 +114,26 @@ describe("createMobileApiClient refresh during maintenance (#3041)", () => {
       });
     }
     expect(invalidateSession).not.toHaveBeenCalled();
+  });
+
+  // Before #3041 this path threw a 401, which poll sites treat as expected.
+  // The maintenance refusal it throws now must stay off Error Tracking too, or
+  // the legal gate's 60 s poll reports every member whose token expired in
+  // the window.
+  it("throws a refusal that poll and loader sites keep off Error Tracking", async () => {
+    const client = createMobileApiClient({
+      baseUrl: BASE_URL,
+      fetchImpl: fetchAnswering(MAINTENANCE_REFRESH) as unknown as typeof fetch,
+      invalidateSession: vi.fn(async () => {}),
+      sessionStore: createSessionStore(),
+    });
+
+    const error = await client
+      .get("/legal-documents/terms/acceptance-status")
+      .catch((rejection: unknown) => rejection);
+
+    expect(error).toMatchObject({ code: "MAINTENANCE", status: 503 });
+    expect(isExpectedClientException(error)).toBe(true);
   });
 
   it("keeps the session on a multipart request", async () => {

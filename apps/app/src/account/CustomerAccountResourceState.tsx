@@ -4,7 +4,9 @@ import { IntlContext, type MessageDescriptor } from "react-intl";
 import { ToastContext } from "@mobile/hooks/useToast";
 
 import { ApiError } from "@mobile/api/client";
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import type { CustomerAccountResourceResult } from "@mobile/account/customerAccountResource";
 
@@ -200,12 +202,23 @@ export function CustomerAccountResourceState({
                 "Your account details aren't available right now. Please try again later or contact support.",
               id: "mobileResourceDisabledBody",
             })
-          : resource.status === "error" && resource.error instanceof ApiError && resource.error.message
-            ? resource.error.message
-            : format({
-                defaultMessage: "GoGoCash could not load your {label}.",
-                id: "mobileResourceErrorBody",
+          : resource.status === "error" && isMaintenanceError(resource.error)
+            ? // #3041 — the maintenance body is fixed English that clients must
+              // never show (MaintenanceErrorBody). Several of these loads are
+              // POSTs (/withdraw/check), which a window refuses too, so the
+              // member reads our own translated sentence; "Try again" stays.
+              format({
+                defaultMessage: toastErrorMessages.maintenance,
+                id: "mobileMaintenanceBreak",
               })
+            : resource.status === "error" &&
+                resource.error instanceof ApiError &&
+                resource.error.message
+              ? resource.error.message
+              : format({
+                  defaultMessage: "GoGoCash could not load your {label}.",
+                  id: "mobileResourceErrorBody",
+                })
       }
       embedded={embedded}
       title={
