@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "source_sha": "d992ff1d454f30c0bd7cc923120afc5aa4421cf0",
-  "config_sha256": "db6a5c8282ecf4c3bb8a779e706806a9af66debdbe4f7d665f92f312b2c05d57",
+  "source_sha": "b8275a452f853f11bd643efd5611ebaf75aa9f61",
+  "config_sha256": "d4a89a5ebb810a0ea95f977ad3e049ab5a2478424e6ca92387f79757d730e323",
   "scanner": {
     "name": "gitleaks",
     "version": "8.30.1"
@@ -13,7 +13,7 @@
     "confirmed_active_provider_credential": "same day",
     "all_other_confirmed_rotation_or_restriction": "within 7 days"
   },
-  "classified_at": "2026-09-26",
+  "classified_at": "2026-10-01",
   "fingerprints": [
     {
       "fingerprint": "0239707d2cc6ffc9e3aec0d990f12da3a4491b96:README.md:generic-api-key:5",

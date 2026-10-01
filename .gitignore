@@ -28,6 +28,19 @@ apps/app/.bundle-measure/
 !.env.e2e.example
 !.env.railway.production.example
 
+# Signing material (#2974, #2995). `eas build --local` with `credentialsSource:
+# local` reads apps/app/credentials.json, which holds keystore passwords in
+# plaintext, next to the keystore itself. Solana tools write 64-byte secret
+# keys as <name>-keypair.json. None of these may ever be committable;
+# .gitleaks.toml also catches their contents (gitleaks-baseline.test.mjs).
+apps/app/credentials.json
+apps/app/credentials/
+*.jks
+*.keystore
+*.p12
+*-keypair.json
+*.keypair.json
+
 # Railway variable dumps — plaintext connection strings, API keys and JWT secrets.
 # Generated when exporting service variables; never commit (this repo is public).
 vars-*.json
