@@ -46,9 +46,16 @@ const workflowStepScript = (body, stepName) => {
   const lines = body.split('\n');
   const start = lines.indexOf(`      - name: ${stepName}`);
   assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
-  assert.equal(lines[start + 1], '        run: |', `${stepName} must be a shell run step`);
+  // A step-level env: block (its entries and comments) may sit between the
+  // name and the script; the caller supplies those values itself.
+  let runAt = start + 1;
+  if (lines[runAt] === '        env:') {
+    runAt += 1;
+    while (runAt < lines.length && lines[runAt].startsWith('          ')) runAt += 1;
+  }
+  assert.equal(lines[runAt], '        run: |', `${stepName} must be a shell run step`);
   const script = [];
-  for (const line of lines.slice(start + 2)) {
+  for (const line of lines.slice(runAt + 1)) {
     if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
     assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
     script.push(line.slice(10));
