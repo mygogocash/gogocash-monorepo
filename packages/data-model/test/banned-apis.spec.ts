@@ -20,14 +20,22 @@ interface Hit {
 }
 
 const EVERYWHERE: readonly [string, RegExp][] = [
-  ["JSON.stringify", /\bJSON\s*(?:\.\s*stringify\b|\[\s*['"`]stringify)/],
+  // Any use of JSON except JSON.parse: aliasing or destructuring JSON is how
+  // stringify would slip past a call-shaped pattern.
+  [
+    "JSON.stringify",
+    /\bJSON\b(?!\s*(?:\?\.|\.)\s*parse\b|\s*(?:\?\.)?\s*\[\s*['"`]parse['"`]\s*\])/,
+  ],
   ["stableValue", /\bstableValue\b/],
   ["checksumRows", /\bchecksumRows\b/],
   ["bsonDocumentChecksum", /\bbsonDocumentChecksum\b/],
   // EJSON is relaxed unless told otherwise, so only `relaxed: false` passes.
   ["relaxed EJSON", /\brelaxed\s*:\s*true\b/],
   // Destructuring or aliasing EJSON, or indexing it, hides the call's options.
-  ["relaxed EJSON", /=\s*EJSON\b(?!\s*\.)|\bEJSON\s*\[/],
+  [
+    "relaxed EJSON",
+    /=\s*EJSON\b(?!\s*\.)|\bEJSON\s*(?:\?\.)?\s*\[|\bEJSON\s+as\b/,
+  ],
 ];
 
 // The relation itself reads bytes only: no parser, no decoder. Other src/
@@ -36,10 +44,15 @@ const RELATION_FILES = new Set(["bson-walk.ts", "equivalence.ts"]);
 const RELATION_ONLY: readonly [string, RegExp][] = [
   ["relation file imports bson or mongodb", /['"](?:bson|mongodb)['"]/],
   ["relation file decodes", /\bTextDecoder\b|\bdeserialize\s*\(/],
+  // A sibling module could decode on the relation's behalf.
+  [
+    "relation file imports outside bson-walk",
+    /['"]\.\.?\/(?!bson-walk(?:\.ts)?['"])[^'"]*['"]/,
+  ],
 ];
 
 const EJSON_CALL =
-  /\bEJSON\s*\.\s*(?:stringify|serialize|parse|deserialize)\s*\(/g;
+  /\bEJSON\s*\??\.\s*(?:stringify|serialize|parse|deserialize)\s*\(/g;
 const RELAXED_FALSE = /\brelaxed\s*:\s*false\b/;
 
 /** The argument text of the call whose '(' sits at `open`, or null if unclosed. */
@@ -66,18 +79,24 @@ function scanSource(text: string, file: string): string[] {
   return [...new Set(hits)];
 }
 
-function sourceFiles(dir: string): string[] {
+const TYPESCRIPT = /\.[cm]?tsx?$/;
+
+function allFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return entry.isFile() && entry.name.endsWith(".ts") ? [path] : [];
+    if (entry.isDirectory()) return allFiles(path);
+    return entry.isFile() ? [path] : [];
   });
 }
 
 function scanDirectory(dir: string): { files: number; hits: Hit[] } {
-  const files = sourceFiles(dir);
+  const files = allFiles(dir);
   const hits = files.flatMap((path) => {
     const file = relative(dir, path);
+    // tsc and the bundler compile .tsx/.mts/.cts too; anything else is never scanned.
+    if (!TYPESCRIPT.test(file)) {
+      return [{ file, rule: "non-TypeScript file in src" }];
+    }
     return scanSource(readFileSync(path, "utf8"), file).map((rule) => ({
       file,
       rule,
@@ -143,6 +162,38 @@ describe("banned-API scanner", () => {
       "relaxed EJSON",
     ],
     [
+      "ejson-as.ts",
+      "import { EJSON as E } from 'bson';\nexport const s = E.stringify(doc);",
+      "relaxed EJSON",
+    ],
+    [
+      "ejson-optional.ts",
+      "export const s = EJSON?.stringify(doc);",
+      "relaxed EJSON",
+    ],
+    [
+      "json-alias.ts",
+      "const J = JSON;\nexport const s = J.stringify(doc);",
+      "JSON.stringify",
+    ],
+    [
+      "json-destructure.ts",
+      "const { stringify } = JSON;\nexport const s = stringify(doc);",
+      "JSON.stringify",
+    ],
+    [
+      "json-optional.ts",
+      "export const s = JSON?.stringify(doc);",
+      "JSON.stringify",
+    ],
+    ["helper.tsx", "export const s = JSON.stringify(doc);", "JSON.stringify"],
+    ["helper.mts", "export const s = JSON.stringify(doc);", "JSON.stringify"],
+    [
+      "equivalence.ts",
+      "import { decode } from './decode';",
+      "relation file imports outside bson-walk",
+    ],
+    [
       "nested/deep.ts",
       "export const s = JSON.stringify(doc);",
       "JSON.stringify",
@@ -189,9 +240,27 @@ describe("banned-API scanner", () => {
       "import { EJSON } from 'bson';",
       "export const n = stableValues + checksumRowsCount;",
       "export const p = JSON['parse'](text);",
+      "export const p = JSON.parse(text);",
+      "export const p = JSON?.parse(text);",
     ]) {
       expect(scanSource(text, "archive/reader.ts")).toEqual([]);
     }
+    for (const text of [
+      "import { walkDocument } from './bson-walk';",
+      'import type { BsonElement } from "./bson-walk";',
+    ]) {
+      expect(scanSource(text, "equivalence.ts")).toEqual([]);
+    }
+  });
+
+  it("flags a src/ file that is not TypeScript, so the scan cannot be skipped", () => {
+    const dir = join(planted, "non-ts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "helper.js"), "export const s = 1;");
+    expect(scanDirectory(dir).hits).toContainEqual({
+      file: "helper.js",
+      rule: "non-TypeScript file in src",
+    });
   });
 });
 
