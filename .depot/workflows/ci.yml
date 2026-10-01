@@ -287,6 +287,8 @@ jobs:
       - run: npm run test -w @gogocash/data-model
       - run: npm run typecheck -w @gogocash/money
       - run: npm run test -w @gogocash/money
+      - run: npm run typecheck -w @gogocash/db
+      - run: npm run test -w @gogocash/db
 
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
