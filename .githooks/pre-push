@@ -240,6 +240,8 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · brand-shell tests'          npm run test -w @gogocash/brand-shell
   run 'pkg  · data-model typecheck'       npm run typecheck -w @gogocash/data-model
   run 'pkg  · data-model tests'           npm run test -w @gogocash/data-model
+  run 'pkg  · money typecheck'            npm run typecheck -w @gogocash/money
+  run 'pkg  · money tests'                npm run test -w @gogocash/money
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
@@ -276,6 +278,10 @@ run 'repo · dependency hygiene' npm run test:dependency-hygiene
 # SECURITY=1 trigger covers a lockfile change, so gating this on touched paths
 # would let a dependency bump retire the analysis silently.
 run 'repo · DoS acceptance' npm run test:dos-acceptance
+
+# Repo-wide too: the float8::numeric ban's targets (migration SQL, the
+# sync-bridge and scripts/migration) sit outside every path filter above.
+run 'repo · migration SQL' npm run test:migration-sql
 
 # Catches the dead exports that used to fail the `dead-code scan` gate.
 run 'repo · dead code'    npm exec -- knip --no-progress

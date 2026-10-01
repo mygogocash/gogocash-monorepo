@@ -95,6 +95,8 @@
     "check:hidden-code": "node scripts/check-hidden-code.mjs",
     "test:hidden-code": "node --test scripts/check-hidden-code.test.mjs",
     "check:hidden-code:branches": "node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/",
+    "check:migration-sql": "node scripts/check-migration-sql.mjs",
+    "test:migration-sql": "node --test scripts/check-migration-sql.test.mjs",
     "security:sweep-hidden-payload": "node scripts/security/sweep-hidden-payload.mjs",
     "test:sweep-hidden-payload": "node --test scripts/security/sweep-hidden-payload.test.mjs",
     "check:branch-protection": "node scripts/security/check-branch-protection.mjs",

@@ -775,7 +775,7 @@ test('ci.yml runs the standalone packages suites', () => {
   // Scoped to the packages job: a step moved into a job that never runs on a
   // packages/** change must not satisfy this pin.
   const job = jobBlock(ci, 'packages');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money']) {
     assert.match(
       job,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -814,7 +814,7 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model', '@gogocash/money']) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -826,6 +826,28 @@ test('pre-push runs the standalone packages suites', () => {
       `pre-push must typecheck ${workspace}`,
     );
   }
+});
+
+test('the float8::numeric migration-SQL ban runs in a gate (#3047)', () => {
+  // No migration SQL is tracked yet, so a ban that nothing runs would stay
+  // green until the first lossy cast shipped. Repo-wide, not path-filtered:
+  // its targets sit outside packages/** (apps/sync-bridge, scripts/migration).
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(
+    manifest.scripts['test:migration-sql'] ?? '',
+    /scripts\/check-migration-sql\.test\.mjs/,
+    'package.json must expose test:migration-sql',
+  );
+  assert.match(
+    jobBlock(read(CI), 'repo-wide'),
+    /npm run test:migration-sql/,
+    'repo-wide must run the migration-SQL ban',
+  );
+  assert.match(
+    stripComments(read(PRE_PUSH)),
+    /npm run test:migration-sql/,
+    'pre-push must run the migration-SQL ban',
+  );
 });
 
 test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
