@@ -9,6 +9,7 @@ import {
   describePlayIntegrityMode,
   playIntegrityDecoderAlarm,
 } from '../play-integrity/play-integrity-mode';
+import { describeMaintenanceMode } from './maintenance-mode';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -46,6 +47,8 @@ export function runBootstrapPreflight(): {
  * Integrity would take every other route down with it.
  */
 export function runHttpBootstrapPreflight(): void {
+  // HTTP only: the maintenance guard refuses requests; the worker serves none.
+  Logger.log(describeMaintenanceMode(), 'Bootstrap');
   Logger.log(describePlayIntegrityMode(), 'Bootstrap');
   Logger.log(describePlayIntegrityBlockSignals(), 'Bootstrap');
   Logger.log(describePlayIntegrityCertDigests(), 'Bootstrap');
