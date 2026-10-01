@@ -1738,6 +1738,9 @@ test('DevSecOps fails a lane push that no merge or promotion could produce', () 
   const provenance = jobBlock(w, 'provenance');
   assert.match(provenance, /node scripts\/check-commit-provenance\.mjs/);
   assert.match(provenance, /node --test scripts\/check-commit-provenance\.test\.mjs/);
+  // #3043: the ledger signature check rides the same job, on every PR and lane push.
+  assert.match(provenance, /node --test scripts\/check-migration-ledger\.test\.mjs/);
+  assert.match(provenance, /node scripts\/check-migration-ledger\.mjs/);
   for (const input of [
     'PROVENANCE_EVENT: \\$\\{\\{ github\\.event_name \\}\\}',
     'PROVENANCE_REF: \\$\\{\\{ github\\.ref \\}\\}',

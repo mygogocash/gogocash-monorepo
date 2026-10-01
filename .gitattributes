@@ -22,3 +22,6 @@ docs/**      linguist-documentation
 # Generated / machine-authored artifacts.
 package-lock.json linguist-generated
 *.snap            linguist-generated
+
+# #3043: signed ledger entries must stay byte-exact; never EOL-normalize them.
+docs/migration/ledger/** -text

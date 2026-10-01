@@ -18,7 +18,8 @@
     "gitleaks",
     "gitleaks-binary-that-does-not-exist",
     "depot",
-    "railway"
+    "railway",
+    "ssh-keygen"
   ],
   "ignoreDependencies": [
     "react",
