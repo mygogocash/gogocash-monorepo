@@ -86,6 +86,92 @@ test("ignores the cast when it is only named in a comment", () => {
   assert.deepEqual(lines(source), []);
 });
 
+const codeLines = (text) =>
+  findLossyCasts(text, "packages/db/src/moves.ts").map(
+    (finding) => finding.line,
+  );
+
+test("a comment marker inside a SQL literal does not hide the casts after it", () => {
+  for (const [sql, expected] of [
+    [
+      [
+        "INSERT INTO ledger (note, amount)",
+        "SELECT 'imported -- from mongo', (doc->>'amount')::float8::numeric FROM staging;",
+      ].join("\n"),
+      [2],
+    ],
+    [
+      [
+        "SELECT '/*', 1;",
+        "UPDATE t SET a = b::float8::numeric;",
+        "UPDATE t SET c = d::float8::numeric;",
+        "SELECT '*/';",
+      ].join("\n"),
+      [2, 3],
+    ],
+    ["SELECT E'it\\'s -- here', a::float8::numeric;", [1]],
+    ['SELECT "a--b", c::float8::numeric FROM t;', [1]],
+    ["SELECT $q$ -- data $q$, a::float8::numeric;", [1]],
+  ]) {
+    assert.deepEqual(lines(sql), expected, sql);
+  }
+});
+
+test("SQL block comments nest, and dollar-quoted bodies are scanned", () => {
+  const nested = [
+    "/* outer /* inner */ still a::float8::numeric */",
+    "SELECT b::float8::numeric;",
+  ].join("\n");
+  assert.deepEqual(lines(nested), [2]);
+  const body = [
+    "CREATE FUNCTION f() RETURNS trigger AS $fn$",
+    "BEGIN",
+    "  -- NEW.a := NEW.b::float8::numeric would be lossy",
+    "  NEW.a := NEW.b::float8::numeric;",
+    "  RETURN NEW;",
+    "END",
+    "$fn$ LANGUAGE plpgsql;",
+  ].join("\n");
+  assert.deepEqual(lines(body), [4]);
+});
+
+test("a comment marker inside a code literal does not hide the casts after it", () => {
+  const glob = [
+    'const MIGRATIONS_GLOB = "migrations/*.sql";',
+    "export const move = sql`",
+    "  UPDATE balance SET amount = ${next}::float8::numeric",
+    "`;",
+    "export const other = sql`UPDATE b SET a = ${n}::double precision::numeric`;",
+    "/** Applies the moves. */",
+    "export function apply() {}",
+  ].join("\n");
+  assert.deepEqual(codeLines(glob), [3, 5]);
+  const flags = [
+    'const args = ["--single-transaction"];',
+    "for (let i = n; i > 0; i--) await sql`UPDATE t SET a = ${i}::float8::numeric`;",
+  ].join("\n");
+  assert.deepEqual(codeLines(flags), [2]);
+  const regex = [
+    "const stars = /[/*]/g;",
+    "export const q = sql`SELECT a::float8::numeric`;",
+    "/** doc */",
+  ].join("\n");
+  assert.deepEqual(codeLines(regex), [2]);
+});
+
+test("comments in code and in its sql templates are still ignored", () => {
+  const source = [
+    "// x::float8::numeric is banned",
+    "/* so is CAST(x AS float8)::numeric */",
+    "export const q = sql`",
+    "  -- never ${x}::float8::numeric",
+    "  /* nor ${y}::float8::numeric */",
+    "  SELECT ${z}::numeric, ${label ? `${tag}` : '}'}",
+    "`;",
+  ].join("\n");
+  assert.deepEqual(codeLines(source), []);
+});
+
 test("selects SQL anywhere and code only under the migration workspaces", () => {
   for (const path of [
     "packages/db/migrations/0001_init.sql",
@@ -139,13 +225,20 @@ test("the CLI fails on a tracked violation and names the file and line", () => {
       "packages/db/src/ok.ts",
       "export const a = sql`SELECT $1::numeric`;\n",
     );
+    // Lexed as code: `i--` is not a SQL comment here.
+    track(
+      root,
+      "scripts/migration/backfill.mjs",
+      "for (let i = n; i > 0; i--) await sql`SET a = ${i}::float8::numeric`;\n",
+    );
     const run = spawnSync(process.execPath, [script], {
       cwd: root,
       encoding: "utf8",
     });
     assert.equal(run.status, 1, run.stderr);
     assert.match(run.stdout, /packages\/db\/migrations\/0001\.sql:2/);
-    assert.match(run.stdout, /scanned 2 files, 1 finding/);
+    assert.match(run.stdout, /scripts\/migration\/backfill\.mjs:1/);
+    assert.match(run.stdout, /scanned 3 files, 2 findings/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

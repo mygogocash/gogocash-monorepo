@@ -25,12 +25,26 @@ const NEG_ZERO_BITS = 0x8000000000000000n;
 const EXPONENT_MASK = 0x7ff0000000000000n;
 const MANTISSA_MASK = 0x000fffffffffffffn;
 
+// TypeScript types stop nothing at runtime: callers read loosely typed Mongo
+// docs, and DataView coerces null, '', true and numeric strings to a double or
+// a bigint. Refuse them, without echoing the value, so a missing or string
+// money field reaches the caller's own counter instead of passing as exact.
+function assertNumber(value: unknown): asserts value is number {
+  if (typeof value !== "number") {
+    throw new TypeError("float64 input must be a number or a bigint");
+  }
+}
+
 export function f64ToBits(value: number): bigint {
+  assertNumber(value);
   view.setFloat64(0, value);
   return view.getBigUint64(0);
 }
 
 function assertBits(bits: bigint): void {
+  if (typeof bits !== "bigint") {
+    throw new TypeError("float64 bits must be a bigint");
+  }
   // DataView would silently wrap anything outside [0, 2^64).
   if (bits < 0n || bits >= U64_LIMIT) {
     throw new RangeError("float64 bits must be an unsigned 64-bit integer");

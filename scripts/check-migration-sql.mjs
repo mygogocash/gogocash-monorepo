@@ -9,7 +9,10 @@
  * shortest round-trip: ((x::float8 + $1::float8)::text)::numeric.
  *
  * WHAT IT SCANS. Tracked *.sql files anywhere, plus JS/TS sources under the
- * migration workspaces (their sql`` templates). Comments are skipped. A finding
+ * migration workspaces (their sql`` templates). Comments are skipped by a small
+ * lexer that knows SQL strings, identifiers, nested block comments and dollar
+ * quotes, and JS strings, regex literals and templates (whose text is lexed
+ * as SQL), so a comment marker inside a literal hides nothing. A finding
  * is a cast to numeric or decimal whose operand is float-typed on its face:
  *   x::float8::numeric, x::double precision::numeric, (x::float8)::numeric,
  *   (x::float8 + 1)::numeric, CAST(x AS float8)::numeric,
@@ -56,16 +59,208 @@ export function isMigrationSqlTarget(path) {
   );
 }
 
-/** Blank out comments, keeping every offset and line number. */
-function stripComments(text) {
-  const blank = (match) => match.replace(/[^\n]/g, " ");
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, blank)
-    .replace(/--[^\n]*/g, blank)
-    .replace(
-      /(^|[^:])\/\/[^\n]*/g,
-      (match, lead) => lead + blank(match.slice(lead.length)),
-    );
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
+// A `/` after one of these, or after a keyword below, starts a regex literal.
+const REGEX_PRECEDER = "(,=:[!&|?{};+-*%<>~^";
+const REGEX_KEYWORDS = new Set([
+  "await",
+  "case",
+  "delete",
+  "do",
+  "else",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "return",
+  "throw",
+  "typeof",
+  "void",
+  "yield",
+]);
+// Joins the text segments of a template so no SQL token spans a `${}`.
+const SEGMENT_BREAK = "\0";
+
+const isIdentChar = (ch) => ch !== undefined && IDENT_CHAR.test(ch);
+
+/** End of a SQL '...' or "..." token; E'...' also takes backslash escapes. */
+function sqlQuotedEnd(sql, start, backslash) {
+  const quote = sql[start];
+  let i = start + 1;
+  while (i < sql.length) {
+    if (backslash && sql[i] === "\\") i += 2;
+    else if (sql[i] !== quote) i += 1;
+    else if (sql[i + 1] === quote) i += 2;
+    else return i + 1;
+  }
+  return sql.length;
+}
+
+/**
+ * Calls blank(i) for every offset inside a SQL comment. '...', E'...' and
+ * "identifiers" are opaque, so a comment marker inside one is not a comment.
+ * Block comments nest, as in PG. A dollar-quoted body is lexed as SQL of its
+ * own, bounded by its closing tag, because function bodies hold casts too.
+ */
+function sqlComments(sql, blank) {
+  const range = (from, to) => {
+    for (let i = from; i < to; i += 1) blank(i);
+  };
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+    if (ch === "-" && next === "-") {
+      const end = sql.indexOf("\n", i);
+      const stop = end === -1 ? sql.length : end;
+      range(i, stop);
+      i = stop;
+    } else if (ch === "/" && next === "*") {
+      let depth = 0;
+      let j = i;
+      while (j < sql.length) {
+        if (sql[j] === "/" && sql[j + 1] === "*") {
+          depth += 1;
+          j += 2;
+        } else if (sql[j] === "*" && sql[j + 1] === "/") {
+          j += 2;
+          if ((depth -= 1) === 0) break;
+        } else {
+          j += 1;
+        }
+      }
+      range(i, j);
+      i = j;
+    } else if (ch === "'" || ch === '"') {
+      const escape =
+        ch === "'" && /[eE]/.test(sql[i - 1] ?? "") && !isIdentChar(sql[i - 2]);
+      i = sqlQuotedEnd(sql, i, escape);
+    } else if (ch === "$" && !isIdentChar(sql[i - 1])) {
+      DOLLAR_TAG.lastIndex = i;
+      const tag = DOLLAR_TAG.exec(sql);
+      if (tag === null) {
+        i += 1;
+        continue;
+      }
+      const start = i + tag[0].length;
+      const close = sql.indexOf(tag[0], start);
+      const end = close === -1 ? sql.length : close;
+      sqlComments(sql.slice(start, end), (k) => blank(start + k));
+      i = close === -1 ? sql.length : close + tag[0].length;
+    } else {
+      i += 1;
+    }
+  }
+}
+
+function jsStringEnd(text, start) {
+  const quote = text[start];
+  let i = start + 1;
+  while (i < text.length && text[i] !== quote && text[i] !== "\n") {
+    i += text[i] === "\\" ? 2 : 1;
+  }
+  return text[i] === quote ? i + 1 : i;
+}
+
+function regexAllowed(text, slash) {
+  let j = slash - 1;
+  while (j >= 0 && /\s/.test(text[j])) j -= 1;
+  if (j < 0 || REGEX_PRECEDER.includes(text[j])) return true;
+  const word = /[A-Za-z_$][\w$]*$/.exec(text.slice(Math.max(0, j - 15), j + 1));
+  return word !== null && REGEX_KEYWORDS.has(word[0]);
+}
+
+function regexEnd(text, start) {
+  let inClass = false;
+  for (let i = start + 1; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\\") i += 1;
+    else if (ch === "\n") return i;
+    else if (inClass) inClass = ch !== "]";
+    else if (ch === "[") inClass = true;
+    else if (ch === "/") return i + 1;
+  }
+  return text.length;
+}
+
+/**
+ * Calls blank(i) for every offset inside a JS/TS comment, or inside a SQL
+ * comment in a template literal's text. Strings and regex literals are
+ * opaque. Template text is SQL; the code in its `${}` is JS again.
+ */
+function codeComments(text, blank) {
+  const code = (start, substitution) => {
+    let depth = 0;
+    let i = start;
+    while (i < text.length) {
+      const ch = text[i];
+      const next = text[i + 1];
+      if (ch === "/" && (next === "/" || next === "*")) {
+        const close = next === "/" ? "\n" : "*/";
+        const end = text.indexOf(close, i + 2);
+        const stop = end === -1 ? text.length : end + (next === "*" ? 2 : 0);
+        for (let k = i; k < stop; k += 1) blank(k);
+        i = stop;
+      } else if (ch === "'" || ch === '"') {
+        i = jsStringEnd(text, i);
+      } else if (ch === "`") {
+        i = template(i + 1);
+      } else if (ch === "/" && regexAllowed(text, i)) {
+        i = regexEnd(text, i);
+      } else if (ch === "}" && substitution && depth === 0) {
+        return i + 1;
+      } else {
+        if (ch === "{") depth += 1;
+        else if (ch === "}") depth -= 1;
+        i += 1;
+      }
+    }
+    return i;
+  };
+  const template = (start) => {
+    let stream = "";
+    const offsets = [];
+    const take = (from, to) => {
+      stream += text.slice(from, to) + SEGMENT_BREAK;
+      for (let k = from; k < to; k += 1) offsets.push(k);
+      offsets.push(-1);
+    };
+    let segment = start;
+    let i = start;
+    while (i < text.length && text[i] !== "`") {
+      if (text[i] === "\\") {
+        i += 2;
+      } else if (text[i] === "$" && text[i + 1] === "{") {
+        take(segment, i);
+        i = code(i + 2, true);
+        segment = i;
+      } else {
+        i += 1;
+      }
+    }
+    const end = Math.min(i, text.length);
+    take(segment, end);
+    sqlComments(stream, (k) => {
+      if (offsets[k] !== -1) blank(offsets[k]);
+    });
+    return end + 1;
+  };
+  code(0, false);
+}
+
+/**
+ * Blank out comments, keeping every offset and line number. A comment marker
+ * inside a string, identifier or regex literal is not a comment.
+ */
+function stripComments(text, language) {
+  const out = text.split("");
+  const blank = (index) => {
+    if (out[index] !== "\n") out[index] = " ";
+  };
+  if (language === "code") codeComments(text, blank);
+  else sqlComments(text, blank);
+  return out.join("");
 }
 
 function matchingOpen(text, close) {
@@ -168,9 +363,13 @@ function lineAt(text, index) {
   return line;
 }
 
-/** Findings as { line, excerpt }, in source order. */
-export function findLossyCasts(source) {
-  const text = stripComments(source);
+/**
+ * Findings as { line, excerpt }, in source order. The path picks the lexer:
+ * JS/TS for a code file, SQL otherwise (and when no path is given).
+ */
+export function findLossyCasts(source, path) {
+  const language = path !== undefined && CODE_FILE.test(path) ? "code" : "sql";
+  const text = stripComments(source, language);
   const hits = new Set();
   for (const match of text.matchAll(NUMERIC_CAST)) {
     if (operandIsFloat(operandBefore(text, match.index))) hits.add(match.index);
@@ -208,7 +407,7 @@ function main() {
       .split("\0")
       .filter((path) => path && isMigrationSqlTarget(path));
     const findings = files.flatMap((path) =>
-      findLossyCasts(readFileSync(path, "utf8")).map((finding) => ({
+      findLossyCasts(readFileSync(path, "utf8"), path).map((finding) => ({
         path,
         ...finding,
       })),

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { bitsToF64, classifyF64, f64ToBits } from "../src/index";
+import {
+  ASSET_SCALES,
+  bitsToF64,
+  classifyAtScale,
+  classifyF64,
+  f64ToBits,
+  toShortestDecimal,
+} from "../src/index";
 
 describe("float64 bit access", () => {
   it("reads and writes the IEEE 754 binary64 pattern", () => {
@@ -67,5 +74,43 @@ describe("classifyF64", () => {
       kind: "finite",
       bits: 0x7fefffffffffffffn,
     });
+  });
+});
+
+describe("boundary input type", () => {
+  // Census callers read loosely typed Mongo docs. A missing, null or string
+  // money field must reach their own counters, never coerce to a double.
+  const notNumbers: [string, unknown][] = [
+    ["null", null],
+    ["undefined", undefined],
+    ["empty string", ""],
+    ["numeric string", "12.345"],
+    ["boolean", true],
+    ["valueOf object", { valueOf: () => 1 }],
+    ["Number object", Object(1)],
+  ];
+
+  it.each(notNumbers)(
+    "refuses %s with a TypeError that does not echo it",
+    (_label, value) => {
+      const input = value as number;
+      for (const call of [
+        () => classifyF64(input),
+        () => f64ToBits(input),
+        () => toShortestDecimal(input),
+        () => classifyAtScale(input, ASSET_SCALES.THB),
+      ]) {
+        expect(call).toThrow(TypeError);
+        expect(call).not.toThrow(/12\.345/);
+      }
+    },
+  );
+
+  it("refuses bits that are not a bigint instead of converting them", () => {
+    for (const value of [1, "1", true, null]) {
+      const call = () => bitsToF64(value as unknown as bigint);
+      expect(call).toThrow(TypeError);
+      expect(call).toThrow(/must be a bigint/);
+    }
   });
 });
