@@ -240,4 +240,52 @@ describe("postFormDataWithProgress", () => {
       expect.objectContaining({ method: "POST" }),
     );
   });
+
+  // #3041 — the XHR sibling of api-client-maintenance-refresh.test.ts: a
+  // refresh refused for maintenance must not sign the member out mid-upload.
+  it("keeps the session when the refresh is refused for maintenance", async () => {
+    resetXhr();
+    const sessionStore = createSessionStore({
+      _id: "user-a",
+      access_token: "stale-token",
+      refresh_token: "refresh-1",
+    });
+    const invalidateSession = vi.fn(async () => {});
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        {
+          code: "MAINTENANCE",
+          message: "maintenance",
+          retry_after_seconds: 90,
+        },
+        { status: 503 },
+      ),
+    );
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchMock as never,
+      invalidateSession,
+      sessionStore,
+      xhrImpl: MockXhr as never,
+    });
+
+    const promise = client.postFormDataWithProgress(
+      "/offer/saveMissingOrder",
+      new FormData(),
+    );
+
+    await vi.waitFor(() => expect(MockXhr.instances.length).toBe(1));
+    MockXhr.instances[0].respond(401, { message: "expired" });
+
+    await expect(promise).rejects.toMatchObject({
+      code: "MAINTENANCE",
+      retryAfterSeconds: 90,
+      status: 503,
+    });
+    expect(MockXhr.instances.length).toBe(1);
+    expect(invalidateSession).not.toHaveBeenCalled();
+    expect(
+      sessionStore.clearSessionIfAccessTokenMatches,
+    ).not.toHaveBeenCalled();
+  });
 });

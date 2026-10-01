@@ -21,6 +21,9 @@ const auth = vi.hoisted(() => ({
   },
 }));
 const observability = vi.hoisted(() => ({ captureHandledException: vi.fn() }));
+// The wallet resource the screen loads. `null` keeps the ready wallet below;
+// a test sets this to drive the load path itself.
+const walletResource = vi.hoisted(() => ({ current: null as unknown }));
 const payoutMethods = vi.hoisted(() => ({
   methods: [
     {
@@ -85,16 +88,17 @@ vi.mock("@mobile/observability/client", () => ({
 vi.mock("@mobile/analytics/events", () => analytics);
 
 vi.mock("@mobile/account/customerAccountResource", () => ({
-  useCustomerAccountResource: () => ({
-    data: {
-      fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 300 },
-      netAmount: 3_000,
-      netAmountTHB: 3_000,
-      totalPayoutTHB: 0,
-      totalPayoutUSD: 0,
+  useCustomerAccountResource: () =>
+    walletResource.current ?? {
+      data: {
+        fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 300 },
+        netAmount: 3_000,
+        netAmountTHB: 3_000,
+        totalPayoutTHB: 0,
+        totalPayoutUSD: 0,
+      },
+      status: "ready",
     },
-    status: "ready",
-  }),
 }));
 
 vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
@@ -176,6 +180,7 @@ function enterValidWithdrawal() {
 describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
   beforeEach(() => {
     searchParams.current = {};
+    walletResource.current = null;
     takeWithdrawCouponHandoff();
     backend.post.mockReset();
     auth.getSession.mockReset();
@@ -324,6 +329,23 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       errorType: "invalid_format",
       fieldName: "payout_account",
     });
+  });
+
+  it("shows maintenance copy when saving a payout method is refused for maintenance (#3041)", async () => {
+    payoutMethods.saveMethod.mockRejectedValue(
+      new ApiError("Service is under maintenance.", 503, "MAINTENANCE", 120),
+    );
+
+    renderMethodCreateScreen();
+    enterValidBankMethod();
+    fireEvent.click(screen.getByText("Save"));
+
+    expect(
+      await screen.findByText(
+        /GoGoCash is having a short maintenance break\. Please try again in a few minutes\./,
+      ),
+    ).toBeTruthy();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
   });
 
   it("continues reporting unexpected payout method save failures", async () => {
@@ -660,6 +682,82 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       rejection,
       { surface: "CustomerMoneyActionScreen.withdraw" },
     );
+  });
+
+  /*
+   * #3041 — a maintenance window refuses the withdraw before anything is
+   * written. The member is owed "try again in a few minutes" with the Withdraw
+   * button still there to retry, and a planned window must not open one Error
+   * Tracking issue per member who tried.
+   */
+  it("shows maintenance copy for a maintenance refusal and keeps it off error tracking", async () => {
+    // The server's wording is not ours to rely on: a message that happens to
+    // say "network" must not turn a definite refusal into the "we could not
+    // confirm your withdrawal" copy.
+    const rejection = new ApiError(
+      "Payouts are paused while the network is under maintenance.",
+      503,
+      "MAINTENANCE",
+      120,
+    );
+    backend.post.mockImplementation((path: string) => {
+      if (path !== "/withdraw/bank-transfer") {
+        throw new Error(`Unexpected POST ${path}`);
+      }
+      return Promise.reject(rejection);
+    });
+
+    renderWithdrawScreen();
+    enterValidWithdrawal();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    expect(
+      await screen.findByText(
+        /GoGoCash is having a short maintenance break\. Please try again in a few minutes\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Withdraw" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+  });
+
+  /*
+   * #3041 — the wallet load is itself a POST (/withdraw/check), so a window
+   * that refuses writes refuses it too. The screen then stops at the wallet
+   * state before the form renders. That state must say "short break, try again
+   * in a few minutes", never the server's fixed English sentence, and keep
+   * Try again as the retry.
+   */
+  it("shows maintenance copy when the wallet load is refused for maintenance", () => {
+    const retry = vi.fn();
+    walletResource.current = {
+      error: new ApiError(
+        "Service is under maintenance.",
+        503,
+        "MAINTENANCE",
+        120,
+      ),
+      retry,
+      status: "error",
+    };
+
+    renderWithdrawScreen();
+
+    expect(
+      screen.getByText(
+        "GoGoCash is having a short maintenance break. Please try again in a few minutes.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Service is under maintenance.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("shows frozen-wallet copy and emits block_reason=risk, not the generic swallow", async () => {

@@ -17,6 +17,7 @@ import {
   readValidatedConsentId,
 } from "@mobile/pdpa/consentIdRead";
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
 
 export class ApiError extends Error {
   /**
@@ -232,6 +233,15 @@ function isAuthRefreshPath(path: string): boolean {
   return normalized === "/auth/refresh";
 }
 
+/**
+ * What one refresh attempt produced: the rotated access token; `null` when the
+ * refresh failed and the pending 401 stands; or, #3041, the maintenance
+ * ApiError when the API refused the refresh for a maintenance window. That
+ * last answer says nothing about the session, so callers keep it and throw
+ * the refusal instead of treating the 401 as final.
+ */
+type RefreshResult = string | ApiError | null;
+
 export function createMobileApiClient(options: MobileApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseUrl = normalizeBaseUrl(options.baseUrl);
@@ -243,7 +253,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
   // Coalesce concurrent 401s for the same credential and bind both refresh and
   // invalidation to the token that actually failed.
   let refreshInFlight: {
-    promise: Promise<string | null>;
+    promise: Promise<RefreshResult>;
     token: string;
   } | null = null;
   let lastSuccessfulRotation: {
@@ -308,7 +318,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
 
   async function rotateAccessToken(
     failedToken: string,
-  ): Promise<string | null> {
+  ): Promise<RefreshResult> {
     if (refreshInFlight) {
       if (refreshInFlight.token === failedToken) {
         return refreshInFlight.promise;
@@ -369,6 +379,25 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           method: "POST",
         });
         const responseBody = await parseResponseBody(response);
+        // #3041 — access tokens live a day, so members' tokens expire inside
+        // any maintenance window. Answering null here let the pending 401
+        // clear the session and sign every one of them out, for a refusal
+        // that ends in minutes. Hand the refusal back instead.
+        const refreshCode = readSafeApiErrorCode(responseBody);
+        if (
+          !response.ok &&
+          isMaintenanceError({ code: refreshCode, status: response.status })
+        ) {
+          const body = readObjectBody(responseBody);
+          return new ApiError(
+            typeof body?.message === "string"
+              ? body.message
+              : `Request failed with status ${response.status}`,
+            response.status,
+            refreshCode,
+            readRateLimitMeta(responseBody).retryAfterSeconds,
+          );
+        }
         if (!response.ok || !responseBody || typeof responseBody !== "object") {
           return null;
         }
@@ -591,6 +620,17 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           token
         ) {
           const rotated = await rotateAccessToken(token);
+          if (rotated instanceof ApiError) {
+            // #3041 — refused for maintenance: keep the session (see
+            // rotateAccessToken) and let the screen say "try again shortly".
+            emitApiRequestFailed({
+              endpointGroup,
+              latencyMs,
+              retryCount: 0,
+              statusCode: response.status,
+            });
+            throw rotated;
+          }
           if (rotated) {
             return executeRequest<TResponse>({
               body,
@@ -740,6 +780,16 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           token
         ) {
           const rotated = await rotateAccessToken(token);
+          if (rotated instanceof ApiError) {
+            // #3041 — same as executeRequest: keep the session.
+            emitApiRequestFailed({
+              endpointGroup,
+              latencyMs,
+              retryCount: 0,
+              statusCode: response.status,
+            });
+            throw rotated;
+          }
           if (rotated) {
             return executeFormDataRequest<TResponse>({
               formData,
@@ -956,6 +1006,16 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         token
       ) {
         const rotated = await rotateAccessToken(token);
+        if (rotated instanceof ApiError) {
+          // #3041 — same as executeRequest: keep the session.
+          emitApiRequestFailed({
+            endpointGroup,
+            latencyMs,
+            retryCount: 0,
+            statusCode: raw.status,
+          });
+          throw rotated;
+        }
         if (rotated) {
           return executeXhrFormDataRequest<TResponse>({
             formData,

@@ -41,5 +41,8 @@ export function frozenTrackingShouldReturnHome(
   // retry is just as useless here.
   if (reason === "destination_mismatch") return true;
   if (reason === "quota_rationed") return true;
+  // #3041 — `maintenance` never returns home, whatever its status: the window
+  // ends in minutes and the member keeps the shop with a retry. Only the bare
+  // `server_error` 503 is the fence.
   return reason === "server_error" && status === 503;
 }

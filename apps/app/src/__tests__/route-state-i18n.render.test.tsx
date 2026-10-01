@@ -165,6 +165,37 @@ describe("CustomerAccountResourceState i18n (render, th)", () => {
     ).toBeNull();
   });
 
+  // #3041 — the maintenance body is fixed English the contract says clients
+  // never show. The member reads the app's own translated sentence instead.
+  it("shows the translated maintenance copy instead of the server's message", () => {
+    const serverMessage = "Service is under maintenance.";
+    const resource = {
+      ...resourceOf("error"),
+      error: new ApiError(serverMessage, 503, "MAINTENANCE", 120),
+    };
+    for (const [locale, sentence] of [
+      ["th", MESSAGES.th.mobileMaintenanceBreak],
+      ["vi", MESSAGES.vi.mobileMaintenanceBreak],
+    ] as const) {
+      expect(sentence).toBeTruthy();
+      expect(sentence).not.toBe(toastErrorMessages.maintenance);
+      const { unmount } = render(
+        createElement(
+          IntlProvider,
+          { locale, messages: MESSAGES[locale] },
+          createElement(CustomerAccountResourceState, {
+            resource,
+            resourceLabel: "wallet",
+          }),
+        ),
+      );
+      expect(screen.getByText(sentence)).toBeTruthy();
+      expect(screen.queryByText(serverMessage)).toBeNull();
+      expect(screen.queryByText(toastErrorMessages.maintenance)).toBeNull();
+      unmount();
+    }
+  });
+
   it("surfaces the API error message on the error state body", () => {
     renderTh(
       createElement(CustomerAccountResourceState, {

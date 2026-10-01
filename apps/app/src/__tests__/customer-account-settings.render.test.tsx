@@ -149,6 +149,7 @@ vi.mock("@mobile/auth/emailPasswordAuth", () => ({
     sendEmailPasswordReset(...args),
 }));
 
+import { ApiError } from "@mobile/api/client";
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
@@ -411,6 +412,29 @@ describe("CustomerAccountSettingsScreen (render)", () => {
         screen.getByText(toastErrorMessages.submitRequestFailed),
       ).toBeTruthy();
     });
+    expect(emailSwitch().checked).toBe(false);
+  });
+
+  // #3041 — a maintenance window refuses the PATCH. The switch rolls back as
+  // for any failure, and the toast says when to try again instead of blaming
+  // the save.
+  it("email toggle > given a maintenance refusal > then it rolls back and toasts the maintenance copy", async () => {
+    clientPatch.mockRejectedValue(
+      new ApiError("Service is under maintenance.", 503, "MAINTENANCE", 120),
+    );
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(screen.getByText(toastErrorMessages.maintenance)).toBeTruthy();
+    });
+    expect(
+      screen.queryByText(toastErrorMessages.submitRequestFailed),
+    ).toBeNull();
     expect(emailSwitch().checked).toBe(false);
   });
 

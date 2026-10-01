@@ -17,13 +17,18 @@ import type { MintFallbackReason } from "@mobile/api/affiliateDeeplink";
  * unrecoverable: the member can clear it right now by accepting the current
  * Terms. Collapsing it into `unrecoverable` told them to give up on a wall they
  * hold the key to.
+ *
+ * `maintenance` (#3041) is the API refusing writes during a maintenance
+ * window. Retryable, but not a provider blip: the member is owed "back in a few
+ * minutes", and on a 503 it must never fall into the `unrecoverable` fence.
  */
 export type MintFailureKind =
   | "transient"
   | "provider"
   | "unrecoverable"
   | "consent"
-  | "quota";
+  | "quota"
+  | "maintenance";
 
 /**
  * A 503 from the mint is not a transient server error.
@@ -79,6 +84,10 @@ export function mintFailureKind(
   // #2258 — monthly Involve generate cap, not a transient outage. "Try again"
   // is false; shops already minted still work.
   if (reason === "quota_rationed") return "quota";
+  // #3041 — whatever 5xx carried it (the mint family answers 504, other writes
+  // 503). The status is deliberately ignored: a maintenance 503 is not the
+  // reservation fence below.
+  if (reason === "maintenance") return "maintenance";
   if (reason === "timeout" || reason === "network_error") return "transient";
   if (reason === "server_error") {
     return status === UNRECOVERABLE_SERVER_STATUS
@@ -102,6 +111,8 @@ export function mintFailureKind(
 const RETRYABLE_KINDS: ReadonlySet<MintFailureKind> = new Set<MintFailureKind>([
   "transient",
   "provider",
+  // #3041 — opted in on purpose: a maintenance window ends in minutes.
+  "maintenance",
 ]);
 
 /** Whether to offer a retry at all. */

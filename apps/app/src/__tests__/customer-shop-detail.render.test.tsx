@@ -32,6 +32,7 @@ const couponRedirectMocks = vi.hoisted(() => ({
   mintUserTrackingLink: vi.fn(),
   registerXtraClick: vi.fn(),
   routerPush: vi.fn(),
+  routerReplace: vi.fn(),
   session: {
     current: { access_token: "backend-jwt" } as {
       access_token: string;
@@ -53,6 +54,7 @@ vi.mock("expo-router", async (importOriginal) => {
   const router = {
     ...actual.router,
     push: couponRedirectMocks.routerPush,
+    replace: couponRedirectMocks.routerReplace,
   };
   return {
     ...actual,
@@ -219,6 +221,7 @@ import {
   resetPendingShopNowIntentForTests,
   setPendingShopNowIntent,
 } from "@mobile/auth/shopNowIntent";
+import { mintFallbackReasonForHttpError } from "@mobile/api/affiliateDeeplink";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   writeGranularConsent,
@@ -332,6 +335,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       "https://attributed.example/user-coupon-link",
     );
     couponRedirectMocks.routerPush.mockReset();
+    couponRedirectMocks.routerReplace.mockReset();
     resetPendingShopNowIntentForTests();
     merchantResourceState.data = null;
     merchantResourceState.status = "ready";
@@ -774,6 +778,81 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(screen.queryByText("Search on Google")).toBeNull();
   });
+
+  /*
+   * #3041 — the mint answers 504 MAINTENANCE during a maintenance window. The
+   * reason comes from the real HTTP ladder, so this pins the whole chain the
+   * member sees: the maintenance wall with a retry, no trip to Home, and no
+   * Error Tracking issue for a planned window. The bare 503 fence is the
+   * control that proves the Home exit is observable here at all.
+   */
+  it.each([
+    [504, "MAINTENANCE", false],
+    [503, undefined, true],
+  ] as const)(
+    "#3041 > Shop Now mint refused with %i %s > frozen-shop exit is %s",
+    async (status, code, returnsHome) => {
+      couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (
+            reason: string,
+            detail?: { status?: number; code?: string },
+          ) => void;
+        }) => {
+          onFallback?.(mintFallbackReasonForHttpError(status, code), {
+            status,
+            ...(code ? { code } : {}),
+          });
+          return null;
+        },
+      );
+      merchantResourceState.data = {
+        _id: "merchant-maintenance",
+        merchant_id: 7339,
+        offer_name: "Maintenance Merchant",
+        offer_id: 339,
+        tracking_link: "https://merchant.example/general-tracked",
+      };
+      merchantResourceState.source = "backend";
+      const openUrl = webNavigationSpy();
+
+      renderScreen();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Shop now at Maintenance Merchant",
+        }),
+      );
+
+      if (returnsHome) {
+        await waitFor(() =>
+          expect(couponRedirectMocks.routerReplace).toHaveBeenCalledWith("/"),
+        );
+        return;
+      }
+      expect(
+        await screen.findByText(
+          "GoGoCash is having a short maintenance break. Please try again in a few minutes.",
+        ),
+      ).toBeTruthy();
+      expect(couponRedirectMocks.routerReplace).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText(
+          "This shop is not offering cashback tracking right now.",
+        ),
+      ).toBeNull();
+      expect(captureHandledException).not.toHaveBeenCalled();
+      expect(openUrl).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(
+          2,
+        ),
+      );
+    },
+  );
 
   it("Shop Now > mint fail with no merchant URL > keeps the cashback CTA fail-closed", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
@@ -1970,6 +2049,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       "https://attributed.example/user-shop-link",
     );
     couponRedirectMocks.routerPush.mockReset();
+    couponRedirectMocks.routerReplace.mockReset();
     resetPendingShopNowIntentForTests();
     merchantResourceState.data = null;
     merchantResourceState.status = "ready";

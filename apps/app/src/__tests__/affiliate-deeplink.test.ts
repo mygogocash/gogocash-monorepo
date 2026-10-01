@@ -9,6 +9,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: sharedClientMocks.getSharedMobileApiClient,
 }));
 
+import { ApiError } from "@mobile/api/client";
 import {
   activateManualTrackingLink,
   affiliateMintSource,
@@ -92,6 +93,27 @@ describe("mintFallbackReasonForHttpError (#1410 device follow-up)", () => {
     expect(
       mintFallbackReasonForHttpError(400, "MINT_IDENTITY_INVALID"),
     ).toBe("offer_unavailable");
+  });
+
+  // #3041 — the mint family answers 504 during maintenance, every other write
+  // 503. Either must read as maintenance, never as the 503 reservation fence.
+  it.each([503, 504])(
+    "classifies a %i carrying MAINTENANCE as maintenance (#3041)",
+    (status) => {
+      expect(mintFallbackReasonForHttpError(status, "MAINTENANCE")).toBe(
+        "maintenance",
+      );
+    },
+  );
+
+  it("keeps a bare 503 a server_error, and the code alone outside 5xx means nothing (#3041)", () => {
+    expect(mintFallbackReasonForHttpError(503)).toBe("server_error");
+    expect(mintFallbackReasonForHttpError(422, "MAINTENANCE")).toBe(
+      "offer_unavailable",
+    );
+    expect(mintFallbackReasonForHttpError(429, "MAINTENANCE")).toBe(
+      "rate_limited",
+    );
   });
 });
 
@@ -891,6 +913,36 @@ describe("registerXtraClick", () => {
     },
   );
 
+  /*
+   * #3041 — this branch classified on the status alone, so a 504 maintenance
+   * refusal from /involve/xtra-click read as a plain server_error while the
+   * sibling mint paths read the code. Same ladder as they use, so the wall's
+   * copy never depends on which branch the shop took.
+   */
+  it("#3041 > given Xtra click registration refused for maintenance > reports maintenance with the retry window", async () => {
+    const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+    sharedClientMocks.post.mockRejectedValue(
+      new ApiError("x", 504, "MAINTENANCE", 60),
+    );
+
+    await expect(
+      registerXtraClick({
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+        xtraShopId: BASE_CLICK.xtraShopId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBeNull();
+
+    expect(calls).toEqual([
+      {
+        reason: "maintenance",
+        detail: { status: 504, code: "MAINTENANCE", retryAfterSeconds: 60 },
+      },
+    ]);
+  });
+
   it("#1390 > given a successful Xtra click registration > reports no fallback", async () => {
     const onFallback = vi.fn();
     sharedClientMocks.post.mockResolvedValue({ deeplink: SERVER_XTRA_LINK });
@@ -1312,5 +1364,16 @@ describe("shouldReportMintFallbackException", () => {
       }),
     ).toBe(false);
     expect(shouldReportMintFallbackException("quota_rationed")).toBe(false);
+  });
+
+  // #3041 — a maintenance window is planned. Paging on it would open one issue
+  // per member who tapped Shop Now during the window, with no stack to fix.
+  it("keeps a maintenance refusal off Error Tracking", () => {
+    expect(
+      shouldReportMintFallbackException("maintenance", {
+        status: 504,
+        code: "MAINTENANCE",
+      }),
+    ).toBe(false);
   });
 });

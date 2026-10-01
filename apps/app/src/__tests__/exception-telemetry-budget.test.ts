@@ -261,6 +261,22 @@ describe("classifyClientError", () => {
       ),
     ).toBe("keychain_unavailable");
   });
+
+  // #3041 — a maintenance refusal is a planned window, not a 503 incident.
+  it("given a maintenance refusal > then it is its own class, whatever 5xx carried it", () => {
+    expect(
+      classifyClientError(new ApiError("x", 503, "MAINTENANCE", 120)),
+    ).toBe("maintenance");
+    expect(
+      classifyClientError(new ApiError("x", 504, "MAINTENANCE", 120)),
+    ).toBe("maintenance");
+  });
+
+  it("given the maintenance code outside 5xx > then it is not the maintenance contract", () => {
+    expect(classifyClientError(new ApiError("x", 400, "MAINTENANCE"))).toBe(
+      "client",
+    );
+  });
 });
 
 describe("isExpectedClientException", () => {
@@ -273,6 +289,15 @@ describe("isExpectedClientException", () => {
       isExpectedClientException(new ApiError("x", 0, "SESSION_CHANGED")),
     ).toBe(true);
     expect(isExpectedClientException(new ApiError("x", 504))).toBe(true);
+  });
+
+  // #3041 — poll and loader sites (the legal gate, catalog loaders) see this
+  // whenever a window refuses their request or the refresh behind it. One
+  // issue per member who polled during a planned window has nothing to fix.
+  it("treats a maintenance refusal as expected", () => {
+    expect(
+      isExpectedClientException(new ApiError("x", 503, "MAINTENANCE", 120)),
+    ).toBe(true);
   });
 
   it("treats a locked-device keychain rejection as expected", () => {

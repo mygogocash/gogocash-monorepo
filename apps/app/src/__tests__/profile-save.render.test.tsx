@@ -15,6 +15,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
   resetSharedMobileApiClientForTests: () => {},
 }));
 
+import { ApiError } from "@mobile/api/client";
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
 const session = {
@@ -385,6 +386,27 @@ describe("Personal Information — Save actually persists", () => {
     expect(screen.queryByText(/updated successfully/i)).toBeNull();
     // the member keeps their typing and can retry
     expect(screen.getByText("Save")).toBeTruthy();
+  });
+
+  // #3041 — a maintenance window refuses the save before anything is written.
+  // Say so, and keep the member's typing so tapping Save again is the retry.
+  it("given a maintenance refusal > then it says it is a short break and stays in edit mode", async () => {
+    put.mockRejectedValue(
+      new ApiError("Service is under maintenance.", 503, "MAINTENANCE", 120),
+    );
+    renderPanel();
+    edit();
+    type("Legal Address", "12 Sukhumvit");
+    save();
+
+    expect(
+      await screen.findByText(
+        /GoGoCash is having a short maintenance break\. Please try again in a few minutes\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/updated successfully/i)).toBeNull();
+    expect(screen.getByText("Save")).toBeTruthy();
+    expect(screen.getByDisplayValue("12 Sukhumvit")).toBeTruthy();
   });
 
   it("rejects a successful response that belongs to another account", async () => {

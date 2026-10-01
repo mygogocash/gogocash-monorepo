@@ -11,6 +11,7 @@
  */
 
 import { ApiError } from "@mobile/api/client";
+import { isMaintenanceError } from "@mobile/api/maintenanceError";
 
 export type ClientErrorClass =
   | "network"
@@ -20,6 +21,7 @@ export type ClientErrorClass =
   | "timeout"
   | "session"
   | "keychain_unavailable"
+  | "maintenance"
   | "client"
   | "unknown";
 
@@ -50,6 +52,9 @@ function isKeychainUnavailableError(error: unknown): boolean {
  * Server classes keep their status (`server:503`) because a 500 and a 503 are
  * different incidents. Client classes collapse: their status is already implied
  * by the class, and splitting them would multiply issues without adding meaning.
+ *
+ * #3041 — a maintenance refusal is checked before the status ladder. It is a
+ * planned window, not a 503 or 504 incident, whichever 5xx carried it.
  */
 export function classifyClientError(error: unknown): string {
   if (isKeychainUnavailableError(error)) {
@@ -62,6 +67,7 @@ export function classifyClientError(error: unknown): string {
   const { code, status } = error;
 
   if (code === "SESSION_CHANGED" || code === "NO_SESSION") return "session";
+  if (isMaintenanceError(error)) return "maintenance";
   if (status === 0) return "network";
   if (status === 401) return "unauthorized";
   if (status === 403) return "forbidden";
@@ -77,8 +83,10 @@ export function classifyClientError(error: unknown): string {
  * Tracking on automatic poll and list-loader paths (#1783 extended).
  *
  * Offline (status 0), expired session (401 / NO_SESSION / SESSION_CHANGED),
- * client timeouts and a keychain read blocked on a locked device are already
- * handled: the gate degrades and the API still enforces current Terms.
+ * client timeouts, a keychain read blocked on a locked device and, #3041, a
+ * maintenance refusal (the request itself, or the session refresh behind it)
+ * are already handled: the gate degrades and the API still enforces current
+ * Terms.
  * Reporting them as `$exception` auto-files unresolved issues titled
  * "Network request failed" / "Missing token" / "User interaction is not
  * allowed" with no stack to fix.
@@ -93,6 +101,7 @@ export function isExpectedClientException(error: unknown): boolean {
     failureClass === "unauthorized" ||
     failureClass === "session" ||
     failureClass === "timeout" ||
-    failureClass === "keychain_unavailable"
+    failureClass === "keychain_unavailable" ||
+    failureClass === "maintenance"
   );
 }
