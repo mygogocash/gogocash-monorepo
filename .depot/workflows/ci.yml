@@ -283,6 +283,8 @@ jobs:
       - run: npm run test -w @gogocash/analytics-schema
       - run: npm run typecheck -w @gogocash/brand-shell
       - run: npm run test -w @gogocash/brand-shell
+      - run: npm run typecheck -w @gogocash/data-model
+      - run: npm run test -w @gogocash/data-model
 
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight

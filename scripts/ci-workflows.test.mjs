@@ -772,14 +772,17 @@ test('ci.yml runs the standalone packages suites', () => {
   // Pinned here so the job cannot be dropped and quietly restore that hole.
   const ci = read(CI);
   assert.match(ci, /^\s{2}packages:/m, 'ci.yml must define a packages job');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  // Scoped to the packages job: a step moved into a job that never runs on a
+  // packages/** change must not satisfy this pin.
+  const job = jobBlock(ci, 'packages');
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
     assert.match(
-      ci,
+      job,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
       `packages job must run ${workspace} tests`,
     );
     assert.match(
-      ci,
+      job,
       new RegExp(`npm run typecheck -w ${escapeRegExp(workspace)}`),
       `packages job must typecheck ${workspace}`,
     );
@@ -811,11 +814,16 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell', '@gogocash/data-model']) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
       `pre-push must run ${workspace} tests`,
+    );
+    assert.match(
+      hook,
+      new RegExp(`npm run typecheck -w ${escapeRegExp(workspace)}`),
+      `pre-push must typecheck ${workspace}`,
     );
   }
 });
