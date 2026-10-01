@@ -1,15 +1,39 @@
-# Mongo → Neon migration: P0 groundwork
+# Mongo → Neon migration
 
-Read-only tooling and maps for the approved Cloudflare Workers + Neon Postgres
-migration. Nothing here writes to MongoDB, creates credentials, or touches Neon.
+The plans, maps and read-only tooling for the approved Cloudflare Workers + Neon
+Postgres migration. Nothing here writes to MongoDB, creates credentials, or
+touches Neon.
 
-| Artifact                              | What it answers                                                                                                                                                                                                                                        |
+## Plans
+
+Every migration issue cites these by section. Passages that name credentials,
+hostnames, buckets or unremediated exposures live in the private risk register,
+not in git. `npm run check:links` fails when a section link stops resolving, or
+when either plan gains a known sensitive shape: a URL, a hostname on its TLD
+allowlist, a host:port pair, an IP, an email, a 32-hex or Neon id, a credential
+pattern, the issue's exposure wording, or a deny-listed bucket or project name
+(`scripts/check-migration-docs.mjs`). It is a deny-list, not a proof, so review
+any new gate evidence by hand before it lands here.
+
+| Document                                     | What it answers                                                                                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [zero-loss-plan.md](./zero-loss-plan.md)     | The reviewed zero-data-loss plan v3 (2026-09-30): the invariants, gates, stages D0–D4, the three routes and the founder decisions, with errata for anything found after review. |
+| [approved-program.md](./approved-program.md) | The program approved on 2026-09-27: the Workers rewrite on Neon, its phases and waves, and the Gate-1 decisions.                                                                |
+
+## Maps
+
+| Map                          | What it answers                                                                                                                                                                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [tx-sites.md](./tx-sites.md) | Every Mongo `withTransaction(` site: what it protects, what serializes it today, the Postgres approach and the concurrency test to write before its wave. Kept in sync with the code by `apps/api/src/audit/tx-sites-map.sweep.spec.ts`. |
+
+## Read-only scripts
+
+| Script                                | What it answers                                                                                                                                                                                                                                        |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [tx-sites.md](./tx-sites.md)          | Every Mongo `withTransaction(` site: what it protects, what serializes it today, the Postgres approach and the concurrency test to write before its wave. Kept in sync with the code by `apps/api/src/audit/tx-sites-map.sweep.spec.ts`.               |
 | `npm run export:mongo-index-baseline` | The live index inventory of every collection (key order, unique, sparse, partial, TTL, collation, multikey), plus the Postgres traits each index needs. Its `--json` output is the source for generating Postgres DDL and the index parity check.      |
 | `npm run audit:money-precision`       | Counts only: for each money field, how many values are missing, null, non-numeric, negative, or carry more decimals than the target integer scale (THB 2, USD/USDT/cUSD 6, on-chain base units). This decides the money columns before any data moves. |
 
-## Running the scripts
+### Running the scripts
 
 Both scripts print the target as host and database name only, never the
 connection string, credentials, document values or ids. A Mongo user with the
@@ -40,7 +64,7 @@ Useful flags: `--collection=a,b`, `--inventory` (money field list, no database),
 Keep the outputs out of the repository: they describe production data shape.
 Store them with the migration evidence, not in git.
 
-## Next (needs the gates in the migration plan)
+## Next (needs the gates in the [zero-loss plan](./zero-loss-plan.md#21-gates))
 
 The P0 spikes that need a Neon preview project — Hyperdrive latency from
 Bangkok, 1,000 concurrent withdraws, change-stream kill and resume, Neon
