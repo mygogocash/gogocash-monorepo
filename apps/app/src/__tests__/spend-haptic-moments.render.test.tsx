@@ -77,6 +77,20 @@ import { spendMonthLabel } from "@mobile/spend/spendFrontPage";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
+/**
+ * The overview opens on the current Bangkok month, so fixtures built from a
+ * fixed date go stale when the calendar turns (they broke on 2026-10-01).
+ * Same rule as CustomerSpendScreen's bangkokMonth: UTC+7, whole months.
+ */
+function bangkokMonth(offset: number): string {
+  const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1))
+    .toISOString()
+    .slice(0, 7);
+}
+const THIS_MONTH = bangkokMonth(0);
+const LAST_MONTH = bangkokMonth(-1);
+
 /** Which motors ran, in no particular order — the assertion every test makes. */
 function fired() {
   return Object.entries(haptics)
@@ -203,20 +217,20 @@ describe("GoGoSpend overview > moments that fire", () => {
 
   it("given a month is picked > then it fires selection", async () => {
     spendApi.fetchSpendMonths.mockResolvedValue([
-      { month: "2026-09", expense_minor: 123_456, income_minor: 0 },
-      { month: "2026-08", expense_minor: 90_000, income_minor: 0 },
+      { month: THIS_MONTH, expense_minor: 123_456, income_minor: 0 },
+      { month: LAST_MONTH, expense_minor: 90_000, income_minor: 0 },
     ]);
     renderOverview();
 
     fireEvent.click(
-      await screen.findByLabelText(spendMonthLabel("2026-09", "en")),
+      await screen.findByLabelText(spendMonthLabel(THIS_MONTH, "en")),
     );
     // #2219: the month row this click is about to hit was just mounted by
     // the click above (opening the dropdown) — a just-enabled Pressable
     // drops a click sent in the same tick.
     await act(async () => {});
     haptics.selection.mockClear();
-    fireEvent.click(await screen.findByText(spendMonthLabel("2026-08", "en")));
+    fireEvent.click(await screen.findByText(spendMonthLabel(LAST_MONTH, "en")));
 
     expect(fired()).toEqual(["selection"]);
   });
@@ -230,13 +244,13 @@ describe("GoGoSpend overview > moments the policy silences", () => {
      * double-tap that makes a phone feel cheap rather than expensive.
      */
     spendApi.fetchSpendMonths.mockResolvedValue([
-      { month: "2026-09", expense_minor: 123_456, income_minor: 0 },
-      { month: "2026-08", expense_minor: 90_000, income_minor: 0 },
+      { month: THIS_MONTH, expense_minor: 123_456, income_minor: 0 },
+      { month: LAST_MONTH, expense_minor: 90_000, income_minor: 0 },
     ]);
     renderOverview();
 
     fireEvent.click(
-      await screen.findByLabelText(spendMonthLabel("2026-09", "en")),
+      await screen.findByLabelText(spendMonthLabel(THIS_MONTH, "en")),
     );
 
     expect(fired()).toEqual([]);
