@@ -24,6 +24,11 @@
 //   #102–104 hono < 4.13.5            (GHSA-gqvv-2mrq-wpjv / GHSA-g6gw-c38x-mqfc /
 //                                     GHSA-crvj-82cr-hjcx)
 //   #106 morgan < 1.12.1              (GHSA-jxfw-x594-9x9m / GHSA-9f6g-j8ch-79g4)
+//   Trivy 2026-10-01 (CRITICAL/HIGH, blocks Release readiness):
+//     next < 16.3.6                   (GHSA-vcvr-r3jv-pc5j, next/og RCE)
+//     brace-expansion < 1.1.20 / 2.1.6 / 5.0.11 (CVE-2026-102276/-102278)
+//     undici < 6.28.1                 (CVE-2026-19534)
+//     @grpc/grpc-js < 1.14.5          (CVE-2026-101916)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -379,15 +384,15 @@ test("lockfile > js-yaml > no 5.x copy in the vulnerable 5.0.0–5.2.1 range (De
 test("lockfile > brace-expansion > every API line is on its patched floor", () => {
   const stale = lockEntriesFor("brace-expansion").filter(({ version }) => {
     const [major] = parseVersion(version);
-    if (major === 1) return compareVersions(version, "1.1.18") < 0;
-    if (major === 2) return compareVersions(version, "2.1.4") < 0;
-    if (major === 5) return compareVersions(version, "5.0.9") < 0;
+    if (major === 1) return compareVersions(version, "1.1.20") < 0;
+    if (major === 2) return compareVersions(version, "2.1.6") < 0;
+    if (major === 5) return compareVersions(version, "5.0.11") < 0;
     return major === 3 || major === 4;
   });
   assert.deepEqual(
     stale,
     [],
-    "brace-expansion is below a compatible patched floor — preserve the 1.1.18 / 2.1.4 / 5.0.9 family pins (CVE-2026-69152)",
+    "brace-expansion is below a compatible patched floor — preserve the 1.1.20 / 2.1.6 / 5.0.11 family pins (CVE-2026-69152, CVE-2026-102276/-102278)",
   );
 });
 
@@ -406,9 +411,9 @@ test("manifest > brace-expansion > never force one incompatible major globally",
   // missing pin, and still forbids collapsing the lines — while letting a
   // security patch inside a compatible API line through.
   const pins = {
-    v1: { floor: "1.1.18", max: "2.0.0", pin: manifest.overrides?.["brace-expansion@<2"] },
-    v2: { floor: "2.1.4", max: "3.0.0", pin: manifest.overrides?.["brace-expansion@>=2 <3"] },
-    v5: { floor: "5.0.9", max: "6.0.0", pin: manifest.overrides?.["brace-expansion@>=5 <6"] },
+    v1: { floor: "1.1.20", max: "2.0.0", pin: manifest.overrides?.["brace-expansion@<2"] },
+    v2: { floor: "2.1.6", max: "3.0.0", pin: manifest.overrides?.["brace-expansion@>=2 <3"] },
+    v5: { floor: "5.0.11", max: "6.0.0", pin: manifest.overrides?.["brace-expansion@>=5 <6"] },
   };
   for (const [line, { floor, max, pin }] of Object.entries(pins)) {
     assert.ok(
@@ -417,7 +422,7 @@ test("manifest > brace-expansion > never force one incompatible major globally",
     );
     assert.ok(
       compareVersions(pin, floor) >= 0,
-      `brace-expansion ${line} pin ${pin} is below the patched floor ${floor} (CVE-2026-69152)`,
+      `brace-expansion ${line} pin ${pin} is below the patched floor ${floor} (CVE-2026-69152, CVE-2026-102276/-102278)`,
     );
     // The upper bound is the actual safety property: a pin that crosses into the
     // next major is what makes minimatch 3 call an ESM namespace as a function.
@@ -717,14 +722,39 @@ test("lockfile > exact dependency pins agree with the tree, or are explained (#1
 // Floors for the packages #1568 closed. Neither had ANY assertion before, in
 // either direction, which is why three moderate alerts sat open behind a caret
 // that already admitted the fix.
-test("lockfile > undici > every copy is >= 6.28.0 (Dependabot #82/#83/#84)", () => {
+test("lockfile > undici > every copy is >= 6.28.1 (Dependabot #82/#83/#84, CVE-2026-19534)", () => {
   const stale = lockEntriesFor("undici").filter(
-    ({ version }) => compareVersions(version, "6.28.0") < 0,
+    ({ version }) => compareVersions(version, "6.28.1") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "undici below 6.28.0 — CVE-2026-16728 (retry-interceptor response desync), CVE-2026-16729 (cookie attribute injection) and CVE-2026-15157 (CRLF via blob type). Raise the floor in the root overrides block; a caret that already admits the fix will NOT move it",
+    "undici below 6.28.1 — CVE-2026-19534 (unrequested WebSocket subprotocol DoS), on top of CVE-2026-16728/-16729/-15157 fixed in 6.28.0. Raise the floor in the root overrides block; a caret that already admits the fix will NOT move it",
+  );
+});
+
+test("lockfile > next > every copy is >= 16.3.6 (GHSA-vcvr-r3jv-pc5j)", () => {
+  const stale = lockEntriesFor("next").filter(
+    ({ version }) => compareVersions(version, "16.3.6") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "next below 16.3.6 — GHSA-vcvr-r3jv-pc5j (CRITICAL remote code execution in next/og ImageResponse). Bump apps/admin's exact pin",
+  );
+});
+
+test("lockfile > @grpc/grpc-js > every copy is >= 1.14.5 (CVE-2026-101916)", () => {
+  // @firebase/firestore still declares ~1.9.0 and the 1.9 line has no fix. No
+  // code in this repo imports Firestore, and its React Native and browser
+  // builds do not use grpc-js, so one root override moves every copy.
+  const stale = lockEntriesFor("@grpc/grpc-js").filter(
+    ({ version }) => compareVersions(version, "1.14.5") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "@grpc/grpc-js below 1.14.5 — CVE-2026-101916 (authentication bypass via improper peer certificate validation). Keep the root override",
   );
 });
 
