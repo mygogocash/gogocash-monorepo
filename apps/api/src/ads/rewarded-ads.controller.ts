@@ -23,6 +23,7 @@ import { isRewardedAdsEnabled } from './rewarded-ads-enabled';
 import { extractSsvQueryString, RewardedAdsSsvError } from './rewarded-ads-ssv';
 import { RewardedAdsService } from './rewarded-ads.service';
 import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
+import { MaintenanceExempt } from '../common/maintenance.decorators';
 
 @ApiTags('ads')
 @Controller('ads/rewarded')
@@ -68,6 +69,7 @@ export class RewardedAdsController {
   }
 
   @ConsumesRawBody()
+  @MaintenanceExempt()
   @Get('ssv')
   @HttpCode(200)
   @UseGuards(RateLimitGuard)
@@ -85,6 +87,7 @@ export class RewardedAdsController {
   }
 
   @ConsumesRawBody()
+  @MaintenanceExempt()
   @Post('ssv')
   @HttpCode(200)
   @UseGuards(RateLimitGuard)

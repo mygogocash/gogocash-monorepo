@@ -20,6 +20,7 @@ import {
   PartnerIngestService,
   type PartnerIngestBatchResult,
 } from './partner-ingest.service';
+import { MaintenanceExempt } from '../common/maintenance.decorators';
 
 /**
  * Shared per-partner rate-limit budget for POST /partner/v1/events.
@@ -68,6 +69,7 @@ const PARTNER_INGEST_RATE_LIMIT = {
 export class PartnerIngestController {
   constructor(private readonly ingest: PartnerIngestService) {}
 
+  @MaintenanceExempt()
   @Post('events')
   @UseGuards(PartnerCredentialGuard, RateLimitGuard)
   @RateLimit(PARTNER_INGEST_RATE_LIMIT)
