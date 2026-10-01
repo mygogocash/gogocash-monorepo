@@ -20,6 +20,10 @@ any new gate evidence by hand before it lands here.
 | [zero-loss-plan.md](./zero-loss-plan.md)     | The reviewed zero-data-loss plan v3 (2026-09-30): the invariants, gates, stages D0–D4, the three routes and the founder decisions, with errata for anything found after review. |
 | [approved-program.md](./approved-program.md) | The program approved on 2026-09-27: the Workers rewrite on Neon, its phases and waves, and the Gate-1 decisions.                                                                |
 
+## Ledger
+
+[ledger/README.md](./ledger/README.md): one signed, PII-free entry per Gate-2 step and per "signed" item (plan §2.2). Each entry carries the founder's detached signature, checked by `node scripts/check-migration-ledger.mjs` in the DevSecOps provenance job. Automerge refuses any PR that touches the ledger.
+
 ## Maps
 
 | Map                                              | What it answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

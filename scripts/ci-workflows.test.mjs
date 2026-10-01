@@ -46,9 +46,16 @@ const workflowStepScript = (body, stepName) => {
   const lines = body.split('\n');
   const start = lines.indexOf(`      - name: ${stepName}`);
   assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
-  assert.equal(lines[start + 1], '        run: |', `${stepName} must be a shell run step`);
+  // A step-level env: block (its entries and comments) may sit between the
+  // name and the script; the caller supplies those values itself.
+  let runAt = start + 1;
+  if (lines[runAt] === '        env:') {
+    runAt += 1;
+    while (runAt < lines.length && lines[runAt].startsWith('          ')) runAt += 1;
+  }
+  assert.equal(lines[runAt], '        run: |', `${stepName} must be a shell run step`);
   const script = [];
-  for (const line of lines.slice(start + 2)) {
+  for (const line of lines.slice(runAt + 1)) {
     if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
     assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
     script.push(line.slice(10));
@@ -1741,6 +1748,9 @@ test('DevSecOps fails a lane push that no merge or promotion could produce', () 
   const provenance = jobBlock(w, 'provenance');
   assert.match(provenance, /node scripts\/check-commit-provenance\.mjs/);
   assert.match(provenance, /node --test scripts\/check-commit-provenance\.test\.mjs/);
+  // #3043: the ledger signature check rides the same job, on every PR and lane push.
+  assert.match(provenance, /node --test scripts\/check-migration-ledger\.test\.mjs/);
+  assert.match(provenance, /node scripts\/check-migration-ledger\.mjs/);
   for (const input of [
     'PROVENANCE_EVENT: \\$\\{\\{ github\\.event_name \\}\\}',
     'PROVENANCE_REF: \\$\\{\\{ github\\.ref \\}\\}',
@@ -1867,6 +1877,88 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     /images=\([^)]*(?:gogocash-admin|gogocash-mongo-backup)/,
     'unaccepted service candidates must not enter exact-image release evidence',
   );
+});
+
+// Plan §2.2 (#3043): a ledger entry is a founder approval, and automerge
+// merges with the founder's own PAT, so a labeled PR touching the ledger could
+// land an entry that looks founder-approved. The merge step must refuse it.
+const runAutomergeStep = (changedFiles, { renamedFrom = null } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'automerge-ledger-'));
+  const bin = join(root, 'bin');
+  const callLog = join(root, 'calls.log');
+  mkdirSync(bin);
+  const compare = {
+    count: changedFiles.length,
+    paths: renamedFrom ? [...changedFiles, renamedFrom] : changedFiles,
+  };
+  // Answers are the post---jq values the real gh would print.
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$GH_CALL_LOG"
+case "$*" in
+  "pr view 7 "*"--json isDraft,baseRefName,labels,state"*) echo '{"draft":false,"base":"main","state":"OPEN","labeled":true}' ;;
+  "pr view 7 "*"--json headRefOid"*) echo 'abc123' ;;
+  "api repos/o/r/compare/main...abc123"*) echo '${JSON.stringify(compare)}' ;;
+  "api repos/o/r/commits/abc123/check-runs"*) echo '[{"name":"CI / CI gate","status":"completed","conclusion":"success"}]' ;;
+  "pr merge 7 "*) exit 0 ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 64 ;;
+esac
+`,
+  );
+  writeFileSync(join(bin, 'sleep'), '#!/usr/bin/env bash\nexit 0\n');
+  chmodSync(join(bin, 'gh'), 0o755);
+  chmodSync(join(bin, 'sleep'), 0o755);
+  try {
+    const result = spawnSync('bash', ['-c', workflowStepScript(read(AUTOMERGE), 'Merge every green automerge PR')], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        GH_CALL_LOG: callLog,
+        GH_TOKEN: 'fixture-app-token',
+        AUTOMATION_PAT: 'fixture-pat',
+        REPO: 'o/r',
+        EVENT_PR: '7',
+      },
+    });
+    const calls = readFileSync(callLog, 'utf8').trim().split('\n');
+    return { ...result, calls };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+test('automerge refuses a PR that touches the migration ledger', () => {
+  for (const [files, renamedFrom] of [
+    [['apps/api/src/x.ts', 'docs/migration/ledger/entries/2026-10-01-g5.md'], null],
+    [['docs/migration/ledger/allowed_signers'], null],
+    // A rename out of the ledger still rewrites it.
+    [['docs/migration/elsewhere.md'], 'docs/migration/ledger/entries/old.md'],
+    // macOS checkouts are case-insensitive.
+    [['Docs/Migration/Ledger/entries/x.md'], null],
+  ]) {
+    const run = runAutomergeStep(files, { renamedFrom });
+    const label = [...files, renamedFrom].filter(Boolean).join(', ');
+    assert.notEqual(run.status, 0, `must fail visibly for ${label}`);
+    assert.match(run.stdout, /::error::PR 7 touches docs\/migration\/ledger/, label);
+    assert.ok(!run.calls.some((call) => call.startsWith('pr merge')), `merged a ledger PR: ${label}`);
+  }
+});
+
+test('automerge refuses a PR whose file list it cannot see in full', () => {
+  // The compare API lists at most 300 files; a ledger path could hide past it.
+  const run = runAutomergeStep(Array.from({ length: 300 }, (_, i) => `apps/api/f${i}.ts`));
+  assert.notEqual(run.status, 0);
+  assert.match(run.stdout, /::error::PR 7 changes 300 or more files/);
+  assert.ok(!run.calls.some((call) => call.startsWith('pr merge')));
+});
+
+test('automerge still merges a green PR that leaves the ledger alone', () => {
+  const run = runAutomergeStep(['apps/api/src/x.ts', 'docs/migration/README.md']);
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  assert.ok(run.calls.some((call) => call.startsWith('pr merge 7 ') && call.includes('--match-head-commit abc123')));
 });
 
 test('release automation never forces, never skips evidence, and keeps production human-triggered', () => {
