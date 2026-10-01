@@ -20,6 +20,7 @@ import {
   MintAttemptOutcome,
 } from './affiliate-tracking.service';
 import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
+import { MaintenanceClickout } from '../common/maintenance.decorators';
 
 export const AFFILIATE_TRACKING_RATE_LIMIT = {
   key: 'affiliate:tracking-link',
@@ -77,6 +78,7 @@ export class AffiliateController {
   @RateLimit(AFFILIATE_TRACKING_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @MaintenanceClickout()
   @Post('tracking-link')
   async mintTrackingLink(
     @Body() dto: CreateTrackingLinkDto,
@@ -106,6 +108,7 @@ export class AffiliateController {
   @RateLimit(AFFILIATE_TRACKING_STATUS_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @MaintenanceClickout()
   @Post('tracking-link/status')
   async trackingLinkStatus(
     @Body() dto: CreateTrackingLinkDto,

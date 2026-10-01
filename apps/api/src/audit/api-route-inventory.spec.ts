@@ -898,6 +898,47 @@ describe('API route inventory', () => {
     );
   });
 
+  it('records what the maintenance guard does to each route (#3040)', () => {
+    const keys = (maintenance: string) =>
+      inventory.routes
+        .filter((route) => route.maintenance === maintenance)
+        .map((route) => `${route.method} ${route.path}`);
+    // Shop Now and click-out answer 504, never the frozen-shop 503.
+    expect(keys('clickout')).toEqual([
+      'POST /affiliate/tracking-link',
+      'POST /affiliate/tracking-link/status',
+      'POST /involve/manual-click',
+      'POST /involve/xtra-click',
+    ]);
+    // Held provider callbacks, SSV redemption and the session refresh stay
+    // open. RevenueCat and Stripe are refused so their retries land after.
+    expect(keys('exempt')).toEqual([
+      'GET /accesstrade/postback',
+      'GET /ads/rewarded/ssv',
+      'GET /involve/postback',
+      'GET /optimise/postback',
+      'POST /accesstrade/postback',
+      'POST /ads/rewarded/ssv',
+      'POST /auth/refresh',
+      'POST /optimise/postback',
+      'POST /partner/v1/events',
+      'POST /spend/bank-link/callbacks',
+      'POST /v1/partner/events',
+      'POST /webhooks/facebook-messenger',
+      'POST /webhooks/line-messaging',
+    ]);
+    expect(
+      findRoute(inventory, 'POST', '/commerce/payments/stripe/webhook')
+        .maintenance,
+    ).toBe('refuse');
+    expect(
+      findRoute(inventory, 'GET', '/tasks/update-points/{id}').maintenance,
+    ).toBe('refuse');
+    expect(findRoute(inventory, 'GET', '/offer/{id}').maintenance).toBe(
+      'allow',
+    );
+  });
+
   it('classifies Sponsor Partner Connect + Quest-board routes (#2464/#2465/#2467)', () => {
     expect(findRoute(inventory, 'POST', '/v1/partner/events')).toMatchObject({
       classification: 'public',

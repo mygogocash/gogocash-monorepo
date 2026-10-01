@@ -64,6 +64,8 @@ import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { MaintenanceExempt } from '../common/maintenance.decorators';
+import { readMaintenanceMode } from '../common/maintenance-mode';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
 // take `email` straight into a Mongo selector (otp.service `findOne({ email })`),
@@ -320,6 +322,7 @@ export class AuthController {
    * Rotate an expired backend access JWT. Native clients hit this when the
    * 1d SecureStore token expires; web usually refreshes via Firebase instead.
    */
+  @MaintenanceExempt()
   @Post('refresh')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30 })
@@ -336,7 +339,11 @@ export class AuthController {
     // member revisits, so linking here heals the backlog organically on the
     // next token rotation — no backfill required. Same contract as the minting
     // routes: the helper never throws, a link failure cannot block auth.
-    await this.linkPdpaConsentIfPresent(req, userId);
+    // #3040: refresh stays open during a maintenance window so members are
+    // never signed out; its one write, the consent link, waits until after.
+    if (!readMaintenanceMode().enabled) {
+      await this.linkPdpaConsentIfPresent(req, userId);
+    }
     return tokens;
   }
 

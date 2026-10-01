@@ -214,7 +214,19 @@ export interface InboundManifest {
 }
 
 export type InboundFindingCode =
-  'UNCLASSIFIED_WRITE_ROUTE' | 'STALE_ROW' | 'ROUTE_FACT_DRIFT';
+  | 'UNCLASSIFIED_WRITE_ROUTE'
+  | 'STALE_ROW'
+  | 'ROUTE_FACT_DRIFT'
+  /** The maintenance guard would refuse a held callback, or pass a retried one. */
+  | 'MAINTENANCE_MISMATCH';
+
+/** Strategies whose callback must reach its handler during the window. */
+const OPEN_DURING_WINDOW: ReadonlySet<InboundStrategy> = new Set([
+  'edge-hold',
+  'hold',
+  'enforce-then-hold',
+  'stop-issuance',
+]);
 
 export interface InboundFinding {
   readonly code: InboundFindingCode;
@@ -303,6 +315,12 @@ export function sweepInboundManifest(
       route.guards.join('\n') !== row.guards.join('\n')
     ) {
       findings.push({ code: 'ROUTE_FACT_DRIFT', key: row.key });
+    } else if (
+      (OPEN_DURING_WINDOW.has(row.strategy) &&
+        route.maintenance !== 'exempt') ||
+      (row.strategy === 'provider-retry' && route.maintenance !== 'refuse')
+    ) {
+      findings.push({ code: 'MAINTENANCE_MISMATCH', key: row.key });
     }
   }
   for (const key of Object.keys(notInbound)) {

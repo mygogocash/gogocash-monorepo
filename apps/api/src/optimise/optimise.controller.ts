@@ -5,6 +5,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimisePostbackTokenGuard } from './optimise-postback-token.guard';
 import { mapOptimiseConversionToConversionPayload } from './optimise.mappers';
+import { MaintenanceExempt } from '../common/maintenance.decorators';
 
 /**
  * Match Involve's postback budget: vendor retries + burst traffic. Per-route
@@ -24,6 +25,7 @@ export class OptimiseController {
 
   @UseGuards(OptimisePostbackTokenGuard, RateLimitGuard)
   @RateLimit(OPTIMISE_POSTBACK_RATE_LIMIT)
+  @MaintenanceExempt()
   @Get('postback')
   async handleGetPostback(
     @Query() query: Record<string, unknown>,
@@ -41,6 +43,7 @@ export class OptimiseController {
 
   @UseGuards(OptimisePostbackTokenGuard, RateLimitGuard)
   @RateLimit(OPTIMISE_POSTBACK_RATE_LIMIT)
+  @MaintenanceExempt()
   @Post('postback')
   async handlePostPostback(
     @Body() body: Record<string, unknown>,

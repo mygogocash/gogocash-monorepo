@@ -23,6 +23,7 @@ function route(
     guards: [],
     roles: [],
     raw_body: false,
+    maintenance: 'allow',
     ...overrides,
   };
 }
@@ -138,6 +139,25 @@ describe('inbound manifest (#3039)', () => {
     ).toEqual([
       { code: 'STALE_ROW', key: 'POST /gone' },
       { code: 'STALE_ROW', key: 'POST /removed' },
+    ]);
+  });
+
+  it('flags a provider route the maintenance guard would treat against its strategy (#3040)', () => {
+    const inventory = inventoryOf([
+      route('POST', '/held', { maintenance: 'refuse' }),
+      route('POST', '/retried', { maintenance: 'exempt' }),
+      route('POST', '/fine', { maintenance: 'exempt' }),
+    ]);
+    const manifest = buildInboundManifest(inventory, {
+      'POST /held': HOOK,
+      'POST /retried': { ...HOOK, strategy: 'provider-retry' },
+      'POST /fine': HOOK,
+    });
+    // A held callback must reach its handler during the window; a callback
+    // the provider retries must be refused so the retry lands after it.
+    expect(sweepInboundManifest(inventory, manifest, {})).toEqual([
+      { code: 'MAINTENANCE_MISMATCH', key: 'POST /held' },
+      { code: 'MAINTENANCE_MISMATCH', key: 'POST /retried' },
     ]);
   });
 
