@@ -134,12 +134,42 @@ Expected log tail:
 
 ```
 [backup] dumping to s3://gogocash-mongo-backups/mongo/.incoming/railway-<stamp>.archive.gz
+[mongodump] <timestamp>	done dumping <db>.<collection> (<N> documents)
 [backup] uploaded <N> bytes
-[backup] promoted mongo/railway-<stamp>.archive.gz
+[backup] promoted mongo/railway-<stamp>.archive.gz with SHA-256 sidecar
 [backup] done
 ```
 
+Routine lines, including mongodump's own progress, go to stdout (info level).
+Only `[backup] WARN:` and `[backup] ERROR:` lines, plus the output of a command
+that failed, go to stderr, so a clean run shows no error-level lines. A retried
+attempt shows as `[backup] WARN: attempt 1/4 failed (…); re-dumping in 15s`
+followed by a second `dumping to` line.
+
 The job exits 0 and the service goes idle. That is correct, not a crash.
+
+### Optional: verify the oplog sidecar once
+
+The sidecar is off by default. To prove it, set `BACKUP_SIDECAR=1` on the
+`mongo-backup` service, run one execution as above, and expect one more line
+before `[backup] done`:
+
+```
+[backup] sidecar written mongo/railway-<stamp>.archive.gz.meta.json
+```
+
+Confirm the object exists with a metadata-only `head-object` on that key. Never
+paste its contents or any credential. A `[backup] WARN: sidecar: …` line means
+a read or the upload failed: the fields are `null` (or the object is absent),
+and the archive and the dead-man ping are unaffected. Afterwards, set the
+variable back unless the rollout decision is to keep it on.
+
+The object holds `v`, `archive_key`, `pre_dump_optime` and `post_dump_optime`
+(each `{"ts":{"t":…,"i":…},"t":…}`: the newest oplog entry just before and just
+after the promoted dump), `oplog_last_ts` (the post-dump `ts`, an upper bound on
+the archive's last oplog entry) and `generated_at`. It carries no document
+values. The job reads the oplog with `mongoexport` from the same pinned tools
+tarball as `mongodump`.
 
 ## Step 7 — Prove a restore ⚠️
 
@@ -189,6 +219,15 @@ Full closure for [#1088](https://github.com/mygogocash/gogocash-monorepo/issues/
   during the dump; recurring restore uses `--oplogReplay`.
 - **Streamed, never staged on disk.** `mongodump | aws s3 cp -` means no PII is
   written to a container layer.
+- **Retry by re-dumping.** A stream cannot be re-sent, so when an attempt fails
+  (for example R2 `InvalidPart` on `CompleteMultipartUpload`, or a size check),
+  the job re-runs the whole streamed dump into the same `.incoming/` key. It
+  makes at most 4 attempts, waiting 15, 60 and 135 s between them
+  (`BACKUP_RETRY_BASE_SECONDS` sets the 15). Only a verified attempt is promoted,
+  and the dead-man is pinged once, after promotion, never on a failed night.
+- **Optional oplog sidecar.** `BACKUP_SIDECAR=1` writes `<key>.meta.json` after
+  promotion. It is best effort: a failed read or upload logs a `WARN` line and
+  never fails the backup or blocks the dead-man ping.
 - **Namespaced R2 vars.** `MONGO_BACKUP_R2_*` cannot collide with the public
   media bucket's `R2_*` names.
 - **Least-privilege database credential.** The producer uses MongoDB's built-in
