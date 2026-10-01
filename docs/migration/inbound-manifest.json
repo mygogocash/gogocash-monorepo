@@ -1,0 +1,303 @@
+{
+  "schema": "gogocash.inbound-manifest.v1",
+  "routes": [
+    {
+      "key": "GET /accesstrade/postback",
+      "method": "GET",
+      "path": "/accesstrade/postback",
+      "classification": "internal",
+      "guards": [
+        "AccesstradePostbackTokenGuard",
+        "RateLimitGuard"
+      ],
+      "raw_body": false,
+      "provider": "accesstrade",
+      "auth": "query-token guard",
+      "writes": [
+        "conversions"
+      ],
+      "strategy": "edge-hold",
+      "preconditions": [
+        "the hold runs on every ingress, the direct service host included"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "GET /ads/rewarded/ssv",
+      "method": "GET",
+      "path": "/ads/rewarded/ssv",
+      "classification": "public",
+      "guards": [
+        "RateLimitGuard"
+      ],
+      "raw_body": true,
+      "provider": "admob-ssv",
+      "auth": "server-side verification signature, 15 min permit TTL",
+      "writes": [
+        "rewarded ad permits",
+        "points"
+      ],
+      "strategy": "stop-issuance",
+      "preconditions": [
+        "permit issuance stops at least 15 min before T-0 behind an issue-vs-redeem gate; disabling rewarded ads instead would drop mints"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "GET /involve/postback",
+      "method": "GET",
+      "path": "/involve/postback",
+      "classification": "internal",
+      "guards": [
+        "InvolvePostbackTokenGuard",
+        "RateLimitGuard"
+      ],
+      "raw_body": false,
+      "provider": "involve",
+      "auth": "query-token guard",
+      "writes": [
+        "conversions"
+      ],
+      "strategy": "edge-hold",
+      "preconditions": [
+        "the hold runs on every ingress, the direct service host included"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "GET /optimise/postback",
+      "method": "GET",
+      "path": "/optimise/postback",
+      "classification": "internal",
+      "guards": [
+        "OptimisePostbackTokenGuard",
+        "RateLimitGuard"
+      ],
+      "raw_body": false,
+      "provider": "optimise",
+      "auth": "query-token guard",
+      "writes": [
+        "conversions"
+      ],
+      "strategy": "edge-hold",
+      "preconditions": [
+        "the hold runs on every ingress, the direct service host included"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "GET /webhooks/facebook-messenger",
+      "method": "GET",
+      "path": "/webhooks/facebook-messenger",
+      "classification": "public",
+      "guards": [],
+      "raw_body": false,
+      "provider": "facebook-messenger",
+      "auth": "verify token",
+      "writes": [],
+      "strategy": "no-write",
+      "preconditions": [],
+      "unverified": []
+    },
+    {
+      "key": "POST /accesstrade/postback",
+      "method": "POST",
+      "path": "/accesstrade/postback",
+      "classification": "internal",
+      "guards": [
+        "AccesstradePostbackTokenGuard",
+        "RateLimitGuard"
+      ],
+      "raw_body": false,
+      "provider": "accesstrade",
+      "auth": "query-token guard",
+      "writes": [
+        "conversions"
+      ],
+      "strategy": "edge-hold",
+      "preconditions": [
+        "the hold runs on every ingress, the direct service host included"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "POST /ads/rewarded/ssv",
+      "method": "POST",
+      "path": "/ads/rewarded/ssv",
+      "classification": "public",
+      "guards": [
+        "RateLimitGuard"
+      ],
+      "raw_body": true,
+      "provider": "admob-ssv",
+      "auth": "server-side verification signature, 15 min permit TTL",
+      "writes": [
+        "rewarded ad permits",
+        "points"
+      ],
+      "strategy": "stop-issuance",
+      "preconditions": [
+        "permit issuance stops at least 15 min before T-0 behind an issue-vs-redeem gate; disabling rewarded ads instead would drop mints"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "POST /commerce/payments/stripe/webhook",
+      "method": "POST",
+      "path": "/commerce/payments/stripe/webhook",
+      "classification": "public",
+      "guards": [],
+      "raw_body": true,
+      "provider": "stripe",
+      "auth": "stripe-signature, 5 min tolerance",
+      "writes": [
+        "orders",
+        "payments",
+        "carts",
+        "reservations"
+      ],
+      "strategy": "provider-retry",
+      "preconditions": [],
+      "unverified": []
+    },
+    {
+      "key": "POST /customer-billing/webhooks/revenuecat",
+      "method": "POST",
+      "path": "/customer-billing/webhooks/revenuecat",
+      "classification": "public",
+      "guards": [],
+      "raw_body": true,
+      "provider": "revenuecat",
+      "auth": "authorization header and signature, 300 s window",
+      "writes": [
+        "revenuecat inbox"
+      ],
+      "strategy": "provider-retry",
+      "preconditions": [
+        "the window plus the drain fit inside the retry schedule"
+      ],
+      "unverified": [
+        "RevenueCat retry schedule, to confirm in the provider docs at build"
+      ]
+    },
+    {
+      "key": "POST /optimise/postback",
+      "method": "POST",
+      "path": "/optimise/postback",
+      "classification": "internal",
+      "guards": [
+        "OptimisePostbackTokenGuard",
+        "RateLimitGuard"
+      ],
+      "raw_body": false,
+      "provider": "optimise",
+      "auth": "query-token guard",
+      "writes": [
+        "conversions"
+      ],
+      "strategy": "edge-hold",
+      "preconditions": [
+        "the hold runs on every ingress, the direct service host included"
+      ],
+      "unverified": []
+    },
+    {
+      "key": "POST /partner/v1/events",
+      "method": "POST",
+      "path": "/partner/v1/events",
+      "classification": "partner-scoped",
+      "guards": [
+        "PartnerCredentialGuard",
+        "RateLimitGuard"
+      ],
+      "raw_body": false,
+      "provider": "partner-ingest",
+      "auth": "partner credential guard, 24 h replay window",
+      "writes": [
+        "partner receipts",
+        "quest outbox"
+      ],
+      "strategy": "hold",
+      "preconditions": [
+        "the hold drains within the 24 h replay window"
+      ],
+      "unverified": [
+        "whether signature freshness allows a hold"
+      ]
+    },
+    {
+      "key": "POST /spend/bank-link/callbacks",
+      "method": "POST",
+      "path": "/spend/bank-link/callbacks",
+      "classification": "public",
+      "guards": [
+        "RateLimitGuard"
+      ],
+      "raw_body": true,
+      "provider": "saltedge",
+      "auth": "RSA signature",
+      "writes": [
+        "spend"
+      ],
+      "strategy": "enforce-then-hold",
+      "preconditions": [
+        "the signature is enforced before the window: the callback accepts unsigned requests when its verification key is unconfigured"
+      ],
+      "unverified": [
+        "whether the signature carries a timestamp, which decides hold vs retry"
+      ]
+    },
+    {
+      "key": "POST /v1/partner/events",
+      "method": "POST",
+      "path": "/v1/partner/events",
+      "classification": "public",
+      "guards": [],
+      "raw_body": true,
+      "provider": "sponsor-partner-events",
+      "auth": "bearer token and HMAC signature",
+      "writes": [
+        "sponsor attribution"
+      ],
+      "strategy": "hold",
+      "preconditions": [],
+      "unverified": []
+    },
+    {
+      "key": "POST /webhooks/facebook-messenger",
+      "method": "POST",
+      "path": "/webhooks/facebook-messenger",
+      "classification": "public",
+      "guards": [],
+      "raw_body": true,
+      "provider": "facebook-messenger",
+      "auth": "x-hub-signature-256",
+      "writes": [
+        "support"
+      ],
+      "strategy": "hold",
+      "preconditions": [],
+      "unverified": [
+        "Messenger retry behaviour"
+      ]
+    },
+    {
+      "key": "POST /webhooks/line-messaging",
+      "method": "POST",
+      "path": "/webhooks/line-messaging",
+      "classification": "public",
+      "guards": [],
+      "raw_body": true,
+      "provider": "line",
+      "auth": "x-line-signature",
+      "writes": [
+        "support"
+      ],
+      "strategy": "hold",
+      "preconditions": [
+        "LINE redelivery is turned on first (off by default)"
+      ],
+      "unverified": []
+    }
+  ]
+}

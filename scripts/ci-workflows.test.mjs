@@ -764,6 +764,16 @@ test('ci.yml and pre-push gate the admin-native workspace', () => {
   assert.match(hook, /npm run test:coverage -w @gogocash\/admin-native/);
 })
 
+test('ci.yml runs the api specs when a pinned migration artifact changes (#3039)', () => {
+  // inbound-manifest.json and tx-sites.md are pinned by api specs; a change to
+  // either alone must still run them.
+  const ci = read(CI);
+  const api = /^\s{12}api:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(api, 'ci.yml must define an api path filter');
+  assert.match(api[1], /- 'docs\/migration\/inbound-manifest\.json'/);
+  assert.match(api[1], /- 'docs\/migration\/tx-sites\.md'/);
+});
+
 test('ci.yml runs the standalone packages suites', () => {
   // `packages/**` used to fan out ONLY to api/app/admin, which covers the
   // source-consumed packages (contracts, i18n) but never ran the suites that

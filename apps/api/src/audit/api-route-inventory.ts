@@ -33,13 +33,15 @@ import { CategoryIntegrityReadinessGuard } from '../policy/category-integrity-re
 import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injection.guard';
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
 import { PlayIntegrityGuard } from '../play-integrity/play-integrity.guard';
+import { RAW_BODY_ROUTE_KEY } from '../common/consumes-raw-body.decorator';
 import {
   DEPLOYMENT_REVISION_HEADER,
   DEPLOYMENT_REVISION_SCHEMA,
 } from '../offer/deployment-proof';
 
+// v2 (#3039): every row carries raw_body.
 export const API_ROUTE_INVENTORY_SCHEMA =
-  'gogocash.api-route-inventory.v1' as const;
+  'gogocash.api-route-inventory.v2' as const;
 export const PREVIEW_API_ORIGIN = 'https://api-preview.gogocash.co' as const;
 export const PREVIEW_REQUEST_TIMEOUT_MS = 15_000;
 export const MAX_PREVIEW_BODY_BYTES = 2 * 1024 * 1024;
@@ -147,6 +149,8 @@ export interface ApiRouteInventoryRow {
   classification: ApiRouteClassification;
   guards: string[];
   roles: string[];
+  /** The handler verifies a signature over `req.rawBody` (@ConsumesRawBody). */
+  raw_body: boolean;
 }
 
 export interface ApiRouteInventory {
@@ -492,6 +496,9 @@ function extractMetadataRows(
                 classification: security.classification,
                 guards: [...security.guards],
                 roles: [...security.roles],
+                raw_body:
+                  Reflect.getMetadata(RAW_BODY_ROUTE_KEY, methodTarget) ===
+                  true,
               });
             }
           }
