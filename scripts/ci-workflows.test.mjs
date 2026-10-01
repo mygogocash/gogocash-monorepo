@@ -1728,6 +1728,26 @@ test('DevSecOps fails a lane push that no merge or promotion could produce', () 
   assert.match(w, /push:\s*\n\s*branches:\s*\[main, preview, production\]/, 'every lane push must be checked');
 });
 
+// #2785 G2: the branch-protection verifier is the evidence that the lanes refuse
+// a force-push. Its contract must run in a gate, like the hidden-code tests, so
+// a regression cannot sit unnoticed until the founder relies on its PASS.
+test('the branch-protection verifier contract runs in CI and pre-push', () => {
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(
+    manifest.scripts['test:branch-protection'],
+    'node --test scripts/security/check-branch-protection.test.mjs',
+  );
+  assert.equal(manifest.scripts['check:branch-protection'], 'node scripts/security/check-branch-protection.mjs');
+  assert.match(jobBlock(read(CI), 'repo-wide'), /- run: npm run test:branch-protection/);
+  const prePush = stripComments(read(PRE_PUSH));
+  const delivery = prePush.slice(prePush.indexOf('if [ "$DELIVERY_SCRIPTS" = 1 ]; then'));
+  assert.match(
+    delivery.slice(0, delivery.indexOf('\nfi')),
+    /run '[^']+' npm run test:branch-protection/,
+    'pre-push must run it with the delivery guards, which any scripts/ change triggers',
+  );
+});
+
 test('images.yml publishes env-tagged images to GHCR after bake', () => {
   const w = stripComments(read(IMAGES));
   assert.match(w, /depot\/bake-action@/, 'images must use depot/bake-action');
