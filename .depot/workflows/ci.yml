@@ -96,6 +96,9 @@ jobs:
               - 'cloudbuild/**'
             api:
               - 'apps/api/**'
+              # Committed artifacts that api specs pin to the code (#3039).
+              - 'docs/migration/inbound-manifest.json'
+              - 'docs/migration/tx-sites.md'
             app:
               - 'apps/app/**'
             admin:

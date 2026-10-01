@@ -18,6 +18,11 @@ import {
   verifyPreviewRouteInventory,
   type ApiRouteInventory,
 } from './api-route-inventory';
+import {
+  buildInboundManifest,
+  sweepInboundManifest,
+  type InboundManifest,
+} from './inbound-manifest';
 
 const REVISION = 'a'.repeat(40);
 
@@ -861,6 +866,36 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/webhooks/facebook-messenger').raw_body,
     ).toBe(false);
+  });
+
+  it('classifies every inbound provider route, matching the committed manifest (#3039)', () => {
+    // Regenerate with `npm run audit:inbound-manifest -w gogocash-api`.
+    const committed = JSON.parse(
+      readFileSync(
+        path.resolve(
+          __dirname,
+          '../../../../docs/migration/inbound-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as InboundManifest;
+    expect(sweepInboundManifest(inventory, committed)).toEqual([]);
+    expect(buildInboundManifest(inventory)).toEqual(committed);
+    expect(new Set(committed.routes.map((row) => row.provider))).toEqual(
+      new Set([
+        'accesstrade',
+        'admob-ssv',
+        'facebook-messenger',
+        'involve',
+        'line',
+        'optimise',
+        'partner-ingest',
+        'revenuecat',
+        'saltedge',
+        'sponsor-partner-events',
+        'stripe',
+      ]),
+    );
   });
 
   it('classifies Sponsor Partner Connect + Quest-board routes (#2464/#2465/#2467)', () => {
