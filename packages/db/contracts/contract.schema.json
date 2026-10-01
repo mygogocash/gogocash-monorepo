@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gogocash/db/contract.schema.json",
+  "title": "Mongo to Neon data contract v0 (#3044, plan \u00a73)",
+  "description": "One contract per (db, collection): types, presence counts, dispositions and constraints. Never a value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "transform_version",
+    "relation",
+    "namespace",
+    "source",
+    "code_refs",
+    "options",
+    "paths",
+    "indexes",
+    "collection_disposition"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "transform_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "relation": {
+      "const": "v1"
+    },
+    "namespace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["db", "collection"],
+      "properties": {
+        "db": {
+          "type": ["string", "null"]
+        },
+        "collection": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "code_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "symbol", "kind"],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "createForClass",
+              "raw-collection",
+              "migration-index",
+              "runtime-createIndex"
+            ]
+          }
+        }
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "timestamps",
+        "autoIndex",
+        "versionKey",
+        "strict",
+        "collection_resolution"
+      ],
+      "properties": {
+        "timestamps": {
+          "type": "boolean"
+        },
+        "autoIndex": {
+          "type": "boolean"
+        },
+        "versionKey": {
+          "type": ["string", "boolean"]
+        },
+        "strict": {
+          "type": ["boolean", "string"]
+        },
+        "collection_resolution": {
+          "enum": ["explicit", "pluralized"]
+        }
+      }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/path"
+      }
+    },
+    "indexes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/index"
+      }
+    },
+    "collection_disposition": {
+      "$ref": "#/$defs/disposition"
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "Plan \u00a73: exclude-ephemeral only for issued, pending state deleted on consumption. Never for replay-protection, idempotency, reservation or session state.",
+      "if": {
+        "properties": {
+          "collection_disposition": {
+            "const": "exclude-ephemeral"
+          }
+        },
+        "required": ["collection_disposition"],
+        "type": "object"
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "object",
+            "properties": {
+              "collection": {
+                "enum": ["siwe_nonces", "rate_limit_hits"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "A live contract knows whether Mongo enforces each constraint.",
+      "if": {
+        "properties": {
+          "source": {
+            "const": "live"
+          }
+        },
+        "required": ["source"],
+        "type": "object"
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "constraints": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "mongo_enforced": {
+                        "enum": ["yes", "no"]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "source": {
+      "enum": ["code", "preview", "live"]
+    },
+    "disposition": {
+      "enum": ["migrate", "migrate-as-fidelity", "exclude-ephemeral", "unknown"]
+    },
+    "bsonType": {
+      "enum": [
+        "double",
+        "string",
+        "object",
+        "array",
+        "binData",
+        "undefined",
+        "objectId",
+        "bool",
+        "date",
+        "null",
+        "regex",
+        "dbPointer",
+        "javascript",
+        "symbol",
+        "javascriptWithScope",
+        "int",
+        "timestamp",
+        "long",
+        "decimal",
+        "minKey",
+        "maxKey",
+        "mixed"
+      ]
+    },
+    "presence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "missing",
+        "null",
+        "empty_string",
+        "empty_array",
+        "empty_object",
+        "value"
+      ],
+      "properties": {
+        "missing": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "null": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "empty_string": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "empty_array": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "empty_object": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segments",
+        "declared_types",
+        "observed_types",
+        "presence",
+        "disposition",
+        "null_meaning_post_flip",
+        "fidelity",
+        "type_tag",
+        "money",
+        "constraints",
+        "source"
+      ],
+      "properties": {
+        "segments": {
+          "$comment": "JSON-Pointer-escaped; '*' marks an array element, '<key:type>' and '<map>' value-like levels.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "declared_types": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bsonType"
+          }
+        },
+        "observed_types": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "presence": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/presence"
+            }
+          ]
+        },
+        "disposition": {
+          "$ref": "#/$defs/disposition"
+        },
+        "null_meaning_post_flip": {
+          "enum": ["missing", "null", "undecided"]
+        },
+        "fidelity": {
+          "enum": ["none", "ejson", "bson"]
+        },
+        "type_tag": {
+          "type": "boolean"
+        },
+        "money": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["scale", "scale_kind"],
+              "properties": {
+                "scale": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 78
+                },
+                "scale_kind": {
+                  "enum": ["fixed", "per-currency", "on-chain"]
+                },
+                "currency_field": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "mongo_enforced", "ref"],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "required",
+                  "enum",
+                  "unique",
+                  "immutable",
+                  "min",
+                  "max",
+                  "match",
+                  "ttl"
+                ]
+              },
+              "mongo_enforced": {
+                "enum": ["yes", "no", "unknown"]
+              },
+              "ref": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      }
+    },
+    "index": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key",
+        "unique",
+        "sparse",
+        "source",
+        "autoIndex_effective"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "enum": [1, -1, "text", "2dsphere", "hashed"]
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "unique": {
+          "type": "boolean"
+        },
+        "sparse": {
+          "type": "boolean"
+        },
+        "partialFilterExpression": {
+          "type": "object"
+        },
+        "expireAfterSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "collation": {
+          "type": "object",
+          "properties": {
+            "locale": {
+              "type": "string"
+            },
+            "strength": {
+              "type": "integer"
+            }
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "autoIndex_effective": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

@@ -242,6 +242,8 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · data-model tests'           npm run test -w @gogocash/data-model
   run 'pkg  · money typecheck'            npm run typecheck -w @gogocash/money
   run 'pkg  · money tests'                npm run test -w @gogocash/money
+  run 'pkg  · db typecheck'               npm run typecheck -w @gogocash/db
+  run 'pkg  · db tests'                   npm run test -w @gogocash/db
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
