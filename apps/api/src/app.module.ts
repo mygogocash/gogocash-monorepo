@@ -48,6 +48,8 @@ import { DailyCheckinModule } from './daily-checkin/daily-checkin.module';
 import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
+import { APP_GUARD } from '@nestjs/core';
+import { MaintenanceGuard } from './common/maintenance.guard';
 
 @Module({
   imports: [
@@ -119,6 +121,11 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     LegalDocumentModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // The migration freeze's maintenance window (#3040). Global, so it runs
+    // before every route guard; inert unless MAINTENANCE_MODE_ENABLED=1.
+    { provide: APP_GUARD, useClass: MaintenanceGuard },
+  ],
 })
 export class AppModule {}

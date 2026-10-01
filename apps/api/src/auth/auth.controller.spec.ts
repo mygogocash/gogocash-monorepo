@@ -276,6 +276,27 @@ describe('AuthController', () => {
       expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
     });
 
+    it('POST /auth/refresh > during a maintenance window > then refreshes and skips the consent-link write (#3040)', async () => {
+      // Refresh stays exempt so members are never signed out by a freeze;
+      // the only write it makes, the consent link, waits for the next one.
+      authService.refreshSession.mockResolvedValue({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+        userId: 'user-9',
+      });
+      process.env.MAINTENANCE_MODE_ENABLED = '1';
+      try {
+        const res = await request(app.getHttpServer())
+          .post('/auth/refresh')
+          .set('X-PDPA-Consent-ID', 'install-heal')
+          .send({ refresh_token: 'old-refresh' });
+        expect(res.status).toBe(201);
+        expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
+      } finally {
+        delete process.env.MAINTENANCE_MODE_ENABLED;
+      }
+    });
+
     it('POST /auth/refresh > given the link write fails > then the refresh still succeeds', async () => {
       // Same contract as every minting route: a link failure cannot block auth.
       authService.refreshSession.mockResolvedValue({

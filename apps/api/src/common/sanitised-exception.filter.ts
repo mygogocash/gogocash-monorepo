@@ -1,4 +1,5 @@
 import {
+  MAINTENANCE_ERROR_CODE,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
 } from '@gogocash/contracts';
@@ -121,6 +122,9 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // "support chat is switched off". Only the code passes, never extra fields.
   ...SUPPORT_CHAT_ERROR_CODES,
   ...NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  // Maintenance window (#3040): installed apps read MAINTENANCE as "retry in
+  // a few minutes" (#3041); without the code a 503 is a frozen shop.
+  MAINTENANCE_ERROR_CODE,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -293,11 +297,12 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
               (body as { reference_counts?: unknown }).reference_counts,
             )
           : undefined;
-      const retryAfterSeconds = RATE_LIMIT_ERROR_CODES.has(code)
-        ? safeRetryAfterSeconds(
-            (body as { retry_after_seconds?: unknown }).retry_after_seconds,
-          )
-        : undefined;
+      const retryAfterSeconds =
+        RATE_LIMIT_ERROR_CODES.has(code) || code === MAINTENANCE_ERROR_CODE
+          ? safeRetryAfterSeconds(
+              (body as { retry_after_seconds?: unknown }).retry_after_seconds,
+            )
+          : undefined;
       const bucket = RATE_LIMIT_ERROR_CODES.has(code)
         ? safeRateLimitBucket((body as { bucket?: unknown }).bucket)
         : undefined;

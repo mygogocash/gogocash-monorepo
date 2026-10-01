@@ -52,6 +52,10 @@ import {
   TrackingTapContext,
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
+import {
+  MaintenanceClickout,
+  MaintenanceExempt,
+} from '../common/maintenance.decorators';
 
 /**
  * Product-safe mint budget: twenty attempts per authenticated member/minute
@@ -205,6 +209,7 @@ export class InvolveController {
   // auth so Involve does not disable the URL after repeated 4xx/5xx responses.
   @UseGuards(InvolvePostbackTokenGuard, RateLimitGuard)
   @RateLimit(POSTBACK_RATE_LIMIT)
+  @MaintenanceExempt()
   @Get('postback')
   async handlePostback(@Req() req: Request): Promise<string> {
     await this.conversionIngestService.upsertFromPostback(
@@ -292,6 +297,7 @@ export class InvolveController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiResponse({ status: 201, description: 'Xtra click recorded' })
+  @MaintenanceClickout()
   @Post('xtra-click')
   async registerXtraClick(
     @Body() dto: RegisterXtraClickDto,
@@ -355,6 +361,7 @@ export class InvolveController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiResponse({ status: 201, description: 'Manual offer click activated' })
+  @MaintenanceClickout()
   @Post('manual-click')
   activateManualOffer(
     @Body() dto: ActivateManualOfferDto,

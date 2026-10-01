@@ -224,6 +224,40 @@ describe('SanitisedExceptionFilter', () => {
   // dropped here the whole chain was dead in production and
   // `affiliate_mint_fallback:rate_limited:self` stayed undecidable (a per-member
   // cap and a shared-budget defect have opposite remedies).
+  // #3040/#3041: a maintenance refusal must reach installed apps as
+  // MAINTENANCE plus its retry hint, on both the 503 write refusal and the
+  // 504 the mint and click-out answer, or the app reads it as a broken shop.
+  it.each([503, 504])(
+    'given a %s maintenance refusal > then surfaces MAINTENANCE and its integer retry hint',
+    (statusCode) => {
+      const { status, body } = invoke(
+        new HttpException(
+          {
+            code: 'MAINTENANCE',
+            message: 'Service is under maintenance.',
+            retry_after_seconds: 120,
+            detail: 'must not leak',
+          },
+          statusCode,
+        ),
+      );
+      expect(status).toBe(statusCode);
+      expect(body.code).toBe('MAINTENANCE');
+      expect(body.retry_after_seconds).toBe(120);
+      expect(JSON.stringify(body)).not.toContain('must not leak');
+    },
+  );
+
+  it('given a maintenance retry hint past the hour cap > then clamps it to 3600', () => {
+    const { body } = invoke(
+      new HttpException(
+        { code: 'MAINTENANCE', message: 'x', retry_after_seconds: 99999 },
+        503,
+      ),
+    );
+    expect(body.retry_after_seconds).toBe(3600);
+  });
+
   it('given a rate-limit response > then surfaces the code, integer retry metadata, and the limiter bucket', () => {
     const { status, body } = invoke(
       new HttpException(

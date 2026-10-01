@@ -14,7 +14,10 @@ import { MetadataScanner, ModulesContainer, NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AccesstradePostbackTokenGuard } from '../accesstrade/accesstrade-postback-token.guard';
-import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import {
+  ADMIN_WRITE_OPERATION_KEY,
+  AuthAdminGuard,
+} from '../admin/jwt-auth-admin.guard';
 import { IS_PUBLIC_KEY } from '../admin/public.decorator';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -34,6 +37,11 @@ import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injec
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
 import { PlayIntegrityGuard } from '../play-integrity/play-integrity.guard';
 import { RAW_BODY_ROUTE_KEY } from '../common/consumes-raw-body.decorator';
+import {
+  MAINTENANCE_CLICKOUT_KEY,
+  MAINTENANCE_EXEMPT_KEY,
+  WRITES_ON_GET_KEY,
+} from '../common/maintenance.decorators';
 import {
   DEPLOYMENT_REVISION_HEADER,
   DEPLOYMENT_REVISION_SCHEMA,
@@ -151,7 +159,11 @@ export interface ApiRouteInventoryRow {
   roles: string[];
   /** The handler verifies a signature over `req.rawBody` (@ConsumesRawBody). */
   raw_body: boolean;
+  /** What MaintenanceGuard does to the route while MAINTENANCE_MODE_ENABLED=1 (#3040). */
+  maintenance: RouteMaintenance;
 }
+
+export type RouteMaintenance = 'allow' | 'refuse' | 'clickout' | 'exempt';
 
 export interface ApiRouteInventory {
   schema: typeof API_ROUTE_INVENTORY_SCHEMA;
@@ -415,6 +427,23 @@ function readOverrideMetadata(
     : methodValue;
 }
 
+/** Mirrors MaintenanceGuard: method and metadata decide, never the path. */
+function routeMaintenance(
+  method: string,
+  methodTarget: object,
+  controller: object,
+): RouteMaintenance {
+  const marked = (key: string) =>
+    readOverrideMetadata(methodTarget, controller, key) === true;
+  if (marked(MAINTENANCE_EXEMPT_KEY)) return 'exempt';
+  const write =
+    !['GET', 'HEAD', 'OPTIONS'].includes(method) ||
+    marked(WRITES_ON_GET_KEY) ||
+    marked(ADMIN_WRITE_OPERATION_KEY);
+  if (!write) return 'allow';
+  return marked(MAINTENANCE_CLICKOUT_KEY) ? 'clickout' : 'refuse';
+}
+
 function extractMetadataRows(
   app: INestApplication,
 ): Map<string, ApiRouteInventoryRow> {
@@ -499,6 +528,7 @@ function extractMetadataRows(
                 raw_body:
                   Reflect.getMetadata(RAW_BODY_ROUTE_KEY, methodTarget) ===
                   true,
+                maintenance: routeMaintenance(method, methodTarget, controller),
               });
             }
           }

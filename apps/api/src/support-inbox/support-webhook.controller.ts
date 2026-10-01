@@ -14,12 +14,14 @@ import type { Response } from 'express';
 
 import { SupportInboxService } from './support-inbox.service';
 import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
+import { MaintenanceExempt } from '../common/maintenance.decorators';
 
 @Controller('webhooks')
 export class SupportWebhookController {
   constructor(private readonly inbox: SupportInboxService) {}
 
   @ConsumesRawBody()
+  @MaintenanceExempt()
   @Post('line-messaging')
   @HttpCode(200)
   ingestLine(
@@ -53,6 +55,7 @@ export class SupportWebhookController {
   }
 
   @ConsumesRawBody()
+  @MaintenanceExempt()
   @Post('facebook-messenger')
   @HttpCode(200)
   ingestFacebook(

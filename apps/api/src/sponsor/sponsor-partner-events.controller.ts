@@ -11,6 +11,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { SponsorPartnerEventsService } from './sponsor-partner-events.service';
 import { ConsumesRawBody } from '../common/consumes-raw-body.decorator';
+import { MaintenanceExempt } from '../common/maintenance.decorators';
 
 /**
  * Concierge Partner Connect SaaS events (#2467 / OpenQuok).
@@ -25,6 +26,7 @@ export class SponsorPartnerEventsController {
   constructor(private readonly events: SponsorPartnerEventsService) {}
 
   @ConsumesRawBody()
+  @MaintenanceExempt()
   @Post('events')
   @HttpCode(200)
   @ApiOperation({
