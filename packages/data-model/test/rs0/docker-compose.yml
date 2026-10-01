@@ -1,0 +1,16 @@
+# Hermetic single-node replica set for the archive reader's rs0 tier (#3046).
+# Same digest-pinned image as docker-compose.e2e.yml, but its own project, no
+# published port (everything runs through `docker compose exec`, so nothing
+# touches the host's 27017) and a tmpfs data dir that dies with the container.
+services:
+  mongo-rs0:
+    image: mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
+    command: ["mongod", "--replSet", "rs0", "--bind_ip", "127.0.0.1"]
+    tmpfs:
+      - /data/db
+    healthcheck:
+      test:
+        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

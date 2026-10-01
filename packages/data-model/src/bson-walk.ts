@@ -71,12 +71,16 @@ export interface BsonElement {
 
 /** The message carries the code and a byte offset only, never input bytes. */
 export class BsonWalkError extends Error {
-  constructor(
-    readonly code: BsonWalkErrorCode,
-    readonly offset: number,
-  ) {
+  // Plain fields, not parameter properties, so Node's type stripping can run
+  // this file directly (the archive CLI imports it).
+  readonly code: BsonWalkErrorCode;
+  readonly offset: number;
+
+  constructor(code: BsonWalkErrorCode, offset: number) {
     super(`${code} at ${offset}`);
     this.name = "BsonWalkError";
+    this.code = code;
+    this.offset = offset;
   }
 }
 
