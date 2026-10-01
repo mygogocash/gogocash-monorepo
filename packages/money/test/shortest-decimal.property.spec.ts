@@ -38,6 +38,32 @@ const counts: Record<F64Kind | "subnormal", number> = {
 let checked = 0;
 let elapsedMs = 0;
 
+/**
+ * Every drawn pattern, so coverage counts distinct doubles, not draws: about a
+ * fifth of the draws repeat (edges, short k / 10^s values).
+ */
+let drawn = new BigUint64Array(REQUIRED_SAMPLES + REQUIRED_SAMPLES / 2);
+let drawnCount = 0;
+
+function record(bits: bigint): void {
+  if (drawnCount === drawn.length) {
+    const grown = new BigUint64Array(drawn.length * 2);
+    grown.set(drawn);
+    drawn = grown;
+  }
+  drawn[drawnCount] = bits;
+  drawnCount += 1;
+}
+
+function countDistinct(): number {
+  const sorted = drawn.slice(0, drawnCount).sort();
+  let distinct = sorted.length > 0 ? 1 : 0;
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i] !== sorted[i - 1]) distinct += 1;
+  }
+  return distinct;
+}
+
 function significantDigits(text: string): number {
   return text
     .replace(/^-/, "")
@@ -53,6 +79,7 @@ function describeFailure(value: number, reason: string): string {
 
 function checkOne(value: number, failures: string[]): void {
   const decimal = toShortestDecimal(value);
+  record(decimal.bits);
   counts[decimal.kind] += 1;
   if (decimal.kind === "finite") {
     const text = decimal.text ?? "";
@@ -126,17 +153,48 @@ describe("shortest round-trip decimal <-> double (property)", () => {
     CHUNK_TIMEOUT_MS,
   );
 
+  it.skipIf(override !== undefined)(
+    "tops up until 10^7 distinct doubles kept their bits",
+    () => {
+      const failures: string[] = [];
+      const started = performance.now();
+      let seed = SEED + CHUNKS;
+      let distinct = countDistinct();
+      while (
+        distinct < REQUIRED_SAMPLES &&
+        failures.length < MAX_REPORTED_FAILURES
+      ) {
+        const next = createDoubleSampler(seed);
+        seed += 1;
+        // About a fifth of draws repeat, so ask for a margin over the gap.
+        const draws = Math.ceil((REQUIRED_SAMPLES - distinct) * 1.4) + 1_000;
+        for (
+          let i = 0;
+          i < draws && failures.length < MAX_REPORTED_FAILURES;
+          i += 1
+        ) {
+          checkOne(next(), failures);
+          checked += 1;
+        }
+        distinct = countDistinct();
+      }
+      elapsedMs += performance.now() - started;
+      expect(failures).toEqual([]);
+    },
+    CHUNK_TIMEOUT_MS,
+  );
+
   it("covered the budget and reported every special kind", () => {
     const report = Object.entries(counts)
       .map(([kind, count]) => `${kind}=${count}`)
       .join(" ");
     console.log(
-      `[money] ${checked} doubles in ${Math.round(elapsedMs)} ms` +
+      `[money] ${checked} draws, ${countDistinct()} distinct doubles in ${Math.round(elapsedMs)} ms` +
         ` (${((elapsedMs * 1000) / Math.max(checked, 1)).toFixed(2)} us each): ${report}`,
     );
-    expect(checked).toBe(SAMPLES);
+    expect(checked).toBeGreaterThanOrEqual(SAMPLES);
     if (override === undefined) {
-      expect(checked).toBeGreaterThanOrEqual(REQUIRED_SAMPLES);
+      expect(countDistinct()).toBeGreaterThanOrEqual(REQUIRED_SAMPLES);
     }
     expect(counts.neg_zero).toBeGreaterThan(0);
     expect(counts.nan).toBeGreaterThan(0);

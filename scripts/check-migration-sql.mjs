@@ -16,12 +16,14 @@
  * is a cast to numeric or decimal whose operand is float-typed on its face:
  *   x::float8::numeric, x::double precision::numeric, (x::float8)::numeric,
  *   (x::float8 + 1)::numeric, CAST(x AS float8)::numeric,
- *   CAST(x::float8 AS numeric), and the same for float4, float and real.
+ *   CAST(x::float8 AS numeric), x::float(53)::numeric, x::float8[]::numeric[],
+ *   numeric(x::float8), and the same for float4, float and real.
  *
  * LIMITS. The check is syntactic. It cannot see an implicit assignment cast (a
  * float8 parameter inserted into a numeric column goes through float8_numeric
- * too) or a function that returns float8 (round(x::float8)::numeric). Loaders
- * must send money as shortest-decimal text, never as float8 parameters.
+ * too), a function that returns float8 (round(x::float8)::numeric), a CASE
+ * expression whose branches are float8, or a typed literal (float8 '1.1').
+ * Loaders must send money as shortest-decimal text, never as float8 parameters.
  *
  * Exit 0 clean, 1 findings, 2 git error.
  */
@@ -43,9 +45,12 @@ const FLOAT_TYPE =
 const NUMERIC_TYPE = /^(?:pg_catalog\.)?(?:numeric|decimal)\b/i;
 const NUMERIC_CAST = /::\s*(?:pg_catalog\.)?(?:numeric|decimal)\b/gi;
 const CAST_CALL = /\bcast\s*\(/gi;
+// numeric(x) is a function-style cast; numeric(20, 6) after :: or AS, or in a
+// column definition, is a type modifier whose arguments are never float.
+const NUMERIC_CALL = /\b(?:pg_catalog\.)?(?:numeric|decimal)\s*\(/gi;
 // The last `::type` of an operand, with an optional typmod.
 const TRAILING_CAST =
-  /::\s*((?:pg_catalog\.)?(?:double\s+precision|[a-z_][a-z0-9_]*))\s*(?:\([^()]*\))?\s*$/i;
+  /::\s*((?:pg_catalog\.)?(?:double\s+precision|[a-z_][a-z0-9_]*))\s*(?:\([^()]*\))?\s*(?:\[\s*\d*\s*\]\s*)*$/i;
 const TRAILING_WORD = /[a-z0-9_$.]$/i;
 const OPEN = "([{";
 const CLOSE = ")]}";
@@ -352,6 +357,9 @@ function operandBefore(text, end) {
     // Keep a CAST keyword or an adjacent function name with its parentheses;
     // a keyword such as SELECT or SET before a space is not part of it.
     const word = /(?:\bcast\s*|[a-z0-9_$.]+)$/i.exec(head.slice(0, open));
+    // `x::float(53)`: the parentheses are a type modifier, so the operand is
+    // the whole cast, not a call to `float`.
+    if (word !== null && /::\s*$/.test(head.slice(0, word.index))) return head;
     return head.slice(word === null ? open : word.index);
   }
   return head;
@@ -386,6 +394,12 @@ export function findLossyCasts(source, path) {
     ) {
       hits.add(match.index);
     }
+  }
+  for (const match of text.matchAll(NUMERIC_CALL)) {
+    const open = match.index + match[0].length - 1;
+    const close = matchingClose(text, open);
+    if (close === -1) continue;
+    if (expressionIsFloat(text.slice(open + 1, close))) hits.add(match.index);
   }
   const sourceLines = source.split("\n");
   return [...hits]

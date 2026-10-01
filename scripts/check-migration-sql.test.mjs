@@ -44,6 +44,10 @@ test("reports every spelling of a float cast straight into numeric", () => {
     "SELECT CAST(amount::float8 AS numeric) FROM t",
     "SELECT CAST(CAST(amount AS float8) AS numeric(20, 6)) FROM t",
     "SELECT '1.5'::float8::numeric",
+    "SELECT amount::float(53)::numeric FROM t",
+    "SELECT amounts::float8[]::numeric[] FROM t",
+    "SELECT numeric(amount::float8) FROM t",
+    "SELECT pg_catalog.numeric(CAST(amount AS float8)) FROM t",
   ]) {
     assert.deepEqual(lines(sql), [1], sql);
   }
@@ -70,6 +74,10 @@ test("allows the shortest-text path and casts that are not float to numeric", ()
     "SELECT amount::float8::text::numeric FROM t",
     "SELECT a::float8 + b::numeric FROM t",
     "SELECT CAST(amount AS numeric) FROM t",
+    "CREATE TABLE t (amount numeric(20, 6), rate float8)",
+    "SELECT CAST(amount AS numeric(20, 6)) FROM t",
+    "SELECT amount::float8[] FROM t",
+    "SELECT numeric(amount::text) FROM t",
   ]) {
     assert.deepEqual(lines(sql), [], sql);
   }
