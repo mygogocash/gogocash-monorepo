@@ -40,7 +40,8 @@
  * per-lane findings, no secret values. Exit 0 PASS, 1 FAIL, 2 usage error or
  * GitHub could not be read (fails closed).
  */
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const REPOSITORY = "mygogocash/gogocash-monorepo";
 
@@ -241,6 +242,12 @@ export async function checkBranchProtection(reader) {
   return { result: failures.length ? "FAIL" : "PASS", failures, merge_settings: merge, lanes };
 }
 
+/**
+ * GitHub tokens (classic and fine-grained) use letters, digits and `_`; `-` and
+ * `.` are allowed too, since fetch never escapes them in an error message.
+ */
+const TOKEN_SHAPE = /^[A-Za-z0-9_.-]+$/;
+
 /** No arguments are accepted. Values are never echoed: a pasted token must not reach a log. */
 export function parseArgs(argv) {
   for (const arg of argv) {
@@ -268,10 +275,19 @@ export async function main({
     err(`check-branch-protection: ${error.message}`);
     return 2;
   }
-  const token = env.GH_TOKEN;
+  // `GH_TOKEN="$(cat token-file)"` or a paste can carry surrounding whitespace.
+  const token = (env.GH_TOKEN ?? "").trim();
   if (!token) {
     err(
       'check-branch-protection: GH_TOKEN is required (GH_TOKEN="$(gh auth token)"); refusing to report a pass it could not check.',
+    );
+    return 2;
+  }
+  // fetch quotes a header value it rejects back in its error, where a newline,
+  // quote or backslash could be escaped past redaction. Refuse before any request.
+  if (!TOKEN_SHAPE.test(token)) {
+    err(
+      "check-branch-protection: GH_TOKEN holds whitespace or other characters a GitHub token never has (value not echoed); refusing to send it.",
     );
     return 2;
   }
@@ -296,6 +312,21 @@ export async function main({
   return report.failures.length ? 1 : 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/**
+ * Node resolves symlinks in import.meta.url but not in argv[1], so a string
+ * compare skips main() when the script is started through a symlink, and the
+ * process exits 0: the PASS code. Compare real paths instead.
+ */
+function startedAsScript() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (startedAsScript()) {
   process.exitCode = await main();
 }

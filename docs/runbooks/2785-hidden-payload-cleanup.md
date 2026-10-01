@@ -113,8 +113,15 @@ example `main:force-push-allowed`, `preview:unprotected`,
 `repo:merge-commits-allowed`) and, per lane, the actors allowed to push. Exit
 1 means a rule is missing; exit 2 means GitHub could not be read.
 
-Then confirm that `npm run check:provenance` passes on the next lane push, and
-that a test force-push to a throwaway protected branch (not a lane) is refused.
+Then confirm that the DevSecOps `provenance` job passes on the next lane push
+(record its run id), and that a test force-push to a throwaway protected branch
+(not a lane) is refused. To run the provenance check locally, give it an event;
+without one it prints "nothing to check" and exits 0:
+
+```sh
+PROVENANCE_EVENT=workflow_dispatch GITHUB_REPOSITORY=mygogocash/gogocash-monorepo \
+  GH_TOKEN="$(gh auth token)" npm run check:provenance
+```
 
 ## 4. Rotate application secrets
 

@@ -6,6 +6,9 @@
 // fixture shaped like GitHub's REST API; no test touches the network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -30,7 +33,11 @@ const ruleset = (id, bypassActors, extra = {}) => ({
   bypass_actors: bypassActors,
   ...extra,
 });
-const APP = { actor_id: 4242, actor_type: "Integration", bypass_mode: "always" };
+const APP = {
+  actor_id: 4242,
+  actor_type: "Integration",
+  bypass_mode: "always",
+};
 
 /** Classic protection that satisfies every lane rule, pull requests included. */
 const classic = (overrides = {}) => ({
@@ -57,10 +64,17 @@ const without = (object, key) => {
  */
 function passing() {
   return {
-    "": ok({ allow_squash_merge: true, allow_merge_commit: false, allow_rebase_merge: false }),
+    "": ok({
+      allow_squash_merge: true,
+      allow_merge_commit: false,
+      allow_rebase_merge: false,
+    }),
     "branches/main/protection": ok(classic()),
     "rules/branches/main?per_page=100": ok([]),
-    "branches/preview/protection": { status: 404, body: { message: "Branch not protected" } },
+    "branches/preview/protection": {
+      status: 404,
+      body: { message: "Branch not protected" },
+    },
     "rules/branches/preview?per_page=100": ok([
       rule("non_fast_forward", 7),
       rule("deletion", 7),
@@ -72,7 +86,11 @@ function passing() {
     "branches/production/protection": ok(
       classic({
         required_pull_request_reviews: undefined,
-        restrictions: { users: [{ login: "gogocash-automation" }], teams: [], apps: [] },
+        restrictions: {
+          users: [{ login: "gogocash-automation" }],
+          teams: [],
+          apps: [],
+        },
       }),
     ),
     "rules/branches/production?per_page=100": ok([]),
@@ -147,7 +165,10 @@ test("fails <lane>:unprotected with no classic protection and no active ruleset"
 test("fails production:deletion-allowed when classic protection allows deletion", async () => {
   const responses = passing();
   const body = responses["branches/production/protection"].body;
-  responses["branches/production/protection"] = ok({ ...body, allow_deletions: { enabled: true } });
+  responses["branches/production/protection"] = ok({
+    ...body,
+    allow_deletions: { enabled: true },
+  });
   const { codes } = await verify(responses);
   assert.deepEqual(codes, ["production:deletion-allowed"]);
 });
@@ -239,7 +260,11 @@ test("fails main:admins-can-bypass when a user or team may skip the classic pull
   // An allowance GitHub returned in an unexpected shape cannot be judged: exit 2.
   for (const shape of [
     allowances("KunanonJ", [], []),
-    { required_pull_request_reviews: { bypass_pull_request_allowances: "KunanonJ" } },
+    {
+      required_pull_request_reviews: {
+        bypass_pull_request_allowances: "KunanonJ",
+      },
+    },
   ]) {
     const odd = passing();
     odd["branches/main/protection"] = ok(classic(shape));
@@ -350,9 +375,18 @@ test("fails a repository that is not squash-only", async () => {
 });
 
 test("reads with GET only, and the token travels only in the authorization header", async () => {
-  const { calls, stdout, stderr } = await verify(passing());
-  assert.ok(
-    calls.length >= 9,
+  const responses = passing();
+  // Ruleset 7 also protects production, so a second lane needs the same ruleset.
+  responses["rules/branches/production?per_page=100"] = ok([
+    rule("non_fast_forward", 7),
+    rule("deletion", 7),
+  ]);
+  const { calls, codes, lane, stdout, stderr } = await verify(responses);
+  assert.deepEqual(codes, []);
+  assert.deepEqual(lane("production").rulesets, [7]);
+  assert.equal(
+    calls.length,
+    9,
     "expected the repository, 3 protections, 3 rule lists and 2 rulesets",
   );
   for (const { url, init } of calls) {
@@ -363,7 +397,62 @@ test("reads with GET only, and the token travels only in the authorization heade
   assert.ok(!stdout.includes(TOKEN) && !stderr.includes(TOKEN), "the token must never be printed");
   // Each ruleset is fetched once, even when it applies to several lanes.
   const rulesetCalls = calls.filter(({ url }) => url.includes("/rulesets/"));
+  assert.equal(rulesetCalls.filter(({ url }) => url.endsWith("/rulesets/7")).length, 1);
   assert.equal(rulesetCalls.length, new Set(rulesetCalls.map(({ url }) => url)).size);
+});
+
+test("trims whitespace around GH_TOKEN and redacts every occurrence in an error", async () => {
+  // `GH_TOKEN="$(cat token-file)"` or a pasted value can carry a newline or spaces.
+  for (const padded of [`${TOKEN}\n`, `  ${TOKEN}\t\n`]) {
+    const run = await verify(passing(), { env: { GH_TOKEN: padded } });
+    assert.equal(run.code, 0, JSON.stringify(padded));
+    for (const { init } of run.calls) {
+      assert.equal(init.headers.authorization, `Bearer ${TOKEN}`, JSON.stringify(padded));
+    }
+
+    let stderr = "";
+    const code = await main({
+      argv: [],
+      env: { GH_TOKEN: padded },
+      // An error that quotes the header it was given, then the token again.
+      fetchImpl: async (url, init) => {
+        throw new TypeError(`invalid header "${init.headers.authorization}"; token ${TOKEN}`);
+      },
+      out: () => assert.fail("no report when GitHub cannot be read"),
+      err: (line) => (stderr += line),
+    });
+    assert.equal(code, 2, JSON.stringify(padded));
+    assert.match(stderr, /could not verify/);
+    assert.ok(!stderr.includes(TOKEN), `token printed for ${JSON.stringify(padded)}: ${stderr}`);
+    assert.equal(stderr.match(/\[redacted\]/g)?.length, 2, stderr);
+  }
+});
+
+test("refuses a GH_TOKEN with whitespace or other characters inside, before any request", async () => {
+  // fetch rejects a header value with a newline and quotes the value back in
+  // its error; a quote or backslash could be echoed escaped, past redaction.
+  for (const bad of ["ghp_FAKEVALUE\nX\n", "ghp_FAKE VALUE", 'ghp_FAKE"VALUE', "ghp_FAKE\\VALUE"]) {
+    const calls = [];
+    const inner = fakeFetch(passing(), calls);
+    let stdout = "";
+    let stderr = "";
+    const code = await main({
+      argv: [],
+      env: { GH_TOKEN: bad },
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        new Request(url, init); // validates headers the way the real fetch does
+        return inner(url, init);
+      },
+      out: (line) => (stdout += line),
+      err: (line) => (stderr += line),
+    });
+    assert.equal(code, 2, JSON.stringify(bad));
+    assert.equal(calls.length, 0, `a request was made for ${JSON.stringify(bad)}`);
+    assert.equal(stdout, "", JSON.stringify(bad));
+    assert.match(stderr, /GH_TOKEN/, JSON.stringify(bad));
+    assert.ok(!stderr.includes("FAKE"), `token echoed for ${JSON.stringify(bad)}: ${stderr}`);
+  }
 });
 
 test("exits 2 and prints no report when GitHub cannot be read", async () => {
@@ -400,10 +489,12 @@ test("exits 2 and prints no report when GitHub cannot be read", async () => {
 });
 
 test("exits 2 without GH_TOKEN, before any request", async () => {
-  const { code, calls, stderr } = await verify(passing(), { env: {} });
-  assert.equal(code, 2);
-  assert.equal(calls.length, 0);
-  assert.match(stderr, /GH_TOKEN/);
+  for (const env of [{}, { GH_TOKEN: "" }, { GH_TOKEN: " \n" }]) {
+    const { code, calls, stderr } = await verify(passing(), { env });
+    assert.equal(code, 2, JSON.stringify(env));
+    assert.equal(calls.length, 0, JSON.stringify(env));
+    assert.match(stderr, /GH_TOKEN is required/, JSON.stringify(env));
+  }
 });
 
 const pasted = "ghp_pastedvalue";
@@ -421,7 +512,9 @@ const REFUSAL = /refusing --token|refusing --(fix|delete|apply)|unknown argument
 test("refuses a token, a write flag or any other argument on argv before any request", async () => {
   for (const args of REFUSED_ARGV) {
     // GH_TOKEN is set, so only the argv refusal can stop the requests.
-    const { code, calls, stdout, stderr } = await verify(passing(), { argv: args });
+    const { code, calls, stdout, stderr } = await verify(passing(), {
+      argv: args,
+    });
     assert.equal(code, 2, args.join(" "));
     assert.equal(calls.length, 0, `a request was made for ${args.join(" ")}`);
     assert.equal(stdout, "", args.join(" "));
@@ -442,5 +535,31 @@ test("the CLI refuses the same arguments, without echoing them", () => {
     assert.match(result.stderr, REFUSAL, args.join(" "));
     assert.doesNotMatch(result.stderr, /GH_TOKEN is required/, args.join(" "));
     assert.ok(!result.stderr.includes(pasted), `argv value echoed for ${args.join(" ")}`);
+  }
+});
+
+test("the CLI runs the check when started through a symlink or a relative path", (t) => {
+  // Node resolves symlinks in import.meta.url but not in argv[1]. An entry
+  // guard that compares them as strings skips main() and exits 0, the PASS code.
+  const dir = mkdtempSync(join(tmpdir(), "check-branch-protection-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const linkedFile = join(dir, basename(script));
+  symlinkSync(script, linkedFile);
+  const linkedDir = join(dir, "security");
+  symlinkSync(dirname(script), linkedDir, "dir");
+  for (const [entry, cwd] of [
+    [linkedFile, undefined],
+    [join(linkedDir, basename(script)), undefined],
+    [`./${basename(script)}`, linkedDir],
+    [`./${basename(script)}`, dirname(script)],
+  ]) {
+    // No GH_TOKEN: a run that really starts refuses with exit 2.
+    const result = spawnSync(process.execPath, [entry], {
+      cwd,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    });
+    assert.equal(result.status, 2, `${entry} from ${cwd ?? "the test cwd"}`);
+    assert.match(result.stderr, /GH_TOKEN is required/, entry);
   }
 });
