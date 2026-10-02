@@ -117,7 +117,7 @@ This matters because **Play Console response changes take effect in
 production immediately.**
 
 The signing-certificate check defaults to the Play App Signing certificate
-published in `apps/app/public/.well-known/assetlinks.json`.
+published in `apps/app/well-known/assetlinks.production.json`.
 `PLAY_INTEGRITY_CERT_SHA256` overrides it. Confirm `signals.cert_match: true`
 on the first real verdicts before enforcing.
 

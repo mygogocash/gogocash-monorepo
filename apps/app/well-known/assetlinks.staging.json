@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "co.gogocash.app",
+      "sha256_cert_fingerprints": [
+        "50:ED:E1:75:7A:7A:2E:3B:AF:A2:D4:5F:8D:31:2E:12:47:42:84:E5:8D:3D:69:10:9C:E6:6E:26:2B:09:43:C9",
+        "55:93:C2:41:08:1C:EF:B1:BA:92:19:5E:BD:05:79:0F:1F:03:93:49:E0:BF:63:8D:16:66:34:53:E1:54:93:C4"
+      ]
+    }
+  }
+]

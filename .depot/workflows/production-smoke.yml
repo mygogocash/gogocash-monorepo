@@ -56,6 +56,17 @@ jobs:
             echo "::error::API health returned HTTP $code (expected 200)"; exit 1
           }
 
+      # Digital Asset Links (#2994). The web export picks a per-environment
+      # assetlinks.json; the staging one also trusts the Play upload key. Every
+      # production host (apex, www, app) must answer a direct 200 whose
+      # fingerprints all appear in apps/app/well-known/assetlinks.production.json.
+      # Node only, no npm install: the script imports nothing outside scripts/.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      - name: Digital Asset Links (production fingerprints only)
+        run: node scripts/check-production-assetlinks.mjs
+
       # Read-only acceptance + foreign-host fail-closed guard (#646).
       # FOREIGN_API_HOSTS names the staging API so a production front that still
       # inlines api-staging fails the job.

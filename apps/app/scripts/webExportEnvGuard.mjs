@@ -71,6 +71,59 @@ function environmentPairForFrontend(frontendUrl) {
 }
 
 /**
+ * Which committed Digital Asset Links file this export publishes (#2994):
+ * "production" or "staging". Anything else THROWS, unlike the APP_ENV label
+ * check below, which only warns.
+ *
+ * Wallets and Android App Links trust whatever certificate this file lists, so
+ * a wrong choice is a security fault rather than a cosmetic one: the staging
+ * file also trusts the Play upload key, which can sign APKs from CI. Neither
+ * input is trusted alone. env.ts records a deploy that forgot
+ * EXPO_PUBLIC_APP_ENV, and a FRONTEND_URL typo is just as easy. So both must be
+ * set, and both must name the same environment through ENVIRONMENT_PAIRS (the
+ * same host table the hosted-build guard uses). The table includes the
+ * gogocash.co apex, which is the FRONTEND_URL the live production build uses.
+ * Unknown hosts (www, beta, localhost, a port, plain http) fail.
+ */
+export function resolveAssetLinksEnvironment({ appEnv, frontendUrl } = {}) {
+  const env = String(appEnv ?? "")
+    .trim()
+    .toLowerCase();
+  const url = String(frontendUrl ?? "").trim();
+  const fail = (reason) => {
+    throw new Error(
+      `Refusing to choose /.well-known/assetlinks.json: ${reason} ` +
+        `(EXPO_PUBLIC_APP_ENV=${JSON.stringify(appEnv ?? null)}, ` +
+        `EXPO_PUBLIC_FRONTEND_URL=${JSON.stringify(frontendUrl ?? null)}). ` +
+        `A production host gets only the production file; set both vars to a known pair.`,
+    );
+  };
+
+  if (env !== "production" && env !== "staging") {
+    fail('EXPO_PUBLIC_APP_ENV must be "production" or "staging"');
+  }
+  let protocol = "";
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    fail("EXPO_PUBLIC_FRONTEND_URL is missing or not a URL");
+  }
+  if (protocol !== "https:") {
+    fail("EXPO_PUBLIC_FRONTEND_URL must be an https URL");
+  }
+  const pair = environmentPairForFrontend(url);
+  if (!pair) {
+    fail(`${host(url)} is not a known web front-end host`);
+  }
+  if (pair.appEnv !== env) {
+    fail(
+      `${pair.frontendHost} is a ${pair.appEnv} host but APP_ENV says ${env}`,
+    );
+  }
+  return pair.appEnv;
+}
+
+/**
  * Returns the reasons this env would produce a broken hosted bundle. Empty means
  * it is safe to export.
  */

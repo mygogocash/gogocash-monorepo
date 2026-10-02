@@ -443,9 +443,11 @@ const mobileExpoConfig = ({ config }) => ({
     // Android App Links: opens https://app.gogocash.co and https://gogocash.co
     // links in the app. autoVerify requires /.well-known/assetlinks.json on each
     // host carrying the Play App Signing SHA-256 (see
-    // docs/PLAYSTORE_LAUNCH.md §App Links). That file now carries the production
-    // Play App Signing SHA-256 for co.gogocash.app (#1966). Staging package
-    // coverage is a separate statement if app-staging links need to verify.
+    // docs/PLAYSTORE_LAUNCH.md §App Links). The file is chosen per artifact by
+    // scripts/finalize-web-routes.mjs from apps/app/well-known/ (#2994):
+    // production hosts publish only the Play App Signing SHA-256 (#1966);
+    // app-staging/preview also publish the Play upload key, so an upload-signed
+    // APK (dappstore-devnet) verifies app-staging and NOT the production hosts.
     //
     // `gogocash.co` is listed alongside the app host because it is the domain
     // shared in practice; claiming one without the other would make apex links

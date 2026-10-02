@@ -416,9 +416,12 @@ export function runStoreReleaseAgentPreflight({
   checks.playAssets = validatePlayStoreAssets(playDir);
   if (!checks.playAssets.ok) errors.push(...checks.playAssets.errors);
 
+  // The production statement (#2994). finalize-web-routes publishes it as
+  // /.well-known/assetlinks.json on production-host builds; the store listing
+  // verifies against production, so that is the file checked offline.
   const assetLinksPath = path.join(
     repoRoot,
-    "apps/app/public/.well-known/assetlinks.json",
+    "apps/app/well-known/assetlinks.production.json",
   );
   let assetLinksDocument;
   try {
