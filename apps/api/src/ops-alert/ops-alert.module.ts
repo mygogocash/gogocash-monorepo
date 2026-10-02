@@ -48,6 +48,7 @@ import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.servic
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
 import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdog.service';
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
+import { SolanaFlowHeartbeatService } from './solana-flow-heartbeat.service';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
 
@@ -129,6 +130,7 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     SchedulerHealthyDigestCron,
     ExternalHeartbeatService,
     ScheduledFlowHealthService,
+    SolanaFlowHeartbeatService,
   ],
   exports: [
     OpsAlertService,
@@ -137,6 +139,9 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     // Exported so the scheduled jobs that live in other modules can record
     // their own outcomes.
     ScheduledFlowHealthService,
+    // Contract §9.6: the Solana loops write their heartbeat through it, and
+    // the challenge gate and the sender read it.
+    SolanaFlowHeartbeatService,
   ],
 })
 export class OpsAlertModule {}

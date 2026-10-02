@@ -100,6 +100,17 @@ describe('audienceForOpsAlert', () => {
   });
 
   /**
+   * Contract §9.6. A stalled Solana loop is an infrastructure fault like the
+   * scheduler ones: only a super admin can restart a service or change the
+   * switch that braked it.
+   */
+  it('sends a stalled USDC withdrawal job to super admins only', () => {
+    expect(audienceForOpsAlert('ops.solana.flow_stale')).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  /**
    * Every declared alert must have an audience. A missing entry would silently
    * reach the shared mailbox only — which looks like working software and is
    * how a routing decision gets quietly lost.

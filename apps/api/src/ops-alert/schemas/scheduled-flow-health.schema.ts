@@ -10,6 +10,11 @@ export const SCHEDULED_FLOW_HEALTH_COLLECTION = 'scheduled_flow_health';
  * operator understands, and a key here is a promise that a real job writes to
  * it. Adding a key without wiring its job produces a flow that is permanently
  * "never ran", which reads as an outage but is a bookkeeping gap.
+ *
+ * The Solana rail's keys (`solana_sender`, `solana_reconciler`,
+ * `solana_watcher`, contract v0 §9.6) are added here by the PR that adds each
+ * loop, never before. Adding one is what lets that loop write its heartbeat
+ * and what makes the watchdog read it: see `solana-flow-heartbeat.service.ts`.
  */
 export const SCHEDULED_FLOW_KEYS = [
   'monthly_ranking_payout',

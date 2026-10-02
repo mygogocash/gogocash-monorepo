@@ -64,6 +64,10 @@ const AUDIENCE_BY_EVENT: Record<
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],
+  // Contract §9.6 — a stalled USDC withdrawal job is an infrastructure fault,
+  // like the scheduler ones: only a super admin can restart a service or
+  // change the switch that braked it.
+  'ops.solana.flow_stale': ['superadmin'],
 };
 
 export function audienceForOpsAlert(
