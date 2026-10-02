@@ -209,6 +209,76 @@ test("web-push subscriptions and the linked wallet have register rows", () => {
   }
 });
 
+// The Solana USDC rail (#2986). The member's wallet is the consent signer and
+// the only payee, and its canonical USDC token account is derived from that
+// wallet, so both are the payout wallet, as are the wallet bound to the
+// member and the one the pilot allowlist pins. The vault's token account is
+// GoGoCash's, and the FX raw value is the provider's THB per USD rate string.
+const SOLANA_MEMBER_WALLET_PATHS = [
+  "solana_withdraw_challenges.recipient",
+  "solana_withdraw_challenges.recipient_token_account",
+  "solana_ata_sponsorships.recipient",
+  "solana_ata_sponsorships.recipient_token_account",
+  "withdraws.solana_recipient",
+  "withdraws.solana_recipient_token_account",
+  "solana_wallet_bindings.recipient",
+  "solana_allowlist.wallet",
+];
+const SOLANA_EXEMPT_PATHS = [
+  "solana_withdraw_challenges.vault_token_account",
+  "withdraws.solana_vault_token_account",
+  "solana_withdraw_challenges.fx_raw",
+  "withdraws.solana_fx_raw",
+];
+
+test("the member's Solana wallet and token accounts have register rows", () => {
+  const reg = committedRegister();
+  for (const path of SOLANA_MEMBER_WALLET_PATHS) {
+    const entry = rowFor(reg, path);
+    assert.ok(entry, `${path} must have a register row`);
+    assert.equal(entry.source, "code", path);
+    assert.equal(entry.dataClass, "payout-account", path);
+    assert.match(entry.basis, /^notice §6 rows 1(?:, | and )3$/, path);
+    assert.equal(entry.decision, "keep-restricted", path);
+  }
+});
+
+test("a partner chain claim's recipient is registered and kept out of the target", () => {
+  // The verifier writes the claim before the partner's user id is resolved
+  // to a member, so the wallet can belong to someone with no linked account,
+  // whom the member notice does not cover.
+  const entry = rowFor(committedRegister(), "partner_chain_claims.recipient");
+  assert.ok(entry, "partner_chain_claims.recipient must have a register row");
+  assert.equal(entry.source, "code");
+  assert.equal(entry.dataClass, "payout-account");
+  assert.equal(entry.basis, "counsel (#3034)");
+  assert.ok(
+    ["purge-before-migrate", "exclude-from-transform"].includes(entry.decision),
+    entry.decision,
+  );
+  assert.match(entry.notes, /linked member/);
+});
+
+test("a partner event receipt's external user id is registered without stranding re-attribution", () => {
+  // Quarantined receipts keep the partner's user id (a MiniPay wallet) until
+  // the user links, so it can identify someone with no linked account.
+  // Re-attribution and ingest retries match on it, so purging or excluding it
+  // would leave those awards uncredited for good.
+  const entry = rowFor(
+    committedRegister(),
+    "partner_event_receipts.external_user_id",
+  );
+  assert.ok(entry, "partner_event_receipts.external_user_id must have a row");
+  assert.equal(entry.source, "code");
+  assert.equal(entry.dataClass, "payout-account");
+  assert.equal(entry.basis, "counsel (#3034)");
+  assert.ok(
+    ["hmac", "keep-restricted"].includes(entry.decision),
+    entry.decision,
+  );
+  assert.match(entry.notes, /[Rr]e-attribution/);
+});
+
 test("the issue's pre-filled rows carry one of the issue's decisions", () => {
   // Open choices stay open: decision 4 (#3036) picks purge or exclude for the
   // legacy credentials, so either passes; signing a row must not break this.
@@ -914,6 +984,66 @@ test("the sensitive patterns skip counters, fencing tokens and hashes", () => {
     const [hit] = sensitivePatternsFor(path);
     assert.equal(hit, undefined, `${path} should not be tagged (${hit?.id})`);
   }
+});
+
+test("a member's Solana recipient wallet and token account are tagged payout-account", () => {
+  for (const path of SOLANA_MEMBER_WALLET_PATHS) {
+    const hits = sensitivePatternsFor(path);
+    assert.ok(
+      hits.some(
+        ({ id, dataClass }) =>
+          id === "payout-wallet" && dataClass === "payout-account",
+      ),
+      `${path} should be tagged payout-account (got ${hits.map(({ id }) => id)})`,
+    );
+  }
+  // The wallet a partner claims a chain transfer was sent to, and the
+  // partner's user id a receipt keeps, which for MiniPay is the wallet.
+  for (const path of [
+    "partner_chain_claims.recipient",
+    "partner_event_receipts.external_user_id",
+  ]) {
+    assert.deepEqual(
+      sensitivePatternsFor(path).map(
+        ({ id, dataClass }) => `${id}/${dataClass}`,
+      ),
+      ["payout-wallet/payout-account"],
+      path,
+    );
+  }
+  // The pattern names the member's fields in those collections only: the
+  // vault, its token account and the receipt PDA are GoGoCash's, and a
+  // recipient elsewhere is not the Solana payee.
+  for (const path of [
+    "solana_withdraw_challenges.vault",
+    "solana_withdraw_challenges.vault_token_account",
+    "withdraws.solana_vault",
+    "withdraws.solana_vault_token_account",
+    "withdraws.solana_receipt_address",
+    "opsalertdeliveries.recipient",
+    "solana_allowlist.added_by",
+    "partner_chain_claims.token_address",
+  ]) {
+    const ids = sensitivePatternsFor(path, { exemptions: [] }).map(
+      ({ id }) => id,
+    );
+    assert.ok(!ids.includes("payout-wallet"), `${path} is not a payout wallet`);
+  }
+});
+
+test("GoGoCash's Solana vault token account and the FX rate string are exempt", () => {
+  for (const path of SOLANA_EXEMPT_PATHS) {
+    // Tagged without the exemptions, so each entry is load-bearing.
+    assert.ok(
+      sensitivePatternsFor(path, { exemptions: [] }).length > 0,
+      `${path} should be tagged before exemptions`,
+    );
+    const [hit] = sensitivePatternsFor(path);
+    assert.equal(hit, undefined, `${path} should be exempt (${hit?.id})`);
+  }
+  // The exemptions name exact paths: the same field elsewhere is still tagged.
+  assert.ok(tagged("fixture.vault_token_account"));
+  assert.ok(tagged("fixture.solana_fx_raw"));
 });
 
 test("a camelCase or kebab-case spelling of a tagged name is tagged too", () => {
