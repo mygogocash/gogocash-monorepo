@@ -14,6 +14,10 @@
  * `REFERRAL_BONUS_ENABLED=1` shows as `off(invalid)` instead of passing for a
  * switch someone turned on. New keys are appended only: operators grep the
  * existing ones (`quest_v2=on`) as they stand.
+ *
+ * `solana_sender` (contract v0 §9.6) is the env half of the Solana sender's
+ * gates (§9 table), with `(invalid)` when either Solana switch holds a value
+ * its exact-match gate does not name.
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
@@ -32,6 +36,18 @@ import {
 const BOOLEAN_SPELLINGS = ['true', 'false'];
 /** `apply` writes; the other two are the names the code and docs give report mode. */
 const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
+
+/**
+ * The Solana switches compare exactly (§7.5: the rail needs the literal
+ * `'true'`, the sender stops only on the literal `'false'`), so unlike
+ * `withValidity` this does not trim or lowercase: `TRUE` is a typo the gate
+ * reads as unset. Blank counts as unset.
+ */
+function isExactSwitchSpelling(raw: string | undefined): boolean {
+  return (
+    raw === undefined || raw.trim() === '' || raw === 'true' || raw === 'false'
+  );
+}
 
 /**
  * A resolved state, suffixed `(invalid)` when the raw value was set to
@@ -127,6 +143,27 @@ export function describeSchedulerOwnership(
     env.PURCHASE_PAYOUT_REPAIR,
     PURCHASE_PAYOUT_REPAIR_SPELLINGS,
   );
+  // Contract v0 §9.6 and the §9 sender gates that live in env: the loop runs
+  // only on the CRON owner, needs the opt-in rail switch, stops on the opt-out
+  // sender switch, and needs settlements (and so the master). The latch,
+  // config, attestation, genesis, signer and watcher heartbeat are runtime
+  // reads; the rail's own `solana-withdraw` boot line covers config and signer.
+  // `?? ''` on the settlement switches, unlike `withdrawalSettlements` above:
+  // an undefined argument would make the gate read ambient process.env.
+  const solanaSenderState = onOff(
+    legacyCrons &&
+      env.SOLANA_WITHDRAW_ENABLED === 'true' &&
+      env.SOLANA_WITHDRAW_SENDER_ENABLED !== 'false' &&
+      isWithdrawalSettlementsEnabled(
+        env.WITHDRAWAL_SETTLEMENTS_ENABLED ?? '',
+        env.WITHDRAWALS_ENABLED ?? '',
+      ),
+  );
+  const solanaSender =
+    isExactSwitchSpelling(env.SOLANA_WITHDRAW_ENABLED) &&
+    isExactSwitchSpelling(env.SOLANA_WITHDRAW_SENDER_ENABLED)
+      ? solanaSenderState
+      : `${solanaSenderState}(invalid)`;
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -142,6 +179,7 @@ export function describeSchedulerOwnership(
     `referral_bonus=${referralBonus} ` +
     `referral_view_tracking=${referralViewTracking} ` +
     `referral_reconcile=${referralReconcile} ` +
-    `purchase_payout_repair=${purchasePayoutRepair}`
+    `purchase_payout_repair=${purchasePayoutRepair} ` +
+    `solana_sender=${solanaSender}`
   );
 }

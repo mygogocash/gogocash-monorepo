@@ -301,7 +301,10 @@ Verify on both services after deploy: `railway logs --service <svc> | grep sched
 — exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
 `quest_v2=` / `quest_provisional=` fields match the intended owner too. The line ends with
 `referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=` and `purchase_payout_repair=`
-(see Referral switches below).
+(see Referral switches below), then `solana_sender=` (Solana payout contract v0 §9.6): `on` only
+on the cron owner with `SOLANA_WITHDRAW_ENABLED=true` (exact), `SOLANA_WITHDRAW_SENDER_ENABLED`
+not `false` and withdrawal settlements on; `(invalid)` when either Solana switch is not exactly
+`true` or `false`.
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
@@ -313,6 +316,16 @@ collection — indistinguishable from a pre-split environment), so the log-grep
 verification above is mandatory at provisioning time, not optional. Kill switch:
 `SCHEDULER_WATCHDOG_ENABLED=false` (literal string; per-service) silences the
 watchdog during planned long worker downtime — see knowledge/delivery/kill-switches.md.
+
+The same watchdog tick reads the Solana rail's per-loop records in
+`scheduled_flow_health` (contract v0 §9.6) and emails `ops.solana.flow_stale` when a loop
+has not succeeded within its limit (sender 60 s, reconciler 60 s, watcher 300 s), one
+alert per loop per UTC day per episode. It reads nothing unless that service has
+`SOLANA_WITHDRAW_ENABLED=true`, and only for loops that have shipped: each loop's PR
+registers its key. A loop braked by a switch stops writing and reads as stale by design.
+These limits are the contract's gate limits, much shorter than the 10-minute window above, so
+a worker redeploy that leaves the sender or reconciler without a success for more than 60 s
+can send one such email per redeploy once those loops ship.
 
 ### Quest auto-close gate (RUNTIME-LAZY)
 

@@ -1301,3 +1301,102 @@ describe('ops.daily.report', () => {
     expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 });
+
+/**
+ * Contract v0 §9.6: the watchdog raises this when a Solana loop (sender,
+ * reconciler or watcher) has not succeeded within its threshold. The stale
+ * reader passes the flow key as `reference`; the words live here.
+ */
+describe('ops.solana.flow_stale', () => {
+  const NOW = '2026-10-02T06:00:00.000Z';
+
+  it('given the sender went stale > then it names what stopped, what members feel, and when it last worked', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_sender',
+      occurredAt: '2026-10-02T05:58:00.000Z',
+      occurredAtFailure: NOW,
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — USDC withdrawals: sending payouts is not working.',
+    );
+    expect(rendered.lines[0]).toBe(
+      'Members cannot start a new USDC withdrawal, and requests already made wait in line.',
+    );
+    expect(rendered.text).toContain('Member money is safe.');
+    expect(rendered.rows).toEqual([
+      { label: 'Not working', value: 'Sending payouts' },
+      { label: 'Last worked', value: '02-10-2026 (12:58)' },
+      { label: 'Found at', value: '02-10-2026 (13:00)' },
+    ]);
+    expect(rendered.closingLines?.join(' ')).toContain('developer');
+  });
+
+  it.each([
+    ['solana_reconciler', 'confirming payouts'],
+    ['solana_watcher', 'watching the payout wallet'],
+  ])('given %s > then the subject names it in plain words', (flow, words) => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: flow,
+    });
+    expect(rendered.subject).toBe(
+      `Operation update — USDC withdrawals: ${words} is not working.`,
+    );
+  });
+
+  /** D-W6: a stale watcher holds the sender, so payouts stop by themselves. */
+  it('given the watcher went stale > then it says payouts pause by themselves', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_watcher',
+    });
+    expect(rendered.lines[0]).toContain('pause by themselves');
+  });
+
+  /** A key with no document never succeeded; the row says so instead of vanishing. */
+  it('given no last-worked time > then it says no successful run is on record', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_watcher',
+      occurredAtFailure: NOW,
+    });
+    expect(rendered.rows).toContainEqual({
+      label: 'Last worked',
+      value: 'No successful run on record',
+    });
+  });
+
+  /** A braked flow reads as stale by design (§9.6), so the reader is told. */
+  it('says a deliberate switch-off is expected and repeats daily', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_sender',
+    });
+    expect(rendered.text).toContain('switched USDC withdrawals off on purpose');
+    expect(rendered.text).toContain('once a day');
+  });
+
+  it('given an unknown key or no vars > then it still reads as a sentence, with no internal key', () => {
+    for (const vars of [{}, { reference: 'something_else' }]) {
+      const rendered = renderOpsAlertEvent('ops.solana.flow_stale', vars);
+      expect(rendered.subject).toBe(
+        'Operation update — part of USDC withdrawals is not working.',
+      );
+      expect(rendered.text).not.toContain('something_else');
+    }
+  });
+
+  /**
+   * §9.3: Solana alerts carry no wallet address and no signature. The internal
+   * flow key, the heartbeat vocabulary and switch names stay out too: the
+   * reader is not a developer.
+   */
+  it('keeps flow keys, jargon, wallets and switch names out', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_sender',
+      occurredAt: '2026-10-02T05:58:00.000Z',
+      occurredAtFailure: NOW,
+    });
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/solana_|heartbeat|stale|reconciler|RPC/i);
+    expect(whole).not.toMatch(/SOLANA_WITHDRAW|CRON_ENABLED/);
+    expect(whole).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+  });
+});

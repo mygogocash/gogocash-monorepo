@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off solana_sender=off',
     );
   });
 
@@ -28,7 +28,7 @@ describe('describeSchedulerOwnership', () => {
         PURCHASE_PAYOUT_REPAIR: 'apply',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=on referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=on referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply solana_sender=off',
     );
   });
 
@@ -177,6 +177,117 @@ describe('describeSchedulerOwnership', () => {
           'purchase_payout_repair',
         ),
       ).toBe('off(invalid)');
+    });
+  });
+
+  /**
+   * Contract v0 §9.6: `solana_sender` is appended last. It reports the env half
+   * of the sender's gates (§9 table): the CRON owner, the opt-in rail switch
+   * (only the literal 'true'), the opt-out sender switch (only 'false'
+   * disables) and the existing settlement switches. The latch, config,
+   * attestation, genesis, signer and watcher heartbeat are runtime reads a
+   * boot line cannot see.
+   */
+  describe('solana_sender', () => {
+    const on = {
+      SOLANA_WITHDRAW_ENABLED: 'true',
+    };
+
+    it('is the last field, so every existing grep still matches', () => {
+      const line = describeSchedulerOwnership(on);
+      expect(line.endsWith(' solana_sender=on')).toBe(true);
+      expect(line).toContain('purchase_payout_repair=off solana_sender=on');
+    });
+
+    it.each([
+      ['the rail switch is unset', {}, 'off'],
+      ['the rail switch is the literal true', on, 'on'],
+      [
+        'the sender switch is unset or anything but false',
+        { ...on, SOLANA_WITHDRAW_SENDER_ENABLED: 'true' },
+        'on',
+      ],
+      [
+        'the sender switch is false',
+        { ...on, SOLANA_WITHDRAW_SENDER_ENABLED: 'false' },
+        'off',
+      ],
+      [
+        'this stack does not own the crons',
+        { ...on, CRON_ENABLED: 'false' },
+        'off',
+      ],
+      [
+        'settlements are braked',
+        { ...on, WITHDRAWAL_SETTLEMENTS_ENABLED: 'false' },
+        'off',
+      ],
+      [
+        'the withdrawals master is off',
+        { ...on, WITHDRAWALS_ENABLED: 'false' },
+        'off',
+      ],
+      ['the rail switch is false', { SOLANA_WITHDRAW_ENABLED: 'false' }, 'off'],
+      ['the rail switch is blank', { SOLANA_WITHDRAW_ENABLED: '  ' }, 'off'],
+    ])('given %s > then %s', (_label, env, expected) => {
+      expect(field(env as NodeJS.ProcessEnv, 'solana_sender')).toBe(expected);
+    });
+
+    /**
+     * The rail switch is an exact match, unlike the trim-and-lowercase opt-ins
+     * above, so `TRUE` leaves the rail off. Saying `off` alone would let that
+     * pass for a switch nobody set.
+     */
+    it.each(['TRUE', ' true', '1', 'yes', 'on'])(
+      'given the rail switch %j > then off(invalid), which is what the runtime does with it',
+      (raw) => {
+        expect(field({ SOLANA_WITHDRAW_ENABLED: raw }, 'solana_sender')).toBe(
+          'off(invalid)',
+        );
+      },
+    );
+
+    /** Opt-out: only the literal 'false' stops the sender, so `FALSE` does not. */
+    it.each(['FALSE', '0', 'off'])(
+      'given the sender switch %j > then on(invalid), because the sender still runs',
+      (raw) => {
+        expect(
+          field(
+            { ...on, SOLANA_WITHDRAW_SENDER_ENABLED: raw },
+            'solana_sender',
+          ),
+        ).toBe('on(invalid)');
+      },
+    );
+
+    it('reads the injected env, never the ambient process env', () => {
+      const names = [
+        'SOLANA_WITHDRAW_ENABLED',
+        'WITHDRAWAL_SETTLEMENTS_ENABLED',
+        'WITHDRAWALS_ENABLED',
+      ] as const;
+      const saved = names.map((name) => process.env[name]);
+      process.env.SOLANA_WITHDRAW_ENABLED = 'true';
+      process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
+      process.env.WITHDRAWALS_ENABLED = 'false';
+      try {
+        expect(field({}, 'solana_sender')).toBe('off');
+        // Settlements and the master are read from the injected env too.
+        expect(field(on, 'solana_sender')).toBe('on');
+      } finally {
+        names.forEach((name, i) => {
+          if (saved[i] === undefined) delete process.env[name];
+          else process.env[name] = saved[i];
+        });
+      }
+    });
+
+    it('never echoes a raw switch value', () => {
+      const line = describeSchedulerOwnership({
+        SOLANA_WITHDRAW_ENABLED: 'raw-rail-value',
+        SOLANA_WITHDRAW_SENDER_ENABLED: 'raw-sender-value',
+      });
+      expect(line).not.toMatch(/raw-/);
     });
   });
 
