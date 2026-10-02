@@ -1,0 +1,284 @@
+// Writes the D1 draft DDL (#3044 c) from the committed code contracts:
+// ddl/draft/<schema>.sql for every schema in ddl/domains.json, and
+// ddl/draft/deferred-constraints.md listing what the draft leaves out.
+//
+//   node src/cli/generate-ddl.ts            write the draft
+//   node src/cli/generate-ddl.ts --check    exit 1 if the draft is stale
+//
+// --contracts, --domains and --out point at other files (for tests). Output
+// is deterministic, value-free and carries no timestamp or commit, so the
+// draft changes only when a contract, the domains or the emitter change.
+
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { Contract } from "../contract.ts";
+import { emitContract } from "../ddl/emit.ts";
+import {
+  DomainError,
+  parseDomains,
+  resolveDomain,
+  splitLines,
+  staleOverrides,
+} from "../ddl/domains.ts";
+import { validateContract } from "../validate-contract.ts";
+
+const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const DEFERRED_FILE = "deferred-constraints.md";
+
+class UsageError extends Error {}
+class InputError extends Error {}
+
+interface Options {
+  readonly check: boolean;
+  readonly contracts: string;
+  readonly domains: string;
+  readonly out: string;
+}
+
+function parseArgs(argv: readonly string[]): Options {
+  let check = false;
+  const paths: Record<string, string> = {
+    "--contracts": join(PACKAGE_ROOT, "contracts/code"),
+    "--domains": join(PACKAGE_ROOT, "ddl/domains.json"),
+    "--out": join(PACKAGE_ROOT, "ddl/draft"),
+  };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]!;
+    if (arg === "--check") check = true;
+    else if (arg in paths && argv[index + 1] !== undefined) {
+      paths[arg] = resolve(argv[index + 1]!);
+      index += 1;
+    } else throw new UsageError();
+  }
+  return {
+    check,
+    contracts: paths["--contracts"]!,
+    domains: paths["--domains"]!,
+    out: paths["--out"]!,
+  };
+}
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+function readContracts(dir: string): Contract[] {
+  if (!existsSync(dir)) throw new InputError(`CONTRACTS_MISSING ${dir}`);
+  const contracts: Contract[] = [];
+  for (const file of readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .sort(compareText)) {
+    let value: unknown;
+    try {
+      value = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    } catch {
+      throw new InputError(`CONTRACT_INVALID ${file} not valid JSON`);
+    }
+    const result = validateContract(value);
+    if (!result.ok) {
+      const first = result.errors[0]!;
+      throw new InputError(
+        `CONTRACT_INVALID ${file} ${first.at} ${first.rule}`,
+      );
+    }
+    contracts.push(value as Contract);
+  }
+  return contracts;
+}
+
+function origin(contract: Contract): string {
+  const model = contract.code_refs.find((ref) => ref.kind === "createForClass");
+  if (model) return `${model.file}#${model.symbol}`;
+  return "raw-only: no model, disposition unknown";
+}
+
+/** Every file the draft consists of, by name, with its exact content. */
+export function buildDraft(
+  contracts: readonly Contract[],
+  domainsValue: unknown,
+): Map<string, string> {
+  const domains = parseDomains(domainsValue);
+  const stale = staleOverrides(
+    domains,
+    new Set(contracts.map((contract) => contract.namespace.collection)),
+  );
+  if (stale.length > 0) {
+    throw new DomainError(
+      "DOMAINS_INVALID",
+      `override for no contract: ${stale.join(", ")}`,
+    );
+  }
+  const bySchema = new Map<
+    string,
+    { contract: Contract; sql: string; deferred: string[] }[]
+  >(
+    Object.keys(domains.schemas)
+      .sort(compareText)
+      .map((schema) => [schema, []]),
+  );
+  const relations = new Map<string, string>();
+  for (const contract of [...contracts].sort((a, b) =>
+    compareText(a.namespace.collection, b.namespace.collection),
+  )) {
+    const schema = resolveDomain(contract, domains);
+    const emitted = emitContract(contract, { schema });
+    emitted.deferred.push(...splitLines(contract, schema, domains));
+    for (const relation of emitted.relations) {
+      const key = `${schema}.${relation.toLowerCase()}`;
+      const owner = relations.get(key);
+      if (owner !== undefined) {
+        throw new InputError(
+          `RELATION_CONFLICT ${schema}.${relation} from ${owner} and ${contract.namespace.collection}`,
+        );
+      }
+      relations.set(key, contract.namespace.collection);
+    }
+    bySchema
+      .get(schema)!
+      .push({ contract, sql: emitted.sql, deferred: emitted.deferred });
+  }
+
+  const files = new Map<string, string>();
+  for (const [schema, tables] of bySchema) {
+    const parts = [
+      [
+        `-- D1 draft DDL for the "${schema}" schema (${domains.schemas[schema]}), #3044, plan §4.`,
+        "-- Generated by `npm run generate:ddl -w @gogocash/db` from contracts/code; do not edit.",
+        "-- A draft: #3026 regenerates it from live contracts. What it leaves out is in",
+        `-- ${DEFERRED_FILE}.`,
+      ].join("\n"),
+      `CREATE SCHEMA IF NOT EXISTS "${schema}";`,
+      ...tables
+        .filter(({ sql }) => sql !== "")
+        .map(
+          ({ contract, sql }) =>
+            `-- ${contract.namespace.collection} (${origin(contract)})\n${sql.trimEnd()}`,
+        ),
+    ];
+    files.set(`${schema}.sql`, `${parts.join("\n\n")}\n`);
+  }
+
+  const counts = new Map<string, number>();
+  const sections: string[] = [];
+  for (const [schema, tables] of bySchema) {
+    const withLines = tables.filter(({ deferred }) => deferred.length > 0);
+    if (withLines.length === 0) continue;
+    sections.push(`## ${schema}`);
+    for (const { contract, deferred } of withLines) {
+      sections.push(`### ${contract.namespace.collection}`);
+      sections.push(deferred.map((line) => `- ${line}`).join("\n"));
+      for (const line of deferred) {
+        const code = /^\[([a-z0-9-]+)\]/.exec(line)?.[1] ?? "uncoded";
+        counts.set(code, (counts.get(code) ?? 0) + 1);
+      }
+    }
+  }
+  const summary = [...counts.entries()]
+    .sort(([a], [b]) => compareText(a, b))
+    .map(([code, count]) => `| \`${code}\` | ${count} |`);
+  files.set(
+    DEFERRED_FILE,
+    `${[
+      "# D1 draft DDL: deferred constraints",
+      "Generated by `npm run generate:ddl -w @gogocash/db` from `packages/db/contracts/code`; do not edit. Each line is something the draft DDL leaves out (plan §4, §4.1) and why. #3026 resolves them from live contracts.",
+      ["| Reason | Lines |", "| --- | ---: |", ...summary].join("\n"),
+      ...sections,
+    ].join("\n\n")}\n`,
+  );
+  return files;
+}
+
+function writeDraft(out: string, files: Map<string, string>): void {
+  mkdirSync(out, { recursive: true });
+  for (const name of readdirSync(out)) {
+    if (!files.has(name)) rmSync(join(out, name));
+  }
+  for (const [name, content] of files) {
+    const temporary = join(out, `.${name}.tmp-${process.pid}`);
+    writeFileSync(temporary, content);
+    renameSync(temporary, join(out, name));
+  }
+}
+
+function checkDraft(out: string, files: Map<string, string>): string[] {
+  const problems: string[] = [];
+  const present = existsSync(out) ? readdirSync(out) : [];
+  for (const name of present) {
+    if (!files.has(name)) problems.push(`ddl-draft: unexpected ${name}`);
+  }
+  for (const [name, content] of files) {
+    const path = join(out, name);
+    if (!existsSync(path) || readFileSync(path, "utf8") !== content) {
+      problems.push(`ddl-draft: stale ${name}`);
+    }
+  }
+  return problems.sort(compareText);
+}
+
+export function main(
+  argv: readonly string[],
+  io: { out: (line: string) => void; err: (line: string) => void },
+): number {
+  try {
+    const options = parseArgs(argv);
+    const contracts = readContracts(options.contracts);
+    let domains: unknown;
+    try {
+      domains = JSON.parse(readFileSync(options.domains, "utf8"));
+    } catch {
+      throw new InputError(
+        "DOMAINS_INVALID domains file is missing or not JSON",
+      );
+    }
+    const files = buildDraft(contracts, domains);
+    if (options.check) {
+      const problems = checkDraft(options.out, files);
+      if (problems.length > 0) {
+        for (const problem of problems) io.err(problem);
+        io.err(
+          "ddl-draft: run npm run generate:ddl -w @gogocash/db and commit the result",
+        );
+        return 1;
+      }
+      io.out(
+        `ddl-draft: up to date (${files.size} files, ${contracts.length} contracts)`,
+      );
+      return 0;
+    }
+    writeDraft(options.out, files);
+    io.out(
+      `ddl-draft: wrote ${files.size} files from ${contracts.length} contracts`,
+    );
+    return 0;
+  } catch (error) {
+    if (error instanceof UsageError) {
+      io.err(
+        "usage: generate-ddl [--check] [--contracts <dir>] [--domains <file>] [--out <dir>]",
+      );
+      return 2;
+    }
+    if (error instanceof InputError || error instanceof DomainError) {
+      io.err(`ddl-draft: ${error.message}`);
+      return 2;
+    }
+    throw error;
+  }
+}
+
+if (
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  process.exitCode = main(process.argv.slice(2), {
+    out: (line) => process.stdout.write(`${line}\n`),
+    err: (line) => process.stderr.write(`${line}\n`),
+  });
+}

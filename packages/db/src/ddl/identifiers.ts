@@ -25,14 +25,29 @@ export function pgName(name: string): string {
   return `${head}_${hash}`;
 }
 
-/** Names in order, made unique: truncated, then case collisions suffixed __2, __3. */
-export function uniqueNames(names: readonly string[]): string[] {
+/**
+ * Hands out names one at a time, each unique against every name handed out
+ * before it: truncated, then case collisions suffixed __2, __3.
+ */
+export function nameAllocator(): (name: string) => string {
   const seen = new Map<string, number>();
-  return names.map((name) => {
+  const taken = new Set<string>();
+  return (name) => {
     const base = pgName(name);
     const fold = base.toLowerCase();
-    const count = (seen.get(fold) ?? 0) + 1;
+    let count = seen.get(fold) ?? 0;
+    let candidate: string;
+    do {
+      count += 1;
+      candidate = count === 1 ? base : pgName(`${base}__${count}`);
+    } while (taken.has(candidate.toLowerCase()));
     seen.set(fold, count);
-    return count === 1 ? base : pgName(`${base}__${count}`);
-  });
+    taken.add(candidate.toLowerCase());
+    return candidate;
+  };
+}
+
+/** Names in order, made unique: truncated, then case collisions suffixed __2, __3. */
+export function uniqueNames(names: readonly string[]): string[] {
+  return names.map(nameAllocator());
 }

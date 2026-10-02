@@ -141,6 +141,22 @@ describe("contract schema v0", () => {
     expect(rules(contract)).toEqual([]);
   });
 
+  it("accepts the code-derived default-null and ref:<Model> constraint kinds, and nothing looser", () => {
+    const withKind = (kind: string) => {
+      const contract = usersContract();
+      contract.paths[1] = path(["email"], {
+        constraints: [{ kind, mongo_enforced: "no", ref: "x#UserSchema" }],
+      });
+      return rules(contract);
+    };
+    expect(withKind("default-null")).toEqual([]);
+    expect(withKind("ref:User")).toEqual([]);
+    expect(withKind("ref:UserMyCashback")).toEqual([]);
+    for (const bad of ["ref:", "ref:User Name", "ref:user;drop", "foreign", "default_null"]) {
+      expect(withKind(bad).length, bad).toBeGreaterThan(0);
+    }
+  });
+
   it("errors name a location and a rule, never a value", () => {
     const result = validateContract({
       ...usersContract(),

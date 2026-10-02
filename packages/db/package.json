@@ -14,7 +14,8 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate:ddl": "node src/cli/generate-ddl.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.16",

@@ -1,0 +1,234 @@
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { main } from "../src/cli/generate-ddl.ts";
+import { validateContract } from "../src/validate-contract.ts";
+import { contract, OBJECT_ID, path, rawOnly } from "./fixtures.ts";
+
+// The committed D1 draft (#3044 c): every code contract is valid, the draft is
+// exactly what the generator writes, and all of it applies to PostgreSQL 17.
+
+const ROOT = resolve(import.meta.dirname, "..");
+const CONTRACTS = join(ROOT, "contracts/code");
+const DRAFT = join(ROOT, "ddl/draft");
+
+function run(argv: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = main(argv, {
+    out: (line) => out.push(line),
+    err: (line) => err.push(line),
+  });
+  return { code, out, err };
+}
+
+describe("committed D1 draft", () => {
+  const db = new PGlite();
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it("holds only valid code contracts", () => {
+    const files = readdirSync(CONTRACTS).filter((name) =>
+      name.endsWith(".json"),
+    );
+    expect(files.length).toBeGreaterThan(150);
+    for (const file of files) {
+      const result = validateContract(
+        JSON.parse(readFileSync(join(CONTRACTS, file), "utf8")),
+      );
+      expect(result.ok, file).toBe(true);
+    }
+  });
+
+  it("is exactly what generate:ddl writes", () => {
+    const result = run(["--check"]);
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+  });
+
+  it("applies in full to PostgreSQL 17", async () => {
+    const files = readdirSync(DRAFT)
+      .filter((name) => name.endsWith(".sql"))
+      .sort();
+    expect(files.length).toBe(8);
+    for (const file of files) {
+      await db.exec(readFileSync(join(DRAFT, file), "utf8"));
+    }
+    const tables = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'public')`,
+    );
+    expect(tables.rows[0]!.n).toBeGreaterThan(150);
+  });
+
+  it("starts every deferred line with a reason code", () => {
+    const lines = readFileSync(join(DRAFT, "deferred-constraints.md"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("- "));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toMatch(/^- \[[a-z][a-z0-9-]*\] \S/);
+  });
+});
+
+describe("generate:ddl CLI", () => {
+  function workspace(domains: unknown) {
+    const dir = mkdtempSync(join(tmpdir(), "generate-ddl-"));
+    mkdirSync(join(dir, "contracts"));
+    writeFileSync(join(dir, "domains.json"), JSON.stringify(domains));
+    const write = (name: string, value: unknown) =>
+      writeFileSync(
+        join(dir, "contracts", `${name}.json`),
+        JSON.stringify(value),
+      );
+    const args = (...extra: string[]) => [
+      "--contracts",
+      join(dir, "contracts"),
+      "--domains",
+      join(dir, "domains.json"),
+      "--out",
+      join(dir, "draft"),
+      ...extra,
+    ];
+    return {
+      dir,
+      write,
+      args,
+      cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    };
+  }
+  const DOMAINS = {
+    version: 1,
+    schemas: { identity: "W4", rewards: "W6" },
+    modules: { user: "identity", "quest-provisional-score": "rewards" },
+    collections: {},
+  };
+  const users = () =>
+    contract("users", [OBJECT_ID, path(["email"], ["string"])], [], {
+      code_refs: [
+        {
+          file: "apps/api/src/user/schemas/user.schema.ts",
+          symbol: "UserSchema",
+          kind: "createForClass",
+        },
+      ],
+    });
+
+  it("writes one file per schema plus the deferred list, then --check is clean until an input changes", () => {
+    const ws = workspace(DOMAINS);
+    try {
+      ws.write("users", users());
+      ws.write(
+        "quest_conversion_score_operations",
+        rawOnly(
+          "quest_conversion_score_operations",
+          "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+        ),
+      );
+      expect(run(ws.args()).code).toBe(0);
+      expect(readdirSync(join(ws.dir, "draft")).sort()).toEqual([
+        "deferred-constraints.md",
+        "identity.sql",
+        "rewards.sql",
+      ]);
+      expect(run(ws.args("--check")).code).toBe(0);
+
+      const edited = users();
+      edited.paths.push(path(["phone"], ["string"]));
+      ws.write("users", edited);
+      const stale = run(ws.args("--check"));
+      expect(stale.code).toBe(1);
+      expect(stale.err).toContain("ddl-draft: stale identity.sql");
+    } finally {
+      ws.cleanup();
+    }
+  });
+
+  it("fails closed on an unmapped domain, an invalid contract and a stale override", () => {
+    const ws = workspace({ ...DOMAINS, modules: {} });
+    try {
+      ws.write("users", users());
+      expect(run(ws.args())).toMatchObject({
+        code: 2,
+        err: ["ddl-draft: DOMAIN_UNMAPPED users"],
+      });
+
+      const bad = workspace(DOMAINS);
+      try {
+        bad.write("users", { ...users(), relation: "v9" });
+        const result = run(bad.args());
+        expect(result.code).toBe(2);
+        expect(result.err[0]).toMatch(
+          /^ddl-draft: CONTRACT_INVALID users\.json /,
+        );
+      } finally {
+        bad.cleanup();
+      }
+
+      const stale = workspace({
+        ...DOMAINS,
+        collections: { gone: "identity" },
+      });
+      try {
+        stale.write("users", users());
+        expect(run(stale.args()).err[0]).toMatch(
+          /DOMAINS_INVALID override for no contract: gone/,
+        );
+      } finally {
+        stale.cleanup();
+      }
+    } finally {
+      ws.cleanup();
+    }
+  });
+
+  it("records a split table's other field groups as a deferred line, and refuses a split naming no field", () => {
+    const ws = workspace({
+      ...DOMAINS,
+      schemas: { ...DOMAINS.schemas, money_core: "W7" },
+      splits: { users: { money_core: ["email"] } },
+    });
+    try {
+      ws.write("users", users());
+      expect(run(ws.args()).code).toBe(0);
+      const deferred = readFileSync(
+        join(ws.dir, "draft", "deferred-constraints.md"),
+        "utf8",
+      );
+      expect(deferred).toContain(
+        "- [split-table] collection users: email belong to money_core (W7) while the table is in identity (W4); per-group _null_present, _row_hash and _src_ts columns come in #3026 (§4)",
+      );
+    } finally {
+      ws.cleanup();
+    }
+    const stale = workspace({
+      ...DOMAINS,
+      schemas: { ...DOMAINS.schemas, money_core: "W7" },
+      splits: { users: { money_core: ["no_such_field"] } },
+    });
+    try {
+      stale.write("users", users());
+      const result = run(stale.args());
+      expect(result.code).toBe(2);
+      expect(result.err[0]).toMatch(
+        /DOMAINS_INVALID split users names no top-level field no_such_field/,
+      );
+    } finally {
+      stale.cleanup();
+    }
+  });
+
+  it("rejects unknown arguments", () => {
+    expect(run(["--write-everywhere"]).code).toBe(2);
+  });
+});
