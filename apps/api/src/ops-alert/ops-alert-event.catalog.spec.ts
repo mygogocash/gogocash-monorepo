@@ -1400,3 +1400,41 @@ describe('ops.solana.flow_stale', () => {
     expect(whole).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
   });
 });
+
+/**
+ * Contract v0 §7.8: every newly recorded halt-latch cause raises its own
+ * CRITICAL alert. CRITICAL is wording in the subject (the catalog has no
+ * severity field). The body carries the cause code, who raised it and when:
+ * never the evidence, a key or the RPC URL.
+ */
+describe('ops.solana.rail_halted', () => {
+  it('given a cause > then the subject says CRITICAL and names the cause, and the rows say who and when', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.rail_halted', {
+      reason: 'program_pin_mismatch',
+      machine: 'config_pin_check',
+      occurredAt: '2026-10-02T05:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'CRITICAL — Solana payouts are halted (program_pin_mismatch)',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Cause', value: 'program_pin_mismatch' },
+      { label: 'Raised by', value: 'config_pin_check' },
+      { label: 'Halted at', value: '02-10-2026 (12:00)' },
+    ]);
+    expect(rendered.text).toMatch(/No Solana payout is sent/);
+    expect(rendered.text).toMatch(/Bank transfers and other withdrawals/);
+    expect(rendered.text).toMatch(/guardian/i);
+    // No link and no address of any kind: there is nothing to click yet, and
+    // an RPC URL can carry the provider key.
+    expect(rendered.text).not.toMatch(/https?:\/\//);
+    expect(rendered.cta).toBeUndefined();
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.rail_halted', {});
+    expect(rendered.subject).toBe('CRITICAL — Solana payouts are halted');
+    expect(rendered.rows).toBeUndefined();
+  });
+});

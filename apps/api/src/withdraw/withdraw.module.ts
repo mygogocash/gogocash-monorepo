@@ -94,6 +94,7 @@ import {
   SolanaWithdrawChallenge,
   SolanaWithdrawChallengeSchema,
 } from './solana/schemas/solana-withdraw-challenge.schema';
+import { SolanaRailModule } from './solana/solana-rail.module';
 
 @Module({
   imports: [
@@ -117,6 +118,9 @@ import {
     // challenge store, decoder and recorder resolve from (no cycle: that
     // module imports nothing from here).
     PlayIntegrityModule,
+    // Solana USDC rail config, brakes and halt latch (#2985). Off by default:
+    // with no SOLANA_* env it only logs its boot line, in web and worker.
+    SolanaRailModule,
     EmailModule,
     NotificationModule,
     OpsAlertModule,

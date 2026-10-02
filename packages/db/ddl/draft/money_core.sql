@@ -904,6 +904,39 @@ CREATE TABLE "money_core"."solana_ata_sponsorships" (
   _row_hash bytea
 );
 
+-- solana_rail_state (apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema)
+CREATE TABLE "money_core"."solana_rail_state" (
+  id text COLLATE "C" PRIMARY KEY,
+  "at" timestamptz(3),
+  "causes_ejson" json,
+  "causes" jsonb,
+  "causes_state" text CHECK ("causes_state" IN ('missing', 'null', 'empty', 'value')),
+  "clear_reason" text,
+  "cleared_at" timestamptz(3),
+  "cleared_by" text,
+  "cluster" text,
+  "genesis_hash" text,
+  "halted" boolean,
+  "last_cleared_causes_ejson" json,
+  "last_cleared_causes" jsonb,
+  "last_cleared_causes_state" text CHECK ("last_cleared_causes_state" IN ('missing', 'null', 'empty', 'value')),
+  "program_id" text,
+  "reason" text,
+  "set_by" text,
+  "vault" text,
+  "version__t" smallint,
+  "version" numeric,
+  "written_at" timestamptz(3),
+  "written_by" text,
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
 -- solana_wallet_bindings (apps/api/src/withdraw/solana/schemas/solana-wallet-binding.schema.ts#SolanaWalletBindingSchema)
 CREATE TABLE "money_core"."solana_wallet_bindings" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
