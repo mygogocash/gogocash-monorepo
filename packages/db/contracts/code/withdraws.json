@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -1371,6 +1371,1656 @@
     },
     {
       "segments": [
+        "solana_amount_atomic"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "on-chain"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_ata_sponsored"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempt_limit"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts"
+      ],
+      "declared_types": [
+        "array"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "blockhash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "broadcast_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "created_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "error_code"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "error_name"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "expires_at"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "last_valid_block_height"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "n"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "outcome"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "signature"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_attempts",
+        "*",
+        "wire_base64"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_challenge_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_claim_state"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_cluster"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_domain"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_expiration_ms"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_issued_at_ms"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_message"
+      ],
+      "declared_types": [
+        "binData"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_nonce"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_signature"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consent_uri"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_consented_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_deducted_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_dust_policy"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fee_floor_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fee_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fee_policy_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_finalized_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fx_as_of"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fx_fetched_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fx_raw"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fx_source"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fx_spread_bps"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "max",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_fx_thb_per_usd_e8"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_genesis_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_hold_reason"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_landed_by_foreign_tx"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_landed_slot"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_lease_owner"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_lease_until"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_mint"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_net_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_next_attempt_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_payout_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_program_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_receipt_address"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_receipt_seen_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_recipient"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_recipient_token_account"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof"
+      ],
+      "declared_types": [
+        "object"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "acknowledged_by"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "assessed_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "finalized_block_height"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "finalized_slot"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "finalized_unix_timestamp"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "genesis_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "max_expires_at"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "max_last_valid_block_height"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "reason"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "receipt_absent_at_slot"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "rpc_provider_label"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "signatures_checked"
+      ],
+      "declared_types": [
+        "array"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_release_proof",
+        "signatures_checked",
+        "*"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_released_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_remainder_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_requested_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_review_reason"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_signature"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_sim_retries"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_slot_active"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_value_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "fixed"
+      },
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_vault"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "solana_vault_token_account"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "status"
       ],
       "declared_types": [
@@ -1636,6 +3286,47 @@
       "autoIndex_effective": true
     },
     {
+      "name": "solana_claim_state_1_solana_next_attempt_at_1",
+      "key": [
+        [
+          "solana_claim_state",
+          1
+        ],
+        [
+          "solana_next_attempt_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "solana_recipient_1",
+      "key": [
+        [
+          "solana_recipient",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "partialFilterExpression": {
+        "solana_recipient": {
+          "$type": "string"
+        }
+      },
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
       "name": "status_1_createdAt_-1",
       "key": [
         [
@@ -1716,6 +3407,96 @@
           "$type": "string",
           "$gt": ""
         }
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "uniq_withdraw_solana_active_slot_per_user",
+      "key": [
+        [
+          "user_id",
+          1
+        ],
+        [
+          "solana_slot_active",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "partialFilterExpression": {
+        "solana_slot_active": true
+      },
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "uniq_withdraw_solana_attempt_signature",
+      "key": [
+        [
+          "solana_attempts.signature",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "partialFilterExpression": {
+        "solana_attempts.signature": {
+          "$exists": true
+        }
+      },
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "uniq_withdraw_solana_payout_id",
+      "key": [
+        [
+          "solana_payout_id",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "partialFilterExpression": {
+        "solana_payout_id": {
+          "$exists": true,
+          "$type": "string",
+          "$gt": ""
+        }
+      },
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "uniq_withdraw_solana_signature",
+      "key": [
+        [
+          "solana_signature",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "partialFilterExpression": {
+        "solana_signature": {
+          "$exists": true,
+          "$type": "string",
+          "$gt": ""
+        }
+      },
+      "collation": {
+        "locale": "simple"
       },
       "source": "code",
       "autoIndex_effective": true
