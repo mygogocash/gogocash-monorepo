@@ -37,7 +37,7 @@ const repoRoot = path.resolve(
   "..",
 );
 
-export const PRODUCTION_ASSETLINKS_FILE = path.join(
+const PRODUCTION_ASSETLINKS_FILE = path.join(
   repoRoot,
   "apps/app/well-known/assetlinks.production.json",
 );
