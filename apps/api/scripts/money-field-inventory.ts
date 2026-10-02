@@ -141,6 +141,35 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     source: `${WITHDRAW}:307`,
     note: 'EIP-712 authorization amount in token base units (string).',
   },
+  {
+    collection: 'withdraws',
+    field: 'solana_amount_atomic',
+    assetScale: ONCHAIN,
+    source: `${WITHDRAW}:441`,
+    note: 'Solana rail USDC payout in base units, u64 decimal string (#2986).',
+  },
+  // Contract §6.7 says these go in "with the THB scale": that is 1 THB = 100
+  // satang, and the stored value is the integer satang count, so the stored
+  // scale is MINOR_UNITS (0 decimals), as for tasks.$[].target_thb_minor.
+  // Reading them as 2-decimal THB would overstate every amount 100 times.
+  ...(
+    [
+      ['solana_requested_minor', 445, 'Gross THB the member asked for.'],
+      ['solana_fee_minor', 448, 'Fee charged: max(policy fee, floor).'],
+      ['solana_fee_policy_minor', 451, 'Policy fee before the floor.'],
+      ['solana_fee_floor_minor', 454, 'Fee floor covering SOL costs.'],
+      ['solana_net_minor', 457, 'Requested minus fee: what converts.'],
+      ['solana_value_minor', 460, 'THB value of the USDC sent.'],
+      ['solana_deducted_minor', 463, 'THB deducted, fee included.'],
+      ['solana_remainder_minor', 466, 'Remainder left in the balance.'],
+    ] as const
+  ).map(([field, line, note]): MoneyFieldEntry => ({
+    collection: 'withdraws',
+    field,
+    assetScale: MINOR_UNITS,
+    source: `${WITHDRAW}:${line}`,
+    note: `${note} Solana rail THB satang, decimal string (#2986).`,
+  })),
 
   // ── conversions (W7 money core; ledger currency THB or USD) ──────────────
   ...(

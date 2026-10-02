@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type WithdrawDocument = HydratedDocument<Withdraw>;
 
@@ -253,15 +253,15 @@ export class Withdraw {
 
   /**
    * `"auto"` (default) — user signed an on-chain tx themselves; `tx_hash` is
-   * populated immediately. `"manual"` — user submitted a request from a
-   * custodial context (e.g. MiniPay); admin sends the payout externally and
-   * records the tx hash via `PATCH /admin/withdraw/:id/mark-paid`.
-   *
-   * Default `"auto"` keeps every pre-existing withdraw record valid without a
-   * backfill migration.
+   * populated immediately. `"manual"` — custodial request (e.g. MiniPay), paid
+   * externally, hash recorded via `PATCH /admin/withdraw/:id/mark-paid`.
+   * `"solana_claim"` — Solana USDC rail (#2986): never marked paid by hand,
+   * settled only by a finalized onchain receipt (`solana_claim_state`).
+   * Default `"auto"` keeps every pre-existing record valid without a backfill.
+   * The enum stays on one line: MONEY_FIELD_INVENTORY pins the lines below.
    */
-  @Prop({ type: String, enum: ['auto', 'manual'], default: 'auto' })
-  withdraw_mode: 'auto' | 'manual';
+  @Prop({ enum: ['auto', 'manual', 'solana_claim'], default: 'auto' })
+  withdraw_mode: 'auto' | 'manual' | 'solana_claim';
 
   /**
    * Which chain the payout is on. Populated for manual requests
@@ -368,6 +368,291 @@ export class Withdraw {
 
   @Prop({ type: String, required: false, uppercase: true, trim: true })
   coupon_code?: string;
+
+  // ── Solana USDC payout rail (#2986, contract v0 §6.7) ─────────────────────
+  //
+  // Appended after every other field because MONEY_FIELD_INVENTORY pins the
+  // line numbers above. All optional here: the rail's own validation makes
+  // them required for `method: 'solana_usdc'`, and no other lane writes them.
+  //
+  // Base58 (addresses, signatures, blockhashes) is case-sensitive, so no path
+  // below lowercases, uppercases or trims, and Solana values never go into
+  // `tx_hash` or `address` (both lowercase, and `tx_hash` has a
+  // case-insensitive unique index). u64 and bigint values are decimal
+  // strings, never Numbers: `*_minor` in THB satang, `*_atomic` in USDC base
+  // units (6 decimals).
+
+  @Prop({ type: String, required: false, enum: ['devnet', 'mainnet'] })
+  solana_cluster?: 'devnet' | 'mainnet';
+
+  @Prop({ type: String, required: false })
+  solana_genesis_hash?: string;
+
+  @Prop({ type: String, required: false })
+  solana_program_id?: string;
+
+  @Prop({ type: String, required: false })
+  solana_mint?: string;
+
+  /** Vault PDA. */
+  @Prop({ type: String, required: false })
+  solana_vault?: string;
+
+  @Prop({ type: String, required: false })
+  solana_vault_token_account?: string;
+
+  /** The member's wallet: the consent signer and the only payee. */
+  @Prop({ type: String, required: false })
+  solana_recipient?: string;
+
+  /** Canonical USDC ATA of `solana_recipient`. */
+  @Prop({ type: String, required: false })
+  solana_recipient_token_account?: string;
+
+  /** `findReceiptPda(vault, payout_id)`, written at creation. */
+  @Prop({ type: String, required: false })
+  solana_receipt_address?: string;
+
+  /**
+   * 32 CSPRNG bytes as lowercase hex, drawn at challenge time (§5.1).
+   * Uppercase is rejected, never normalised. Write-once: `immutable` keeps a
+   * saved row's value, and Mongoose strips it from update operators.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    match: /^[0-9a-f]{64}$/,
+    immutable: true,
+  })
+  solana_payout_id?: string;
+
+  /** USDC base units sent: a u64 decimal string, at least 1 (§5.5). */
+  @Prop({
+    type: String,
+    required: false,
+    match: /^[1-9][0-9]{0,19}$/,
+    validate: {
+      // `match` owns the format; this adds the `<= 2^64 - 1` bound.
+      validator: (value: string) =>
+        !/^[0-9]+$/.test(value) || BigInt(value) <= 18446744073709551615n,
+      message: '{PATH} exceeds u64',
+    },
+  })
+  solana_amount_atomic?: string;
+
+  // §6.3 to §6.5: the THB side in satang, each a §6.1 decimal string.
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_requested_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_fee_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_fee_policy_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_fee_floor_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_net_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_value_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_deducted_minor?: string;
+
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_remainder_minor?: string;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['member_keeps_remainder', 'treasury_keeps_remainder'],
+  })
+  solana_dust_policy?: 'member_keeps_remainder' | 'treasury_keeps_remainder';
+
+  // §6.6: the FX quote locked at the challenge. A ratio, not an amount, so it
+  // stays out of MONEY_FIELD_INVENTORY.
+  @Prop({ type: String, required: false })
+  solana_fx_source?: string;
+
+  @Prop({ type: String, required: false })
+  solana_fx_raw?: string;
+
+  /** Effective THB per 1 USD, times 10^8, as a decimal string. */
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_fx_thb_per_usd_e8?: string;
+
+  @Prop({
+    type: Number,
+    required: false,
+    min: 0,
+    max: 10000,
+    validate: Number.isSafeInteger,
+  })
+  solana_fx_spread_bps?: number;
+
+  @Prop({ type: Date, required: false })
+  solana_fx_as_of?: Date;
+
+  @Prop({ type: Date, required: false })
+  solana_fx_fetched_at?: Date;
+
+  @Prop({ type: String, required: false, match: /^[0-9a-f]{24}$/ })
+  solana_challenge_id?: string;
+
+  /**
+   * The exact signed message bytes (§4.8). The challenge is TTL-purged, so
+   * this row is the durable consent evidence.
+   */
+  @Prop({ type: Buffer, required: false })
+  solana_consent_message?: Buffer;
+
+  /** The 64-byte Ed25519 signature, strict base58. */
+  @Prop({ type: String, required: false })
+  solana_consent_signature?: string;
+
+  @Prop({ type: String, required: false, match: /^[0-9a-f]{32}$/ })
+  solana_consent_nonce?: string;
+
+  // Render inputs copied from the challenge (§4.5, §4.8), so the sender can
+  // re-render the message after a config change.
+  @Prop({ type: String, required: false })
+  solana_consent_domain?: string;
+
+  @Prop({ type: String, required: false })
+  solana_consent_uri?: string;
+
+  @Prop({ type: Number, required: false, validate: Number.isSafeInteger })
+  solana_consent_issued_at_ms?: number;
+
+  @Prop({ type: Number, required: false, validate: Number.isSafeInteger })
+  solana_consent_expiration_ms?: number;
+
+  /** Server time of the verified submit. */
+  @Prop({ type: Date, required: false })
+  solana_consented_at?: Date;
+
+  @Prop({ type: Boolean, required: false })
+  solana_ata_sponsored?: boolean;
+
+  /** The rail's own state machine (§8); `status` follows it (§8.3). */
+  @Prop({
+    type: String,
+    required: false,
+    enum: [
+      'reserved',
+      'sending',
+      'submitted',
+      'finalized',
+      'needs_review',
+      'released',
+    ],
+  })
+  solana_claim_state?:
+    | 'reserved'
+    | 'sending'
+    | 'submitted'
+    | 'finalized'
+    | 'needs_review'
+    | 'released';
+
+  /**
+   * `true` while the claim is non-terminal; UNSET (never `false`) once it is
+   * terminal. `uniq_withdraw_solana_active_slot_per_user` covers only `true`,
+   * which is what lets a member open a new claim after the last one ends.
+   */
+  @Prop({ type: Boolean, required: false })
+  solana_slot_active?: boolean;
+
+  /** Sender instance id holding the lease. */
+  @Prop({ type: String, required: false })
+  solana_lease_owner?: string;
+
+  @Prop({ type: Date, required: false })
+  solana_lease_until?: Date;
+
+  @Prop({ type: Date, required: false })
+  solana_next_attempt_at?: Date;
+
+  /** Why a `reserved` row is waiting, e.g. `program_paused`, `day_cap`. */
+  @Prop({ type: String, required: false })
+  solana_hold_reason?: string;
+
+  /** Why automation stopped, e.g. `receipt_mismatch`, `attempts_exhausted`. */
+  @Prop({ type: String, required: false })
+  solana_review_reason?: string;
+
+  /**
+   * Append-only: one element per signed transaction, persisted before it is
+   * broadcast (§9.1). `default: undefined` because a Mongoose array would
+   * otherwise default to `[]` and stamp itself onto every other lane's rows.
+   */
+  @Prop({
+    type: [solanaAttemptSchema()],
+    required: false,
+    default: undefined,
+  })
+  solana_attempts?: SolanaWithdrawAttempt[];
+
+  // The attempt budget defaults on Solana rows only. A plain default would
+  // write these onto every new bank and EVM row, and onto legacy rows the
+  // next time they are saved. Function defaults run after the constructor's
+  // values are set, so `this.method` is already known here. Upserts and bulk
+  // writes evaluate defaults with a Query or no `this` at all, so `this?.`
+  // keeps them from throwing, and they never get the budget: a Solana row is
+  // created through the model (§6.7), and a writer on any other path sets
+  // both fields itself.
+  /** Attempts allowed; an admin retry adds 5. */
+  @Prop({
+    type: Number,
+    required: false,
+    min: 1,
+    validate: Number.isSafeInteger,
+    default: function (this: { method?: string } | null) {
+      return this?.method === 'solana_usdc' ? 5 : undefined;
+    },
+  })
+  solana_attempt_limit?: number;
+
+  /** Consecutive unsigned simulations classified `retry`; 5 means review. */
+  @Prop({
+    type: Number,
+    required: false,
+    min: 0,
+    validate: Number.isSafeInteger,
+    default: function (this: { method?: string } | null) {
+      return this?.method === 'solana_usdc' ? 0 : undefined;
+    },
+  })
+  solana_sim_retries?: number;
+
+  /** Signature of the attempt that created the receipt. */
+  @Prop({ type: String, required: false })
+  solana_signature?: string;
+
+  /** u64 slot as a decimal string. */
+  @Prop({ type: String, required: false, match: /^(0|[1-9][0-9]*)$/ })
+  solana_landed_slot?: string;
+
+  @Prop({ type: Date, required: false })
+  solana_finalized_at?: Date;
+
+  /** The receipt was created by a transaction that is not one of ours. */
+  @Prop({ type: Boolean, required: false })
+  solana_landed_by_foreign_tx?: boolean;
+
+  /** When the sender saw the receipt at `confirmed` (T5, §9.2 grace). */
+  @Prop({ type: Date, required: false })
+  solana_receipt_seen_at?: Date;
+
+  /** Evidence that the payout can never land (§9.5); admin cancel only. */
+  @Prop({ type: solanaReleaseProofSchema(), required: false })
+  solana_release_proof?: SolanaReleaseProof;
+
+  @Prop({ type: Date, required: false })
+  solana_released_at?: Date;
 }
 
 export const WithdrawSchema = SchemaFactory.createForClass(Withdraw);
@@ -470,3 +755,213 @@ WithdrawSchema.index(
     },
   },
 );
+
+/**
+ * #2986 — Solana USDC rail (contract v0 §6.8). Binary collation is explicit on
+ * every index over a `solana_*` field: base58 is case-sensitive, so two values
+ * that differ only in case are different wallets or signatures, and a
+ * case-insensitive index would let one block, or match, the other (§5.5).
+ * The server stores the binary collation as no collation, so `listIndexes`
+ * echoes none: any checker that compares these indexes with a live one (the
+ * money index migration, the #3044 index diff, SEC-11) must read an absent
+ * collation as `{ locale: 'simple' }`, and any other locale as a mismatch.
+ *
+ * The four unique indexes are the last line of defence against a double
+ * payout and are on the rail's required-index list (SEC-11), which looks them
+ * up by name; E11000 is mapped by index name too, so the names are part of the
+ * contract. Their partial filters match only Solana rows, so the build over the
+ * existing collection indexes nothing. A unique multikey index does not stop a
+ * duplicate signature inside one row's array; the sender's attempt CAS does.
+ */
+WithdrawSchema.index(
+  { solana_payout_id: 1 },
+  {
+    name: 'uniq_withdraw_solana_payout_id',
+    unique: true,
+    collation: { locale: 'simple' },
+    partialFilterExpression: {
+      solana_payout_id: { $exists: true, $type: 'string', $gt: '' },
+    },
+  },
+);
+WithdrawSchema.index(
+  { solana_signature: 1 },
+  {
+    name: 'uniq_withdraw_solana_signature',
+    unique: true,
+    collation: { locale: 'simple' },
+    partialFilterExpression: {
+      solana_signature: { $exists: true, $type: 'string', $gt: '' },
+    },
+  },
+);
+WithdrawSchema.index(
+  { 'solana_attempts.signature': 1 },
+  {
+    name: 'uniq_withdraw_solana_attempt_signature',
+    unique: true,
+    collation: { locale: 'simple' },
+    partialFilterExpression: {
+      'solana_attempts.signature': { $exists: true },
+    },
+  },
+);
+/** One active Solana claim per member; `needs_review` keeps the slot (D-S3). */
+WithdrawSchema.index(
+  { user_id: 1, solana_slot_active: 1 },
+  {
+    name: 'uniq_withdraw_solana_active_slot_per_user',
+    unique: true,
+    collation: { locale: 'simple' },
+    partialFilterExpression: { solana_slot_active: true },
+  },
+);
+WithdrawSchema.index(
+  { solana_recipient: 1 },
+  {
+    collation: { locale: 'simple' },
+    partialFilterExpression: { solana_recipient: { $type: 'string' } },
+  },
+);
+/** The sender's queue: `reserved` rows whose next attempt is due (§9.1). */
+WithdrawSchema.index(
+  { solana_claim_state: 1, solana_next_attempt_at: 1 },
+  { collation: { locale: 'simple' } },
+);
+
+/** One `solana_attempts[]` element (§6.7, §9.1 step 6). */
+export interface SolanaWithdrawAttempt {
+  /** Strictly increasing, from 1. */
+  n: number;
+  /** First signature of the wire (the fee payer's), base58. */
+  signature: string;
+  blockhash: string;
+  /** u64 decimal string, from the same `getLatestBlockhash` response. */
+  last_valid_block_height: string;
+  /** The `claim` argument: i64 Unix seconds. */
+  expires_at: number;
+  wire_base64: string;
+  created_at: Date;
+  broadcast_at?: Date | null;
+  outcome:
+    | 'persisted'
+    | 'broadcast'
+    | 'send_unknown'
+    | 'preflight_rejected'
+    | 'dead'
+    | 'landed'
+    | 'failed';
+  error_code?: number | null;
+  error_name?: string | null;
+}
+
+/** §9.5: what the release assessor proved before admin `cancel` (T15). */
+export interface SolanaReleaseProof {
+  assessed_at: Date;
+  genesis_hash: string;
+  /** u64 decimal strings. */
+  finalized_slot: string;
+  finalized_block_height: string;
+  finalized_unix_timestamp: number;
+  /** Absent when the row had no attempts. */
+  max_last_valid_block_height?: string;
+  max_expires_at?: number;
+  signatures_checked: string[];
+  receipt_absent_at_slot: string;
+  /** A configured provider name, never the RPC URL (a secret). */
+  rpc_provider_label: string;
+  acknowledged_by: string;
+  reason: string;
+}
+
+// The two subdocument schemas are function declarations, not consts: the
+// decorators in `Withdraw` run while the class is being defined, before any
+// const down here is initialised, and declarations are hoisted.
+
+function solanaAttemptSchema(): MongooseSchema {
+  return new MongooseSchema(
+    {
+      n: {
+        type: Number,
+        required: true,
+        min: 1,
+        validate: Number.isSafeInteger,
+      },
+      signature: { type: String, required: true },
+      blockhash: { type: String, required: true },
+      last_valid_block_height: {
+        type: String,
+        required: true,
+        match: /^(0|[1-9][0-9]*)$/,
+      },
+      expires_at: {
+        type: Number,
+        required: true,
+        validate: Number.isSafeInteger,
+      },
+      wire_base64: { type: String, required: true },
+      created_at: { type: Date, required: true },
+      broadcast_at: { type: Date, required: false },
+      outcome: {
+        type: String,
+        required: true,
+        enum: [
+          'persisted',
+          'broadcast',
+          'send_unknown',
+          'preflight_rejected',
+          'dead',
+          'landed',
+          'failed',
+        ],
+      },
+      error_code: { type: Number, required: false },
+      error_name: { type: String, required: false },
+    },
+    { _id: false },
+  );
+}
+
+function solanaReleaseProofSchema(): MongooseSchema {
+  return new MongooseSchema(
+    {
+      assessed_at: { type: Date, required: true },
+      genesis_hash: { type: String, required: true },
+      finalized_slot: {
+        type: String,
+        required: true,
+        match: /^(0|[1-9][0-9]*)$/,
+      },
+      finalized_block_height: {
+        type: String,
+        required: true,
+        match: /^(0|[1-9][0-9]*)$/,
+      },
+      finalized_unix_timestamp: {
+        type: Number,
+        required: true,
+        validate: Number.isSafeInteger,
+      },
+      max_last_valid_block_height: {
+        type: String,
+        required: false,
+        match: /^(0|[1-9][0-9]*)$/,
+      },
+      max_expires_at: {
+        type: Number,
+        required: false,
+        validate: Number.isSafeInteger,
+      },
+      signatures_checked: { type: [String], required: false },
+      receipt_absent_at_slot: {
+        type: String,
+        required: true,
+        match: /^(0|[1-9][0-9]*)$/,
+      },
+      rpc_provider_label: { type: String, required: true },
+      acknowledged_by: { type: String, required: true },
+      reason: { type: String, required: true },
+    },
+    { _id: false },
+  );
+}
