@@ -237,9 +237,10 @@ export const SENSITIVE_PATH_PATTERNS = [
     id: "payout-wallet",
     dataClass: "payout-account",
     scope: "path",
-    pattern: /^(?:users|withdraws)\.address$|^user_identities\.externaluserid$/,
+    pattern:
+      /^(?:users|withdraws)\.address$|^(?:user_identities|partner_event_receipts)\.externaluserid$|^solana_(?:withdraw_challenges|ata_sponsorships)\.recipient(?:tokenaccount)?$|^withdraws\.solanarecipient(?:tokenaccount)?$|^solana_wallet_bindings\.recipient$|^solana_allowlist\.wallet$|^partner_chain_claims\.recipient$/,
     reason:
-      "The member's linked wallet, the only crypto payout destination: users.address, the withdraws.address a payout is authorized to, and user_identities.external_user_id, which holds that wallet for the minipay provider; address elsewhere is postal, a 5-minute SIWE nonce's subject or a token contract.",
+      "The member's wallet, the only crypto payout destination: users.address, the withdraws.address a payout is authorized to, user_identities.external_user_id, which holds that wallet for the minipay provider, and partner_event_receipts.external_user_id, the same partner user id a receipt keeps, possibly before any member links it, on the Solana USDC rail the recipient that signs the consent and is the only payee, with its canonical USDC token account, on the challenge, the ATA sponsorship and the withdraws row, the wallet bound to the member and the one the pilot allowlist pins, and partner_chain_claims.recipient, the Transfer recipient a partner claims as its user's wallet, which may have no linked member; address elsewhere is postal, a 5-minute SIWE nonce's subject or a token contract, and the Solana vault and its token account are GoGoCash's.",
   },
   {
     id: "payout-evidence",
@@ -343,9 +344,23 @@ export const SENSITIVE_PATH_EXEMPTIONS = [
   {
     id: "provider-rate-string",
     patterns: ["raw-payload"],
-    paths: ["involve_shops.commissionRateRaw"],
+    paths: [
+      "involve_shops.commissionRateRaw",
+      "solana_withdraw_challenges.fx_raw",
+      "withdraws.solana_fx_raw",
+    ],
     reason:
-      "The Involve commission_rate string kept for audit beside the parsed rate: a rate, not a provider payload.",
+      "Provider rate strings kept for audit beside the parsed rate: the Involve commission_rate, and the exchangerate-api THB per USD rate a Solana withdrawal challenge locks and its withdraws row copies; a public rate, not a provider payload or personal data.",
+  },
+  {
+    id: "solana-vault-token-account",
+    patterns: ["bearer-token"],
+    paths: [
+      "solana_withdraw_challenges.vault_token_account",
+      "withdraws.solana_vault_token_account",
+    ],
+    reason:
+      "The USDC token account of GoGoCash's Solana payout vault: a company-owned public on-chain address, not personal data and not a credential; the member's recipient token account is a payout wallet.",
   },
   {
     id: "transfer-reference",
