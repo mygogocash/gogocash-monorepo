@@ -1092,6 +1092,70 @@ test('ci.yml runs the standalone packages suites', () => {
   );
 });
 
+test('ci.yml and pre-push gate the vendored solana-cashback package (#2984)', () => {
+  // The API runs these bytes as settlement code, so the drift check that ties
+  // every vendored file to VENDORED.json runs with the packages suites. It
+  // needs no public checkout and no network. A change to the vendor script
+  // alone is covered in CI by the api suite (the spec below runs the same
+  // check against the committed package) and in pre-push by PACKAGES=1.
+  const typecheck = /npm run typecheck -w @gogocash\/solana-cashback/;
+  const script = escapeRegExp('node apps/api/scripts/vendor-solana-cashback-program.mjs --check');
+  const job = jobBlock(read(CI), 'packages');
+  assert.match(job, typecheck, 'packages job must typecheck @gogocash/solana-cashback');
+  // The merge gate is the plain, fail-closed form: it refuses a pre-G0a commit
+  // pin (contract v0 section 1 admits a version only through git verify-tag).
+  assert.match(
+    job,
+    new RegExp(`- run: ${script}\\s*$`, 'm'),
+    'packages job must run the plain vendor --check',
+  );
+  assert.doesNotMatch(stripComments(read(CI)), /--allow-commit-pin/, 'CI must never accept a commit pin');
+
+  const hook = stripComments(read(PRE_PUSH));
+  assert.match(hook, typecheck, 'pre-push must typecheck @gogocash/solana-cashback');
+  assert.match(
+    hook,
+    new RegExp(`${script} --allow-commit-pin\\s*$`, 'm'),
+    'pre-push runs the byte-drift check and lets a pre-G0a pin push; CI refuses it',
+  );
+  assert.match(
+    hook,
+    /touched '\^apps\/api\/scripts\/vendor-solana-cashback-program\\\.mjs\$' && PACKAGES=1/,
+    'pre-push must run the packages section when the vendor script changes',
+  );
+  assert.ok(
+    exists('apps/api/src/withdraw/solana/vendor-solana-cashback-program.spec.ts'),
+    'the vendor script must keep its api spec',
+  );
+});
+
+test('images.yml runs the Solana consent vectors inside the scanned API candidate before promotion (#2984)', () => {
+  // Contract v0 section 4.7: the verifier negatives run in the API image's CI,
+  // because production Node/OpenSSL may differ from the CI host's.
+  const w = stripComments(read(IMAGES));
+  const scan = w.indexOf('Resolve and scan immutable candidate digests');
+  const vectors = w.indexOf('Run Solana consent verifier vectors in the API candidate');
+  const promote = w.indexOf('Promote exact scanned digests to lane tags');
+  assert.ok(scan >= 0 && vectors > scan, 'the vectors must run on the scanned candidate');
+  assert.ok(promote > vectors, 'the vectors must pass before any lane tag moves');
+  const step = w.slice(vectors, promote);
+  assert.match(step, /\$1 == "gogocash-api"[\s\S]*?candidate-digests\.tsv/, 'run the exact api digest from the scan evidence');
+  assert.match(
+    step,
+    /docker run --rm --network none --entrypoint node "\$api_exact"\s*\\\s*\/app\/apps\/api\/scripts\/solana-consent-vectors\.mjs/,
+    'run the vectors script with node, offline, in the exact candidate',
+  );
+  assert.ok(exists('apps/api/scripts/solana-consent-vectors.mjs'), 'the vectors script must exist');
+  // The absolute path above only works while the runtime image ships the
+  // scripts and the vendored package at these places. A drift here would fail
+  // every image build and stop the preview lane, so pin both ends.
+  const dockerfile = read('apps/api/Dockerfile');
+  const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
+  assert.match(runtime, /^COPY apps\/api\/scripts \.\/apps\/api\/scripts$/m, 'runtime image ships apps/api/scripts');
+  assert.match(runtime, /^COPY --from=build \/app\/packages \.\/packages$/m, 'runtime image ships the vendored package');
+  assert.match(runtime, /^WORKDIR \/app$/m, 'runtime image roots the app at /app');
+});
+
 test('ci.yml and pre-push gate admin-mcp with gototrack-mcp', () => {
   const ci = read(CI);
   const hook = read(PRE_PUSH);

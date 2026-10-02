@@ -105,6 +105,9 @@ touched '^packages/admin-mcp/' && MCP=1
 # data-safety declaration.
 PACKAGES=0
 touched '^packages/' && PACKAGES=1
+# The vendored Solana SDK's drift check lives in the packages section (#2984);
+# a change to the vendor script alone must still run it.
+touched '^apps/api/scripts/vendor-solana-cashback-program\.mjs$' && PACKAGES=1
 
 # ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
 # use a recording fake database, so they are cheap; the rs0 suites need a
@@ -260,6 +263,10 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · money tests'                npm run test -w @gogocash/money
   run 'pkg  · db typecheck'               npm run typecheck -w @gogocash/db
   run 'pkg  · db tests'                   npm run test -w @gogocash/db
+  run 'pkg  · solana-cashback typecheck'  npm run typecheck -w @gogocash/solana-cashback
+  # Byte drift only: --allow-commit-pin lets a pre-G0a commit pin push. The
+  # plain --check in CI refuses it, so a commit pin can never merge (#2984).
+  run 'pkg  · solana-cashback drift'      node apps/api/scripts/vendor-solana-cashback-program.mjs --check --allow-commit-pin
 fi
 
 if [ "$OPS_RUN" = 1 ]; then

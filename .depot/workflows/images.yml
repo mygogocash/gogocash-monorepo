@@ -294,6 +294,24 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Contract v0 section 4.7 (#2984): the Solana consent-signature negatives
+      # must run in the API image, because production Node/OpenSSL may differ
+      # from the CI host's. Run them inside the exact API candidate digest that
+      # was just scanned, with no network, before any lane tag moves. The api
+      # suite runs the same script on the host, so a broken script fails a PR.
+      - name: Run Solana consent verifier vectors in the API candidate
+        run: |
+          set -euo pipefail
+          api_exact="$(awk -F'\t' '$1 == "gogocash-api" { print $2 "@" $3; exit }' release-evidence/candidate-digests.tsv)"
+          if [ -z "$api_exact" ]; then
+            echo "::error::no gogocash-api candidate digest to run the Solana consent vectors in"
+            exit 1
+          fi
+          # Absolute path: the runtime image's WORKDIR is /app/apps/api, so a
+          # repo-relative path would resolve to /app/apps/api/apps/api/...
+          docker run --rm --network none --entrypoint node "$api_exact" \
+            /app/apps/api/scripts/solana-consent-vectors.mjs
+
       - name: Promote exact scanned digests to lane tags
         env:
           LANE: ${{ steps.lane.outputs.group }}

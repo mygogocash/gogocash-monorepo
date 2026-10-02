@@ -188,6 +188,14 @@
       "project": [
         "src/**/*.ts"
       ]
+    },
+    "packages/solana-cashback": {
+      "ignoreDependencies": [
+        "@solana-program/compute-budget"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
     }
   }
 }
