@@ -781,6 +781,15 @@ test('ci.yml runs the api specs when a pinned migration artifact changes (#3039)
   assert.match(api[1], /- 'docs\/migration\/tx-sites\.md'/);
 });
 
+test('a dispatched restore drill never cancels the scheduled one (G4)', () => {
+  // G4 (plan §2.1) needs a scheduled restore-drill PASS no older than 7 days
+  // before every Gate-2 apply, and the drill runs weekly, so one cancelled
+  // Monday blocks every apply for a week. With cancel-in-progress a G0-a
+  // dispatch (#3038) could cancel the scheduled run, or the other way round.
+  const drill = read(DRILL);
+  assert.match(drill, /concurrency:\s*\n\s*group: mongo-restore-drill\s*\n\s*cancel-in-progress: false/);
+});
+
 test('ci.yml runs the standalone packages suites', () => {
   // `packages/**` used to fan out ONLY to api/app/admin, which covers the
   // source-consumed packages (contracts, i18n) but never ran the suites that
