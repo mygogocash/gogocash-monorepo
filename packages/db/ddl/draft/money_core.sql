@@ -868,6 +868,119 @@ CREATE TABLE "money_core"."rewardlists__data" (
   PRIMARY KEY (parent_id, ordinal)
 );
 
+-- solana_allowlist (apps/api/src/withdraw/solana/schemas/solana-allowlist.schema.ts#SolanaAllowlistEntrySchema)
+CREATE TABLE "money_core"."solana_allowlist" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "added_at" timestamptz(3),
+  "added_by" text,
+  "reason" text,
+  "user_id" text COLLATE "C" CHECK ("user_id" ~ '^[0-9a-f]{24}$'),
+  "wallet" text,
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+-- solana_ata_sponsorships (apps/api/src/withdraw/solana/schemas/solana-ata-sponsorship.schema.ts#SolanaAtaSponsorshipSchema)
+CREATE TABLE "money_core"."solana_ata_sponsorships" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "created_at" timestamptz(3),
+  "recipient" text,
+  "recipient_token_account" text,
+  "user_id" text COLLATE "C" CHECK ("user_id" ~ '^[0-9a-f]{24}$'),
+  "withdrawal_id" text COLLATE "C" CHECK ("withdrawal_id" ~ '^[0-9a-f]{24}$'),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+-- solana_wallet_bindings (apps/api/src/withdraw/solana/schemas/solana-wallet-binding.schema.ts#SolanaWalletBindingSchema)
+CREATE TABLE "money_core"."solana_wallet_bindings" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "bound_at" timestamptz(3),
+  "cluster" text,
+  "first_withdrawal_id" text COLLATE "C" CHECK ("first_withdrawal_id" ~ '^[0-9a-f]{24}$'),
+  "recipient" text,
+  "source" text,
+  "user_id" text COLLATE "C" CHECK ("user_id" ~ '^[0-9a-f]{24}$'),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+-- solana_withdraw_challenges (apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema)
+CREATE TABLE "money_core"."solana_withdraw_challenges" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "ata_sponsored" boolean,
+  "cluster" text,
+  "consumed_at" timestamptz(3),
+  "deducted_minor" text,
+  "domain" text,
+  "dust_policy" text,
+  "expiration_ms__t" smallint,
+  "expiration_ms" numeric,
+  "fee_floor_minor" text,
+  "fee_minor" text,
+  "fee_policy_minor" text,
+  "fx_as_of" timestamptz(3),
+  "fx_fetched_at" timestamptz(3),
+  "fx_raw" text,
+  "fx_source" text,
+  "fx_spread_bps__t" smallint,
+  "fx_spread_bps" numeric,
+  "fx_thb_per_usd_e8" text,
+  "genesis_hash" text,
+  "issued_at_ms__t" smallint,
+  "issued_at_ms" numeric,
+  "message" bytea,
+  "net_minor" text,
+  "nonce" text,
+  "payout_amount_atomic" text,
+  "payout_id" text,
+  "program_id" text,
+  "purge_at" timestamptz(3),
+  "recipient" text,
+  "recipient_token_account" text,
+  "remainder_minor" text,
+  "requested_minor" text,
+  "state" text,
+  "uri" text,
+  "usdc_mint" text,
+  "user_id" text COLLATE "C" CHECK ("user_id" ~ '^[0-9a-f]{24}$'),
+  "value_minor" text,
+  "vault" text,
+  "vault_token_account" text,
+  "withdrawal_id" text COLLATE "C" CHECK ("withdrawal_id" ~ '^[0-9a-f]{24}$'),
+  _ttl_expires_at timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "solana_withdraw_challenges__ttl_solana_challenge_purge_at" ON "money_core"."solana_withdraw_challenges" ("purge_at");
+
+CREATE INDEX "solana_withdraw_challenges__user_id_1_state_1" ON "money_core"."solana_withdraw_challenges" ("user_id", "state");
+
 -- user_contact_otps (apps/api/src/withdraw/schemas/user-contact-otp.schema.ts#UserContactOtpSchema)
 CREATE TABLE "money_core"."user_contact_otps" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1212,6 +1325,77 @@ CREATE TABLE "money_core"."withdraws" (
   "rate" numeric,
   "rejection_reason" text,
   "slip_file" text,
+  "solana_amount_atomic_text" text,
+  "solana_amount_atomic" numeric(78,0),
+  "solana_ata_sponsored" boolean,
+  "solana_attempt_limit__t" smallint,
+  "solana_attempt_limit" numeric,
+  "solana_attempts_ejson" json,
+  "solana_attempts" jsonb,
+  "solana_attempts_state" text CHECK ("solana_attempts_state" IN ('missing', 'null', 'empty', 'value')),
+  "solana_challenge_id" text,
+  "solana_claim_state" text,
+  "solana_cluster" text,
+  "solana_consent_domain" text,
+  "solana_consent_expiration_ms__t" smallint,
+  "solana_consent_expiration_ms" numeric,
+  "solana_consent_issued_at_ms__t" smallint,
+  "solana_consent_issued_at_ms" numeric,
+  "solana_consent_message" bytea,
+  "solana_consent_nonce" text,
+  "solana_consent_signature" text,
+  "solana_consent_uri" text,
+  "solana_consented_at" timestamptz(3),
+  "solana_deducted_minor_text" text,
+  "solana_deducted_minor" numeric,
+  "solana_dust_policy" text,
+  "solana_fee_floor_minor_text" text,
+  "solana_fee_floor_minor" numeric,
+  "solana_fee_minor_text" text,
+  "solana_fee_minor" numeric,
+  "solana_fee_policy_minor_text" text,
+  "solana_fee_policy_minor" numeric,
+  "solana_finalized_at" timestamptz(3),
+  "solana_fx_as_of" timestamptz(3),
+  "solana_fx_fetched_at" timestamptz(3),
+  "solana_fx_raw" text,
+  "solana_fx_source" text,
+  "solana_fx_spread_bps__t" smallint,
+  "solana_fx_spread_bps" numeric,
+  "solana_fx_thb_per_usd_e8" text,
+  "solana_genesis_hash" text,
+  "solana_hold_reason" text,
+  "solana_landed_by_foreign_tx" boolean,
+  "solana_landed_slot" text,
+  "solana_lease_owner" text,
+  "solana_lease_until" timestamptz(3),
+  "solana_mint" text,
+  "solana_net_minor_text" text,
+  "solana_net_minor" numeric,
+  "solana_next_attempt_at" timestamptz(3),
+  "solana_payout_id" text,
+  "solana_program_id" text,
+  "solana_receipt_address" text,
+  "solana_receipt_seen_at" timestamptz(3),
+  "solana_recipient" text,
+  "solana_recipient_token_account" text,
+  "solana_release_proof_ejson" json,
+  "solana_release_proof" jsonb,
+  "solana_release_proof_state" text CHECK ("solana_release_proof_state" IN ('missing', 'null', 'empty', 'value')),
+  "solana_released_at" timestamptz(3),
+  "solana_remainder_minor_text" text,
+  "solana_remainder_minor" numeric,
+  "solana_requested_minor_text" text,
+  "solana_requested_minor" numeric,
+  "solana_review_reason" text,
+  "solana_signature" text,
+  "solana_sim_retries__t" smallint,
+  "solana_sim_retries" numeric,
+  "solana_slot_active" boolean,
+  "solana_value_minor_text" text,
+  "solana_value_minor" numeric,
+  "solana_vault" text,
+  "solana_vault_token_account" text,
   "status" text,
   "tx_hash" text,
   "tx_hash_record" text,
@@ -1240,6 +1424,10 @@ CREATE INDEX "withdraws__chain_record_state_1_chain_record_lease_until_1" ON "mo
 CREATE INDEX "withdraws__market_1_status_1_createdAt_-1" ON "money_core"."withdraws" ("market", "status", "createdAt" DESC);
 
 CREATE INDEX "withdraws__parent_withdraw_id_1_status_1" ON "money_core"."withdraws" ("parent_withdraw_id", "status");
+
+CREATE INDEX "withdraws__solana_claim_state_1_solana_next_attempt_at_1" ON "money_core"."withdraws" ("solana_claim_state", "solana_next_attempt_at");
+
+CREATE INDEX "withdraws__solana_recipient_1" ON "money_core"."withdraws" ("solana_recipient") WHERE "solana_recipient" IS NOT NULL;
 
 CREATE INDEX "withdraws__status_1_createdAt_-1" ON "money_core"."withdraws" ("status", "createdAt" DESC);
 
