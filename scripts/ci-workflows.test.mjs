@@ -147,6 +147,7 @@ const MYCASHBACK_LINK_WRITERS = [
 ];
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
+const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -175,6 +176,7 @@ const ACTIVE_DEPOT = [
   SETUP,
   VERIFY,
   DRILL,
+  CAPTURE_PROBES,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -513,6 +515,139 @@ test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', 
     read(E2E_COMPOSE),
     /image:\s*mongo:8\.0\.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd/,
   );
+});
+
+test('capture probes run in their own lean, secret-free Depot workflow (#3045)', () => {
+  // Plan §14.2-A: the change-stream probes need Docker and a replica set,
+  // which ci.yml may never run ("ci.yml stays lean"), so they get their own
+  // workflow. It gates PRs that touch the probes and can be dispatched; it
+  // has no weekly schedule. The runner is ephemeral and the data synthetic,
+  // but nothing it produces may leave as an artifact.
+  const w = stripComments(read(CAPTURE_PROBES));
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'capture probes trigger on a PR and on dispatch only',
+  );
+  // The PR trigger may list more inputs (the E2E compose pin, the lockfile),
+  // but it must include the probes and this workflow itself.
+  const paths = [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]);
+  for (const required of ['scripts/migration/capture-probes/**', CAPTURE_PROBES]) {
+    assert.ok(paths.includes(required), `capture probes must run on a PR touching ${required}`);
+  }
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'capture probes have no schedule and no push trigger');
+
+  // Every permissions block, top-level or job-level, is exactly contents: read.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(
+    permissionBlocks.some((block) => block.indent === 0),
+    'capture probes declare top-level permissions',
+  );
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'capture probes must not receive a secret');
+
+  // Only the two pinned actions run: no local composite or reusable workflow,
+  // no docker:// action. Checkout keeps no token, and setup-node restores no
+  // cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    uses.map((ref) => ref.split('@')[0]).sort(),
+    ['actions/checkout', 'actions/setup-node'],
+    'capture probes use actions/checkout and actions/setup-node only',
+  );
+  for (const ref of uses) {
+    assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/, `${ref} must be pinned by SHA`);
+  }
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const stepsUsing = (action) =>
+    steps.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(stepsUsing('checkout').length, 1);
+  for (const step of stepsUsing('checkout')) {
+    assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+    assert.equal(step.match(/persist-credentials:/g).length, 1, 'persist-credentials must be set exactly once');
+  }
+  assert.equal(stepsUsing('setup-node').length, 1);
+  for (const step of stepsUsing('setup-node')) {
+    assert.doesNotMatch(step, /^\s+cache(?:-dependency-path)?:/m, 'setup-node must not restore a cache');
+    assert.match(
+      step,
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      'the pinned setup-node caches by default for a packageManager field; turn it off',
+    );
+  }
+  assert.doesNotMatch(w, /github\.token/, 'capture probes must not reach the GitHub token');
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry probe data');
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
+
+  // Every image is tag@sha256, and the matrix runs the docker-compose.e2e.yml pin.
+  const images = [...w.matchAll(/\bmongo:[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(images.length > 0, 'capture probes must name their Mongo image');
+  for (const image of images) {
+    assert.match(image, /^mongo:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/, `${image} must be pinned by digest`);
+  }
+  const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
+  assert.ok(images.includes(e2ePin), 'the probe matrix must run the local E2E pin');
+
+  // Hidden code is scanned before the install, and the install runs no
+  // lifecycle scripts.
+  const scan = w.indexOf('node scripts/check-hidden-code.mjs');
+  const install = w.indexOf('npm ci --ignore-scripts');
+  assert.ok(scan > 0, 'capture probes must scan for hidden code');
+  assert.ok(install > scan, 'the hidden-code scan must precede npm ci');
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
+
+  assert.match(w, /npm run probes:capture -- --fresh-container --probes 1-5/);
+  // The summary carries the table and the validated results JSON (collapsed),
+  // which is the only way the Linux rows reach the evidence doc.
+  assert.match(
+    w,
+    /npm run --silent probes:report -- --in "\$RUNNER_TEMP\/capture-probes\.json" --json-details >> "\$GITHUB_STEP_SUMMARY"/,
+  );
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
+});
+
+test('the capture-probe analyzers and report run in the delivery suite; the probes do not', () => {
+  // The *.probe.mjs files need a replica set, so only the pure analyzers, the
+  // harness guards and the value-free report contract run in CI and pre-push
+  // (scripts/** already triggers both). The harness and report are the two
+  // npm entry points.
+  const manifest = JSON.parse(read('package.json'));
+  const suite = manifest.scripts['test:delivery-scripts'];
+  for (const file of ['analyze', 'harness', 'report']) {
+    assert.match(
+      suite,
+      new RegExp(`(?:^|\\s)scripts/migration/capture-probes/${file}\\.test\\.mjs(?:\\s|$)`),
+      `test:delivery-scripts must run ${file}.test.mjs`,
+    );
+  }
+  assert.doesNotMatch(suite, /\.probe\.mjs/, 'the delivery suite must not run a probe');
+  assert.equal(manifest.scripts['probes:capture'], 'node scripts/migration/capture-probes/harness.mjs');
+  assert.equal(manifest.scripts['probes:report'], 'node scripts/migration/capture-probes/report.mjs');
 });
 
 test('every delivery-suite script triggers the delivery job in CI and pre-push', () => {
@@ -1068,6 +1203,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     CI,
     VERIFY,
     DRILL,
+    CAPTURE_PROBES,
     DOCKER_CACHE,
     DEVSECOPS,
     IMAGES,
