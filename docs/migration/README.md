@@ -24,6 +24,10 @@ any new gate evidence by hand before it lands here.
 
 [ledger/README.md](./ledger/README.md): one signed, PII-free entry per Gate-2 step and per "signed" item (plan §2.2). Each entry carries the founder's detached signature, checked by `node scripts/check-migration-ledger.mjs` in the DevSecOps provenance job. Automerge refuses any PR that touches the ledger.
 
+## Runbooks
+
+[g0b-auth-census.md](./g0b-auth-census.md): gate G0-b, the 7-day census of which principals authenticate to production MongoDB and from which appName. `scripts/migration/mongo-auth-census.mjs` reduces Railway log lines to value-free `(user, appName)` pairs as they stream through it; raw lines are never saved.
+
 ## Maps
 
 | Map                                              | What it answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
