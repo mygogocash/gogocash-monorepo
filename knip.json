@@ -160,6 +160,17 @@
         "src/**/*.{ts,tsx}"
       ]
     },
+    "apps/ops-run": {
+      "entry": [
+        "bin/ops-run.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
     "packages/gototrack-mcp": {
       "project": [
         "src/**/*.ts"

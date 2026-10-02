@@ -51,6 +51,7 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       admin: ${{ steps.filter.outputs.admin }}
       adminNative: ${{ steps.filter.outputs.adminNative }}
+      opsRun: ${{ steps.filter.outputs.opsRun }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -105,6 +106,9 @@ jobs:
               - 'scripts/**/*.cjs'
               - 'scripts/**/*.js'
               - 'scripts/**/*.ts'
+              # The ops-run purge manifest: an api parity spec pins it to the
+              # reviewed purge-identity-document-fields script (#3042).
+              - 'apps/ops-run/manifests/**'
             app:
               - 'apps/app/**'
             admin:
@@ -114,6 +118,11 @@ jobs:
             # `apps/admin`, or these two workspaces silently share one gate.
             adminNative:
               - 'apps/admin-native/**'
+            # The Gate-2 runner (#3042). Its ledger-draft tests validate
+            # against the #3043 checker, so a checker change runs them too.
+            opsRun:
+              - 'apps/ops-run/**'
+              - 'scripts/check-migration-ledger.mjs'
             packages:
               - 'packages/**'
             mcp:
@@ -299,6 +308,23 @@ jobs:
       - run: npm run typecheck -w @gogocash/db
       - run: npm run test -w @gogocash/db
 
+  # ops-run (#3042) is the only path for Gate-2 database writes, so its
+  # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS
+  # exits 4) gate every change to it. Unit tests only: they use a recording
+  # fake database. The rs0 suites need a replica set and stay out of this
+  # lean workflow (no `image: mongo` here).
+  ops-run:
+    name: ops-run · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.opsRun == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/ops-run
+      - run: npm run test -w @gogocash/ops-run
+
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
   # and the issue DoD call out; keep them as a path-filtered gate so a
@@ -419,6 +445,7 @@ jobs:
         admin,
         mcp,
         packages,
+        ops-run,
         gototrack,
         knowledge,
         delivery,
@@ -440,6 +467,7 @@ jobs:
             "${{ needs.admin.result }}"
             "${{ needs.mcp.result }}"
             "${{ needs.packages.result }}"
+            "${{ needs.ops-run.result }}"
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"

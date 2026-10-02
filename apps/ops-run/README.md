@@ -1,0 +1,232 @@
+# ops-run
+
+The digest-gated runner for Gate-2 MongoDB steps of the Mongo to PlanetScale
+Postgres migration (#3042, [zero-loss plan](../../docs/migration/zero-loss-plan.md)
+gates G4, G5 and G6, stage D0.5). It touches MongoDB only.
+
+A run is a dry-run unless you ask for more. A dry-run reads live state, prints
+the plan and a 16-hex `plan_digest`, and sends read commands only. Apply
+recomputes the plan from live state immediately before writing, and refuses
+unless the digest you confirm matches it and a scheduled restore-drill PASS no
+older than 7 days exists (G4). After a verified apply it prints a draft
+[ledger](../../docs/migration/ledger/README.md) entry for the founder to fill
+and sign.
+
+**Status:** not deployed. No Railway service exists yet. The image, bake
+target and proof workflow (S9) and the auth-enabled role steps (S6, with G6)
+land later; creating the private service waits on G2 (#2785), G7 (#3035) and
+founder approval. Until the founder decides the G4 evidence source, every
+`--apply` exits 4.
+
+## Steps
+
+| Step                       | What apply does                                                                                                                                                       | Irreversible                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `images-on`                | One `collMod` per regular collection to set `changeStreamPreAndPostImages.enabled: true`; skips `system.*`, views and time-series, and halts on any other type.       | No (`images-off`)                |
+| `images-off`               | The same with `enabled: false`, for decommission.                                                                                                                     | No (`images-on`)                 |
+| `oplog-retention`          | G5: `replSetResizeOplog {minRetentionHours: 72}`, then `setClusterParameter {changeStreamOptions: {preAndPostImages: {expireAfterSeconds: 259200}}}`. Sets exactly 72 h and 259200 s, lowering a higher value. **Single-member replica sets only**: it refuses a set with more than one member, because `replSetResizeOplog` changes only the member it runs on. | No, but see the restart note     |
+| `purge-identity-documents` | D0.5: one `update` with `multi: true` that unsets `id_card` and `passport`, from the declarative manifest in `manifests/`, which is pinned to the reviewed API script. Needs MongoDB 7.0 or later (`$toHashedIndexKey`). | **Yes**: needs `--pre-apply-dump` |
+
+`oplog-retention` reads the minimum retention in effect from
+`serverStatus().oplogTruncation.oplogMinRetentionHours`, and the startup flag
+from `getCmdLineOpts().parsed.storage.oplogMinRetentionHours`. The step's
+header in `src/steps/oplog-retention.ts` records both as verified against a
+throwaway mongod 8.0.28 replica set. `replSetResizeOplog` does not survive a
+restart, so making 72 hours permanent (the startup flag) stays a founder step
+(plan G5).
+
+## Usage
+
+```bash
+# Dry-run (the default). Prints the plan, the G4 state and plan_digest.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-on --environment preview
+
+# Apply the plan you just read, with the same --environment.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-on --apply \
+  --operator <name> --environment preview --confirm-plan-digest <plan_digest>
+
+# The purge also binds the evidence key of the dump taken before it.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts purge-identity-documents \
+  --environment preview --pre-apply-dump <evidence key>
+```
+
+The digest binds `--environment` and `--pre-apply-dump`, so a dry-run without
+a value apply needs prints the plan and its digest but no apply command: it
+says which flags to re-run it with to get the digest to confirm.
+
+| Flag or variable                  | Meaning                                                                                                                                              |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPS_RUN_MONGO_URI`               | The connection string, from the environment only. It must name a database (`/<db>`); `admin`, `local` and `config` are refused. Never pass it as an argument: ops-run refuses any argument that looks like one. |
+| `OPS_RUN_IMAGE_SHA`               | The image build, bound into the digest: `local` (default), a 40-hex commit or `sha256:<64 hex>`.                                                     |
+| `--apply`                         | Apply instead of dry-run. `--dry-run` beats it in either order.                                                                                      |
+| `--confirm-plan-digest <digest>`  | Required for apply. Trimmed and lower-cased, then it must equal the digest recomputed from live state.                                               |
+| `--operator <name>`               | Required for apply; `[a-z0-9._-]{1,64}`, and refused if the ledger checker would reject it (a 24-hex id, an internal hostname). It goes into the appName and the ledger draft. |
+| `--environment <preview\|production>` | Required for apply; bound into the digest (a preview digest never confirms a production apply) and written to the ledger draft. Pass it on the dry-run too. |
+| `--pre-apply-dump <evidence key>` | Required to apply an irreversible step; an evidence-bucket key, bound into the digest, and refused before connecting if the ledger checker would reject it. Pass it on the dry-run too, or the digests will differ. |
+
+The target is printed and digested as `<sorted hosts>/<db>` only, never with
+credentials, query options or the scheme. Every connection carries the appName
+`ops-run/<step>/<operator>` (`dry-run` in the operator slot when none is
+given), so the server log and the G0-b census can attribute it.
+
+### In the container
+
+`OPS_RUN_MONGO_URI` will resolve only on Railway's private network, so ops-run
+runs inside its service. `railway ssh` re-parses its arguments, so pass the
+whole in-container command as **one quoted argument**, exactly as
+`apps/api/scripts/purge-identity-document-fields.ts` explains:
+
+```bash
+railway ssh --environment preview --service ops-run -- \
+  'node bin/ops-run.ts images-on --environment preview'
+
+railway ssh --environment preview --service ops-run -- \
+  'node bin/ops-run.ts images-on --apply --operator <name> --environment preview --confirm-plan-digest <plan_digest>'
+```
+
+The service name, its WORKDIR and how the image sets `OPS_RUN_IMAGE_SHA` are
+decided with the image (S9); the commands above assume WORKDIR is this
+workspace.
+
+## Exit codes
+
+| Code | Meaning                                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------------------------------- |
+| 0    | Dry-run printed, or apply verified and the ledger draft printed.                                                    |
+| 1    | Unexpected error: a step threw, a command was refused by the allowlist, or the connection failed. Names only.      |
+| 2    | Usage or target error: unknown step or flag, a missing apply flag, a URI without a database, a value the ledger checker would reject, or `NODE_OPTIONS`/node flags set. Zero writes; most are refused before connecting. |
+| 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs, G4 run, environment or pre-apply dump key). Zero writes; the fresh digest is printed. |
+| 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
+| 5    | Verify failed after apply. The target was changed; record the run in the ledger as FAIL.                            |
+
+For `purge-identity-documents`, exit 5 has distinct reasons:
+
+- `documents still carry id_card or passport`: the update missed documents.
+  Re-run the dry-run to see how many remain.
+- `the update purged N documents but the approved plan matched M`: documents
+  gained a field between the plan and the update and were purged too. The
+  purge itself is complete; the extra documents are covered only if the
+  pre-apply dump was taken after they were written.
+- `the purged control document is missing` or `still carries`: the lowest-_id
+  purged document was deleted during the run, or kept its fields.
+- `control mismatch: all N untouched control documents changed or
+  disappeared`: verify compares up to three documents the filter does not
+  match, whole, and passes when any one is identical. The remaining false-FAIL
+  mode is an app write to every one of them during the update. The controls
+  are the three lowest-`_id` users carrying neither field; if their
+  `updatedAt` falls inside the run window, the mismatch may be the app.
+
+## How the gates work
+
+**Plan digest** (`src/digest.ts`). sha256 over canonical JSON (keys sorted at
+every depth) of `{ step, step_version, target, image_sha, inputs_sha256,
+g4_run_id, environment, plan }`, sliced to 16 hex, following the PostHog
+control plane (`packages/analytics-schema/posthog/plan.ts`). `inputs_sha256`
+covers the step's declarative inputs (the purge manifest) and the pre-apply
+dump key. `environment` is `--environment`, or null on a dry-run without it,
+so only a dry-run that names the apply's environment yields a digest that can
+confirm it. A plan that is not plain JSON is refused rather than hashed
+lossily. Sixteen hex characters prove you read the plan; the threat is a typo
+or a stale terminal, not an adversary.
+
+**Command allowlist** (`src/commands.ts`). Steps never hold a client: every
+command goes through one guarded `command(database, doc)`. The guard encodes
+the command to BSON, decodes it again, classifies the decoded copy and sends
+that copy, so a `Map` stage or a `toBSON()` that encodes as `$merge`, `$out`
+or a write is classified as what the server receives.
+
+- Reads, allowed in every phase: `listCollections`, `listDatabases`, `count`,
+  `aggregate` (refused if any `$out` or `$merge` stage appears), `find` (only
+  with a non-empty projection), `usersInfo`, `rolesInfo`,
+  `getClusterParameter`, `getParameter`, `serverStatus`, `replSetGetStatus`,
+  `hello`, `ping`, `getCmdLineOpts`.
+- Writes, allowed only after the digest and G4 checks pass and only until
+  `apply` returns (never in `plan` or `verify`): `collMod` and `update` on the
+  target database (never on `system.*`), `replSetResizeOplog` and
+  `setClusterParameter` on `admin`.
+- Anything else is refused in every phase, before it reaches the driver.
+
+**G4** (`src/g4.ts`). Apply needs `newestScheduledPass()` to return a run no
+older than 7 days. A missing, stale, malformed, future-dated or unreadable
+answer refuses with exit 4, and only an error code is printed, never the
+error's message. The binary wires `unconfiguredDrillEvidenceSource`, which
+always throws `G4_EVIDENCE_SOURCE_NOT_CONFIGURED`: apply fails closed until the
+founder decides the source. No ops-run flag or variable selects another
+source; the unit tests pin that. Node can still preload code before ops-run
+runs (`NODE_OPTIONS=--import ...` or a node flag), so `bin/ops-run.ts` refuses
+to start, exit 2 with a fixed message, when `NODE_OPTIONS` is non-empty or
+node was given any flag. A preload hook runs first and could hide itself, so
+that is a tripwire: the S9 entrypoint must also start node with a cleared
+environment and no flags. A run id the ledger checker would reject (a 24-hex
+id, an internal hostname) is UNREADABLE evidence. A dry-run reports the G4
+state and does not require it.
+
+**Ledger draft** (`src/ledger-draft.ts`). Front matter in the
+`docs/migration/ledger/TEMPLATE.md` shape, accepted by `validateEntry` in
+`scripts/check-migration-ledger.mjs`. ops-run fills `step_id`, `environment`,
+`plan_digest`, `operator`, `pre_counts`, `post_counts` (from a fresh plan after
+apply, plus what the apply reported, such as the purge's `documents_purged`),
+`run_id` (the G4 drill run) and `result`. `approver`, `approval_quote` and
+`approved_at` are placeholders for the founder. The target is left out on
+purpose: its hostnames are what the ledger's value rules keep out. The draft
+is rendered through `validateEntry` itself (imported from the checker), and
+apply is refused up front, exit 2 with zero writes, if a draft built from the
+planned values would be rejected, because finding out after an irreversible
+apply is too late.
+
+## Tests
+
+```bash
+npm run test -w @gogocash/ops-run       # unit tests, in-process with a recording fake database
+npm run typecheck -w @gogocash/ops-run
+OPS_RUN_TEST_MONGO_URI='mongodb://127.0.0.1:<port>/?replicaSet=rs0' OPS_RUN_REQUIRE_MONGO=1 \
+  npm run test:rs0 -w @gogocash/ops-run  # against a disposable local replica set
+```
+
+The unit tests prove the refusal paths with a fake that records every command:
+no flags is a dry-run with zero writes, `--apply` without a digest exits 2, a
+stale digest exits 3 with zero writes and prints the fresh digest, a fresh
+digest without a G4 PASS exits 4 with zero writes, `--apply --dry-run` is a
+dry-run, an unknown step or a URI without a database exits 2, an aggregate
+with `$out` or `$merge` never reaches the database (including one hidden in a
+`Map` or a `toBSON()`), a preview digest never confirms a production apply, a
+value the ledger checker would reject is refused before any write, and the
+binary refuses to start under `NODE_OPTIONS` or node flags. CI runs them in the
+`ops-run` job of `.depot/workflows/ci.yml`, and `.githooks/pre-push` runs them
+when `apps/ops-run/` changes. The rs0 suites need a replica set, so they stay
+out of `ci.yml`; their proof workflow comes with S9.
+
+## Open founder decisions
+
+1. **G4 evidence source and credential.** Where a Railway-private service reads
+   the newest scheduled drill verdict: a Depot API read token, GitHub
+   check-runs plus a founder-supplied run id, or a record the drill writes. The
+   drill summary carries no run id or trigger type today, and `depot ci status`
+   reports `finished` for both pass and fail. Any new credential waits for G2.
+2. **Replay protection.** Binding `g4_run_id` makes a digest stale once a newer
+   scheduled PASS exists; that is this PR's only replay bound. A pure state
+   digest repeats when state returns to an earlier shape (images on, off, on),
+   so a nonce, a consumed-digest record or a stage-charter binding is needed if
+   an approval must not be replayable within one drill week.
+3. **Credential model.** Which MongoDB user ops-run connects as before and
+   after G6 (`gogocash_ops_rw`, a per-person user, or a time-boxed break-glass
+   role), and how `OPS_RUN_MONGO_URI` is provisioned to the service.
+4. **Who takes the pre-apply dump.** `purge-identity-documents` refuses to
+   apply without `--pre-apply-dump <evidence key>`, but ops-run does not take
+   or check the dump. Decide who produces it (the founder, the mongo-backup
+   service, or an ops-run step) and where its evidence key comes from.
+5. **Oplog retention: exactly 72 h or at least 72 h.** `oplog-retention` sets
+   exactly `minRetentionHours: 72` and `expireAfterSeconds: 259200`, so a
+   server already above either is lowered to it. Decide whether G5 means
+   exactly or at least 72 h.
+6. **Production topology.** `oplog-retention` refuses a replica set with more
+   than one member, because `replSetResizeOplog` changes only the member it
+   runs on. The production topology is unconfirmed; a multi-member set needs
+   a per-member procedure first.
+7. **MongoDB version.** The purge's untouched controls use
+   `$toHashedIndexKey`, which needs MongoDB 7.0 or later. Confirm the preview
+   and production server versions before the purge.
+8. **The S9 image.** It must copy `apps/ops-run/manifests/` (the purge
+   manifest) and `scripts/check-migration-ledger.mjs` (imported for the ledger
+   draft check) beside the workspace, and its entrypoint must start node with
+   a cleared environment and no node flags.

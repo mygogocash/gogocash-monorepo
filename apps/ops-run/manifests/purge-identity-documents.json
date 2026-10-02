@@ -1,0 +1,10 @@
+{
+  "ns": "users",
+  "filter": {
+    "$or": [
+      { "id_card": { "$exists": true } },
+      { "passport": { "$exists": true } }
+    ]
+  },
+  "unset": ["id_card", "passport"]
+}
