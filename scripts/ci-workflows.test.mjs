@@ -967,6 +967,31 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
   }
 });
 
+test('native-android.yml installs the Android SDK packages the app compiles against (#2993)', () => {
+  // The lane died in "Setup Android SDK" before any build: setup-android v4
+  // ships cmdline-tools 20.0, whose sdkmanager has no `tools` package, so
+  // asking for it exits 1. The same line installed only platform 36 while
+  // RN 0.88 compiles against 37. Derived from app.config.js, not node_modules,
+  // because this suite also runs on runners with no npm install.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const line = body.match(/^\s*packages:\s*"([^"]*)"/m);
+  assert.ok(line, 'native-android.yml must list setup-android packages');
+  const packages = line[1].split(/\s+/).filter(Boolean);
+  assert.ok(!packages.includes('tools'), 'the obsolete `tools` package no longer exists in sdkmanager');
+  const compileSdk = read('apps/app/app.config.js').match(/compileSdkVersion:\s*(\d+)/);
+  assert.ok(compileSdk, 'app.config.js must pin compileSdkVersion');
+  const api = compileSdk[1];
+  assert.ok(
+    packages.some((p) => p === `platforms;android-${api}` || p === `platforms;android-${api}.0`),
+    `setup-android must install the compileSdk ${api} platform; got ${packages.join(' ')}`,
+  );
+  assert.ok(
+    packages.some((p) => p.startsWith(`build-tools;${api}.`)),
+    `setup-android must install build-tools ${api}.x; got ${packages.join(' ')}`,
+  );
+  assert.ok(packages.some((p) => p.startsWith('ndk;')), 'setup-android must install the NDK');
+});
+
 test('native-android.yml runs eas build --local on 8-CPU Depot without leaking tokens', () => {
   const body = stripComments(read(NATIVE_ANDROID));
   assert.match(body, /runs-on:\s*depot-ubuntu-24\.04-8/, 'native Android needs 8-CPU Depot');

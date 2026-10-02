@@ -65,7 +65,12 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
         with:
-          packages: "tools platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1"
+          # No `tools`: it was removed from the SDK repository, and asking for
+          # it makes cmdline-tools 20.0's sdkmanager exit 1 before any build
+          # (#2993). android-37.0 + build-tools 37.0.0 are what RN 0.88 and
+          # app.config.js compileSdkVersion 37 build with; 36 stays for
+          # libraries that pin their own compileSdk.
+          packages: "platform-tools platforms;android-36 platforms;android-37.0 build-tools;36.0.0 build-tools;37.0.0 ndk;27.1.12297006 cmake;3.22.1"
 
       - name: Install EAS CLI
         run: |
