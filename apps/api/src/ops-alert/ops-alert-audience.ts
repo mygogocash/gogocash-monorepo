@@ -68,6 +68,9 @@ const AUDIENCE_BY_EVENT: Record<
   // like the scheduler ones: only a super admin can restart a service or
   // change the switch that braked it.
   'ops.solana.flow_stale': ['superadmin'],
+  // Solana halt latch (contract §7.8): only a super admin can resume the rail
+  // or act on the guardian runbook.
+  'ops.solana.rail_halted': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

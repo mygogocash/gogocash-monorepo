@@ -41,6 +41,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.rewards.daily_checkin_coupon_budget',
   'ops.daily.report',
   'ops.solana.flow_stale',
+  'ops.solana.rail_halted',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -132,6 +133,11 @@ export interface OpsAlertVars {
   readonly refreshNotRun?: string;
   /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
   readonly failedTaps?: string;
+  /**
+   * A closed-vocabulary cause code, e.g. the Solana halt-latch `reason`
+   * (contract v0 §7.8). A code, never evidence or a free-text error.
+   */
+  readonly reason?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -1076,6 +1082,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   },
   'ops.daily.report': dailyOpsReport,
   'ops.solana.flow_stale': solanaFlowStale,
+  /**
+   * Solana payout rail halt latch (contract v0 §7.8, #2985). Raised once per
+   * newly recorded cause by `SolanaHaltLatchService`, whether or not the latch
+   * was already set. CRITICAL is wording in the subject: the catalog has no
+   * severity field.
+   *
+   * The cause code, the setter and the time only. The latch evidence (ids,
+   * slots, onchain values) stays in `solana_rail_state`, and nothing here can
+   * carry a key or the RPC URL, which may embed the provider's API key.
+   */
+  'ops.solana.rail_halted': {
+    key: 'ops.solana.rail_halted',
+    label: 'Solana payout rail halted (ops)',
+    tag: 'Solana',
+    subject: (vars) => {
+      const reason = vars.reason?.trim();
+      return reason
+        ? `CRITICAL — Solana payouts are halted (${reason})`
+        : 'CRITICAL — Solana payouts are halted';
+    },
+    lines: () => [
+      'The Solana USDC payout rail found something it cannot explain and stopped itself. No Solana payout is sent until an admin resumes it.',
+      'Bank transfers and other withdrawals are not affected, and the rail keeps recording what happens onchain.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Cause', vars.reason),
+      ...optionalRow('Raised by', vars.machine),
+      ...optionalRow('Halted at', bangkokDateTime(vars.occurredAt)),
+    ],
+    // No CTA: the audited resume screen does not exist yet (#2991).
+    closingLines: () => [
+      'Follow the guardian runbook: if anything onchain looks wrong, pause the vault with the guardian key first. Then send this email to a developer. Resume only once the cause is understood; a condition that still holds halts the rail again.',
+    ],
+  },
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

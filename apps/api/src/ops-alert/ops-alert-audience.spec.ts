@@ -99,6 +99,13 @@ describe('audienceForOpsAlert', () => {
     ).toEqual(['superadmin']);
   });
 
+  it('sends the Solana halt latch alert to super admins only (contract §7.8)', () => {
+    // Only a super admin can resume the rail or act on the guardian runbook.
+    expect(audienceForOpsAlert('ops.solana.rail_halted')).toEqual([
+      'superadmin',
+    ]);
+  });
+
   /**
    * Contract §9.6. A stalled Solana loop is an infrastructure fault like the
    * scheduler ones: only a super admin can restart a service or change the

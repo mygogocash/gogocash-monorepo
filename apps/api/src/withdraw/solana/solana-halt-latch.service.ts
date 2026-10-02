@@ -1,0 +1,218 @@
+import { createHash } from 'node:crypto';
+
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { ClientSession, Model } from 'mongoose';
+
+import {
+  isDuplicateKeyError,
+  OpsAlertService,
+} from 'src/ops-alert/ops-alert.service';
+
+import type { SolanaHaltCauseInput } from './solana-chain-probe';
+import {
+  SolanaRailState,
+  type SolanaRailHaltCause,
+} from './schemas/solana-rail-state.schema';
+
+const HALT_ID = 'halt';
+
+export interface SolanaHaltCauseRecord extends SolanaHaltCauseInput {
+  /** Which setter recorded it, e.g. `config_pin_check`, `sender`. */
+  readonly setBy: string;
+  readonly at?: Date;
+}
+
+export interface SolanaHaltRecordResult {
+  /** True when this call recorded the cause (and so raised the alert). */
+  readonly recorded: boolean;
+  /** True when this cause set a clear latch (step 1). */
+  readonly first: boolean;
+}
+
+/**
+ * The Solana rail's DB halt latch, `solana_rail_state._id = 'halt'`
+ * (contract v0 §7.8). It stops the same things as SOLANA_WITHDRAW_ENABLED.
+ *
+ * - **Set** by atomic compare-and-set that records every cause, deduplicated
+ *   by the cause key, so a condition that persists across ticks is recorded
+ *   once and a new event always is. Every newly recorded cause raises its own
+ *   CRITICAL `ops.solana.rail_halted`, whether or not the latch was set.
+ * - **Read** fails closed: an unreadable latch is a set latch.
+ * - **Cleared** only by a CAS on the version the admin acknowledged, for the
+ *   audited resume route (#2991). No route here.
+ *
+ * Logs carry the cause reason and setter only: the key and evidence can hold
+ * onchain values, and none of it ever holds a secret or the RPC URL.
+ */
+@Injectable()
+export class SolanaHaltLatchService {
+  private readonly logger = new Logger(SolanaHaltLatchService.name);
+
+  constructor(
+    @InjectModel(SolanaRailState.name)
+    private readonly model: Model<SolanaRailState>,
+    private readonly opsAlerts: OpsAlertService,
+  ) {}
+
+  async recordCause(
+    input: SolanaHaltCauseRecord,
+  ): Promise<SolanaHaltRecordResult> {
+    const cause: SolanaRailHaltCause = {
+      key: input.key,
+      reason: input.reason,
+      at: input.at ?? new Date(),
+      evidence: { ...input.evidence },
+      set_by: input.setBy,
+    };
+
+    let outcome: SolanaHaltRecordResult;
+    if (await this.setFirstCause(cause)) {
+      outcome = { recorded: true, first: true };
+    } else if (await this.addFurtherCause(cause)) {
+      outcome = { recorded: true, first: false };
+    } else if (!(await this.latchIsSetOnReRead())) {
+      // Zero matched and the latch reads clear: it was cleared between the
+      // two steps, so step 1 runs once more (and step 2 once, if it lost
+      // again). No loop beyond that.
+      if (await this.setFirstCause(cause)) {
+        outcome = { recorded: true, first: true };
+      } else {
+        outcome = { recorded: await this.addFurtherCause(cause), first: false };
+      }
+    } else {
+      outcome = { recorded: false, first: false };
+    }
+
+    if (outcome.recorded) {
+      this.logger.error(
+        `solana_rail_halted reason=${cause.reason} set_by=${cause.set_by} first=${outcome.first}`,
+      );
+      await this.opsAlerts.dispatch({
+        event: 'ops.solana.rail_halted',
+        // Unique per newly recorded cause: the key is recorded once per latch
+        // period, and `at` separates periods. Hashed so the ledger row holds
+        // no onchain values.
+        occurrenceId: `solana-rail-halted:${createHash('sha256')
+          .update(cause.key)
+          .digest('hex')
+          .slice(0, 32)}:${cause.at.getTime()}`,
+        vars: {
+          reason: cause.reason,
+          machine: cause.set_by,
+          occurredAt: cause.at.toISOString(),
+        },
+      });
+    }
+    return outcome;
+  }
+
+  /** §7.8 read. Any read error counts as halted. */
+  async isHalted(): Promise<boolean> {
+    try {
+      const doc = await this.model
+        .findOne({ _id: HALT_ID }, { halted: 1 })
+        .lean()
+        .exec();
+      // A latch document that does not say `false` is not proof of clear.
+      return doc ? doc.halted !== false : false;
+    } catch (error) {
+      this.logger.warn(
+        `solana_rail_halt_read_failed fail_closed=true error=${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      );
+      return true;
+    }
+  }
+
+  /**
+   * §7.8 clear: CAS on `{halted: true, version: acknowledgedVersion}`. The
+   * causes are read first and written back as `last_cleared_causes`; the
+   * version in the filter guarantees they are the ones the admin saw, since
+   * every new cause increments it. Pass the resume route's session to run
+   * this inside its transaction.
+   */
+  async clear(input: {
+    readonly acknowledgedVersion: number;
+    readonly clearedBy: string;
+    readonly clearReason: string;
+    readonly at?: Date;
+    readonly session?: ClientSession;
+  }): Promise<{ cleared: boolean; causes: SolanaRailHaltCause[] }> {
+    const options = input.session ? { session: input.session } : {};
+    const current = await this.model
+      .findOne({ _id: HALT_ID }, null, options)
+      .lean()
+      .exec();
+    if (
+      current?.halted !== true ||
+      current.version !== input.acknowledgedVersion
+    ) {
+      return { cleared: false, causes: [] };
+    }
+    const causes = current.causes ?? [];
+    const result = await this.model
+      .updateOne(
+        { _id: HALT_ID, halted: true, version: input.acknowledgedVersion },
+        {
+          $set: {
+            halted: false,
+            cleared_by: input.clearedBy,
+            cleared_at: input.at ?? new Date(),
+            clear_reason: input.clearReason,
+            last_cleared_causes: causes,
+            causes: [],
+          },
+          $inc: { version: 1 },
+        },
+        options,
+      )
+      .exec();
+    return result.matchedCount === 1
+      ? { cleared: true, causes }
+      : { cleared: false, causes: [] };
+  }
+
+  /** Step 1. False when the latch is already set (duplicate key on upsert). */
+  private async setFirstCause(cause: SolanaRailHaltCause): Promise<boolean> {
+    try {
+      await this.model
+        .findOneAndUpdate(
+          { _id: HALT_ID, halted: { $ne: true } },
+          {
+            $set: {
+              halted: true,
+              reason: cause.reason,
+              at: cause.at,
+              set_by: cause.set_by,
+              causes: [cause],
+            },
+            $inc: { version: 1 },
+          },
+          { upsert: true },
+        )
+        .exec();
+      return true;
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return false;
+      throw error;
+    }
+  }
+
+  /** Step 2. False when zero documents matched. */
+  private async addFurtherCause(cause: SolanaRailHaltCause): Promise<boolean> {
+    const result = await this.model
+      .updateOne(
+        { _id: HALT_ID, halted: true, 'causes.key': { $ne: cause.key } },
+        { $push: { causes: cause }, $inc: { version: 1 } },
+      )
+      .exec();
+    return result.matchedCount === 1;
+  }
+
+  private async latchIsSetOnReRead(): Promise<boolean> {
+    const doc = await this.model.findOne({ _id: HALT_ID }).lean().exec();
+    return doc?.halted === true;
+  }
+}
