@@ -1,0 +1,569 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "policy_media_asset_registry"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/scripts/migrate-brands.ts",
+      "symbol": "'policy_media_asset_registry'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/scripts/migrate-stored-media-gcs-to-r2.ts",
+      "symbol": "'policy_media_asset_registry'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/scripts/policy-category-integrity-migration.cjs",
+      "symbol": "'policy_media_asset_registry'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts",
+      "symbol": "PolicyMediaAssetRegistrySchema",
+      "kind": "createForClass"
+    },
+    {
+      "file": "scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs",
+      "symbol": "\"policy_media_asset_registry\"",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": true,
+    "autoIndex": false,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "bucket"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "content_sha256"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "content_type"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "createdAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "delete_lease_expires_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "delete_token"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "deleted_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "deleting_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "last_error"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "last_failure_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "object_key"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "original_name"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "owner_attempt_token"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "owner_key"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "ownership"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "revision"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "state"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "updatedAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "url"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "url_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema"
+        }
+      ],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "policy_media_asset_registry_state_lease_v1",
+      "key": [
+        [
+          "state",
+          1
+        ],
+        [
+          "delete_lease_expires_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    },
+    {
+      "name": "policy_media_asset_registry_url_hash_v1",
+      "key": [
+        [
+          "url_hash",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    }
+  ],
+  "collection_disposition": "migrate"
+}

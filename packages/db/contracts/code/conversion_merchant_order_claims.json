@@ -1,0 +1,32 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "conversion_merchant_order_claims"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+      "symbol": "MERCHANT_ORDER_CLAIMS_COLLECTION",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-task-engine/merchant-order-claim.migration.ts",
+      "symbol": "MERCHANT_ORDER_CLAIMS_COLLECTION",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": false,
+    "versionKey": false,
+    "strict": false,
+    "collection_resolution": "explicit"
+  },
+  "paths": [],
+  "indexes": [],
+  "collection_disposition": "unknown"
+}

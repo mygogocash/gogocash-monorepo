@@ -794,6 +794,20 @@ test('ci.yml runs the api specs when a pinned migration artifact changes (#3039)
   assert.match(api[1], /- 'docs\/migration\/tx-sites\.md'/);
 });
 
+test('ci.yml runs the api specs when a root script that names a collection changes (#3044)', () => {
+  // The data-contract drift sweep (apps/api) scans repo-root scripts for raw
+  // .collection() names too, so a root-script-only change must still run it.
+  const ci = read(CI);
+  const api = /^\s{12}api:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(api, 'ci.yml must define an api path filter');
+  for (const extension of ['mjs', 'cjs', 'js', 'ts']) {
+    assert.ok(
+      api[1].includes(`- 'scripts/**/*.${extension}'`),
+      `the api filter must include scripts/**/*.${extension}`,
+    );
+  }
+});
+
 test('a dispatched restore drill never cancels the scheduled one (G4)', () => {
   // G4 (plan §2.1) needs a scheduled restore-drill PASS no older than 7 days
   // before every Gate-2 apply, and the drill runs weekly, so one cancelled

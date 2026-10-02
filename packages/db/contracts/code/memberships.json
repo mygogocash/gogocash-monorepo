@@ -1,0 +1,851 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "memberships"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/admin/membership/schemas/membership.schema.ts",
+      "symbol": "MembershipSchema",
+      "kind": "createForClass"
+    },
+    {
+      "file": "apps/api/src/customer-billing/gogopass-index-readiness.service.ts",
+      "symbol": "collectionName",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/customer-billing/gogopass-index.migration.ts",
+      "symbol": "required.collection",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": true,
+    "autoIndex": false,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "pluralized"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "benefits_terminated_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "cancellation_reason"
+      ],
+      "declared_types": [
+        "null",
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "default-null",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "cancelled_at"
+      ],
+      "declared_types": [
+        "date",
+        "null"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "default-null",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "createdAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "end_date"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "last_verified_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "original_purchase_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_app_user_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods"
+      ],
+      "declared_types": [
+        "array"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods",
+        "*",
+        "end_date"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods",
+        "*",
+        "entitlement_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods",
+        "*",
+        "environment"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods",
+        "*",
+        "product_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods",
+        "*",
+        "start_date"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_entitlement_periods",
+        "*",
+        "tier_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:MembershipTier",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_environment"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_management_url"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_observed_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_pending_change_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_pending_product_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_period_type"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_product_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_snapshot_sha256"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_status"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_store"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "source"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "start_date"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "status"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "tier_assignment_started_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "tier_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:MembershipTier",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "updatedAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "user_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:User",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "will_renew"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "gogopass_revenuecat_refresh",
+      "key": [
+        [
+          "source",
+          1
+        ],
+        [
+          "provider_environment",
+          1
+        ],
+        [
+          "provider_entitlement_id",
+          1
+        ],
+        [
+          "provider_product_id",
+          1
+        ],
+        [
+          "last_verified_at",
+          1
+        ],
+        [
+          "_id",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "partialFilterExpression": {
+        "source": "revenuecat",
+        "provider_app_user_id": {
+          "$type": "string"
+        }
+      },
+      "source": "code",
+      "autoIndex_effective": false
+    },
+    {
+      "name": "uniq_membership_user_id",
+      "key": [
+        [
+          "user_id",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    }
+  ],
+  "collection_disposition": "migrate"
+}

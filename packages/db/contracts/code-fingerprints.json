@@ -1,0 +1,1815 @@
+{
+  "version": 1,
+  "collections": {
+    "admin_activity_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1a0273acecbbc1ef9959cc81735703b4ffde21b60c32eb22cdf9ef3c90277a83"
+        }
+      ]
+    },
+    "admin_invite_states": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:e8bb03c8c67ec324af240e0744a9f83f7aacbaa1d5d9e04de1915a8d0641d318"
+        }
+      ]
+    },
+    "admin_money_operation_previews": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9ff6ea8dd753e9768748120b9a153d324f055b5fdd78210319adc2911e97385a"
+        }
+      ]
+    },
+    "admin_money_operations": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:cdfea31a8a635c89c8ccedbe0b399b2f395b3a46f0326cf1b513d6103782af43"
+        }
+      ]
+    },
+    "admin_notification_reads": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:f5408de8e192454ad0dae9acb8c7f1c8ec00c51c8d7a07c912bd9a353556cf95"
+        }
+      ]
+    },
+    "admin_refresh_chains": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b0e790b57b70317889a3cba2105df5a5a848585564bf33b3b3c8a3e9b46e3ca7"
+        }
+      ]
+    },
+    "admin_regions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1899d615b5ec73b6df90aa17266992c0d434aed1ae7a2f8da40aa53c976c3de2"
+        }
+      ]
+    },
+    "admin_roles": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:44ed6a27ddf226441e997717621673227fd31a7b223e76e6801cb7466eab6ebe"
+        }
+      ]
+    },
+    "admin_security_locks": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1cb53db3303443d07258789319344a19af7babc9da4d0aec840b8297bc07e610"
+        }
+      ]
+    },
+    "admintokens": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:752e4c86d7ecf29e857ab4f5b44ba199251feb101833b246a144e34ca97f80c3"
+        }
+      ]
+    },
+    "affiliate_mint_reservations": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:5a0a03811a5821379b950183f1db2b184cc39eb0ad7b0e392b841acb83fb760c"
+        }
+      ]
+    },
+    "affiliate_product_imports": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:5169cec1942a5c30a924000f352b18fa1a1113112a264a56f5f1a7df6e62b9fa"
+        }
+      ]
+    },
+    "all_brand_banners": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:82e776562777aa06b85cec753a9d29d39fe020c0a8e400aea49c358ed89c6ca9"
+        }
+      ]
+    },
+    "analytics_outbox": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:776ff59f22a587b413eed3ff19a5865e227adc16b51da75f2d68a62b1f626954"
+        }
+      ]
+    },
+    "app_open_popup_sets": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1995a61de4f52c52a0c40cbb9299270d2d74500a7d329e830604a2048acc2ef4"
+        }
+      ]
+    },
+    "attribution_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:398da7f6351083f5f858f81c81bcac9fd7e0db4a02d11da15921a1be614f99d4"
+        }
+      ]
+    },
+    "auth_provider_availability": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1fef9f36bf4d0af7379406ed91c3292c0882ee4ac473925de34001675ed48415"
+        }
+      ]
+    },
+    "banners": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:2572e391563273f4b52b2a8f8d9af1e9307c1044c5f6b72ad44a887ccea3f752"
+        }
+      ]
+    },
+    "brand_catalog_migrations": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ceae20e03b2f89722348e1a219350ce2a4cc2f8f221b9adeb34ca0137a01fe14"
+        }
+      ]
+    },
+    "brand_groupings": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:affa67242142e6385eee34f0fd09d0a8ef14ee603dd631aae5963d2cea726af1"
+        }
+      ]
+    },
+    "brand_routes": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:3ed7aa1aa66b0f83acf3b288cfaa58a1851356e3957970f1dac6112ac7ff1721"
+        }
+      ]
+    },
+    "brands": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:257a19696ff0d991bb2828027a0a225252da978d91ec386a7f92f4a55bcb9270"
+        }
+      ]
+    },
+    "campaign_inbox_cursors": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:aa9f03e7b1b65ab002a01cb3c1823a3a76198100f65cc8ef03e881ea9d72e914"
+        }
+      ]
+    },
+    "campaign_inbox_items": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:bb2e6d3c70fa27abf157e6fa195c07bdca89f6bd717df43509d49dc6356c9061"
+        }
+      ]
+    },
+    "campaign_outbox": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:eeeb69d3322c598afcd3724a5c9fd10acfcc0cf760e52a98c1ba4f9f983a5cff"
+        }
+      ]
+    },
+    "campaign_recipients": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d7334db5e232901d378233dd448b2c1c030a434dd86357e9b733175884c2b296"
+        }
+      ]
+    },
+    "catalog_banners": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1bd65b94f9da5fffaa343b785413c30bb3dec8ef007b994e42cc231cf74a303f"
+        }
+      ]
+    },
+    "catalog_products": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:3eaead3f3d53ac9da2c6de8a69ef382650d46c7c349022af71a7af0713362d82"
+        }
+      ]
+    },
+    "categories": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:df5444b98f8a9784753944e0c084dfaa6cf054d5fa0a551b9d3cd346294cb0a7"
+        }
+      ]
+    },
+    "channel_usage_snapshots": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:94d8b7ffa6359f411f8bdbf08c9ce55530dec96ca36d44a93cb332289bb0ff00"
+        }
+      ]
+    },
+    "commerce_carts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1df7784a3d8855885bb33ff7390bbefa346c2a2e95d61a0f563e6338b088228b"
+        }
+      ]
+    },
+    "commerce_inventory_reservations": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:af3dff1c9d956b7959f58ff587bd9904d4daf95b6235fe7a103610e751643482"
+        }
+      ]
+    },
+    "commerce_orders": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7355f870ea3290f563665b4c1ddbd1e1edac05e2d0252da2b7acb1dd69e3c420"
+        }
+      ]
+    },
+    "commerce_payment_attempts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:f36d3553b1bb5ff56cad805432d12d142dacbd01689f70807726cfb6ea2397a7"
+        }
+      ]
+    },
+    "conversion_merchant_order_claims": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:0a66d82cdf221779fa0a2b7f77f73a7a998a534363e403d9a70054a6264ef53e"
+        }
+      ]
+    },
+    "conversions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:fd9c67b6660fb68e7e3504d4d7d26118197ebb5b212f1fcebe9547f6bfab1bb3"
+        }
+      ]
+    },
+    "countries": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:dcc16dfb98c8369e71adc9aa62c26ee7c2bc4306eaa4334d2b3bc1204cf64b18"
+        }
+      ]
+    },
+    "coupon_activities": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:dccf52888408115657b913ece230da939ea458ee7ce93d37aa7fcc1b04c4bb9b"
+        }
+      ]
+    },
+    "coupons": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:042ac321ce51a0365f950a935a0f9218d49d5e92c29f63b76b99acb441a8e641"
+        }
+      ]
+    },
+    "creditscoreaudits": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:016c1d43c5c53b03c9823c2df9af3f151ee65f7dfa9a2133838cb656868cf37d"
+        }
+      ]
+    },
+    "creditscoreconfigs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:aaf549ac1fa7ad22da503adf296734226e7b8da04fd09f0b9ef40e4834c32121"
+        }
+      ]
+    },
+    "daily_checkins": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c05958c4e976988a6907669548c479bfe02bd344e8f58f2560a9f1ca4667f293"
+        }
+      ]
+    },
+    "data-export-request": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c9049f3e2e5f12c47ff728dcaf7e745c5d5970f5ea50986a4256558569bcfc44"
+        }
+      ]
+    },
+    "deeplinks": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:fa4d34af2e94162ce756449037fab2c4089799efb21932dcd3d67df532f9bac8"
+        }
+      ]
+    },
+    "discoversections": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d7e64d699209f17de96166f13592b24db2c166425564480ddc663e8906786d8d"
+        }
+      ]
+    },
+    "emailotpverifications": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:32b111e2b43a4518299dde5ab3e272f75e9ea7ca859cae005da89f43d042828a"
+        }
+      ]
+    },
+    "environment_sentinels": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:dc293802fa46eb27be3bad5960cac38a86c010490e6fa3b4b0d2020f561b7488"
+        }
+      ]
+    },
+    "expo_push_receipts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c3353f837441256dfeb33866884476588607511b393e1b241dd7bed3920337f4"
+        }
+      ]
+    },
+    "favoriteoffers": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ed9573133761875ef38253d746bb033f9565cd804e19e743c5c1648bd3b321fd"
+        }
+      ]
+    },
+    "featuredsearchterms": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:25d3aeb863efbfc576460b03ebec5bd461e33702149d6a51337ba3652c1507f8"
+        }
+      ]
+    },
+    "feerates": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:bd80447983dd9f264b1f288ec600571ca0e7aaccf47e046c2d234bcefea08d82"
+        }
+      ]
+    },
+    "flash_sale_campaigns": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:df88d12c792a32a99d5d04c918d5b0b8828be4d19deacf7c41c9b1f2440fa758"
+        }
+      ]
+    },
+    "flash_sale_market_locks": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:e59286a65879029274a61ee7f72a40f20e3de34baaaaceb380fe2af590e8cfc4"
+        }
+      ]
+    },
+    "floating_widget_sets": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b196c52583781565a34255845fcb00ff5a96d29bd4bc68a89825c0661fe88c76"
+        }
+      ]
+    },
+    "gogopass_benefit_redemptions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1e55de43776549d34d08d3731199dba1b59b91a205242c7d7713dc973f1cc0aa"
+        }
+      ]
+    },
+    "gogopass_billing_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:4b7c97db4d24822cb0b4ff1027f151c732c0d2cb4d5c5fd045f1baa101e63049"
+        }
+      ]
+    },
+    "gogopass_enrollment_permits": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b40323863353909e825e1151bdb78574a4d0ac02c0f6727ca10ab8fe69800857"
+        }
+      ]
+    },
+    "gogopass_purchase_attempts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:caf396b02725347fa70ca4a900cb846c741230f8fd4d1b7bc88fdd355711bf9c"
+        }
+      ]
+    },
+    "gogopass_trial_waiver_claims": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:f4385e2b696df3df6ba91273388a9cec701d45b8fca30acedb1ba4e93ff1f562"
+        }
+      ]
+    },
+    "gogosense_activation_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:114c7b8921629bfa71fbdfd14f774b15355ed2911851eb4e40548a836f0eceed"
+        }
+      ]
+    },
+    "gogosense_detection_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:acd0fb6b895b015428bbdbf5813308080c1827ad7d577ba5f205feb0aaaddb00"
+        }
+      ]
+    },
+    "gogosense_merchants": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8aa1fd7da1483d52d939f0e15f4a580f1ddb3f334e3bf03f4c7cdc06082709ad"
+        }
+      ]
+    },
+    "gogosense_screenshot_jobs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:721ee6d77ed112921fd2d6fbabeeaaba7816e8304f527f80e822ad38bba10216"
+        }
+      ]
+    },
+    "gogosense_user_settings": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8a46e110abfb4cc8cf0dd75a00013f762789c8061f6b5fd7844308db987b681d"
+        }
+      ]
+    },
+    "involve_campaigns": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d88be71f82404db816030526055d931d152771f0a7949b4413f27ed8ef3e712b"
+        }
+      ]
+    },
+    "involve_shops": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b5acda6de9710d363069f546d83d562874e09c9783a90b8f79dbafa663962b88"
+        }
+      ]
+    },
+    "involve_tracking_liveness_runs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:037246b78e570f1308984338f4ebe6d554cafed262c3674b9a7abe6ae9ed9599"
+        }
+      ]
+    },
+    "landingrailconfigs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9f091c65d21c3bad9ff676faadcd48c6310188090e5113f0f57c22fe789bb126"
+        }
+      ]
+    },
+    "legacyrewardmanifests": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:910b0debfea67c753cf669f0e8e46e6600b8b9a4f55865d157ca2da410cb1f22"
+        }
+      ]
+    },
+    "legacyrewardresolutioncommands": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:92a2e5f685df25b226953f888795fb7a681a7a778138da4e8c344101b1a9f612"
+        }
+      ]
+    },
+    "legal_document_revisions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:60a6e8085d9a3ea1cb0c016978dbde2dccf78508bd940c06334dbf124b5cd2b1"
+        }
+      ]
+    },
+    "legal_documents": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d385f20f784bb7474470fc697820c55a5ee8db4a2608ce1cf9b45b455828b180"
+        }
+      ]
+    },
+    "market_app_chrome": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9d89da1678c11e6b6332335582721e93edc242eebd71a6ea14b3ba0671685acc"
+        }
+      ]
+    },
+    "market_availability": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:491a776466139677a8bef52dd6ce5c13707e4c906a59d62f3cac9ea6cf47dbf3"
+        }
+      ]
+    },
+    "market_home_layout": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:4861b55b995d8a91f5429946ecb886827b022d99d4648e4acc59ededbe6b1a61"
+        }
+      ]
+    },
+    "media_original_archive": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9fc4c82d3567ba03c29df98faa8eb2cee5e86dd6865bd3be90b62cbe879e073a"
+        }
+      ]
+    },
+    "memberships": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:41b82b46bd450501595a69c9b8dfcae084d2f72d0b00b8a9e4847b82dbe2265b"
+        }
+      ]
+    },
+    "membershiptiers": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7190edc2d699ce65e24b25838841954078b24a7cf4481879e54905a323367ff3"
+        }
+      ]
+    },
+    "missingorders": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1eb949f3e470caebfeaf77e0466b6ec39d040190d7162119cd98849ebd4be95f"
+        }
+      ]
+    },
+    "missionorders": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:dae0ec610002712c99324b14d6f959d97fff92c7bd2bb3b3452239f820e9d72c"
+        }
+      ]
+    },
+    "mobileauthhandoffs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c1bf692cb546be8869175c684d8fd5ab9d84dbe70864e27f69ee524607b3de6f"
+        }
+      ]
+    },
+    "mycashbackclaimotps": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:103dd8ef93c40a0907443e0e8046e71bd0ff6f4c864efc34287908b5bd77ce38"
+        }
+      ]
+    },
+    "notification_campaigns": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7c5a627cf524bdf0baf8aeb6c0c6ec1efcc324a2d1203410e4637282d0966465"
+        }
+      ]
+    },
+    "notificationdeliveries": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b30cccd40b8d6563b84a42983c7d679048cd9ce43c781a582fab108ff7896312"
+        }
+      ]
+    },
+    "notificationpreferences": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1a751104ca2666c14587b71e287782550ae9add9c0e5f5878f276ca0bb1ac20d"
+        }
+      ]
+    },
+    "offers": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:5820ea53db208c5e2b63f015c1daa73638d60573ebe3b92a43ad636ca5ca8e68"
+        }
+      ]
+    },
+    "opsalertdeliveries": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:55c9e71ceb822eded11942387b6efbe7638a9abc0f1c2c09152689df5e147590"
+        }
+      ]
+    },
+    "partner_apps": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:5e22f2864f8cac176f6247cda4062027066588d812f300c9759366b8ced794f4"
+        }
+      ]
+    },
+    "partner_chain_claims": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b063c4350967393d03d6d132c9ac1bedf2ba1f8a59d4dbbd52bff5173f3a712d"
+        }
+      ]
+    },
+    "partner_circuit_breaker_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:26aef042996abd4733a162c77d9845ad2db908294b796265c0bd017359557206"
+        }
+      ]
+    },
+    "partner_credentials": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:51e1c6733c24c6fa75acd2e390ce650ee2aa8279a5cbc48ca101b1ff6c981948"
+        }
+      ]
+    },
+    "partner_event_receipts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ae8d3450f1a6b5730416fab1efcd31861f0c1b1980f4b5b65626462271d953ce"
+        }
+      ]
+    },
+    "pdpa-consent": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:e1fe1c6ef4ecdd23a6f99fa8a538f4e107d964b5cb025de0d357de02e9b2b2fe"
+        }
+      ]
+    },
+    "play_integrity_challenges": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b8bddff47d41686f4c7f4520bf372169d38987bd302e17bd7c18026643a70885"
+        }
+      ]
+    },
+    "play_integrity_verdicts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:17da8a6e017198501afb683db1a067bcbd2819b2e57fe547bae53f7dabd65989"
+        }
+      ]
+    },
+    "points": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8d8ec3a7c656b1809005a77acd0e66216c74dd879c4c45719448803d66198d09"
+        }
+      ]
+    },
+    "policies": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1665097ef39a44bc6af7f7b86215bc7535f54199b073ea3f1c4dc21dc8d76f44"
+        }
+      ]
+    },
+    "policy_category_sources": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c9cca6409443ab35157fd0d35ad70af765dd6a4eacd6bb0e771d2b2741295506"
+        }
+      ]
+    },
+    "policy_integrity_states": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9ab81c513bf0bab79432cab79c1f175f4bf5197dc4888278535f24c4ea1837fa"
+        }
+      ]
+    },
+    "policy_lifecycle_commands": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:da6ebce7b75ebc11a21f3e9b019d664345584e59f90dcb74ad2a10ddfbbe9f07"
+        }
+      ]
+    },
+    "policy_media_asset_registry": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c6a3d662b65f27b1e02d4ff430bb1e824f4bbe3a9078ecbc870d419aae2d1009"
+        }
+      ]
+    },
+    "policy_media_cleanup": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1858133decd6a420bf0397a5004107b3cd515c8eec7649756c4424843ad92eb9"
+        }
+      ]
+    },
+    "policy_media_write_commands": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:6d94f83dbbdeff71907c833d2991c0af211c720dd803df5ef57a526b949df65b"
+        }
+      ]
+    },
+    "posthog_person_deletions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:095e255232663d1218bec1a1db255087cbe7d4585cb895bd1d635e350f0e489c"
+        }
+      ]
+    },
+    "product_access": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:97077ae2121ea0c3c8330832dc24b57a9d624a4bc5b1700f2cc340f79c6d6cb5"
+        }
+      ]
+    },
+    "product_access_grants": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:5b0354ff7fd29bf1f90977625a37332bbdcfd524a282de47846d78dedb0d60f8"
+        }
+      ]
+    },
+    "push_outbox": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:03dc7bc1f50df6f36c83500602e440f6b91a89a6aec80428e50531ffb8619e33"
+        }
+      ]
+    },
+    "pushdevices": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7259a17d7f72131f21913f0e782ff3991b5e1027b6add8cbacf2e03a7422a8ea"
+        }
+      ]
+    },
+    "quest_account_transitions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:362c7c6189be90d8c5b15df15c3aea5cdddc724255b5b2548d4c85af5c094a22"
+        }
+      ]
+    },
+    "quest_conversion_quarantine": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7641a5df62d1681b3c4b34b55926013ae3dce6a1b522c8af98a80c85d6a1876a"
+        }
+      ]
+    },
+    "quest_conversion_score_events": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:71f9793de7ff0ca77c472d1739abec145702c2ae31989edb54fcb6f0fea41ac1"
+        }
+      ]
+    },
+    "quest_conversion_score_operations": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:3d9da4a7888626503b390f65125f2ca71f09d965fcd86402940284b6f9bc9a3d"
+        }
+      ]
+    },
+    "quest_conversion_score_operator_cursors": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:a7e2dcb879c5203b598520acdbfe1d5b5f51cd139c110afa981602789222dbc7"
+        }
+      ]
+    },
+    "quest_conversion_score_operator_preimages": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:04c2bca646570190da0d1bddeed8f1b36bea8e1526939cecd5962f08e0f74d79"
+        }
+      ]
+    },
+    "quest_conversion_score_operator_rollbacks": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:80c1ba2c3d4bb16ee170752e777b7ea26a0b1cf6d01f9ef21872cd2583b1faf2"
+        }
+      ]
+    },
+    "quest_conversion_score_states": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:0d2e3a8e52de1167b12307825e045b14625bae659ebfb90a076fbbb20658a4f9"
+        }
+      ]
+    },
+    "quest_conversion_transitions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:6ee77fd37325afbf05a7b1807c89e525d8d93c7a53e1be83da85bf22d9afd803"
+        }
+      ]
+    },
+    "quest_event_ingestions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1fcc0ed888da02b8b7bcd6fd5c3832008391818b3e0d0b17d9507c55c0fdb110"
+        }
+      ]
+    },
+    "quest_media_cleanup": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:515d7b4b087b3d44de12f6d29a620a6237c375158be00612237b2ea47c306013"
+        }
+      ]
+    },
+    "quest_media_write_commands": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:aa60e6b8f27cf7dc687a729e963e40ccd0987448b299630aa784775d7df8f0cf"
+        }
+      ]
+    },
+    "quest_outbox": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1cdf6657656fd01fae7ea80c0ae8b7eb10076ed489466337d2c048c549580a2f"
+        }
+      ]
+    },
+    "quest_provisional_score_jobs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8f1ab09e652893987ff242af86af077473cb2884e27df904db5eeba7120ed1e8"
+        }
+      ]
+    },
+    "quest_provisional_score_leases": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:a4d43cd035fd14dcc75227f0c564c5844e3a7388d86a97d2bccae8a9b710bcc7"
+        }
+      ]
+    },
+    "quest_source_config_fence": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ad09c3a3d838a5f16fe446a828ed93edc9fb229517f12aca0fe3dc1b3740ebd2"
+        }
+      ]
+    },
+    "quest_task_activities": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:58aa065802102d65ac27b73734e99bb334cac3e0223c9b46cccd82f8df7156f9"
+        }
+      ]
+    },
+    "quest_task_contributions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:2d8cab088eda3db449b2a97668d8f5e7401f85cfb503d7f824a4ebf9b0e446fe"
+        }
+      ]
+    },
+    "quest_task_conversion_state": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9e648f3acdfcc66b652ce1b97d53f7f95d362d8d6dca6799a9665e077066ee14"
+        }
+      ]
+    },
+    "quest_task_progress": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:588e53b732d139ff77a0dc8238aaba081b157d205e070459865bd384589b4a2d"
+        }
+      ]
+    },
+    "quest_user_score_projections": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:a701801becf7ec6e24c4dc7eb08200d020ed762d8a52120b4c19cdc1145e6cd0"
+        }
+      ]
+    },
+    "quests": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ca551ca24fddf4b2f3591320072d2b51330469590c227814920d39e6911d4148"
+        }
+      ]
+    },
+    "rate_limit_hits": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:9674bb63ef186e1f8113338c0097d767873c04970abb62433a6881ab46123979"
+        }
+      ]
+    },
+    "referral_attribution_repairs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:54d47a42281c93afa635c421b4779b8ca0bf24adae38cc84555b176309c8e8b3"
+        }
+      ]
+    },
+    "referralclaims": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8342d57c879c07ed1e6a2f2d46908ce638f191b4e7d32153064f7970e8f93370"
+        }
+      ]
+    },
+    "referralcodeentries": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:0a6b4697d52c72ee253ef4008bde0eb98f5c46fa7af313d3c289a004f273ca44"
+        }
+      ]
+    },
+    "referralfunneldays": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:60ac9f39bbe81552bf3a29ecd7a9a397c88f72a10361e91666a49ab5dda3cb02"
+        }
+      ]
+    },
+    "referrallinkopens": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c1ca43de75c29afb71bef6ab8c69468389550631f7ef178487d0b73c64b5cd62"
+        }
+      ]
+    },
+    "referralpayouts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:fa767c0a5d3bb30a2001ad0805d12b7f3d9451c44b4e690f8646174048fddfcf"
+        }
+      ]
+    },
+    "referralprogrammes": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:53ba151cd5bc37568f18f2bf03617e9e9b19e6ecc40b4d356a0f429495d05f46"
+        }
+      ]
+    },
+    "referralshares": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:04297b2b38f50ad988ef58d0dd46b303c9b29d2cd522b93d67014b68db58622e"
+        }
+      ]
+    },
+    "referralvisits": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b0bbfc206573a3ae194d9a2e3160b48c3aabe6b2310e2f66cf252c6131ccc30b"
+        }
+      ]
+    },
+    "revenuecat_webhook_inbox": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:6b35c45c10cf95be5b1000f3cb612bc342332511c0c3406184d2120d4e7ed2f4"
+        }
+      ]
+    },
+    "rewarded_ad_permits": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c90008b9eaf67d608d0dcea4d2acadf9424a74614b7bdadac73f3ce6563b9905"
+        }
+      ]
+    },
+    "rewardlists": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:cfea3decaffb9ae720b851b43d72ee097af4ba1c09f4fddd208a9b52c00048ab"
+        }
+      ]
+    },
+    "scheduled_flow_health": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:42ac000bf1722243d71895b83e159109b23a18c67d27bd6fdb58ec81cc0a0691"
+        }
+      ]
+    },
+    "scheduler_heartbeats": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c9c9c661249b979b67c1d3755826874a68a5e0ef8734c1b8e20b11dc457fa91d"
+        }
+      ]
+    },
+    "searchblacklists": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:eabfc884349981c764cbe7b0d6f3014bd217d211c19d33ccebc3d8f696389ce7"
+        }
+      ]
+    },
+    "searchboostrules": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:3983581502c694b6ef676322b0f8c1c2bcf393db55249c45721b9b2da104ded1"
+        }
+      ]
+    },
+    "shop_links": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b0bbf5b2900c8d4a2e65c8a48f21bc552bd984f458ef945fd0d3d19b47ba808b"
+        }
+      ]
+    },
+    "siwenonces": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8c956f1598ee3e7f26ed5d937f9b9f9c4938747bc91186790c1b7d8dfe1de3e0"
+        }
+      ]
+    },
+    "socialrewards": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:769dfd6e54db509e81aaa2de4e1a8132f227a5f0b7398bf4036b933117822d9a"
+        }
+      ]
+    },
+    "specific_page_banners": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:6f65474591b6e0b416f9efdbbd93b017b5eeea17e172a73d41f6fa778901c487"
+        }
+      ]
+    },
+    "spend_bank_connections": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7d7c949c0f4dd5589be5a52a55443647b2b15cf32bc3a62c3380d4d7e169cfc6"
+        }
+      ]
+    },
+    "spend_categories": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:7b3e48b560d9a3ab4f5dc62bd741b1c86d1b549cd0dde0a3c101101686eca6d8"
+        }
+      ]
+    },
+    "spend_import_jobs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:2082dc59cc0fff360e37b2497cf5abd5ea85f5777f6a1fc7b10418d378557470"
+        }
+      ]
+    },
+    "spend_txs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:6011ba77cf3b22d1e4696e18de2f5ff614111d736679577d0eb905581ee79bdc"
+        }
+      ]
+    },
+    "spend_wallets": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:87df7c171e7bdcff6a6d529dbc7eba36337c59fd8ce77adb25a43994b75b0d53"
+        }
+      ]
+    },
+    "sponsor_accounts": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:3270b4403fa30a63d063b883c2142f131a257e8f5f4b5e345fd6a012e7abafa0"
+        }
+      ]
+    },
+    "sponsor_campaigns": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ebf81dec09cf6def71153b7b6b728712cd45e7c5e8bb73a22c0365ca5a58e105"
+        }
+      ]
+    },
+    "sponsor_invoices": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d0bc632ca4866832cba0c17853cf064c815b8b214161d63f884238384de09509"
+        }
+      ]
+    },
+    "sponsor_links": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:630398f499e394ca8b8bc7e1ceb815bf6e02e511be5e42540b2c2a09598d1d53"
+        }
+      ]
+    },
+    "sponsored_missions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:60253dc75d4b9ee50d2a464ee987dabb995943fb4ea928e71cb18e489aa96166"
+        }
+      ]
+    },
+    "subscriptionplans": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b94c6aa917441af4c39226d8d20d0676fe4a93ccc86938da31d7c32b14f8d739"
+        }
+      ]
+    },
+    "subscriptions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:01852f0a159603cf9e544db8f7ae68191873bb9a4331bf81b647d82a0db1f201"
+        }
+      ]
+    },
+    "support_messages": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:0b9a6f5949ecf2e5d8b91d6b510185f24e9d1c56f1231cf4ebb43369ff3341c2"
+        }
+      ]
+    },
+    "support_threads": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:b6767b739ff860d8a4c9d3ef71db01bf440fef648598df10170cb5bd716962d0"
+        }
+      ]
+    },
+    "telegramauthreplays": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:ffbb15508d4cf58db47bcafff2e19b19b04831555def7d4cbbf0e03d38f32cfa"
+        }
+      ]
+    },
+    "terms_acceptances": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d82872f4735ddfa091b339f3665dab45b682c87c73605e00125aa2fb4ea2b20b"
+        }
+      ]
+    },
+    "terms_decisions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:8f524451aacf81c71232771ef4e58bc52946965e998e9347fd463f4f892a6e03"
+        }
+      ]
+    },
+    "topbrandconfigs": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:0fb73de1906e19517daa541d5a6ea673ce0473ada577b3466fdcf498ef2ca04f"
+        }
+      ]
+    },
+    "tracking_taps": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d86b3d886f7b3b17fb7ddab5fae55e383c97b9140128bf2bf8a4b2005fd8d1bd"
+        }
+      ]
+    },
+    "user_contact_otps": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:a152a20ae275e2fb62e6ad83b2c318a11746fbb1cee430343df8b09f14eafc6b"
+        }
+      ]
+    },
+    "user_identities": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:f704e8640bc069eec62179844771b96ed935eba0d0cc71964d164c08981da623"
+        }
+      ]
+    },
+    "useradmins": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:1f98e58b25c573057e66cb65c9a1287070c5f0c83d9736cb25b46eecf0a239d0"
+        }
+      ]
+    },
+    "usermycashbacks": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:6e438675b1963cfca2acbef3f03b8c1a8026bf65f93d25f15f456b2db960bde7"
+        }
+      ]
+    },
+    "users": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:2ae65e85ed704d0595dccf65453d5277bc546cbe79bc525950737028e7c47871"
+        }
+      ]
+    },
+    "walletadjustments": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:e77ddef02b0c4a7d1b67745e6944e07db27961affc7c7822e3e21907000222d3"
+        }
+      ]
+    },
+    "withdraw_fee_coupon_redemptions": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:d642317a56a1a6fb2d3c5d5b2dc971d2508bf849437451fea436f2f3bca5d475"
+        }
+      ]
+    },
+    "withdraw_fee_coupons": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c6ae6303d65532428622be7f708d4005872c94599f9ec2bb098e6107ae84e9a1"
+        }
+      ]
+    },
+    "withdraw_payout_identifier_rejections": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:69243ac61ff0b205b42c10ad818c324a6b38f7076c50d5b1038405bda041ca59"
+        }
+      ]
+    },
+    "withdrawmethods": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:bf9a8a2161d005c768219be63b5e9ccfdf213b376a3535b5cc3d07afbd5cb665"
+        }
+      ]
+    },
+    "withdraws": {
+      "contract_version": 1,
+      "transform_version": 0,
+      "history": [
+        {
+          "contract_version": 1,
+          "fingerprint": "sha256:c36c501e89bd7cb0b02a98fc312c730fa55fa49edd13b68708b74e62dc0ceb3a"
+        }
+      ]
+    }
+  }
+}

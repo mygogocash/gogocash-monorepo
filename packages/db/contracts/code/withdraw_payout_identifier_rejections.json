@@ -1,0 +1,32 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "withdraw_payout_identifier_rejections"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/scripts/audit-payout-validation-shadow.ts",
+      "symbol": "PAYOUT_SHADOW_COLLECTION",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts",
+      "symbol": "PAYOUT_SHADOW_COLLECTION",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": false,
+    "versionKey": false,
+    "strict": false,
+    "collection_resolution": "explicit"
+  },
+  "paths": [],
+  "indexes": [],
+  "collection_disposition": "unknown"
+}
