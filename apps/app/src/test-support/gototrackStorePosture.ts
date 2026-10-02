@@ -30,7 +30,8 @@ export const GOTOTRACK_ON_IN_STORE_BUILDS: boolean =
   String(STORE_GOTOTRACK_FLAG) === "1";
 
 /**
- * eas.json build profiles whose artifacts can reach a Play or App Store track.
+ * eas.json build profiles whose artifacts can reach a Play or App Store track,
+ * plus the Solana dApp Store listing build (production-dappstore, #2995).
  * Each must carry STORE_GOTOTRACK_FLAG, whether it sets the value itself or
  * inherits it through `extends`.
  */
@@ -42,6 +43,7 @@ export const STORE_GOTOTRACK_PROFILES = [
   "closedtest",
   "beta",
   "staging-gogopass",
+  "production-dappstore",
 ] as const;
 
 /**

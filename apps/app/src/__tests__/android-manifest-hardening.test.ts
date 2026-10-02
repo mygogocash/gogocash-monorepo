@@ -107,6 +107,20 @@ describe("app.config.js > expo-dev-client generated scheme", () => {
     });
   });
 
+  it("applies the en/th/vi locale filter only to the two dApp Store lanes (#2995)", () => {
+    const profiles = easBuildProfiles();
+    const dappStore = ["production-dappstore", "dappstore-devnet"];
+    for (const name of dappStore) {
+      expect(Object.keys(profiles)).toContain(name);
+    }
+    for (const name of [...Object.keys(profiles), undefined]) {
+      const options = pluginOptions(evaluateConfig(name), "./plugins/withAndroidLocaleFilters");
+      expect(options, `${name ?? "(no profile)"}: locale filter`).toBe(
+        name !== undefined && dappStore.includes(name) ? undefined : null,
+      );
+    }
+  });
+
   it("has a real option behind addGeneratedScheme in the installed expo-dev-client", () => {
     const pluginSource = readFileSync(
       require.resolve("expo-dev-client/plugin/build/withDevClient.js", {

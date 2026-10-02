@@ -1001,6 +1001,39 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
   );
 });
 
+// #2995 — dappstore-devnet is the only dApp Store lane Depot may build: it signs
+// with the EAS-managed Play upload key. production-dappstore uses
+// credentialsSource "local" (the dApp Store keystore never leaves the founder's
+// Mac), and dappstore-pilot must not exist as a CI option.
+test('native-android.yml offers only EAS-credentialed profiles, including dappstore-devnet', () => {
+  const body = read(NATIVE_ANDROID);
+  const block = body.match(/^ {6}profile:\n[\s\S]*?^ {8}options:\n((?: {10}(?:- [\w-]+|#.*)\n)+)/m);
+  assert.ok(block, 'native-android.yml must declare a profile choice with options');
+  const options = block[1]
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('- '))
+    .map((line) => line.slice(2));
+  assert.deepEqual(options, ['preview', 'closedtest', 'beta', 'production', 'dappstore-devnet']);
+  const eas = JSON.parse(read('apps/app/eas.json'));
+  const resolved = (name, key) => {
+    for (let p = eas.build[name]; p; p = p.extends ? eas.build[p.extends] : undefined) {
+      if (p.android && Object.hasOwn(p.android, key)) return p.android[key];
+    }
+    return undefined;
+  };
+  for (const option of options) {
+    assert.ok(Object.hasOwn(eas.build, option), `${option} must be an eas.json build profile`);
+    assert.notEqual(
+      resolved(option, 'credentialsSource'),
+      'local',
+      `${option} signs with a local keystore and must never build on Depot`,
+    );
+  }
+  assert.ok(!options.includes('production-dappstore'), 'production-dappstore builds only on the founder Mac');
+  assert.ok(!options.includes('dappstore-pilot'), 'dappstore-pilot must not be a Depot option');
+});
+
 test('admin job also runs on API-only changes (admin tests read apps/api/src)', () => {
   const ci = stripComments(read(CI));
   const admin = ci.match(/^\s{2}admin:\n([\s\S]*?)(?=^\s{2}[a-z][\w-]*:\n)/m);

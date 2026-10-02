@@ -23,6 +23,10 @@ on:
           - closedtest
           - beta
           - production
+          # Solana devnet demo APK (#2995), signed with the EAS-managed upload
+          # key. production-dappstore is not offered: its dApp Store keystore
+          # is local to the founder's Mac.
+          - dappstore-devnet
       enable_sccache:
         description: Spike sccache for NDK/C++ (kill-switch if hit rate stays 0)
         required: true

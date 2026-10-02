@@ -15,6 +15,10 @@ import type { AppChromeFeatures } from "@gogocash/contracts";
 import { Platform } from "react-native";
 
 import {
+  isDappStoreUpdateChannel,
+  readNativeUpdateChannel,
+} from "@mobile/config/distributionChannel";
+import {
   getMobileUpdateChannel,
   isProductionUpdateChannel,
 } from "@mobile/config/env";
@@ -35,8 +39,14 @@ export function resolveGoGoPassEnabled(value: string | undefined): boolean {
   return value === "1";
 }
 
+/**
+ * The single GoGoPass gate (upsell, plan change and every screen go through
+ * it). On the Solana dApp Store channels it is always off (#2995): GoGoPass
+ * sells through Play Billing, which cannot work outside Play.
+ */
 export function isGoGoPassEnabled(): boolean {
-  return resolveGoGoPassEnabled(process.env.EXPO_PUBLIC_ENABLE_GOGOPASS);
+  const enabled = resolveGoGoPassEnabled(process.env.EXPO_PUBLIC_ENABLE_GOGOPASS);
+  return enabled && !isDappStoreUpdateChannel(readNativeUpdateChannel());
 }
 
 /**
@@ -157,6 +167,49 @@ export function isGoGoTrackEnabled(): boolean {
 
 export function isGoGoTrackAutomaticDetectionEnabled(): boolean {
   return getGoGoTrackMode() === "automatic";
+}
+
+/**
+ * Solana USDC withdraw surface (#2995; the UI lands in B3). Fail-CLOSED build
+ * ceiling, an exception to this file's default-on contract: it is enabled only
+ * on Android, with the literal flag "1", the literal cluster "devnet", and
+ * either the dappstore-devnet channel or a __DEV__ client. Everything else,
+ * including production-dappstore (v1 lists with Solana off), is hidden.
+ *
+ * The dev row is keyed on __DEV__, never on a channel: a dev client reports a
+ * null channel. It still needs flag "1" and cluster "devnet", so a dev client
+ * stays dark unless a developer opts in, and can never reach mainnet.
+ *
+ * Every field is REQUIRED for the same reason resolveGoGoTrackMode requires
+ * platformOS: an optional one would let a new call site forget it.
+ */
+export type SolanaWalletMode = "enabled" | "hidden";
+
+export function resolveSolanaWalletMode(input: {
+  flag: string | undefined;
+  cluster: string | undefined;
+  updateChannel: string | undefined;
+  isDev: boolean;
+  platformOS: string;
+}): SolanaWalletMode {
+  const { flag, cluster, updateChannel, isDev, platformOS } = input;
+  const allowedBuild = updateChannel === "dappstore-devnet" || isDev === true;
+  return platformOS === "android" &&
+    flag === "1" &&
+    cluster === "devnet" &&
+    allowedBuild
+    ? "enabled"
+    : "hidden";
+}
+
+export function getSolanaWalletMode(): SolanaWalletMode {
+  return resolveSolanaWalletMode({
+    flag: process.env.EXPO_PUBLIC_ENABLE_SOLANA_WALLET,
+    cluster: process.env.EXPO_PUBLIC_SOLANA_CLUSTER,
+    updateChannel: readNativeUpdateChannel(),
+    isDev: typeof __DEV__ === "undefined" ? false : __DEV__,
+    platformOS: Platform.OS,
+  });
 }
 
 // #586 — Involve Commission Xtra shops on the Explore Shops directory. Same

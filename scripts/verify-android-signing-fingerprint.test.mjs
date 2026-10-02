@@ -2,8 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  checkNamedFingerprints,
   compareSigningFingerprint,
   parseApksignerSha1,
+  parseApksignerSha256,
+  parseFingerprintEnvArgs,
 } from "./verify-android-signing-fingerprint.mjs";
 
 // Real shape of `apksigner verify --print-certs` output for a Play-delivered
@@ -81,4 +84,162 @@ test("compareSigningFingerprint > rejects a malformed configured fingerprint", (
     expectedSha1: "not-a-fingerprint",
   });
   assert.equal(result.ok, false);
+});
+
+// #2995 — the dApp Store APK is signed with its own key. Its check names env
+// vars (--expected-env / --forbid-env) and reports match or mismatch only, so
+// a fingerprint never lands in a CI or terminal log.
+const APK_SHA1 = "8b02a1d5e1e81b7a1773456f8f91c2ed39d05148";
+const APK_SHA256 =
+  "50ede1757a7a2e3bafa2d45f8d312e12474284e58d3d69109ce66e262b0943c9";
+const OTHER_SHA1 = "0011223344556677889900112233445566778899";
+const OTHER_SHA256 =
+  "00112233445566778899001122334455667788990011223344556677889900aa";
+const colonSha1 = (hex) => hex.toUpperCase().match(/../g).join(":");
+
+function assertNoFingerprints(result) {
+  const text = JSON.stringify(result);
+  for (const value of [APK_SHA1, APK_SHA256, OTHER_SHA1, OTHER_SHA256]) {
+    assert.ok(!text.toLowerCase().includes(value), "a fingerprint leaked");
+  }
+  assert.ok(!text.includes(colonSha1(APK_SHA1)), "a fingerprint leaked");
+}
+
+test("parseApksignerSha256 > reads the app signing cert, not the source stamp", () => {
+  assert.equal(parseApksignerSha256(APKSIGNER_OUTPUT), APK_SHA256);
+  assert.equal(parseApksignerSha256("DOES NOT VERIFY\n"), null);
+});
+
+test("parseFingerprintEnvArgs > collects repeatable --expected-env and --forbid-env names", () => {
+  assert.deepEqual(
+    parseFingerprintEnvArgs([
+      "--apk",
+      "a.apk",
+      "--expected-env",
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
+      "--expected-env",
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+      "--forbid-env",
+      "ANDROID_APP_SIGNING_CERT_SHA1",
+    ]),
+    {
+      expected: [
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+      ],
+      forbidden: ["ANDROID_APP_SIGNING_CERT_SHA1"],
+    },
+  );
+  assert.deepEqual(parseFingerprintEnvArgs(["--apk", "a.apk"]), {
+    expected: [],
+    forbidden: [],
+  });
+  assert.throws(() => parseFingerprintEnvArgs(["--expected-env"]), /needs/);
+  assert.throws(
+    () => parseFingerprintEnvArgs(["--forbid-env", "--apk"]),
+    /needs/,
+  );
+});
+
+test("checkNamedFingerprints > expected SHA-1 and SHA-256 both match", () => {
+  const result = checkNamedFingerprints({
+    sha1: APK_SHA1,
+    sha256: APK_SHA256,
+    expected: [
+      { name: "DAPP_SHA1", value: colonSha1(APK_SHA1) },
+      { name: "DAPP_SHA256", value: APK_SHA256.toUpperCase() },
+    ],
+    forbidden: [{ name: "PLAY_SHA1", value: OTHER_SHA1 }],
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.messages, [
+    "DAPP_SHA1 matches the APK signing certificate (SHA-1).",
+    "DAPP_SHA256 matches the APK signing certificate (SHA-256).",
+    "PLAY_SHA1 differs from the APK signing certificate (SHA-1), as required.",
+  ]);
+  assertNoFingerprints(result);
+});
+
+test("checkNamedFingerprints > an expected fingerprint that mismatches fails", () => {
+  const result = checkNamedFingerprints({
+    sha1: APK_SHA1,
+    sha256: APK_SHA256,
+    expected: [{ name: "DAPP_SHA256", value: OTHER_SHA256 }],
+    forbidden: [],
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.messages, [
+    "DAPP_SHA256 does not match the APK signing certificate (SHA-256).",
+  ]);
+  assertNoFingerprints(result);
+});
+
+test("checkNamedFingerprints > a forbidden fingerprint that matches fails", () => {
+  const result = checkNamedFingerprints({
+    sha1: APK_SHA1,
+    sha256: APK_SHA256,
+    expected: [{ name: "DAPP_SHA1", value: APK_SHA1 }],
+    forbidden: [{ name: "PLAY_SHA1", value: APK_SHA1.toUpperCase() }],
+  });
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.messages.includes(
+      "PLAY_SHA1 matches the APK signing certificate (SHA-1), which is forbidden.",
+    ),
+  );
+  assertNoFingerprints(result);
+});
+
+for (const side of ["expected", "forbidden"]) {
+  test(`checkNamedFingerprints > an unset ${side} name fails closed`, () => {
+    const result = checkNamedFingerprints({
+      sha1: APK_SHA1,
+      sha256: APK_SHA256,
+      expected: side === "expected" ? [{ name: "MISSING", value: "" }] : [],
+      forbidden: side === "forbidden" ? [{ name: "MISSING", value: "  " }] : [],
+    });
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.messages, ["MISSING is not set."]);
+  });
+}
+
+test("checkNamedFingerprints > a value that is neither SHA-1 nor SHA-256 fails without echoing it", () => {
+  const result = checkNamedFingerprints({
+    sha1: APK_SHA1,
+    sha256: APK_SHA256,
+    expected: [{ name: "BAD", value: APK_SHA1.slice(0, 32) }],
+    forbidden: [],
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.messages, [
+    "BAD is not a SHA-1 or SHA-256 fingerprint.",
+  ]);
+  assertNoFingerprints(result);
+});
+
+test("checkNamedFingerprints > fails closed when the APK digest of that kind is unreadable", () => {
+  const result = checkNamedFingerprints({
+    sha1: APK_SHA1,
+    sha256: null,
+    expected: [{ name: "DAPP_SHA256", value: APK_SHA256 }],
+    forbidden: [{ name: "PLAY_SHA256", value: OTHER_SHA256 }],
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.messages, [
+    "Could not read the APK SHA-256 signing certificate to compare DAPP_SHA256.",
+    "Could not read the APK SHA-256 signing certificate to compare PLAY_SHA256.",
+  ]);
+});
+
+test("checkNamedFingerprints > fails closed when no name is given at all", () => {
+  const result = checkNamedFingerprints({
+    sha1: APK_SHA1,
+    sha256: APK_SHA256,
+    expected: [],
+    forbidden: [],
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.messages, [
+    "No --expected-env or --forbid-env name was given.",
+  ]);
 });

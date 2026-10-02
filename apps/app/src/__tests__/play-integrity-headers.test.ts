@@ -427,6 +427,91 @@ describe("getPlayIntegrityHeaders", () => {
   });
 });
 
+// #2995: dApp Store builds are not distributed by Play, so Play Integrity can
+// never verify them. They mint no nonce, load no bridge and show no Play
+// dialog; the API sees a missing token, today's off/shadow behaviour.
+describe("Play Integrity > dApp Store channels", () => {
+  const DAPP_STORE = ["production-dappstore", "dappstore-devnet"] as const;
+
+  it.each(DAPP_STORE)("%s > no challenge, no bridge, no diagnostics, no headers", async (updateChannel) => {
+    const post = challengePost();
+    const loadNativeModule = vi.fn(() =>
+      nativeReturning({ ok: true, token: FAKE_TOKEN, handle: "handle-1" }),
+    );
+    const deps = androidDeps(null, { loadNativeModule, updateChannel });
+
+    await expect(
+      getPlayIntegrityHeaders({ action: "withdraw.create", post }, deps),
+    ).resolves.toEqual({ headers: {} });
+    expect(post).not.toHaveBeenCalled();
+    expect(loadNativeModule).not.toHaveBeenCalled();
+    expect(deps.reportFailure).not.toHaveBeenCalled();
+  });
+
+  it.each(DAPP_STORE)("%s > shows no remediation dialog, even for a remediable refusal", async (updateChannel) => {
+    const native = nativeReturning();
+    const loadNativeModule = vi.fn(() => native);
+    const refusal = new ApiError(
+      playIntegrityErrorMessages.deviceNotVerified,
+      403,
+      "PLAY_INTEGRITY_FAILED",
+      undefined,
+      undefined,
+      { remediation: "GET_INTEGRITY" },
+    );
+
+    await expect(
+      maybeShowPlayIntegrityRemediation(
+        refusal,
+        { handle: "handle-1", remediable: true },
+        androidDeps(native, { loadNativeModule, updateChannel }),
+      ),
+    ).resolves.toBe(false);
+    expect(loadNativeModule).not.toHaveBeenCalled();
+    expect(native.showDialog).not.toHaveBeenCalled();
+  });
+
+  it.each(["production", undefined])("channel %s > still requests a token as before", async (updateChannel) => {
+    const native = nativeReturning({ ok: true, token: FAKE_TOKEN, handle: "handle-1" });
+    const post = challengePost();
+
+    await expect(
+      getPlayIntegrityHeaders(
+        { action: "withdraw.create", post },
+        androidDeps(native, { updateChannel }),
+      ),
+    ).resolves.toEqual({
+      handle: "handle-1",
+      headers: {
+        "X-Play-Integrity-Nonce": FAKE_NONCE,
+        "X-Play-Integrity-Token": FAKE_TOKEN,
+      },
+    });
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it.each(["production", undefined])("channel %s > still shows the remediation dialog", async (updateChannel) => {
+    const native = nativeReturning();
+    const refusal = new ApiError(
+      playIntegrityErrorMessages.deviceNotVerified,
+      403,
+      "PLAY_INTEGRITY_FAILED",
+      undefined,
+      undefined,
+      { remediation: "GET_INTEGRITY" },
+    );
+
+    await expect(
+      maybeShowPlayIntegrityRemediation(
+        refusal,
+        { handle: "handle-1" },
+        androidDeps(native, { updateChannel }),
+      ),
+    ).resolves.toBe(true);
+    expect(native.showDialog).toHaveBeenCalledWith("handle-1", 4);
+  });
+});
+
 describe("playIntegrityChallengePost", () => {
   it("posts through the shared client with the initiating identity and the abort signal", async () => {
     const post = vi.fn(async () => ({ enabled: false }));

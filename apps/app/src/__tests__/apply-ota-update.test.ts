@@ -52,6 +52,7 @@ function createDeps(overrides: Partial<OtaUpdateDeps> = {}): OtaUpdateDeps {
     reloadAsync: vi.fn(async () => undefined),
     isEnabled: true,
     platformOs: "android",
+    updateChannel: "staging",
     ...overrides,
   };
 }
@@ -89,6 +90,50 @@ describe("applyOtaUpdateIfAvailable", () => {
     await expect(applyOtaUpdateIfAvailable(deps)).resolves.toBe("reloaded");
     expect(deps.fetchUpdateAsync).toHaveBeenCalledOnce();
     expect(deps.reloadAsync).toHaveBeenCalledOnce();
+  });
+
+  // #2995: the dApp Store lanes have no EAS branch and must never take a
+  // Play-oriented OTA. checkAutomatically NEVER stops only expo-updates' own
+  // launch check; this hook calls checkForUpdateAsync itself.
+  it.each(["production-dappstore", "dappstore-devnet"])(
+    "applyOtaUpdateIfAvailable > given the %s channel > then skips without checking, even with an update pending",
+    async (updateChannel) => {
+      const deps = createDeps({
+        updateChannel,
+        checkForUpdateAsync: vi.fn(
+          async () => updateAvailable,
+        ) as OtaUpdateDeps["checkForUpdateAsync"],
+      });
+
+      await expect(applyOtaUpdateIfAvailable(deps)).resolves.toBe("skipped");
+      expect(deps.checkForUpdateAsync).not.toHaveBeenCalled();
+      expect(deps.fetchUpdateAsync).not.toHaveBeenCalled();
+      expect(deps.reloadAsync).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["production", "staging", undefined])(
+    "applyOtaUpdateIfAvailable > given the %s channel > then still checks and reloads",
+    async (updateChannel) => {
+      const deps = createDeps({
+        updateChannel,
+        checkForUpdateAsync: vi.fn(
+          async () => updateAvailable,
+        ) as OtaUpdateDeps["checkForUpdateAsync"],
+      });
+
+      await expect(applyOtaUpdateIfAvailable(deps)).resolves.toBe("reloaded");
+      expect(deps.checkForUpdateAsync).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("useOtaUpdateOnLaunch passes the native update channel", () => {
+    const source = fs.readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "../updates/useOtaUpdateOnLaunch.ts"),
+      "utf8",
+    );
+    expect(source).toContain("updateChannel: readNativeUpdateChannel()");
+    expect(source).toContain('from "@mobile/config/distributionChannel"');
   });
 
   it("applyOtaUpdateIfAvailable > given check throws > then skips without crashing", async () => {

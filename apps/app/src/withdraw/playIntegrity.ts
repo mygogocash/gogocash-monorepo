@@ -2,6 +2,10 @@ import { Platform } from "react-native";
 
 import { ApiError } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
+import {
+  isDappStoreUpdateChannel,
+  readNativeUpdateChannel,
+} from "@mobile/config/distributionChannel";
 import { playIntegrityErrorMessages } from "@mobile/i18n/toastMessages";
 import { captureHandledException } from "@mobile/observability/client";
 import type { WithdrawBaseClient } from "@mobile/withdraw/api";
@@ -51,6 +55,12 @@ export type PlayIntegrityHeaders = {
 
 export type PlayIntegrityDeps = {
   platformOS?: string;
+  /**
+   * Native expo-updates channel; defaults to the binary's own. On the Solana
+   * dApp Store channels (#2995) the app is not distributed by Play, so it asks
+   * for no token and shows no Play dialog.
+   */
+  updateChannel?: string;
   loadNativeModule?: () => PlayIntegrityModule | null;
   reportFailure?: (error: Error, context: Record<string, unknown>) => void;
   challengeTimeoutMs?: number;
@@ -140,6 +150,8 @@ function loadDefaultNativeModule(): PlayIntegrityModule | null {
 function resolveDeps(deps: PlayIntegrityDeps) {
   return {
     platformOS: deps.platformOS ?? Platform.OS,
+    updateChannel:
+      "updateChannel" in deps ? deps.updateChannel : readNativeUpdateChannel(),
     loadNativeModule: deps.loadNativeModule ?? loadDefaultNativeModule,
     reportFailure: deps.reportFailure ?? captureHandledException,
     challengeTimeoutMs: deps.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS,
@@ -302,6 +314,10 @@ export async function getPlayIntegrityHeaders(
   };
 
   try {
+    // Off Play: no challenge (so no unused nonce), no bridge, no diagnostics.
+    if (isDappStoreUpdateChannel(resolved.updateChannel)) {
+      return noHeaders();
+    }
     const bridge = loadAndroidBridge(resolved.platformOS, resolved.loadNativeModule);
     if (!bridge) {
       return noHeaders();
@@ -438,6 +454,9 @@ export async function maybeShowPlayIntegrityRemediation(
     }
 
     const resolved = resolveDeps(deps);
+    if (isDappStoreUpdateChannel(resolved.updateChannel)) {
+      return false;
+    }
     const bridge = loadAndroidBridge(resolved.platformOS, resolved.loadNativeModule);
     if (!bridge) {
       return false;

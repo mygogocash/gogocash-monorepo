@@ -5,10 +5,14 @@ import { describe, expect, it } from "vitest";
 
 const appConfigPath = resolve(__dirname, "../../app.config.js");
 
-function evaluateUpdatesConfig(buildProfile: string): {
+type UpdatesConfig = {
   enabled?: boolean;
   url?: string;
-} {
+  checkAutomatically?: string;
+  fallbackToCacheTimeout?: number;
+};
+
+function evaluateUpdatesConfig(buildProfile: string): UpdatesConfig {
   const script = [
     "const createConfig = require(process.argv[1]);",
     "const config = createConfig({ config: {} });",
@@ -23,8 +27,19 @@ function evaluateUpdatesConfig(buildProfile: string): {
       EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
     },
   });
-  return JSON.parse(output) as { enabled?: boolean; url?: string };
+  return JSON.parse(output) as UpdatesConfig;
 }
+
+const easBuildProfiles = Object.keys(
+  (
+    JSON.parse(readFileSync(resolve(__dirname, "../../eas.json"), "utf8")) as {
+      build: Record<string, unknown>;
+    }
+  ).build,
+);
+
+/** #2995: own channel, no OTA. Every other lane keeps checking on load. */
+const DAPP_STORE_BUILD_PROFILES = ["production-dappstore", "dappstore-devnet"];
 
 describe("expo updates config > app.config.js", () => {
   const configSource = readFileSync(
@@ -41,7 +56,6 @@ describe("expo updates config > app.config.js", () => {
     expect(configSource).toContain("updates:");
     expect(configSource).toContain("https://u.expo.dev/");
     expect(configSource).toContain("EXPO_PUBLIC_EAS_PROJECT_ID");
-    expect(configSource).toContain('checkAutomatically: "ON_LOAD"');
     expect(configSource).toContain("fallbackToCacheTimeout: 0");
   });
 
@@ -56,10 +70,42 @@ describe("expo updates config > app.config.js", () => {
     });
   });
 
-  it.each(["production", "production-closed", "production-gogopass-preview"])(
-    "keeps OTA enabled for the distinct %s profile",
+  it.each([
+    "production",
+    "production-closed",
+    "production-gogopass-preview",
+    ...DAPP_STORE_BUILD_PROFILES,
+  ])("keeps OTA enabled for the distinct %s profile", (buildProfile) => {
+    expect(evaluateUpdatesConfig(buildProfile).enabled).toBe(true);
+  });
+
+  it("checks for updates on load in every non-dApp Store eas.json profile and with no profile", () => {
+    const profiles = easBuildProfiles.filter(
+      (name) => !DAPP_STORE_BUILD_PROFILES.includes(name),
+    );
+    expect(profiles.length).toBeGreaterThanOrEqual(11);
+    for (const buildProfile of [...profiles, ""]) {
+      expect(
+        evaluateUpdatesConfig(buildProfile),
+        `${buildProfile || "(no profile)"}`,
+      ).toMatchObject({
+        enabled: buildProfile !== "production-gogopass",
+        checkAutomatically: "ON_LOAD",
+        fallbackToCacheTimeout: 0,
+      });
+    }
+  });
+
+  it.each(DAPP_STORE_BUILD_PROFILES)(
+    "%s keeps updates enabled (so the channel is reported) but never checks automatically",
     (buildProfile) => {
-      expect(evaluateUpdatesConfig(buildProfile).enabled).toBe(true);
+      expect(easBuildProfiles).toContain(buildProfile);
+      expect(evaluateUpdatesConfig(buildProfile)).toEqual({
+        enabled: true,
+        url: "https://u.expo.dev/0039c25f-f88e-491d-8da9-85b8d6e66558",
+        checkAutomatically: "NEVER",
+        fallbackToCacheTimeout: 0,
+      });
     },
   );
 });
