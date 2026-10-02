@@ -93,6 +93,19 @@ jobs:
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "SCCACHE_DIRECT=true" >> "$GITHUB_ENV"
 
+      - name: Give the Gradle daemon enough heap for R8
+        run: |
+          set -euo pipefail
+          # The project's gradle.properties template pins -Xmx2048m, and R8
+          # (:app:minifyReleaseWithR8) exhausts it: the daemon stopped with "the
+          # JVM garbage collector is thrashing" (run 5gn3wqtjml). The
+          # ORG_GRADLE_PROJECT_org.gradle.jvmargs env below only sets a project
+          # property, not the daemon's JVM args. GRADLE_USER_HOME's
+          # gradle.properties outranks the project's file.
+          mkdir -p "${HOME}/.gradle"
+          echo 'org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' >> "${HOME}/.gradle/gradle.properties"
+          grep '^org\.gradle\.jvmargs=' "${HOME}/.gradle/gradle.properties"
+
       - name: EAS build --local (Android)
         working-directory: apps/app
         env:

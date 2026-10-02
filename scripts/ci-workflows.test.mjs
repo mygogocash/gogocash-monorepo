@@ -992,6 +992,24 @@ test('native-android.yml installs the Android SDK packages the app compiles agai
   assert.ok(packages.some((p) => p.startsWith('ndk;')), 'setup-android must install the NDK');
 });
 
+test('native-android.yml gives the Gradle daemon enough heap for R8 (#2993)', () => {
+  // Run 5gn3wqtjml died in :app:minifyReleaseWithR8 with "the JVM garbage
+  // collector is thrashing" at the project template's 2 GiB. The
+  // ORG_GRADLE_PROJECT_org.gradle.jvmargs env only sets a project property;
+  // the daemon reads its JVM args from gradle.properties, and the one in
+  // GRADLE_USER_HOME outranks the project's file.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const write = body.match(
+    /org\.gradle\.jvmargs=-Xmx(\d+)g[^\n]*>>\s*"\$\{HOME\}\/\.gradle\/gradle\.properties"/,
+  );
+  assert.ok(write, 'native-android.yml must write org.gradle.jvmargs into ${HOME}/.gradle/gradle.properties');
+  assert.ok(Number(write[1]) >= 6, `the daemon needs at least 6 GiB for R8; got ${write[1]} GiB`);
+  assert.ok(
+    body.indexOf(write[0]) < body.indexOf('eas build --local'),
+    'the heap must be raised before eas build --local runs',
+  );
+});
+
 test('native-android.yml runs eas build --local on 8-CPU Depot without leaking tokens', () => {
   const body = stripComments(read(NATIVE_ANDROID));
   assert.match(body, /runs-on:\s*depot-ubuntu-24\.04-8/, 'native Android needs 8-CPU Depot');
