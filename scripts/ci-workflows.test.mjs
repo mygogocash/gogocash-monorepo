@@ -598,6 +598,7 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     'scripts/security-issue-1058.test.mjs',
     'scripts/gitleaks-baseline.test.mjs',
     'scripts/image-size-reachability.test.mjs',
+    'scripts/node-forge-reachability.test.mjs',
     'scripts/dependabot-dos-sep2026.test.mjs',
   ]) {
     assert.match(securityScript, new RegExp(file.replaceAll('.', '\\.')), `test:security must run ${file}`);
@@ -611,6 +612,7 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     String.raw`\^scripts/security-issue-1058`,
     String.raw`\^scripts/gitleaks-baseline`,
     String.raw`\^scripts/image-size-reachability`,
+    String.raw`\^scripts/node-forge-reachability`,
     String.raw`\^scripts/dependabot-dos-sep2026`,
     String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
     String.raw`\^docs/secret-rotation-539\\\.md\$`,
@@ -1448,8 +1450,15 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * The two no-fix image-size acceptances (CVE-2025-71329 / CVE-2025-71330)
  * were retired 2026-09-09: metro@0.84.5 dropped image-size, so the 1.2.1
  * purls are gone from the lock. Empty is the goal state.
+ *
+ * 2026-10-02: CVE-2026-85393 (GHSA-86w9-cpqp-85rv, node-forge <= 1.4.0) has
+ * no fixed release, and 1.4.0 is the latest. The exact-version acceptance is
+ * bounded to Expo developer and build tooling and expires 2026-10-16; its
+ * reachability is re-derived by scripts/node-forge-reachability.test.mjs.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
@@ -1608,6 +1617,7 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
     const workflowContract = block.indexOf('node --test scripts/ci-workflows.test.mjs');
     const assetGuard = block.indexOf('scripts/image-asset-magic-bytes.test.mjs');
     const reachability = block.indexOf('scripts/image-size-reachability.test.mjs');
+    const forgeReachability = block.indexOf('scripts/node-forge-reachability.test.mjs');
     const boundaryIndex = block.indexOf(boundary);
     assert.ok(workflowContract >= 0, `${label} must validate the exact Trivy exception contract`);
     assert.ok(assetGuard >= 0, `${label} must reject dangerous image magic bytes`);
@@ -1616,6 +1626,8 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
     assert.ok(workflowContract < boundaryIndex, `${label} must validate exceptions before ${boundary}`);
     assert.ok(assetGuard < boundaryIndex, `${label} must validate image inputs before ${boundary}`);
     assert.ok(reachability < boundaryIndex, `${label} must re-derive image-size reachability before ${boundary}`);
+    assert.ok(forgeReachability >= 0, `${label} must re-derive node-forge waiver reachability`);
+    assert.ok(forgeReachability < boundaryIndex, `${label} must re-derive node-forge reachability before ${boundary}`);
   }
 
   const dockerCache = read(DOCKER_CACHE);

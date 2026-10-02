@@ -1,4 +1,34 @@
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-85393
+    purls:
+      - "pkg:npm/node-forge@1.4.0"
+    expired_at: 2026-10-16
+    statement: >-
+      Security/CTO reviewed 2026-10-02 for GHSA-86w9-cpqp-85rv: node-forge's
+      RSA PKCS#1 v1.5 signature verification accepts extra nested
+      DigestAlgorithm elements, so a crafted signature can verify. There is no
+      fixed release: the advisory covers every version through 1.4.0, which
+      is the latest, and @expo/code-signing-certificates@0.0.7 (latest) still
+      depends on node-forge ^1.4.0.
+
+      Reachability derived from package-lock.json: the only copy is
+      pkg:npm/node-forge@1.4.0, required by @expo/cli and
+      @expo/code-signing-certificates, which @expo/cli and expo-updates use
+      only in developer and build tooling (iOS certificate parsing for
+      `expo run:ios`, and the expo-updates codesigning CLI). Neither app
+      enables expo-updates code signing (no codeSigningCertificate in
+      apps/app or apps/admin-native app.config.js), so no update manifest
+      signature is verified with node-forge, and the app's JavaScript runtime
+      does not import it. No apps/api or apps/admin code imports it. The
+      mechanical pins live in scripts/node-forge-reachability.test.mjs.
+
+      Residual risk accepted: a forged signature could pass node-forge
+      verification inside local or CI Expo tooling. No member, partner or
+      money-path input reaches it. Re-review by 2026-10-16, or immediately if
+      node-forge publishes a fix, a dependent changes, or expo-updates code
+      signing is enabled. Replace the entry with an override pin once a fixed
+      version clears min-release-age=7; do not extend it without re-deriving
+      reachability.
 
 # Empty is the goal state.
 #
