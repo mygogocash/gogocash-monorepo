@@ -29,6 +29,10 @@
 //     brace-expansion < 1.1.20 / 2.1.6 / 5.0.11 (CVE-2026-102276/-102278)
 //     undici < 6.28.1                 (CVE-2026-19534)
 //     @grpc/grpc-js < 1.14.5          (CVE-2026-101916)
+//   Dependabot 2026-10-01:
+//     #122 piscina < 4.9.4            (GHSA-67c8-pqhq-4rmx / CVE-2026-102992)
+//     #121 basic-ftp < 6.2.1          (GHSA-c475-qrg2-pj4r / CVE-2026-102990)
+//     #113 @xhmikosr/decompress < 11.1.4 (GHSA-hrh2-vp3x-79xf / CVE-2026-101894)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -755,6 +759,44 @@ test("lockfile > @grpc/grpc-js > every copy is >= 1.14.5 (CVE-2026-101916)", () 
     stale,
     [],
     "@grpc/grpc-js below 1.14.5 — CVE-2026-101916 (authentication bypass via improper peer certificate validation). Keep the root override",
+  );
+});
+
+test("lockfile > piscina > every copy is >= 4.9.4 (Dependabot #122)", () => {
+  const stale = lockEntriesFor("piscina").filter(
+    ({ version }) => compareVersions(version, "4.9.4") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "piscina below 4.9.4 — CVE-2026-102992 (prototype-pollution gadget in ThreadPool options allows code execution). @swc/cli's ^4.3.1 admits the fix: npm update piscina --package-lock-only",
+  );
+});
+
+test("lockfile > basic-ftp > every copy is >= 6.2.1 (Dependabot #121)", () => {
+  // get-uri (firebase-tools > proxy-agent > pac-proxy-agent) still declares
+  // ^5.3.1 and the 5.x line has no fix, so a root override crosses the major.
+  // get-uri only calls access, lastMod, list, downloadTo and close, which 6.x
+  // keeps; 6.0.0's one breaking change refuses separate transfer hosts (FTP
+  // bounce protection), and get-uri never asks for them.
+  const stale = lockEntriesFor("basic-ftp").filter(
+    ({ version }) => compareVersions(version, "6.2.1") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "basic-ftp below 6.2.1 — CVE-2026-102990 (quadratic-time directory-listing parse). Keep the root override; a caret on get-uri cannot reach the fix",
+  );
+});
+
+test("lockfile > @xhmikosr/decompress > every copy is >= 11.1.4 (Dependabot #113)", () => {
+  const stale = lockEntriesFor("@xhmikosr/decompress").filter(
+    ({ version }) => compareVersions(version, "11.1.4") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "@xhmikosr/decompress below 11.1.4 — CVE-2026-101894 (path traversal through a symlink chain). @xhmikosr/downloader's ^11.1.3 admits the fix: npm update @xhmikosr/decompress --package-lock-only",
   );
 });
 
