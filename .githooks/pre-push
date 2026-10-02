@@ -106,6 +106,17 @@ touched '^packages/admin-mcp/' && MCP=1
 PACKAGES=0
 touched '^packages/' && PACKAGES=1
 
+# ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
+# use a recording fake database, so they are cheap; the rs0 suites need a
+# replica set and are run by hand (see apps/ops-run/README.md). The ledger
+# checker is listed because ledger-draft.test.ts validates against it, and
+# packages/tsconfig because the workspace extends its base config.
+OPS_RUN=0
+touched '^apps/ops-run/' && OPS_RUN=1
+touched '^scripts/check-migration-ledger\.mjs$' && OPS_RUN=1
+touched '^packages/tsconfig/' && OPS_RUN=1
+touched "$ROOT_CONFIG" && OPS_RUN=1
+
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs
 # the same suite (CI / delivery scripts · guards), but this local gate fails
@@ -180,6 +191,8 @@ if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
 else
   API=0; APP=0; ADMIN=0; ADMIN_NATIVE=0
   touched '^apps/api/' && API=1
+  # An api parity spec pins the ops-run purge manifest to the reviewed API script (#3042).
+  touched '^apps/ops-run/manifests/' && API=1
   touched '^apps/app/' && APP=1
   touched '^apps/admin/' && ADMIN=1
   touched '^apps/admin-native/' && ADMIN_NATIVE=1
@@ -245,6 +258,11 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · money tests'                npm run test -w @gogocash/money
   run 'pkg  · db typecheck'               npm run typecheck -w @gogocash/db
   run 'pkg  · db tests'                   npm run test -w @gogocash/db
+fi
+
+if [ "$OPS_RUN" = 1 ]; then
+  run 'ops  · ops-run typecheck' npm run typecheck -w @gogocash/ops-run
+  run 'ops  · ops-run tests'     npm run test -w @gogocash/ops-run
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then

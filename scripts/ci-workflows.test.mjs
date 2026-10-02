@@ -881,6 +881,60 @@ test('pre-push runs the standalone packages suites', () => {
   }
 });
 
+test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
+  // ops-run is the only path for Gate-2 database writes, so its refusal
+  // tests must run on every change to it. A mistyped filter output yields a
+  // permanently skipped job, and ci-gate's `if: always()` reads skipped as
+  // green, so the output, the filter, the job and the gate are pinned together.
+  const ci = stripComments(read(CI));
+  assert.match(ci, /opsRun: \$\{\{ steps\.filter\.outputs\.opsRun \}\}/);
+  const filter = /^\s{12}opsRun:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(filter, 'ci.yml must define an opsRun path filter');
+  assert.match(filter[1], /- 'apps\/ops-run\/\*\*'/);
+  // ledger-draft.test.ts validates its output with the #3043 checker, so a
+  // change to the checker alone must still run these tests.
+  assert.match(filter[1], /- 'scripts\/check-migration-ledger\.mjs'/);
+
+  const job = jobBlock(ci, 'ops-run');
+  assert.match(
+    job,
+    /if: needs\.changes\.outputs\.opsRun == 'true' \|\| needs\.changes\.outputs\.packages == 'true' \|\| needs\.changes\.outputs\.root == 'true'/,
+  );
+  assert.match(job, /npm run typecheck -w @gogocash\/ops-run/);
+  assert.match(job, /npm run test -w @gogocash\/ops-run/);
+  // The rs0 suites need a replica set; ci.yml stays lean (no `image: mongo`).
+  assert.doesNotMatch(job, /test:rs0/);
+  const gate = jobBlock(read(CI), 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('ops-run'), 'ci-gate must require the ops-run job');
+  assert.ok(gateResultReferences(gate).includes('ops-run'), 'ci-gate must inspect the ops-run job result');
+
+  // pre-push runs `set -eu`, so OPS_RUN must be initialised before any use.
+  const hook = stripComments(read(PRE_PUSH));
+  assert.match(hook, /^OPS_RUN=0$/m);
+  assert.match(hook, /touched '\^apps\/ops-run\/' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^scripts\/check-migration-ledger\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^packages\/tsconfig\/' && OPS_RUN=1/);
+  assert.match(hook, /touched "\$ROOT_CONFIG" && OPS_RUN=1/);
+  assert.match(hook, /npm run typecheck -w @gogocash\/ops-run/);
+  assert.match(hook, /npm run test -w @gogocash\/ops-run/);
+
+  // apps/api/src/migration/ops-run-purge-manifest.parity.spec.ts pins the purge
+  // manifest to the reviewed API script, so a manifest-only change must still
+  // run the api specs, in CI (the api filter) and in pre-push (API=1).
+  const api = /^\s{12}api:\n((?:\s{14}.*\n)+)/m.exec(read(CI));
+  assert.ok(api, 'ci.yml must define an api path filter');
+  assert.match(api[1], /- 'apps\/ops-run\/manifests\/\*\*'/);
+  assert.match(
+    hook,
+    /touched '\^apps\/api\/' && API=1\n(?:[ \t]*\n)*[ \t]*touched '\^apps\/ops-run\/manifests\/' && API=1/,
+    'pre-push must set API=1 for a manifest change, next to the apps/api rule',
+  );
+
+  // knip treats the binary as an entry, so an unwired export still fails dead-code.
+  const knip = JSON.parse(read('knip.json'));
+  assert.ok(knip.workspaces['apps/ops-run']?.entry?.includes('bin/ops-run.ts'), 'knip must enter ops-run at bin/ops-run.ts');
+});
+
 test('the float8::numeric migration-SQL ban runs in a gate (#3047)', () => {
   // No migration SQL is tracked yet, so a ban that nothing runs would stay
   // green until the first lossy cast shipped. Repo-wide, not path-filtered:
