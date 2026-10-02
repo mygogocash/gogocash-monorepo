@@ -682,6 +682,55 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     await apply("f_money_mixed", sql);
   });
 
+  it("keeps a money string in <f>_text beside a derived numeric column (§4)", async () => {
+    const ON_CHAIN = { scale: 0, scale_kind: "on-chain" } as const;
+    const { sql, deferred } = emitContract(
+      contract("money_strings", [
+        OBJECT_ID,
+        path(["authorization_amount_atomic"], ["string"], { money: ON_CHAIN }),
+        path(["lines"], ["array"]),
+        path(["lines", "*", "amount"], ["string"], { money: MONEY }),
+        path(["min_spend"], ["string"], { money: MONEY }),
+        path(["mixed_amount"], ["double", "int", "string"], { money: MONEY }),
+      ]),
+      { schema: "f_money_text" },
+    );
+    expect(sql).toContain(
+      `  "authorization_amount_atomic_text" text,\n  "authorization_amount_atomic" numeric(78,0),\n`,
+    );
+    expect(sql).toContain(`  "min_spend_text" text,\n  "min_spend" numeric,\n`);
+    expect(sql).toContain(
+      `  "mixed_amount__t" smallint,\n  "mixed_amount_text" text,\n  "mixed_amount" numeric,\n`,
+    );
+    expect(sql).toContain(`  "amount_text" text,\n  "amount" numeric,\n`);
+    expect(deferred).toContain(
+      `[money-text] money authorization_amount_atomic: the original string is kept in "authorization_amount_atomic_text"; "authorization_amount_atomic" is derived from it in #3025 (§4)`,
+    );
+    expect(deferred).toContain(
+      `[money-text] money lines.*.amount: the original string is kept in "amount_text"; "amount" is derived from it in #3025 (§4)`,
+    );
+    await apply("f_money_text", sql);
+  });
+
+  it("notes the unverified key width of a text primary key", () => {
+    const text = emitContract(
+      contract("scheduler_heartbeats_width", [path(["_id"], ["string"])]),
+      { schema: "f_pk_width" },
+    );
+    const raw = emitContract(
+      rawOnly("rate_limit_hits", "apps/api/src/auth/mongo-rate-limit.store.ts"),
+      { schema: "f_pk_width" },
+    );
+    const objectId = emitContract(contract("ids_only", [OBJECT_ID]), {
+      schema: "f_pk_width",
+    });
+    const line =
+      "[key-width] primary key _id: key width unverified; the census must show max _id bytes < 2704 (§4.1)";
+    expect(text.deferred).toContain(line);
+    expect(raw.deferred).toContain(line);
+    expect(objectId.deferred).not.toContain(line);
+  });
+
   it("starts every deferred line with a bracketed reason code", () => {
     const { deferred } = emitContract(
       contract(

@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 import {
-  BUMP_COMMAND,
+  REGENERATE_COMMANDS,
   buildCodeContracts,
   diffPlan,
   planContracts,
@@ -65,7 +65,7 @@ function main(argv: readonly string[]): number {
         process.stderr.write(`data-contracts: stale ${file}\n`);
       }
       process.stderr.write(
-        `data-contracts: run ${BUMP_COMMAND} and commit the result\n`,
+        `data-contracts: run ${REGENERATE_COMMANDS} and commit the result\n`,
       );
       return 1;
     }
@@ -88,10 +88,12 @@ function main(argv: readonly string[]): number {
 try {
   process.exitCode = main(process.argv.slice(2));
 } catch (error) {
-  const code =
+  // Coded errors carry file paths, entry indexes and schema keys, never a
+  // document value (nothing here reads a database), so they print in full.
+  const message =
     error instanceof Error && /^[A-Z][A-Z0-9_]+(?: |$)/.test(error.message)
-      ? error.message.split(' ')[0]
-      : 'UNEXPECTED_FAILURE';
-  process.stderr.write(`data-contracts failed: ${code}\n`);
+      ? error.message
+      : `UNEXPECTED_FAILURE ${error instanceof Error ? error.name : typeof error}`;
+  process.stderr.write(`data-contracts failed: ${message}\n`);
   process.exitCode = 1;
 }

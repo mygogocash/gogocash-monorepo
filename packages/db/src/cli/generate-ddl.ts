@@ -27,6 +27,7 @@ import {
   DomainError,
   parseDomains,
   resolveDomain,
+  splitLines,
   staleOverrides,
 } from "../ddl/domains.ts";
 import { validateContract } from "../validate-contract.ts";
@@ -129,6 +130,7 @@ export function buildDraft(
   )) {
     const schema = resolveDomain(contract, domains);
     const emitted = emitContract(contract, { schema });
+    emitted.deferred.push(...splitLines(contract, schema, domains));
     for (const relation of emitted.relations) {
       const key = `${schema}.${relation.toLowerCase()}`;
       const owner = relations.get(key);

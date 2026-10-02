@@ -29,6 +29,8 @@ npm run generate:data-contracts -w gogocash-api -- --bump
 npm run generate:ddl -w @gogocash/db
 ```
 
+The drift sweep's failure message prints exactly these two commands.
+
 `--bump` regenerates every contract. A collection whose contract changed gets
 the next `contract_version` and a new history entry; a new collection starts at
 1; a removed one loses its file. Commit the contract diff, the fingerprints and
@@ -102,6 +104,14 @@ draft follows plan §4 and §4.1, with these choices:
   every code-declared unique, until #3033 and D0 confirm them live. Uniques over
   Mixed or multi-typed text paths are always deferred (`[unique-mixed]`,
   `[unique-multi-type]`).
+- **Money stored as a string** keeps the original in `<f>_text` with a derived
+  `numeric` (`numeric(78,0)` for on-chain base units) beside it, as plan §4
+  maps decimal and atomic strings (`[money-text]`).
+- **Split tables** (`users`, whose money group flips at W7, and `offers`, whose
+  `extra_point` does) are recorded in `domains.json` `splits`; the draft lists
+  them as `[split-table]`, and the per-group metadata columns come in #3026.
+- **Text primary keys** (string and multi-typed `_id`) get a `[key-width]` line:
+  Postgres rejects btree entries over 2704 bytes and Mongo does not.
 - **Non-money subdocument arrays stay `jsonb`** (`[subdocument-array]`); child
   tables wait for D0 to show their shape. Money arrays get a child table with
   every scalar leaf.

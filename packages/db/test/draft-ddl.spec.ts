@@ -192,6 +192,42 @@ describe("generate:ddl CLI", () => {
     }
   });
 
+  it("records a split table's other field groups as a deferred line, and refuses a split naming no field", () => {
+    const ws = workspace({
+      ...DOMAINS,
+      schemas: { ...DOMAINS.schemas, money_core: "W7" },
+      splits: { users: { money_core: ["email"] } },
+    });
+    try {
+      ws.write("users", users());
+      expect(run(ws.args()).code).toBe(0);
+      const deferred = readFileSync(
+        join(ws.dir, "draft", "deferred-constraints.md"),
+        "utf8",
+      );
+      expect(deferred).toContain(
+        "- [split-table] collection users: email belong to money_core (W7) while the table is in identity (W4); per-group _null_present, _row_hash and _src_ts columns come in #3026 (§4)",
+      );
+    } finally {
+      ws.cleanup();
+    }
+    const stale = workspace({
+      ...DOMAINS,
+      schemas: { ...DOMAINS.schemas, money_core: "W7" },
+      splits: { users: { money_core: ["no_such_field"] } },
+    });
+    try {
+      stale.write("users", users());
+      const result = run(stale.args());
+      expect(result.code).toBe(2);
+      expect(result.err[0]).toMatch(
+        /DOMAINS_INVALID split users names no top-level field no_such_field/,
+      );
+    } finally {
+      stale.cleanup();
+    }
+  });
+
   it("rejects unknown arguments", () => {
     expect(run(["--write-everywhere"]).code).toBe(2);
   });

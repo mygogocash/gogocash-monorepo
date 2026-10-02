@@ -15,6 +15,13 @@ export interface Domains {
   readonly modules: Readonly<Record<string, string>>;
   /** Collection to a schema name, ahead of any module rule. */
   readonly collections: Readonly<Record<string, string>>;
+  /**
+   * Split tables (plan §4): a collection whose fields flip in more than one
+   * wave, mapped from each other group's schema to its top-level fields.
+   */
+  readonly splits?: Readonly<
+    Record<string, Readonly<Record<string, readonly string[]>>>
+  >;
 }
 
 export class DomainError extends Error {
@@ -50,7 +57,7 @@ export function parseDomains(value: unknown): Domains {
   for (const key of Object.keys(doc)) {
     if (
       !key.startsWith("_") &&
-      !["version", "schemas", "modules", "collections"].includes(key)
+      !["version", "schemas", "modules", "collections", "splits"].includes(key)
     ) {
       fail(`unknown key ${key}`);
     }
@@ -80,6 +87,35 @@ export function parseDomains(value: unknown): Domains {
     for (const [key, schema] of Object.entries(map as Record<string, string>)) {
       if (!Object.prototype.hasOwnProperty.call(schemas, schema)) {
         fail(`${kind} ${key} maps to undeclared schema ${schema}`);
+      }
+    }
+  }
+  const splits = doc.splits ?? {};
+  if (typeof splits !== "object" || splits === null || Array.isArray(splits)) {
+    fail("splits must map collections to field groups");
+  }
+  for (const [collection, groups] of Object.entries(
+    splits as Record<string, unknown>,
+  )) {
+    if (
+      typeof groups !== "object" ||
+      groups === null ||
+      Array.isArray(groups)
+    ) {
+      fail(`split ${collection} must map schemas to field lists`);
+    }
+    for (const [schema, fields] of Object.entries(
+      groups as Record<string, unknown>,
+    )) {
+      if (!Object.prototype.hasOwnProperty.call(schemas, schema)) {
+        fail(`split ${collection} names undeclared schema ${schema}`);
+      }
+      if (
+        !Array.isArray(fields) ||
+        fields.length === 0 ||
+        !fields.every((field) => typeof field === "string" && field !== "")
+      ) {
+        fail(`split ${collection} group ${schema} must list fields`);
       }
     }
   }
@@ -121,7 +157,40 @@ export function staleOverrides(
   domains: Domains,
   collections: ReadonlySet<string>,
 ): string[] {
-  return Object.keys(domains.collections)
+  return [
+    ...Object.keys(domains.collections),
+    ...Object.keys(domains.splits ?? {}),
+  ]
     .filter((collection) => !collections.has(collection))
     .sort();
+}
+
+/**
+ * One deferred line per other field group of a split table. Every listed
+ * field must be a top-level field of the contract, so the split cannot go
+ * stale silently.
+ */
+export function splitLines(
+  contract: Contract,
+  schema: string,
+  domains: Domains,
+): string[] {
+  const collection = contract.namespace.collection;
+  const groups = domains.splits?.[collection];
+  if (groups === undefined) return [];
+  const fields = new Set(
+    contract.paths
+      .filter((path) => path.segments.length === 1)
+      .map((path) => path.segments[0]!),
+  );
+  return Object.entries(groups).map(([group, names]) => {
+    const missing = names.filter((name) => !fields.has(name));
+    if (missing.length > 0) {
+      throw new DomainError(
+        "DOMAINS_INVALID",
+        `split ${collection} names no top-level field ${missing.join(", ")}`,
+      );
+    }
+    return `[split-table] collection ${collection}: ${[...names].sort().join(", ")} belong to ${group} (${domains.schemas[group]}) while the table is in ${schema} (${domains.schemas[schema]}); per-group _null_present, _row_hash and _src_ts columns come in #3026 (§4)`;
+  });
 }
