@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -496,6 +503,24 @@ describe('raw collection sites in the repository (#3044)', () => {
   it('covers every dynamic site with the committed allowlist', () => {
     const { findings } = checkAllowlist(sites, loadRawAllowlist(REPO_ROOT));
     expect(findings).toEqual([]);
+  });
+
+  it('skips the capture probes, which only ever touch a throwaway replica set', () => {
+    // scripts/migration/capture-probes writes synthetic collections on a
+    // loopback replica set its harness proves is throwaway (#3045); those
+    // names must never become contracts.
+    const probes = join(REPO_ROOT, 'scripts/migration/capture-probes');
+    const callsCollection = readdirSync(probes)
+      .filter((name) => name.endsWith('.mjs'))
+      .some((name) =>
+        readFileSync(join(probes, name), 'utf8').includes('.collection('),
+      );
+    expect(callsCollection).toBe(true);
+    expect(
+      sites.filter((site) =>
+        site.file.startsWith('scripts/migration/capture-probes/'),
+      ),
+    ).toEqual([]);
   });
 
   it('never reaches names or files that only test code uses', () => {

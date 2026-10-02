@@ -104,6 +104,14 @@ const SCAN_ROOTS: readonly {
 
 const EXCLUDED_FILE = /\.spec\.ts$|\.test\.[^/]+$/;
 
+/**
+ * The #3045 capture probes create synthetic namespaces on a throwaway
+ * loopback replica set (the harness refuses any other target), so their
+ * `.collection()` sites never name a real collection and must not become
+ * contracts or allowlist entries.
+ */
+const EXCLUDED_DIR = 'scripts/migration/capture-probes/';
+
 export type AstNode = { type: string; [key: string]: unknown };
 type Span = { start: number; end: number };
 
@@ -582,6 +590,7 @@ export function scanCollectionSites(repoRoot: string): CollectionSite[] {
       const source = readFileSync(path, 'utf8');
       if (!source.includes('collection')) continue;
       const file = relative(repoRoot, path).split(sep).join('/');
+      if (file.startsWith(EXCLUDED_DIR)) continue;
       let parsed: ParsedFile;
       try {
         parsed = parseSource(path, source);
