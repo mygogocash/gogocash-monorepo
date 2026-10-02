@@ -16,6 +16,8 @@ import {
 } from './schemas/solana-rail-state.schema';
 
 const HALT_ID = 'halt';
+/** Bounded retries of step 1 + step 2 when a clear races the set (§7.8). */
+const MAX_SET_ATTEMPTS = 3;
 
 export interface SolanaHaltCauseRecord extends SolanaHaltCauseInput {
   /** Which setter recorded it, e.g. `config_pin_check`, `sender`. */
@@ -66,22 +68,30 @@ export class SolanaHaltLatchService {
       set_by: input.setBy,
     };
 
-    let outcome: SolanaHaltRecordResult;
-    if (await this.setFirstCause(cause)) {
-      outcome = { recorded: true, first: true };
-    } else if (await this.addFurtherCause(cause)) {
-      outcome = { recorded: true, first: false };
-    } else if (!(await this.latchIsSetOnReRead())) {
-      // Zero matched and the latch reads clear: it was cleared between the
-      // two steps, so step 1 runs once more (and step 2 once, if it lost
-      // again). No loop beyond that.
+    let outcome: SolanaHaltRecordResult | undefined;
+    for (
+      let attempt = 0;
+      attempt < MAX_SET_ATTEMPTS && !outcome;
+      attempt += 1
+    ) {
       if (await this.setFirstCause(cause)) {
         outcome = { recorded: true, first: true };
-      } else {
-        outcome = { recorded: await this.addFurtherCause(cause), first: false };
+      } else if (await this.addFurtherCause(cause)) {
+        outcome = { recorded: true, first: false };
+      } else if (await this.causeIsLive(cause.key)) {
+        // Zero matched because this key is already a live cause.
+        outcome = { recorded: false, first: false };
       }
-    } else {
-      outcome = { recorded: false, first: false };
+      // Otherwise a clear ran between the two steps, and possibly another
+      // cause re-set the latch after it. "The latch reads set" is not proof
+      // this cause was recorded (a real-Mongo race lost it that way), so go
+      // round again.
+    }
+    if (!outcome) {
+      // Neither recorded nor present after every attempt: the latch is being
+      // cleared and re-set under contention. Never report that as recorded;
+      // throw so the setter retries on its next tick.
+      throw new Error('solana_rail_halt_record_contended');
     }
 
     if (outcome.recorded) {
@@ -211,8 +221,12 @@ export class SolanaHaltLatchService {
     return result.matchedCount === 1;
   }
 
-  private async latchIsSetOnReRead(): Promise<boolean> {
-    const doc = await this.model.findOne({ _id: HALT_ID }).lean().exec();
-    return doc?.halted === true;
+  /** True when the latch is set and this cause key is one of its causes. */
+  private async causeIsLive(key: string): Promise<boolean> {
+    const doc = await this.model
+      .findOne({ _id: HALT_ID, halted: true, 'causes.key': key }, { _id: 1 })
+      .lean()
+      .exec();
+    return doc !== null && doc !== undefined;
   }
 }
