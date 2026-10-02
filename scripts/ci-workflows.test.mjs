@@ -438,6 +438,45 @@ test('app-web nginx runtime pins a libexpat floor past CVE-2026-93990', () => {
   }
 });
 
+test('app-web nginx runtime pins a pcre2 floor past CVE-2026-103111', () => {
+  // The app-web candidate scan failed on 772615300 (2026-10-02) with nothing in
+  // the repo changed: Trivy's database added HIGH CVE-2026-103111 (out-of-bounds
+  // write) against pcre2 10.48-r0, which nginx:alpine ships. The fixed 10.49-r0
+  // is already in Alpine v3.24 main on x86_64 and aarch64. With Images red the
+  // repin is skipped, so preview stays on the last scanned digest.
+  //
+  // Same shape as the libexpat floor: a floor changes the RUN text (so Depot
+  // cannot reuse a cached layer built before 10.49 existed) and keeps resolving
+  // when Alpine ships a later revision. Quoted, because `>` is a redirect.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"pcre2>=10\.49-r0"/,
+      `${file} runtime must upgrade pcre2 to >=10.49-r0, quoted (CVE-2026-103111)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]pcre2>=/,
+      `${file} must quote the pcre2 floor so the shell does not redirect`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/"pcre2>=10\.49-r0"/) < userNginx,
+        `${file} must upgrade pcre2 before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
