@@ -512,6 +512,7 @@ describe("openGoLinkTracked", () => {
     expect(registerXtraClick).toHaveBeenCalledWith({
       apiUrl: "https://api.example",
       offerId: 5031,
+      onFallback: expect.any(Function),
       requestIdentity: CALL_ARGS.requestIdentity,
       xtraShopId: 2422275,
     });
@@ -567,6 +568,85 @@ describe("openGoLinkTracked", () => {
       attributed: false,
       reason: "xtra_click_registration_failed",
     });
+  });
+
+  /*
+   * #3041 — `POST /involve/xtra-click` answers 504 MAINTENANCE during a
+   * maintenance window, and `registerXtraClick` classifies it as `maintenance`
+   * through `onFallback`. This branch passed no `onFallback` and always
+   * answered `xtra_click_registration_failed`, so an Xtra paste got the
+   * generic "Please try again" toast and never the maintenance sentence the
+   * mint and manual paths reach.
+   */
+  it("#3041 > given the Xtra click is refused for maintenance > then reports maintenance and opens nothing", async () => {
+    openURL.mockClear();
+    registerXtraClick.mockImplementationOnce(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: { status?: number; code?: string; retryAfterSeconds?: number },
+        ) => void;
+      } = {}) => {
+        onFallback?.("maintenance", {
+          status: 504,
+          code: "MAINTENANCE",
+          retryAfterSeconds: 60,
+        });
+        return null;
+      },
+    );
+
+    const outcome = await openGoLinkTracked(
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+        merchant_id: 103877,
+        offer_id: 5031,
+        isXtra: true,
+        xtraShopId: 2422275,
+      },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(outcome).toEqual({ attributed: false, reason: "maintenance" });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openURL).not.toHaveBeenCalled();
+    expect(mintUserTrackingLink).not.toHaveBeenCalled();
+  });
+
+  // Only maintenance is promoted. Every other classified Xtra failure keeps
+  // the reason this branch has always reported.
+  it("#3041 > given the Xtra click fails for any other classified reason > then still reports xtra_click_registration_failed", async () => {
+    registerXtraClick.mockImplementationOnce(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: { status?: number }) => void;
+      } = {}) => {
+        onFallback?.("server_error", { status: 503 });
+        return null;
+      },
+    );
+
+    const outcome = await openGoLinkTracked(
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+        merchant_id: 103877,
+        offer_id: 5031,
+        isXtra: true,
+        xtraShopId: 2422275,
+      },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(outcome).toEqual({
+      attributed: false,
+      reason: "xtra_click_registration_failed",
+    });
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   /*

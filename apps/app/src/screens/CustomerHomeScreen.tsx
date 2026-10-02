@@ -86,6 +86,7 @@ import {
   webHomeSectionOrder,
   webTopBrandCards,
 } from "@mobile/design/webDesignParity";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { normalizeSearchQuery } from "@mobile/search/searchHistoryCore";
@@ -472,6 +473,13 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
         // #1410 — not retryable: the offer cannot preserve this product, so
         // "try again" would be false. Same explanation as the result dialog.
         showToast(tc("Cashback isn't available for this shop's products yet."), {
+          durationMs: motion.duration.toastLong,
+        });
+        return;
+      }
+      if (remedy === "maintenance") {
+        // #3041 — a short maintenance window: retryable, but in minutes.
+        showToast(tc(toastErrorMessages.maintenance), {
           durationMs: motion.duration.toastLong,
         });
         return;
