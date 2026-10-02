@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-02** — [eas-profiles](./delivery/eas-profiles.md): two Solana
+  dApp Store lanes (#2995). `production-dappstore` is the listing APK, built
+  locally with its own keystore, Solana UI off; `dappstore-devnet` is the
+  internal devnet demo APK on api-preview, Solana UI on, buildable on Depot.
+  Neither takes an OTA, a Play Integrity token or GoGoPass.
+
 - **2026-09-30** [offer](./cashback/offer.md): per-offer **Shop now page**
   (`shop_now_url`, #3054). A brand-level Shop now mints the member's link to
   that product page instead of the network default, which opened TikTok's web

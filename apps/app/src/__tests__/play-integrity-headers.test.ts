@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@mobile/api/client";
 import { playIntegrityErrorMessages } from "@mobile/i18n/toastMessages";
@@ -16,6 +16,19 @@ import type {
   PlayIntegrityModule,
   PlayIntegrityTokenResult,
 } from "../../modules/play-integrity";
+
+// #2995: the real callers never pass updateChannel, so the default reader is
+// what keeps a dApp Store APK off Play Integrity. It is mocked so a case can
+// claim a channel; the default (undefined) keeps every other case in this file
+// on today's behaviour.
+const nativeChannel = vi.hoisted(() => ({
+  current: undefined as string | undefined,
+}));
+vi.mock("@mobile/config/distributionChannel", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/config/distributionChannel")>();
+  return { ...actual, readNativeUpdateChannel: () => nativeChannel.current };
+});
 
 // Obviously fake values. Real tokens and nonces never belong in fixtures.
 const FAKE_NONCE = "FAKEnonceFAKEnonceFAKEnonceFAKEnonceFAKEnon";
@@ -424,6 +437,162 @@ describe("getPlayIntegrityHeaders", () => {
       ),
     ).resolves.toEqual({ headers: {} });
     expect(reportFailure).toHaveBeenCalledOnce();
+  });
+});
+
+// #2995: dApp Store builds are not distributed by Play, so Play Integrity can
+// never verify them. They mint no nonce, load no bridge and show no Play
+// dialog; the API sees a missing token, today's off/shadow behaviour.
+describe("Play Integrity > dApp Store channels", () => {
+  const DAPP_STORE = ["production-dappstore", "dappstore-devnet"] as const;
+
+  it.each(DAPP_STORE)("%s > no challenge, no bridge, no diagnostics, no headers", async (updateChannel) => {
+    const post = challengePost();
+    const loadNativeModule = vi.fn(() =>
+      nativeReturning({ ok: true, token: FAKE_TOKEN, handle: "handle-1" }),
+    );
+    const deps = androidDeps(null, { loadNativeModule, updateChannel });
+
+    await expect(
+      getPlayIntegrityHeaders({ action: "withdraw.create", post }, deps),
+    ).resolves.toEqual({ headers: {} });
+    expect(post).not.toHaveBeenCalled();
+    expect(loadNativeModule).not.toHaveBeenCalled();
+    expect(deps.reportFailure).not.toHaveBeenCalled();
+  });
+
+  it.each(DAPP_STORE)("%s > shows no remediation dialog, even for a remediable refusal", async (updateChannel) => {
+    const native = nativeReturning();
+    const loadNativeModule = vi.fn(() => native);
+    const refusal = new ApiError(
+      playIntegrityErrorMessages.deviceNotVerified,
+      403,
+      "PLAY_INTEGRITY_FAILED",
+      undefined,
+      undefined,
+      { remediation: "GET_INTEGRITY" },
+    );
+
+    await expect(
+      maybeShowPlayIntegrityRemediation(
+        refusal,
+        { handle: "handle-1", remediable: true },
+        androidDeps(native, { loadNativeModule, updateChannel }),
+      ),
+    ).resolves.toBe(false);
+    expect(loadNativeModule).not.toHaveBeenCalled();
+    expect(native.showDialog).not.toHaveBeenCalled();
+  });
+
+  it.each(["production", undefined])("channel %s > still requests a token as before", async (updateChannel) => {
+    const native = nativeReturning({ ok: true, token: FAKE_TOKEN, handle: "handle-1" });
+    const post = challengePost();
+
+    await expect(
+      getPlayIntegrityHeaders(
+        { action: "withdraw.create", post },
+        androidDeps(native, { updateChannel }),
+      ),
+    ).resolves.toEqual({
+      handle: "handle-1",
+      headers: {
+        "X-Play-Integrity-Nonce": FAKE_NONCE,
+        "X-Play-Integrity-Token": FAKE_TOKEN,
+      },
+    });
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it.each(["production", undefined])("channel %s > still shows the remediation dialog", async (updateChannel) => {
+    const native = nativeReturning();
+    const refusal = new ApiError(
+      playIntegrityErrorMessages.deviceNotVerified,
+      403,
+      "PLAY_INTEGRITY_FAILED",
+      undefined,
+      undefined,
+      { remediation: "GET_INTEGRITY" },
+    );
+
+    await expect(
+      maybeShowPlayIntegrityRemediation(
+        refusal,
+        { handle: "handle-1" },
+        androidDeps(native, { updateChannel }),
+      ),
+    ).resolves.toBe(true);
+    expect(native.showDialog).toHaveBeenCalledWith("handle-1", 4);
+  });
+});
+
+// The production call sites (withdraw, payout methods, payout details) pass no
+// updateChannel, so these cases leave it out and let the binary's channel decide.
+describe("Play Integrity > default native channel reader", () => {
+  const DAPP_STORE = ["production-dappstore", "dappstore-devnet"] as const;
+
+  afterEach(() => {
+    nativeChannel.current = undefined;
+  });
+
+  it.each(DAPP_STORE)("%s binary > no challenge, no bridge, no headers", async (channel) => {
+    nativeChannel.current = channel;
+    const post = challengePost();
+    const loadNativeModule = vi.fn(() =>
+      nativeReturning({ ok: true, token: FAKE_TOKEN, handle: "handle-1" }),
+    );
+    const deps = androidDeps(null, { loadNativeModule });
+    expect("updateChannel" in deps).toBe(false);
+
+    await expect(
+      getPlayIntegrityHeaders({ action: "withdraw.create", post }, deps),
+    ).resolves.toEqual({ headers: {} });
+    expect(post).not.toHaveBeenCalled();
+    expect(loadNativeModule).not.toHaveBeenCalled();
+    expect(deps.reportFailure).not.toHaveBeenCalled();
+  });
+
+  it.each(DAPP_STORE)("%s binary > shows no remediation dialog", async (channel) => {
+    nativeChannel.current = channel;
+    const native = nativeReturning();
+    const loadNativeModule = vi.fn(() => native);
+    const refusal = new ApiError(
+      playIntegrityErrorMessages.deviceNotVerified,
+      403,
+      "PLAY_INTEGRITY_FAILED",
+      undefined,
+      undefined,
+      { remediation: "GET_INTEGRITY" },
+    );
+
+    await expect(
+      maybeShowPlayIntegrityRemediation(
+        refusal,
+        { handle: "handle-1", remediable: true },
+        androidDeps(native, { loadNativeModule }),
+      ),
+    ).resolves.toBe(false);
+    expect(loadNativeModule).not.toHaveBeenCalled();
+    expect(native.showDialog).not.toHaveBeenCalled();
+  });
+
+  it("production binary > still requests a token", async () => {
+    nativeChannel.current = "production";
+    const native = nativeReturning({ ok: true, token: FAKE_TOKEN, handle: "handle-1" });
+    const post = challengePost();
+
+    await expect(
+      getPlayIntegrityHeaders(
+        { action: "withdraw.create", post },
+        androidDeps(native),
+      ),
+    ).resolves.toEqual({
+      handle: "handle-1",
+      headers: {
+        "X-Play-Integrity-Nonce": FAKE_NONCE,
+        "X-Play-Integrity-Token": FAKE_TOKEN,
+      },
+    });
+    expect(post).toHaveBeenCalledOnce();
   });
 });
 

@@ -17,6 +17,7 @@ import {
 import {
   resolveGoGoPassEnabled,
   resolveGoGoPassUpsellEnabled,
+  resolveSolanaWalletMode,
 } from "@mobile/config/featureFlags";
 
 /**
@@ -58,6 +59,10 @@ const FAIL_CLOSED = new Set([
   "EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL",
   // Launch V2 overlay (owner decision 4, 2026-09-27): opt-in `=== "1"`.
   "EXPO_PUBLIC_ENABLE_LAUNCH_V2",
+  // Solana USDC withdraw ceiling (#2995): literal "1" + devnet + Android +
+  // dappstore-devnet or __DEV__. Both web Dockerfiles still pin ARG=0
+  // explicitly (dedicated test below).
+  "EXPO_PUBLIC_ENABLE_SOLANA_WALLET",
 ]);
 
 const WEB_DOCKERFILES = [
@@ -120,7 +125,19 @@ describe("EXPO_PUBLIC_ENABLE_* Docker ARG contract (#2071)", () => {
   it("lists only flags whose resolver really is fail-closed", () => {
     // A flag in FAIL_CLOSED escapes the ARG=0 check above, so its resolver must
     // treat unset (an omitted ARG) as off.
-    for (const resolve of [resolveGoGoPassEnabled, resolveGoGoPassUpsellEnabled]) {
+    const resolveSolanaWalletEnabled = (flag: string | undefined) =>
+      resolveSolanaWalletMode({
+        flag,
+        cluster: "devnet",
+        updateChannel: "dappstore-devnet",
+        isDev: false,
+        platformOS: "android",
+      }) === "enabled";
+    for (const resolve of [
+      resolveGoGoPassEnabled,
+      resolveGoGoPassUpsellEnabled,
+      resolveSolanaWalletEnabled,
+    ]) {
       expect(resolve(undefined)).toBe(false);
       expect(resolve("")).toBe(false);
       expect(resolve("1")).toBe(true);
@@ -300,3 +317,28 @@ describe.each(V2_ENGAGEMENT_FLAGS)(
     });
   },
 );
+
+/**
+ * Solana USDC withdraw ceiling (#2995). In FAIL_CLOSED, so the generic scan
+ * above skips it; this block still pins the explicit ARG=0 and the forward in
+ * both web Dockerfiles (the GoGoPass precedent). Web is hidden by platform
+ * anyway, so EXPO_PUBLIC_SOLANA_CLUSTER gets no ARG.
+ */
+describe("EXPO_PUBLIC_ENABLE_SOLANA_WALLET (fail-closed, #2995)", () => {
+  const env = "EXPO_PUBLIC_ENABLE_SOLANA_WALLET";
+
+  it.each(WEB_DOCKERFILES)("%s declares ARG=0 and forwards the flag to the bundle", (file) => {
+    const docker = readMobileFile(file);
+    expect(docker).toMatch(new RegExp(`^ARG ${env}=0$`, "m"));
+    expect(docker).toContain(`${env}=$${env}`);
+    expect(docker).not.toMatch(/^ARG EXPO_PUBLIC_SOLANA_CLUSTER/m);
+  });
+
+  it(".env.example documents the flag and cluster as commented opt-ins only", () => {
+    const example = readMobileFile(".env.example");
+    expect(example).toContain(`# ${env}=1`);
+    expect(example).toContain("# EXPO_PUBLIC_SOLANA_CLUSTER=devnet");
+    expect(example).not.toMatch(new RegExp(`^${env}=`, "m"));
+    expect(example).not.toMatch(/^EXPO_PUBLIC_SOLANA_CLUSTER=/m);
+  });
+});

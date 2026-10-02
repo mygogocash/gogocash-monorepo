@@ -18,6 +18,7 @@
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
         "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
@@ -51,6 +52,7 @@
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
         "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
@@ -83,6 +85,7 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG": "1",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
@@ -130,6 +133,7 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG": "1",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
@@ -175,6 +179,7 @@
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
         "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
@@ -206,6 +211,7 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG": "1",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
@@ -281,6 +287,35 @@
       "env": {
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
         "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
+      }
+    },
+    "production-dappstore": {
+      "extends": "production",
+      "channel": "production-dappstore",
+      "android": {
+        "buildType": "apk",
+        "credentialsSource": "local"
+      },
+      "env": {
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "0",
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a"
+      }
+    },
+    "dappstore-devnet": {
+      "extends": "preview",
+      "channel": "dappstore-devnet",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_ENABLE_SOLANA_WALLET": "1",
+        "EXPO_PUBLIC_SOLANA_CLUSTER": "devnet",
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a"
       }
     }
   },

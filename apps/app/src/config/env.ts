@@ -1,5 +1,11 @@
 import { envDefaults } from "@mobile/config/mobileAppConfig";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
+import { readNativeUpdateChannel } from "@mobile/config/distributionChannel";
+
+export {
+  DAPP_STORE_UPDATE_CHANNELS,
+  isDappStoreUpdateChannel,
+} from "@mobile/config/distributionChannel";
 
 /**
  * Update channels whose builds carry the production identity: they extend the
@@ -14,6 +20,11 @@ import type { AccountDataSource } from "@mobile/auth/routeGuard";
  * `production-gototrack` is deliberately NOT listed: it extends `production` but
  * sets `EXPO_PUBLIC_ENABLE_GOTOTRACK=1` to run the native detector, and the
  * production branch of `resolveGoGoTrackMode` would collapse it to catalog mode.
+ *
+ * `production-dappstore` is the Solana dApp Store listing build (#2995). It
+ * extends `production` and points at `api.gogocash.co`, so it gets the same
+ * exact-identity check. `dappstore-devnet` points at api-preview and is not
+ * listed.
  */
 export function isProductionUpdateChannel(
   channel: string | undefined,
@@ -22,7 +33,8 @@ export function isProductionUpdateChannel(
     channel === "production" ||
     channel === "production-closed" ||
     channel === "production-gogopass" ||
-    channel === "production-push-internal"
+    channel === "production-push-internal" ||
+    channel === "production-dappstore"
   );
 }
 
@@ -159,18 +171,7 @@ export function validateMobileEnv(env: MobileEnv): MobileEnv {
 }
 
 export function getMobileUpdateChannel(): string | undefined {
-  try {
-    const updates = require("expo-updates") as {
-      channel?: unknown;
-      default?: { channel?: unknown };
-    };
-    const channel = updates.channel ?? updates.default?.channel;
-    return typeof channel === "string" && channel.trim()
-      ? channel.trim()
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return readNativeUpdateChannel();
 }
 
 function parseAccountDataSource(value: string | undefined): AccountDataSource {

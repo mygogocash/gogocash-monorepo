@@ -197,6 +197,7 @@ const isProductionBuildProfile = [
   "production",
   "production-closed",
   "production-gogopass",
+  "production-dappstore",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
 const isStoreAdsBuildProfile = [
   "closedtest",
@@ -205,6 +206,7 @@ const isStoreAdsBuildProfile = [
   "production-closed",
   "production-gogopass",
   "staging-gogopass",
+  "production-dappstore",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
 const isGoGoPassNativeOnlyBuildProfile =
   process.env.EAS_BUILD_PROFILE === "production-gogopass";
@@ -219,7 +221,17 @@ const isStoreBuildProfile = [
   "production-push-internal",
   "production-gogopass",
   "staging-gogopass",
+  "production-dappstore",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
+// Solana dApp Store lanes (#2995). They keep expo-updates enabled so the
+// native channel still identifies the distribution at runtime, but never check
+// for an OTA (no EAS branch is mapped to their channels), and they keep only
+// the en/th/vi Android resources. dappstore-devnet is an internal APK, so it is
+// in none of the store lists above.
+const DAPP_STORE_BUILD_PROFILES = ["production-dappstore", "dappstore-devnet"];
+const isDappStoreBuildProfile = DAPP_STORE_BUILD_PROFILES.includes(
+  process.env.EAS_BUILD_PROFILE ?? "",
+);
 
 /** @param {ConfigContext} context @returns {ExpoConfig} */
 const enableGototrack =
@@ -355,7 +367,7 @@ const mobileExpoConfig = ({ config }) => ({
         updates: {
           enabled: !isGoGoPassNativeOnlyBuildProfile,
           url: `https://u.expo.dev/${easProjectId}`,
-          checkAutomatically: "ON_LOAD",
+          checkAutomatically: isDappStoreBuildProfile ? "NEVER" : "ON_LOAD",
           fallbackToCacheTimeout: 0,
         },
       }
@@ -666,6 +678,9 @@ const mobileExpoConfig = ({ config }) => ({
     // Persist store ABI trim into gradle.properties when the EAS env is set
     // (#1131) — ORG_GRADLE_PROJECT_* alone left expo-updates building x86.
     "./plugins/withReactNativeArchitectures",
+    // dApp Store lanes only: en/th/vi resources (#2995). Every other profile
+    // gets a byte-identical plugin list.
+    ...(isDappStoreBuildProfile ? ["./plugins/withAndroidLocaleFilters"] : []),
     // Depot Gradle remote cache (#1131 Phase 2). Token-gated: missing DEPOT_TOKEN
     // disables the remote layer without failing the build. Prefer EAS_GRADLE_CACHE
     // on cloud EAS until Gate 1 misses; this plugin is the challenger + local lane.
