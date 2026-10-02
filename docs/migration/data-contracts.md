@@ -123,3 +123,60 @@ draft follows plan §4 and §4.1, with these choices:
   `money_core`; `money_core` rather than `money` to avoid the Postgres `money`
   type). Every mapping listed in `domains.json` `_guesses` is a draft for
   review in #3026.
+
+## Code-vs-live index diff (after #3033)
+
+`npm run diff:index-baseline -w gogocash-api` compares every index the code
+declares with the live baseline that #3033 exports
+(`export-mongo-index-baseline --json --no-multikey-probe`, baselineVersion 2).
+It reads the baseline file and this repository's source, and never connects to
+a database.
+
+The code side has four sources, each tagged in the report:
+
+- `schema`: the committed contracts' indexes, with `autoIndex_effective`.
+  Run `npm run generate:data-contracts -w gogocash-api -- --check` first so
+  they match the code.
+- `migration-const`: the exported index tables of `*-index.migration.ts`,
+  `*-index.contract.ts` and `*.indexes.ts`, `HOT_QUERY_INDEXES` among them. A
+  single constant such as `TELEGRAM_ID_INDEX` lists the options it leaves to
+  its `createIndex` call in `unstated`; those are not compared.
+- `create-index-call`: literal `createIndex(key, options)` calls whose
+  receiver resolves to `.collection(<literal or const>)`.
+- Unresolved `createIndex` calls (a parameter, a loop variable, a model's
+  `.collection`) and `Model.createIndexes()` calls are listed, never guessed.
+
+Run it once the preview baseline JSON exists. Use absolute paths, because npm
+runs workspace scripts from `apps/api`:
+
+```bash
+npm run diff:index-baseline -w gogocash-api -- \
+  --baseline /absolute/path/preview-index-baseline.json \
+  --out /absolute/path/evidence/index-diff.json
+```
+
+It writes `index-diff.json` (every row) and `index-diff.md` (class counts and
+the rows to review) and prints the markdown. Keep both with the #3033 evidence,
+outside the repository, and never commit them; only waivers are committed, in
+#3026. The CLI refuses an `--out` inside the repository (symlinks resolved), a
+baselineVersion other than 2, and an `--out` equal to the baseline. The report
+keeps index definitions only: the baseline's target, document counts, multikey
+probe and index metadata are dropped when it is parsed.
+
+| Class                   | Meaning                                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `match`                 | Every code source with this name agrees with live, and a schema declares it.                                                                                                                                                                                           |
+| `migration-owned`       | The same, but only migration tables or `createIndex` calls declare it.                                                                                                                                                                                                 |
+| `definition-mismatch`   | A code source with this name disagrees with live (`differences` names the fields). A renamed live index whose options also differ is reported here with `name` among the differences.                                                                                  |
+| `name-mismatch`         | The same definition under another name: a live index no declaration names, or a declaration an identical live index already satisfies (noted `satisfied-by:<live name>`; the migration runners treat that as created).                                                 |
+| `live-undeclared`       | No code source has this name or definition.                                                                                                                                                                                                                            |
+| `declared-absent-auto`  | Absent live, declared on an auto-indexed schema: the next boot builds it.                                                                                                                                                                                              |
+| `declared-absent-inert` | Absent live, and no `autoIndex: true` schema declares it: only an `autoIndex: false` schema, a migration or a call site does. A call site may still run at boot (noted `may-build-at-boot`), and a `Model.createIndexes()` call listed in the report may build it too. |
+
+Numeric partial-filter constants are compared by value, because the baseline's
+relaxed EJSON drops the Int32/Long/Double distinction; each such row carries
+`numeric-constants-type-insensitive` and the report counts them. A code
+collation is compared on the fields the code sets, and a text index on its
+fields. `apps/api/src/migration-contracts/index-diff.spec.ts` pins the classes
+on a synthetic baseline (`fixtures/baseline-v2.synthetic.json`) modelled on
+`docs/mongo-index-baseline.md`.

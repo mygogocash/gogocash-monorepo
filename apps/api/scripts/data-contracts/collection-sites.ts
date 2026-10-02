@@ -104,7 +104,7 @@ const SCAN_ROOTS: readonly {
 
 const EXCLUDED_FILE = /\.spec\.ts$|\.test\.[^/]+$/;
 
-type AstNode = { type: string; [key: string]: unknown };
+export type AstNode = { type: string; [key: string]: unknown };
 type Span = { start: number; end: number };
 
 const FUNCTION_TYPES = new Set([
@@ -137,7 +137,7 @@ function asNode(value: unknown): AstNode | null {
     : null;
 }
 
-function unwrap(value: unknown): AstNode | null {
+export function unwrap(value: unknown): AstNode | null {
   let node = asNode(value);
   while (node !== null && TRANSPARENT_TYPES.has(node.type)) {
     node = asNode(node.expression);
@@ -168,7 +168,7 @@ function stringOf(value: unknown): string | null {
 // Scope lookup
 // ---------------------------------------------------------------------------
 
-type Binding =
+export type Binding =
   | { readonly kind: 'const'; readonly init: unknown }
   | { readonly kind: 'import'; readonly binding: ImportBinding }
   | { readonly kind: 'other' };
@@ -290,7 +290,7 @@ function hoistedVarBinds(root: unknown, name: string): boolean {
 }
 
 /** The nearest binding of `name` visible from a node with these ancestors. */
-function lookupBinding(
+export function lookupBinding(
   name: string,
   ancestors: readonly AstNode[],
   imports: Map<string, ImportBinding>,
@@ -440,7 +440,7 @@ function objectStringProperty(object: AstNode, prop: string): string | null {
   return value;
 }
 
-function memberPropName(member: AstNode): string | null {
+export function memberPropName(member: AstNode): string | null {
   const property = member.property as AstNode;
   if (property.type === 'Identifier') return property.value as string;
   if (property.type === 'Computed') return stringOf(property.expression);
@@ -527,7 +527,7 @@ function listFiles(dir: string, extensions: readonly string[]): string[] {
   return out;
 }
 
-function calleeMember(callee: unknown): AstNode | null {
+export function calleeMember(callee: unknown): AstNode | null {
   let node = asNode(callee);
   while (
     node !== null &&
