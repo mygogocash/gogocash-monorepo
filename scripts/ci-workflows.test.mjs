@@ -1256,6 +1256,49 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
   }
 });
 
+test('native-android.yml installs the Android SDK packages the app compiles against (#2993)', () => {
+  // The lane died in "Setup Android SDK" before any build: setup-android v4
+  // ships cmdline-tools 20.0, whose sdkmanager has no `tools` package, so
+  // asking for it exits 1. The same line installed only platform 36 while
+  // RN 0.88 compiles against 37. Derived from app.config.js, not node_modules,
+  // because this suite also runs on runners with no npm install.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const line = body.match(/^\s*packages:\s*"([^"]*)"/m);
+  assert.ok(line, 'native-android.yml must list setup-android packages');
+  const packages = line[1].split(/\s+/).filter(Boolean);
+  assert.ok(!packages.includes('tools'), 'the obsolete `tools` package no longer exists in sdkmanager');
+  const compileSdk = read('apps/app/app.config.js').match(/compileSdkVersion:\s*(\d+)/);
+  assert.ok(compileSdk, 'app.config.js must pin compileSdkVersion');
+  const api = compileSdk[1];
+  assert.ok(
+    packages.some((p) => p === `platforms;android-${api}` || p === `platforms;android-${api}.0`),
+    `setup-android must install the compileSdk ${api} platform; got ${packages.join(' ')}`,
+  );
+  assert.ok(
+    packages.some((p) => p.startsWith(`build-tools;${api}.`)),
+    `setup-android must install build-tools ${api}.x; got ${packages.join(' ')}`,
+  );
+  assert.ok(packages.some((p) => p.startsWith('ndk;')), 'setup-android must install the NDK');
+});
+
+test('native-android.yml gives the Gradle daemon enough heap for R8 (#2993)', () => {
+  // Run 5gn3wqtjml died in :app:minifyReleaseWithR8 with "the JVM garbage
+  // collector is thrashing" at the project template's 2 GiB. The
+  // ORG_GRADLE_PROJECT_org.gradle.jvmargs env only sets a project property;
+  // the daemon reads its JVM args from gradle.properties, and the one in
+  // GRADLE_USER_HOME outranks the project's file.
+  const body = stripComments(read(NATIVE_ANDROID));
+  const write = body.match(
+    /org\.gradle\.jvmargs=-Xmx(\d+)g[^\n]*>>\s*"\$\{HOME\}\/\.gradle\/gradle\.properties"/,
+  );
+  assert.ok(write, 'native-android.yml must write org.gradle.jvmargs into ${HOME}/.gradle/gradle.properties');
+  assert.ok(Number(write[1]) >= 6, `the daemon needs at least 6 GiB for R8; got ${write[1]} GiB`);
+  assert.ok(
+    body.indexOf(write[0]) < body.indexOf('eas build --local'),
+    'the heap must be raised before eas build --local runs',
+  );
+});
+
 test('native-android.yml runs eas build --local on 8-CPU Depot without leaking tokens', () => {
   const body = stripComments(read(NATIVE_ANDROID));
   assert.match(body, /runs-on:\s*depot-ubuntu-24\.04-8/, 'native Android needs 8-CPU Depot');
