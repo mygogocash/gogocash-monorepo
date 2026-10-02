@@ -1,6 +1,7 @@
 import {
   MAINTENANCE_ERROR_CODE,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SOLANA_WITHDRAW_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
 } from '@gogocash/contracts';
 import {
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { sanitiseLogUrl } from './sanitise-log-url';
+import { solanaWithdrawErrorExtras } from './solana-withdraw-error-extras';
 import {
   PLAY_INTEGRITY_FAILED,
   PLAY_INTEGRITY_REQUIRED,
@@ -35,6 +37,9 @@ import { isPlayIntegrityRemediation } from '../play-integrity/play-integrity-ver
  * object, so deliberate domain errors (e.g. "category is referenced by N
  * offers") can drive UI without reopening the generic leak surface. Every
  * new code must be added here explicitly, and only numeric detail values pass.
+ * The one exception is the Solana rail, whose contract (v0 §7) lists a few
+ * closed-set or fixed-grammar extras per code; `solanaWithdrawErrorExtras`
+ * validates each before it passes.
  */
 
 /**
@@ -125,6 +130,11 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Maintenance window (#3040): installed apps read MAINTENANCE as "retry in
   // a few minutes" (#3041); without the code a 503 is a frozen shop.
   MAINTENANCE_ERROR_CODE,
+  // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
+  // branch on these codes. Each code also carries the validated extras its
+  // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only
+  // those: see `solanaWithdrawErrorExtras`.
+  ...SOLANA_WITHDRAW_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -314,6 +324,9 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         )
           ? (body as { remediation: string }).remediation
           : undefined;
+      // Solana rail: only the extras the code's contract row lists, each
+      // validated; empty for every other code.
+      const solanaExtras = solanaWithdrawErrorExtras(code, body);
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -322,6 +335,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
           : {}),
         ...(bucket ? { bucket } : {}),
         ...(remediation ? { remediation } : {}),
+        ...solanaExtras,
       };
     })();
 

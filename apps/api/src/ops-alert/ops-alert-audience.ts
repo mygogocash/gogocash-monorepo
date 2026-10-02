@@ -71,6 +71,9 @@ const AUDIENCE_BY_EVENT: Record<
   // Solana halt latch (contract §7.8): only a super admin can resume the rail
   // or act on the guardian runbook.
   'ops.solana.rail_halted': ['superadmin'],
+  // #3123 — USDC allowlist changes: only a super admin can make or undo one,
+  // so only super admins review them.
+  'ops.solana.allowlist_changed': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

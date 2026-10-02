@@ -42,6 +42,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.daily.report',
   'ops.solana.flow_stale',
   'ops.solana.rail_halted',
+  'ops.solana.allowlist_changed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -138,6 +139,12 @@ export interface OpsAlertVars {
    * (contract v0 §7.8). A code, never evidence or a free-text error.
    */
   readonly reason?: string;
+  /** Solana allowlist change (#3123): `added` or `removed`. A code only. */
+  readonly allowlistChange?: string;
+  /** Solana cluster key (contract v0 §2.1): `devnet` or `mainnet`. */
+  readonly cluster?: string;
+  /** MASKED admin reference, e.g. the last 6 hex of the admin id. */
+  readonly actorRef?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -331,6 +338,79 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
 function staleLinks(vars: OpsAlertVars): number {
   return countOf(vars.refreshFailed) + countOf(vars.refreshNotRun);
 }
+
+/** Contract v0 §2.1 cluster keys, in the reader's words. */
+const SOLANA_CLUSTER_WORDS: Readonly<Record<string, string>> = {
+  devnet: 'Solana devnet (test USDC)',
+  mainnet: 'Solana mainnet (real USDC)',
+};
+
+function solanaClusterWords(vars: OpsAlertVars): string | undefined {
+  const key = vars.cluster?.trim() ?? '';
+  return Object.prototype.hasOwnProperty.call(SOLANA_CLUSTER_WORDS, key)
+    ? SOLANA_CLUSTER_WORDS[key]
+    : undefined;
+}
+
+function allowlistChange(vars: OpsAlertVars): 'added' | 'removed' | undefined {
+  const change = vars.allowlistChange?.trim();
+  return change === 'added' || change === 'removed' ? change : undefined;
+}
+
+/**
+ * #3123, contract v0 §7.3: every change to the USDC (Solana) withdrawal
+ * allowlist, raised after the change and its audit row committed. Who may
+ * withdraw is a money decision, so each change gets a second pair of eyes.
+ *
+ * Masked member and admin references only: never the wallet address and never
+ * the admin's free-text reason, which stays in the admin activity log.
+ */
+const solanaAllowlistChanged: OpsAlertEventDefinition = {
+  key: 'ops.solana.allowlist_changed',
+  label: 'USDC withdrawal allowlist changed (ops)',
+  tag: 'Withdrawals',
+  subject: (vars) => {
+    switch (allowlistChange(vars)) {
+      case 'added':
+        return 'Operation update — a member was added to USDC withdrawals.';
+      case 'removed':
+        return 'Operation update — a member was removed from USDC withdrawals.';
+      default:
+        return 'Operation update — the USDC withdrawal allowlist changed.';
+    }
+  },
+  lines: (vars) => {
+    switch (allowlistChange(vars)) {
+      case 'added':
+        return [
+          'A super admin let one more member withdraw cashback as USDC. Nothing is sent until that member asks for a withdrawal and signs it with their wallet.',
+        ];
+      case 'removed':
+        return [
+          'A super admin took one member off USDC withdrawals, together with the wallet that member had linked. Their next USDC withdrawal is refused.',
+        ];
+      default:
+        return ['A super admin changed who can withdraw cashback as USDC.'];
+    }
+  },
+  rows: (vars) => [
+    ...optionalRow(
+      'Change',
+      allowlistChange(vars) === 'added'
+        ? 'Added'
+        : allowlistChange(vars) === 'removed'
+          ? 'Removed'
+          : undefined,
+    ),
+    ...optionalRow('Network', solanaClusterWords(vars)),
+    ...optionalRow('Member ref', vars.userRef),
+    ...optionalRow('Changed by (admin ref)', vars.actorRef),
+    ...optionalRow('Changed at', bangkokDateTime(vars.occurredAt)),
+  ],
+  closingLines: () => [
+    'If you did not expect this change, check the admin activity log for the reason the admin gave, and remove the member again if it is wrong.',
+  ],
+};
 
 /**
  * Contract v0 §9.6: the three scheduled parts of USDC (Solana) withdrawals, in
@@ -1116,6 +1196,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'Follow the guardian runbook: if anything onchain looks wrong, pause the vault with the guardian key first. Then send this email to a developer. Resume only once the cause is understood; a condition that still holds halts the rail again.',
     ],
   },
+  'ops.solana.allowlist_changed': solanaAllowlistChanged,
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

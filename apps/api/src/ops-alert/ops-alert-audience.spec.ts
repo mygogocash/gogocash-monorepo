@@ -137,4 +137,12 @@ describe('audienceForOpsAlert', () => {
       expect(audienceForOpsAlert(key)).not.toContain('viewer');
     }
   });
+
+  it('sends USDC allowlist changes to super admins only (#3123)', () => {
+    // Only a super admin can add or remove an allowlist entry (contract v0
+    // §7.3), so only they can review or undo one.
+    expect(audienceForOpsAlert('ops.solana.allowlist_changed')).toEqual([
+      'superadmin',
+    ]);
+  });
 });
