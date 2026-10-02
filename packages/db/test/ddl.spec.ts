@@ -269,6 +269,13 @@ describe("draft DDL (plan §4)", () => {
       "userid__2",
       "UserID__3",
     ]);
+    // A suffixed name is taken too: a later field literally named tag__2
+    // must not get the identifier already handed out.
+    expect(uniqueNames(["Tag", "tag", "tag__2"])).toEqual([
+      "Tag",
+      "tag__2",
+      "tag__2__2",
+    ]);
   });
 
   it("defers NOT NULL, enum and other constraints to the flip", () => {

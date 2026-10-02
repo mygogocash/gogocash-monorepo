@@ -34,8 +34,10 @@ import {
 
 const CONTRACTS_DIR = 'packages/db/contracts/code';
 const FINGERPRINTS_PATH = 'packages/db/contracts/code-fingerprints.json';
-export const BUMP_COMMAND =
+const BUMP_COMMAND =
   'npm run generate:data-contracts -w gogocash-api -- --bump';
+/** Everything a schema or raw-name change needs: contracts, then the draft DDL. */
+export const REGENERATE_COMMANDS = `${BUMP_COMMAND} && npm run generate:ddl -w @gogocash/db`;
 
 type Disposition = 'migrate' | 'unknown';
 
@@ -489,7 +491,7 @@ export function checkFingerprints(
       findings.push({
         code: 'CONTRACT_HAND_EDITED',
         collection,
-        detail: `the committed contract does not match its latest fingerprint; regenerate it with ${BUMP_COMMAND}`,
+        detail: `the committed contract does not match its latest fingerprint; regenerate it with ${REGENERATE_COMMANDS}`,
       });
     }
   }

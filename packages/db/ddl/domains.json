@@ -1,5 +1,5 @@
 {
-  "_comment": "Postgres schema (domain) per collection for the D1 draft DDL (#3044, plan \u00a74). Resolution: collections override, then the longest module prefix of the contract's createForClass file under apps/api/src, then the module of its first raw-collection reference under apps/api/src. Schemas follow the approved program's waves; every entry in _guesses is a draft mapping for review in #3026.",
+  "_comment": "Postgres schema (domain) per collection for the D1 draft DDL (#3044, plan \u00a74). Resolution: collections override, then the longest module prefix of the contract's createForClass file under apps/api/src, then the module of its first raw-collection reference under apps/api/src. Schemas follow the approved program's waves; every entry in _guesses is a draft mapping for review in #3026. splits records the plan's split tables (approved program W4/W5 vs W7): address, email_mcb and verified_phone_e164 are named by the approved program; the mycashback, wallet-freeze and withdraw-lock fields follow their W7 modules and are a guess (splits.users).",
   "version": 1,
   "schemas": {
     "app_config": "W1",
@@ -78,9 +78,12 @@
     "commerce_inventory_reservations": "money_core",
     "commerce_orders": "money_core",
     "commerce_payment_attempts": "money_core",
+    "coupon_activities": "catalog",
+    "coupons": "catalog",
     "environment_sentinels": "catalog",
     "landingrailconfigs": "app_config",
     "missingorders": "catalog",
+    "missionorders": "catalog",
     "quest_conversion_score_operations": "rewards",
     "quest_conversion_score_operator_cursors": "rewards",
     "quest_conversion_score_operator_preimages": "rewards",
@@ -100,6 +103,28 @@
     "usermycashbacks": "money_core",
     "withdraw_payout_identifier_rejections": "money_core"
   },
+  "splits": {
+    "offers": {
+      "money_core": [
+        "extra_point"
+      ]
+    },
+    "users": {
+      "money_core": [
+        "address",
+        "email_mcb",
+        "mycashback_link_released_at",
+        "mycashback_linked_at",
+        "mycashback_linked_by",
+        "mycashback_linked_ids",
+        "verified_phone_e164",
+        "wallet_frozen",
+        "wallet_frozen_at",
+        "wallet_frozen_by",
+        "withdraw_lock_seq"
+      ]
+    }
+  },
   "_guesses": [
     "admin/activity",
     "admin/brand-grouping",
@@ -114,12 +139,15 @@
     "commerce_inventory_reservations",
     "commerce_orders",
     "commerce_payment_attempts",
+    "coupon_activities",
+    "coupons",
     "daily-checkin",
     "environment_sentinels",
     "flash-sale",
     "floating-widget",
     "landingrailconfigs",
     "missingorders",
+    "missionorders",
     "referralclaims",
     "referralcodeentries",
     "referralfunneldays",
@@ -130,6 +158,7 @@
     "referralvisits",
     "specific_page_banners",
     "spend",
+    "splits.users",
     "tracking-tap"
   ]
 }

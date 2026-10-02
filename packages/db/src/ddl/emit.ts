@@ -85,6 +85,25 @@ const moneyMixed = (at: string) =>
 const isMoney = (path: ContractPath | undefined) =>
   path?.money !== null && path?.money !== undefined;
 
+/**
+ * §4: a money value stored as a string keeps the original in <f>_text and
+ * gets a derived numeric column (numeric(78,0) for on-chain base units).
+ */
+function isMoneyText(path: ContractPath | undefined): boolean {
+  const types = valueTypes(path);
+  return (
+    isMoney(path) &&
+    types.includes("string") &&
+    types.every((type) => type === "string" || NUMERIC.has(type))
+  );
+}
+
+const moneyNumeric = (path: ContractPath) =>
+  path.money?.scale_kind === "on-chain" ? "numeric(78,0)" : "numeric";
+
+const moneyText = (at: string, text: string, value: string) =>
+  `[money-text] money ${at}: the original string is kept in ${text}; ${value} is derived from it in #3025 (§4)`;
+
 /** Value types: declared plus observed, without null and undefined. */
 function valueTypes(path: ContractPath | undefined): BsonTypeName[] {
   if (path === undefined) return [];
@@ -257,6 +276,16 @@ function childTableBody(field: Field): {
   ) => {
     const types = valueTypes(path);
     const money = isMoney(path);
+    if (!deeper && path !== undefined && isMoneyText(path)) {
+      if (types.length > 1)
+        columns.push({ name: `${name}__t`, sql: () => "smallint" });
+      columns.push({ name: `${name}_text`, sql: () => "text" });
+      columns.push({ name, sql: () => moneyNumeric(path) });
+      deferred.push(
+        moneyText(dotted(path), quoteIdent(`${name}_text`), quoteIdent(name)),
+      );
+      return;
+    }
     if (deeper || types.some((type) => SCALAR[type] === undefined)) {
       // Money is never typed as json on purpose: a Mixed money leaf keeps
       // fidelity here and #3026 picks its numeric column.
@@ -381,6 +410,27 @@ function buildFields(
           typeTag: null,
           kind: shape.array ? "array" : "structured",
           state,
+          bsonTypes: types,
+        },
+        shape,
+        wideKey: true,
+      });
+      continue;
+    }
+    if (field.path !== undefined && isMoneyText(field.path)) {
+      const tag =
+        types.length > 1 ? quoteIdent(take(`${field.name}__t`)) : null;
+      const text = quoteIdent(take(`${field.name}_text`));
+      const value = quoteIdent(take(field.name));
+      if (tag !== null) out.columns.push(`${tag} smallint`);
+      out.columns.push(`${text} text`, `${value} ${moneyNumeric(field.path)}`);
+      out.deferred.push(moneyText(field.name, text, value));
+      out.byField.set(field.name, {
+        filter: {
+          column: text,
+          presenceName: field.name,
+          typeTag: tag,
+          kind: tag === null ? "scalar" : "tagged",
           bsonTypes: types,
         },
         shape,
@@ -717,6 +767,13 @@ export function emitContract(
     );
   }
   if (id.deferred !== null) deferred.push(id.deferred);
+  // Postgres rejects btree entries over 2704 bytes and Mongo does not, so a
+  // text key needs the census to bound the longest _id.
+  if (id.primaryKey !== null || id.filter?.wideKey === true) {
+    deferred.push(
+      "[key-width] primary key _id: key width unverified; the census must show max _id bytes < 2704 (§4.1)",
+    );
+  }
   for (const path of contract.paths) {
     if (path.disposition === "unknown") {
       deferred.push(

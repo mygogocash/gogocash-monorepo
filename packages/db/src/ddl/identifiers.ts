@@ -31,12 +31,19 @@ export function pgName(name: string): string {
  */
 export function nameAllocator(): (name: string) => string {
   const seen = new Map<string, number>();
+  const taken = new Set<string>();
   return (name) => {
     const base = pgName(name);
     const fold = base.toLowerCase();
-    const count = (seen.get(fold) ?? 0) + 1;
+    let count = seen.get(fold) ?? 0;
+    let candidate: string;
+    do {
+      count += 1;
+      candidate = count === 1 ? base : pgName(`${base}__${count}`);
+    } while (taken.has(candidate.toLowerCase()));
     seen.set(fold, count);
-    return count === 1 ? base : pgName(`${base}__${count}`);
+    taken.add(candidate.toLowerCase());
+    return candidate;
   };
 }
 

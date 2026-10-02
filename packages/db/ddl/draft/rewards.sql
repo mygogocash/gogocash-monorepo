@@ -172,7 +172,8 @@ CREATE INDEX "partner_apps__status_1_partner_key_1" ON "rewards"."partner_apps" 
 CREATE TABLE "rewards"."partner_chain_claims" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
   "__v" integer,
-  "amount_minor" text,
+  "amount_minor_text" text,
+  "amount_minor" numeric(78,0),
   "chain_id__t" smallint,
   "chain_id" numeric,
   "confirmations__t" smallint,
