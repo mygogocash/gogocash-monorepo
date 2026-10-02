@@ -11,8 +11,10 @@ import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-pub
 // required EXPO_PUBLIC_ENABLE_GOGOPASS value. The optional keys add rules for
 // the Solana dApp Store listing build (#2995): `solana` is the required
 // EXPO_PUBLIC_ENABLE_SOLANA_WALLET value, `platforms` limits the build
-// platform, and `extraRequired` names more variables that must be present
-// (checked for presence and placeholders only; values are never printed).
+// platform, `runner` is the required EAS_BUILD_RUNNER (EAS sets
+// local-build-plugin for `eas build --local`, eas-build on its cloud), and
+// `extraRequired` names more variables that must be present (values are never
+// printed).
 export const PRODUCTION_BUILD_PROFILE_CONTRACTS = {
   production: { gogopass: "0" },
   "production-closed": { gogopass: "0" },
@@ -21,6 +23,7 @@ export const PRODUCTION_BUILD_PROFILE_CONTRACTS = {
     gogopass: "0",
     solana: "0",
     platforms: ["android"],
+    runner: "local-build-plugin",
     extraRequired: [
       "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
       "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
@@ -177,6 +180,9 @@ export function validateProductionMobileBuildEnv({
   if (contract.platforms && !contract.platforms.includes(platform)) {
     errors.push(`${profile} builds ${contract.platforms.join(" or ")} only`);
   }
+  if (contract.runner && trimmed(env, "EAS_BUILD_RUNNER") !== contract.runner) {
+    errors.push(`${profile} must be built with eas build --local`);
+  }
   const platformRequiredValues = Object.hasOwn(
     PLATFORM_REQUIRED_VALUES,
     platform,
@@ -293,6 +299,41 @@ export function validateProductionMobileBuildEnv({
     !validSha1Fingerprint(androidAppSigningCertSha1)
   ) {
     errors.push("ANDROID_APP_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint");
+  }
+  if (profile === "production-dappstore") {
+    // The dApp Store APK is signed with its own key, so its fingerprints must be
+    // well-formed and the SHA-1 must not be the Play app-signing certificate.
+    const dappStoreSha1 = trimmed(env, "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1");
+    const dappStoreSha256 = trimmed(
+      env,
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+    );
+    if (
+      dappStoreSha1 &&
+      !SHAPED_PLACEHOLDER_PATTERN.test(dappStoreSha1) &&
+      !validSha1Fingerprint(dappStoreSha1)
+    ) {
+      errors.push(
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint",
+      );
+    } else if (
+      validSha1Fingerprint(dappStoreSha1) &&
+      normalizeSha1Fingerprint(dappStoreSha1) ===
+        normalizeSha1Fingerprint(androidAppSigningCertSha1)
+    ) {
+      errors.push(
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must differ from the Play app-signing certificate",
+      );
+    }
+    if (
+      dappStoreSha256 &&
+      !SHAPED_PLACEHOLDER_PATTERN.test(dappStoreSha256) &&
+      !validSha256Fingerprint(dappStoreSha256.replaceAll(":", ""))
+    ) {
+      errors.push(
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint",
+      );
+    }
   }
 
   let googleServices;

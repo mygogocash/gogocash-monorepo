@@ -21,7 +21,10 @@ type EvaluatedConfig = {
   plugins?: PluginEntry[];
 };
 
-function evaluateConfig(buildProfile: string | undefined): EvaluatedConfig {
+function evaluateConfig(
+  buildProfile: string | undefined,
+  envOverrides: Record<string, string | undefined> = {},
+): EvaluatedConfig {
   const script = [
     "const createConfig = require(process.argv[1]);",
     "const config = createConfig({ config: {} });",
@@ -30,6 +33,10 @@ function evaluateConfig(buildProfile: string | undefined): EvaluatedConfig {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.EAS_BUILD_PROFILE;
   if (buildProfile) env.EAS_BUILD_PROFILE = buildProfile;
+  for (const [name, value] of Object.entries(envOverrides)) {
+    if (value === undefined) delete env[name];
+    else env[name] = value;
+  }
   const output = execFileSync(process.execPath, ["-e", script, appConfigPath], {
     cwd: mobileRoot,
     encoding: "utf8",
@@ -130,6 +137,41 @@ describe("app.config.js > expo-dev-client generated scheme", () => {
     );
     expect(pluginSource).toContain("addGeneratedScheme");
     expect(pluginSource).toContain("withGeneratedAndroidScheme");
+  });
+});
+
+// #2995: production-dappstore inherits APP_ENV=production today, so AdMob and
+// the GoGoTrack detector already resolve as production through the env. Its
+// place in the profile lists is what keeps both fail-closed if a later edit
+// drops that env, so evaluate it with a non-production APP_ENV.
+describe("app.config.js > production-dappstore without APP_ENV production", () => {
+  it("still requires the AdMob app id and keeps the GoGoTrack detector off", () => {
+    const config = evaluateConfig("production-dappstore", {
+      EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_ENABLE_GOTOTRACK: undefined,
+    });
+    expect(pluginOptions(config, "./plugins/withRewardedAdsAndroid")).toMatchObject({
+      requireAppId: true,
+    });
+    expect(pluginOptions(config, "./plugins/withRewardedAdsIos")).toMatchObject({
+      requireAppId: true,
+    });
+    expect(pluginOptions(config, "./plugins/withGototrackUsageAccess")).toEqual({
+      enabled: false,
+    });
+  });
+
+  it("is a real control: staging-like dappstore-devnet resolves the opposite way", () => {
+    const config = evaluateConfig("dappstore-devnet", {
+      EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_ENABLE_GOTOTRACK: undefined,
+    });
+    expect(pluginOptions(config, "./plugins/withRewardedAdsAndroid")).toMatchObject({
+      requireAppId: false,
+    });
+    expect(pluginOptions(config, "./plugins/withGototrackUsageAccess")).toEqual({
+      enabled: true,
+    });
   });
 });
 

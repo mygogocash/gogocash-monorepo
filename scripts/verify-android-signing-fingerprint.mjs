@@ -82,12 +82,56 @@ export function parseApksignerSha256(stdout) {
   return match ? match[1].toLowerCase() : null;
 }
 
-/** Collect the repeatable `--expected-env NAME` and `--forbid-env NAME` flags. */
+/**
+ * Number of distinct `Signer #N` certificates. The two parsers above read the
+ * first signer only, so named mode refuses an APK with more than one: a
+ * forbidden key on Signer #2 would otherwise never be compared.
+ */
+export function parseApksignerSignerCount(stdout) {
+  const indexes = new Set();
+  for (const match of String(stdout ?? "").matchAll(
+    /^Signer #(\d+) certificate SHA-(?:1|256) digest:/gm,
+  )) {
+    indexes.add(match[1]);
+  }
+  return indexes.size;
+}
+
+const KNOWN_FLAGS = new Set([
+  "--apk",
+  "--device",
+  "--expected-env",
+  "--forbid-env",
+]);
+
+/**
+ * Collect the repeatable `--expected-env NAME` and `--forbid-env NAME` flags.
+ * Any other `--` flag, including the `--expected-env=NAME` form, is refused:
+ * ignoring it would leave named mode empty and silently run the legacy check,
+ * which prints raw fingerprints.
+ */
 export function parseFingerprintEnvArgs(argv) {
   const expected = [];
   const forbidden = [];
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
+    if (flag.startsWith("--") && !KNOWN_FLAGS.has(flag)) {
+      // Never echo what follows `=`: it could be a pasted fingerprint.
+      const [option] = flag.split("=");
+      throw new Error(
+        flag.includes("=")
+          ? `${option}=... is not a recognised option; pass the value as the next argument`
+          : `${option} is not a recognised option`,
+      );
+    }
+    if (flag === "--apk") {
+      const apk = argv[i + 1];
+      if (!apk || apk.startsWith("--")) {
+        throw new Error("--apk needs a path");
+      }
+      i += 1;
+      continue;
+    }
     if (flag !== "--expected-env" && flag !== "--forbid-env") continue;
     const name = argv[i + 1];
     if (!name || name.startsWith("--")) {
@@ -110,9 +154,15 @@ function fingerprintKind(normalized) {
  * and `forbidden` are `{ name, value }` pairs read from the environment. Every
  * message names the variable only, so the result is safe to log or serialize.
  * Fails closed on an unset or malformed variable, on an unreadable APK digest,
- * and when no name is given at all.
+ * on an APK with more than one signer, and when no name is given at all.
  */
-export function checkNamedFingerprints({ sha1, sha256, expected, forbidden }) {
+export function checkNamedFingerprints({
+  sha1,
+  sha256,
+  signerCount = 1,
+  expected,
+  forbidden,
+}) {
   const actual = {
     "SHA-1": sha1 ? normalizeSha1(sha1) : null,
     "SHA-256": sha256 ? normalizeSha1(sha256) : null,
@@ -121,6 +171,10 @@ export function checkNamedFingerprints({ sha1, sha256, expected, forbidden }) {
   let ok = expected.length + forbidden.length > 0;
   if (!ok) {
     messages.push("No --expected-env or --forbid-env name was given.");
+  }
+  if (signerCount > 1) {
+    ok = false;
+    messages.push(`The APK has ${signerCount} signers; expected exactly one.`);
   }
   for (const [entries, mustMatch] of [
     [expected, true],
@@ -262,6 +316,7 @@ function main(argv) {
     const namedResult = checkNamedFingerprints({
       sha1: parseApksignerSha1(stdout),
       sha256: parseApksignerSha256(stdout),
+      signerCount: parseApksignerSignerCount(stdout),
       expected: named.expected.map(fromEnv),
       forbidden: named.forbidden.map(fromEnv),
     });

@@ -13,6 +13,9 @@ const plugin = require("../../plugins/withAndroidLocaleFilters.js") as ((
   config: unknown,
 ) => unknown) & {
   applyAndroidLocaleFilters: (contents: string) => string;
+  applyAndroidLocaleFiltersMod: (modConfig: {
+    modResults: { language: string; contents: string };
+  }) => { modResults: { language: string; contents: string } };
   LOCALE_FILTERS: readonly string[];
 };
 
@@ -62,7 +65,26 @@ describe("withAndroidLocaleFilters", () => {
       plugin.applyAndroidLocaleFilters(
         "android {\n    namespace 'co.gogocash.app'\n}\n",
       ),
-    ).toThrow(/androidResources/);
+    ).toThrow(
+      "app/build.gradle is missing androidResources { }; cannot add the dApp Store locale filter",
+    );
+  });
+
+  it("build.gradle mod > rewrites a Groovy app/build.gradle", () => {
+    const result = plugin.applyAndroidLocaleFiltersMod({
+      modResults: { language: "groovy", contents: TEMPLATE_GRADLE },
+    });
+    expect(result.modResults.contents).toBe(
+      plugin.applyAndroidLocaleFilters(TEMPLATE_GRADLE),
+    );
+  });
+
+  it("build.gradle mod > throws on a Kotlin DSL app/build.gradle.kts instead of writing Groovy into it", () => {
+    expect(() =>
+      plugin.applyAndroidLocaleFiltersMod({
+        modResults: { language: "kt", contents: TEMPLATE_GRADLE },
+      }),
+    ).toThrow(/language is kt; the locale filter expects Groovy/);
   });
 
   it("is a run-once config plugin", () => {

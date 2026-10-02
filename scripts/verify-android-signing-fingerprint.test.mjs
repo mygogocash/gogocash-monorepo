@@ -1,11 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   checkNamedFingerprints,
   compareSigningFingerprint,
   parseApksignerSha1,
   parseApksignerSha256,
+  parseApksignerSignerCount,
   parseFingerprintEnvArgs,
 } from "./verify-android-signing-fingerprint.mjs";
 
@@ -243,3 +249,176 @@ test("checkNamedFingerprints > fails closed when no name is given at all", () =>
     "No --expected-env or --forbid-env name was given.",
   ]);
 });
+
+// #2995 review: a typo or the `=` form must not drop the run into legacy
+// mode, which prints raw fingerprints and ignores the forbid check.
+test("parseFingerprintEnvArgs > rejects the = form and unknown flags", () => {
+  for (const argv of [
+    ["--apk", "a.apk", "--expected-env=ANDROID_DAPPSTORE_SIGNING_CERT_SHA1"],
+    ["--apk", "a.apk", "--forbid-env=ANDROID_APP_SIGNING_CERT_SHA1"],
+    ["--apk", "a.apk", "--forbid_env", "ANDROID_APP_SIGNING_CERT_SHA1"],
+    ["--apk", "a.apk", "--expect-env", "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1"],
+  ]) {
+    assert.throws(
+      () => parseFingerprintEnvArgs(argv),
+      /is not a recognised option/,
+      argv.join(" "),
+    );
+  }
+  // A fingerprint pasted after `=` is not echoed back.
+  assert.throws(
+    () => parseFingerprintEnvArgs([`--expected-env=${APK_SHA1}`]),
+    (error) => !error.message.includes(APK_SHA1),
+  );
+  assert.deepEqual(parseFingerprintEnvArgs(["--device"]), {
+    expected: [],
+    forbidden: [],
+  });
+});
+
+const TWO_SIGNER_OUTPUT = `Signer #1 certificate SHA-256 digest: ${APK_SHA256}
+Signer #1 certificate SHA-1 digest: ${APK_SHA1}
+Signer #2 certificate SHA-256 digest: ${OTHER_SHA256}
+Signer #2 certificate SHA-1 digest: ${OTHER_SHA1}
+`;
+
+test("parseApksignerSignerCount > counts Signer #N blocks, not the source stamp", () => {
+  assert.equal(parseApksignerSignerCount(APKSIGNER_OUTPUT), 1);
+  assert.equal(parseApksignerSignerCount(TWO_SIGNER_OUTPUT), 2);
+  assert.equal(parseApksignerSignerCount("DOES NOT VERIFY\n"), 0);
+});
+
+test("checkNamedFingerprints > an APK with more than one signer fails closed", () => {
+  // Signer #2 carries the forbidden key; the first-signer parsers never see it.
+  const result = checkNamedFingerprints({
+    sha1: parseApksignerSha1(TWO_SIGNER_OUTPUT),
+    sha256: parseApksignerSha256(TWO_SIGNER_OUTPUT),
+    signerCount: parseApksignerSignerCount(TWO_SIGNER_OUTPUT),
+    expected: [{ name: "DAPP_SHA1", value: APK_SHA1 }],
+    forbidden: [{ name: "PLAY_SHA1", value: OTHER_SHA1 }],
+  });
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.messages.includes("The APK has 2 signers; expected exactly one."),
+    JSON.stringify(result.messages),
+  );
+  assertNoFingerprints(result);
+});
+
+// main() end to end, against a fake apksigner. resolveApksigner looks under
+// $HOME/Library/Android/sdk/build-tools, so HOME points at a temp dir.
+const SCRIPT = fileURLToPath(
+  new URL("./verify-android-signing-fingerprint.mjs", import.meta.url),
+);
+
+function withFakeApksigner(output, run) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "b1-apksigner-"));
+  try {
+    const dir = path.join(home, "Library/Android/sdk/build-tools/99.0.0");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(home, "out.txt"), output);
+    fs.writeFileSync(
+      path.join(dir, "apksigner"),
+      `#!/bin/sh\ncat "${path.join(home, "out.txt")}"\n`,
+      { mode: 0o755 },
+    );
+    return run(home);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+function runCli(home, args, extraEnv = {}) {
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, HOME: home, ...extraEnv },
+  });
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+function assertNoFingerprintInOutput(output) {
+  const lower = output.toLowerCase();
+  for (const value of [APK_SHA1, APK_SHA256, OTHER_SHA1, OTHER_SHA256]) {
+    assert.ok(!lower.includes(value), `a fingerprint leaked: ${output}`);
+  }
+}
+
+const NAMED_ARGS = [
+  "--apk",
+  "app.apk",
+  "--expected-env",
+  "DAPP_SHA1",
+  "--expected-env",
+  "DAPP_SHA256",
+  "--forbid-env",
+  "ANDROID_APP_SIGNING_CERT_SHA1",
+];
+
+test("main > named mode passes when expected match and forbidden differ, printing no fingerprint", () => {
+  withFakeApksigner(APKSIGNER_OUTPUT, (home) => {
+    const { status, output } = runCli(home, NAMED_ARGS, {
+      DAPP_SHA1: colonSha1(APK_SHA1),
+      DAPP_SHA256: APK_SHA256,
+      ANDROID_APP_SIGNING_CERT_SHA1: OTHER_SHA1,
+    });
+    assert.equal(status, 0, output);
+    assert.match(
+      output,
+      /differs from the APK signing certificate \(SHA-1\), as required/,
+    );
+    assertNoFingerprintInOutput(output);
+  });
+});
+
+test("main > named mode fails when the forbidden key signed the APK, printing no fingerprint", () => {
+  withFakeApksigner(APKSIGNER_OUTPUT, (home) => {
+    const { status, output } = runCli(home, NAMED_ARGS, {
+      DAPP_SHA1: APK_SHA1,
+      DAPP_SHA256: APK_SHA256,
+      ANDROID_APP_SIGNING_CERT_SHA1: APK_SHA1,
+    });
+    assert.equal(status, 1, output);
+    assert.match(
+      output,
+      /ANDROID_APP_SIGNING_CERT_SHA1 matches .*which is forbidden/,
+    );
+    assertNoFingerprintInOutput(output);
+  });
+});
+
+test("main > named mode fails on a two-signer APK", () => {
+  withFakeApksigner(TWO_SIGNER_OUTPUT, (home) => {
+    const { status, output } = runCli(home, NAMED_ARGS, {
+      DAPP_SHA1: APK_SHA1,
+      DAPP_SHA256: APK_SHA256,
+      ANDROID_APP_SIGNING_CERT_SHA1: OTHER_SHA1,
+    });
+    assert.equal(status, 1, output);
+    assert.match(output, /The APK has 2 signers; expected exactly one/);
+    assertNoFingerprintInOutput(output);
+  });
+});
+
+for (const [label, args] of [
+  [
+    "the = form",
+    ["--apk", "app.apk", "--forbid-env=ANDROID_APP_SIGNING_CERT_SHA1"],
+  ],
+  [
+    "an unknown flag",
+    ["--apk", "app.apk", "--forbid_env", "ANDROID_APP_SIGNING_CERT_SHA1"],
+  ],
+  ["--apk followed by a flag", ["--apk", "--expected-env", "DAPP_SHA1"]],
+  ["--apk with no value", ["--apk"]],
+]) {
+  test(`main > exits 2 on ${label} without falling back to legacy mode`, () => {
+    withFakeApksigner(APKSIGNER_OUTPUT, (home) => {
+      const { status, output } = runCli(home, args, {
+        DAPP_SHA1: APK_SHA1,
+        ANDROID_APP_SIGNING_CERT_SHA1: OTHER_SHA1,
+      });
+      assert.equal(status, 2, output);
+      assertNoFingerprintInOutput(output);
+    });
+  });
+}

@@ -501,6 +501,10 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # in-app switch (Web Billing members use the RevenueCat page), so app-web keeps
 # 0. Dockerfile ARG and every eas.json base profile pin 0.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=0' --service app-web
+# Solana USDC wallet (BUILD-TIME, fail-closed, #2995): ONLY literal "1" with
+# cluster devnet on the dappstore-devnet channel or __DEV__; web is always
+# hidden by platform. Dockerfile ARG pins 0.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_SOLANA_WALLET=0' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web

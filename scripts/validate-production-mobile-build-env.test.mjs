@@ -700,6 +700,7 @@ const testDappStoreSha256 =
 function validDappStoreEnv(overrides = {}) {
   return validEnv({
     EAS_BUILD_PROFILE: "production-dappstore",
+    EAS_BUILD_RUNNER: "local-build-plugin",
     EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "0",
     ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: testDappStoreSha1,
     ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: testDappStoreSha256,
@@ -718,6 +719,7 @@ test("exposes one contract per validated production-extending profile", () => {
     gogopass: "0",
     solana: "0",
     platforms: ["android"],
+    runner: "local-build-plugin",
     extraRequired: [
       "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
       "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
@@ -848,6 +850,116 @@ for (const [label, overrides, expectedError] of [
   });
 }
 
+// The dApp Store fingerprints feed verify-android-signing-fingerprint.mjs, so a
+// garbled value, or the Play key pasted into the dApp Store slot, must fail here
+// rather than at the artifact check. Sentinels prove no value is echoed.
+for (const [label, overrides, expectedError, sentinel] of [
+  [
+    "a malformed dApp Store SHA-1",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: "ZZ11SENTINEL1111111111111111111111111111" },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint/,
+    "ZZ11SENTINEL",
+  ],
+  [
+    "a SHA-256 in the dApp Store SHA-1 slot",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: testDappStoreSha256 },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint/,
+    testDappStoreSha256,
+  ],
+  [
+    "a malformed dApp Store SHA-256",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: "SENTINEL256-not-a-fingerprint" },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint/,
+    "SENTINEL256",
+  ],
+  [
+    "a SHA-1 in the dApp Store SHA-256 slot",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: testDappStoreSha1 },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint/,
+    testDappStoreSha1,
+  ],
+  [
+    "the Play app-signing SHA-1 reused as the dApp Store SHA-1",
+    {
+      ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: testAndroidAppSigningCertSha1
+        .toLowerCase()
+        .match(/../g)
+        .join(":"),
+    },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must differ from the Play app-signing certificate/,
+    testAndroidAppSigningCertSha1,
+  ],
+]) {
+  test(`production-dappstore rejects ${label} without echoing it`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv(overrides),
+          readFile,
+        }),
+      (error) => {
+        assert.match(error.message, expectedError);
+        assert.doesNotMatch(error.message, new RegExp(sentinel, "i"));
+        assert.match(error.message, /No secret values were printed/);
+        return true;
+      },
+    );
+  });
+}
+
+test("production-dappstore accepts colon-formatted dApp Store fingerprints", () => {
+  const colons = (value) => value.match(/../g).join(":");
+  assert.equal(
+    validateProductionMobileBuildEnv({
+      env: validDappStoreEnv({
+        ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: colons(testDappStoreSha1),
+        ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: colons(testDappStoreSha256),
+      }),
+      readFile,
+    }).checked,
+    true,
+  );
+});
+
+// credentialsSource "local" means a cloud run of production-dappstore uploads
+// the dApp Store keystore. Preflight cannot undo that upload, but it stops a
+// cloud-signed APK from being produced. EAS sets EAS_BUILD_RUNNER to
+// local-build-plugin for `eas build --local` and eas-build on its cloud.
+for (const [label, runner] of [
+  ["no EAS_BUILD_RUNNER", ""],
+  ["the EAS cloud runner", "eas-build"],
+  ["an unknown runner", "Local-Build-Plugin "],
+]) {
+  test(`production-dappstore rejects ${label}`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv({ EAS_BUILD_RUNNER: runner }),
+          readFile,
+        }),
+      /production-dappstore must be built with eas build --local/,
+    );
+  });
+}
+
+test("only production-dappstore pins the build runner", () => {
+  for (const [name, contract] of Object.entries(
+    PRODUCTION_BUILD_PROFILE_CONTRACTS,
+  )) {
+    assert.equal(
+      contract.runner,
+      name === "production-dappstore" ? "local-build-plugin" : undefined,
+      name,
+    );
+  }
+  assert.equal(
+    validateDappStoreDevnetBuildEnv({
+      env: validDappStoreDevnetEnv({ EAS_BUILD_RUNNER: "eas-build" }),
+    }).checked,
+    true,
+  );
+});
+
 test("existing production profiles keep their contract: no dApp Store names or Solana pin required", () => {
   for (const env of [
     validEnv(),
@@ -911,6 +1023,16 @@ for (const [label, overrides, expectedError] of [
     "a production API path",
     { EXPO_PUBLIC_API_URL: "https://API.gogocash.co/v1" },
     /EXPO_PUBLIC_API_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "a cleartext API URL",
+    { EXPO_PUBLIC_API_URL: "http://api-preview.gogocash.co" },
+    /EXPO_PUBLIC_API_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "a cleartext frontend URL",
+    { EXPO_PUBLIC_FRONTEND_URL: "http://app-staging.gogocash.co" },
+    /EXPO_PUBLIC_FRONTEND_URL must be an HTTPS URL off the production host/,
   ],
   [
     "a missing API URL",

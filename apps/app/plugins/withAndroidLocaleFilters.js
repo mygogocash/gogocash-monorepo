@@ -19,6 +19,7 @@ const {
 
 const LOCALE_FILTERS = ["en", "th", "vi"];
 const APP_GRADLE_TAG = "gogocash-dappstore-locale-filters";
+const ANDROID_RESOURCES_ANCHOR = /androidResources\s*\{/;
 
 function localeFiltersLine() {
   const list = LOCALE_FILTERS.map((locale) => `"${locale}"`).join(", ");
@@ -29,34 +30,37 @@ function applyAndroidLocaleFilters(contents) {
   if (contents.includes(`@generated begin ${APP_GRADLE_TAG}`)) {
     return contents;
   }
-  const merged = mergeContents({
-    src: contents,
-    tag: APP_GRADLE_TAG,
-    anchor: /androidResources\s*\{/,
-    offset: 1,
-    comment: "//",
-    newSrc: localeFiltersLine(),
-  });
-  if (!merged.didMerge) {
+  // Checked here rather than left to mergeContents, so the failure names the
+  // dApp Store lane instead of a generic anchor mismatch.
+  if (!ANDROID_RESOURCES_ANCHOR.test(contents)) {
     throw new Error(
       "app/build.gradle is missing androidResources { }; cannot add the dApp Store locale filter",
     );
   }
-  return merged.contents;
+  return mergeContents({
+    src: contents,
+    tag: APP_GRADLE_TAG,
+    anchor: ANDROID_RESOURCES_ANCHOR,
+    offset: 1,
+    comment: "//",
+    newSrc: localeFiltersLine(),
+  }).contents;
+}
+
+function applyAndroidLocaleFiltersMod(modConfig) {
+  if (modConfig.modResults.language !== "groovy") {
+    throw new Error(
+      `app/build.gradle language is ${modConfig.modResults.language}; the locale filter expects Groovy`,
+    );
+  }
+  modConfig.modResults.contents = applyAndroidLocaleFilters(
+    modConfig.modResults.contents,
+  );
+  return modConfig;
 }
 
 function withAndroidLocaleFilters(config) {
-  return withAppBuildGradle(config, (modConfig) => {
-    if (modConfig.modResults.language !== "groovy") {
-      throw new Error(
-        `app/build.gradle language is ${modConfig.modResults.language}; the locale filter expects Groovy`,
-      );
-    }
-    modConfig.modResults.contents = applyAndroidLocaleFilters(
-      modConfig.modResults.contents,
-    );
-    return modConfig;
-  });
+  return withAppBuildGradle(config, applyAndroidLocaleFiltersMod);
 }
 
 module.exports = createRunOncePlugin(
@@ -65,4 +69,5 @@ module.exports = createRunOncePlugin(
   "1.0.0",
 );
 module.exports.applyAndroidLocaleFilters = applyAndroidLocaleFilters;
+module.exports.applyAndroidLocaleFiltersMod = applyAndroidLocaleFiltersMod;
 module.exports.LOCALE_FILTERS = LOCALE_FILTERS;
