@@ -737,22 +737,32 @@ export async function openGoLinkTracked(
   }
 
   if (isLiveXtraOffer(offer) && offer.tracking_link) {
+    let xtraFallbackReason: string | undefined;
     const attributed = await registerXtraClick({
       apiUrl,
       offerId: offer.offer_id,
+      // #3041 — without this a 504 MAINTENANCE from /involve/xtra-click read
+      // as a failed registration, so the member got "Please try again" while
+      // the mint and manual paths said to wait a few minutes.
+      onFallback: (reason) => {
+        xtraFallbackReason = reason;
+      },
       requestIdentity,
       xtraShopId: offer.xtraShopId,
     });
     if (!attributed) {
+      // Only maintenance is promoted. Every other cause keeps the reason and
+      // the telemetry this branch has always reported.
+      const reason =
+        xtraFallbackReason === "maintenance"
+          ? "maintenance"
+          : "xtra_click_registration_failed";
       trackAffiliateLinkFailed(null, {
         brandId,
         failureStage: "register",
-        failureReason: "xtra_click_registration_failed",
+        failureReason: reason,
       });
-      return {
-        attributed: false,
-        reason: "xtra_click_registration_failed",
-      };
+      return { attributed: false, reason };
     }
     const target = buildGoLinkTrackingUrl(attributed, clickTarget);
     const safeTarget = safeHttpUrl(target);
