@@ -1438,3 +1438,83 @@ describe('ops.solana.rail_halted', () => {
     expect(rendered.rows).toBeUndefined();
   });
 });
+
+/**
+ * #3123, contract v0 §7.3: every allowlist change raises an alert. Masked
+ * member and admin references only: never a wallet address, never the admin's
+ * free-text reason.
+ */
+describe('ops.solana.allowlist_changed', () => {
+  const W1 = 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4';
+
+  it('given an addition on devnet > then it names the change, the network and the masked refs', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: 'added',
+      cluster: 'devnet',
+      userRef: '439011',
+      actorRef: 'a1b2c3',
+      occurredAt: '2026-10-02T05:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — a member was added to USDC withdrawals.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Change', value: 'Added' },
+      { label: 'Network', value: 'Solana devnet (test USDC)' },
+      { label: 'Member ref', value: '439011' },
+      { label: 'Changed by (admin ref)', value: 'a1b2c3' },
+      { label: 'Changed at', value: '02-10-2026 (12:00)' },
+    ]);
+    expect(rendered.text).toMatch(/Nothing is sent until/);
+    expect(rendered.text).toMatch(/admin activity log/);
+  });
+
+  it('given a removal on mainnet > then it says the linked wallet went too', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: 'removed',
+      cluster: 'mainnet',
+      userRef: '439011',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — a member was removed from USDC withdrawals.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Change', value: 'Removed' },
+      { label: 'Network', value: 'Solana mainnet (real USDC)' },
+      { label: 'Member ref', value: '439011' },
+    ]);
+    expect(rendered.text).toMatch(/together with the wallet/);
+  });
+
+  it('given unknown codes > then it falls back to neutral copy instead of echoing them', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: '<script>',
+      cluster: 'testnet',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — the USDC withdrawal allowlist changed.',
+    );
+    expect(rendered.rows).toBeUndefined();
+    expect(rendered.text).not.toContain('<script>');
+    expect(rendered.text).not.toContain('testnet');
+  });
+
+  it('carries no wallet address, link or contact data', () => {
+    const { text, cta } = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: 'added',
+      cluster: 'mainnet',
+      userRef: '439011',
+      actorRef: 'a1b2c3',
+      occurredAt: '2026-10-02T05:00:00.000Z',
+    });
+
+    expect(text).not.toContain(W1);
+    expect(text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+    expect(text).not.toMatch(/https?:\/\//);
+    expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(cta).toBeUndefined();
+  });
+});

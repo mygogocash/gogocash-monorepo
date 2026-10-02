@@ -14,6 +14,13 @@ describe("admin MCP deny list", () => {
     assert.throws(() => assertToolAllowed("add_conversion"));
   });
 
+  it("blocks the Solana rail allowlist writes (contract v0 §7.3)", () => {
+    assert.ok(isDeniedAdminMcpTool("add_solana_allowlist_entry"));
+    assert.ok(isDeniedAdminMcpTool("remove_solana_allowlist_entry"));
+    assert.throws(() => assertToolAllowed("add_solana_allowlist_entry"));
+    assert.throws(() => assertToolAllowed("remove_solana_allowlist_entry"));
+  });
+
   it("never registers a denied tool", () => {
     const registered = [
       ...listRegisteredToolNames(false),

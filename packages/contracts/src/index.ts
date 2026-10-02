@@ -784,6 +784,8 @@ export type {
   SupportThreadStatus,
   SupportTopic,
 } from "./support-chat.ts";
+export { SOLANA_WITHDRAW_ERROR_CODES } from "./solana-payout.ts";
+export type { SolanaWithdrawErrorCode } from "./solana-payout.ts";
 export * from "./engagement-appearance.ts";
 export {
   BANGKOK_TIMEZONE,

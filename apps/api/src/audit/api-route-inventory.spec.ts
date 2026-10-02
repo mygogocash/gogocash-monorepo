@@ -616,6 +616,12 @@ describe('API route inventory', () => {
     //   (+1 path, +1 total, +1 role_gated) — `viewer`, like the insights route
     //   beside it and under the same country scope: a quest's referral rules
     //   and who earned what. Read only.
+    // 2026-10-02: #3123 adds SolanaAdminController (+1 controller) at
+    //   /withdraw/solana/admin with POST /allowlist and DELETE
+    //   /allowlist/{user_id} (+2 paths, +2 total, +2 role_gated), both
+    //   `superadmin` with no catalog permission (contract v0 §7.3). Who may
+    //   withdraw USDC at all; every change is audited in the same
+    //   transaction and alerted. Reachable while the rail is off.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -625,12 +631,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 619,
-      controllers: 100,
-      paths: 535,
+      total: 621,
+      controllers: 101,
+      paths: 537,
       public: 96,
       authenticated: 136,
-      role_gated: 380,
+      role_gated: 382,
       partner_scoped: 1,
       internal: 6,
     });
@@ -671,6 +677,21 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: admin,
         roles: [role],
+      });
+    }
+  });
+
+  // #3123: the Solana allowlist writes (contract v0 §7.3) are `superadmin`
+  // only: who may withdraw USDC, and the wallet a member is pinned to.
+  it('classifies the Solana allowlist admin routes', () => {
+    for (const [method, path] of [
+      ['POST', '/withdraw/solana/admin/allowlist'],
+      ['DELETE', '/withdraw/solana/admin/allowlist/{user_id}'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['superadmin'],
       });
     }
   });

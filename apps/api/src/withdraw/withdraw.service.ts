@@ -4666,6 +4666,20 @@ export class WithdrawService {
     }
   }
 
+  /**
+   * The Solana rail's only way into `runSerializedWithdraw` (contract v0 §7.1
+   * step 9, §7.6): the same per-member lock, frozen-wallet refusal and
+   * transaction, so a submit, an allowlist removal and every other money write
+   * for one member cannot interleave. A thin wrapper and nothing else; a sweep
+   * spec limits its callers to `withdraw/solana/`.
+   */
+  runSerializedWithdrawForRail<T>(
+    userId: string,
+    work: (session: ClientSession, lockedUser: User) => Promise<T>,
+  ): Promise<T> {
+    return this.runSerializedWithdraw(userId, work);
+  }
+
   async createBankTransfer(
     createWithdrawDto: CreateWithdrawDto,
     id: string,

@@ -14,9 +14,11 @@ import {
 } from '@nestjs/common';
 import {
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SOLANA_WITHDRAW_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
 } from '@gogocash/contracts';
 
+import { decideWithdrawCommandReplay } from '../withdraw/withdraw-command-replay';
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
@@ -441,6 +443,248 @@ describe('SanitisedExceptionFilter', () => {
       );
     },
   );
+
+  // Solana USDC rail, contract v0 §7 part (b): one round trip per §7.2 and
+  // §7.3 row. The code and the row's own extras survive, each validated; a
+  // wallet, a recipient or any other field never rides along.
+  describe('Solana USDC rail codes (contract v0 §7.2, §7.3)', () => {
+    const WALLET = 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4';
+    const ROW_ID = 'cddbbad6db231771bc0060be';
+    const ROWS: ReadonlyArray<
+      readonly [string, number, Readonly<Record<string, unknown>>]
+    > = [
+      // §7.2, member routes.
+      ['SOLANA_CURRENCY_UNSUPPORTED', 400, {}],
+      [
+        'SOLANA_AMOUNT_OUT_OF_RANGE',
+        400,
+        {
+          reason: 'below_minimum',
+          min_payout_atomic: '1000000',
+          max_payout_atomic: '5000000',
+        },
+      ],
+      ['SOLANA_INSUFFICIENT_BALANCE', 400, {}],
+      ['SOLANA_RECIPIENT_INVALID', 400, {}],
+      ['SOLANA_IDEMPOTENCY_KEY_INVALID', 400, {}],
+      ['SOLANA_INVALID_ID', 400, {}],
+      ['SOLANA_ADDRESS_MISMATCH', 400, { reason: 'consent_address_mismatch' }],
+      [
+        'SOLANA_SIGNED_MESSAGE_MISMATCH',
+        400,
+        { reason: 'consent_message_mismatch' },
+      ],
+      [
+        'SOLANA_SIGNATURE_INVALID',
+        400,
+        { reason: 'consent_signature_invalid' },
+      ],
+      ['SOLANA_CHALLENGE_NOT_FOUND', 404, {}],
+      ['SOLANA_WITHDRAWAL_NOT_FOUND', 404, {}],
+      ['SOLANA_ACTIVE_CLAIM', 409, { active_withdrawal_id: ROW_ID }],
+      ['SOLANA_RECIPIENT_IN_USE', 409, {}],
+      ['SOLANA_RECIPIENT_NOT_ALLOWED', 409, {}],
+      ['SOLANA_DAILY_LIMIT', 409, {}],
+      ['SOLANA_QUOTE_CHANGED', 409, {}],
+      ['SOLANA_CHALLENGE_CONSUMED', 409, { reason: 'consent_already_used' }],
+      ['IDEMPOTENCY_KEY_EFFECT_MISMATCH', 409, {}],
+      ['SOLANA_CONFLICT', 409, {}],
+      ['SOLANA_CHALLENGE_EXPIRED', 410, { reason: 'consent_expired' }],
+      ['SOLANA_RAIL_UNAVAILABLE', 503, { unavailable_reason: 'disabled' }],
+      ['SOLANA_QUOTE_UNAVAILABLE', 503, {}],
+      ['SOLANA_OUTCOME_UNKNOWN', 503, { withdrawal_id: ROW_ID }],
+      [
+        'SOLANA_RELEASE_NOT_PROVABLE',
+        503,
+        { failed_conditions: ['mainnet_release_disabled'] },
+      ],
+      ['SOLANA_WALLET_FROZEN', 403, {}],
+      // §7.3, admin refusals.
+      ['SOLANA_ADMIN_REASON_INVALID', 400, {}],
+      ['SOLANA_ALLOWLIST_WALLET_INVALID', 400, {}],
+      ['SOLANA_ALLOWLIST_ENTRY_NOT_FOUND', 404, {}],
+      ['SOLANA_ALLOWLIST_ENTRY_EXISTS', 409, {}],
+      ['SOLANA_ADMIN_STATE_CONFLICT', 409, { claim_state: 'needs_review' }],
+      ['SOLANA_ADMIN_ACK_MISMATCH', 409, {}],
+      ['SOLANA_LATCH_NOT_SET', 409, {}],
+    ];
+
+    it('given the contract code list > then the round-trip table covers every code exactly once', () => {
+      expect(ROWS.map(([code]) => code).sort()).toEqual(
+        [...SOLANA_WITHDRAW_ERROR_CODES].sort(),
+      );
+    });
+
+    it.each(ROWS)(
+      'given %s (%i) > then surfaces the code and its validated extras, and drops the wallet',
+      (code, status, extras) => {
+        const { status: sent, body } = invoke(
+          new HttpException(
+            {
+              statusCode: status,
+              code,
+              message: 'Refused.',
+              ...extras,
+              wallet: WALLET,
+              recipient: WALLET,
+              signature: WALLET,
+              internal_cause: 'not_allowlisted',
+            },
+            status,
+          ),
+          '/withdraw/solana/withdrawals',
+        );
+        expect(sent).toBe(status);
+        expect(body).toEqual({
+          statusCode: status,
+          code,
+          message: 'Refused.',
+          ...extras,
+          timestamp: expect.any(String),
+          path: '/withdraw/solana/withdrawals',
+        });
+      },
+    );
+
+    it.each([
+      ['SOLANA_ACTIVE_CLAIM', 'active_withdrawal_id', ROW_ID.toUpperCase()],
+      ['SOLANA_ACTIVE_CLAIM', 'active_withdrawal_id', WALLET],
+      ['SOLANA_ACTIVE_CLAIM', 'active_withdrawal_id', { $oid: ROW_ID }],
+      ['SOLANA_OUTCOME_UNKNOWN', 'withdrawal_id', ROW_ID.slice(1)],
+      ['SOLANA_RAIL_UNAVAILABLE', 'unavailable_reason', 'not_allowlisted'],
+      ['SOLANA_RAIL_UNAVAILABLE', 'unavailable_reason', 'Disabled'],
+      ['SOLANA_RAIL_UNAVAILABLE', 'unavailable_reason', null],
+      ['SOLANA_AMOUNT_OUT_OF_RANGE', 'reason', 'consent_expired'],
+      ['SOLANA_AMOUNT_OUT_OF_RANGE', 'min_payout_atomic', '01000000'],
+      ['SOLANA_AMOUNT_OUT_OF_RANGE', 'min_payout_atomic', '-1'],
+      ['SOLANA_AMOUNT_OUT_OF_RANGE', 'max_payout_atomic', 5000000],
+      [
+        'SOLANA_AMOUNT_OUT_OF_RANGE',
+        'max_payout_atomic',
+        '18446744073709551616',
+      ],
+      ['SOLANA_ADDRESS_MISMATCH', 'reason', 'consent_expired'],
+      ['SOLANA_CHALLENGE_EXPIRED', 'reason', 'below_minimum'],
+      ['SOLANA_RELEASE_NOT_PROVABLE', 'failed_conditions', []],
+      [
+        'SOLANA_RELEASE_NOT_PROVABLE',
+        'failed_conditions',
+        'mainnet_release_disabled',
+      ],
+      [
+        'SOLANA_RELEASE_NOT_PROVABLE',
+        'failed_conditions',
+        ['P5_receipt_present', 'P1_genesis_mismatch'],
+      ],
+      [
+        'SOLANA_RELEASE_NOT_PROVABLE',
+        'failed_conditions',
+        ['P1_genesis_mismatch', 'P1_genesis_mismatch'],
+      ],
+      ['SOLANA_RELEASE_NOT_PROVABLE', 'failed_conditions', [WALLET]],
+      ['SOLANA_ADMIN_STATE_CONFLICT', 'claim_state', 'pending'],
+      ['SOLANA_ADMIN_STATE_CONFLICT', 'claim_state', 'SENDING'],
+    ])(
+      'given %s with an invalid %s > then drops that extra and keeps the code',
+      (code, field, value) => {
+        const { body } = invoke(
+          new HttpException({ statusCode: 409, code, [field]: value }, 409),
+          '/withdraw/solana/withdrawals',
+        );
+        expect(body.code).toBe(code);
+        expect(body).not.toHaveProperty(field);
+      },
+    );
+
+    it('given valid edge values > then passes the u64 maximum and the full ordered condition list', () => {
+      const conditions = [
+        'mainnet_release_disabled',
+        'deployment_mismatch',
+        'wire_decode_mismatch',
+        'P1_genesis_mismatch',
+        'P2_blockhash_still_valid',
+        'P3_expiry_not_passed',
+        'P4_signature_succeeded',
+        'P5_receipt_present',
+      ];
+      expect(
+        invoke(
+          new HttpException(
+            {
+              code: 'SOLANA_AMOUNT_OUT_OF_RANGE',
+              reason: 'exceeds_u64',
+              min_payout_atomic: '0',
+              max_payout_atomic: '18446744073709551615',
+            },
+            400,
+          ),
+        ).body,
+      ).toMatchObject({
+        min_payout_atomic: '0',
+        max_payout_atomic: '18446744073709551615',
+      });
+      expect(
+        invoke(
+          new HttpException(
+            {
+              code: 'SOLANA_RELEASE_NOT_PROVABLE',
+              failed_conditions: conditions,
+            },
+            503,
+          ),
+        ).body.failed_conditions,
+      ).toEqual(conditions);
+    });
+
+    it.each([
+      ['SOLANA_CONFLICT', { active_withdrawal_id: ROW_ID }],
+      ['SOLANA_DAILY_LIMIT', { unavailable_reason: 'disabled' }],
+      ['SOLANA_RECIPIENT_IN_USE', { reason: 'consent_expired' }],
+      ['WITHDRAW_METHOD_DUPLICATE', { active_withdrawal_id: ROW_ID }],
+      ['RATE_LIMITED', { unavailable_reason: 'paused' }],
+    ])(
+      'given %s carrying an extra that only another row lists > then drops it',
+      (code, extras) => {
+        const { body } = invoke(
+          new HttpException({ statusCode: 409, code, ...extras }, 409),
+        );
+        expect(body.code).toBe(code);
+        for (const field of Object.keys(extras)) {
+          expect(body).not.toHaveProperty(field);
+        }
+      },
+    );
+
+    // Contract-mandated (§7 part (a)): the bank lane's existing replay
+    // mismatch now reaches the client with its code. The app deliberately
+    // does not branch on it (apps/app staleWithdrawCommand.ts), so the copy
+    // and the retry behaviour are unchanged.
+    it('given the bank lane idempotency mismatch > then the 409 now carries IDEMPOTENCY_KEY_EFFECT_MISMATCH', () => {
+      const decision = decideWithdrawCommandReplay({
+        storedEffectHash: 'a'.repeat(64),
+        incomingEffectHash: 'b'.repeat(64),
+        storedStatus: 'pending',
+      });
+      if (decision.kind !== 'conflict') throw new Error('expected a conflict');
+      // Built exactly as WithdrawService.createBankTransfer throws it.
+      const { status, body } = invoke(
+        new ConflictException({
+          statusCode: 409,
+          code: decision.code,
+          message: decision.message,
+        }),
+        '/withdraw/bank-transfer',
+      );
+      expect(status).toBe(409);
+      expect(body).toEqual({
+        statusCode: 409,
+        code: 'IDEMPOTENCY_KEY_EFFECT_MISMATCH',
+        message: decision.message,
+        timestamp: expect.any(String),
+        path: '/withdraw/bank-transfer',
+      });
+    });
+  });
 
   // Stress finding: body-parser rejects an oversized or malformed body with an
   // http-errors object (not an HttpException) before any route runs, and this

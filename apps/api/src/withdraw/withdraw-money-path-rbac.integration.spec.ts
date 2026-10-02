@@ -21,6 +21,11 @@ import {
   ADMIN_ACCESS_TOKEN_TYPE,
   ADMIN_WEB_SESSION_CHANNEL,
 } from 'src/admin/session/admin-session.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { SolanaAdminController } from './solana/solana-admin.controller';
+import { SOLANA_ADMIN_RAIL_CONTEXT } from './solana/solana-admin-rail-context';
+import { SolanaAllowlistService } from './solana/solana-allowlist.service';
 
 /**
  * The money-path RBAC gate, exercised through a REAL HTTP request against the
@@ -42,7 +47,10 @@ import {
  */
 const ADMIN_SECRET = 'test-only-admin-secret-not-a-real-credential';
 const VIEWER_ID = new Types.ObjectId().toHexString();
+const APPROVER_ID = new Types.ObjectId().toHexString();
 const SUPERADMIN_ID = new Types.ObjectId().toHexString();
+const SOLANA_MEMBER_ID = '64f0000000000000004a9011';
+const SOLANA_REASON = 'Colosseum judge slot 1, devnet pilot';
 
 type AdminRow = {
   _id: Types.ObjectId;
@@ -60,6 +68,18 @@ const ADMIN_ROWS = new Map<string, AdminRow>([
       email: 'viewer@example.test',
       username: 'viewer',
       role: 'viewer',
+      session_version: 0,
+    },
+  ],
+  [
+    APPROVER_ID,
+    {
+      // The console's "Admin": holds withdraw:approve, which must NOT reach
+      // the superadmin-only Solana allowlist writes.
+      _id: new Types.ObjectId(APPROVER_ID),
+      email: 'approver@example.test',
+      username: 'approver',
+      role: 'approver',
       session_version: 0,
     },
   ],
@@ -104,6 +124,10 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
     markWithdrawPaid: jest.fn().mockResolvedValue({ ok: true }),
     checkWithdraw: jest.fn().mockResolvedValue({ ok: true }),
   };
+  const solanaAllowlistStub = {
+    addEntry: jest.fn().mockResolvedValue({ user_id: SOLANA_MEMBER_ID }),
+    removeEntry: jest.fn().mockResolvedValue(undefined),
+  };
 
   beforeAll(async () => {
     previousSecret = process.env.JWT_ADMIN_SECRET;
@@ -111,10 +135,20 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [JwtModule.register({ secret: ADMIN_SECRET })],
-      controllers: [WithdrawController],
+      controllers: [WithdrawController, SolanaAdminController],
       providers: [
         AuthAdminGuard,
         RolesGuard,
+        // #3123 — the Solana allowlist writes (contract v0 §7.3).
+        { provide: SolanaAllowlistService, useValue: solanaAllowlistStub },
+        {
+          provide: AdminScopeService,
+          useValue: { resolveFromRequest: () => Promise.resolve(HQ_ACCESS) },
+        },
+        {
+          provide: SOLANA_ADMIN_RAIL_CONTEXT,
+          useValue: () => ({ cluster: 'devnet', railAddresses: [] }),
+        },
         { provide: WithdrawService, useValue: withdrawServiceStub },
         { provide: WithdrawMethodService, useValue: {} },
         { provide: UserContactOtpService, useValue: {} },
@@ -168,6 +202,34 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
       },
       { secret: ADMIN_SECRET, expiresIn: '5m' },
     );
+
+  /**
+   * #3123 — who may withdraw USDC at all (contract v0 §7.3). `superadmin`
+   * only, so they are listed separately as well: an approver passes every
+   * other approver-tier money route and must still be refused here.
+   */
+  const SOLANA_ALLOWLIST_ROUTES: Array<{
+    label: string;
+    send: (agent: request.Agent, token: string) => request.Test;
+  }> = [
+    {
+      label: 'POST /withdraw/solana/admin/allowlist (grants the USDC rail)',
+      send: (agent, token) =>
+        agent
+          .post('/withdraw/solana/admin/allowlist')
+          .set('authorization', `Bearer ${token}`)
+          .send({ user_id: SOLANA_MEMBER_ID, reason: SOLANA_REASON }),
+    },
+    {
+      label:
+        'DELETE /withdraw/solana/admin/allowlist/:user_id (unbinds the wallet)',
+      send: (agent, token) =>
+        agent
+          .delete(`/withdraw/solana/admin/allowlist/${SOLANA_MEMBER_ID}`)
+          .set('authorization', `Bearer ${token}`)
+          .send({ reason: SOLANA_REASON }),
+    },
+  ];
 
   /**
    * Each entry is a route that mints or moves money. A `viewer` reaching any of
@@ -225,6 +287,7 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
           .set('authorization', `Bearer ${token}`)
           .send({ tx_hash: '0x' + '1'.repeat(64) }),
     },
+    ...SOLANA_ALLOWLIST_ROUTES,
   ];
 
   it.each(MONEY_ROUTES.map((r) => [r.label, r] as const))(
@@ -241,6 +304,34 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
       expect(response.status).toBe(403);
     },
   );
+
+  it.each(SOLANA_ALLOWLIST_ROUTES.map((r) => [r.label, r] as const))(
+    'an approver (holds withdraw:approve) is refused with 403: %s',
+    async (_label, route) => {
+      const response = await route.send(
+        request(app.getHttpServer()),
+        tokenFor(APPROVER_ID),
+      );
+
+      expect(response.status).toBe(403);
+    },
+  );
+
+  it('a superadmin reaches both Solana allowlist routes (positive control)', async () => {
+    const added = await SOLANA_ALLOWLIST_ROUTES[0].send(
+      request(app.getHttpServer()),
+      tokenFor(SUPERADMIN_ID),
+    );
+    const removed = await SOLANA_ALLOWLIST_ROUTES[1].send(
+      request(app.getHttpServer()),
+      tokenFor(SUPERADMIN_ID),
+    );
+
+    expect(added.status).toBe(201);
+    expect(removed.status).toBe(204);
+    expect(solanaAllowlistStub.addEntry).toHaveBeenCalledTimes(1);
+    expect(solanaAllowlistStub.removeEntry).toHaveBeenCalledTimes(1);
+  });
 
   /**
    * POSITIVE CONTROL. Without this, a misconfigured module in which every

@@ -95,6 +95,12 @@ import {
   SolanaWithdrawChallengeSchema,
 } from './solana/schemas/solana-withdraw-challenge.schema';
 import { SolanaRailModule } from './solana/solana-rail.module';
+import { SolanaAdminController } from './solana/solana-admin.controller';
+import {
+  SOLANA_ADMIN_RAIL_CONTEXT,
+  readSolanaAdminRailContext,
+} from './solana/solana-admin-rail-context';
+import { SolanaAllowlistService } from './solana/solana-allowlist.service';
 
 @Module({
   imports: [
@@ -166,7 +172,9 @@ import { SolanaRailModule } from './solana/solana-rail.module';
       { name: SolanaAllowlistEntry.name, schema: SolanaAllowlistEntrySchema },
     ]),
   ],
-  controllers: [WithdrawController],
+  // #3123 — the Solana admin controller: the audited superadmin allowlist
+  // routes (contract v0 §7.3), reachable while the rail is off.
+  controllers: [WithdrawController, SolanaAdminController],
   providers: [
     WithdrawService,
     WithdrawTelemetryService,
@@ -178,6 +186,12 @@ import { SolanaRailModule } from './solana/solana-rail.module';
     JobService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
+    SolanaAllowlistService,
+    // Read per call: the cluster decides the allowlist mode (§7.6).
+    {
+      provide: SOLANA_ADMIN_RAIL_CONTEXT,
+      useValue: readSolanaAdminRailContext,
+    },
   ],
   exports: [WithdrawService],
 })
