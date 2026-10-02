@@ -157,6 +157,7 @@ touched '^scripts/gitleaks-baseline' && SECURITY=1
 touched '^scripts/security-issue-1058' && SECURITY=1
 touched '^scripts/image-asset-magic-bytes\.test\.mjs$' && SECURITY=1
 touched '^scripts/image-size-reachability\.test\.mjs$' && SECURITY=1
+touched '^scripts/node-forge-reachability\.test\.mjs$' && SECURITY=1
 touched '^scripts/dependabot-dos-sep2026\.test\.mjs$' && SECURITY=1
 touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
 touched '^docs/secret-rotation-539\.md$' && SECURITY=1
