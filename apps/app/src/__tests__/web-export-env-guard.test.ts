@@ -7,6 +7,7 @@ import {
   assertWebExportEnv,
   findWebExportEnvProblems,
   HOSTED_BUILD_ENV_NAME,
+  resolveAssetLinksEnvironment,
 } from "../../scripts/webExportEnvGuard.mjs";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
@@ -366,6 +367,28 @@ describe("web export env guard", () => {
       .map(([name, issues]) => `${name}: ${issues.join(" | ")}`);
 
     expect(offenders).toEqual([]);
+  });
+
+  // #2994: finalize-web-routes picks /.well-known/assetlinks.json from the
+  // (APP_ENV, frontend host) pair and FAILS the export on anything else. Every
+  // bake target must therefore resolve, and the production candidate must get
+  // the production file (which never trusts the upload key).
+  it("given docker-bake.hcl > every app-web target selects the assetlinks file of its lane", () => {
+    const selected = Object.fromEntries(
+      bakeAppWebEnvs().map(([name, env]) => [
+        name,
+        resolveAssetLinksEnvironment({
+          appEnv: env.EXPO_PUBLIC_APP_ENV,
+          frontendUrl: env.EXPO_PUBLIC_FRONTEND_URL,
+        }),
+      ]),
+    );
+
+    expect(selected).toMatchObject({
+      "app-web": "staging",
+      "app-web-preview": "staging",
+      "app-web-production": "production",
+    });
   });
 
   it("given docker-bake.hcl > every app-web target declares the vars the guard reads", () => {

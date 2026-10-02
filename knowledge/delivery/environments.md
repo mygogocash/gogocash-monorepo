@@ -122,6 +122,26 @@ arms only when `RAILWAY_ENVIRONMENT_NAME` is `preview`. Runbooks:
 which lists the two open blockers (30-day purge on the same SHA; Cloudflare
 Access in front of the Admin UI phase).
 
+### Digital Asset Links per artifact (#2994)
+
+`/.well-known/assetlinks.json` is chosen per image, not per host: nginx is
+host-blind, so every host an image answers for gets the same file.
+`apps/app/scripts/finalize-web-routes.mjs` copies it from `apps/app/well-known/`
+at the end of `export:web`, using `EXPO_PUBLIC_APP_ENV` plus the
+`EXPO_PUBLIC_FRONTEND_URL` host. Both must name the same environment through
+`webExportEnvGuard` `ENVIRONMENT_PAIRS`, or the export fails.
+
+| Artifact (build inputs)                                              | Hosts served                                        | File                         |
+| -------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------- |
+| Railway `@gogocash/mobile` (`production`, `https://gogocash.co`)     | `gogocash.co`, `www.gogocash.co`, `app.gogocash.co` | `assetlinks.production.json` |
+| Depot `app-web-production` (`production`, `https://app.gogocash.co`) | not live until the R0 cutover                       | `assetlinks.production.json` |
+| Depot `app-web-preview` (`staging`, `https://preview.gogocash.co`)   | `preview.gogocash.co`, `app-staging.gogocash.co`    | `assetlinks.staging.json`    |
+
+The production file trusts only the Play App Signing key. The staging file adds
+the Play upload key (the EAS-managed keystore), so an upload-signed APK such as
+dappstore-devnet verifies `app-staging.gogocash.co` and never the production
+hosts. `app-staging` has no build of its own: it shares the preview artifact.
+
 ## Dev
 
 There is no dev lane. Railway hosts exactly two deployments, preview and

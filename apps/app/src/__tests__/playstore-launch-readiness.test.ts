@@ -267,8 +267,16 @@ describe("Play Store launch readiness", () => {
   });
 
   it("assetlinks > given Play App Signing is registered > then the web export publishes the production statement", () => {
+    // finalize-web-routes copies this file to /.well-known/assetlinks.json on
+    // production-host builds only (#2994; staging has its own file). public/
+    // must not carry a copy: expo export ships public/ to every environment.
+    expect(
+      fs.existsSync(
+        path.join(mobileRoot, "public/.well-known/assetlinks.json"),
+      ),
+    ).toBe(false);
     const assetlinks = JSON.parse(
-      read("public/.well-known/assetlinks.json"),
+      read("well-known/assetlinks.production.json"),
     ) as Array<{
       relation?: string[];
       target?: {
