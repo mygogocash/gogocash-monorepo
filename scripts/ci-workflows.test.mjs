@@ -635,6 +635,17 @@ test('the Mongo auth census reducer stays registered in the delivery suite', () 
   );
 });
 
+test('the Solana keypair converter stays registered in the delivery suite', () => {
+  // #3122: the converter writes signing keys for railway-apply-secrets.sh and
+  // must never print them. Both filters trigger on `scripts/**` (pinned above),
+  // so registration in the suite is the only thing that can drift.
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(
+    manifest.scripts['test:delivery-scripts'],
+    /(?:^|\s)scripts\/solana-keypair-to-env\.test\.mjs(?:\s|$)/,
+  );
+});
+
 test('the security rotation contract runs in a gate, not only by hand', () => {
   // Both of these existed and passed, but nothing invoked them: a repo-wide grep
   // for 'security-issue-1058' returned only the file itself. A regression that
