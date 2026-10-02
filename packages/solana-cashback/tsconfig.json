@@ -1,0 +1,21 @@
+{
+  "extends": "@gogocash/tsconfig/base.json",
+  "compilerOptions": {
+    // Mirrors the public repo's tsconfig: the vendored source is loaded as
+    // TypeScript by Node's type stripping (no build step, no flags), so
+    // relative imports name the .ts file and only erasable syntax is allowed.
+    // The API also typechecks this source inside its own (non-strict) program.
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "ES2022",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

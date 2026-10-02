@@ -311,6 +311,16 @@ jobs:
       - run: npm run test -w @gogocash/money
       - run: npm run typecheck -w @gogocash/db
       - run: npm run test -w @gogocash/db
+      # Vendored public Solana SDK (#2984): the API runs these bytes as
+      # settlement code. --check ties every vendored file to VENDORED.json with
+      # no public checkout and no network, and this plain form fails closed:
+      # it refuses a pre-G0a commit pin (contract v0 section 1 admits a version
+      # only through git verify-tag) and a tag pin whose allowed_signers no
+      # longer hashes to the recorded trust root. Its behaviour (copy, drift,
+      # object-store integrity, signed tag fail-closed) is specced in the api
+      # suite. Never add --allow-commit-pin here.
+      - run: npm run typecheck -w @gogocash/solana-cashback
+      - run: node apps/api/scripts/vendor-solana-cashback-program.mjs --check
 
   # ops-run (#3042) is the only path for Gate-2 database writes, so its
   # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS

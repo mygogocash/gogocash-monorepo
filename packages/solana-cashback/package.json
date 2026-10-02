@@ -1,0 +1,26 @@
+{
+  "name": "@gogocash/solana-cashback",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vendored copy of the public GoGoCash Solana payout SDK (mygogocash/gogocash-public, contract v0), byte for byte. Never edit src/, idl/, release/ or test/fixtures/ by hand: apps/api/scripts/vendor-solana-cashback-program.mjs writes them and VENDORED.json, and its --check fails on any drift (#2984). Source-consumed: Node's type stripping loads ./src/index.ts with no build step and no flags.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@solana-program/compute-budget": "0.19.0",
+    "@solana-program/token": "0.17.0",
+    "@solana/kit": "8.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
