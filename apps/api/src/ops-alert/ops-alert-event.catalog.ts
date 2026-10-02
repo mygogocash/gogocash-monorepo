@@ -40,6 +40,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.gogopass.refund_abuse_review',
   'ops.rewards.daily_checkin_coupon_budget',
   'ops.daily.report',
+  'ops.solana.flow_stale',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -324,6 +325,88 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
 function staleLinks(vars: OpsAlertVars): number {
   return countOf(vars.refreshFailed) + countOf(vars.refreshNotRun);
 }
+
+/**
+ * Contract v0 §9.6: the three scheduled parts of USDC (Solana) withdrawals, in
+ * the reader's words, keyed by the flow key the watchdog passes as
+ * `reference`. `effect` is what members feel while that part is not working.
+ */
+const SOLANA_FLOW_WORDS: Readonly<
+  Record<string, { readonly name: string; readonly effect: string }>
+> = {
+  solana_sender: {
+    name: 'sending payouts',
+    effect:
+      'Members cannot start a new USDC withdrawal, and requests already made wait in line.',
+  },
+  solana_reconciler: {
+    name: 'confirming payouts',
+    effect:
+      'Payouts already sent can stay pending for members, and one that did not go through is not tried again until it works.',
+  },
+  solana_watcher: {
+    name: 'watching the payout wallet',
+    // D-W6: the sender holds while the watcher is stale.
+    effect:
+      'Nothing is sent while nobody watches the payout wallet, so USDC payouts pause by themselves.',
+  },
+};
+
+function solanaFlowWords(vars: OpsAlertVars) {
+  const key = vars.reference?.trim() ?? '';
+  return Object.prototype.hasOwnProperty.call(SOLANA_FLOW_WORDS, key)
+    ? SOLANA_FLOW_WORDS[key]
+    : undefined;
+}
+
+/**
+ * Contract v0 §9.6. Raised by the scheduler watchdog's tick, on the services
+ * that do not run the loops, when a Solana loop has not succeeded within its
+ * limit (sending 60 s, confirming 60 s, watching the wallet 300 s). One alert
+ * per part, at most once a UTC day while the same stall lasts.
+ *
+ * A part switched off on purpose reads the same way by design (§9.6), so the
+ * copy says so rather than sounding an emergency nobody can act on. No wallet
+ * address, no signature and no internal key (§9.3).
+ */
+const solanaFlowStale: OpsAlertEventDefinition = {
+  key: 'ops.solana.flow_stale',
+  label: 'USDC withdrawal job not working (ops)',
+  tag: 'Withdrawals',
+  subject: (vars) => {
+    const flow = solanaFlowWords(vars);
+    return flow
+      ? `Operation update — USDC withdrawals: ${flow.name} is not working.`
+      : 'Operation update — part of USDC withdrawals is not working.';
+  },
+  lines: (vars) => [
+    solanaFlowWords(vars)?.effect ??
+      'Part of the USDC withdrawal system has not done its work on time.',
+    // The reader's first question. Both halves are guarantees of the design:
+    // a payout stays reserved until the chain proves it landed or never can,
+    // and the program records each payout once, so it cannot pay it twice.
+    "Member money is safe. — A payout that has not gone out stays reserved in the member's balance, and the same payout can never be paid twice.",
+    'If someone switched USDC withdrawals off on purpose, this is expected, and this email comes once a day until they are back on.',
+  ],
+  rows: (vars) => {
+    const flow = solanaFlowWords(vars);
+    const name = flow
+      ? `${flow.name.charAt(0).toUpperCase()}${flow.name.slice(1)}`
+      : undefined;
+    return [
+      ...optionalRow('Not working', name),
+      ...optionalRow(
+        'Last worked',
+        bangkokDateTime(vars.occurredAt) ||
+          (flow ? 'No successful run on record' : undefined),
+      ),
+      ...optionalRow('Found at', bangkokDateTime(vars.occurredAtFailure)),
+    ];
+  },
+  closingLines: () => [
+    'Nothing in the admin panel restarts it. Send this email to a developer.',
+  ],
+};
 
 /**
  * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
@@ -992,6 +1075,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     }),
   },
   'ops.daily.report': dailyOpsReport,
+  'ops.solana.flow_stale': solanaFlowStale,
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<
