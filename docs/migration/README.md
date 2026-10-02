@@ -28,6 +28,8 @@ any new gate evidence by hand before it lands here.
 
 [g0b-auth-census.md](./g0b-auth-census.md): gate G0-b, the 7-day census of which principals authenticate to production MongoDB and from which appName. `scripts/migration/mongo-auth-census.mjs` reduces Railway log lines to value-free `(user, appName)` pairs as they stream through it; raw lines are never saved.
 
+[apps/ops-run/README.md](../../apps/ops-run/README.md): the digest-gated runner for Gate-2 MongoDB steps (#3042): `images-on`, `images-off`, `oplog-retention` (G5) and `purge-identity-documents` (D0.5). A dry-run is the default and sends reads only; apply needs the `plan_digest` of a plan recomputed from live state and a scheduled restore-drill PASS no older than 7 days (G4), then prints a draft ledger entry. Not deployed yet, and apply fails closed until the founder decides the G4 evidence source.
+
 ## Maps
 
 | Map                                              | What it answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

@@ -1,0 +1,11 @@
+/**
+ * The step registry. A step runs only if it is listed here; adding one is a
+ * reviewed code change, never a flag or a file dropped into the image.
+ */
+import { createRegistry } from "../main.ts";
+import { imagesOff } from "./images-off.ts";
+import { imagesOn } from "./images-on.ts";
+import { oplogRetention } from "./oplog-retention.ts";
+import { purgeIdentityDocuments } from "./purge-identity-documents.ts";
+
+export const registry = createRegistry([imagesOn, imagesOff, oplogRetention, purgeIdentityDocuments]);

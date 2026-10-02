@@ -1,0 +1,89 @@
+/**
+ * Shared contracts between the ops-run CLI and its steps.
+ *
+ * A step never holds a MongoClient. It receives an `OpsDb` whose only method
+ * is `command`, and the CLI hands it the guarded wrapper from `commands.ts`,
+ * so the read and write allowlists are enforced in one place for every step.
+ */
+
+/** The environments a Gate-2 apply is ledgered against (`--environment`). */
+export type Environment = "preview" | "production";
+
+/** `target` is the explicit database in OPS_RUN_MONGO_URI; `admin` is the admin database. */
+export type DatabaseName = "target" | "admin";
+
+/** A raw MongoDB command document. Its first key is the command name. */
+export type CommandDocument = Record<string, unknown>;
+
+/** The server reply to a command, as the driver returns it. Steps narrow it themselves. */
+export type CommandReply = Record<string, unknown>;
+
+export interface OpsDb {
+  command(database: DatabaseName, doc: CommandDocument): Promise<CommandReply>;
+}
+
+/** What `connect` returns: an `OpsDb` the CLI closes when the run ends. */
+export interface OpsConnection extends OpsDb {
+  close(): Promise<void>;
+}
+
+/**
+ * Value-free numbers for the ledger draft, for example
+ * `{ collections_to_enable: 3 }`. Keys are lower snake case and values are
+ * non-negative integers; `ledger-draft.ts` refuses anything else.
+ */
+export type Counts = Record<string, number>;
+
+/** `reasons` name what failed (collection names, counts), never document values. */
+export interface VerifyResult {
+  ok: boolean;
+  reasons: string[];
+}
+
+export interface StepContext {
+  readonly db: OpsDb;
+  /** The database name from OPS_RUN_MONGO_URI, for building `<db>.<collection>` names. */
+  readonly database: string;
+  readonly mode: "dry-run" | "apply";
+}
+
+/**
+ * One Gate-2 database step.
+ *
+ * `plan` and `verify` may send read commands only; the guard refuses
+ * anything else outside the apply phase. The plan must be plain JSON
+ * (objects, arrays, strings, finite numbers, booleans, null) in a stable
+ * order, because it is printed for the operator and hashed into the plan
+ * digest; the digest refuses anything else rather than guessing. A re-plan
+ * after a successful apply must be empty, because the CLI derives the
+ * ledger's post counts from it.
+ */
+export interface Step<P = unknown> {
+  /** Lower-case kebab id, for example `images-on`. */
+  readonly id: string;
+  /** Bump on any behaviour change, so an old digest cannot confirm new code. */
+  readonly version: number;
+  /** One line for the plan report. */
+  readonly summary: string;
+  /**
+   * When true, apply requires `--pre-apply-dump <evidence key>`, and the key
+   * is bound into the digest inputs. Set it for every irreversible step.
+   */
+  readonly requiresPreApplyDump?: boolean;
+  /**
+   * Declarative inputs the plan depends on (for example a manifest), hashed
+   * into `inputs_sha256` so a changed manifest invalidates an old digest even
+   * when the live state did not move.
+   */
+  readonly inputs?: unknown;
+  plan(ctx: StepContext): Promise<P>;
+  apply(ctx: StepContext, plan: P): Promise<void>;
+  verify(ctx: StepContext, plan: P): Promise<VerifyResult>;
+  counts(plan: P): Counts;
+  /**
+   * Value-free numbers the apply itself reported for this plan (for example
+   * the documents an update matched), added to the ledger's post counts after
+   * a verified apply. Keys must differ from the ones `counts` returns.
+   */
+  appliedCounts?(plan: P): Counts;
+}

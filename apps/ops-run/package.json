@@ -1,0 +1,18 @@
+{
+  "name": "@gogocash/ops-run",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Digest-gated runner for Gate-2 MongoDB steps (#3042). Dry-run by default; apply needs a fresh plan digest and a G4 drill PASS. Prints names, counts and digests, never document values or connection strings.",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:rs0": "node --test test/rs0/*.rs0.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "mongodb": "7.5.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
