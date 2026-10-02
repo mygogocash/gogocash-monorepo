@@ -19,13 +19,24 @@ Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-
 
 ## The one boot-critical var (API)
 
-**`MONGO_URI`** — `apps/api/src/app.module.ts:38` `MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true })`.
+**`MONGO_URI`** — `apps/api/src/app.module.ts` `MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true, ...mongoAppNameOption(process.env.MONGO_URI) })`.
 `lazyConnection` defers the _handshake_, not the URI _parse_; an undefined URI throws at module init before the
 port binds. **Already set** on `gogocash-api` to `${{MongoDB.MONGO_URL}}`. Everything else in the API is
 constructed defensively (JWT/PostHog/Firebase/R2/ethers are all lazy) and will NOT crash boot.
 
 ⇒ The API passes its DB-free `/health` probe with only `MONGO_URI` + `PORT`. Auth/email/etc. need their
 secrets to _function_, but not to boot.
+
+**`MONGO_APP_NAME`** (optional, not a secret) — the MongoDB driver `appName` that every connection from
+`gogocash-api` and `gogocash-worker` announces in its handshake (#3015), so server connection logs and the
+G0-b census (#3030) can tell the services apart (`apps/api/src/common/mongo-app-name.ts`). **Leave it unset on
+Railway:** the name defaults to the Railway-injected `RAILWAY_SERVICE_NAME` (`gogocash-api`, `gogocash-worker`),
+to `<K_SERVICE>.cloudrun` on Cloud Run (the parked rollback host), and to `gogocash-api-local` anywhere else. Set
+it only to override that, as a 1–128 character `[A-Za-z0-9._-]` token; any other value is ignored. An `appName=`
+already in the `MONGO_URI` query wins over all of these, because the API then sets no option. Both entry points log
+the result at boot as one `mongo app-name=<name> source=<uri|override|railway|cloudrun|local>` line (the URI and its
+value are never echoed). Scripts that boot `AppModule` resolve the name from their own environment, so inside a
+service container they announce that service's name.
 
 ## gogocash-api — ready-to-paste
 

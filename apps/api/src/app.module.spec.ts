@@ -293,3 +293,72 @@ describe('AppModule engagement wiring (flag-off boot)', () => {
     expect(res.body).toEqual({ widget: null });
   });
 });
+
+describe('AppModule Mongo connection identity (#3015 S1)', () => {
+  const URI = 'mongodb://127.0.0.1:27017/gogocash';
+  const IDENTITY_ENV_KEYS = [
+    'MONGO_URI',
+    'MONGO_APP_NAME',
+    'RAILWAY_SERVICE_NAME',
+  ] as const;
+  type IdentityEnv = Partial<
+    Record<(typeof IDENTITY_ENV_KEYS)[number], string>
+  >;
+
+  /**
+   * MongooseModule.forRoot keeps its options in a closure, not in module
+   * metadata, and AppModule calls it once at import. So the spec loads a fresh
+   * copy of app.module with forRoot spied (calling through) and the given env.
+   * No connection opens: the providers are never built.
+   */
+  function forRootCallsWith(env: IdentityEnv): unknown[][] {
+    const saved = new Map<string, string | undefined>();
+    for (const key of IDENTITY_ENV_KEYS) {
+      saved.set(key, process.env[key]);
+      // Blank, not deleted: AppModule's ConfigModule.forRoot copies a local
+      // apps/api/.env into absent keys only, and the resolver ignores blanks.
+      process.env[key] = env[key] ?? '';
+    }
+    try {
+      let calls: unknown[][] = [];
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.isolateModules() needs require
+        const isolated = require('@nestjs/mongoose');
+        const spy = jest.spyOn(isolated.MongooseModule, 'forRoot');
+        try {
+          // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.isolateModules() needs require
+          require('./app.module');
+          calls = spy.mock.calls.map((call) => [...call]);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+      return calls;
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  }
+
+  it('announces the Railway service name as the driver appName, keeping lazyConnection', () => {
+    expect(
+      forRootCallsWith({
+        MONGO_URI: URI,
+        RAILWAY_SERVICE_NAME: 'gogocash-worker',
+      }),
+    ).toEqual([[URI, { lazyConnection: true, appName: 'gogocash-worker' }]]);
+  });
+
+  it('lets an appName already in MONGO_URI win by setting no option', () => {
+    const uri = `${URI}?appName=from-uri`;
+    expect(
+      forRootCallsWith({
+        MONGO_URI: uri,
+        MONGO_APP_NAME: 'from-env',
+        RAILWAY_SERVICE_NAME: 'gogocash-api',
+      }),
+    ).toEqual([[uri, { lazyConnection: true }]]);
+  });
+});
