@@ -353,3 +353,52 @@ test("check-migration-docs > given the README drops a plan doc > then it fails",
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("check-migration-docs > given redacted material in the data inventory > then its lines fire too", () => {
+  // The inventory (#3028) names every store that holds personal data, so it is
+  // held to the plans' redaction rules.
+  const root = repo({
+    "docs/migration/README.md": `${INDEX}[Inventory](./data-inventory.md)\n`,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/data-inventory.md": [
+      "# Migration data inventory",
+      "The archives sit behind backups.example.co.",
+      "Mail ops@example.org for a restore.",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /data-inventory\.md:2: redaction rule "hostname"/,
+    );
+    assert.match(result.stderr, /data-inventory\.md:3: redaction rule "email"/);
+    assert.doesNotMatch(result.stderr, /example\.(?:co|org)|ops@/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given the README drops the data inventory > then it fails", () => {
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/data-inventory.md": "# Migration data inventory\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /README\.md does not link \.\/data-inventory\.md/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
