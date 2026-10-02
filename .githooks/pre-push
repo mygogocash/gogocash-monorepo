@@ -194,6 +194,8 @@ else
   # An api parity spec pins the ops-run purge manifest to the reviewed API script (#3042).
   touched '^apps/ops-run/manifests/' && API=1
   touched '^apps/app/' && APP=1
+  # An app test pins the disposition register's notice rows to the live notice (#3027).
+  touched '^docs/migration/notice-section6\.json$' && APP=1
   touched '^apps/admin/' && ADMIN=1
   touched '^apps/admin-native/' && ADMIN_NATIVE=1
   # Source-consumed shared package: every app transpiles it.
@@ -311,6 +313,11 @@ run 'repo · dead code'    npm exec -- knip --no-progress
 # link in a doc the same commit never touched. That is exactly how 916e72f5 left
 # five files pointing at three deleted docs with nothing complaining.
 run 'repo · md links'     npm run check:links
+
+# Repo-wide too (#3027): a schema change in apps/api/src can add a sensitive
+# contract path without touching scripts/ or the register, and the lint is
+# what fails until that path has a register row.
+run 'repo · disposition register' npm run check:disposition-register
 
 printf "${GREEN}[pre-push] all gates passed${OFF}\n" >&2
 printf "${YELLOW}[pre-push] reminder: server-side gate is native Depot CI (.depot/workflows).${OFF}\n" >&2

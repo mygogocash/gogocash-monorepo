@@ -111,6 +111,10 @@ jobs:
               - 'apps/ops-run/manifests/**'
             app:
               - 'apps/app/**'
+              # The app pins the disposition register's citable notice rows
+              # to the live Privacy Notice (#3027), so the pin runs on a
+              # change to either side.
+              - 'docs/migration/notice-section6.json'
             admin:
               - 'apps/admin/**'
             # Second Expo app. The trailing `/` in the `admin:` filter above is
@@ -391,6 +395,10 @@ jobs:
       - run: npm run test:dependency-hygiene
       - run: npm run test:check-links
       - run: npm run check:links
+      # #3027: the sensitive-field register lint. Repo-wide, not in delivery:
+      # its inputs include apps/api/src schemas and packages/db contracts,
+      # which the delivery filter does not cover.
+      - run: npm run check:disposition-register
       # The hidden-code gate itself runs in `changes`, before any install.
       - run: npm run test:hidden-code
       - run: npm run test:branch-protection
