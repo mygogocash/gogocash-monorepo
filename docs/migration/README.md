@@ -26,6 +26,8 @@ any new gate evidence by hand before it lands here.
 
 ## Runbooks
 
+[g0a-fingerprint.md](./g0a-fingerprint.md): G0-a, the value-free `usermycashbacks` fingerprint, a dispatch-only step of the restore drill (#3038), and how the founder dispatches it over historical archives, compares the runs and records the frozen verdict.
+
 [g0b-auth-census.md](./g0b-auth-census.md): gate G0-b, the 7-day census of which principals authenticate to production MongoDB and from which appName. `scripts/migration/mongo-auth-census.mjs` reduces Railway log lines to value-free `(user, appName)` pairs as they stream through it; raw lines are never saved.
 
 ## Maps

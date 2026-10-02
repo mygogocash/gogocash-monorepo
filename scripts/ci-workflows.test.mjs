@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import vm from 'node:vm';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -46,9 +47,11 @@ const workflowStepScript = (body, stepName) => {
   const lines = body.split('\n');
   const start = lines.indexOf(`      - name: ${stepName}`);
   assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
-  // A step-level env: block (its entries and comments) may sit between the
-  // name and the script; the caller supplies those values itself.
+  // Single-line id: and if: keys, then a step-level env: block (its entries
+  // and comments), may sit between the name and the script; the caller
+  // supplies those env values itself.
   let runAt = start + 1;
+  while (/^        (?:id|if): \S/.test(lines[runAt] ?? '')) runAt += 1;
   if (lines[runAt] === '        env:') {
     runAt += 1;
     while (runAt < lines.length && lines[runAt].startsWith('          ')) runAt += 1;
@@ -56,11 +59,24 @@ const workflowStepScript = (body, stepName) => {
   assert.equal(lines[runAt], '        run: |', `${stepName} must be a shell run step`);
   const script = [];
   for (const line of lines.slice(runAt + 1)) {
-    if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    // The next step, a comment between steps, or the next job ends the script.
+    if (/^      (?:- name: |#)/.test(line) || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
     assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
     script.push(line.slice(10));
   }
   return script.join('\n');
+};
+// The raw lines of one workflow step, from its `- name:` up to the next step,
+// a comment between steps, or a job-level key, so pins can inspect its env:,
+// with: and uses: keys.
+const workflowStepBlock = (body, stepName) => {
+  const lines = body.split('\n');
+  const start = lines.indexOf(`      - name: ${stepName}`);
+  assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
+  const end = lines.findIndex(
+    (line, index) => index > start && (/^      (?:- name: |#)/.test(line) || /^  [a-zA-Z0-9_-]+:$/.test(line)),
+  );
+  return lines.slice(start, end === -1 ? undefined : end).join('\n');
 };
 const parseCanonicalTrivyExceptions = (policy) => {
   const lines = policy.trimEnd().split('\n');
@@ -1482,6 +1498,417 @@ test('restore drill is scheduled and accepts an exact manual archive key', () =>
   assert.doesNotMatch(w, /--network host/);
   assert.match(w, /backup\.archive\.gz\.sha256/);
   assert.match(w, /archive SHA-256 does not match producer sidecar/);
+});
+
+// G0-a (#3038, plan §2.1) proves usermycashbacks is frozen by comparing a
+// fingerprint across historical archives. Under standing exception D-0 the
+// drill may add only value-free outputs, so the step must never be able to
+// print or upload anything but these fields. Widening the shape is a D-0
+// change: it has to edit G0A_SHAPE_LINES below, where review sees it.
+const G0A_STEP = 'G0-a value-free usermycashbacks fingerprint';
+const G0A_UPLOAD_STEP = 'Upload G0-a fingerprint';
+const G0A_KEYS = ['v', 'ns', 'count', 'max_id_time', 'max_createdAt', 'max_updatedAt', 'dbHash'];
+const G0A_SHAPE_LINES = [
+  `iso_or_null='("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z"|null)'`,
+  `shape='[{]"v":1,"ns":"gogocash[.]usermycashbacks","count":(0|[1-9][0-9]{0,15})'`,
+  `shape+=',"max_id_time":'"$iso_or_null"',"max_createdAt":'"$iso_or_null"',"max_updatedAt":'"$iso_or_null"`,
+  `shape+=',"dbHash":"[0-9a-f]{32}"[}]'`,
+];
+const G0A_HASH = '0123456789abcdef'.repeat(2);
+const G0A_ARCHIVE = 'mongo/railway-2026-09-28T030000Z.archive.gz';
+const G0A_ARCHIVE_SHA256 = 'ab'.repeat(32);
+// Synthetic document values. None of them may ever reach the output.
+const G0A_LEAKS = ['member.fixture@example.test', '+66800000001', 'zzzz-buyer-zzzz', 'legacy-string-id', '2099-12-31'];
+
+const fixtureObjectId = (hex) => ({
+  hex,
+  getTimestamp: () => new Date(Number.parseInt(hex.slice(0, 8), 16) * 1000),
+  toString: () => hex,
+});
+const G0A_DOCS = [
+  {
+    _id: fixtureObjectId('66a5f0c0aaaaaaaaaaaaaaaa'),
+    email: G0A_LEAKS[0],
+    phone: G0A_LEAKS[1],
+    buyerToken: G0A_LEAKS[2],
+    createdAt: new Date('2024-07-28T07:18:24.000Z'),
+    updatedAt: new Date('2024-09-02T03:04:05.678Z'),
+  },
+  {
+    _id: fixtureObjectId('66d0c2a0bbbbbbbbbbbbbbbb'),
+    email: G0A_LEAKS[0],
+    createdAt: new Date('2024-08-29T18:49:04.123Z'),
+    updatedAt: new Date('2024-08-30T00:00:00.000Z'),
+  },
+  // A string _id and a string createdAt that sorts after every real date: the
+  // fingerprint ignores both instead of printing them.
+  { _id: G0A_LEAKS[3], createdAt: `${G0A_LEAKS[4]}T23:59:59.999Z`, updatedAt: new Date('2024-01-01T00:00:00.000Z') },
+];
+
+// The query passed to mongosh --eval, taken verbatim from the workflow.
+const g0aQuery = () => {
+  const script = workflowStepScript(read(DRILL), G0A_STEP);
+  const match = /--eval '([^']*)' >"\$G0A_DIR\/mongosh\.out" 2>"\$G0A_DIR\/mongosh\.stderr"/.exec(script);
+  assert.ok(match, 'the G0-a step must send both mongosh streams to files, never to the log');
+  return match[1];
+};
+
+// Runs the query in node:vm against a fake mongosh: db, print and quit. The
+// fake quit records its code and returns, so a query that kept running after
+// quit would be caught printing.
+const runG0aQuery = ({
+  docs = G0A_DOCS,
+  ttl = { ttlMonitorEnabled: false, ok: 1 },
+  dbHash = { ok: 1, host: 'fixture-host.internal:27017', collections: { usermycashbacks: G0A_HASH }, md5: G0A_HASH },
+} = {}) => {
+  const printed = [];
+  const quits = [];
+  const same = (actual, expected, label) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), label);
+  const collection = {
+    countDocuments(filter) {
+      same(filter, {}, 'count every document');
+      return docs.length;
+    },
+    find(filter, projection) {
+      same(filter, { _id: { $type: 'objectId' } }, 'max _id time reads ObjectId ids only');
+      same(projection, { _id: 1 }, 'max _id time projects nothing but _id');
+      let ids = docs.map((doc) => doc._id).filter((id) => typeof id?.getTimestamp === 'function');
+      const cursor = {
+        sort(spec) {
+          same(spec, { _id: -1 }, 'newest ObjectId first');
+          ids = [...ids].sort((a, b) => (a.hex < b.hex ? 1 : -1));
+          return cursor;
+        },
+        limit(n) {
+          assert.equal(n, 1);
+          ids = ids.slice(0, n);
+          return cursor;
+        },
+        toArray: () => ids.map((_id) => ({ _id })),
+      };
+      return cursor;
+    },
+    aggregate(pipeline) {
+      const field = Object.keys(pipeline[0]?.$match ?? {})[0];
+      same(
+        pipeline,
+        [{ $match: { [field]: { $type: 'date' } } }, { $group: { _id: null, m: { $max: `$${field}` } } }],
+        'max timestamps aggregate real dates only',
+      );
+      const dates = docs.map((doc) => doc[field]).filter((value) => value instanceof Date);
+      const rows = dates.length ? [{ _id: null, m: new Date(Math.max(...dates.map(Number))) }] : [];
+      return { toArray: () => rows };
+    },
+  };
+  const database = {
+    getCollection(name) {
+      assert.equal(name, 'usermycashbacks');
+      return collection;
+    },
+    runCommand(command) {
+      same(command, { dbHash: 1, collections: ['usermycashbacks'] }, 'dbHash covers usermycashbacks only');
+      return dbHash;
+    },
+  };
+  const db = {
+    adminCommand(command) {
+      same(command, { getParameter: 1, ttlMonitorEnabled: 1 }, 'assert the TTL monitor through getParameter');
+      return ttl;
+    },
+    getSiblingDB(name) {
+      assert.equal(name, 'gogocash');
+      return database;
+    },
+  };
+  const context = vm.createContext({
+    db,
+    print: (...args) => printed.push(args.join(' ')),
+    quit: (code) => quits.push(code),
+  });
+  vm.runInContext(g0aQuery(), context);
+  return { printed, quits };
+};
+
+// Runs the workflow's G0-a shell step with a fake docker that plays mongosh.
+const runG0aStep = ({ stdout = '', stderr = '', exit = 0, env = {} } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'g0a-fingerprint-'));
+  const bin = join(root, 'bin');
+  const dir = join(root, 'g0a');
+  const githubOutput = join(root, 'github-output');
+  mkdirSync(bin);
+  writeFileSync(join(root, 'stdout'), stdout);
+  writeFileSync(join(root, 'stderr'), stderr);
+  writeFileSync(githubOutput, '');
+  writeFileSync(
+    join(bin, 'docker'),
+    `#!/usr/bin/env bash
+cat "$FAKE_MONGOSH_STDOUT"
+cat "$FAKE_MONGOSH_STDERR" >&2
+exit "$FAKE_MONGOSH_EXIT"
+`,
+  );
+  chmodSync(join(bin, 'docker'), 0o755);
+  try {
+    const result = spawnSync('bash', ['-c', workflowStepScript(read(DRILL), G0A_STEP)], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_MONGOSH_STDOUT: join(root, 'stdout'),
+        FAKE_MONGOSH_STDERR: join(root, 'stderr'),
+        FAKE_MONGOSH_EXIT: String(exit),
+        BACKUP_LABEL: 'railway',
+        MONGO_CONTAINER_NAME: 'gogocash-restore-fixture',
+        TARGET_URI: 'mongodb://fixture-target',
+        G0A_DIR: dir,
+        ARCHIVE_KEY: G0A_ARCHIVE,
+        ARCHIVE_SHA256: G0A_ARCHIVE_SHA256,
+        GITHUB_RUN_ID: '1234567',
+        GITHUB_OUTPUT: githubOutput,
+        ...env,
+      },
+    });
+    const artifact = join(dir, 'fingerprint.json');
+    return {
+      ...result,
+      log: `${result.stdout}${result.stderr}`,
+      githubOutput: readFileSync(githubOutput, 'utf8'),
+      artifact: existsSync(artifact) ? readFileSync(artifact, 'utf8') : null,
+      leftovers: existsSync(dir) ? readdirSync(dir).sort() : [],
+    };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+test('restore drill runs a guarded, secret-free G0-a fingerprint step (#3038)', () => {
+  const drill = read(DRILL);
+  const order = ['Ping restore dead-man monitor', G0A_STEP, G0A_UPLOAD_STEP, 'Drill summary', 'Remove downloaded PII archive'];
+  const positions = order.map((name) => drill.indexOf(`      - name: ${name}\n`));
+  for (const [index, name] of order.entries()) assert.notEqual(positions[index], -1, `missing drill step: ${name}`);
+  assert.deepEqual(
+    [...positions].sort((a, b) => a - b),
+    positions,
+    'G0-a runs after the dead-man ping, uploads, and only then the summary and the PII cleanup run',
+  );
+
+  // Dispatch-only, on both steps: a scheduled run never fingerprints, so G4's
+  // weekly PASS cannot depend on it, and the upload cannot fail on a missing file.
+  assert.match(
+    drill,
+    /^      g0a_fingerprint:\n        description: [^\n]+\n        required: false\n        type: boolean\n        default: false$/m,
+    'the G0-a fingerprint is an opt-in boolean dispatch input, off by default',
+  );
+  const DISPATCH_ONLY = /^        if: \$\{\{ inputs\.g0a_fingerprint == true \}\}$/m;
+
+  const step = workflowStepBlock(drill, G0A_STEP);
+  assert.match(step, DISPATCH_ONLY, 'the fingerprint step runs only when dispatched with g0a_fingerprint');
+  assert.match(step, /^        id: fingerprint$/m);
+  assert.doesNotMatch(step, /secrets\./, 'the fingerprint step never receives a secret');
+  assert.match(step, /^          G0A_DIR: \/tmp\/g0a$/m);
+  assert.match(step, /^          ARCHIVE_KEY: \$\{\{ steps\.fetch\.outputs\.archive \}\}$/m);
+  assert.match(step, /^          ARCHIVE_SHA256: \$\{\{ steps\.fetch\.outputs\.archive_sha \}\}$/m);
+  const script = workflowStepScript(drill, G0A_STEP);
+  assert.doesNotMatch(script, /\$\{\{/, 'the script reads its inputs through env, never through ${{ }}');
+  for (const line of G0A_SHAPE_LINES) {
+    assert.ok(script.split('\n').includes(line), `the shape guard must keep the exact line: ${line}`);
+  }
+  assert.match(script, /grep -Eqx -- "\$1" <<<"\$2"/, 'the guard matches one whole line');
+  assert.match(script, /if ! matches "\$shape" "\$fp"; then/);
+  assert.match(script, /echo "::error::G0-a output failed the value-free shape check"/);
+  assert.doesNotMatch(script, /cat "\$G0A_DIR\/mongosh\.(?:out|stderr)"\s*$/m, 'mongosh output is never printed');
+  assert.ok(g0aQuery().length > 0);
+
+  const upload = workflowStepBlock(drill, G0A_UPLOAD_STEP);
+  assert.match(upload, /uses: actions\/upload-artifact@[0-9a-f]{40}\b/);
+  assert.match(upload, /^          name: g0a-fingerprint-\$\{\{ github\.run_id \}\}$/m);
+  assert.match(upload, /^          path: \/tmp\/g0a\/fingerprint\.json$/m, 'upload the fingerprint JSON and nothing else');
+  assert.match(upload, /^          if-no-files-found: error$/m);
+  assert.match(upload, /^          retention-days: 90$/m);
+  assert.match(upload, DISPATCH_ONLY, 'upload exactly when the fingerprint step runs');
+  assert.doesNotMatch(upload, /always\(\)|failure\(\)/, 'upload only after the shape guard passed');
+
+  const summary = workflowStepBlock(drill, 'Drill summary');
+  assert.match(summary, /^          G0A_FINGERPRINT: \$\{\{ steps\.fingerprint\.outputs\.fp \}\}$/m);
+  const summaryScript = workflowStepScript(drill, 'Drill summary');
+  assert.match(summaryScript, /G0-a fingerprint: \\`\$\{G0A_FINGERPRINT:-n\/a\}\\`/);
+  assert.doesNotMatch(summaryScript, /steps\.fingerprint/, 'the summary reads the fingerprint through env');
+
+  assert.match(workflowStepScript(drill, 'Remove downloaded PII archive'), /^rm -rf \/tmp\/g0a$/m);
+});
+
+test('the G0-a query prints one value-free line from synthetic documents (#3038)', () => {
+  const run = runG0aQuery();
+  assert.deepEqual(run.quits, []);
+  assert.equal(run.printed.length, 1, 'exactly one printed line');
+  const [line] = run.printed;
+  const fingerprint = JSON.parse(line);
+  assert.deepEqual(Object.keys(fingerprint), G0A_KEYS);
+  assert.deepEqual(fingerprint, {
+    v: 1,
+    ns: 'gogocash.usermycashbacks',
+    count: 3,
+    max_id_time: '2024-08-29T18:49:04.000Z',
+    max_createdAt: '2024-08-29T18:49:04.123Z',
+    max_updatedAt: '2024-09-02T03:04:05.678Z',
+    dbHash: G0A_HASH,
+  });
+  for (const value of [...G0A_LEAKS, '66d0c2a0bbbbbbbbbbbbbbbb', '66a5f0c0aaaaaaaaaaaaaaaa', 'fixture-host']) {
+    assert.ok(!line.includes(value), 'no document value, id or host reaches the output');
+  }
+
+  // An empty collection still has a well-formed fingerprint.
+  const empty = runG0aQuery({ docs: [] });
+  assert.deepEqual(JSON.parse(empty.printed[0]), {
+    v: 1,
+    ns: 'gogocash.usermycashbacks',
+    count: 0,
+    max_id_time: null,
+    max_createdAt: null,
+    max_updatedAt: null,
+    dbHash: G0A_HASH,
+  });
+
+  // The real query output passes the real shell guard.
+  const guarded = runG0aStep({ stdout: `${line}\n` });
+  assert.equal(guarded.status, 0, guarded.log);
+  assert.equal(guarded.githubOutput, `fp=${line}\n`);
+});
+
+test('the G0-a query refuses a live TTL monitor or a bad dbHash and prints nothing (#3038)', () => {
+  // A TTL index could delete documents between restore and read, so the
+  // fingerprint must come from a server whose TTL monitor is off.
+  assert.match(read(DRILL), /^            mongo:8\.3\.7 --setParameter ttlMonitorEnabled=false >\/dev\/null$/m);
+  for (const [label, override] of [
+    ['TTL monitor on', { ttl: { ttlMonitorEnabled: true, ok: 1 } }],
+    ['TTL parameter unknown', { ttl: { ok: 0, errmsg: 'no option found to get' } }],
+    ['dbHash failed', { dbHash: { ok: 0, errmsg: 'fixture failure' } }],
+    ['dbHash without the collection', { dbHash: { ok: 1, collections: {} } }],
+    ['dbHash not hex', { dbHash: { ok: 1, collections: { usermycashbacks: G0A_LEAKS[0] } } }],
+  ]) {
+    const run = runG0aQuery(override);
+    assert.deepEqual(run.printed, [], `${label}: nothing printed`);
+    assert.equal(run.quits.length, 1, label);
+    assert.ok(run.quits[0] > 0, `${label}: non-zero exit`);
+  }
+});
+
+test('the G0-a shell guard fails closed on anything but the value-free shape (#3038)', () => {
+  const good = JSON.stringify({
+    v: 1,
+    ns: 'gogocash.usermycashbacks',
+    count: 1410613,
+    max_id_time: '2026-07-25T01:02:03.000Z',
+    max_createdAt: '2026-07-25T01:02:03.456Z',
+    max_updatedAt: null,
+    dbHash: G0A_HASH,
+  });
+  const [leak] = G0A_LEAKS;
+
+  // mongosh stderr is captured to a file, never printed, and removed.
+  const pass = runG0aStep({ stdout: `${good}\n`, stderr: `warning near ${leak}\n` });
+  assert.equal(pass.status, 0, pass.log);
+  assert.equal(pass.githubOutput, `fp=${good}\n`);
+  assert.deepEqual(JSON.parse(pass.artifact), {
+    ...JSON.parse(good),
+    archive_key: G0A_ARCHIVE,
+    archive_sha256: G0A_ARCHIVE_SHA256,
+    run_id: '1234567',
+  });
+  assert.deepEqual(pass.leftovers, ['fingerprint.json']);
+  assert.ok(!pass.log.includes(leak), 'captured stderr never reaches the log');
+
+  const shapeError = '::error::G0-a output failed the value-free shape check\n';
+  for (const [label, stdout] of [
+    ['an extra field', good.replace(/}$/, `,"email":"${leak}"}`)],
+    ['a string where a number belongs', good.replace('"count":1410613', `"count":"${leak}"`)],
+    ['a document value', good.replace('"max_updatedAt":null', `"max_updatedAt":{"email":"${leak}"}`)],
+    ['a non-ISO timestamp', good.replace('"max_id_time":"2026-07-25T01:02:03.000Z"', `"max_id_time":"${leak}"`)],
+    ['a dbHash that is not 32 hex', good.replace(G0A_HASH, `${G0A_HASH}${leak}`)],
+    ['reordered keys', good.replace('"v":1,"ns":"gogocash.usermycashbacks"', '"ns":"gogocash.usermycashbacks","v":1')],
+    ['another namespace', good.replace('gogocash.usermycashbacks', 'gogocash.users')],
+    ['a second line', `${good}\n${leak}\n`],
+    ['no output', ''],
+  ]) {
+    const run = runG0aStep({ stdout, stderr: `${leak}\n` });
+    assert.equal(run.status, 1, label);
+    assert.equal(run.stdout, shapeError, `${label}: only the fixed error line`);
+    assert.ok(!run.log.includes(leak), `${label}: the rejected output is never echoed`);
+    assert.equal(run.githubOutput, '', `${label}: no step output`);
+    assert.equal(run.artifact, null, `${label}: no artifact`);
+    assert.deepEqual(run.leftovers, [], `${label}: no capture left behind`);
+  }
+
+  const failed = runG0aStep({ stdout: `${leak}\n`, stderr: `MongoServerError: ${leak}\n`, exit: 3 });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stdout, '::error::G0-a fingerprint query exited 3; its output is withheld\n');
+  assert.ok(!failed.log.includes(leak));
+  assert.deepEqual(failed.leftovers, []);
+
+  for (const [label, env] of [
+    ['an archive key outside the producer shape', { ARCHIVE_KEY: `${G0A_ARCHIVE}","x":"${leak}` }],
+    ['a malformed archive digest', { ARCHIVE_SHA256: leak }],
+    ['a run id with JSON in it', { GITHUB_RUN_ID: `1","x":"${leak}` }],
+  ]) {
+    const run = runG0aStep({ stdout: good, env });
+    assert.equal(run.status, 1, label);
+    assert.equal(run.stdout, '::error::G0-a evidence metadata failed the shape check\n', label);
+    assert.equal(run.artifact, null, label);
+    assert.ok(!run.log.includes(leak), label);
+  }
+});
+
+// Runs the workflow's dead-man step with a fake curl that records its calls.
+const runRestoreDeadmanStep = (env) => {
+  const root = mkdtempSync(join(tmpdir(), 'restore-deadman-'));
+  const bin = join(root, 'bin');
+  const callLog = join(root, 'curl.log');
+  mkdirSync(bin);
+  writeFileSync(callLog, '');
+  writeFileSync(join(bin, 'curl'), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$CURL_CALL_LOG"\n');
+  chmodSync(join(bin, 'curl'), 0o755);
+  try {
+    const result = spawnSync('bash', ['-c', workflowStepScript(read(DRILL), 'Ping restore dead-man monitor')], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, CURL_CALL_LOG: callLog, ...env },
+    });
+    const calls = readFileSync(callLog, 'utf8').split('\n').filter(Boolean);
+    return { ...result, calls };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+test('only a newest-archive drill resets the restore dead-man (#3038)', () => {
+  // A G0-a exact-key run restores a weeks-old archive and skips the 36 h
+  // freshness check, so its ping would hide a broken newest archive for a week.
+  const url = 'https://deadman.invalid/fixture';
+  for (const env of [
+    { REQUESTED_ARCHIVE_KEY: G0A_ARCHIVE, DEADMAN_URL: url },
+    { REQUESTED_ARCHIVE_KEY: G0A_ARCHIVE, DEADMAN_URL: '' },
+  ]) {
+    const exact = runRestoreDeadmanStep(env);
+    assert.equal(exact.status, 0, exact.stderr);
+    assert.match(exact.stdout, /^::notice::/);
+    assert.deepEqual(exact.calls, [], 'an exact-key run never pings');
+  }
+
+  const newest = runRestoreDeadmanStep({ REQUESTED_ARCHIVE_KEY: '', DEADMAN_URL: url });
+  assert.equal(newest.status, 0, newest.stderr);
+  assert.equal(newest.calls.length, 1);
+  assert.ok(newest.calls[0].endsWith(url));
+
+  const unset = runRestoreDeadmanStep({ REQUESTED_ARCHIVE_KEY: '', DEADMAN_URL: '' });
+  assert.equal(unset.status, 1, 'a newest-archive run without the URL still fails closed');
+  assert.match(unset.stdout, /::error::RESTORE_DRILL_DEADMAN_URL is required/);
+  assert.deepEqual(unset.calls, []);
+
+  const step = workflowStepBlock(read(DRILL), 'Ping restore dead-man monitor');
+  assert.match(step, /^          REQUESTED_ARCHIVE_KEY: \$\{\{ inputs\.archive_key \}\}$/m);
+  assert.match(step, /^          DEADMAN_URL: \$\{\{ secrets\.RESTORE_DRILL_DEADMAN_URL \}\}$/m);
+  assert.doesNotMatch(step, /^        if:/m, 'decide in shell, not with an if: expression');
 });
 
 test('devsecops.yml scans secrets history and runs Semgrep + Trivy wiring', () => {
