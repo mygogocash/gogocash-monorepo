@@ -1411,6 +1411,25 @@ test('production smoke is scheduled twice daily and reuses railway-acceptance.sh
   assert.doesNotMatch(w, /ubuntu-latest/, 'production smoke must not use GitHub-hosted runners');
 });
 
+test('production smoke verifies every production host serves only production assetlinks fingerprints (#2994)', () => {
+  // The per-environment selection runs at export time. This is the post-deploy
+  // proof: a staging file (it trusts the Play upload key) on a production host
+  // must turn the smoke red, on every cron and on every push to production.
+  const w = read(PRODUCTION_SMOKE);
+  assert.match(
+    w,
+    /uses:\s*actions\/setup-node@[0-9a-f]{40}\b/,
+    'the assetlinks check runs on a pinned setup-node',
+  );
+  assert.match(w, /node-version:\s*["']26\.5\.1["']/);
+  assert.match(
+    w,
+    /run:\s*node scripts\/check-production-assetlinks\.mjs\s*$/m,
+    'production smoke must run the assetlinks fingerprint check',
+  );
+  assert.ok(exists('scripts/check-production-assetlinks.mjs'));
+});
+
 test('staging smoke is scheduled twice daily and guards against production API hosts', () => {
   const w = read(STAGING_SMOKE);
   assert.match(w, /schedule:/, 'staging smoke must stay scheduled');

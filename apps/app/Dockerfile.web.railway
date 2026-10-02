@@ -204,6 +204,11 @@ RUN node scripts/check-hidden-code.mjs --dir apps/app --dir packages
 RUN npm run export:web -w @gogocash/mobile \
  && find /app/apps/app/dist -type f -name '*.map' -delete \
  && test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
+# Digital Asset Links (#2994): finalize-web-routes.mjs picks the per-environment
+# file and fails the export on a bad APP_ENV/host pair. This catches the other
+# failure, an export tail that exits 0 without writing it, so an image whose
+# dist/ has no assetlinks.json never reaches nginx.
+RUN test -s /app/apps/app/dist/.well-known/assetlinks.json
 
 # Bake only the validated Firebase helper host into the nginx template. Keep
 # ${PORT} intact for nginx:alpine's runtime envsubst entrypoint.

@@ -369,6 +369,72 @@ describe("assetlinks per environment", () => {
       expect(result.stderr).toMatch(/assetlinks/);
       expect(fs.existsSync(emitted(outputDir))).toBe(false);
     });
+
+    // The CLI guard used to compare import.meta.url with a hand-built
+    // `file://${argv[1]}`. import.meta.url is the realpath, percent-encoded;
+    // argv[1] is neither. Any space, non-ASCII byte or symlink in the checkout
+    // path made the guard false, so the export tail exited 0 having written
+    // no route shells and no assetlinks.json, skipping the fail-closed check.
+    describe("when the script is reached through a symlinked path with a space", () => {
+      function runViaSymlink(env: Record<string, string>) {
+        const linkParent = fs.mkdtempSync(
+          path.join(os.tmpdir(), "gogocash cli guard "),
+        );
+        const linkDir = path.join(linkParent, "scripts link");
+        fs.symlinkSync(path.join(mobileRoot, "scripts"), linkDir, "dir");
+        const outputDir = tmpOutputDir();
+        fs.writeFileSync(
+          path.join(outputDir, "index.html"),
+          fs.readFileSync(
+            path.join(mobileRoot, "public", "index.html"),
+            "utf8",
+          ),
+        );
+        const result = spawnSync(
+          process.execPath,
+          [
+            path.join(linkDir, "finalize-web-routes.mjs"),
+            "--output-dir",
+            outputDir,
+          ],
+          {
+            cwd: mobileRoot,
+            env: {
+              ...({ PATH: process.env.PATH ?? "" } as Record<string, string>),
+              ...env,
+            } as NodeJS.ProcessEnv,
+            encoding: "utf8",
+          },
+        );
+        return { outputDir, result };
+      }
+
+      it("then the production pair still lands the production file", () => {
+        const { outputDir, result } = runViaSymlink({
+          EXPO_PUBLIC_APP_ENV: "production",
+          EXPO_PUBLIC_FRONTEND_URL: "https://gogocash.co",
+          [HOSTED_BUILD_ENV_NAME]: "1",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toMatch(/finalize-web-routes: wrote/);
+        expect(
+          fs
+            .readFileSync(emitted(outputDir))
+            .equals(fs.readFileSync(PRODUCTION_FILE)),
+        ).toBe(true);
+      });
+
+      it("then a mislabelled build still fails the export", () => {
+        const { outputDir, result } = runViaSymlink({
+          EXPO_PUBLIC_APP_ENV: "staging",
+          EXPO_PUBLIC_FRONTEND_URL: "https://gogocash.co",
+          [HOSTED_BUILD_ENV_NAME]: "1",
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toMatch(/assetlinks/);
+        expect(fs.existsSync(emitted(outputDir))).toBe(false);
+      });
+    });
   });
 
   describe("given the build wiring", () => {
@@ -390,6 +456,32 @@ describe("assetlinks per environment", () => {
           .filter((line) => /^RUN\b.*npm run export:web/.test(line));
         expect(exportLines).toHaveLength(1);
         expect(exportLines[0]).not.toMatch(/ -- /);
+      },
+    );
+
+    // Belt and braces for the hosted image: whatever happens inside the export
+    // tail, an image whose dist/ has no assetlinks.json must not bake. The
+    // assertion sits after the export and before the nginx stage copies dist/.
+    it.each(["Dockerfile.web.railway", "Dockerfile.web.depot"])(
+      "then %s refuses to bake an image without dist/.well-known/assetlinks.json",
+      (dockerfile) => {
+        const lines = fs
+          .readFileSync(path.join(mobileRoot, dockerfile), "utf8")
+          .split("\n");
+        const exportAt = lines.findIndex((line) =>
+          /^RUN\b.*npm run export:web/.test(line),
+        );
+        const guardAt = lines.findIndex((line) =>
+          /^RUN test -s \/app\/apps\/app\/dist\/\.well-known\/assetlinks\.json$/.test(
+            line,
+          ),
+        );
+        const copyAt = lines.findIndex((line) =>
+          /^COPY --from=build \/app\/apps\/app\/dist /.test(line),
+        );
+        expect(exportAt).toBeGreaterThan(-1);
+        expect(guardAt).toBeGreaterThan(exportAt);
+        expect(copyAt).toBeGreaterThan(guardAt);
       },
     );
   });

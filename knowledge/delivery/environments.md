@@ -142,6 +142,14 @@ the Play upload key (the EAS-managed keystore), so an upload-signed APK such as
 dappstore-devnet verifies `app-staging.gogocash.co` and never the production
 hosts. `app-staging` has no build of its own: it shares the preview artifact.
 
+Two guards back the export-time choice. Both web Dockerfiles run
+`test -s dist/.well-known/assetlinks.json` after `export:web`, so an image
+without the file never bakes. `production-smoke.yml` runs
+`scripts/check-production-assetlinks.mjs` on every cron and every push to
+`production`: each production host must answer a direct 200 whose fingerprints
+all appear in `assetlinks.production.json`. The check is a subset test, so a
+change that only adds a production fingerprint stays green until promoted.
+
 ## Dev
 
 There is no dev lane. Railway hosts exactly two deployments, preview and

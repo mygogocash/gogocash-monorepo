@@ -136,9 +136,28 @@ export function writeAssetLinks({
   return { environment, source, target };
 }
 
+/**
+ * True when this file is the process entrypoint. Compares real filesystem
+ * paths, not `file://${argv[1]}`: import.meta.url is the percent-encoded
+ * realpath, so a space, a non-ASCII byte or a symlink anywhere in the checkout
+ * path made the old string test false and the export tail exited 0 having
+ * written nothing, skipping the fail-closed assetlinks choice.
+ */
+function isDirectExecution() {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      fs.realpathSync(process.argv[1]) ===
+      fs.realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+
 // Mirrors generate-web-metadata.mjs: the apex is the canonical crawl host and
 // staging/preview override with EXPO_PUBLIC_FRONTEND_URL.
-if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectExecution()) {
   const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || "https://gogocash.co";
   const outputDir = resolveOutputDir(process.argv.slice(2));
   const written = finalizeWebRoutes({ outputDir, siteUrl });

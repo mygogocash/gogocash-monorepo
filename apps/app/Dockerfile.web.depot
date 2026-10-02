@@ -209,6 +209,11 @@ RUN node scripts/check-hidden-code.mjs --dir apps/app --dir packages
 # map_count assertion below would fail the bake. Pass the intent as an env var,
 # the same way WEB_EXPORT_DIR is passed.
 RUN WEB_EXPORT_SOURCE_MAPS=1 npm run export:web -w @gogocash/mobile
+# Digital Asset Links (#2994): finalize-web-routes.mjs picks the per-environment
+# file and fails the export on a bad APP_ENV/host pair. This catches the other
+# failure, an export tail that exits 0 without writing it, so an image whose
+# dist/ has no assetlinks.json never reaches nginx.
+RUN test -s /app/apps/app/dist/.well-known/assetlinks.json
 
 # BuildKit intentionally excludes secret values from cache keys. Depot deploy
 # targets replace this non-secret nonce on every workflow attempt so the
