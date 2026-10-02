@@ -10,6 +10,7 @@ import {
   playIntegrityDecoderAlarm,
 } from '../play-integrity/play-integrity-mode';
 import { describeMaintenanceMode } from './maintenance-mode';
+import { describeMongoAppName } from './mongo-app-name';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -31,6 +32,9 @@ export function runBootstrapPreflight(): {
   // SHARED preflight: the worker runs the withdrawal crons, so both entry
   // points must state which mode they booted in.
   Logger.log(describePayoutValidationMode(), 'Bootstrap');
+  // The driver appName both entry points announce to Mongo (#3015), so the
+  // G0-b census can be checked against the deploy that produced it.
+  Logger.log(describeMongoAppName(), 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }

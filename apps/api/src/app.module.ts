@@ -48,6 +48,7 @@ import { DailyCheckinModule } from './daily-checkin/daily-checkin.module';
 import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
+import { mongoAppNameOption } from './common/mongo-app-name';
 import { APP_GUARD } from '@nestjs/core';
 import { MaintenanceGuard } from './common/maintenance.guard';
 
@@ -81,6 +82,8 @@ import { MaintenanceGuard } from './common/maintenance.guard';
       // Cloud Run must bind PORT before the startup probe times out; do not block
       // bootstrap on the first Mongo handshake (connect continues in background).
       lazyConnection: true,
+      // The driver appName that tells this service's connections apart (#3015).
+      ...mongoAppNameOption(process.env.MONGO_URI),
     }),
     RateLimitSharedModule,
     AuthModule,

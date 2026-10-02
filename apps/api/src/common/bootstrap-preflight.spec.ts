@@ -52,6 +52,17 @@ describe('runBootstrapPreflight', () => {
     );
   });
 
+  it('given a boot > then logs the Mongo appName the process announces (#3015)', () => {
+    runBootstrapPreflight();
+    expect(loggedLines()).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^mongo app-name=\S+ source=(uri|override|railway|cloudrun|local)$/,
+        ),
+      ]),
+    );
+  });
+
   it('given a boot > then every audit line is a single greppable line', () => {
     runBootstrapPreflight();
     const lines = loggedLines();
