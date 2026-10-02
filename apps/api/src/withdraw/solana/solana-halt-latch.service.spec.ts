@@ -126,13 +126,17 @@ describe('SolanaHaltLatchService.recordCause (contract §7.8 set)', () => {
     const h = harness();
     h.findOneAndUpdate.mockRejectedValueOnce(duplicateKey());
     h.updateOne.mockResolvedValueOnce({ matchedCount: 0, modifiedCount: 0 });
-    h.findOne.mockResolvedValueOnce({ _id: 'halt', halted: true });
+    h.findOne.mockResolvedValueOnce({ _id: 'halt' });
 
     await expect(record(h.service)).resolves.toEqual({
       recorded: false,
       first: false,
     });
 
+    expect(h.model.findOne).toHaveBeenCalledWith(
+      { _id: 'halt', halted: true, 'causes.key': CAUSE.key },
+      { _id: 1 },
+    );
     expect(h.model.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(h.opsAlerts.dispatch).not.toHaveBeenCalled();
   });
@@ -143,7 +147,8 @@ describe('SolanaHaltLatchService.recordCause (contract §7.8 set)', () => {
       .mockRejectedValueOnce(duplicateKey())
       .mockResolvedValueOnce({ _id: 'halt' });
     h.updateOne.mockResolvedValueOnce({ matchedCount: 0, modifiedCount: 0 });
-    h.findOne.mockResolvedValueOnce({ _id: 'halt', halted: false });
+    // The latch reads clear, so this cause is not a live cause.
+    h.findOne.mockResolvedValueOnce(null);
 
     await expect(record(h.service)).resolves.toEqual({
       recorded: true,
@@ -159,23 +164,42 @@ describe('SolanaHaltLatchService.recordCause (contract §7.8 set)', () => {
     expect(h.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
   });
 
-  it('given the retry of step 1 also finds the latch set > then step 2 runs one last time and then stops', async () => {
+  it('given a clear and a re-set by another cause landed between step 2 and the re-read > then this cause is still recorded', async () => {
+    // Found against a real MongoDB: the latch reads set again, but by another
+    // cause, so "set" alone is no proof this cause was recorded.
     const h = harness();
     h.findOneAndUpdate
       .mockRejectedValueOnce(duplicateKey())
       .mockRejectedValueOnce(duplicateKey());
     h.updateOne
       .mockResolvedValueOnce({ matchedCount: 0 })
-      .mockResolvedValueOnce({ matchedCount: 0 });
+      .mockResolvedValueOnce({ matchedCount: 1, modifiedCount: 1 });
     h.findOne.mockResolvedValueOnce(null);
 
     await expect(record(h.service)).resolves.toEqual({
-      recorded: false,
+      recorded: true,
       first: false,
     });
-    expect(h.model.findOneAndUpdate).toHaveBeenCalledTimes(2);
     expect(h.model.updateOne).toHaveBeenCalledTimes(2);
-    expect(h.model.findOne).toHaveBeenCalledTimes(1);
+    expect(h.model.updateOne).toHaveBeenLastCalledWith(
+      FURTHER_CAUSE_FILTER,
+      FURTHER_CAUSE_UPDATE,
+    );
+    expect(h.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the latch keeps being cleared and re-set > then it stops after 3 attempts, throws, and claims nothing', async () => {
+    const h = harness();
+    h.findOneAndUpdate.mockRejectedValue(duplicateKey());
+    h.updateOne.mockResolvedValue({ matchedCount: 0 });
+    h.findOne.mockResolvedValue(null);
+
+    await expect(record(h.service)).rejects.toThrow(
+      'solana_rail_halt_record_contended',
+    );
+    expect(h.model.findOneAndUpdate).toHaveBeenCalledTimes(3);
+    expect(h.model.updateOne).toHaveBeenCalledTimes(3);
+    expect(h.model.findOne).toHaveBeenCalledTimes(3);
     expect(h.opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
