@@ -1,0 +1,169 @@
+# Phase 0 evidence: change-stream capture probes
+
+Value-free results of the plan [§14.2-A](./zero-loss-plan.md#142-conformance-and-chaos)
+capture-assumption probes (#3045). Each probe measures one server behaviour
+that the [§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0) stream start or
+the [§7.1](./zero-loss-plan.md#71-apply-algorithm) applier relies on. The
+bridge (#3020) is built on these results, so a FAIL here means redesign
+before #3020, not a retry.
+
+The probes run on a throwaway replica set with synthetic data only. Rows
+carry results, variant enums, counts, image digests and run ids. They never
+carry a document value or an id: events are reduced to metadata on read,
+lsids and document keys are hashed with a per-run salt, and payloads are
+compared by SHA-256. `report.mjs` refuses to render a cell that looks like a
+value. The harness, probes and rules are in
+[scripts/migration/capture-probes/README.md](../../scripts/migration/capture-probes/README.md).
+
+## Status (2026-10-02)
+
+| Target                                                            | Probes 1–5          | Probe 6               | Source                                                                                   |
+| ----------------------------------------------------------------- | ------------------- | --------------------- | ---------------------------------------------------------------------------------------- |
+| mongod 8.0.28, official macOS arm64 build (`local-binary-macos-arm64`) | 5 PASS              | SKIPPED (S7)          | Local throwaway `rs0`, run `local-20261002-r2`; identical variants and controls in 4 further runs |
+| `mongo:8.0.28@sha256:5351bff2…` (Linux, the `docker-compose.e2e.yml` pin) | 5 PASS              | SKIPPED (S7)          | Depot run `depot-96301432869453-1` of `.depot/workflows/capture-probes.yml` on PR #3137; variants and controls identical to the macOS rows |
+| Production `server_version`                                       | blocked (S9)        | blocked (S9)          | Needs [decision D-0](./zero-loss-plan.md#d-0) and the drill's value-free prelude (#3038) |
+
+The rows below come from both builds. A `.depot/workflows/capture-probes.yml`
+run publishes its results only in the step summary (no artifact carries
+them): the summary prints the table and, in a collapsed block, the validated
+results JSON. The Linux rows were regenerated from that JSON for run
+`depot-96301432869453-1` (see [Regenerate](#regenerate)). Both are the 8.0.28
+server, but a different platform build is a different binary (the Build
+column), so the Linux rows are the ones #3020 cites. Every variant and control
+string matches across the two builds; only the memory figures differ.
+
+## Results
+
+<!-- capture-probes:results:begin -->
+| Probe | Assumption | Target | Build | Server | Result | Observed variant | Negative control | Run |
+| ----- | ---------- | ------ | ----- | ------ | ------ | ---------------- | ---------------- | --- |
+| 1 | txn-contiguity | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `txn-clustertime=shared, multi-entry-txn-ct=commit-entry, txnOpIndex-field=absent` | t4-oplog-entries=2; t4-foreign-in-span=0; shuffled-copy=flagged; getmore-cuts=4 | local-20261002-r2 |
+| 1 | txn-contiguity | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `txn-clustertime=shared, multi-entry-txn-ct=commit-entry, txnOpIndex-field=absent` | t4-oplog-entries=2; t4-foreign-in-span=0; shuffled-copy=flagged; getmore-cuts=4 | depot-96301432869453-1 |
+| 2 | start-straddle | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `first-entry=all, middle-entry=all, commit=all, commit+1=none, group-ct=commit-entry` | oplog-entries=3; partial-entries=2 | local-20261002-r2 |
+| 2 | start-straddle | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `first-entry=all, middle-entry=all, commit=all, commit+1=none, group-ct=commit-entry` | oplog-entries=3; partial-entries=2 | depot-96301432869453-1 |
+| 3 | insertmany-clustertime | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `unordered-retry=1ct, ordered-retry=1ct, unordered-plain=1ct, ordered-plain=1ct, padded-16KiB=32ct; lsid-in-events=absent; lsid-in-oplog: retry=present, plain=absent; txnNumber-in-oplog: retry=present, plain=absent; multiOpType: retry=1, plain=absent; txnOpIndex-field=absent` | concurrent-interleaved=round-1; shared-ct-across-writers=0; merged-copy=flagged; ct-group-per-applyOps=yes | local-20261002-r2 |
+| 3 | insertmany-clustertime | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `unordered-retry=1ct, ordered-retry=1ct, unordered-plain=1ct, ordered-plain=1ct, padded-16KiB=32ct; lsid-in-events=absent; lsid-in-oplog: retry=present, plain=absent; txnNumber-in-oplog: retry=present, plain=absent; multiOpType: retry=1, plain=absent; txnOpIndex-field=absent` | concurrent-interleaved=round-1; shared-ct-across-writers=0; merged-copy=flagged; ct-group-per-applyOps=yes | depot-96301432869453-1 |
+| 4 | split-large-event | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `reset-shape=2-fragments, claim-shape=unsplit, post-image=present, ns-on-later-fragments=no; fragment-1-fields=_id+clusterTime+collectionUUID+documentKey+ns+operationType+splitEvent+updateDescription+wallTime; later-fragment-fields=_id+fullDocument+splitEvent` | no-split-stage=BSONObjectTooLarge(10334); updated-sha=match, post-image-sha=match; images-option=on | local-20261002-r2 |
+| 4 | split-large-event | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `reset-shape=2-fragments, claim-shape=unsplit, post-image=present, ns-on-later-fragments=no; fragment-1-fields=_id+clusterTime+collectionUUID+documentKey+ns+operationType+splitEvent+updateDescription+wallTime; later-fragment-fields=_id+fullDocument+splitEvent` | no-split-stage=BSONObjectTooLarge(10334); updated-sha=match, post-image-sha=match; images-option=on | depot-96301432869453-1 |
+| 5 | expanded-events | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `implicit-create=emitted, drop-operationDescription=absent, modify-events=3, images-off-modify=emitted` | types-seen=6 of 6; without-showExpandedEvents=ddl-hidden; plain-stream=insert,rename,drop | local-20261002-r2 |
+| 5 | expanded-events | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `implicit-create=emitted, drop-operationDescription=absent, modify-events=3, images-off-modify=emitted` | types-seen=6 of 6; without-showExpandedEvents=ddl-hidden; plain-stream=insert,rename,drop | depot-96301432869453-1 |
+| 6 | dump-under-load | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | SKIPPED | `deferred` | needs mongodump and mongorestore in the runner (S7) | local-20261002-r2 |
+
+10 PASS, 0 FAIL, 1 SKIPPED
+<!-- capture-probes:results:end -->
+
+## What each result means
+
+A probe is PASS only when its assertion holds **and** its negative control
+shows the condition really occurred. A control that does not fire makes the
+probe FAIL or INCONCLUSIVE, never PASS, because an observational probe can
+pass trivially when the harness never produced the condition.
+
+| Probe | Backs                                          | PASS                                                                                                                                          | Negative control                                                                                                                               | FAIL means                                                                     |
+| ----- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 1     | §7.1 groups by (lsid, txnNumber)               | Every transaction's events share (lsid, txnNumber), arrive as one contiguous run, and number one per operation, under concurrent writers, two of whose commits race a burst of writes. | The over-16 MiB transaction has ≥ 2 oplog entries; a shuffled copy of the stream is flagged; a consumer that cut at getMore boundaries is flagged. Recorded: foreign oplog entries inside T4's span (expected 0). | §7.1 grouping is unsound on this version.                                       |
+| 2     | §6.1 skip only if group max clusterTime ≤ T0   | Every stream emits all or none of a straddling transaction, and all exactly when its start ≤ the group's max clusterTime.                      | The transaction has ≥ 3 oplog entries, so the first and middle starts fall inside it.                                                         | A partial group: §6.1 and §7.1 must be redesigned before #3020.                 |
+| 3     | §7.1 non-lsid events group by clusterTime      | Every insertMany delivers all events; each clusterTime group is one applyOps entry; two concurrent writers never share a clusterTime.         | The writers interleaved in the stream (else INCONCLUSIVE); a copy with one forced shared clusterTime is flagged.                               | Identical-clusterTime grouping could merge unrelated writes.                    |
+| 4     | §7 stream options; §7.1 split reassembly       | The failed-job reset arrives as ≥ 2 contiguous fragments that reassemble, payload SHA-256 equal in updatedFields and fullDocument; the claim arrives whole. | The same stream without `$changeStreamSplitLargeEvent` fails with BSONObjectTooLarge, so the event exceeds 16 MiB.                         | The bridge cannot carry the spend job, or loses bytes reassembling it.          |
+| 5     | §7.1 expanded-event handlers                   | create, createIndexes, modify, dropIndexes, rename and drop all arrive, with operationDescription on every type the server documents it for. | Without `showExpandedEvents` the create, index and modify events are hidden, and the same window still delivers exactly the `p5_implicit` insert, the rename and the drop. | A DDL change could pass the bridge unseen.                                      |
+| 6     | §6.1 T0 and invariant I4                       | Every write missing from a dump taken under load has ts ≥ the archive's first oplog ts, and restore plus replay equals a snapshot at the last. | Dropping the oplog section makes the bound check fail.                                                                                         | The archive bounds do not cover the dump window; §6.1 needs a new start rule.  |
+
+## What 8.0.28 showed, and what the bridge must take from it
+
+These observations hold on both builds: their variant and control strings are identical.
+
+- **Transactions (probe 1).** All events of a transaction carry one
+  clusterTime, the ts of its last (commit) applyOps entry, also when the
+  transaction spans two entries. With batchSize 3, 4 getMore
+  cuts fell inside transactions, and grouping across them held. T3's and
+  T4's commits each raced a burst of 8 second-client writes; in every run
+  some of T4's burst landed before its commit entries and some after
+  (`t4BurstBeforeCommit` / `t4BurstAfterCommit` in the results), and none
+  between T4's first and last entry (`t4-foreign-in-span=0`). No transaction
+  event carries a top-level `txnOpIndex`.
+- **Straddling start (probe 2).** The server emits a transaction atomically
+  at its commit entry. Streams started at the first or a middle `partialTxn`
+  entry, or at the commit entry, emitted all 12 events; at commit + 1 they
+  emitted none. The §6.1 rule is sound on this version.
+- **Batched inserts (probe 3).** Every insertMany, ordered or not, retryable
+  or not, is written as `applyOps` entries. 500 small documents fit one
+  entry (one clusterTime); 500 documents of 16 KiB took 32 entries. Only the
+  retryable forms' entries carry lsid, txnNumber and `multiOpType: 1`; the
+  non-retryable entries carry none of the three (`multiOpType: retry=1,
+  plain=absent`). **No change event carries an lsid**, retryable or not, so
+  the §7.1 non-lsid rule (group by identical clusterTime) applies to every
+  batched insert. Each clusterTime group was exactly one applyOps entry, and
+  two interleaving writers never shared a clusterTime. No insertMany event
+  has a top-level `txnOpIndex`.
+- **Split events (probe 4).** The reset arrives as 2 fragments. **Only
+  fragment 1 carries `ns`, `operationType` and `documentKey`**, with
+  `clusterTime`, `wallTime`, `collectionUUID` and `updateDescription`; the
+  later fragment carries `_id`, `splitEvent` and `fullDocument` only
+  (`fragment-1-fields`, `later-fragment-fields`). So the post-image arrives
+  after the update description, in a fragment with no namespace: the bridge
+  must reassemble before it routes by namespace or reads the post-image. A
+  stream without the split stage fails with BSONObjectTooLarge (10334) at the
+  first reset, so the stage is mandatory, not an optimisation. Memory
+  high-water (process RSS, `maxRssMiB`) varies by run: in run
+  `local-20261002-r2` probe 4 alone peaked at 207.6 MiB and the full run at
+  420.3 MiB, most of it reached during probe 3's padded inserts; seven
+  verification reruns peaked at 481.5–545.1 MiB for the full run and up to
+  224.5 MiB for probe 4 alone.
+- **DDL (probe 5).** Implicit creation by insert emits `create`. All three
+  collMods (hide an index, images on, images off) emit `modify`; the
+  images-off one is recorded directly, as the `modify` between its two
+  markers (`images-off-modify=emitted`), so a collMod that turns images off
+  is visible to the bridge. `drop` carries no `operationDescription`. Without
+  `showExpandedEvents`, create, createIndexes, modify and dropIndexes are
+  invisible; the insert, rename and drop arrive either way
+  (`plain-stream=insert,rename,drop`).
+
+| Event type      | Observed | operationDescription | §7.1 handler                    |
+| --------------- | -------- | -------------------- | ------------------------------- |
+| `create`        | yes (explicit and implicit) | present | alert, collMod via `ops-run`, contract |
+| `createIndexes` | yes      | present              | index-drift alert (blocks flips) |
+| `modify`        | yes (3)  | present              | index-drift alert (blocks flips) |
+| `dropIndexes`   | yes      | present              | index-drift alert (blocks flips) |
+| `rename`        | yes      | present              | halt with a written resume path |
+| `drop`          | yes      | absent               | halt with a written resume path |
+
+## Proposed plan amendments (not applied here)
+
+- §7 stream options: the oversized event is the failed-job reset, which
+  re-`$set`s the 12 MiB payload (updatedFields plus post-image is about
+  24 MiB). The claim update is about 12 MiB and arrives unsplit (probe 4).
+- §14.2-A.4: "a > 16 MB change event", not "post-image": one BSON document
+  cannot exceed 16 MiB.
+- §7.1 split events: add that only fragment 1 carries `ns`, `operationType`
+  and `documentKey`, and that `fullDocument` can arrive in a later fragment,
+  after `updateDescription`.
+- §7.1 groups: on 8.0.28, "events without an lsid" includes retryable
+  insertMany, whose oplog entries do carry an lsid.
+- The approved program specifies `fullDocument: 'required'`; plan v3 uses
+  `'whenAvailable'`. Probe 4 exercised `'whenAvailable'` only.
+
+## Deferred
+
+- **S7, probe 6** (mongodump `--oplog` under write load, then restore with
+  `--oplogReplay`). The #3046 archive reader is in `@gogocash/data-model`, but
+  mongodump and mongorestore are not installed on the machine that produced
+  these rows, and whether the pinned `mongo` image bundles them is
+  UNVERIFIED. Open: use the image's tools or database tools 100.17.0 (the
+  producer's version) downloaded with a pinned SHA-256.
+- **S9, the production `server_version`.** Needs [decision D-0](./zero-loss-plan.md#d-0)
+  and the drill's value-free prelude output (#3038). Then the version is
+  pinned by digest in the workflow matrix and probes 1–6 re-run.
+
+## Regenerate
+
+```bash
+# The local rows (PROBE_MONGO_URI, see the harness README for a throwaway mongod).
+npm run probes:capture -- --initiate --probes 1-6 --out "${TMPDIR:-/tmp}/capture-probes.json"
+# The Linux rows: save the collapsed results JSON from the Depot run's step
+# summary as "${TMPDIR:-/tmp}/capture-probes-linux.json", then pass every file.
+npm run probes:report -- --in "${TMPDIR:-/tmp}/capture-probes.json" "${TMPDIR:-/tmp}/capture-probes-linux.json" \
+  --out docs/migration/phase0-evidence.md
+```
+
+`--out` rewrites only the region between the results markers, from exactly
+the files given, so pass every target's file or its rows are dropped.
