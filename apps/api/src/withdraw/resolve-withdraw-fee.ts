@@ -162,7 +162,12 @@ function withdrawCurrencyScale(currency: string): number {
   return currency.toUpperCase() === 'THB' ? 100 : 1_000_000;
 }
 
-function toWithdrawMinorUnits(value: number, currency: string): number {
+/**
+ * A major-unit amount in the currency's minor units (THB satang, else 10^-6).
+ * Exported for the Solana rail (contract v0 §6.5), where it is the single
+ * permitted float-to-integer conversion; see `solanaMinorFromLedgerThb`.
+ */
+export function toWithdrawMinorUnits(value: number, currency: string): number {
   return Math.round(value * withdrawCurrencyScale(currency));
 }
 
