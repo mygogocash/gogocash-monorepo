@@ -1,0 +1,712 @@
+{
+  "baselineVersion": 2,
+  "target": {
+    "host": "synthetic-preview-host.invalid:27017",
+    "database": "test",
+    "databaseSource": "uri"
+  },
+  "traitLegend": {
+    "unique-on-optional-field": "unique-on-optional-field (needs NULLS decision)",
+    "multikey": "multikey (array) — needs child table / GIN, no plain UNIQUE",
+    "partial": "partial (translate the filter to a partial-index WHERE clause)",
+    "ttl": "ttl (Postgres has no TTL => scheduled purge job)",
+    "collation-accent-and-case-insensitive": "collation-accent-and-case-insensitive (ICU nondeterministic und-u-ks-level1 or unaccent)",
+    "collation-case-insensitive": "collation (case-insensitive => lower()/citext)",
+    "collation": "collation (case-sensitive ICU => explicit Postgres collation)",
+    "no-direct-equivalent": "text/2dsphere/2d/hashed/wildcard/unique multikey (no direct equivalent)"
+  },
+  "summary": {
+    "collectionCount": 6,
+    "indexedCollectionCount": 5,
+    "skippedCollectionCount": 1,
+    "indexCount": 28,
+    "traitCounts": {
+      "unique-on-optional-field": 14,
+      "multikey": 0,
+      "partial": 9,
+      "ttl": 0,
+      "collation-accent-and-case-insensitive": 0,
+      "collation-case-insensitive": 0,
+      "collation": 0,
+      "no-direct-equivalent": 0
+    },
+    "multikeyProbe": {
+      "mode": "skipped",
+      "maxTimeMS": null,
+      "probeCount": 0,
+      "arrayPathCount": 0,
+      "timedOutCount": 0,
+      "unknownIndexCount": 23
+    }
+  },
+  "collections": [
+    {
+      "name": "conversions",
+      "type": "collection",
+      "estimatedDocumentCount": 48912,
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": [["_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "conversion_id_1",
+          "key": [["conversion_id", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "single-null",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["conversion_id"],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "conversion_status_1",
+          "key": [["conversion_status", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["conversion_status"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "datetime_conversion_1",
+          "key": [["datetime_conversion", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["datetime_conversion"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "merchant_id_1",
+          "key": [["merchant_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["merchant_id"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "offer_id_1",
+          "key": [["offer_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["offer_id"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_conversion_reward_idempotency_key",
+          "key": [["reward_idempotency_key", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "reward_idempotency_key": {
+              "$type": "string",
+              "$gt": ""
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["reward_idempotency_key"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "user_id_1",
+          "key": [["user_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["user_id"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        }
+      ],
+      "skipped": null
+    },
+    {
+      "name": "deeplinks",
+      "type": "collection",
+      "estimatedDocumentCount": 1304,
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": [["_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "affiliate_destination_identity_unique_v1",
+          "key": [
+            ["source", 1],
+            ["user_id", 1],
+            ["offer_id", 1],
+            ["merchant_id", 1],
+            ["destination_hash", 1]
+          ],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "destination_hash": {
+              "$type": "string"
+            },
+            "source": {
+              "$type": "string"
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": [
+            "source",
+            "user_id",
+            "offer_id",
+            "merchant_id",
+            "destination_hash"
+          ],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "deeplink_owner_offer_merchant_v1",
+          "key": [
+            ["user_id", 1],
+            ["offer_id", 1],
+            ["merchant_id", 1]
+          ],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["user_id", "offer_id", "merchant_id"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        }
+      ],
+      "skipped": null
+    },
+    {
+      "name": "synthetic_live_only",
+      "type": "collection",
+      "estimatedDocumentCount": 3,
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": [["_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "batch_1",
+          "key": [["batch", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["batch"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        }
+      ],
+      "skipped": null
+    },
+    {
+      "name": "synthetic_report_view",
+      "type": "view",
+      "estimatedDocumentCount": null,
+      "indexes": null,
+      "skipped": "views have no indexes of their own"
+    },
+    {
+      "name": "user_identities",
+      "type": "collection",
+      "estimatedDocumentCount": 0,
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": [["_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_identity",
+          "key": [
+            ["provider", 1],
+            ["external_user_id", 1]
+          ],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "released": false
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["provider", "external_user_id"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "user_identity_user_id",
+          "key": [["user_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["user_id"],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        }
+      ],
+      "skipped": null
+    },
+    {
+      "name": "users",
+      "type": "collection",
+      "estimatedDocumentCount": 812,
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": [["_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "email_1",
+          "key": [["email", 1]],
+          "unique": true,
+          "sparse": true,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "sparse",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["email"],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "mobile_1",
+          "key": [["mobile", 1]],
+          "unique": true,
+          "sparse": true,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "sparse",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["mobile"],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "phone_1",
+          "key": [["phone", 1]],
+          "unique": true,
+          "sparse": true,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "sparse",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["phone"],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "referral_user_referred_by_v1",
+          "key": [["referred_by", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": {
+            "referred_by": {
+              "$exists": true
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["referred_by"],
+          "pgTraits": ["partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_id_facebook",
+          "key": [["id_facebook", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "id_facebook": {
+              "$type": "string",
+              "$gt": ""
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["id_facebook"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_id_google",
+          "key": [["id_google", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "id_google": {
+              "$type": "string",
+              "$gt": ""
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["id_google"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_id_line",
+          "key": [["id_line", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "id_line": {
+              "$type": "string",
+              "$gt": ""
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["id_line"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_id_telegram",
+          "key": [["id_telegram", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "id_telegram": {
+              "$type": "string",
+              "$gt": ""
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["id_telegram"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_mycashback_linked_id",
+          "key": [["mycashback_linked_ids", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": {
+            "mycashback_linked_ids.0": {
+              "$exists": true
+            }
+          },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "partial",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["mycashback_linked_ids"],
+          "pgTraits": ["unique-on-optional-field", "partial"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "uniq_user_verified_phone_e164",
+          "key": [["verified_phone_e164", 1]],
+          "unique": true,
+          "sparse": true,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "sparse",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["verified_phone_e164"],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        },
+        {
+          "name": "wallet_address_1",
+          "key": [["wallet_address", 1]],
+          "unique": true,
+          "sparse": true,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "sparse",
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["wallet_address"],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": {
+            "v": 2,
+            "collationVersion": null
+          }
+        }
+      ],
+      "skipped": null
+    }
+  ]
+}
