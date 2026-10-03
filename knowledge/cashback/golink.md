@@ -62,8 +62,23 @@ emit is best-effort and cannot change the resolution.
 
 `POST /golink/preview` with `{ url, resolve: true, country? }` adds a
 `decision` to the usual Open Graph fields. Without `resolve` the response is
-unchanged. It is the same route, so the same 30/min per-IP limit applies. There
-is still no auth: gating the route is slice 5, which is an owner decision.
+unchanged. It is the same route, so the same 30/min per-IP limit applies.
+
+## Sign-in required (#2587, founder decision 2026-10-03)
+
+`POST /golink/preview` is member-only: `FirebaseAuthGuard`, then
+`TermsAcceptanceGuard` (`essential`, because resolving a paste writes nothing;
+the mint stays `current_required`), then the 30/min per-IP rate limit. A
+request without a valid member token gets 401.
+
+The app sends the preview through the shared authenticated client
+(`getSharedMobileApiClient`), so a member's request carries the session token
+and gets the usual refresh retry. A guest who pastes a valid link into any
+GoGoLink entry point (the sheet in both presentations, or the Home hero
+banner) sees "Sign in to check this link for cashback." and goes to
+`/login?callbackUrl=%2Fgolink`; nothing is resolved and the API is not called.
+Fixtures mode keeps the demo flow. The gate lives in
+`apps/app/src/features/goLinkSignInGate.ts`.
 
 | Field | Meaning |
 | --- | --- |

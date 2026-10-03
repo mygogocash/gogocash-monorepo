@@ -31,6 +31,11 @@ const liveMember = vi.hoisted(() => ({
   clipboardText: "https://shopee.co.th/product/123456/7890123",
   offer: null as GoLinkOfferLike | null,
   openGoLinkTracked: vi.fn(),
+  // #2587 — a live (backend-mode) GUEST. Inert while false. The faked
+  // resolution records whether the banner ever opened it: an opened
+  // resolution is what calls POST /golink/preview.
+  guest: false,
+  resolutionOpened: false,
 }));
 
 vi.mock("@mobile/lib/clipboard", async (importOriginal) => {
@@ -38,7 +43,7 @@ vi.mock("@mobile/lib/clipboard", async (importOriginal) => {
   return {
     ...actual,
     readClipboardResult: async () =>
-      liveMember.offer
+      liveMember.offer || liveMember.guest
         ? { status: "ok" as const, text: liveMember.clipboardText }
         : actual.readClipboardResult(),
   };
@@ -59,8 +64,22 @@ vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
   return {
     ...actual,
     openGoLinkTracked: liveMember.openGoLinkTracked,
-    useGoLinkResolution: (open: boolean, href: string) =>
-      liveMember.offer
+    useGoLinkResolution: (open: boolean, href: string) => {
+      if (liveMember.guest) {
+        if (open && href) liveMember.resolutionOpened = true;
+        return {
+          live: true,
+          match: { offer: null, status: "loading" as const },
+          productPreview: {
+            description: null,
+            imageUrl: null,
+            price: null,
+            resolvedUrl: null,
+            title: null,
+          },
+        };
+      }
+      return liveMember.offer
         ? {
             live: true,
             match: { offer: liveMember.offer, status: "matched" as const },
@@ -72,7 +91,8 @@ vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
               title: null,
             },
           }
-        : actual.useGoLinkResolution(open, href),
+        : actual.useGoLinkResolution(open, href);
+    },
   };
 });
 
@@ -82,7 +102,11 @@ vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
   return {
     ...actual,
     useAuthGuardSession: () =>
-      liveMember.offer ? { isAuthed: true, ready: true } : actual.useAuthGuardSession(),
+      liveMember.guest
+        ? { isAuthed: false, ready: true }
+        : liveMember.offer
+          ? { isAuthed: true, ready: true }
+          : actual.useAuthGuardSession(),
   };
 });
 
@@ -97,6 +121,8 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", async (importOriginal) => {
         : actual.useMobileSessionSnapshot(),
   };
 });
+
+import { router } from "expo-router";
 
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { readHomeSources } from "../test-support/homeSource";
@@ -252,6 +278,41 @@ describe("CustomerHomeScreen > a maintenance refusal at the hero GoGoLink Shop N
     expect(
       screen.queryByText("Cashback tracking could not be activated. Please try again."),
     ).toBeNull();
+  });
+});
+
+/*
+ * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in. The
+ * Home hero banner opens its own result dialog, so it needs its own proof that
+ * a live guest's valid paste goes to sign-in (returning to GoGoLink) and never
+ * opens the resolution that calls POST /golink/preview.
+ */
+describe("CustomerHomeScreen > a guest paste on the hero GoGoLink banner asks for sign-in first (#2587)", () => {
+  let push: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    liveMember.guest = true;
+    liveMember.resolutionOpened = false;
+    push = vi.spyOn(router, "push");
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.guest = false;
+    push.mockRestore();
+  });
+
+  it("given the desktop hero banner > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    setViewportWidth(1280);
+    renderHome();
+
+    const banner = screen.getByTestId("desktop-golink-banner");
+    fireEvent.click(within(banner).getAllByRole("button", { name: "Paste and Go" })[0]);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login?callbackUrl=%2Fgolink"));
+    expect(screen.getByText("Sign in to check this link for cashback.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Shop Now" })).toBeNull();
+    expect(liveMember.resolutionOpened).toBe(false);
   });
 });
 

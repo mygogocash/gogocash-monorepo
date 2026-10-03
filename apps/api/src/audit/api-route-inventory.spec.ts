@@ -629,6 +629,9 @@ describe('API route inventory', () => {
     //   `superadmin` with no catalog permission (contract v0 §7.3). Who may
     //   withdraw USDC at all; every change is audited in the same
     //   transaction and alerted. Reachable while the rail is off.
+    // 2026-10-03: #2587 puts POST /golink/preview behind FirebaseAuthGuard
+    //   (founder decision: paste-to-resolve requires sign-in). One route
+    //   moves from public to authenticated (-1 public, +1 authenticated).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -641,8 +644,8 @@ describe('API route inventory', () => {
       total: 621,
       controllers: 101,
       paths: 537,
-      public: 96,
-      authenticated: 136,
+      public: 95,
+      authenticated: 137,
       role_gated: 382,
       partner_scoped: 1,
       internal: 6,
@@ -1124,6 +1127,13 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/compare/rank')).toMatchObject({
       classification: 'public',
       guards: ['OptionalFirebaseAuthGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    // #2587 — founder decision 2026-10-03: GoGoLink paste-to-resolve
+    // requires sign-in, so the preview is a member route, not a public one.
+    expect(findRoute(inventory, 'POST', '/golink/preview')).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
     expect(findRoute(inventory, 'GET', '/product-access/me')).toMatchObject({

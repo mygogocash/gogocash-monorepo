@@ -1,5 +1,6 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiBody,
   ApiProperty,
   ApiPropertyOptional,
@@ -7,9 +8,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsUrl, Matches } from 'class-validator';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import type { GoLinkOpenGraphPreview } from 'src/golink/golink-preview.util';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { GolinkPreviewService } from './golink-preview.service';
 import {
   GolinkResolveService,
@@ -50,15 +54,24 @@ export class GolinkController {
     private readonly resolveService: GolinkResolveService,
   ) {}
 
+  /**
+   * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in.
+   * Member guards in the house order (auth, Terms, then the rate limit). The
+   * Terms access is `essential` because resolving a paste writes nothing; the
+   * mint it leads to stays `current_required` on InvolveController.
+   */
   @Post('preview')
-  @UseGuards(RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
   @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiBearerAuth()
   @ApiBody({ type: GolinkPreviewDto })
   @ApiResponse({
     status: 201,
     description:
       'Open Graph preview for a marketplace URL; with `resolve: true`, also the server brand/offer decision',
   })
+  @ApiResponse({ status: 401, description: 'Sign-in required' })
   async preview(
     @Body() body: GolinkPreviewDto,
   ): Promise<GolinkPreviewResponse> {

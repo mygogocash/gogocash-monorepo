@@ -55,6 +55,10 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import {
+  GOLINK_SIGN_IN_PROMPT,
+  goLinkPasteSignInRoute,
+} from "@mobile/features/goLinkSignInGate";
 import { getMobileEnv } from "@mobile/config/env";
 import { HOME_GOLINK_COVERED_BY_DEFAULT } from "@mobile/features/homePrimaryCta";
 import {
@@ -429,6 +433,21 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   const handleSearchPopoverExited = useCallback(() => {
     setSearchPopoverMounted(false);
   }, []);
+  // #2587 — founder decision 2026-10-03: resolving a link requires sign-in.
+  // The hero banner validated the paste; a guest goes to sign-in, returning to
+  // GoGoLink, instead of opening a result whose preview the API would refuse.
+  const handleGoLinkResultHref = useCallback(
+    (href: string) => {
+      const signInRoute = goLinkPasteSignInRoute({ isAuthed, live: liveGoLink });
+      if (signInRoute) {
+        showToast(tc(GOLINK_SIGN_IN_PROMPT), { durationMs: motion.duration.toastLong });
+        router.push(signInRoute as never);
+        return;
+      }
+      setDesktopGoLinkResultHref(href);
+    },
+    [isAuthed, liveGoLink, router, showToast, tc],
+  );
   const handleDesktopGoLinkShopNow = useCallback(() => {
     const pastedUrl = desktopGoLinkResultHref;
     const offer = goLinkMatch.offer;
@@ -596,7 +615,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
       <DesktopGoLinkBanner
         comingSoon={goLinkMode === "comingSoon"}
         onOpenGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
-        onResultHref={setDesktopGoLinkResultHref}
+        onResultHref={handleGoLinkResultHref}
       />
     ) : null;
   // #497 — the explore bar belongs between the banners and Top Brands on
@@ -803,7 +822,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
               greetingName={mobileTabletGreetingName}
               homeLayout={homeLayout}
               isGoLinkCovered={mobileTabletGoLinkCovered}
-              onGoLinkResultHref={setDesktopGoLinkResultHref}
+              onGoLinkResultHref={handleGoLinkResultHref}
               onOpenGoLinkGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
               onOpenSearchPopover={openMobileSearch}
             />}

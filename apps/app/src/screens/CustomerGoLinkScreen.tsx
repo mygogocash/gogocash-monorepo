@@ -67,6 +67,10 @@ import {
 import { getMobileEnv } from "@mobile/config/env";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import {
+  GOLINK_SIGN_IN_PROMPT,
+  goLinkPasteSignInRoute,
+} from "@mobile/features/goLinkSignInGate";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
@@ -383,6 +387,16 @@ export function CustomerGoLinkScreen({
           ? webGoLinkFeature.brandNameError
           : webGoLinkFeature.invalidUrlError,
       );
+      return;
+    }
+
+    // #2587 — founder decision 2026-10-03: resolving a link requires sign-in.
+    // A guest goes to sign-in and comes back here instead of opening a result
+    // whose preview request the API would refuse.
+    const signInRoute = goLinkPasteSignInRoute({ isAuthed, live: liveGoLink });
+    if (signInRoute) {
+      showToast(tc(GOLINK_SIGN_IN_PROMPT), { durationMs: motion.duration.toastLong });
+      router.push(signInRoute as never);
       return;
     }
 

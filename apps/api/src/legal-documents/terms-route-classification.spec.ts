@@ -16,6 +16,7 @@ import { NotificationController } from 'src/notification/notification.controller
 import { QuestTaskProgressController } from 'src/quest-task-engine/quest-task-progress.controller';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
 import { PlayIntegrityController } from 'src/play-integrity/play-integrity.controller';
+import { GolinkController } from 'src/golink/golink.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
 import { TERMS_ACCESS_KEY } from './terms-access.decorator';
@@ -37,6 +38,8 @@ const CUSTOMER_CONTROLLERS = [
   UserRatingController,
   LegalDocumentController,
   PlayIntegrityController,
+  // #2587 — GoGoLink paste-to-resolve is member-only since 2026-10-03.
+  GolinkController,
 ];
 
 describe('authenticated customer Terms route inventory', () => {
