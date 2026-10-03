@@ -68,7 +68,7 @@ export interface RoleManifest {
  * never read.
  */
 export type ValidUntilState = "unset" | "past" | "future";
-export const VALID_UNTIL_STATES: readonly ValidUntilState[] = [
+const VALID_UNTIL_STATES: readonly ValidUntilState[] = [
   "unset",
   "past",
   "future",
@@ -235,7 +235,7 @@ const keyOf = (role: string, member: string) => `${role}\u0000${member}`;
 
 const SIMPLE_NAME = /^[a-z_][a-z0-9_$]*$/;
 /** A role name for output: bare when it is a plain identifier, else JSON-quoted. */
-export const showName = (name: string): string =>
+const showName = (name: string): string =>
   SIMPLE_NAME.test(name) ? name : JSON.stringify(name);
 
 // ---------------------------------------------------------------------------
@@ -1091,7 +1091,7 @@ export function parseRoleSnapshot(value: unknown): RoleSnapshot {
 }
 
 const STATUS = /^(?:UNVERIFIED|VERIFIED)$/i;
-export const isUnverified = (status: string) =>
+const isUnverified = (status: string) =>
   status.toUpperCase() === "UNVERIFIED";
 
 /** packages/db/roles/provider-roles.json: every entry carries a status label. */
