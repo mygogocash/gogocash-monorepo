@@ -33,11 +33,12 @@ const SOLANA_FLOW_KEYS = Object.keys(
 /**
  * A Solana flow whose loop has registered its key in SCHEDULED_FLOW_KEYS.
  *
- * `solana_sender` and `solana_reconciler` since A5 (#2989); the watcher PR
- * (A6) adds `solana_watcher`. §9.6 requires each key to be wired to its loop
- * in the same PR, because a key without a writer reads as a permanent outage.
- * Registering a key is the one switch: it lets the loop call `record` (this
- * type) and it makes the watchdog read that key (`registeredSolanaFlows`).
+ * `solana_sender` and `solana_reconciler` since A5 (#2989, `SolanaRailCron`)
+ * and `solana_watcher` since A6 (#2990, `SolanaWatcherCron`). §9.6 requires
+ * each key to be wired to its loop in the same PR, because a key without a
+ * writer reads as a permanent outage. Registering a key is the one switch: it
+ * lets the loop call `record` (this type) and it makes the watchdog read that
+ * key (`registeredSolanaFlows`).
  */
 export type RegisteredSolanaFlowKey = Extract<ScheduledFlowKey, SolanaFlowKey>;
 
@@ -121,10 +122,10 @@ interface FlowRow {
  * `isSenderFresh` and `isWatcherFresh`; the scheduler watchdog's tick runs
  * `checkAndAlertStale`.
  *
- * Nothing here runs or reads while the rail is off: the loops do not exist
- * yet, the watchdog reader needs `SOLANA_WITHDRAW_ENABLED === 'true'` and a
- * registered key, and the gate readers are called only by rail routes and
- * loops that are themselves gated.
+ * Nothing here runs or reads while the rail is off: a loop gated before any
+ * work writes nothing, the watchdog reader needs
+ * `SOLANA_WITHDRAW_ENABLED === 'true'` and a registered key, and the gate
+ * readers are called only by rail routes and loops that are themselves gated.
  */
 @Injectable()
 export class SolanaFlowHeartbeatService {

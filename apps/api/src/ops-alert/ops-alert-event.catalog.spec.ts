@@ -1520,56 +1520,91 @@ describe('ops.solana.allowlist_changed', () => {
 });
 
 /**
- * #2989, contract v0 §8.2, §9.1, §9.2: a USDC payout moved to needs_review,
- * and the two balance alerts. The withdrawal id, a masked member reference
- * and a reason code only (§9.3): never a wallet address or a signature.
+ * #2990, contract v0 §9.3 step 7: the watcher's balance alerts. Figures are
+ * pre-formatted by the watcher (bigint, never a float); the copy says what
+ * members feel and who can act. No wallet address, no signature (§9.3).
  */
-describe('ops.solana.payout_needs_review', () => {
-  it('given a receipt mismatch > then the subject is CRITICAL and the body says it was not paid', () => {
-    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
-      reason: 'receipt_mismatch',
+describe('ops.solana.vault_low', () => {
+  it('given a balance under the limit > then it names the balance, the limit, the network and the action', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.vault_low', {
+      amount: '9.999999',
+      currency: 'USDC',
+      threshold: '10 USDC',
       cluster: 'devnet',
-      reference: '507f1f77bcf86cd799439011',
-      userRef: '439011',
-      occurredAt: '2026-10-03T05:00:00.000Z',
+      occurredAt: '2026-10-03T03:00:00.000Z',
     });
 
     expect(rendered.subject).toBe(
-      'CRITICAL — A USDC withdrawal needs review (receipt_mismatch)',
+      'Operation update — the USDC payout vault is running low (9.999999 USDC left).',
     );
-    expect(rendered.text).toMatch(/NOT marked paid/);
-    expect(rendered.text).toMatch(/Do not credit the member back by hand/);
     expect(rendered.rows).toEqual([
-      { label: 'Reason', value: 'receipt_mismatch' },
+      { label: 'Vault balance', value: '9.999999 USDC' },
+      { label: 'Low-balance limit', value: '10 USDC' },
       { label: 'Network', value: 'Solana devnet (test USDC)' },
-      { label: 'Withdrawal id', value: '507f1f77bcf86cd799439011' },
-      { label: 'Member ref', value: '439011' },
-      { label: 'Found at', value: '03-10-2026 (12:00)' },
+      { label: 'Checked at', value: '03-10-2026 (10:00)' },
     ]);
-    expect(rendered.text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+    expect(rendered.text).toContain('Member money is safe.');
+    expect(rendered.closingLines?.join(' ')).toMatch(/top.?s? up/i);
   });
 
-  it('given a stuck payout > then the subject is not CRITICAL', () => {
-    expect(
-      renderOpsAlertEvent('ops.solana.payout_needs_review', {
-        reason: 'attempts_exhausted',
-      }).subject,
-    ).toBe('A USDC withdrawal needs review (attempts_exhausted)');
+  it('given no vars > then the headline still reads as a sentence', () => {
+    expect(renderOpsAlertEvent('ops.solana.vault_low', {}).subject).toBe(
+      'Operation update — the USDC payout vault is running low.',
+    );
   });
 
-  it('given an unknown reason > then it is not echoed', () => {
-    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
-      reason: 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4',
+  it('carries no address, link or contact data', () => {
+    const { text, cta } = renderOpsAlertEvent('ops.solana.vault_low', {
+      amount: '1',
+      currency: 'USDC',
+      threshold: '10 USDC',
+      cluster: 'mainnet',
     });
-    expect(rendered.subject).toBe('A USDC withdrawal needs review');
-    expect(rendered.text).not.toMatch(/HupSG/);
+    expect(text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+    expect(text).not.toMatch(/https?:\/\//);
+    expect(text).not.toMatch(/SOLANA_WITHDRAW|lamport/i);
+    expect(cta).toBeUndefined();
   });
 });
 
+describe('ops.solana.fee_payer_low', () => {
+  it('given a fee wallet under the limit > then it gives the SOL figures and says payouts wait', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.fee_payer_low', {
+      amount: '0.049999999',
+      currency: 'SOL',
+      threshold: '0.05 SOL',
+      cluster: 'devnet',
+      occurredAt: '2026-10-03T03:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — the Solana fee wallet is running low (0.049999999 SOL left).',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Fee wallet balance', value: '0.049999999 SOL' },
+      { label: 'Low-balance limit', value: '0.05 SOL' },
+      { label: 'Network', value: 'Solana devnet (test USDC)' },
+      { label: 'Checked at', value: '03-10-2026 (10:00)' },
+    ]);
+    expect(rendered.lines.join(' ')).toMatch(/wait/);
+    expect(rendered.text).toContain('Member money is safe.');
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    expect(renderOpsAlertEvent('ops.solana.fee_payer_low', {}).subject).toBe(
+      'Operation update — the Solana fee wallet is running low.',
+    );
+  });
+});
+
+/**
+ * #2989, contract v0 §9.1 step 2: the sender's holds raise the same two
+ * balance alerts with the waiting withdrawal id instead of the figures.
+ */
 describe.each([
-  ['ops.solana.vault_low', /payout wallet/],
+  ['ops.solana.vault_low', /less than the next payout/],
   ['ops.solana.fee_payer_low', /network fee/],
-] as const)('%s', (key, wording) => {
+] as const)('%s from a sender hold', (key, wording) => {
   it('names the network and the waiting withdrawal, and nothing else', () => {
     const rendered = renderOpsAlertEvent(key, {
       cluster: 'mainnet',
@@ -1578,10 +1613,116 @@ describe.each([
     });
     expect(rendered.text).toMatch(wording);
     expect(rendered.rows).toEqual([
-      { label: 'Network', value: 'Solana mainnet (real USDC)' },
       { label: 'Waiting withdrawal id', value: '507f1f77bcf86cd799439011' },
-      { label: 'Found at', value: '03-10-2026 (12:00)' },
+      { label: 'Network', value: 'Solana mainnet (real USDC)' },
+      { label: 'Checked at', value: '03-10-2026 (12:00)' },
     ]);
     expect(rendered.text).not.toMatch(/https?:\/\//);
+  });
+});
+
+/**
+ * #2989, #2990, contract v0 §9.1 to §9.3: one payout needs a person. Raised
+ * by the watcher (a receipt that does not match the row, or a receipt for a
+ * released row) and by the sender and reconciler (any move into
+ * needs_review). Withdrawal id and masked member ref only (PDPA).
+ */
+describe('ops.solana.payout_needs_review', () => {
+  it('given a receipt mismatch > then CRITICAL, what it means, never paid, and the ids', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
+      reason: 'receipt_mismatch',
+      reference: '507f1f77bcf86cd799439011',
+      userRef: '439011',
+      cluster: 'devnet',
+      occurredAt: '2026-10-03T03:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'CRITICAL — a USDC payout needs review (receipt_mismatch)',
+    );
+    expect(rendered.lines[0]).toMatch(/does not match/);
+    expect(rendered.text).toMatch(/never marked paid/);
+    expect(rendered.rows).toEqual([
+      { label: 'Withdrawal id', value: '507f1f77bcf86cd799439011' },
+      { label: 'Member ref', value: '439011' },
+      { label: 'Cause', value: 'receipt_mismatch' },
+      { label: 'Network', value: 'Solana devnet (test USDC)' },
+      { label: 'Found at', value: '03-10-2026 (10:00)' },
+    ]);
+    expect(rendered.closingLines?.join(' ')).toMatch(/guardian/i);
+    // #2989: never a manual credit-back; a late landing would pay twice.
+    expect(rendered.text).toMatch(/Do not credit the member back by hand/);
+    expect(rendered.text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+  });
+
+  it('given a receipt for a released payout > then it says it may have been paid twice', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
+      reason: 'released_receipt_present',
+      reference: '507f1f77bcf86cd799439011',
+    });
+    expect(rendered.subject).toBe(
+      'CRITICAL — a USDC payout needs review (released_receipt_present)',
+    );
+    expect(rendered.lines[0]).toMatch(/paid twice/);
+    // The reservation was already returned: the member's slot is free, and
+    // nothing here is "in review".
+    expect(rendered.text).not.toMatch(/cannot start another/);
+    expect(rendered.text).not.toMatch(/never marked paid/);
+  });
+
+  it('given a receipt mismatch > then the member cannot start another USDC withdrawal meanwhile', () => {
+    const { text } = renderOpsAlertEvent('ops.solana.payout_needs_review', {
+      reason: 'receipt_mismatch',
+    });
+    expect(text).toMatch(/cannot start another USDC withdrawal/);
+  });
+
+  it('given a routine review reason > then no CRITICAL wording, and no claim it is never paid automatically', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
+      reason: 'attempts_exhausted',
+      reference: '507f1f77bcf86cd799439011',
+    });
+    expect(rendered.subject).toBe(
+      'Operation update — a USDC payout needs review (attempts_exhausted)',
+    );
+    // T12: a matching receipt finalizes a needs_review row automatically.
+    expect(rendered.text).not.toMatch(/never marked paid/);
+    expect(rendered.text).toMatch(/cannot start another USDC withdrawal/);
+  });
+
+  it('given an unknown or missing reason > then neutral copy that never echoes it', () => {
+    for (const vars of [
+      {},
+      { reason: '<script>' },
+      // #2989: a reason that looks like an address is not echoed either.
+      { reason: 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4' },
+    ]) {
+      const rendered = renderOpsAlertEvent(
+        'ops.solana.payout_needs_review',
+        vars,
+      );
+      expect(rendered.subject).toBe(
+        'Operation update — a USDC payout needs review',
+      );
+      expect(rendered.text).not.toContain('<script>');
+      expect(rendered.text).not.toMatch(/HupSG/);
+    }
+  });
+
+  it('carries no wallet address, signature, link or contact data', () => {
+    const { text, cta } = renderOpsAlertEvent(
+      'ops.solana.payout_needs_review',
+      {
+        reason: 'receipt_mismatch',
+        reference: '507f1f77bcf86cd799439011',
+        userRef: '439011',
+        cluster: 'mainnet',
+        occurredAt: '2026-10-03T03:00:00.000Z',
+      },
+    );
+    expect(text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+    expect(text).not.toMatch(/https?:\/\//);
+    expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(cta).toBeUndefined();
   });
 });

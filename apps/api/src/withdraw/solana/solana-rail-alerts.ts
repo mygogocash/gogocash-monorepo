@@ -39,7 +39,10 @@ export class SolanaRailAlerts {
     });
   }
 
-  /** At most one per cluster per UTC day: every held row re-raises it. */
+  /**
+   * At most one per cluster per UTC day: every held row re-raises it, and
+   * the watcher's balance check (#2990) uses the same occurrence id.
+   */
   balanceLow(input: {
     readonly kind: 'vault_low' | 'fee_payer_low';
     readonly withdrawalId: string;

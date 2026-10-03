@@ -337,6 +337,165 @@ describe('createSolanaRpcClient', () => {
       expect(error.kind).toBe('malformed');
     });
   });
+
+  /**
+   * #2990 (A6): the watcher reads the vault, its token account and the fee
+   * payer in ONE finalized call, so every value it compares comes from the
+   * same slot, then the receipt PDAs with `minContextSlot` at that slot. The
+   * same method serves the challenge (#2988) and the loops (#2989).
+   */
+  describe('getMultipleAccounts', () => {
+    const OWNER = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+
+    it('sends base64 + finalized, decodes each account in order and keeps null for a missing one', async () => {
+      const { fetch, calls } = fakeFetch(
+        ok({
+          context: { slot: 412_345_678, apiVersion: '4.3.0' },
+          value: [
+            {
+              data: [Buffer.from([9, 8, 7]).toString('base64'), 'base64'],
+              executable: false,
+              owner: PROGRAM,
+              lamports: 2_296_160,
+              rentEpoch: 0,
+              space: 3,
+            },
+            null,
+            {
+              data: ['', 'base64'],
+              executable: false,
+              owner: OWNER,
+              lamports: 0,
+            },
+          ],
+        }),
+      );
+
+      const read = await createSolanaRpcClient(URL_WITH_KEY, {
+        fetch,
+      }).getMultipleAccounts([PROGRAM, GENESIS, LOADER], {
+        commitment: 'finalized',
+      });
+
+      expect(read).toEqual({
+        contextSlot: 412_345_678n,
+        accounts: [
+          {
+            owner: PROGRAM,
+            executable: false,
+            lamports: 2_296_160n,
+            data: Uint8Array.of(9, 8, 7),
+          },
+          null,
+          {
+            owner: OWNER,
+            executable: false,
+            lamports: 0n,
+            data: new Uint8Array(),
+          },
+        ],
+      });
+      expect(JSON.parse(String(calls[0][1].body)).params).toEqual([
+        [PROGRAM, GENESIS, LOADER],
+        { encoding: 'base64', commitment: 'finalized' },
+      ]);
+    });
+
+    it('passes minContextSlot when given, as a JSON number', async () => {
+      const { fetch, calls } = fakeFetch(
+        ok({ context: { slot: 7 }, value: [null] }),
+      );
+      await createSolanaRpcClient(URL_WITH_KEY, { fetch }).getMultipleAccounts(
+        [PROGRAM],
+        { commitment: 'finalized', minContextSlot: 5n },
+      );
+      expect(JSON.parse(String(calls[0][1].body)).params[1]).toEqual({
+        encoding: 'base64',
+        commitment: 'finalized',
+        minContextSlot: 5,
+      });
+    });
+
+    it.each([
+      ['no address', []],
+      ['more than 100 addresses', Array.from({ length: 101 }, () => PROGRAM)],
+    ])('refuses %s before any request', async (_label, addresses) => {
+      const { fetch, calls } = fakeFetch(ok(null));
+      await expect(
+        createSolanaRpcClient(URL_WITH_KEY, { fetch }).getMultipleAccounts(
+          addresses,
+          { commitment: 'finalized' },
+        ),
+      ).rejects.toBeInstanceOf(RangeError);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('refuses a minContextSlot JSON cannot carry exactly', async () => {
+      const { fetch, calls } = fakeFetch(ok(null));
+      await expect(
+        createSolanaRpcClient(URL_WITH_KEY, { fetch }).getMultipleAccounts(
+          [PROGRAM],
+          { commitment: 'finalized', minContextSlot: 2n ** 53n },
+        ),
+      ).rejects.toBeInstanceOf(RangeError);
+      expect(calls).toHaveLength(0);
+    });
+
+    const account = {
+      data: ['', 'base64'],
+      executable: false,
+      owner: PROGRAM,
+      lamports: 1,
+    };
+    it.each([
+      ['no context', { value: [account] }],
+      ['a fractional slot', { context: { slot: 1.5 }, value: [account] }],
+      ['a negative slot', { context: { slot: -1 }, value: [account] }],
+      ['a value that is not a list', { context: { slot: 1 }, value: account }],
+      [
+        'one account too many',
+        { context: { slot: 1 }, value: [account, null] },
+      ],
+      [
+        'a lower-cased owner',
+        {
+          context: { slot: 1 },
+          value: [{ ...account, owner: PROGRAM.toLowerCase() }],
+        },
+      ],
+      [
+        'lamports beyond a safe integer',
+        { context: { slot: 1 }, value: [{ ...account, lamports: 2 ** 53 }] },
+      ],
+      [
+        'string lamports',
+        { context: { slot: 1 }, value: [{ ...account, lamports: '1' }] },
+      ],
+      [
+        'jsonParsed data',
+        {
+          context: { slot: 1 },
+          value: [{ ...account, data: { program: 'spl-token', parsed: {} } }],
+        },
+      ],
+      [
+        'invalid base64',
+        {
+          context: { slot: 1 },
+          value: [{ ...account, data: ['@@', 'base64'] }],
+        },
+      ],
+    ])('treats %s as malformed', async (_label, result) => {
+      const { fetch } = fakeFetch(ok(result));
+      const error = await rpcError(
+        createSolanaRpcClient(URL_WITH_KEY, { fetch }).getMultipleAccounts(
+          [PROGRAM],
+          { commitment: 'finalized' },
+        ),
+      );
+      expect(error.kind).toBe('malformed');
+    });
+  });
 });
 
 // #2988 — the challenge's chain reads (contract v0 §7.1 steps 5 and 6): raw

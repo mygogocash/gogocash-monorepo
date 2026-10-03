@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -52,10 +52,78 @@
     },
     {
       "segments": [
+        "admin"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "at"
       ],
       "declared_types": [
         "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "baseline_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "baseline_claim_count"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "baseline_total_claimed"
+      ],
+      "declared_types": [
+        "string"
       ],
       "observed_types": null,
       "presence": null,
@@ -205,6 +273,170 @@
     },
     {
       "segments": [
+        "checkpoint"
+      ],
+      "declared_types": [
+        "object"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "checkpoint",
+        "at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "checkpoint",
+        "claim_count"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "checkpoint",
+        "slot"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "checkpoint",
+        "total_claimed"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "claim_authority"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "claim_count"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "claimed_today"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "clear_reason"
       ],
       "declared_types": [
@@ -273,7 +505,195 @@
     },
     {
       "segments": [
+        "current_day"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expected_vault_config"
+      ],
+      "declared_types": [
+        "object"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expected_vault_config",
+        "admin"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expected_vault_config",
+        "claim_authority"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expected_vault_config",
+        "guardian"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expected_vault_config",
+        "max_per_claim"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expected_vault_config",
+        "max_per_day"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fee_payer_lamports"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "genesis_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "guardian"
       ],
       "declared_types": [
         "string"
@@ -443,6 +863,91 @@
     },
     {
       "segments": [
+        "max_per_claim"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "max_per_day"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "observed_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "observed_slot"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "paused"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "program_id"
       ],
       "declared_types": [
@@ -494,7 +999,41 @@
     },
     {
       "segments": [
+        "total_claimed"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
         "vault"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "vault_token_balance_atomic"
       ],
       "declared_types": [
         "string"

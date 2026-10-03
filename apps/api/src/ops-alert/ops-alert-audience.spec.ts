@@ -99,6 +99,31 @@ describe('audienceForOpsAlert', () => {
     ).toEqual(['superadmin']);
   });
 
+  /**
+   * #2990 — the watcher's balance alerts: only a super admin can move USDC or
+   * SOL from the treasury into the vault or the fee wallet.
+   */
+  it('sends the Solana vault and fee-wallet balance alerts to super admins only', () => {
+    for (const key of [
+      'ops.solana.vault_low',
+      'ops.solana.fee_payer_low',
+    ] as const) {
+      expect(audienceForOpsAlert(key)).toEqual(['superadmin']);
+    }
+  });
+
+  /**
+   * #2990 — one USDC payout needs a person: Admins hold `withdraw:approve`
+   * and the row actions (reverify, retry, cancel), so they get it with the
+   * super admins.
+   */
+  it('sends a USDC payout that needs review to super admins and admins', () => {
+    expect(audienceForOpsAlert('ops.solana.payout_needs_review')).toEqual([
+      'superadmin',
+      'approver',
+    ]);
+  });
+
   it('sends the Solana halt latch alert to super admins only (contract §7.8)', () => {
     // Only a super admin can resume the rail or act on the guardian runbook.
     expect(audienceForOpsAlert('ops.solana.rail_halted')).toEqual([

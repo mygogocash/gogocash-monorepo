@@ -15,6 +15,7 @@ export const SCHEDULED_FLOW_HEALTH_COLLECTION = 'scheduled_flow_health';
  * `solana_watcher`, contract v0 §9.6) are added here by the PR that adds each
  * loop, never before. Adding one is what lets that loop write its heartbeat
  * and what makes the watchdog read it: see `solana-flow-heartbeat.service.ts`.
+ * `solana_watcher` is written by `SolanaWatcherCron` (#2990).
  */
 export const SCHEDULED_FLOW_KEYS = [
   'monthly_ranking_payout',
@@ -23,6 +24,8 @@ export const SCHEDULED_FLOW_KEYS = [
   // #2989 (A5): written by SolanaRailCron's sender and reconciler ticks.
   'solana_sender',
   'solana_reconciler',
+  // #2990 (A6): written by SolanaWatcherCron's watcher tick.
+  'solana_watcher',
 ] as const;
 
 export type ScheduledFlowKey = (typeof SCHEDULED_FLOW_KEYS)[number];

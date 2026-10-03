@@ -74,12 +74,15 @@ const AUDIENCE_BY_EVENT: Record<
   // #3123 — USDC allowlist changes: only a super admin can make or undo one,
   // so only super admins review them.
   'ops.solana.allowlist_changed': ['superadmin'],
-  // Contract §9.1, §9.2 — a stopped payout, a low payout wallet or fee
-  // account: only a super admin can retry, cancel or have the wallets topped
-  // up.
-  'ops.solana.payout_needs_review': ['superadmin'],
+  // Contract §9.1, §9.3 — the sender's holds and the watcher's balance
+  // alerts: only a super admin can move USDC or SOL from the treasury into
+  // the vault or the fee wallet.
   'ops.solana.vault_low': ['superadmin'],
   'ops.solana.fee_payer_low': ['superadmin'],
+  // Contract §9.2, §9.3 — one USDC payout needs a person (sender, reconciler
+  // or watcher). The §7.3 row actions (reverify, retry, cancel) are
+  // `approver` routes with `withdraw:approve`, like the bank queue.
+  'ops.solana.payout_needs_review': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(

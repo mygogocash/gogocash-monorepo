@@ -81,9 +81,9 @@ export function describeSolanaRailBoot(input: SolanaRailBootLineInput): string {
  *
  * Loads in BOTH processes (the worker boots the same AppModule) and logs the
  * boot line in each. With the rail off it does nothing else on its own: no
- * RPC client, no database read, no timer (only the cron owner's reconciler
- * asks for a full check while a cluster is configured, through
- * `ensureFreshForObservation`). With the rail on it checks at boot and every
+ * RPC client, no database read, no timer (only the cron owner's observation
+ * loops, the reconciler and the watcher, which that switch does not stop,
+ * ask for a full check through `ensureFreshForObservation`). With the rail on it checks at boot and every
  * 60 s on an unref'd timer: environment attestation (reading the production
  * deployment marker), then, only on an attested environment, the read-only
  * chain probe. Probe halt causes are recorded on the latch as the config-pin
@@ -103,9 +103,9 @@ export class SolanaRailStatusService
   private readonly config: SolanaRailConfig;
   private snapshot: SolanaRailSnapshot | null = null;
   private inflight: Promise<SolanaRailSnapshot> | null = null;
-  /** The observation loops' snapshot while the master switch is off. */
-  private observed: SolanaRailSnapshot | null = null;
-  private observedInflight: Promise<SolanaRailSnapshot> | null = null;
+  /** The rail-off observation snapshot, kept apart from `snapshot`. */
+  private observation: SolanaRailSnapshot | null = null;
+  private observationInflight: Promise<SolanaRailSnapshot> | null = null;
   private probe: SolanaChainProbe | null = null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -123,7 +123,10 @@ export class SolanaRailStatusService
 
   onApplicationBootstrap(): void {
     if (!this.config.brakes.enabled) {
-      Logger.log(this.bootLine(this.offline(Date.now())), 'Bootstrap');
+      Logger.log(
+        this.bootLine(this.store(this.offline(Date.now()))),
+        'Bootstrap',
+      );
       return;
     }
     // Not awaited: the chain probe can take a few RPC timeouts, and boot (and
@@ -160,39 +163,6 @@ export class SolanaRailStatusService
     return this.refresh();
   }
 
-  /**
-   * The snapshot of the observation loops (the reconciler, later the
-   * watcher), which the master switch does not stop (§7.5, §9 table).
-   *
-   * With the master switch on this is `ensureFresh`. With it off and no
-   * valid `SOLANA_CLUSTER` it is the same zero-I/O offline snapshot. With it
-   * off and a cluster configured it runs the full check on demand (the
-   * production marker read, then the chain probe on an attested
-   * environment), cached apart from the member-facing snapshot, which stays
-   * the env-only offline one: the offline snapshot never reads the marker
-   * (so production always reads blocked) and never probes (so preview would
-   * be trusted unchecked). No timer: the loop's tick is the cadence.
-   */
-  async ensureFreshForObservation(
-    maxAgeMs: number = SOLANA_RAIL_RECHECK_MS,
-  ): Promise<SolanaRailSnapshot> {
-    if (this.config.brakes.enabled || this.config.cluster === null) {
-      return this.ensureFresh(maxAgeMs);
-    }
-    if (this.observed && Date.now() - this.observed.checkedAt < maxAgeMs) {
-      return this.observed;
-    }
-    this.observedInflight ??= this.fullCheck()
-      .then((snapshot) => {
-        this.observed = snapshot;
-        return snapshot;
-      })
-      .finally(() => {
-        this.observedInflight = null;
-      });
-    return this.observedInflight;
-  }
-
   /** Runs one check, shared by concurrent callers. Never rejects. */
   refresh(): Promise<SolanaRailSnapshot> {
     this.inflight ??= this.check().finally(() => {
@@ -201,17 +171,66 @@ export class SolanaRailStatusService
     return this.inflight;
   }
 
+  /**
+   * The snapshot the observation loops gate on: the watcher, and the
+   * reconciler's reads (contract v0 §9 table: "config complete, environment
+   * attestation, genesis"). SOLANA_WITHDRAW_ENABLED does not stop them
+   * (§7.5), so this runs the same check as the rail-on path, reading the
+   * production marker and running the read-only chain probe, whatever that
+   * switch says. With the rail on it IS the shared snapshot. With the rail
+   * off it is kept apart from `current()`, so the member gate and the boot
+   * line keep their env-only rail-off answer. With no SOLANA_CLUSTER it is
+   * answered without any I/O, so a deployment with no SOLANA_* values still
+   * reads and calls nothing; the chain probe also needs an attested
+   * environment, as on the rail-on path.
+   *
+   * Like the rail-on check, a probe halt cause (pins, key separation, one
+   * claim key per vault) is recorded on the latch as the config-pin check.
+   * Never rejects.
+   */
+  async ensureFreshForObservation(
+    maxAgeMs: number = SOLANA_RAIL_RECHECK_MS,
+  ): Promise<SolanaRailSnapshot> {
+    if (this.config.brakes.enabled) return this.ensureFresh(maxAgeMs);
+    if (
+      this.observation &&
+      Date.now() - this.observation.checkedAt < maxAgeMs
+    ) {
+      return this.observation;
+    }
+    this.observationInflight ??= this.observe().finally(() => {
+      this.observationInflight = null;
+    });
+    return this.observationInflight;
+  }
+
   private async check(): Promise<SolanaRailSnapshot> {
-    if (!this.config.brakes.enabled) return this.offline(Date.now());
-    return this.store(await this.fullCheck());
+    const checkedAt = Date.now();
+    return this.store(
+      this.config.brakes.enabled
+        ? await this.attestAndProbe(checkedAt)
+        : this.offline(checkedAt),
+    );
+  }
+
+  private async observe(): Promise<SolanaRailSnapshot> {
+    const checkedAt = Date.now();
+    // No cluster means no rail is configured here: nothing is worth a read.
+    // Any other config runs the rail-on check, so production always reads
+    // its deployment marker (§7.7) even while the env alone is incomplete.
+    this.observation =
+      this.config.cluster === null
+        ? this.offline(checkedAt)
+        : await this.attestAndProbe(checkedAt);
+    return this.observation;
   }
 
   /**
-   * Attestation (reading the production marker), then, only on an attested
-   * environment, the chain probe. Never rejects; stores nothing.
+   * Environment attestation (reading the production marker), then, only on
+   * an attested environment, the read-only chain probe. Stores nothing; the
+   * caller decides which snapshot it is. Never rejects.
    */
-  private async fullCheck(): Promise<SolanaRailSnapshot> {
-    const checkedAt = Date.now();
+  private async attestAndProbe(checkedAt: number): Promise<SolanaRailSnapshot> {
     const config = this.config;
     try {
       const marker =
@@ -254,20 +273,20 @@ export class SolanaRailStatusService
   }
 
   /**
-   * The rail-off snapshot: env only, no database and no network. The
-   * production marker is therefore never read here, so a rail-off line on
-   * production always reads `env_guard=blocked` (§7.7 has only ok|blocked).
+   * The env-only snapshot: no database and no network. The production
+   * marker is therefore never read here, so a rail-off line on production
+   * always reads `env_guard=blocked` (§7.7 has only ok|blocked).
    */
   private offline(checkedAt: number): SolanaRailSnapshot {
     const attestation = this.attest(null);
-    return this.store({
+    return {
       checkedAt,
       config: this.config,
       attestation,
       incomplete: attestation.ok
         ? [...this.config.incomplete]
         : [...this.config.incomplete, 'environment_attestation'],
-    });
+    };
   }
 
   private store(snapshot: SolanaRailSnapshot): SolanaRailSnapshot {

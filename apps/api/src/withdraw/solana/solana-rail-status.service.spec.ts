@@ -414,16 +414,29 @@ describe('SolanaRailStatusService', () => {
   });
 
   /**
-   * The reconciler (and the watcher) are not stopped by the master switch
-   * (§7.5, §9 table), so their snapshot must not be the env-only offline
-   * one: on production that never reads the marker and always blocks, and
-   * on preview it never runs the chain probe.
+   * §9 table and §7.5: the watcher and the reconciler's reads gate on
+   * "config complete, environment attestation, genesis", and
+   * SOLANA_WITHDRAW_ENABLED does not stop them. Their snapshot therefore
+   * runs the full check (the marker on production, the read-only chain
+   * probe) even with the rail off, while the member gate and the boot line
+   * keep the env-only answer: on production that never reads the marker
+   * and always blocks, and on preview it never runs the chain probe.
    */
-  describe('ensureFreshForObservation (master switch off)', () => {
+  describe('ensureFreshForObservation', () => {
     const masterOff = (overrides: Record<string, string | undefined> = {}) =>
       railEnv({ SOLANA_WITHDRAW_ENABLED: undefined, ...overrides });
 
-    it('given no SOLANA_* env > then the offline snapshot, with no RPC and no database read', async () => {
+    it('with the rail on > it is the shared ensureFresh snapshot', async () => {
+      const rpc = healthyRpc();
+      const h = harness(railEnv(), rpc);
+
+      const shared = await h.service.ensureFresh();
+
+      await expect(h.service.ensureFreshForObservation()).resolves.toBe(shared);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+    });
+
+    it('with no SOLANA_* env > the offline snapshot, with no RPC client and no database read', async () => {
       const h = harness({});
 
       const snapshot = await h.service.ensureFreshForObservation();
@@ -434,7 +447,7 @@ describe('SolanaRailStatusService', () => {
       expect(h.model.findOne).not.toHaveBeenCalled();
     });
 
-    it('given a configured preview rail > then the full check runs, and the member-facing snapshot stays offline', async () => {
+    it('with the rail off and a configured preview rail > the full check runs, and ensureFresh stays offline', async () => {
       const rpc = healthyRpc();
       const h = harness(masterOff(), rpc);
 
@@ -450,15 +463,47 @@ describe('SolanaRailStatusService', () => {
       expect(h.service.current()?.config.brakes.enabled).toBe(false);
     });
 
-    it('given a failing program pin > then incomplete: the chain probe is not skipped', async () => {
-      const h = harness(masterOff(), healthyRpc({ program: null }));
+    it('with the rail off and a complete config > it runs the read-only chain probe, and the member snapshot stays the rail-off one', async () => {
+      const rpc = healthyRpc();
+      const h = harness(masterOff(), rpc);
+      await h.service.onApplicationBootstrap();
+      const memberSnapshot = h.service.current();
 
       const snapshot = await h.service.ensureFreshForObservation();
 
-      expect(snapshot.incomplete).toHaveLength(1);
+      expect(snapshot.attestation.ok).toBe(true);
+      expect(snapshot.incomplete).toEqual([]);
+      expect(h.rpcFactory).toHaveBeenCalledWith(RPC_URL);
+      expect(rpc.getParsedAccountInfo).toHaveBeenCalledWith(PROGRAM);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+      expect(h.service.current()).toBe(memberSnapshot);
+      expect(intervalSpy).not.toHaveBeenCalled();
     });
 
-    it('given production > then the deployment marker is read instead of assumed missing', async () => {
+    it('with the rail off and the v0 placeholder program > incomplete (the chain probe is not skipped), so the observation loops hold', async () => {
+      const h = harness(masterOff(), healthyRpc({ program: null }));
+      const snapshot = await h.service.ensureFreshForObservation();
+      expect(snapshot.incomplete).toEqual(['program_not_executable']);
+    });
+
+    it('with the rail off and a ProgramData pin mismatch > incomplete, and the config-pin check still sets the latch', async () => {
+      const other = keypair(9).pubkey;
+      const h = harness(masterOff(), healthyRpc({ authority: other }));
+
+      const snapshot = await h.service.ensureFreshForObservation();
+
+      expect(snapshot.incomplete).toEqual([
+        'program_upgrade_authority_mismatch',
+      ]);
+      expect(h.latch.recordCause).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reason: 'program_pin_mismatch',
+          setBy: 'config_pin_check',
+        }),
+      );
+    });
+
+    it('on production with the rail off > the deployment marker is read instead of assumed missing', async () => {
       const h = harness(
         masterOff({
           RAILWAY_ENVIRONMENT_NAME: 'production',
@@ -490,14 +535,29 @@ describe('SolanaRailStatusService', () => {
       expect(snapshot.attestation.reason).toBe('deployment_identity_mismatch');
     });
 
-    it('with the master on > then it is the shared ensureFresh snapshot', async () => {
-      const rpc = healthyRpc();
-      const h = harness(railEnv(), rpc);
+    it('on production with the rail off and no program id > the marker is read, but no RPC client is built for an unattested environment', async () => {
+      const h = harness(
+        masterOff({
+          RAILWAY_ENVIRONMENT_NAME: 'production',
+          SOLANA_CLUSTER: 'mainnet',
+          SOLANA_USDC_MINT: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          SOLANA_PROGRAM_ID: undefined,
+          SOLANA_SIWS_DOMAIN: 'app.gogocash.co',
+          SOLANA_SIWS_URI: 'https://app.gogocash.co',
+          SOLANA_WITHDRAW_PILOT_APPROVED: 'true',
+        }),
+      );
 
-      const shared = await h.service.ensureFresh();
-
-      await expect(h.service.ensureFreshForObservation()).resolves.toBe(shared);
-      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+      // v0 has no mainnet program id, so the env alone is incomplete and
+      // attestation cannot pass; the full path with a published id is
+      // covered in solana-watcher.service.spec.ts.
+      const snapshot = await h.service.ensureFreshForObservation();
+      expect(snapshot.incomplete).toContain('SOLANA_PROGRAM_ID');
+      expect(snapshot.attestation.ok).toBe(false);
+      expect(h.model.findOne).toHaveBeenCalledWith({
+        _id: 'deployment_identity',
+      });
+      expect(h.rpcFactory).not.toHaveBeenCalled();
     });
 
     it('reuses a check younger than maxAge and shares one in-flight check', async () => {
@@ -518,6 +578,27 @@ describe('SolanaRailStatusService', () => {
 
       now += 1;
       await h.service.ensureFreshForObservation(120_000);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(2);
+    });
+
+    it('with the rail off > by default reuses a check younger than 60 s', async () => {
+      let now = 1_000_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      const rpc = healthyRpc();
+      const h = harness(masterOff(), rpc);
+
+      await Promise.all([
+        h.service.ensureFreshForObservation(),
+        h.service.ensureFreshForObservation(),
+      ]);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+
+      now += SOLANA_RAIL_RECHECK_MS - 1;
+      await h.service.ensureFreshForObservation();
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+
+      now += 1;
+      await h.service.ensureFreshForObservation();
       expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(2);
     });
   });

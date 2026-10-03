@@ -2,7 +2,9 @@ import { isStrictBase58 } from './solana-base58';
 
 /**
  * Dependency-free Solana JSON-RPC client over global fetch, for the rail's
- * read-only config checks (contract v0 §2.1, §7.7).
+ * read-only config checks (contract v0 §2.1, §7.7) and its raw account reads:
+ * the challenge (§7.1), the sender and reconciler (§9.1, §9.2, whose send
+ * path extends this in `solana-send-rpc.client.ts`) and the watcher (§9.3).
  *
  * - One attempt per call with a 5 s `AbortSignal` timeout. No retry: the
  *   callers already re-check on a cadence, and a retry loop against a sick
@@ -74,6 +76,9 @@ export interface SolanaRpc {
   ): Promise<readonly SolanaProgramAccount[]>;
 }
 
+/** "getMultipleAccounts" accepts at most 100 addresses per request. */
+export const SOLANA_MULTIPLE_ACCOUNTS_MAX = 100;
+
 /** One raw account (`encoding: 'base64'`), for the rail's own decoders. */
 export interface SolanaRawAccount {
   readonly owner: string;
@@ -103,9 +108,10 @@ export interface SolanaMultipleAccountsRead {
 /**
  * Several raw accounts in one request, so the values a caller compares share
  * one slot: the challenge's vault, token account, recipient and ATA at
- * `confirmed` (#2988, §7.1 steps 5 and 6), and the sender's and reconciler's
- * reads (#2989, §9.1, §9.2). Kept apart from `SolanaRpc` so the config
- * checks' fakes stay as they are.
+ * `confirmed` (#2988, §7.1 steps 5 and 6), the sender's and reconciler's
+ * reads (#2989, §9.1, §9.2) and the watcher's `finalized` reads (#2990,
+ * §9.3). One to `SOLANA_MULTIPLE_ACCOUNTS_MAX` addresses. Kept apart from
+ * `SolanaRpc` so the config checks' fakes stay as they are.
  */
 export interface SolanaAccountsRpc {
   getMultipleAccounts(
@@ -113,6 +119,15 @@ export interface SolanaAccountsRpc {
     options: SolanaMultipleAccountsOptions,
   ): Promise<SolanaMultipleAccountsRead>;
 }
+
+/**
+ * The read client factory behind `SOLANA_RPC_FACTORY`: one token for the
+ * status check (which uses only `SolanaRpc`), the challenge reads and the
+ * watcher. Specs inject fakes.
+ */
+export type SolanaReadRpcFactory = (
+  url: string,
+) => SolanaRpc & SolanaAccountsRpc;
 
 export interface SolanaRpcClientOptions {
   readonly fetch?: typeof globalThis.fetch;
@@ -266,6 +281,14 @@ export function solanaReadRpcFromCall(
     },
 
     async getMultipleAccounts(addresses, { commitment, minContextSlot }) {
+      if (
+        addresses.length === 0 ||
+        addresses.length > SOLANA_MULTIPLE_ACCOUNTS_MAX
+      ) {
+        throw new RangeError(
+          `getMultipleAccounts takes 1 to ${SOLANA_MULTIPLE_ACCOUNTS_MAX} addresses`,
+        );
+      }
       const result = await call('getMultipleAccounts', [
         [...addresses],
         {
@@ -310,6 +333,7 @@ export function solanaReadRpcFromCall(
         };
       });
     },
+
   };
 }
 

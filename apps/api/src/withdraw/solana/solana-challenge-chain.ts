@@ -7,10 +7,14 @@ import { decodeVault } from '@gogocash/solana-cashback';
 import { encodeBase58 } from './solana-base58';
 import { SolanaChainProbe } from './solana-chain-probe';
 import type { SolanaCluster } from './solana-cluster-pins';
-import { SOLANA_RAIL_ENV } from './solana-rail-status.service';
+import {
+  SOLANA_RAIL_ENV,
+  SOLANA_RPC_FACTORY,
+} from './solana-rail-status.service';
 import type {
   SolanaAccountsRpc,
   SolanaRawAccount,
+  SolanaReadRpcFactory,
   SolanaRpc,
 } from './solana-rpc.client';
 import { SolanaRailState } from './schemas/solana-rail-state.schema';
@@ -26,12 +30,6 @@ import { SolanaRailState } from './schemas/solana-rail-state.schema';
  * vault that does not decode is `maintenance`, never a guess. Nothing here
  * logs an address or the RPC URL.
  */
-
-/** Builds the RPC client from `SOLANA_RPC_URL` for the challenge reads. */
-export const SOLANA_ACCOUNTS_RPC_FACTORY = 'SOLANA_ACCOUNTS_RPC_FACTORY';
-export type SolanaAccountsRpcFactory = (
-  url: string,
-) => SolanaRpc & SolanaAccountsRpc;
 
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -188,8 +186,8 @@ export class SolanaChallengeChainReader {
   private probe: SolanaChainProbe | null = null;
 
   constructor(
-    @Inject(SOLANA_ACCOUNTS_RPC_FACTORY)
-    private readonly rpcFactory: SolanaAccountsRpcFactory,
+    @Inject(SOLANA_RPC_FACTORY)
+    private readonly rpcFactory: SolanaReadRpcFactory,
     @Inject(SOLANA_RAIL_ENV)
     private readonly env: NodeJS.ProcessEnv,
     @InjectModel(SolanaRailState.name)

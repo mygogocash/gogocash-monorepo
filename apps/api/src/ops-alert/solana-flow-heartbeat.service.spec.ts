@@ -62,14 +62,16 @@ describe('SolanaFlowHeartbeatService', () => {
   /**
    * "Each key wired to its loop in the same PR (a key without a writer reads
    * as a permanent outage)." The sender and the reconciler landed with A5
-   * (#2989), each writing its key from `SolanaRailCron`'s tick; the watcher
-   * PR (A6) adds `solana_watcher` with its loop. Update this with it.
+   * (#2989), each writing its key from `SolanaRailCron`'s tick, and the
+   * watcher with A6 (#2990), writing `solana_watcher` from
+   * `SolanaWatcherCron`'s tick. All three are registered.
    */
   describe('registration', () => {
     it('registers exactly the Solana flows whose loop has landed', () => {
       expect(registeredSolanaFlows()).toEqual([
         'solana_sender',
         'solana_reconciler',
+        'solana_watcher',
       ]);
     });
 
@@ -350,11 +352,12 @@ describe('SolanaFlowHeartbeatService', () => {
       expect(dispatch).not.toHaveBeenCalled();
     });
 
-    it('given the rail is on (today) > then it reads the sender and reconciler keys A5 registered', async () => {
+    it('given the rail is on > then by default it reads all three registered keys (#2989, #2990)', async () => {
       const { service, find } = build({
         rows: [
           { _id: 'solana_sender', last_ok_at: ago(1_000) },
           { _id: 'solana_reconciler', last_ok_at: ago(1_000) },
+          { _id: 'solana_watcher', last_ok_at: ago(1_000) },
         ],
       });
 
@@ -363,7 +366,11 @@ describe('SolanaFlowHeartbeatService', () => {
       );
 
       expect(find).toHaveBeenCalledWith(
-        { _id: { $in: ['solana_sender', 'solana_reconciler'] } },
+        {
+          _id: {
+            $in: ['solana_sender', 'solana_reconciler', 'solana_watcher'],
+          },
+        },
         { last_ok_at: 1 },
       );
     });
