@@ -7,7 +7,6 @@
  * so they cannot disagree about which account a return names or which row
  * has to be fixed.
  */
-import { normalizePayoutDigits } from '@gogocash/contracts';
 import type { Types } from 'mongoose';
 
 import { WITHDRAW_RETURNED, canonicalWithdrawStatus } from './withdraw-status';
@@ -58,14 +57,27 @@ export function unfixedReturnedCompanionsFilter(
 }
 
 /**
- * The comparable form of a payout account number: what the member typed,
- * without the spaces and dashes a person adds. Withdrawal snapshots and saved
- * methods keep the typed value, so both sides of every comparison go through
- * this. Empty when there is no number.
+ * The comparable form of a payout account number: its digits and nothing
+ * else. Withdrawal snapshots and saved methods keep what the member typed, so
+ * both sides of every comparison go through this. Empty when there is no
+ * digit.
+ *
+ * Fails closed. Compatibility forms fold to ASCII first (NFKC, so full-width
+ * digits are digits), then every non-digit is dropped, so dots, en dashes,
+ * slashes or a trailing period cannot make the account a returned transfer
+ * named look like a different one and slip past its block. Deliberately not
+ * `normalizePayoutDigits`, which keeps unknown characters so input validation
+ * can reject them; this compares stored values, where an unexpected
+ * character must widen a match, never hide one.
+ *
+ * PromptPay ids are digit strings too and go through the same rule. The API
+ * stores them as the client sent them (the app already sends the canonical
+ * 10-digit mobile), so no 9-to-10-digit rewrite happens here: that would make
+ * a 9-digit bank account and a 10-digit one with a leading 0 the same account.
  */
 export function payoutAccountKey(raw: unknown): string {
   if (typeof raw !== 'string' && typeof raw !== 'number') return '';
-  return normalizePayoutDigits(String(raw).trim());
+  return String(raw).normalize('NFKC').replace(/\D/g, '');
 }
 
 /** True when both numbers name the same payout account. Blank never matches. */
@@ -85,4 +97,61 @@ export function payoutMethodIdsForAccounts<T extends { _id: unknown }>(
       return key !== '' && accountKeys.has(key);
     })
     .map((method) => method._id);
+}
+
+/**
+ * Which saved methods a payout correction rewrites (#3113), per account.
+ *
+ * A member can hold the same account twice ('7777777777' and '777-777-7777':
+ * the #1939 digits migration skips those as collisions). Both match the
+ * corrected account, but `{user_id, account_no}` is unique, so writing the new
+ * number onto both fails the member's only way to fix a return. Per account
+ * exactly one method takes the corrected identifiers; the other copies only
+ * lose the returned-transfer flag and keep their number.
+ *
+ * The one rewritten, in order: the copy already holding the new number (a
+ * name or bank fix that keeps the number, so no other copy is moved onto it),
+ * the copy whose number is written exactly like the withdrawal's snapshot,
+ * the digits-only copy, else the first one read.
+ *
+ * `snapshotsByAccount` maps each corrected account's key to the account
+ * numbers its withdrawal rows stored, as stored.
+ */
+export function planSavedMethodCorrection<TId>(
+  methods: ReadonlyArray<{ _id: TId; account_no?: unknown }>,
+  snapshotsByAccount: ReadonlyMap<string, ReadonlySet<string>>,
+  nextAccountNumber: string,
+): { rewrite: TId[]; unflagOnly: TId[] } {
+  const groups = new Map<string, Array<{ id: TId; written: string }>>();
+  for (const method of methods) {
+    const key = payoutAccountKey(method.account_no);
+    if (!key || !snapshotsByAccount.has(key)) continue;
+    const group = groups.get(key) ?? [];
+    group.push({
+      id: method._id,
+      written: writtenAccountNumber(method.account_no),
+    });
+    groups.set(key, group);
+  }
+  const next = nextAccountNumber.trim();
+  const rewrite: TId[] = [];
+  const unflagOnly: TId[] = [];
+  for (const [key, group] of groups) {
+    const snapshots = snapshotsByAccount.get(key) ?? new Set<string>();
+    const target =
+      group.find((method) => method.written === next) ??
+      group.find((method) => snapshots.has(method.written)) ??
+      group.find((method) => method.written === key) ??
+      group[0];
+    for (const method of group) {
+      (method === target ? rewrite : unflagOnly).push(method.id);
+    }
+  }
+  return { rewrite, unflagOnly };
+}
+
+/** An account number as stored, trimmed; empty when there is none. */
+export function writtenAccountNumber(raw: unknown): string {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return '';
+  return String(raw).trim();
 }

@@ -68,6 +68,27 @@ describe('payoutCorrectionSatisfiedBy', () => {
     ).toBe(false);
   });
 
+  // Same key as the returned-transfer block (payoutAccountKey): a stored
+  // number written with dots or full-width digits re-entered plainly is the
+  // same account, so it cannot lift the block.
+  it.each([
+    ['dots', '000.000.0001'],
+    [
+      'full-width digits',
+      '\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF11',
+    ],
+  ])(
+    'payoutCorrectionSatisfiedBy > given the stored number written with %s and the same digits re-entered > then it is not a change',
+    (_label, stored) => {
+      expect(
+        payoutCorrectionSatisfiedBy(
+          { ...row, account_number: stored },
+          next({ account_number: '0000000001' }),
+        ),
+      ).toBe(false);
+    },
+  );
+
   it('payoutCorrectionSatisfiedBy > given several named fields > then every one must change', () => {
     const flagged = {
       ...row,

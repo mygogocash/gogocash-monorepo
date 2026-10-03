@@ -2772,6 +2772,38 @@ describe('AdminService', () => {
         });
       });
 
+      // The reverse: the withdrawal snapshot kept the separators the member
+      // typed and the saved method holds plain digits. Keyed on the row's
+      // digits too, or the method is never flagged.
+      it('given the returned row holds the number with separators and the saved method plain digits > then the method is flagged', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({
+          id,
+          row: { account_number: '123-456-7890' },
+        });
+        const plainMethod = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            { _id: plainMethod, account_no: '1234567890' },
+            { _id: new Types.ObjectId(), account_no: '1234567899' },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledWith(
+          { _id: { $in: [plainMethod] }, user_id: ownerId },
+          {
+            $set: {
+              needs_update_at: expect.any(Date),
+              needs_update_reason: 'transfer_returned',
+            },
+          },
+          { session },
+        );
+      });
+
       // A companion carries no correction ask and is returned only with its
       // parent. Recording it alone would release the MyCashback half while
       // the parent stays approved, so that money could be withdrawn twice.

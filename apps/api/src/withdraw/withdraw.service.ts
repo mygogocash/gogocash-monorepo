@@ -92,9 +92,10 @@ import {
   isSamePayoutAccount,
   isUnfixedReturnedParent,
   payoutAccountKey,
-  payoutMethodIdsForAccounts,
+  planSavedMethodCorrection,
   unfixedReturnedCompanionsFilter,
   unfixedReturnedTransferFilter,
+  writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
@@ -5450,8 +5451,17 @@ export class WithdrawService {
           }
         };
 
-        // Account keys whose saved methods take the corrected identifiers.
-        const correctedAccounts = new Set<string>();
+        // Accounts whose saved methods take the corrected identifiers: each
+        // key with the account numbers its rows stored, as stored, so the
+        // copy written like the snapshot is the one rewritten.
+        const correctedAccounts = new Map<string, Set<string>>();
+        const addCorrectedAccount = (stored: unknown) => {
+          const key = payoutAccountKey(stored);
+          if (!key) return;
+          const snapshots = correctedAccounts.get(key) ?? new Set<string>();
+          snapshots.add(writtenAccountNumber(stored));
+          correctedAccounts.set(key, snapshots);
+        };
         const updatedIds: string[] = [];
         for (const row of rows) {
           const previousNumber = String(row.account_number ?? '');
@@ -5488,8 +5498,7 @@ export class WithdrawService {
             );
           }
           updatedIds.push(String(nextRow._id));
-          const previousKey = payoutAccountKey(previousNumber);
-          if (previousKey) correctedAccounts.add(previousKey);
+          addCorrectedAccount(previousNumber);
           if (Number(row.gogopass_fee_waiver ?? 0) > 0) {
             await this.recheckGoGoPassTrialWaiverOnCorrection({
               accountNumber,
@@ -5522,8 +5531,7 @@ export class WithdrawService {
             );
           }
           returnedFixedIds.push(String(fixed._id));
-          const returnedKey = payoutAccountKey(row.account_number);
-          if (returnedKey) correctedAccounts.add(returnedKey);
+          addCorrectedAccount(row.account_number);
         }
         if (returnedRows.length > 0) {
           // The MyCashback halves came back with these parents and carry no
@@ -5574,30 +5582,47 @@ export class WithdrawService {
           methodUpdated = true;
         } else if (correctedAccounts.size > 0) {
           // Saved methods are matched on the account digits, the same way
-          // the admin flagged them when the transfer came back.
+          // the admin flagged them when the transfer came back. One method
+          // per account takes the new identifiers; a second copy of the same
+          // account (saved with and without separators) only loses the flag,
+          // or the unique {user_id, account_no} index refuses the fix.
           const savedMethods = (await this.withdrawMethodModel
             .find(mongoFilter({ user_id: ownerId }), { account_no: 1 })
             .session(session)
             .exec()) as Array<{ _id: Types.ObjectId; account_no?: unknown }>;
-          const methodIds = payoutMethodIdsForAccounts(
+          const plan = planSavedMethodCorrection(
             savedMethods,
             correctedAccounts,
+            accountNumber,
           );
-          if (methodIds.length > 0) {
-            try {
+          let modified = 0;
+          try {
+            if (plan.rewrite.length > 0) {
               const result = await this.withdrawMethodModel.updateMany(
-                mongoFilter({ _id: { $in: methodIds }, user_id: ownerId }),
+                mongoFilter({ _id: { $in: plan.rewrite }, user_id: ownerId }),
                 mongoSetUpdate(methodPatch),
                 { session },
               );
-              methodUpdated = (result.modifiedCount ?? 0) > 0;
-            } catch (error) {
-              if (isMongoDuplicateKeyError(error)) {
-                throw withdrawMethodDuplicateConflict();
-              }
-              throw error;
+              modified += result.modifiedCount ?? 0;
             }
+          } catch (error) {
+            if (isMongoDuplicateKeyError(error)) {
+              throw withdrawMethodDuplicateConflict();
+            }
+            throw error;
           }
+          if (plan.unflagOnly.length > 0) {
+            const result = await this.withdrawMethodModel.updateMany(
+              mongoFilter({ _id: { $in: plan.unflagOnly }, user_id: ownerId }),
+              mongoSetUpdate({
+                needs_update_at: null,
+                needs_update_reason: null,
+              }),
+              { session },
+            );
+            modified += result.modifiedCount ?? 0;
+          }
+          methodUpdated = modified > 0;
         }
 
         outcome = { updatedIds, returnedFixedIds, methodUpdated };

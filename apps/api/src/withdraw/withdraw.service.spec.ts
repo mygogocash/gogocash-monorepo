@@ -2586,6 +2586,12 @@ describe('WithdrawService', () => {
     it.each([
       ['stored with separators and requested without', '001-234-5678'],
       ['stored with spaces and requested without', '001 234 5678'],
+      ['stored with dots and requested without', '001.234.5678'],
+      ['stored with en dashes and requested without', '001\u2013234\u20135678'],
+      [
+        'stored in full-width digits and requested in ASCII',
+        '\uFF10\uFF10\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16\uFF17\uFF18',
+      ],
     ])(
       'createBankTransfer > given the returned account %s > then it is still refused',
       async (_label, storedNumber) => {
@@ -2924,6 +2930,209 @@ describe('WithdrawService', () => {
           mocks.withdrawMethodModel.updateMany.mock.calls[0];
         expect(methodFilter._id.$in).toEqual([methodId]);
         expect(methodUpdate.$set).toMatchObject({ needs_update_at: null });
+      });
+
+      // Saved methods held the way Mongo holds them, behind the unique
+      // {user_id, account_no} index: an updateMany that would leave two
+      // methods with the same account_no throws E11000 and writes nothing.
+      const storeSavedMethods = (methods: Array<Record<string, unknown>>) => {
+        const store = methods.map((method): Record<string, unknown> => ({
+          user_id: new Types.ObjectId(VALID_USER_ID),
+          needs_update_at: new Date('2026-10-01T00:00:00Z'),
+          needs_update_reason: 'transfer_returned',
+          ...method,
+        }));
+        mocks.withdrawMethodModel.find.mockReturnValue({
+          session: jest.fn().mockReturnValue({
+            exec: jest
+              .fn()
+              .mockImplementation(async () =>
+                store.map((method) => ({ ...method })),
+              ),
+          }),
+        });
+        mocks.withdrawMethodModel.updateMany.mockImplementation(
+          async (
+            filter: { _id: { $in: unknown[] } },
+            update: { $set: Record<string, unknown> },
+          ) => {
+            const ids = new Set(filter._id.$in.map(String));
+            const next = store.map((method) =>
+              ids.has(String(method._id))
+                ? { ...method, ...update.$set }
+                : method,
+            );
+            const seen = new Set<string>();
+            for (const method of next) {
+              const accountNo = method.account_no;
+              if (typeof accountNo !== 'string' || accountNo === '') continue;
+              if (seen.has(accountNo)) {
+                throw Object.assign(new Error('E11000 duplicate key error'), {
+                  code: 11000,
+                });
+              }
+              seen.add(accountNo);
+            }
+            let modifiedCount = 0;
+            next.forEach((method, index) => {
+              if (method !== store[index]) {
+                store[index] = method;
+                modifiedCount += 1;
+              }
+            });
+            return {
+              acknowledged: true,
+              matchedCount: ids.size,
+              modifiedCount,
+            };
+          },
+        );
+        const byId = (id: Types.ObjectId) =>
+          store.find((method) => String(method._id) === String(id));
+        return { byId };
+      };
+      const writesSucceedOnRows = () => {
+        mocks.withdrawModel.findOneAndUpdate.mockImplementation(
+          (filter: { _id: unknown }) => ({
+            exec: jest.fn().mockResolvedValue({
+              _id: filter._id,
+              return_fixed_at: new Date(),
+            }),
+          }),
+        );
+      };
+
+      // #1939's digits migration skips a member who saved the same account
+      // twice (skip_collision), so '7777777777' and '777-777-7777' can both
+      // be live. Rewriting both to the new number would break the unique
+      // index and fail the member's only way to fix the return.
+      it.each([
+        [
+          'the separated copy, which equals the snapshot',
+          '777-777-7777',
+          'dashed',
+        ],
+        [
+          'the digits-only copy, which equals the snapshot',
+          '7777777777',
+          'plain',
+        ],
+        [
+          'the digits-only copy when neither equals the snapshot',
+          '777 777 7777',
+          'plain',
+        ],
+      ] as const)(
+        'given the returned account saved twice > then only %s takes the new number and the other is just unflagged',
+        async (_label, snapshot, rewritten) => {
+          storeRows([{ ...returnedRow, account_number: snapshot }]);
+          writesSucceedOnRows();
+          const plain = new Types.ObjectId();
+          const dashed = new Types.ObjectId();
+          const unrelated = new Types.ObjectId();
+          const { byId } = storeSavedMethods([
+            { _id: plain, account_no: '7777777777', account_name: 'Old' },
+            { _id: dashed, account_no: '777-777-7777', account_name: 'Old' },
+            { _id: unrelated, account_no: '5555555555', account_name: 'Old' },
+          ]);
+
+          const result = await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          );
+
+          expect(result.data).toMatchObject({
+            returned_fixed: 1,
+            method_updated: true,
+          });
+          const [target, duplicate] =
+            rewritten === 'plain' ? [plain, dashed] : [dashed, plain];
+          expect(byId(target)).toMatchObject({
+            account_no: '1234567890',
+            account_name: 'Kanapuchr',
+            bank_name: 'Krungthai',
+            needs_update_at: null,
+            needs_update_reason: null,
+          });
+          expect(byId(duplicate)).toMatchObject({
+            account_no: rewritten === 'plain' ? '777-777-7777' : '7777777777',
+            account_name: 'Old',
+            needs_update_at: null,
+            needs_update_reason: null,
+          });
+          expect(byId(unrelated)).toMatchObject({
+            account_no: '5555555555',
+            needs_update_reason: 'transfer_returned',
+          });
+        },
+      );
+
+      // A name-only fix keeps the number. The copy that already holds it is
+      // the one rewritten, or the other copy would be moved onto it.
+      it('given the account saved twice and only the name flagged > then the copy already holding the number keeps it and nothing collides', async () => {
+        storeRows([
+          {
+            ...returnedRow,
+            account_number: '777-777-7777',
+            payout_correction_fields: ['account_name'],
+          },
+        ]);
+        writesSucceedOnRows();
+        const plain = new Types.ObjectId();
+        const dashed = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          { _id: plain, account_no: '7777777777', account_name: 'Old' },
+          { _id: dashed, account_no: '777-777-7777', account_name: 'Old' },
+        ]);
+
+        await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          account_number: '777-777-7777',
+          account_name: 'Kanapuchr Srisuk',
+        } as never);
+
+        expect(byId(plain)).toMatchObject({
+          account_no: '7777777777',
+          account_name: 'Kanapuchr Srisuk',
+          needs_update_at: null,
+        });
+        expect(byId(dashed)).toMatchObject({
+          account_no: '777-777-7777',
+          account_name: 'Old',
+          needs_update_at: null,
+        });
+      });
+
+      it('given the returned account saved once > then that method takes every corrected field and is unflagged, as before', async () => {
+        storeRows([{ ...returnedRow, account_number: '7777777777' }]);
+        writesSucceedOnRows();
+        const only = new Types.ObjectId();
+        const { byId } = storeSavedMethods([
+          { _id: only, account_no: '7777777777', account_name: 'Old' },
+        ]);
+
+        const result = await mocks.service.correctPayoutDetails(VALID_USER_ID, {
+          ...correctionBody,
+          bank_code: '004',
+        } as never);
+
+        expect(result.data).toMatchObject({ method_updated: true });
+        expect(mocks.withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        const [methodFilter, methodUpdate] =
+          mocks.withdrawMethodModel.updateMany.mock.calls[0];
+        expect(methodFilter._id.$in).toEqual([only]);
+        expect(methodFilter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(methodUpdate).toEqual({
+          $set: {
+            account_no: '1234567890',
+            account_name: 'Kanapuchr',
+            bank_name: 'Krungthai',
+            bank_code: '004',
+            needs_update_at: null,
+            needs_update_reason: null,
+          },
+        });
+        expect(byId(only)).toMatchObject({ account_no: '1234567890' });
       });
     });
 
