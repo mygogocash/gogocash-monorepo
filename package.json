@@ -86,6 +86,7 @@
     "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
     "test:dos-acceptance": "node --test scripts/dependabot-dos-sep2026.test.mjs",
+    "test:reachability": "node --test scripts/node-forge-reachability.test.mjs scripts/image-size-reachability.test.mjs scripts/braces-reachability.test.mjs scripts/http-cache-semantics-reachability.test.mjs",
     "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
     "test:mongo-r2-backup": "node --test scripts/backup/mongo-r2-backup.test.mjs",
     "backup:restore-proof:local": "bash scripts/backup/local-restore-proof.sh",
@@ -120,7 +121,7 @@
     "probes:capture": "node scripts/migration/capture-probes/harness.mjs",
     "probes:report": "node scripts/migration/capture-probes/report.mjs",
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
-    "test:security": "node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/node-forge-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs scripts/check-commit-provenance.test.mjs",
+    "test:security": "node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/node-forge-reachability.test.mjs scripts/braces-reachability.test.mjs scripts/http-cache-semantics-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs scripts/check-commit-provenance.test.mjs",
     "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
     "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",
     "depot:bake": "depot bake -f docker-bake.hcl --project 8jr212srbj --save cache-warm",
@@ -184,6 +185,7 @@
     "undici": "^6.28.1",
     "@grpc/grpc-js": "1.14.5",
     "basic-ftp": "6.2.1",
+    "@fastify/busboy": "3.2.2",
     "sharp": "^0.35.3",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"

@@ -29,6 +29,8 @@
 //     brace-expansion < 1.1.20 / 2.1.6 / 5.0.11 (CVE-2026-102276/-102278)
 //     undici < 6.28.1                 (CVE-2026-19534)
 //     @grpc/grpc-js < 1.14.5          (CVE-2026-101916)
+//   Trivy 2026-10-03 (gogocash-api image, HIGH, blocks Images.yml):
+//     @fastify/busboy < 3.2.1         (CVE-2026-19481 / CVE-2026-19484)
 //   Dependabot 2026-10-01:
 //     #122 piscina < 4.9.4            (GHSA-67c8-pqhq-4rmx / CVE-2026-102992)
 //     #121 basic-ftp < 6.2.1          (GHSA-c475-qrg2-pj4r / CVE-2026-102990)
@@ -759,6 +761,20 @@ test("lockfile > @grpc/grpc-js > every copy is >= 1.14.5 (CVE-2026-101916)", () 
     stale,
     [],
     "@grpc/grpc-js below 1.14.5 — CVE-2026-101916 (authentication bypass via improper peer certificate validation). Keep the root override",
+  );
+});
+
+test("lockfile > @fastify/busboy > every copy is >= 3.2.1 (CVE-2026-19481 / CVE-2026-19484)", () => {
+  // firebase-admin declares ^3.0.0, which already admits the fix, but a locked
+  // 3.2.0 does not move on `npm install`. The root override forces the patched
+  // copy, and this floor catches any regeneration that brings 3.2.0 back.
+  const stale = lockEntriesFor("@fastify/busboy").filter(
+    ({ version }) => compareVersions(version, "3.2.1") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "@fastify/busboy below 3.2.1 — CVE-2026-19481 (DoS from crafted multipart part headers) and CVE-2026-19484 (DoS via an oversized multipart boundary). Trivy blocks the gogocash-api image on it. Keep the root override and regenerate package-lock.json with npm",
   );
 });
 
