@@ -264,6 +264,13 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
     expect(formatPercentValue("")).toBeNull();
   });
 
+  it("formatPercentValue > given text with no % that is not a bare number > then null (row hidden)", () => {
+    expect(formatPercentValue("1 - 2")).toBeNull();
+    expect(formatPercentValue("0.49 – 2.45")).toBeNull();
+    expect(formatPercentValue("Up to 8")).toBeNull();
+    expect(formatPercentValue("50 THB")).toBeNull();
+  });
+
   // #3129 review — pins today's headline order: with commission_store 0, a
   // percent in partner commissions[0] heads before a product-type % row.
   // Which rate should win is #3112; this change keeps the order as is.
