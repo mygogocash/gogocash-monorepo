@@ -82,21 +82,17 @@ function build(
       };
     },
   };
-  const listShops = jest.fn(async () => {
+  // #3130 — the internal coverage read, not the public `listShops` (whose
+  // projection no longer carries `trackingLink`).
+  const findShopCoverage = jest.fn(async (_shopId: number) => {
     if (options.xtraError) throw options.xtraError;
-    return {
-      page: 1,
-      limit: 1,
-      total: 0,
-      totalPages: 0,
-      data: options.xtraRows ?? [],
-    };
+    return options.xtraRows?.[0] ?? null;
   });
   const service = new GolinkResolveService(
     offerModel as never,
-    { listShops } as never,
+    { findShopCoverage } as never,
   );
-  return { service, filters, listShops };
+  return { service, filters, findShopCoverage };
 }
 
 function preview(resolvedUrl: string | null) {
@@ -247,7 +243,7 @@ describe('GolinkResolveService.resolve', () => {
     });
 
     it('judges the expanded shop link and matches the parent', async () => {
-      const { service, listShops } = build({ tokenRows: [SHOPEE] });
+      const { service, findShopCoverage } = build({ tokenRows: [SHOPEE] });
       await expect(
         service.resolve('https://s.shopee.co.th/abc', {
           country: 'TH',
@@ -259,7 +255,7 @@ describe('GolinkResolveService.resolve', () => {
         was_short_link: true,
         destination_url: 'https://shopee.co.th/opaanlp',
       });
-      expect(listShops).not.toHaveBeenCalled();
+      expect(findShopCoverage).not.toHaveBeenCalled();
     });
   });
 
@@ -267,7 +263,7 @@ describe('GolinkResolveService.resolve', () => {
     const PRODUCT = 'https://shopee.co.th/opaanlp/12700335/43081183143';
 
     it('matches an Xtra shop row with its boosted rate', async () => {
-      const { service, listShops } = build({
+      const { service, findShopCoverage } = build({
         tokenRows: [SHOPEE],
         xtraRows: [
           {
@@ -283,9 +279,7 @@ describe('GolinkResolveService.resolve', () => {
         country: 'TH',
         preview: preview(PRODUCT),
       });
-      expect(listShops).toHaveBeenCalledWith(
-        expect.objectContaining({ shopId: 12700335, country: 'Thailand' }),
-      );
+      expect(findShopCoverage).toHaveBeenCalledWith(12700335);
       expect(decision).toMatchObject({
         status: 'matched',
         reason: 'xtra_shop_match',
@@ -297,10 +291,34 @@ describe('GolinkResolveService.resolve', () => {
           offer_name: 'Shopee',
           offer_name_display: 'OPA Official',
           commission_store: 71.47,
-          tracking_link: 'https://invol.co/aff_x',
           isXtra: true,
           xtraShopId: 12700335,
         },
+      });
+      // #3130 — POST /golink/preview is public. The member-tagged link is
+      // built by POST /involve/xtra-click from the database row instead.
+      expect(decision?.offer).not.toHaveProperty('tracking_link');
+      expect(JSON.stringify(decision)).not.toContain('invol.co');
+    });
+
+    it('does not call a shop row without a tracking link coverage', async () => {
+      const { service } = build({
+        tokenRows: [SHOPEE],
+        xtraRows: [
+          {
+            shopId: 12700335,
+            shopName: 'OPA Official',
+            cashbackRate: 0.7147,
+            offerId: 'offer-shopee',
+          },
+        ],
+      });
+      await expect(
+        service.resolve(PRODUCT, { country: 'TH', preview: preview(null) }),
+      ).resolves.toMatchObject({
+        status: 'product_not_covered',
+        reason: 'no_xtra_coverage',
+        offer: null,
       });
     });
 
@@ -330,14 +348,14 @@ describe('GolinkResolveService.resolve', () => {
     });
 
     it('does not gate a Shopee product outside Thailand', async () => {
-      const { service, listShops } = build({ tokenRows: [SHOPEE] });
+      const { service, findShopCoverage } = build({ tokenRows: [SHOPEE] });
       await expect(
         service.resolve('https://shopee.vn/product/1/2', {
           country: 'VN',
           preview: preview(null),
         }),
       ).resolves.toMatchObject({ status: 'matched', reason: 'catalog_match' });
-      expect(listShops).not.toHaveBeenCalled();
+      expect(findShopCoverage).not.toHaveBeenCalled();
     });
   });
 

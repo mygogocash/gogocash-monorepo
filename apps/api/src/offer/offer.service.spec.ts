@@ -62,6 +62,42 @@ function makeQuery(result: unknown) {
 }
 
 /**
+ * #3130 — like `makeQuery`, but `.select()` is applied the way Mongo applies a
+ * projection string: all `-field` tokens exclude, otherwise the listed fields
+ * (plus `_id`) are kept. `makeQuery` hands rows back untouched, which cannot
+ * prove that a projection keeps a field out of a public response.
+ */
+function makeProjectingQuery(
+  result: Record<string, unknown>[] | Record<string, unknown> | null,
+) {
+  const q = makeQuery(null);
+  let projection = '';
+  q.select = jest.fn((value: unknown) => {
+    projection = String(value ?? '');
+    return q;
+  });
+  const project = (row: Record<string, unknown>) => {
+    const tokens = projection.split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return { ...row };
+    if (tokens.every((token) => token.startsWith('-'))) {
+      const kept = { ...row };
+      for (const token of tokens) delete kept[token.slice(1)];
+      return kept;
+    }
+    const kept: Record<string, unknown> = {};
+    for (const field of ['_id', ...tokens]) {
+      if (row[field] !== undefined) kept[field] = row[field];
+    }
+    return kept;
+  };
+  const resolve = async () =>
+    Array.isArray(result) ? result.map(project) : result && project(result);
+  q.exec = jest.fn(resolve);
+  q.lean = jest.fn(resolve);
+  return q;
+}
+
+/**
  * #1433 — a purchase date inside the claim window, computed rather than pinned.
  *
  * These fixtures used absolute dates ('2026-01-01'), which silently aged past
@@ -414,7 +450,7 @@ describe('OfferService', () => {
       expect(filter.partner_availability).toEqual({ $ne: 'unavailable' });
     });
 
-    it('findAll > projects linked Brand R2 presentation without changing the Offer tracking contract', async () => {
+    it('findAll > projects linked Brand R2 presentation onto the Offer row', async () => {
       offerModel.find.mockReturnValue(
         makeQuery([
           {
@@ -448,7 +484,6 @@ describe('OfferService', () => {
       expect(result.data).toEqual([
         expect.objectContaining({
           _id: 'offer-acme',
-          tracking_link: 'https://partner.example/track',
           logo: 'https://media.gogocash.co/brands/acme.png',
           logo_desktop: 'https://media.gogocash.co/brands/acme.png',
           logo_mobile: 'https://media.gogocash.co/brands/acme.png',
@@ -685,6 +720,56 @@ describe('OfferService', () => {
       expect(String(query.select.mock.calls[0][0])).toContain('-shop_now_url');
     });
 
+    // #3130 — the raw partner link (and the fields that copy it) carry no
+    // member tag, so the signed-out list must not hand them out.
+    it('findAll > given a public call > then raw partner link fields are excluded from the projection (#3130)', async () => {
+      const query = makeQuery([]);
+      offerModel.find.mockReturnValue(query);
+
+      await service.findAll(1, 10, '', '');
+
+      const select = String(query.select.mock.calls[0][0]).split(' ');
+      expect(select).toEqual(
+        expect.arrayContaining([
+          '-tracking_link',
+          '-directory_page',
+          '-preview_url',
+        ]),
+      );
+    });
+
+    it('findAllExtra > then raw partner link fields are excluded from the projection (#3130)', async () => {
+      const query = makeQuery([]);
+      offerModel.find.mockReturnValue(query);
+
+      await service.findAllExtra();
+
+      const select = String(query.select.mock.calls[0][0]).split(' ');
+      expect(select).toEqual(
+        expect.arrayContaining([
+          '-tracking_link',
+          '-directory_page',
+          '-preview_url',
+        ]),
+      );
+    });
+
+    it('getOfferExtraPoint > then raw partner link fields are excluded from the projection (#3130)', async () => {
+      const query = makeQuery([]);
+      offerModel.find.mockReturnValue(query);
+
+      await service.getOfferExtraPoint();
+
+      const select = String(query.select.mock.calls[0][0]).split(' ');
+      expect(select).toEqual(
+        expect.arrayContaining([
+          '-tracking_link',
+          '-directory_page',
+          '-preview_url',
+        ]),
+      );
+    });
+
     it('findAll > given a public call > then internal tracking and provider identity are excluded from the projection', async () => {
       const query = makeQuery([]);
       offerModel.find.mockReturnValue(query);
@@ -692,7 +777,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -shop_now_url -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
+        '-tracking_link -directory_page -preview_url -tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -shop_now_url -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
       );
     });
 
@@ -1526,7 +1611,7 @@ describe('OfferService', () => {
       expect(result[0]).toMatchObject({ code: '', code_enabled: false });
     });
 
-    it('getCouponId > publishes only the verified offer tracking destination', async () => {
+    it('getCouponId > says a link is available without publishing the partner URL (#3130)', async () => {
       const offerId = new Types.ObjectId().toHexString();
       couponModel.find.mockReturnValue(
         makeQuery([
@@ -1553,11 +1638,13 @@ describe('OfferService', () => {
       );
 
       expect(result[0]).toMatchObject({
-        destination_url: 'https://track.example/exact?aff=1',
+        link_available: true,
         offer_id: { _id: offerId, offer_name: 'Merchant' },
       });
+      expect(result[0]).not.toHaveProperty('destination_url');
       expect(result[0].offer_id).not.toHaveProperty('tracking_link');
       expect(result[0]).not.toHaveProperty('link');
+      expect(JSON.stringify(result)).not.toContain('track.example');
     });
 
     it.each([
@@ -1591,6 +1678,7 @@ describe('OfferService', () => {
         );
 
         expect(coupon).not.toHaveProperty('destination_url');
+        expect(coupon).toHaveProperty('link_available', false);
       },
     );
 
@@ -1628,12 +1716,14 @@ describe('OfferService', () => {
   });
 
   describe('findOne (public detail)', () => {
-    it('findOne > given a live offer id > then it returns customer-safe fields including tracking_link', async () => {
+    it('findOne > given a live offer id > then it returns customer-safe fields and never the raw partner link (#3130)', async () => {
       const offerId = new Types.ObjectId().toHexString();
       const query = makeQuery({
         _id: offerId,
         offer_name: 'Nike',
         tracking_link: 'https://track.example/nike',
+        directory_page: 'https://app.involve.asia/nike',
+        preview_url: 'https://track.example/nike-preview',
         is_platform: true,
         offer_display_tags: {
           brand_category_enabled: true,
@@ -1661,9 +1751,10 @@ describe('OfferService', () => {
         offer_id: { $type: 'number', $gt: 0 },
         merchant_id: { $type: 'number', $gt: 0 },
       });
-      expect(query.select).toHaveBeenCalledWith(
-        expect.stringContaining('tracking_link'),
-      );
+      const detailSelect = String(query.select.mock.calls[0][0]).split(' ');
+      expect(detailSelect).not.toContain('tracking_link');
+      expect(detailSelect).not.toContain('directory_page');
+      expect(detailSelect).not.toContain('preview_url');
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('offer_display_tags'),
       );
@@ -1678,7 +1769,6 @@ describe('OfferService', () => {
         expect.objectContaining({
           _id: offerId,
           offer_name: 'Nike',
-          tracking_link: 'https://track.example/nike',
           is_platform: true,
           offer_display_tags: {
             brand_category_enabled: true,
@@ -1693,6 +1783,9 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('reviewed_by');
       expect(result).not.toHaveProperty('reviewed_at');
       expect(result).not.toHaveProperty('rejection_reason');
+      expect(result).not.toHaveProperty('tracking_link');
+      expect(result).not.toHaveProperty('directory_page');
+      expect(result).not.toHaveProperty('preview_url');
     });
 
     // #2839 — the shop page shows the same customer name as the list card.
@@ -1715,9 +1808,9 @@ describe('OfferService', () => {
         expect.objectContaining({
           offer_name_display: 'Gother',
           offer_name: 'Gother (TH) - CPS',
-          tracking_link: 'https://track.example/gother',
         }),
       );
+      expect(result).not.toHaveProperty('tracking_link');
     });
 
     it('findOne > given an invalid offer id > then it returns null without querying Mongo', async () => {
@@ -5763,6 +5856,142 @@ describe('OfferService', () => {
       expect(coupon.code).toBe('');
       expect(coupon.code_enabled).toBe(false);
       expect(JSON.stringify(coupon)).not.toContain('SECRET-CODE');
+    });
+  });
+
+  /**
+   * #3130 — the lasting defence. Every signed-out offer/coupon read is fed rows
+   * that carry raw partner links in every field that can hold one, through a
+   * stub that applies the real projection, and the serialised response must
+   * not contain any of them. The public list projection is a denylist, so a new
+   * raw-URL field leaks by default; this is what catches it.
+   */
+  describe('public responses never carry a raw partner link (#3130)', () => {
+    const RAW_LINK = /invl\.(me|us)|invol\.co/;
+    const RAW_LINK_KEY =
+      /"(tracking_link|directory_page|preview_url|destination_url|trackingLink)"/;
+    const NOW = new Date('2026-07-15T12:00:00.000Z');
+    const offerId = new Types.ObjectId().toHexString();
+
+    function rawOffer(): Record<string, unknown> {
+      return {
+        _id: offerId,
+        offer_id: 101,
+        merchant_id: 1001,
+        offer_name: 'Raw Link Shop',
+        offer_name_display: 'Raw Link Shop',
+        source: 'involve',
+        commissions: [{ Commission: '5%' }],
+        extra_store: true,
+        extra_point: 5,
+        tracking_link: 'https://invl.me/x',
+        directory_page: 'https://invl.us/y',
+        // Admin-created rows copy the affiliate link into preview_url.
+        preview_url: 'https://invol.co/z',
+      };
+    }
+
+    function rawCoupon(): Record<string, unknown> {
+      return {
+        _id: 'coupon-raw',
+        name: 'Raw link deal',
+        code_enabled: false,
+        offer_id: {
+          _id: offerId,
+          offer_name: 'Raw Link Shop',
+          tracking_link: 'https://invl.me/x',
+        },
+        start_date: '2026-07-01',
+        end_date: '2026-07-31',
+        quantity: 0,
+        disabled: false,
+      };
+    }
+
+    function expectNoRawLink(response: unknown) {
+      const json = JSON.stringify(response);
+      expect(json).not.toMatch(RAW_LINK);
+      expect(json).not.toMatch(RAW_LINK_KEY);
+    }
+
+    it('GET /offer (public list)', async () => {
+      offerModel.find.mockReturnValue(makeProjectingQuery([rawOffer()]));
+      offerModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.findAll(1, 10, '', '');
+
+      expect(result.data).toHaveLength(1);
+      expectNoRawLink(result);
+    });
+
+    it('GET /offer/:id (public detail)', async () => {
+      offerModel.findOne.mockReturnValue(makeProjectingQuery(rawOffer()));
+
+      const result = await service.findOne(offerId);
+
+      expect(result).toMatchObject({ _id: offerId, offer_id: 101 });
+      expectNoRawLink(result);
+    });
+
+    it('GET /offer/extra', async () => {
+      offerModel.find.mockReturnValue(makeProjectingQuery([rawOffer()]));
+
+      const result = await service.findAllExtra();
+
+      expect(result).toHaveLength(1);
+      expectNoRawLink(result);
+    });
+
+    it('GET /offer/extra-point', async () => {
+      offerModel.find.mockReturnValue(makeProjectingQuery([rawOffer()]));
+
+      const result = await service.getOfferExtraPoint();
+
+      expect(result).toHaveLength(1);
+      expectNoRawLink(result);
+    });
+
+    it('GET /offer/get-coupon-id/:offerId', async () => {
+      couponModel.find.mockReturnValue(makeProjectingQuery([rawCoupon()]));
+
+      const result = await service.getCouponId(offerId, NOW);
+
+      expect(result).toEqual([
+        expect.objectContaining({ _id: 'coupon-raw', link_available: true }),
+      ]);
+      expectNoRawLink(result);
+    });
+
+    it('GET /offer/public-coupons', async () => {
+      couponModel.find.mockReturnValue(makeProjectingQuery([rawCoupon()]));
+
+      const result = await service.getPublicCoupons(NOW);
+
+      expect(result).toEqual([
+        expect.objectContaining({ _id: 'coupon-raw', link_available: true }),
+      ]);
+      expectNoRawLink(result);
+    });
+
+    // Operators still edit and audit the partner link, so the admin reads are
+    // the one place it must keep appearing.
+    it('the admin list and detail still return the partner link fields', async () => {
+      offerModel.find.mockReturnValue(makeProjectingQuery([rawOffer()]));
+      offerModel.countDocuments.mockResolvedValue(1);
+      offerModel.findById.mockReturnValue(makeQuery(rawOffer()));
+
+      const list = await service.findAll(1, 10, '', '', undefined, true);
+      const detail = await service.findOneAdmin(offerId);
+
+      expect(list.data[0]).toMatchObject({
+        tracking_link: 'https://invl.me/x',
+        directory_page: 'https://invl.us/y',
+        preview_url: 'https://invol.co/z',
+      });
+      expect(detail).toMatchObject({
+        tracking_link: 'https://invl.me/x',
+        directory_page: 'https://invl.us/y',
+      });
     });
   });
 });

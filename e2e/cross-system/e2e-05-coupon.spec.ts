@@ -20,7 +20,7 @@ test.describe("E2E-05 coupon → customer shop detail", () => {
       _id?: string;
       code?: string;
       code_enabled?: boolean;
-      destination_url?: string;
+      link_available?: boolean;
       name?: string;
       terms_and_conditions?: string;
     }>;
@@ -36,12 +36,15 @@ test.describe("E2E-05 coupon → customer shop detail", () => {
           _id: seed.linkOnlyCouponId,
           code: "",
           code_enabled: false,
-          destination_url: seed.couponDestinationUrl,
+          link_available: true,
           name: seed.linkOnlyCouponName,
           terms_and_conditions: "E2E #339 link-only terms.",
         }),
       ]),
     );
+    // #3130 — the public coupon read never hands out the partner link.
+    expect(JSON.stringify(coupons)).not.toContain(seed.couponDestinationUrl);
+    expect(JSON.stringify(coupons)).not.toContain("destination_url");
 
     await seedCustomerSession(
       page,

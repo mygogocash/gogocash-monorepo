@@ -286,3 +286,79 @@ describe('ExploreService.listDeals', () => {
     });
   });
 });
+
+/**
+ * #3130 — `/explore/shops` and `/explore/deals` are unauthenticated. The raw
+ * partner `trackingLink` carries no member tag, so it must not be in either
+ * public projection. GoGoLink still needs to know a shop row has a link before
+ * it calls it coverage, so that read has its own internal projection.
+ */
+describe('ExploreService raw partner link (#3130)', () => {
+  function projectionOf(model: ReturnType<typeof chainModel>): string[] {
+    return String(model.__chain.select.mock.calls[0][0]).split(/\s+/);
+  }
+
+  it('listShops never selects trackingLink', async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShops({}, NOW);
+
+    const projection = projectionOf(shopModel);
+    expect(projection).not.toContain('trackingLink');
+    expect(projection).toEqual(
+      expect.arrayContaining(['shopId', 'shopName', 'cashbackRate', 'offerId']),
+    );
+  });
+
+  it('listDeals never selects trackingLink', async () => {
+    const campaignModel = chainModel([], 0);
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    await service.listDeals({}, NOW);
+
+    const projection = projectionOf(campaignModel);
+    expect(projection).not.toContain('trackingLink');
+    expect(projection).toEqual(
+      expect.arrayContaining(['campaignName', 'voucherCode', 'offerId']),
+    );
+  });
+
+  it('findShopCoverage (internal, GoGoLink) reads trackingLink with the public filter', async () => {
+    const shopModel = chainModel([{ shopId: 2422275 }], 1);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const row = await service.findShopCoverage(2422275, NOW);
+
+    expect(row).toEqual({ shopId: 2422275 });
+    const filter = shopModel.find.mock.calls[0][0];
+    expect(filter.shopId).toBe(2422275);
+    expect(filter.source).toBe('involve_shopeextra');
+    expect(filter.marketplace).toBe('shopee');
+    expect(filter.active).toBe(true);
+    expect(String(filter.country)).toBe('/^(thailand|th)$/i');
+    expect(filter.$or).toEqual(
+      expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),
+    );
+    expect(projectionOf(shopModel)).toContain('trackingLink');
+    expect(shopModel.__chain.limit).toHaveBeenCalledWith(1);
+  });
+
+  it('findShopCoverage resolves null when no active row matches', async () => {
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      chainModel([], 0) as never,
+    );
+
+    await expect(service.findShopCoverage(1, NOW)).resolves.toBeNull();
+  });
+});
