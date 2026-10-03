@@ -26,6 +26,23 @@ export type ListedDatabase = `listed:${string}`;
  */
 export type DatabaseName = "target" | "admin" | "local" | "config" | ListedDatabase;
 
+/**
+ * One part of an irreversible step's field-only pre-apply dump (#3027): the
+ * documents the step changes and the fields it removes. ops-run dumps `_id`
+ * plus `fields` of every document `filter` matches, before the first write
+ * (src/pre-apply-dump.ts). The registry refuses a malformed part.
+ */
+export interface PreApplyDumpPart {
+  /** Lower-case kebab, at most 32 characters, unique within the step; the file is `<name>.bson.gz`. */
+  readonly name: string;
+  /** A plain, non-system collection in the target database. */
+  readonly ns: string;
+  /** Plain JSON, hashed into the plan digest; normally the step's own update filter. */
+  readonly filter: Record<string, unknown>;
+  /** Top-level field names, never `_id`. Empty records `_id` only, which says which documents the step touched. */
+  readonly fields: readonly string[];
+}
+
 /** A raw MongoDB command document. Its first key is the command name. */
 export type CommandDocument = Record<string, unknown>;
 
@@ -85,6 +102,22 @@ export interface Step<P = unknown> {
    */
   readonly requiresPreApplyDump?: boolean;
   /**
+   * The fields this step destroys, which ops-run dumps under the
+   * `--pre-apply-dump` key before apply. Only with `requiresPreApplyDump`.
+   * The parts and the configured retention are bound into the digest, and
+   * apply refuses without a configured dump location.
+   */
+  readonly preApplyDump?: readonly PreApplyDumpPart[];
+  /**
+   * For each `preApplyDump` part, by name, the `appliedCounts` key that
+   * reports how many of that part's documents the apply changed. Required
+   * with `preApplyDump` and allowed only with it. After apply, main() fails
+   * verify when that count exceeds the documents the dump holds for the
+   * part: the apply then changed a document the dump does not hold, so the
+   * dump is not a complete rollback.
+   */
+  readonly preApplyDumpCoverage?: Readonly<Record<string, string>>;
+  /**
    * Declarative inputs the plan depends on (for example a manifest), hashed
    * into `inputs_sha256` so a changed manifest invalidates an old digest even
    * when the live state did not move.
@@ -100,6 +133,16 @@ export interface Step<P = unknown> {
    * a verified apply. Keys must differ from the ones `counts` returns.
    */
   appliedCounts?(plan: P): Counts;
+  /**
+   * For a step whose apply arms deletions the server carries out later (a
+   * TTL stamp): how many documents are past their deadline and still in the
+   * collection, read so the count reaches zero only once those deletions are
+   * done. After apply, main() polls it, with a bound, before it takes
+   * `applied_at`, so the archive rule never accepts an archive taken while
+   * the server was still deleting what the apply expired. Read commands only;
+   * it must return a whole number and never a document value.
+   */
+  pendingDeletions?(ctx: StepContext, plan: P): Promise<number>;
 }
 
 /** What main() hands a check's `plan`. */

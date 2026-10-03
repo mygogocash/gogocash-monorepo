@@ -3,6 +3,7 @@
  * reviewed code change, never a flag or a file dropped into the image.
  */
 import { createRegistry } from "../main.ts";
+import { backfillGototrackDetectionRetention } from "./backfill-gototrack-detection-retention.ts";
 import { imagesCoverage } from "./images-coverage.ts";
 import { imagesOff } from "./images-off.ts";
 import { imagesOn } from "./images-on.ts";
@@ -17,4 +18,5 @@ export const registry = createRegistry([
   oplogRetention,
   oplogWindow,
   purgeIdentityDocuments,
+  backfillGototrackDetectionRetention,
 ]);

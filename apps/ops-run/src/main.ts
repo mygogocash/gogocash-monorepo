@@ -1,7 +1,10 @@
 /**
  * ops-run: plan → digest → print, or plan → recompute → confirm → G4 →
- * apply → verify → draft ledger entry. A read-only check (#3013) is
- * plan → digest → print → evaluate, and has no apply at all.
+ * pre-apply dump (a step that declares one, #3027) → apply → verify → wait
+ * for pending deletions (a step whose apply arms them) → draft ledger entry
+ * with `applied_at`. A run that changed the target and then failed prints the
+ * `applied_at` its FAIL entry needs, or says why it is withheld. A read-only
+ * check (#3013) is plan → digest → print → evaluate, and has no apply at all.
  *
  * Everything the run touches is injected through `Deps`, so tests drive it
  * in-process with a recording fake database and a fake G4 source. The real
@@ -23,9 +26,20 @@ import {
   prettyJson,
 } from "./digest.ts";
 import { describeG4, evaluateG4, type DrillEvidenceSource } from "./g4.ts";
-import { formatCounts, ledgerDraftProblems, renderLedgerDraft, type LedgerDraftInput } from "./ledger-draft.ts";
+import { formatAppliedAt, formatCounts, ledgerDraftProblems, renderLedgerDraft, type LedgerDraftInput } from "./ledger-draft.ts";
+import {
+  PRE_APPLY_DUMP_PREFIX_ENV,
+  PRE_APPLY_DUMP_RETENTION_ENV,
+  PreApplyDumpError,
+  deleteByDate,
+  describePreApplyDumpParts,
+  preApplyDumpPartsProblem,
+  takePreApplyDump,
+  type PreApplyDumpMetadata,
+  type PreApplyDumpSink,
+} from "./pre-apply-dump.ts";
 import { TargetError, appNameFor, parseTarget, type Target } from "./target.ts";
-import type { CheckContext, CheckStep, Environment, OpsConnection, RegisteredStep, Step, StepContext } from "./types.ts";
+import type { CheckContext, CheckStep, Environment, OpsConnection, PreApplyDumpPart, RegisteredStep, Step, StepContext } from "./types.ts";
 
 export const EXIT = {
   OK: 0,
@@ -48,6 +62,42 @@ export interface StepRegistry {
   get(id: string): RegisteredStep | undefined;
 }
 
+/**
+ * Where a step's field-only pre-apply dump goes and how long it is kept,
+ * from OPS_RUN_PRE_APPLY_DUMP_PREFIX and OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS
+ * (bin/ops-run.ts). Absent when neither is set: a step that declares a dump
+ * then refuses to apply, as apply fails closed without G4 evidence.
+ */
+export interface PreApplyDumpDeps {
+  readonly sink: PreApplyDumpSink;
+  /** 1 to 60; bound into the digest, so a confirmed digest fixes the deletion window. */
+  readonly retentionDays: number;
+}
+
+/**
+ * How long ops-run waits, after apply, for the server to carry out the
+ * deletions a step armed (`Step.pendingDeletions`) before it takes
+ * `applied_at`. Past the bound, `applied_at` is withheld and the run exits 5.
+ */
+export interface PendingDeletionWait {
+  /** The bound, in milliseconds; at least 1. */
+  readonly timeoutMs: number;
+  /** The pause between two reads, in milliseconds; at least 1. */
+  readonly intervalMs: number;
+  sleep(ms: number): Promise<void>;
+}
+
+/**
+ * The server's TTL monitor runs every 60 s by default, and a large backlog
+ * can take several passes, so ops-run waits up to 15 minutes, reading every
+ * 5 s.
+ */
+const DEFAULT_PENDING_DELETION_WAIT: PendingDeletionWait = {
+  timeoutMs: 15 * 60_000,
+  intervalMs: 5_000,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
 export interface Deps {
   connect(target: Target, appName: string): Promise<OpsConnection>;
   g4: DrillEvidenceSource;
@@ -59,12 +109,26 @@ export interface Deps {
   stderr: Writer;
   /** Reserved for the S6 role steps, which read passwords from stdin and never from argv. */
   stdin: NodeJS.ReadableStream;
+  /** Optional so a run without a dump location still type-checks; see PreApplyDumpDeps. */
+  preApplyDump?: PreApplyDumpDeps;
+  /** Tests inject a fake clock's wait; bin/ops-run.ts leaves it to the 15-minute default. */
+  pendingDeletionWait?: PendingDeletionWait;
 }
 
 const STEP_FUNCTIONS = ["plan", "apply", "verify", "counts"] as const;
 const CHECK_FUNCTIONS = ["plan", "evaluate", "counts"] as const;
-/** Fields that would give a check a write path or an irreversible flag. */
-const CHECK_FORBIDDEN = ["apply", "verify", "appliedCounts", "requiresPreApplyDump"] as const;
+/** Fields that would give a check a write path, an irreversible flag, a dump of values or a wait for deletions. */
+const CHECK_FORBIDDEN = [
+  "apply",
+  "verify",
+  "appliedCounts",
+  "requiresPreApplyDump",
+  "preApplyDump",
+  "preApplyDumpCoverage",
+  "pendingDeletions",
+] as const;
+/** The shape of a ledger count key, as `formatCounts` requires. */
+const COUNT_KEY = /^[a-z][a-z0-9_]{0,63}$/;
 
 function isCheck(step: RegisteredStep): step is CheckStep {
   return (step as { kind?: unknown }).kind === "check";
@@ -83,6 +147,51 @@ function checkProblems(check: CheckStep): string | null {
     return "acceptsPostApply must be a boolean when present";
   }
   return null;
+}
+
+/**
+ * Why a dump step's `preApplyDumpCoverage` is unusable, or null. It must map
+ * every declared part, and nothing else, to a count key, and the step must
+ * report those counts through `appliedCounts`.
+ */
+function coverageProblem(step: Step): string | null {
+  if (typeof step.appliedCounts !== "function") return "declares preApplyDump, so appliedCounts must be a function (preApplyDumpCoverage reads it)";
+  const coverage = step.preApplyDumpCoverage as unknown;
+  if (coverage === null || typeof coverage !== "object" || Array.isArray(coverage)) {
+    return "declares preApplyDump, so preApplyDumpCoverage must map each part to an appliedCounts key";
+  }
+  const parts = (step.preApplyDump ?? []).map((part) => part.name).sort();
+  const mapped = Object.keys(coverage).sort();
+  if (mapped.join(",") !== parts.join(",")) return "preApplyDumpCoverage must name every dump part, and only those";
+  if (!Object.values(coverage).every((key) => typeof key === "string" && COUNT_KEY.test(key))) {
+    return "preApplyDumpCoverage values must be lower snake case appliedCounts keys";
+  }
+  return null;
+}
+
+/**
+ * Value-free reasons the dump does not cover what the apply changed: for each
+ * part, the step's applied count against the documents the dump holds. Part
+ * names and count keys are registry-checked, so printing them is safe.
+ */
+function dumpCoverageProblems(step: Step, plan: unknown, metadata: PreApplyDumpMetadata): string[] {
+  const applied = step.appliedCounts?.(plan) ?? {};
+  const coverage = step.preApplyDumpCoverage ?? {};
+  return metadata.parts.flatMap((part) => {
+    const key = coverage[part.name];
+    const changed = key === undefined ? undefined : applied[key];
+    if (typeof changed !== "number" || !Number.isSafeInteger(changed) || changed < 0) {
+      return [`pre-apply dump part ${part.name}: the step reported no usable applied count for it.`];
+    }
+    return changed > part.documents
+      ? [`pre-apply dump part ${part.name}: the apply changed ${changed} documents but the dump holds ${part.documents}, so the dump is not a complete rollback.`]
+      : [];
+  });
+}
+
+/** `pre_apply_dump_documents_<part>`, with the kebab part name in snake case, for the ledger's post counts. */
+function dumpedCountKey(part: string): string {
+  return `pre_apply_dump_documents_${part.replaceAll("-", "_")}`;
 }
 
 export function createRegistry(steps: readonly RegisteredStep[]): StepRegistry {
@@ -113,6 +222,23 @@ export function createRegistry(steps: readonly RegisteredStep[]): StepRegistry {
     if (step.appliedCounts !== undefined && typeof step.appliedCounts !== "function") {
       throw new Error(`step registry: ${step.id} appliedCounts must be a function when present`);
     }
+    if (step.pendingDeletions !== undefined && typeof step.pendingDeletions !== "function") {
+      throw new Error(`step registry: ${step.id} pendingDeletions must be a function when present`);
+    }
+    // A dump spec belongs to an irreversible step only. The reverse is allowed:
+    // requiresPreApplyDump alone binds a key without taking a dump, and a test
+    // pins that every irreversible step in the real registry declares one.
+    if (step.preApplyDump !== undefined) {
+      if (step.requiresPreApplyDump !== true) {
+        throw new Error(`step registry: ${step.id} declares preApplyDump, so requiresPreApplyDump must be true`);
+      }
+      const problem = preApplyDumpPartsProblem(step.preApplyDump);
+      if (problem !== null) throw new Error(`step registry: ${step.id} preApplyDump ${problem}`);
+      const coverage = coverageProblem(step);
+      if (coverage !== null) throw new Error(`step registry: ${step.id} ${coverage}`);
+    } else if (step.preApplyDumpCoverage !== undefined) {
+      throw new Error(`step registry: ${step.id} declares preApplyDumpCoverage without preApplyDump`);
+    }
     byId.set(step.id, step);
   }
   const ids = Object.freeze([...byId.keys()].sort());
@@ -121,9 +247,20 @@ export function createRegistry(steps: readonly RegisteredStep[]): StepRegistry {
 
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 
+/** A step's `pendingDeletions` answered something other than a whole number of documents. Its message is fixed. */
+class PendingDeletionsError extends Error {
+  constructor() {
+    super("the step's pending deletion count is not a whole number of documents");
+    this.name = "PendingDeletionsError";
+  }
+}
+
 /** A value-free label for any thrown value: our own refusals in full, anything else by name and server code name only. */
 function errorLabel(error: unknown): string {
   if (error instanceof CommandRefusedError) return error.message;
+  // Its messages are fixed strings naming a rule, a part or an errno code.
+  if (error instanceof PreApplyDumpError) return `${error.name} (${error.code}): ${error.message}`;
+  if (error instanceof PendingDeletionsError) return `${error.name}: ${error.message}`;
   if (!(error instanceof Error)) return "a non-Error value was thrown";
   const name = ERROR_NAME.test(error.name) ? error.name : "Error";
   const codeName = (error as { codeName?: unknown }).codeName;
@@ -135,8 +272,8 @@ interface ApplyArgs {
   environment: Environment;
 }
 
-/** Apply-only flags, checked before connecting so a refusal never touches the target. */
-function applyArgs(options: CliOptions, step: Step): ApplyArgs | string {
+/** Apply-only flags and the dump location, checked before connecting so a refusal never touches the target. */
+function applyArgs(options: CliOptions, step: Step, deps: Deps): ApplyArgs | string {
   if (options.confirmPlanDigest === undefined) {
     return "--confirm-plan-digest is required. Run without --apply to print the plan and its plan_digest.";
   }
@@ -145,7 +282,109 @@ function applyArgs(options: CliOptions, step: Step): ApplyArgs | string {
   if (step.requiresPreApplyDump === true && options.preApplyDump === undefined) {
     return `--pre-apply-dump <evidence key> is required: ${step.id} is irreversible and the dump is its only rollback.`;
   }
+  if (step.preApplyDump !== undefined && deps.preApplyDump === undefined) {
+    return (
+      `${step.id} takes a field-only pre-apply dump and no dump location is configured ` +
+      `(set ${PRE_APPLY_DUMP_PREFIX_ENV} and ${PRE_APPLY_DUMP_RETENTION_ENV}).`
+    );
+  }
   return { operator: options.operator, environment: options.environment };
+}
+
+/** How many deletions a step armed were still pending when the wait ended (zero when done), and how long it waited. */
+interface DeletionWait {
+  left: number;
+  waitedMs: number;
+}
+
+/** Printed whenever applied_at is withheld, so the operator knows what the ledger entry needs instead. */
+const WITHHELD_ADVICE =
+  "Leave applied_at out of this run's FAIL ledger entry, so the archive rule refuses every archive (LEDGER_APPLY_TIME_MISSING), " +
+  "until a later run of this step prints an applied_at, which it takes after these deletions; then record that time in this entry too.";
+
+function seconds(ms: number): number {
+  return Math.round(ms / 1000);
+}
+
+function pendingText(wait: DeletionWait): string {
+  return `${wait.left} documents past their deadline still await deletion after ${seconds(wait.waitedMs)} s`;
+}
+
+/**
+ * Polls `step.pendingDeletions` until it reads zero or the bound passes. A
+ * step without it has nothing to wait for. Elapsed time is the larger of the
+ * clock and the pauses taken, so the bound holds even if the clock stalls.
+ * Throws PendingDeletionsError on a count that is not a whole number, and
+ * rethrows a read error for the caller to label by name.
+ */
+async function awaitPendingDeletions(
+  step: Step,
+  ctx: StepContext,
+  plan: unknown,
+  deps: Deps,
+  out: (line: string) => void,
+): Promise<DeletionWait> {
+  if (step.pendingDeletions === undefined) return { left: 0, waitedMs: 0 };
+  const wait = deps.pendingDeletionWait ?? DEFAULT_PENDING_DELETION_WAIT;
+  if (!Number.isSafeInteger(wait.timeoutMs) || wait.timeoutMs < 1 || !Number.isSafeInteger(wait.intervalMs) || wait.intervalMs < 1) {
+    throw new TypeError("pendingDeletionWait needs a whole timeoutMs and intervalMs of at least 1");
+  }
+  const read = async (): Promise<number> => {
+    const n = await step.pendingDeletions!(ctx, plan);
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw new PendingDeletionsError();
+    return n;
+  };
+  const started = deps.now().getTime();
+  let slept = 0;
+  let left = await read();
+  if (left > 0) {
+    out(
+      `pending deletions: ${left} documents are past their deadline; waiting up to ${seconds(wait.timeoutMs)} s ` +
+        "for the server to delete them before taking applied_at.",
+    );
+  }
+  for (;;) {
+    const waitedMs = Math.max(deps.now().getTime() - started, slept);
+    if (left === 0) {
+      out(`pending deletions: none left after ${seconds(waitedMs)} s.`);
+      return { left, waitedMs };
+    }
+    if (waitedMs >= wait.timeoutMs) return { left, waitedMs };
+    const pause = Math.min(wait.intervalMs, wait.timeoutMs - waitedMs);
+    await wait.sleep(pause);
+    slept += pause;
+    left = await read();
+  }
+}
+
+/**
+ * For a run that changed the target and failed: the `applied_at` its FAIL
+ * ledger entry needs, which the archive rule reads, or why it is withheld.
+ * When the step armed deletions, the time is taken only after they are done.
+ */
+async function reportFailAppliedAt(
+  step: Step,
+  ctx: StepContext,
+  plan: unknown,
+  deps: Deps,
+  deletionsDone: boolean,
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<void> {
+  if (!deletionsDone) {
+    let wait: DeletionWait;
+    try {
+      wait = await awaitPendingDeletions(step, ctx, plan, deps, out);
+    } catch (error) {
+      err(`ops-run: applied_at withheld: reading the pending deletions failed (${errorLabel(error)}). ${WITHHELD_ADVICE}`);
+      return;
+    }
+    if (wait.left > 0) {
+      err(`ops-run: applied_at withheld: ${pendingText(wait)}. ${WITHHELD_ADVICE}`);
+      return;
+    }
+  }
+  err(`ops-run: applied_at: ${formatAppliedAt(deps.now())} (record it in this run's FAIL ledger entry; the archive rule reads it).`);
 }
 
 export async function main(argv: readonly string[], deps: Deps): Promise<number> {
@@ -186,7 +425,7 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
       err(`ops-run: Refusing to apply: ${step.id} is a read-only check and has no apply. Run it without --apply.`);
       return EXIT.USAGE;
     }
-    const checked = applyArgs(options, step);
+    const checked = applyArgs(options, step, deps);
     if (typeof checked === "string") {
       err(`ops-run: Refusing to apply: ${checked}`);
       return EXIT.USAGE;
@@ -222,8 +461,12 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
   const guard = createCommandGuard(connection);
   const ctx: StepContext = { db: guard.db, database: target.database, mode: apply === null ? "dry-run" : "apply" };
   let phase = "plan";
+  // Hoisted so a failure after the first write can still wait for the
+  // deletions the step armed before it prints applied_at.
+  let plan: unknown = null;
+  let deletionsDone = false;
   try {
-    const plan = isCheck(step)
+    plan = isCheck(step)
       ? await step.plan({ ...ctx, postApply: options.postApply } satisfies CheckContext)
       : await step.plan(ctx);
     phase = "G4 read";
@@ -233,12 +476,21 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     // Apply always has --environment (applyArgs), so a dry-run digest can
     // confirm an apply only when the dry-run named the same environment.
     const environment = options.environment ?? null;
+    const dumpParts: readonly PreApplyDumpPart[] | null = isCheck(step) ? null : (step.preApplyDump ?? null);
+    const retentionDays = deps.preApplyDump?.retentionDays ?? null;
+    // A step that takes a dump binds its parts and the deletion window too, so
+    // a digest confirmed for one dump layout or retention cannot apply under
+    // another. Every other step keeps the inputs hash it always had.
+    const digestInputs =
+      dumpParts === null
+        ? (step.inputs ?? null)
+        : { step: step.inputs ?? null, pre_apply_dump: { parts: dumpParts, retention_days: retentionDays } };
     const digest = computePlanDigest({
       step: step.id,
       step_version: step.version,
       target: target.fingerprint,
       image_sha: imageSha,
-      inputs_sha256: computeInputsSha256(step.inputs ?? null, preApplyDump),
+      inputs_sha256: computeInputsSha256(digestInputs, preApplyDump),
       g4_run_id: g4.runId,
       environment,
       plan,
@@ -251,6 +503,10 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     out(`image_sha: ${imageSha}`);
     out(`environment: ${environment ?? "(not given)"}`);
     if (preApplyDump !== null) out(`pre_apply_dump: ${preApplyDump}`);
+    if (dumpParts !== null) {
+      out(`pre_apply_dump_parts: ${describePreApplyDumpParts(dumpParts, target.database)}`);
+      out(`pre_apply_dump_retention_days: ${retentionDays ?? "(not configured)"}`);
+    }
     out(`g4: ${describeG4(g4)}`);
     out("plan:");
     out(prettyJson(plan));
@@ -278,8 +534,14 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
       const missing: string[] = [];
       if (environment === null) missing.push(`--environment <${ENVIRONMENTS.join("|")}>`);
       if (step.requiresPreApplyDump === true && preApplyDump === null) missing.push("--pre-apply-dump <evidence key>");
-      if (missing.length > 0) {
-        out(`To apply: re-run this dry-run with ${missing.join(" ")} to get the digest to confirm.`);
+      // The retention is a digest input, so the dump location must be set on this dry-run too.
+      const unconfigured =
+        dumpParts !== null && retentionDays === null
+          ? [`the dump location configured (${PRE_APPLY_DUMP_PREFIX_ENV} and ${PRE_APPLY_DUMP_RETENTION_ENV})`]
+          : [];
+      if (missing.length > 0 || unconfigured.length > 0) {
+        const needs = [missing.join(" "), ...unconfigured].filter((part) => part !== "").join(" and ");
+        out(`To apply: re-run this dry-run with ${needs} to get the digest to confirm.`);
       } else {
         const dumpHint = preApplyDump === null ? "" : ` --pre-apply-dump ${preApplyDump}`;
         out(
@@ -302,8 +564,9 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     }
 
     // The draft printed after apply must pass the ledger checker. Build it
-    // from the planned values now, while refusing still costs nothing.
-    const draft: Omit<LedgerDraftInput, "postCounts"> = {
+    // from the planned values now, while refusing still costs nothing; the
+    // times are stand-ins of the same shape, replaced after verify.
+    const draft: Omit<LedgerDraftInput, "postCounts" | "appliedAt" | "preApplyDumpDeleteBy"> = {
       stepId: step.id,
       stepVersion: step.version,
       environment: apply.environment,
@@ -315,9 +578,43 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
       preApplyDump,
       result: "PASS",
     };
-    const problems = ledgerDraftProblems({ ...draft, postCounts: preCounts });
+    const checkedAt = deps.now();
+    const problems = ledgerDraftProblems({
+      ...draft,
+      postCounts: preCounts,
+      appliedAt: formatAppliedAt(checkedAt),
+      preApplyDumpDeleteBy: dumpParts !== null && retentionDays !== null ? deleteByDate(checkedAt, retentionDays) : null,
+    });
     if (problems.length > 0) {
       err(`ops-run: Refusing to apply: the ledger draft for this run would be rejected (${problems.join("; ")}). Nothing was written.`);
+      return EXIT.USAGE;
+    }
+
+    // The dump is the only rollback of an irreversible step, so it is taken
+    // after every refusal above and before the guard can send a write. A
+    // failure here exits 1 with nothing written.
+    let dumped: PreApplyDumpMetadata | null = null;
+    if (dumpParts !== null && deps.preApplyDump !== undefined && preApplyDump !== null) {
+      phase = "pre-apply dump";
+      const metadata = await takePreApplyDump({
+        db: guard.db,
+        database: target.database,
+        parts: dumpParts,
+        sink: deps.preApplyDump.sink,
+        key: preApplyDump,
+        retentionDays: deps.preApplyDump.retentionDays,
+        now: deps.now(),
+        stepId: step.id,
+        stepVersion: step.version,
+        environment: apply.environment,
+        planDigest: digest,
+      });
+      dumped = metadata;
+      const perPart = metadata.parts.map((part) => `${part.name} ${part.documents}`).join(", ");
+      out(`pre_apply_dump: wrote ${preApplyDump} (documents: ${perPart}; delete by the end of ${metadata.delete_by} UTC)`);
+    } else if (dumpParts !== null) {
+      // applyArgs and the registry make this unreachable; refuse rather than apply without the dump.
+      err("ops-run: Refusing to apply: the pre-apply dump is not configured. Nothing was written.");
       return EXIT.USAGE;
     }
 
@@ -332,26 +629,70 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
 
     phase = "verify";
     const verdict = await step.verify(ctx, plan);
-    if (!verdict.ok) {
-      err(`ops-run: verify FAILED after apply: ${verdict.reasons.map((reason) => reason.replace(/\.$/, "")).join("; ") || "the step gave no reason"}.`);
+    // The dump is the rollback, so an apply that changed more of a part than
+    // the dump holds fails verify even when the step's own checks pass.
+    const reasons = [...verdict.reasons, ...(dumped === null ? [] : dumpCoverageProblems(step, plan, dumped))];
+    if (!verdict.ok || reasons.length > verdict.reasons.length) {
+      err(`ops-run: verify FAILED after apply: ${reasons.map((reason) => reason.replace(/\.$/, "")).join("; ") || "the step gave no reason"}.`);
       err("ops-run: the target was changed; record this run in the ledger as FAIL.");
+      phase = "verify report";
+      await reportFailAppliedAt(step, ctx, plan, deps, false, out, err);
       return EXIT.VERIFY_FAILED;
     }
     out("verify: PASS");
 
+    // A step whose apply arms deletions the server carries out later (the
+    // GoGoTrack stamp arms TTL deletion) has finished only once they are
+    // done: an archive taken before then still holds the rows it expired.
+    phase = "pending deletions";
+    const deletions = await awaitPendingDeletions(step, ctx, plan, deps, out);
+    if (deletions.left > 0) {
+      err(`ops-run: pending deletions FAILED after apply: ${pendingText(deletions)}.`);
+      err("ops-run: the target was changed; record this run in the ledger as FAIL.");
+      err(`ops-run: applied_at withheld: ${pendingText(deletions)}. ${WITHHELD_ADVICE}`);
+      return EXIT.VERIFY_FAILED;
+    }
+    deletionsDone = true;
+
     // Post counts come from a fresh plan, which is empty after a correct
     // apply, plus what the apply itself reported (the purge's documents_purged).
     phase = "re-plan";
-    const postCounts = { ...step.counts(await step.plan(ctx)), ...step.appliedCounts?.(plan) };
+    const postCounts = {
+      ...step.counts(await step.plan(ctx)),
+      ...step.appliedCounts?.(plan),
+      ...(dumped === null ? {} : Object.fromEntries(dumped.parts.map((part) => [dumpedCountKey(part.name), part.documents]))),
+      ...(step.pendingDeletions === undefined ? {} : { documents_awaiting_deletion: deletions.left }),
+    };
     out("ledger draft (save under docs/migration/ledger/entries/, fill the founder fields, then sign):");
-    deps.stdout.write(renderLedgerDraft({ ...draft, postCounts }));
+    deps.stdout.write(
+      renderLedgerDraft({
+        ...draft,
+        postCounts,
+        // After verify and any pending deletions, so the archive rule never
+        // sees an apply dated before it finished.
+        appliedAt: formatAppliedAt(deps.now()),
+        preApplyDumpDeleteBy: dumped?.delete_by ?? null,
+      }),
+    );
     return EXIT.OK;
   } catch (error) {
-    if (phase === "apply" || phase === "verify" || phase === "re-plan") {
+    if (phase === "pending deletions") {
+      err(
+        `ops-run: pending deletions failed after ${guard.sent.writes} write commands: ${errorLabel(error)}. ` +
+          "The target was changed; record this run in the ledger as FAIL.",
+      );
+      err(`ops-run: applied_at withheld: reading the pending deletions failed. ${WITHHELD_ADVICE}`);
+    } else if (phase === "apply" || phase === "verify" || phase === "re-plan") {
       err(
         `ops-run: ${phase} failed after ${guard.sent.writes} write commands: ${errorLabel(error)}. ` +
           "The target may be partly changed: re-run the dry-run to see what remains, and record this run in the ledger as FAIL.",
       );
+      // A run that wrote nothing changed nothing, so it has no apply time to record.
+      if (guard.sent.writes > 0 && !isCheck(step)) await reportFailAppliedAt(step, ctx, plan, deps, deletionsDone, out, err);
+    } else if (phase === "verify report") {
+      // reportFailAppliedAt catches its own read errors; this is a bug, so say so and withhold the time.
+      err(`ops-run: reporting applied_at failed after ${guard.sent.writes} write commands: ${errorLabel(error)}.`);
+      return EXIT.VERIFY_FAILED;
     } else {
       err(`ops-run: ${phase} failed before any write: ${errorLabel(error)}`);
     }

@@ -14,8 +14,13 @@ import type { Environment } from "./types.ts";
 /** Lower-case kebab, short enough that `ops-run/<step>/<operator>` fits MongoDB's 128-byte appName. */
 export const STEP_ID_PATTERN = /^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const OPERATOR_PATTERN = /^[a-z0-9._-]{1,64}$/;
-/** An object key in the private evidence bucket. No scheme, so no URI can pass. */
-export const EVIDENCE_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+/**
+ * An object key in the private evidence bucket, 1 to 200 characters. No
+ * scheme, so no URI can pass. The pre-apply dump writes the key as nested
+ * directories, so every `/`-separated segment must be non-empty and neither
+ * `.` nor `..`; the dump's sink applies this same pattern.
+ */
+export const EVIDENCE_KEY_PATTERN = /^(?=.{1,200}$)[A-Za-z0-9][A-Za-z0-9._-]*(?:\/(?!\.\.?(?:\/|$))[A-Za-z0-9._-]+)*$/;
 /** `local` for a laptop run; otherwise the commit the image was built from, or the image digest. */
 export const IMAGE_SHA_PATTERN = /^(?:local|[0-9a-f]{40}|sha256:[0-9a-f]{64})$/;
 export const ENVIRONMENTS: readonly Environment[] = ["preview", "production"];
@@ -123,7 +128,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     throw new UsageError("--confirm-plan-digest must be the 16 hex characters printed as plan_digest");
   }
   if (values.preApplyDump !== undefined && !EVIDENCE_KEY_PATTERN.test(values.preApplyDump)) {
-    throw new UsageError("--pre-apply-dump must be an evidence-bucket key: letters, digits, '.', '_', '-' and '/', no scheme (value not echoed)");
+    throw new UsageError(
+      "--pre-apply-dump must be an evidence-bucket key: letters, digits, '.', '_', '-' and '/', no scheme, starting with a letter or digit, " +
+        "and no empty, '.' or '..' segment between slashes (value not echoed)",
+    );
   }
   // Both land in the ledger draft, which must pass scripts/check-migration-ledger.mjs.
   // Checked here, before connecting, so the refusal costs nothing.
@@ -170,6 +178,9 @@ window verdicts; --post-apply, straight after oplog-retention, needs config only
 Environment:
   OPS_RUN_MONGO_URI   connection string with an explicit /<database>; never pass it as an argument
   OPS_RUN_IMAGE_SHA   the image build, bound into the digest (default: local)
+  OPS_RUN_PRE_APPLY_DUMP_PREFIX           absolute private directory for field-only pre-apply dumps
+  OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS   days a dump is kept, 1 to 60, bound into the digest
+                      Set both or neither; without them an irreversible step refuses to apply.
 
 Exit codes: 0 ok, 1 unexpected error, 2 usage or target error, 3 plan digest mismatch,
 4 G4 refused, 5 verify failed after apply, 6 check FAIL (nothing written).

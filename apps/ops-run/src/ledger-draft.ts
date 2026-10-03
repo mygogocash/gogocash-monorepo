@@ -3,8 +3,10 @@
  *
  * Same front matter as docs/migration/ledger/TEMPLATE.md (#3043), in the
  * same order, so `validateEntry` in scripts/check-migration-ledger.mjs
- * accepts it. ops-run fills what it witnessed; the founder fills the
- * approval fields, saves the file under ledger/entries/ and signs it. A
+ * accepts it, plus `applied_at` right after `run_id`, which the archive rule
+ * in docs/migration/census.md reads. ops-run fills what it witnessed; the
+ * founder fills the approval fields, saves the file under ledger/entries/
+ * and signs it. A
  * draft is never evidence on its own: an entry counts only once signed.
  *
  * Every field is checked against the shape it must have, and the rendered
@@ -33,9 +35,43 @@ export interface LedgerDraftInput {
   postCounts: Counts;
   /** The G4 drill run that authorised this apply. */
   runId: string;
+  /**
+   * When the apply finished, from `formatAppliedAt`: `YYYY-MM-DDTHH:MM:SSZ`.
+   * The archive rule (scripts/migration/lib/archive-age.mjs) reads it to
+   * refuse any archive not taken after the apply.
+   */
+  appliedAt: string;
   imageSha: string;
   preApplyDump: string | null;
+  /**
+   * `YYYY-MM-DD`, the dump metadata's `delete_by` when ops-run took the dump:
+   * the last UTC day the dump may exist. Null when it took none.
+   */
+  preApplyDumpDeleteBy: string | null;
   result: "PASS" | "FAIL";
+}
+
+const APPLIED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * `date` in UTC as `YYYY-MM-DDTHH:MM:SSZ`, rounded UP to the whole second:
+ * the archive rule needs a time no earlier than the moment the apply
+ * finished, so rounding down could date the apply too soon.
+ */
+export function formatAppliedAt(date: Date): string {
+  const ms = date instanceof Date ? date.getTime() : Number.NaN;
+  if (!Number.isFinite(ms)) throw new TypeError("applied_at: not a valid date");
+  return `${new Date(Math.ceil(ms / 1000) * 1000).toISOString().slice(0, 19)}Z`;
+}
+
+/** A real calendar date in `YYYY-MM-DD`, so `2026-02-30` is refused. */
+function isCalendarDate(value: string): boolean {
+  return DATE.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
+function isAppliedAt(value: string): boolean {
+  return APPLIED_AT.test(value) && isCalendarDate(value.slice(0, 10)) && formatAppliedAt(new Date(value)) === value;
 }
 
 /** Sorted compact JSON (valid YAML flow), or `none` when a step reports no counts. */
@@ -61,8 +97,14 @@ function shapeProblems(input: LedgerDraftInput): string[] {
     ["plan_digest", DIGEST_PATTERN.test(input.planDigest)],
     ["operator", OPERATOR_PATTERN.test(input.operator)],
     ["run_id", RUN_ID_PATTERN.test(input.runId)],
+    ["applied_at", typeof input.appliedAt === "string" && isAppliedAt(input.appliedAt)],
     ["image", IMAGE_SHA_PATTERN.test(input.imageSha)],
     ["pre-apply dump key", input.preApplyDump === null || EVIDENCE_KEY_PATTERN.test(input.preApplyDump)],
+    [
+      "pre-apply dump deletion date",
+      input.preApplyDumpDeleteBy === null ||
+        (input.preApplyDump !== null && typeof input.preApplyDumpDeleteBy === "string" && isCalendarDate(input.preApplyDumpDeleteBy)),
+    ],
     ["result", input.result === "PASS" || input.result === "FAIL"],
   ];
   return checks.filter(([, ok]) => !ok).map(([field]) => field);
@@ -91,7 +133,8 @@ export function renderLedgerDraft(input: LedgerDraftInput): string {
 }
 
 function draftText(input: LedgerDraftInput): string {
-  const dump = input.preApplyDump === null ? "" : ` The pre-apply dump is evidence key ${input.preApplyDump}.`;
+  const deletion = input.preApplyDumpDeleteBy === null ? "" : `, to be deleted by the end of ${input.preApplyDumpDeleteBy} (UTC)`;
+  const dump = input.preApplyDump === null ? "" : ` The pre-apply dump is evidence key ${input.preApplyDump}${deletion}.`;
   return `---
 step_id: ${input.stepId}
 environment: ${input.environment}
@@ -103,6 +146,7 @@ approved_at: <founder fills: ISO 8601 UTC timestamp of the approval>
 pre_counts: ${formatCounts(input.preCounts)}
 post_counts: ${formatCounts(input.postCounts)}
 run_id: ${input.runId}
+applied_at: ${input.appliedAt}
 result: ${input.result}
 ---
 

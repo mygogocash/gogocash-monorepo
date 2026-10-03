@@ -16,7 +16,8 @@ and sign.
 target and proof workflow (S9) and the auth-enabled role steps (S6, with G6)
 land later; creating the private service waits on G2 (#2785), G7 (#3035) and
 founder approval. Until the founder decides the G4 evidence source, every
-`--apply` exits 4.
+`--apply` exits 4. An irreversible step's `--apply` exits 2 before that, until
+a [pre-apply dump](#pre-apply-dumps) location is configured.
 
 ## Steps
 
@@ -25,7 +26,8 @@ founder approval. Until the founder decides the G4 evidence source, every
 | `images-on`                | One `collMod` per regular collection to set `changeStreamPreAndPostImages.enabled: true`; skips `system.*`, views and time-series, and halts on any other type.       | No (`images-off`)                |
 | `images-off`               | The same with `enabled: false`, for decommission.                                                                                                                     | No (`images-on`)                 |
 | `oplog-retention`          | G5: `replSetResizeOplog {minRetentionHours: 72}`, then `setClusterParameter {changeStreamOptions: {preAndPostImages: {expireAfterSeconds: 259200}}}`. Sets exactly 72 h and 259200 s, lowering a higher value. **Single-member replica sets only**: it refuses a set with more than one member, because `replSetResizeOplog` changes only the member it runs on. | No, but see the restart note     |
-| `purge-identity-documents` | D0.5: one `update` with `multi: true` that unsets `id_card` and `passport`, from the declarative manifest in `manifests/`, which is pinned to the reviewed API script. Needs MongoDB 7.0 or later (`$toHashedIndexKey`). | **Yes**: needs `--pre-apply-dump` |
+| `purge-identity-documents` | D0.5: one `update` with `multi: true` that unsets `id_card` and `passport`, from the declarative manifest in `manifests/`, which is pinned to the reviewed API script. Needs MongoDB 7.0 or later (`$toHashedIndexKey`). | **Yes**: needs `--pre-apply-dump` and a [dump location](#pre-apply-dumps) |
+| `backfill-gototrack-detection-retention` | D0.5, on `gogosense_detection_events`: two `update`s with `multi: true`, the redaction (unset `package_name`, `url` and `notification_text` on unmatched rows), then the stamp (set the 90-day `expires_at` on rows that lack it), from the manifest in `manifests/`, which is pinned to `apps/api/scripts/backfill-gototrack-detection-retention.ts`. The TTL index deletes every stamped row already past its 90 days within about a minute, and ops-run waits for those deletions before it takes `applied_at`. The plan has no total and counts those rows against the start of the UTC day; see below. Needs MongoDB 7.0 or later. | **Yes**: needs `--pre-apply-dump` and a [dump location](#pre-apply-dumps) |
 | `oplog-window`             | **A read-only check, with no apply** (#3013). It reports the G5 retention horizon as two verdicts, `config` and `window`, and PASS or FAIL; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `images-coverage`          | **A read-only check, with no apply** (#3012). It proves `changeStreamPreAndPostImages.enabled: true` on every regular collection in every non-system database, the plan §7 exit's zero namespaces without images; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 
@@ -36,6 +38,71 @@ header in `src/steps/oplog-retention.ts` records both as verified against a
 throwaway mongod 8.0.28 replica set. `replSetResizeOplog` does not survive a
 restart, so making 72 hours permanent (the startup flag) stays a founder step
 (plan G5).
+
+### The GoGoTrack retention backfill
+
+`backfill-gototrack-detection-retention` runs the two writes of
+`apps/api/scripts/backfill-gototrack-detection-retention.ts` from
+`manifests/backfill-gototrack-detection-retention.json`. A parity spec in the
+API workspace (`apps/api/src/migration/ops-run-retention-manifest.parity.spec.ts`)
+pins the manifest's filters, the unset field list, the stamp pipeline, the
+90-day retention and the collection name to the script and the schema.
+
+- **Redaction first.** One update unsets the three observation fields on every
+  `matched: false` row that still carries one. Matched rows are activation
+  evidence and keep them.
+- **Then the stamp.** One pipeline update sets
+  `expires_at = (observed_at, else createdAt) + 90 days` on every row that
+  lacks `expires_at`. The `{expires_at: 1}` TTL index (`expireAfterSeconds: 0`)
+  then deletes every stamped row already past its 90 days; the TTL monitor
+  runs about once a minute. That deletion is the intended outcome, and it is
+  the irreversible part: the redaction can be restored from the pre-apply dump,
+  the deleted rows cannot (see [Pre-apply dumps](#pre-apply-dumps)).
+- **Order and failure.** The stamp is sent only after the redaction succeeds;
+  an update with a write error, a write-concern error or no usable `n` halts
+  the step with codes only, so a failed redaction sends no stamp. An empty
+  part sends no update.
+- **`applied_at` waits for the deletions.** The apply has finished only once
+  the TTL monitor has deleted the rows the stamp expired: an archive taken
+  before then still holds those rows, including the observation fields of
+  matched rows, which the redaction leaves. So after verify passes, ops-run
+  polls the step's `pendingDeletions` until it reads zero, then takes
+  `applied_at`. The step reads the server clock once (`hello.localTime`) and
+  counts rows whose `expires_at` is a date before it, with majority read
+  concern, so zero means the deletions are majority-committed; rows that
+  reach their deadline later are ordinary expiry and are not counted.
+  ops-run prints `pending deletions: N documents are past their deadline;
+  waiting up to 900 s ...` and then `pending deletions: none left after S s.`,
+  and `post_counts` gains `documents_awaiting_deletion: 0`. It reads every
+  5 s for up to 15 minutes. If rows remain at the bound (the TTL index is
+  missing, the monitor is off or the backlog is too large), the run exits 5,
+  prints no PASS draft and withholds `applied_at`: leave it out of the FAIL
+  entry, so the archive rule refuses every archive
+  (`LEDGER_APPLY_TIME_MISSING`), until a later run of this step prints one
+  (with nothing left to write it sends no update, and it waits the same way),
+  then record that time in the FAIL entry too.
+
+The plan only counts: `count` commands, plus one aggregate of `$match` and
+`$count` for the expired rows, because the `count` command has no `$$NOW` on
+MongoDB 8.0. It reports the rows to redact, the rows to stamp,
+`stamp_expired_by_day_start` (rows to stamp whose 90 days ended before the
+start of the current UTC day, by the server's clock) and
+`stamp_without_observation_time` (rows to stamp with neither `observed_at` nor
+`createdAt`: the stamp writes `null` for them, so TTL never deletes them).
+There is deliberately **no total**: the collection gains a row on every app
+switch, so a total would make every digest stale before it could be confirmed.
+The expired count is truncated to the UTC day for the same reason, so a
+dry-run and an apply on the same UTC day agree. It is a lower bound: rows that
+cross the 90-day line later that day are stamped and deleted too. Rows written
+before the #973 fix (committed on 2026-07-28; its deploy date is not in the
+repository) keep crossing that line until about 2026-10-26, so until then a
+dry-run and an apply on different UTC days exit 3.
+
+Verify needs both remaining counts at zero. The lowest-`_id` row each update
+matched is checked by `$type` only: the redacted one must carry no
+observation field, and the stamped one must carry `expires_at`. Either one
+being gone passes, because TTL deleting a stamped row past its 90 days is the
+intended outcome. Untouched controls work as in the identity purge.
 
 ### The `oplog-window` check
 
@@ -150,9 +217,12 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-on --environment preview
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-on --apply \
   --operator <name> --environment preview --confirm-plan-digest <plan_digest>
 
-# The purge also binds the evidence key of the dump taken before it.
-OPS_RUN_MONGO_URI=... node bin/ops-run.ts purge-identity-documents \
-  --environment preview --pre-apply-dump <evidence key>
+# An irreversible step also binds the evidence key ops-run writes its
+# pre-apply dump under, and needs a dump location to apply (see below).
+OPS_RUN_MONGO_URI=... OPS_RUN_PRE_APPLY_DUMP_PREFIX=<absolute dir> OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS=<1-60> \
+  node bin/ops-run.ts purge-identity-documents --environment preview --pre-apply-dump <evidence key>
+OPS_RUN_MONGO_URI=... OPS_RUN_PRE_APPLY_DUMP_PREFIX=<absolute dir> OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS=<1-60> \
+  node bin/ops-run.ts backfill-gototrack-detection-retention --environment preview --pre-apply-dump <evidence key>
 
 # The read-only G5 check. Exit 0 is PASS, 6 is FAIL; it has no --apply.
 # The default run is the weekly record and needs the config and window verdicts.
@@ -164,9 +234,10 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts oplog-window --environment preview --p
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-coverage --environment preview
 ```
 
-The digest binds `--environment` and `--pre-apply-dump`, so a dry-run without
-a value apply needs prints the plan and its digest but no apply command: it
-says which flags to re-run it with to get the digest to confirm.
+The digest binds `--environment`, `--pre-apply-dump` and, for an irreversible
+step, the dump retention, so a dry-run without a value apply needs prints the
+plan and its digest but no apply command: it says which flags or variables to
+re-run it with to get the digest to confirm.
 
 | Flag or variable                  | Meaning                                                                                                                                              |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -176,7 +247,9 @@ says which flags to re-run it with to get the digest to confirm.
 | `--confirm-plan-digest <digest>`  | Required for apply. Trimmed and lower-cased, then it must equal the digest recomputed from live state.                                               |
 | `--operator <name>`               | Required for apply; `[a-z0-9._-]{1,64}`, and refused if the ledger checker would reject it (a 24-hex id, an internal hostname). It goes into the appName and the ledger draft. |
 | `--environment <preview\|production>` | Required for apply; bound into the digest (a preview digest never confirms a production apply) and written to the ledger draft. Pass it on the dry-run too. |
-| `--pre-apply-dump <evidence key>` | Required to apply an irreversible step; an evidence-bucket key, bound into the digest, and refused before connecting if the ledger checker would reject it. Pass it on the dry-run too, or the digests will differ. |
+| `--pre-apply-dump <evidence key>` | Required to apply an irreversible step; an evidence key, bound into the digest, and refused before connecting if the ledger checker would reject it. ops-run writes the dump to `<prefix>/<evidence key>/`. Pass it on the dry-run too, or the digests will differ. |
+| `OPS_RUN_PRE_APPLY_DUMP_PREFIX`   | Where ops-run writes [pre-apply dumps](#pre-apply-dumps): an absolute path to an existing directory, not a symlink, owned by the ops-run user, with no group or other permission bits. Set it together with the retention, or neither. |
+| `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS` | Days a dump may exist, counting the dump's UTC date as the first: its `delete_by` date is that date plus this number minus one. An integer from 1 to 60 (plan §11.1). Bound into the digest of an irreversible step, so pass the same value on the dry-run. |
 
 The target is printed and digested as `<sorted hosts>/<db>` only, never with
 credentials, query options or the scheme. Every connection carries the appName
@@ -207,12 +280,12 @@ workspace.
 | Code | Meaning                                                                                                             |
 | ---- | ------------------------------------------------------------------------------------------------------------------- |
 | 0    | Dry-run printed, or apply verified and the ledger draft printed.                                                    |
-| 1    | Unexpected error: a step threw, a command was refused by the allowlist, or the connection failed. Names only.      |
-| 2    | Usage or target error: unknown step or flag, a missing apply flag, a URI without a database, a value the ledger checker would reject, or `NODE_OPTIONS`/node flags set. Zero writes; most are refused before connecting. |
-| 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs, G4 run, environment or pre-apply dump key). Zero writes; the fresh digest is printed. |
+| 1    | Unexpected error: a step threw, a command was refused by the allowlist, or the connection failed. Names only. Also the pre-apply dump failed (`pre-apply dump failed before any write`), for example on a part whose `_id`s have more than one BSON type (`ID_TYPES`): zero writes, and the partial key directory is removed. After a write (`apply failed after N write commands`, or the same for `verify`, `re-plan` or `pending deletions`), ops-run also prints the `applied_at` the FAIL entry needs, or why it is withheld. |
+| 2    | Usage or target error: unknown step or flag, a missing apply flag, a URI without a database, a value the ledger checker would reject, `NODE_OPTIONS`/node flags set, a malformed pre-apply dump configuration, or an irreversible step's `--apply` with no dump location configured. Zero writes; most are refused before connecting. |
+| 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs including the dump parts and retention days, G4 run, environment or pre-apply dump key). Zero writes and no dump; the fresh digest is printed. |
 | 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
-| 5    | Verify failed after apply. The target was changed; record the run in the ledger as FAIL.                            |
-| 6    | Check FAIL: a read-only check (`oplog-window` or `images-coverage`) ran and a target it requires is not met. Zero writes; the reasons are printed. |
+| 5    | Verify failed after apply, the dump does not hold every document the apply changed, or deletions the apply armed were still pending at the bound. The target was changed; record the run in the ledger as FAIL with the printed `applied_at` (`ops-run: applied_at: <time> (record it in this run's FAIL ledger entry ...)`), or follow the `applied_at withheld` line. |
+| 6    | Check FAIL: a read-only check (`oplog-window` or `images-coverage`) ran and a verdict or target it requires is not met. Zero writes; the reasons are printed. |
 
 For `purge-identity-documents`, exit 5 has distinct reasons:
 
@@ -231,16 +304,45 @@ For `purge-identity-documents`, exit 5 has distinct reasons:
   are the three lowest-`_id` users carrying neither field; if their
   `updatedAt` falls inside the run window, the mismatch may be the app.
 
+For `backfill-gototrack-detection-retention`, exit 5 has these reasons:
+
+- `N unmatched documents still carry package_name, url or notification_text`
+  or `N documents still lack expires_at`: an update missed documents, or a
+  writer (for example an app build from before #973) added more after it.
+  Re-run the dry-run to see how many remain.
+- `the redaction updated N documents but the approved plan matched M`, or the
+  same for `the stamp`: rows reached the filter between the plan and the
+  update and were written too. The pre-apply dump covers only the rows that
+  matched when it was taken.
+- `the redaction control document still carries ...` or `the stamp control
+  document still lacks expires_at`: the lowest-`_id` row an update matched was
+  not changed. A control that is missing is not a failure: TTL deleting a
+  stamped row is the intended outcome.
+- `control mismatch`: as for the identity purge. The untouched controls are
+  the lowest-`_id` rows that neither update matches and whose `expires_at` is
+  more than an hour away, so TTL cannot delete one during the run. They are
+  fingerprinted with the observation fields removed on the server, so no
+  value is read.
+- `pre-apply dump part redaction: the apply changed N documents but the dump
+  holds M`, or the same for `stamp` (either step, for each of its parts):
+  documents reached the filter after the dump and were changed too, so the
+  dump is not a complete rollback for them.
+- `pending deletions FAILED after apply: N documents past their deadline
+  still await deletion after S s`: verify passed, but the TTL monitor had not
+  deleted the rows the stamp expired by the 15-minute bound, so `applied_at`
+  is withheld (see "The GoGoTrack retention backfill").
+
 ## How the gates work
 
 **Plan digest** (`src/digest.ts`). sha256 over canonical JSON (keys sorted at
 every depth) of `{ step, step_version, target, image_sha, inputs_sha256,
 g4_run_id, environment, plan }`, sliced to 16 hex, following the PostHog
 control plane (`packages/analytics-schema/posthog/plan.ts`). `inputs_sha256`
-covers the step's declarative inputs (the purge manifest) and the pre-apply
-dump key. `environment` is `--environment`, or null on a dry-run without it,
-so only a dry-run that names the apply's environment yields a digest that can
-confirm it. A plan that is not plain JSON is refused rather than hashed
+covers the step's declarative inputs (its manifest) and the pre-apply dump
+key, and for a step that takes a dump also its dump parts and the configured
+retention days. `environment` is `--environment`, or null on a dry-run without
+it, so only a dry-run that names the apply's environment yields a digest that
+can confirm it. A plan that is not plain JSON is refused rather than hashed
 lossily. Sixteen hex characters prove you read the plan; the threat is a typo
 or a stale terminal, not an adversary.
 
@@ -290,14 +392,170 @@ state and does not require it.
 `docs/migration/ledger/TEMPLATE.md` shape, accepted by `validateEntry` in
 `scripts/check-migration-ledger.mjs`. ops-run fills `step_id`, `environment`,
 `plan_digest`, `operator`, `pre_counts`, `post_counts` (from a fresh plan after
-apply, plus what the apply reported, such as the purge's `documents_purged`),
-`run_id` (the G4 drill run) and `result`. `approver`, `approval_quote` and
-`approved_at` are placeholders for the founder. The target is left out on
-purpose: its hostnames are what the ledger's value rules keep out. The draft
-is rendered through `validateEntry` itself (imported from the checker), and
-apply is refused up front, exit 2 with zero writes, if a draft built from the
-planned values would be rejected, because finding out after an irreversible
-apply is too late.
+apply, plus what the apply reported, such as the purge's `documents_purged`;
+for a step that takes a dump, `pre_apply_dump_documents_<part>` for each part;
+for a step that arms deletions, `documents_awaiting_deletion`), `run_id` (the
+G4 drill run), `applied_at` (taken after verify passes and, for a step that
+arms deletions, after they are done; rounded up to the whole second in UTC,
+right after `run_id`) and `result`. For a step that takes a dump, the body
+names the evidence key and its `delete_by` date. A run that changed the
+target and then failed (exit 5, or exit 1 after a write) prints no draft, but
+prints the `applied_at` its FAIL entry needs on stderr, or why it is withheld.
+`approver`, `approval_quote` and `approved_at` are placeholders for the
+founder. The target is left out on purpose: its hostnames are what the
+ledger's value rules keep out. The draft is rendered through `validateEntry`
+itself (imported from the checker), and apply is refused up front, exit 2 with
+zero writes, if a draft built from the planned values would be rejected,
+because finding out after an irreversible apply is too late.
+
+## Pre-apply dumps
+
+An irreversible step declares the fields it removes as dump parts, and ops-run
+itself takes a **field-only** dump of them before the step's first write
+(`src/pre-apply-dump.ts`). On `--apply` the dump runs after the plan digest is
+confirmed, G4 passes and the ledger draft pre-check passes, and before the
+guard enters the apply phase, in a phase named `pre-apply dump`. A dry-run, a
+stale digest (exit 3), a G4 refusal (exit 4) or any other refusal takes no
+dump.
+
+| Step                                     | Part              | Collection                   | What each dumped document holds                     | Which documents                         |
+| ---------------------------------------- | ----------------- | ---------------------------- | --------------------------------------------------- | --------------------------------------- |
+| `purge-identity-documents`               | `identity-fields` | `users`                      | `_id`, plus `id_card` and `passport` where present   | The purge filter                        |
+| `backfill-gototrack-detection-retention` | `redaction`       | `gogosense_detection_events` | `_id`, plus each observation field the row carries  | The redaction filter (unmatched rows)   |
+| `backfill-gototrack-detection-retention` | `stamp`           | `gogosense_detection_events` | `_id` only                                          | The stamp filter (rows without `expires_at`) |
+
+The GoGoTrack `stamp` part records only which rows the stamp touched. The stamp
+writes no value worth restoring, but it arms TTL deletion of whole rows, and a
+field-only dump cannot bring those back: a row TTL deletes is recoverable only
+from the nightly archive, within that archive's own window. Dumping whole rows
+would keep the very data the backfill exists to delete.
+
+**Reads.** Each part first runs one aggregate that groups the part's
+documents by the BSON type of their `_id` and returns the type names only.
+More than one type halts the dump (`ID_TYPES`) before any page is read and
+before any write: `$gt` compares values of one type only, so paging by `_id`
+would skip every document of another type, and the apply would then destroy
+values the dump does not hold. Then the part is read in pages: a `find` with
+the projection `{_id: 1, <fields>: 1}`, `sort: {_id: 1}`, `limit: 1000`,
+`batchSize: 1000` and `singleBatch: true`, then the part's filter `$and`
+`{_id: {$gt: <last _id>}}` for the next page. `batchSize` is needed because
+without it the server returns at most 101 documents in a first batch
+(measured on 8.0.28). Paging stops only on an empty page, because a batch can
+come back short at 16 MB. A returned key outside `_id` and the part's fields
+halts the dump. The guard stays in the read phase throughout, so the dump
+cannot write; a unit test pins that a write attempted during the dump is
+refused.
+
+**Coverage.** After apply, each part's dumped count is checked against what
+the step reports it changed for that part (`preApplyDumpCoverage` maps each
+part to an `appliedCounts` key: `documents_purged`, `documents_redacted`,
+`documents_stamped`). More changed than dumped fails verify, exit 5, naming
+the part and both counts, so no PASS draft is printed for an apply the dump
+cannot roll back.
+
+**Layout and modes.**
+
+```text
+<OPS_RUN_PRE_APPLY_DUMP_PREFIX>/
+  <evidence key>/            0700, created exclusively
+    <part>.bson.gz           0600: concatenated BSON documents, gzipped
+    metadata.json            0600, written last
+```
+
+The prefix must be an absolute path to an existing directory that is not a
+symlink, owned by the user ops-run runs as, with no group or other permission
+bits; it is checked when the dump is taken, not at startup. Directories
+ops-run creates under it are 0700, an existing directory between the prefix
+and the key must pass the same check as the prefix, and every file is created
+0600 with `wx` (never over an existing file). An existing key directory is
+refused and left untouched, and a key with a `.` or `..` segment is refused.
+If the dump fails, ops-run removes the partial key directory. A part file
+gunzips to the plain `.bson` stream that `mongorestore` reads.
+
+`metadata.json` holds names, counts, dates and digests only:
+
+| Field             | Meaning                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `format`          | `ops-run-pre-apply-dump/v1`                                                                   |
+| `step_id`, `step_version` | The step that took the dump.                                                          |
+| `environment`, `plan_digest`, `evidence_key` | The run, as in its ledger draft.                                   |
+| `created_at`      | `YYYY-MM-DDTHH:MM:SSZ`.                                                                       |
+| `delete_by`       | `YYYY-MM-DD`: the last UTC day the dump may exist, the dump's UTC date plus `retention_days` minus one. Delete it by the end of that day. |
+| `retention_days`  | `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`, 1 to 60.                                             |
+| `parts[]`         | Per part: `name`, `ns` (`<db>.<collection>`), `fields`, `documents`, `file`, and the `sha256` and `bytes` of the `.gz` file. |
+
+**Configuration.** `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and
+`OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS` are set together or not at all. The
+retention is capped at 60 days because plan §11.1 needs every copy gone within
+60 days of the purge: the end of the `delete_by` day is at most `retention_days`
+days after the dump, which precedes the purge. A dry-run names the parts
+(`pre_apply_dump_parts: <part> <db>.<collection> [<fields>]`, or `[_id only]`)
+and the retention (`pre_apply_dump_retention_days: <N>`, or
+`(not configured)`).
+
+**Refusal and failure.**
+
+- Exit 2, before connecting: only one of the two variables is set, the prefix
+  is relative, or the retention is not an integer from 1 to 60 (a fixed
+  message that never echoes the value); or `--apply` on a step that takes a
+  dump while neither variable is set (`Refusing to apply: <step> takes a
+  field-only pre-apply dump and no dump location is configured`). Apply fails
+  closed, as it does for G4.
+- Exit 1, before any write: the dump itself failed, for example the prefix
+  fails its checks, the key directory exists, a part's `_id`s have more than
+  one BSON type, a read fails or a document carries an unexpected key
+  (`pre-apply dump failed before any write: <error label>`). Nothing was
+  written, and the partial key directory is removed.
+- Exit 5, after the write: the apply changed more documents of a part than
+  the dump holds (see Coverage).
+
+On success ops-run prints `pre_apply_dump: wrote <key> (documents: <part> <N>,
+...; delete by the end of YYYY-MM-DD UTC)`, `post_counts` gains
+`pre_apply_dump_documents_<part>` for each part (the part name in snake case,
+never a sum, so each part can be matched against its applied count), and the
+ledger draft body names the key and its `delete_by` date.
+
+**Bound into the digest.** The parts (names, collections, filters and fields)
+and the retention days are part of `inputs_sha256`, with the evidence key. A
+digest confirmed for one dump layout or one deletion window cannot apply under
+another: changing either is exit 3.
+
+**Value-free output.** Everything ops-run prints, every error message and
+`metadata.json` carry names, counts, dates and digests only. The part files
+are the exception by design: they hold the values the step removes, national
+ID numbers included. The location must be restricted to the founder, and no
+agent may read it.
+
+**Deletion.** `delete_by` is metadata. Nothing deletes a dump by that date
+yet; where dumps live and who deletes them is decision 4 below.
+
+**Restore sketch.** A restore is a founder operation outside ops-run (its
+guard refuses `$merge`), under Gate 2, ledgered like any other write:
+
+1. Check the part file's `sha256` against `metadata.json`, then gunzip it into
+   a restricted scratch path.
+2. `mongorestore` the `.bson` file into a new scratch collection on the same
+   database. Never restore over the live collection, and never with `--drop`:
+   the part holds only some fields of each document.
+3. Merge the fields back with one aggregation on the scratch collection:
+   `{$merge: {into: "<live collection>", on: "_id", whenMatched: "merge",
+   whenNotMatched: "discard"}}`. Only the dumped fields are set, and a row
+   deleted since the dump stays deleted.
+4. Drop the scratch collection and delete the plain `.bson` file.
+
+The `stamp` part has nothing to merge: rows TTL deleted come back only from the
+nightly archive taken before the apply, restricted to the `_id`s the part
+lists.
+
+**Type caveat.** ops-run reads the dump through the MongoDB driver's default
+value promotion, so a 64-bit integer that fits in a JavaScript number, or a
+whole-number double, comes back as a number and is written to the dump as a
+32-bit integer or a double. A non-string BSON value can therefore change type
+between the collection and the dump, including inside an embedded document
+or array; strings, null, dates and ObjectIds round-trip unchanged. All five
+dumped fields are string properties in the API schemas, but the types of
+legacy stored values are **UNVERIFIED**; check a part's types before relying
+on a byte-exact restore.
 
 ## Tests
 
@@ -314,7 +572,18 @@ itself (it does not fail) on a server without test commands.
 
 `test:rs0` runs its files one at a time (`--test-concurrency=1`): the
 `oplog-retention` and `oplog-window` suites both change server-wide retention
-settings, so in parallel they would race.
+settings, so in parallel they would race. The GoGoTrack suites also turn the
+server's TTL monitor off for most tests and restore it afterwards, so the rows
+the stamp expires are still there to compare; those tests then delete the
+expired rows themselves, as the monitor would, so the wait for pending
+deletions ends. One test turns the monitor on and sets `ttlMonitorSleepSecs`
+to 1 for its run; start the `mongod` with `--setParameter ttlMonitorSleepSecs=1`
+too, or that test may wait up to 60 s for the monitor's first pass.
+
+Each rs0 run configures pre-apply dumps to its own temporary directory
+(`mkdtemp`, mode 0700, 30 retention days) and removes it on close, so the
+suites read back what ops-run wrote and leave nothing behind. The unit tests
+use their own temporary directories the same way.
 
 The unit tests prove the refusal paths with a fake that records every command:
 no flags is a dry-run with zero writes, `--apply` without a digest exits 2, a
@@ -323,11 +592,18 @@ digest without a G4 PASS exits 4 with zero writes, `--apply --dry-run` is a
 dry-run, an unknown step or a URI without a database exits 2, an aggregate
 with `$out` or `$merge` never reaches the database (including one hidden in a
 `Map` or a `toBSON()`), a preview digest never confirms a production apply, a
-value the ledger checker would reject is refused before any write, and the
-binary refuses to start under `NODE_OPTIONS` or node flags. CI runs them in the
-`ops-run` job of `.depot/workflows/ci.yml`, and `.githooks/pre-push` runs them
-when `apps/ops-run/` changes. The rs0 suites need a replica set, so they stay
-out of `ci.yml`; their proof workflow comes with S9.
+value the ledger checker would reject is refused before any write, an
+irreversible step's apply without a dump location exits 2 and a failed dump
+exits 1, both with zero writes, every dump read comes before the first write,
+a write attempted during the dump is refused, `_id`s of two BSON types halt
+the dump before any write, an apply that changes more than the dump holds
+exits 5, `applied_at` waits for pending deletions and is withheld at the
+bound, a run that fails after a write prints the `applied_at` its FAIL entry
+needs, and the binary refuses to start under `NODE_OPTIONS` or node flags. CI runs
+them in the `ops-run` job of `.depot/workflows/ci.yml`, and
+`.githooks/pre-push` runs them when `apps/ops-run/` changes. The rs0 suites
+need a replica set, so they stay out of `ci.yml`; their proof workflow comes
+with S9.
 
 ## Open founder decisions
 
@@ -344,10 +620,16 @@ out of `ci.yml`; their proof workflow comes with S9.
 3. **Credential model.** Which MongoDB user ops-run connects as before and
    after G6 (`gogocash_ops_rw`, a per-person user, or a time-boxed break-glass
    role), and how `OPS_RUN_MONGO_URI` is provisioned to the service.
-4. **Who takes the pre-apply dump.** `purge-identity-documents` refuses to
-   apply without `--pre-apply-dump <evidence key>`, but ops-run does not take
-   or check the dump. Decide who produces it (the founder, the mongo-backup
-   service, or an ops-run step) and where its evidence key comes from.
+4. **Where pre-apply dumps live and when they are deleted.** ops-run now takes
+   a field-only dump itself, before the first write of every irreversible step
+   (see [Pre-apply dumps](#pre-apply-dumps)), and apply fails closed until a
+   location is configured. Still open, as decision 4 in #3036: the location
+   (only a restricted local directory or mounted volume is supported; an R2
+   sink is not built, and would need a new runtime dependency and a G2
+   credential) and the deletion date (`delete_by` is recorded, at most
+   60 days after the dump, but nothing deletes by it yet). Confirm too that the GoGoTrack
+   `stamp` part should hold `_id` only, given that rows TTL deletes are then
+   recoverable only from the nightly archive.
 5. **Oplog retention: exactly 72 h or at least 72 h.** `oplog-retention` sets
    exactly `minRetentionHours: 72` and `expireAfterSeconds: 259200`, so a
    server already above either is lowered to it. Decide whether G5 means
@@ -360,20 +642,28 @@ out of `ci.yml`; their proof workflow comes with S9.
    than one member, because `replSetResizeOplog` changes only the member it
    runs on. The production topology is unconfirmed; a multi-member set needs
    a per-member procedure first.
-7. **MongoDB version.** The purge's untouched controls use
-   `$toHashedIndexKey`, which needs MongoDB 7.0 or later. Confirm the preview
-   and production server versions before the purge.
-8. **The S9 image.** It must copy `apps/ops-run/manifests/` (the purge
-   manifest) and `scripts/check-migration-ledger.mjs` (imported for the ledger
-   draft check) beside the workspace, and its entrypoint must start node with
-   a cleared environment and no node flags.
-9. **`applied_at` on the purge entry (blocks the first purge).** The census
+7. **MongoDB version.** The untouched controls of both D0.5 steps use
+   `$toHashedIndexKey`, which needs MongoDB 7.0 or later, and the GoGoTrack
+   plan uses `$dateTrunc` (5.0 or later). Confirm the preview and production
+   server versions before either runs.
+8. **The S9 image.** It must copy `apps/ops-run/manifests/` (both D0.5
+   manifests) and `scripts/check-migration-ledger.mjs` (imported for the
+   ledger draft check) beside the workspace, and its entrypoint must start
+   node with a cleared environment and no node flags. That cleared
+   environment must still pass `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and
+   `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`, and the service must mount a
+   restricted volume at the prefix (owned by the ops-run user, mode 0700), or
+   every irreversible apply exits 2.
+9. **`applied_at` on apply entries (blocks the first purge).** The census
    archive rule (#3027) reads an apply's time from the entry's `applied_at`
    field and refuses every archive while a `purge-` or `backfill-` entry
-   lacks it, but this draft and the ledger template do not carry the field.
-   Before `purge-identity-documents` runs, the draft must print it, the
-   template must gain it, and the ledger checker must then require it, in
-   that order (see "Open decisions" in
-   [docs/migration/census.md](../../docs/migration/census.md)). Until then,
-   add `applied_at` (the time the apply finished, rounded up, in UTC) to the
-   entry by hand before it is signed.
+   lacks it. ops-run now prints `applied_at` for every apply: in the PASS
+   draft, and on stderr for a run that changed the target and failed, except
+   when deletions the apply armed were still pending at the bound, when it is
+   withheld (see "Ledger draft" above). That was the first of three steps in
+   "Open decisions" in
+   [docs/migration/census.md](../../docs/migration/census.md). The other two
+   remain founder ledger PRs, in this order: `docs/migration/ledger/TEMPLATE.md`
+   gains the field, then `scripts/check-migration-ledger.mjs` requires it on
+   `purge-` and `backfill-` entries. Until then, keep the draft's `applied_at`
+   in the entry when it is signed.

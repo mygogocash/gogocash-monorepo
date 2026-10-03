@@ -86,7 +86,10 @@ function sha256Hex(text: string): string {
  * Hash of what the operator supplied besides live state: the step's
  * declarative inputs (for example a purge manifest) and the pre-apply dump
  * evidence key, so a changed manifest or a different dump invalidates an
- * old digest even when the database did not move.
+ * old digest even when the database did not move. For a step that takes a
+ * field-only dump, main() passes `{ step, pre_apply_dump: { parts,
+ * retention_days } }` as the inputs, so the dump layout and its deletion
+ * window are bound too.
  */
 export function computeInputsSha256(stepInputs: unknown, preApplyDump: string | null): string {
   return sha256Hex(canonicalJson({ pre_apply_dump: preApplyDump, step: stepInputs ?? null }));

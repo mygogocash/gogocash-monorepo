@@ -162,7 +162,10 @@ own checkout (`docs/migration/ledger/entries`), through the shared guard
 - An apply's time is its `applied_at` front-matter field: strict ISO 8601 UTC,
   `YYYY-MM-DDTHH:MM:SSZ` with up to three fraction digits, no earlier than the
   moment the apply **finished**. Round up, never down. `approved_at` comes
-  before the apply, so it cannot stand in.
+  before the apply, so it cannot stand in. An apply that arms TTL deletion
+  (`backfill-gototrack-detection-retention`) finishes only when the server
+  has deleted the rows it expired, so `ops-run` takes that time only once no
+  row past its deadline remains.
 - The archive passes only when its stamp is strictly later than the latest
   `applied_at`. An archive stamped in the same second as the apply is refused.
 
@@ -259,19 +262,29 @@ Plan §3 expects that commit; this runbook does not authorise it.
 ## Open decisions
 
 - **Blocker before the first purge or backfill: who writes `applied_at`.**
-  Neither the ledger template (`TEMPLATE.md` and the field table in
-  [ledger/README.md](./ledger/README.md)) nor the `ops-run` draft entry
-  records when an apply ran, and `check-migration-ledger.mjs` does not
-  require it, but the archive rule fails closed on an apply entry without
-  it. A purge entry written the documented way therefore fails its own
-  ledger PR (`scripts/migration/test/archive-age.test.mjs` reads the real
-  ledger) and stops every census with `LEDGER_APPLY_TIME_MISSING` until the
-  field is added and the entry is signed again. Before
-  `purge-identity-documents` or any `backfill-` step runs, in this order:
-  1. the `ops-run` draft prints `applied_at` (#3027 S5);
-  2. a ledger PR the founder merges adds it to `TEMPLATE.md` and the README
-     field table;
-  3. `check-migration-ledger.mjs` requires a strict UTC `applied_at` on
+  The `ops-run` draft entry now records when an apply ran, but the ledger
+  template (`TEMPLATE.md` and the field table in
+  [ledger/README.md](./ledger/README.md)) does not, and
+  `check-migration-ledger.mjs` does not require it, while the archive rule
+  fails closed on an apply entry without it. A purge entry written from the
+  template alone therefore fails its own ledger PR
+  (`scripts/migration/test/archive-age.test.mjs` reads the real ledger) and
+  stops every census with `LEDGER_APPLY_TIME_MISSING` until the field is
+  added and the entry is signed again. Before `purge-identity-documents` or
+  any `backfill-` step runs, in this order:
+  1. **Done in `ops-run`** (#3027 S5): the PASS draft prints `applied_at`,
+     taken after verify passes and rounded up to the whole second in UTC,
+     and a run that changed the target and then failed (exit 5, or exit 1
+     after a write) prints it on stderr for its FAIL entry. For
+     `backfill-gototrack-detection-retention` the time is taken only once
+     the TTL monitor has deleted the rows the stamp expired (read at
+     majority). If rows remain at the 15-minute bound, `ops-run` withholds
+     it: the FAIL entry goes without `applied_at`, so the archive rule keeps
+     refusing, until a later run of the step prints one, which is then
+     recorded in that entry too. A hand-written entry follows the same rule;
+  2. open: a ledger PR the founder merges adds it to `TEMPLATE.md` and the
+     README field table;
+  3. open: `check-migration-ledger.mjs` requires a strict UTC `applied_at` on
      `purge-` and `backfill-` entries, so the checker and the archive rule
      agree.
 

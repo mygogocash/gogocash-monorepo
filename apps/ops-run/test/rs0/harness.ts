@@ -4,20 +4,29 @@
  * disposable local replica set named by OPS_RUN_TEST_MONGO_URI (for example
  * `mongodb://127.0.0.1:27017/?replicaSet=rs0`). Only G4 is a fake, injected
  * through deps exactly as cli.test.ts does, because no drill evidence exists
- * locally.
+ * locally. Each openRs0 also configures a throwaway private directory as the
+ * pre-apply dump prefix (`dumpDir`), as bin/ops-run.ts does from the
+ * OPS_RUN_PRE_APPLY_DUMP_* variables. A step that arms TTL deletions waits
+ * for them with `waitFor` (90 s by default, reading every 250 ms): start the
+ * mongod with `--setParameter ttlMonitorSleepSecs=1`, or a suite that turns
+ * the TTL monitor on may wait for its first 60 s pass.
  *
  * Without the URI the suites skip; with OPS_RUN_REQUIRE_MONGO=1 a missing URI
  * is a failure, so CI cannot pass by skipping.
  */
 
 import assert from "node:assert/strict";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test, type TestContext } from "node:test";
 
 import { MongoClient, type Db } from "mongodb";
 
 import { createCommandGuard } from "../../src/commands.ts";
-import { EXIT, main, type Deps } from "../../src/main.ts";
+import { EXIT, main, type Deps, type PendingDeletionWait } from "../../src/main.ts";
+import { createDirectoryDumpSink } from "../../src/pre-apply-dump.ts";
 import { registry } from "../../src/steps/index.ts";
 import { connectMongo } from "../../src/target.ts";
 import type { DatabaseName, OpsConnection, OpsDb, StepContext } from "../../src/types.ts";
@@ -73,8 +82,26 @@ export interface RunHooks {
   beforeSend?(command: string): Promise<void>;
 }
 
+/** The dump retention every rs0 run is configured with. */
+export const DUMP_RETENTION_DAYS = 30;
+
+/** A real-time wait for pending deletions, bounded at `timeoutMs`, inside the 120 s test timeout. */
+export function waitFor(timeoutMs: number, intervalMs = 250): PendingDeletionWait {
+  return { timeoutMs, intervalMs, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+}
+
+export interface RunOptions {
+  /** Defaults to `waitFor(90_000)`. */
+  pendingDeletionWait?: PendingDeletionWait;
+}
+
 export interface Rs0 {
   database: string;
+  /**
+   * A fresh private (0700) directory per openRs0, configured as the pre-apply
+   * dump prefix of every run, and removed by close().
+   */
+  dumpDir: string;
   client: MongoClient;
   db: Db;
   /** Command names ops-run sent, across every run in this suite. */
@@ -83,7 +110,7 @@ export interface Rs0 {
   calls: Array<{ database: DatabaseName; command: string }>;
   writesSent(): string[];
   /** Runs the CLI the way bin/ops-run.ts does, with a fresh G4 PASS. */
-  run(argv: string[], hooks?: RunHooks): Promise<{ code: number; stdout: string; stderr: string }>;
+  run(argv: string[], hooks?: RunHooks, options?: RunOptions): Promise<{ code: number; stdout: string; stderr: string }>;
   /** A read-phase guarded StepContext, for re-planning a step directly. */
   ctx(): StepContext;
   close(): Promise<void>;
@@ -95,6 +122,9 @@ export async function openRs0(prefix: string): Promise<Rs0> {
   await client.connect();
   const db = client.db(database);
   await db.dropDatabase();
+  const dumpDir = await mkdtemp(join(tmpdir(), `${prefix}-dump-`));
+  await chmod(dumpDir, 0o700);
+  const sink = createDirectoryDumpSink(dumpDir);
   const sent: string[] = [];
   const calls: Rs0["calls"] = [];
 
@@ -117,12 +147,13 @@ export async function openRs0(prefix: string): Promise<Rs0> {
 
   return {
     database,
+    dumpDir,
     client,
     db,
     sent,
     calls,
     writesSent: () => sent.filter((name) => !READS.has(name)),
-    async run(argv, hooks = {}) {
+    async run(argv, hooks = {}, options = {}) {
       let stdout = "";
       let stderr = "";
       const deps: Deps = {
@@ -136,14 +167,20 @@ export async function openRs0(prefix: string): Promise<Rs0> {
         stdout: { write: (chunk: string) => (stdout += chunk) },
         stderr: { write: (chunk: string) => (stderr += chunk) },
         stdin: Readable.from([]),
+        preApplyDump: { sink, retentionDays: DUMP_RETENTION_DAYS },
+        pendingDeletionWait: options.pendingDeletionWait ?? waitFor(90_000),
       };
       const code = await main(argv, deps);
       return { code, stdout, stderr };
     },
     ctx: () => ({ db: createCommandGuard(plain).db, database, mode: "dry-run" }),
     async close() {
-      await db.dropDatabase();
-      await client.close();
+      try {
+        await db.dropDatabase();
+        await client.close();
+      } finally {
+        await rm(dumpDir, { recursive: true, force: true });
+      }
     },
   };
 }
