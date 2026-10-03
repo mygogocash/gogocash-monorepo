@@ -1,6 +1,7 @@
 /**
  * ops-run: plan → digest → print, or plan → recompute → confirm → G4 →
- * apply → verify → draft ledger entry.
+ * apply → verify → draft ledger entry. A read-only check (#3013) is
+ * plan → digest → print → evaluate, and has no apply at all.
  *
  * Everything the run touches is injected through `Deps`, so tests drive it
  * in-process with a recording fake database and a fake G4 source. The real
@@ -24,7 +25,7 @@ import {
 import { describeG4, evaluateG4, type DrillEvidenceSource } from "./g4.ts";
 import { formatCounts, ledgerDraftProblems, renderLedgerDraft, type LedgerDraftInput } from "./ledger-draft.ts";
 import { TargetError, appNameFor, parseTarget, type Target } from "./target.ts";
-import type { Environment, OpsConnection, Step, StepContext } from "./types.ts";
+import type { CheckContext, CheckStep, Environment, OpsConnection, RegisteredStep, Step, StepContext } from "./types.ts";
 
 export const EXIT = {
   OK: 0,
@@ -33,6 +34,8 @@ export const EXIT = {
   DIGEST_MISMATCH: 3,
   G4_REFUSED: 4,
   VERIFY_FAILED: 5,
+  /** A read-only check ran and a target is not met. Nothing was written. */
+  CHECK_FAILED: 6,
 } as const;
 
 export interface Writer {
@@ -42,7 +45,7 @@ export interface Writer {
 export interface StepRegistry {
   /** Sorted. */
   readonly ids: readonly string[];
-  get(id: string): Step | undefined;
+  get(id: string): RegisteredStep | undefined;
 }
 
 export interface Deps {
@@ -59,9 +62,31 @@ export interface Deps {
 }
 
 const STEP_FUNCTIONS = ["plan", "apply", "verify", "counts"] as const;
+const CHECK_FUNCTIONS = ["plan", "evaluate", "counts"] as const;
+/** Fields that would give a check a write path or an irreversible flag. */
+const CHECK_FORBIDDEN = ["apply", "verify", "appliedCounts", "requiresPreApplyDump"] as const;
 
-export function createRegistry(steps: readonly Step[]): StepRegistry {
-  const byId = new Map<string, Step>();
+function isCheck(step: RegisteredStep): step is CheckStep {
+  return (step as { kind?: unknown }).kind === "check";
+}
+
+/** A check must have no apply path at all, so main() can never move the guard into the apply phase for it. */
+function checkProblems(check: CheckStep): string | null {
+  for (const name of CHECK_FUNCTIONS) {
+    if (typeof check[name] !== "function") return `${name} must be a function`;
+  }
+  const fields = check as unknown as Record<string, unknown>;
+  for (const name of CHECK_FORBIDDEN) {
+    if (fields[name] !== undefined) return `is a read-only check and must not define ${name}`;
+  }
+  if (check.acceptsPostApply !== undefined && typeof check.acceptsPostApply !== "boolean") {
+    return "acceptsPostApply must be a boolean when present";
+  }
+  return null;
+}
+
+export function createRegistry(steps: readonly RegisteredStep[]): StepRegistry {
+  const byId = new Map<string, RegisteredStep>();
   for (const step of steps) {
     if (typeof step.id !== "string" || !STEP_ID_PATTERN.test(step.id)) {
       throw new Error("step registry: a step id must be lower-case kebab, at most 48 characters");
@@ -72,6 +97,15 @@ export function createRegistry(steps: readonly Step[]): StepRegistry {
     }
     if (typeof step.summary !== "string" || step.summary.trim() === "") {
       throw new Error(`step registry: ${step.id} needs a summary`);
+    }
+    if (isCheck(step)) {
+      const problem = checkProblems(step);
+      if (problem !== null) throw new Error(`step registry: ${step.id} ${problem}`);
+      byId.set(step.id, step);
+      continue;
+    }
+    if ((step as { kind?: unknown }).kind !== undefined) {
+      throw new Error(`step registry: ${step.id} kind must be "check" or absent`);
     }
     for (const name of STEP_FUNCTIONS) {
       if (typeof step[name] !== "function") throw new Error(`step registry: ${step.id} ${name} must be a function`);
@@ -139,9 +173,19 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     return EXIT.USAGE;
   }
 
+  // Before --apply and before connecting: the flag only changes what a check
+  // judges, so it must never be silently ignored by a step or another check.
+  if (options.postApply && !(isCheck(step) && step.acceptsPostApply === true)) {
+    err(`ops-run: --post-apply applies only to a read-only check that accepts it; ${step.id} does not.`);
+    return EXIT.USAGE;
+  }
   if (options.dryRunOverride) err("ops-run: --dry-run overrides --apply; nothing will be written.");
   let apply: ApplyArgs | null = null;
   if (options.apply) {
+    if (isCheck(step)) {
+      err(`ops-run: Refusing to apply: ${step.id} is a read-only check and has no apply. Run it without --apply.`);
+      return EXIT.USAGE;
+    }
     const checked = applyArgs(options, step);
     if (typeof checked === "string") {
       err(`ops-run: Refusing to apply: ${checked}`);
@@ -179,7 +223,9 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
   const ctx: StepContext = { db: guard.db, database: target.database, mode: apply === null ? "dry-run" : "apply" };
   let phase = "plan";
   try {
-    const plan = await step.plan(ctx);
+    const plan = isCheck(step)
+      ? await step.plan({ ...ctx, postApply: options.postApply } satisfies CheckContext)
+      : await step.plan(ctx);
     phase = "G4 read";
     const g4 = await evaluateG4(deps.g4, deps.now());
     phase = "digest";
@@ -199,7 +245,7 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     });
     const preCounts = step.counts(plan);
 
-    out(`ops-run ${step.id} v${step.version} (${ctx.mode})`);
+    out(`ops-run ${step.id} v${step.version} (${isCheck(step) ? "check" : ctx.mode})`);
     out(`summary: ${step.summary}`);
     out(`target: ${target.fingerprint}`);
     out(`image_sha: ${imageSha}`);
@@ -210,6 +256,20 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     out(prettyJson(plan));
     out(`counts: ${formatCounts(preCounts)}`);
     out(`plan_digest: ${digest}`);
+
+    if (isCheck(step)) {
+      // The guard stayed in the read phase for the whole run: a check has no
+      // apply, so nothing above or here can send a write.
+      phase = "check";
+      const verdict = step.evaluate(plan);
+      out(`check: ${verdict.ok ? "PASS" : "FAIL"}`);
+      for (const note of verdict.notes) out(`check: note: ${note}`);
+      for (const reason of verdict.reasons) out(`check: ${reason}`);
+      out(`check: read-only; no write command was sent (${guard.sent.reads} read commands).`);
+      if (verdict.ok) return EXIT.OK;
+      err(`ops-run: ${step.id} check FAILED: ${verdict.reasons.join(" ") || "the check gave no reason."} Nothing was written.`);
+      return EXIT.CHECK_FAILED;
+    }
 
     if (apply === null) {
       out(`dry-run: no write command was sent (${guard.sent.reads} read commands).`);

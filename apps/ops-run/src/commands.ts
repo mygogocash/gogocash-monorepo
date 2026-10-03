@@ -14,6 +14,10 @@
  * a read and still encode as `$merge`, `$out` or another command. The guard
  * therefore encodes the command, decodes it again, classifies the decoded
  * copy and sends that copy, so the classified document is the sent document.
+ *
+ * The server's own `local` and `config` databases get no allowlist of command
+ * names at all: only the fixed reads built below, matched byte for byte, so a
+ * wider projection, another sort or another collection is refused there.
  */
 import { BSON } from "mongodb";
 
@@ -43,6 +47,68 @@ const WRITE_COMMANDS: ReadonlyMap<string, DatabaseName> = new Map<string, Databa
   ["replSetResizeOplog", "admin"],
   ["setClusterParameter", "admin"],
 ]);
+
+/**
+ * Bounds each read on `local` and `config`. The oplog edge reads return at
+ * once; the pre-image read scans its collection, and oplog-window reports a
+ * timeout there as an unknown age rather than halting.
+ */
+export const SERVER_READ_MAX_TIME_MS = 60_000;
+
+/**
+ * The first (`order` 1) or last (-1) oplog entry, timestamp only, for the
+ * oplog-window check. The oplog's `$natural` order is insertion order, so each
+ * read returns one entry without scanning.
+ */
+export function oplogEdgeRead(order: 1 | -1): CommandDocument {
+  return {
+    find: "oplog.rs",
+    filter: {},
+    projection: { _id: 0, ts: 1 },
+    sort: { $natural: order },
+    limit: 1,
+    singleBatch: true,
+    maxTimeMS: SERVER_READ_MAX_TIME_MS,
+  };
+}
+
+/**
+ * The oldest change stream pre-image, timestamp only, for the oplog-window
+ * check. The projection returns `_id.ts` as `ts`, never `preImage`. The
+ * collection is clustered by `{nsUUID, ts, applyOpsIndex}`, so its natural
+ * order is oldest-first per collection, not overall: finding the oldest across
+ * collections is one collection scan with a top-1 sort (explain on 8.0.28:
+ * COLLSCAN, then SORT with limitAmount 1), bounded by maxTimeMS. Its result is
+ * reported, never judged, so a timeout costs the age and not the verdict.
+ */
+export function oldestPreImageRead(): CommandDocument {
+  return {
+    find: "system.preimages",
+    filter: {},
+    projection: { _id: 0, ts: "$_id.ts" },
+    sort: { "_id.ts": 1 },
+    limit: 1,
+    singleBatch: true,
+    maxTimeMS: SERVER_READ_MAX_TIME_MS,
+  };
+}
+
+/** The encoded form of every command allowed on the server's own databases. */
+const SERVER_DATABASE_READS: ReadonlyMap<string, readonly Uint8Array[]> = new Map([
+  ["local", [oplogEdgeRead(1), oplogEdgeRead(-1)].map((doc) => BSON.serialize(doc, { ignoreUndefined: false }))],
+  ["config", [BSON.serialize(oldestPreImageRead(), { ignoreUndefined: false })]],
+]);
+
+/** True when `doc` encodes to exactly one of `allowed`. */
+function isExactRead(doc: CommandDocument, allowed: readonly Uint8Array[]): boolean {
+  let bytes: Uint8Array;
+  try {
+    bytes = BSON.serialize(doc, { ignoreUndefined: false });
+  } catch {
+    return false;
+  }
+  return allowed.some((candidate) => Buffer.compare(candidate, bytes) === 0);
+}
 
 export type CommandKind = "read" | "write" | "forbidden";
 
@@ -93,6 +159,12 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
   const first = Object.keys(doc)[0];
   if (first === undefined) return forbidden("(empty)", "a command needs a name");
   const name = COMMAND_NAME.test(first) ? first : "(unnamed)";
+  const serverReads = SERVER_DATABASE_READS.get(database);
+  if (serverReads !== undefined) {
+    return isExactRead(doc, serverReads)
+      ? { kind: "read", name, reason: null }
+      : forbidden(name, `only the oplog-window reads may run on the ${database} database`);
+  }
   if (database !== "target" && database !== "admin") return forbidden(name, "unknown database");
 
   if (READ_COMMANDS.has(name)) {
