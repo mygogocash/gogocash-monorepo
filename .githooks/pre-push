@@ -208,6 +208,9 @@ else
   touched '^apps/api/' && API=1
   # An api parity spec pins the ops-run purge manifest to the reviewed API script (#3042).
   touched '^apps/ops-run/manifests/' && API=1
+  # An api contract spec runs the Solana preview-env generator (and the file
+  # helpers it imports) and loads its output into the rail config loader.
+  touched '^scripts/\(solana-preview-env\|solana-keypair-to-env\)\.mjs$' && API=1
   touched '^apps/app/' && APP=1
   # An app test pins the disposition register's notice rows to the live notice (#3027).
   touched '^docs/migration/notice-section6\.json$' && APP=1

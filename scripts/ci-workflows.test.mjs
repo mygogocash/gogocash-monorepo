@@ -783,6 +783,33 @@ test('the Solana keypair converter stays registered in the delivery suite', () =
   );
 });
 
+test('the Solana preview-env generator stays registered, and its api contract spec runs on a change', () => {
+  // The generator writes the preview rail settings railway-apply-secrets.sh
+  // applies. Its node test must stay in the delivery suite, and
+  // apps/api/src/withdraw/solana/solana-preview-env.contract.spec.ts (which
+  // runs it and loads its output into the rail config loader) must run when
+  // the generator or the file helpers it imports change: in CI (the api
+  // filter's scripts/**/*.mjs) and in pre-push (API=1).
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(
+    manifest.scripts['test:delivery-scripts'],
+    /(?:^|\s)scripts\/solana-preview-env\.test\.mjs(?:\s|$)/,
+  );
+  const api = /^\s{12}api:\n((?:\s{14}.*\n)+)/m.exec(read(CI));
+  assert.ok(api, 'ci.yml must define an api path filter');
+  assert.match(api[1], /^\s+- 'scripts\/\*\*\/\*\.mjs'$/m);
+  const hook = stripComments(read(PRE_PUSH));
+  const rule = /^\s*touched '(\^scripts\/[^']+)' && API=1\s*$/m.exec(hook);
+  assert.ok(rule, 'pre-push must set API=1 for the Solana preview-env scripts');
+  for (const file of ['scripts/solana-preview-env.mjs', 'scripts/solana-keypair-to-env.mjs']) {
+    // The hook's own `touched` helper: grep -q over the changed paths.
+    const grep = spawnSync('grep', ['-q', rule[1]], { input: `${file}\n` });
+    assert.equal(grep.status, 0, `${file} must set API=1 in pre-push`);
+  }
+  const unrelated = spawnSync('grep', ['-q', rule[1]], { input: 'scripts/solana-preview-env.test.mjs\n' });
+  assert.notEqual(unrelated.status, 0, 'the rule must not match the node test');
+});
+
 test('the disposition register lint stays registered in the delivery suite', () => {
   // #3027: the lint is what stops a sensitive contract path from reaching the
   // target Postgres without a register row (plan §3.1), so it must run in CI
