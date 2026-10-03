@@ -19,7 +19,7 @@
 #   against the signed Ubuntu and PGDG indexes. The PGDG signing key is not
 #   fetched from the web: it is taken from Ubuntu's own postgresql-common
 #   package (apt-get download verifies it against the signed Ubuntu index),
-#   and its fingerprint must equal PGDG_KEY_FINGERPRINT before apt trusts it;
+#   and its fingerprint must equal PGDG_SIGNER_FINGERPRINT before apt trusts it;
 # - npm installs the three workspaces' non-dev packages from the lockfile,
 #   with lifecycle scripts off. That is about 40 packages, more than the
 #   loader's runtime closure, because npm keeps packages that other
@@ -67,7 +67,7 @@ FROM mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a9
 ARG PSQL_VERSION=17.11-1.pgdg24.04+1
 # The PGDG archive signing key (key id ACCC4CF8), as published at
 # https://www.postgresql.org/download/linux/ubuntu/.
-ARG PGDG_KEY_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+ARG PGDG_SIGNER_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
 
 RUN set -eu; \
     . /etc/os-release; \
@@ -84,7 +84,7 @@ RUN set -eu; \
     key="$work/root/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"; \
     mkdir -m 700 "$work/gnupg"; \
     fpr="$(GNUPGHOME="$work/gnupg" gpg --batch --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10; exit }')"; \
-    [ "$fpr" = "${PGDG_KEY_FINGERPRINT}" ]; \
+    [ "$fpr" = "${PGDG_SIGNER_FINGERPRINT}" ]; \
     install -d -m 0755 /usr/share/postgresql-common/pgdg; \
     install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc; \
     echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
