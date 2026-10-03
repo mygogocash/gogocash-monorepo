@@ -67,7 +67,11 @@ export interface Writer {
 }
 
 export interface Deps<Batch, Group> {
-  /** Read for SYNC_BRIDGE_MONGO_URI and SYNC_BRIDGE_PG_URL only. */
+  /**
+   * Read for SYNC_BRIDGE_MONGO_URI, SYNC_BRIDGE_PG_URL and
+   * NODE_TLS_REJECT_UNAUTHORIZED only. Pass the real process environment: a
+   * filtered copy would skip the PG_TLS_VERIFY_DISABLED check.
+   */
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly stdout: Writer;
   readonly stderr: Writer;

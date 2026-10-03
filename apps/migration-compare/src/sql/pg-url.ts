@@ -1,6 +1,8 @@
 // The startup guard on the Postgres connection string (#3024, G3: every
-// client asserts sslmode=verify-full). It follows parsePgUrl in
-// apps/sync-bridge/src/config.ts and is stricter: the URL must be postgres://
+// client asserts sslmode=verify-full). parsePgUrl in
+// apps/sync-bridge/src/config.ts applies the same rules (a deliberate copy,
+// pinned by apps/sync-bridge/test/pg-url-copy.test.ts) plus its own single-host
+// and explicit-database rules. The URL must be postgres://
 // or postgresql:// without a fragment, carry only the TLS query parameters,
 // none of them twice, and set sslmode to exactly verify-full, so the driver
 // verifies both the server certificate and the host name.

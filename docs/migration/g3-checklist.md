@@ -130,20 +130,19 @@ sets `sslmode=verify-full`. The refusal names the variable and the rule, never
 the URL or any part of it. The founder's psql sets the same mode in its
 conninfo.
 
-| Client                   | Issue | Where it asserts                                                                                                                                                                                                                                           | Refusal                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------ | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/sync-bridge`       | #3020 | `parsePgUrl` in [`apps/sync-bridge/src/config.ts`](../../apps/sync-bridge/src/config.ts), called through `parseConfig` before any connection. Tests: [`apps/sync-bridge/test/config.test.ts`](../../apps/sync-bridge/test/config.test.ts)                  | `SYNC_BRIDGE_PG_URL` without `sslmode=verify-full`: code `PG_URL_SSLMODE`, exit 2. It does not yet have the three stricter checks in the next row; see the gaps below                                                                                                                                                                                           |
-| `apps/migration-compare` | #3017 | `verifiedPgUrlFromEnv` in `apps/migration-compare/src/sql/pg-url.ts`, called by `main()` in `apps/migration-compare/src/main.ts` before any connection. Tests: `apps/migration-compare/test/pg-url.test.ts` and `apps/migration-compare/test/main.test.ts` | `COMPARE_PG_URL` without `sslmode=verify-full`: code `PG_URL_SSLMODE`, exit 2. Also exit 2 (`PG_URL_INVALID`) for an encoded parameter name, a space, control character or malformed percent escape anywhere in the URL, or a relative `sslrootcert`, `sslcert` or `sslkey`; and exit 2 (`PG_TLS_VERIFY_DISABLED`) when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set |
-| The founder's psql       | #3024 | The step 4 conninfo (`sslmode=verify-full sslrootcert=system`)                                                                                                                                                                                             | The connection fails when the certificate or host name does not verify; never retry with a weaker sslmode                                                                                                                                                                                                                                                       |
-| `migration-loader`       | #3022 | Not on main. It owns the same assertion when it is built                                                                                                                                                                                                   | Not built                                                                                                                                                                                                                                                                                                                                                       |
+| Client                   | Issue | Where it asserts                                                                                                                                                                                                                                                                                                               | Refusal                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/sync-bridge`       | #3020 | `parsePgUrl` in [`apps/sync-bridge/src/config.ts`](../../apps/sync-bridge/src/config.ts), called through `parseConfig` before any connection. Tests: [`apps/sync-bridge/test/config.test.ts`](../../apps/sync-bridge/test/config.test.ts) and [`apps/sync-bridge/test/main.test.ts`](../../apps/sync-bridge/test/main.test.ts) | `SYNC_BRIDGE_PG_URL` without `sslmode=verify-full`: code `PG_URL_SSLMODE`, exit 2. Also exit 2 (`PG_URL_INVALID`) for an encoded parameter name, a space, control character or malformed percent escape anywhere in the URL, or a relative `sslrootcert`, `sslcert` or `sslkey`; and exit 2 (`PG_TLS_VERIFY_DISABLED`) when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set |
+| `apps/migration-compare` | #3017 | `verifiedPgUrlFromEnv` in `apps/migration-compare/src/sql/pg-url.ts`, called by `main()` in `apps/migration-compare/src/main.ts` before any connection. Tests: `apps/migration-compare/test/pg-url.test.ts` and `apps/migration-compare/test/main.test.ts`                                                                     | `COMPARE_PG_URL` without `sslmode=verify-full`: code `PG_URL_SSLMODE`, exit 2. Also exit 2 (`PG_URL_INVALID`) for an encoded parameter name, a space, control character or malformed percent escape anywhere in the URL, or a relative `sslrootcert`, `sslcert` or `sslkey`; and exit 2 (`PG_TLS_VERIFY_DISABLED`) when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set     |
+| The founder's psql       | #3024 | The step 4 conninfo (`sslmode=verify-full sslrootcert=system`)                                                                                                                                                                                                                                                                 | The connection fails when the certificate or host name does not verify; never retry with a weaker sslmode                                                                                                                                                                                                                                                           |
+| `migration-loader`       | #3022 | Not on main. It owns the same assertion when it is built                                                                                                                                                                                                                                                                       | Not built                                                                                                                                                                                                                                                                                                                                                           |
 
 `sslrootcert=system` belongs to the psql row only. It is a libpq keyword
 (libpq 16 or later); node-postgres reads `sslrootcert` as a file path relative
 to the working directory, so in a service URL it fails to connect, or trusts a
 file that happens to be called `system`. The two services use Node's default
 trust store when the URL has no `sslrootcert`, or an absolute CA file path when
-it has one. migration-compare refuses a relative path; sync-bridge does not
-yet.
+it has one. Both services refuse a relative path.
 
 The test-only Postgres tiers (`npm run test:pg`, which read
 `SYNC_BRIDGE_TEST_PG_URL` and `COMPARE_TEST_PG_URL`) call the database adapters
@@ -152,27 +151,22 @@ server. Neither service has a flag or variable of its own that skips the
 checks. The process environment can still weaken TLS: with
 `sslmode=verify-full`, node-postgres passes no `rejectUnauthorized` setting to
 Node, so `NODE_TLS_REJECT_UNAUTHORIZED=0` turns certificate verification off
-for every connection in that process. migration-compare refuses to start with
-it set; sync-bridge does not yet check it.
+for every connection in that process. Both services refuse to start with it
+set.
 
-**Known sync-bridge gaps (follow-up to #3024, not yet fixed).** `parsePgUrl`
-decodes parameter names before it checks them. When the URL also holds a space
-or a malformed percent escape (for example in the password), node-postgres
-re-encodes the string first and reads an encoded name such as `ssl%6Dode`
-literally, finds no `sslmode` and connects without TLS, although the check
-passed. It also accepts a relative `sslrootcert` (including `system`) and does
-not check `NODE_TLS_REJECT_UNAUTHORIZED`. The fix ports the migration-compare
-checks to `parsePgUrl`. Until it lands, the founder checks the sync-bridge
-setting by hand when it is first set.
+The two services enforce the same rules from two separate copies:
+`parsePgUrl` in `apps/sync-bridge/src/config.ts` and `verifiedPgUrlFromEnv` in
+`apps/migration-compare/src/sql/pg-url.ts`. The workspaces never import each
+other, so a change to one is made to both in the same PR.
+[`apps/sync-bridge/test/pg-url-copy.test.ts`](../../apps/sync-bridge/test/pg-url-copy.test.ts)
+enforces this: it reads the migration-compare file as text and fails when the
+shared constants or the order of the shared checks differ, and `ci.yml` and
+`pre-push` run the sync-bridge suite when either file changes. Moving the rules
+into a shared package is a later refactor.
 
 - [ ] At the reviewed commit, `npm run test -w @gogocash/sync-bridge` and
       `npm run test -w @gogocash/migration-compare` pass. Both suites hold the
       refusal tests named above.
-- [ ] Until the sync-bridge follow-up lands, whoever sets `SYNC_BRIDGE_PG_URL`
-      confirms, without printing it, that every query parameter name is
-      written unencoded, that a password holding a space or a `%` is
-      percent-encoded, that `sslrootcert` is absent or an absolute path, and
-      that the service environment does not set `NODE_TLS_REJECT_UNAUTHORIZED`.
 
 Any later Postgres client adds a row to this table and ships the same
 assertion, with the migration-compare checks, before it first connects to

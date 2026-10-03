@@ -1999,6 +1999,9 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   const filter = /^\s{12}syncBridge:\n((?:\s{14}.*\n)+)/m.exec(ci);
   assert.ok(filter, 'ci.yml must define a syncBridge path filter');
   assert.match(filter[1], /- 'apps\/sync-bridge\/\*\*'/);
+  // test/pg-url-copy.test.ts pins the bridge's copy of the migration-compare
+  // Postgres URL rules (#3024), so a change to that file runs it too.
+  assert.match(filter[1], /- 'apps\/migration-compare\/src\/sql\/pg-url\.ts'/);
 
   const job = jobBlock(ci, 'sync-bridge');
   assert.match(job, /name: sync-bridge · typecheck \+ tests/);
@@ -2025,6 +2028,7 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   assert.ok(init > 0, 'pre-push must initialise SYNC_BRIDGE=0');
   for (const rule of [
     "touched '^apps/sync-bridge/' && SYNC_BRIDGE=1",
+    "touched '^apps/migration-compare/src/sql/pg-url\\.ts$' && SYNC_BRIDGE=1",
     "touched '^packages/data-model/' && SYNC_BRIDGE=1",
     "touched '^packages/db/' && SYNC_BRIDGE=1",
     "touched '^packages/money/' && SYNC_BRIDGE=1",
