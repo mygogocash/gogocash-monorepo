@@ -117,6 +117,21 @@ touched '^scripts/check-migration-ledger\.mjs$' && OPS_RUN=1
 touched '^packages/tsconfig/' && OPS_RUN=1
 touched "$ROOT_CONFIG" && OPS_RUN=1
 
+# The D0 census engine (#3029). Its tests run over a synthetic archive and
+# import, by relative path, the raw-BSON walker and archive reader
+# (packages/data-model), the float classifier (packages/money),
+# validateContract and the code contracts (packages/db), the money field
+# inventory and the mycashback link resolver, so a change to any of them
+# re-runs them too.
+MIGRATION_SCRIPTS=0
+touched '^scripts/migration/' && MIGRATION_SCRIPTS=1
+touched '^packages/data-model/' && MIGRATION_SCRIPTS=1
+touched '^packages/money/' && MIGRATION_SCRIPTS=1
+touched '^packages/db/' && MIGRATION_SCRIPTS=1
+touched '^apps/api/scripts/money-field-inventory\.ts$' && MIGRATION_SCRIPTS=1
+touched '^apps/api/src/user/mycashback-link\.ts$' && MIGRATION_SCRIPTS=1
+touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1
+
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs
 # the same suite (CI / delivery scripts · guards), but this local gate fails
@@ -265,6 +280,10 @@ fi
 if [ "$OPS_RUN" = 1 ]; then
   run 'ops  · ops-run typecheck' npm run typecheck -w @gogocash/ops-run
   run 'ops  · ops-run tests'     npm run test -w @gogocash/ops-run
+fi
+
+if [ "$MIGRATION_SCRIPTS" = 1 ]; then
+  run 'repo · migration census' npm run test:migration-scripts
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
