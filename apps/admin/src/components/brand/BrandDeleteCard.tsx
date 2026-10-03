@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ControlButton } from "@/components/ui/control/Control";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -46,23 +46,29 @@ export default function BrandDeleteCard({
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // Only the latest check may write state: Cancel then Delete brand… again
+  // must not let an earlier, slower check enable Delete early.
+  const checkId = useRef(0);
 
   const startDelete = async () => {
     setError(null);
     setWarnings([]);
     setStep("confirm");
     if (!loadWarnings) return;
+    const id = ++checkId.current;
     setChecking(true);
     try {
       const result = await loadWarnings();
-      setWarnings(result.warnings ?? []);
+      if (id === checkId.current) setWarnings(result.warnings ?? []);
     } catch {
       // The warning is advice, not a block: say it could not be checked.
-      setWarnings([
-        `Could not check whether a grouping moved links out of ${brandName}. If one did, undoing it after this delete leaves those links where they are.`,
-      ]);
+      if (id === checkId.current) {
+        setWarnings([
+          `Could not check whether a grouping moved links out of ${brandName}. If one did, undoing it after this delete leaves those links where they are.`,
+        ]);
+      }
     } finally {
-      setChecking(false);
+      if (id === checkId.current) setChecking(false);
     }
   };
 

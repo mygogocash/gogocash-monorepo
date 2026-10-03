@@ -636,6 +636,10 @@ describe('API route inventory', () => {
     //   The inventory is static metadata and cannot read the flag, so the
     //   route stays counted `public`, which is its default (flag unset) and
     //   the conservative answer. No count moves.
+    // 2026-10-03: #2875 adds GET /brand/{id}/delete-warnings (+1 path, +1
+    //   total, +1 role_gated), `support` with brands:manage like DELETE
+    //   /brand/{id}. Read only: it warns that a brand emptied by a grouping
+    //   move can no longer be restored exactly by that grouping's Undo.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -645,12 +649,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 621,
+      total: 622,
       controllers: 101,
-      paths: 537,
+      paths: 538,
       public: 96,
       authenticated: 136,
-      role_gated: 382,
+      role_gated: 383,
       partner_scoped: 1,
       internal: 6,
     });
