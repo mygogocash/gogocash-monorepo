@@ -456,7 +456,8 @@ export function createSpendStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       borderWidth: 1,
       justifyContent: "center",
-      minHeight: 36,
+      // 44, not 36: the denied panel's way out (#2669, UI_DESIGN_SYSTEM §1).
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.sm,
     },
     slipOpenSettingsText: {
