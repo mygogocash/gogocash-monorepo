@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { Types } from 'mongoose';
+
 import {
   parseGovernanceAuditOptions,
   renderGovernanceAudit,
@@ -128,6 +130,7 @@ function bsonType(value: unknown): string {
     return Number.isInteger(value) ? 'int' : 'double';
   if (typeof value === 'boolean') return 'bool';
   if (value instanceof Date) return 'date';
+  if (value instanceof Types.ObjectId) return 'objectId';
   if (Array.isArray(value)) return 'array';
   return 'object';
 }
@@ -171,6 +174,22 @@ function evaluate(doc: Doc, expression: unknown): unknown {
     }
     case '$type':
       return bsonType(evaluate(doc, argument));
+    case '$convert': {
+      // Only `to: 'objectId'`, as mongod 8.0.28 applies it: an ObjectId is
+      // kept, a 24-hex string in either letter case converts, null or a
+      // missing input yields onNull, and anything else yields onError.
+      const { input, to, onError, onNull } = argument as Doc;
+      if (to !== 'objectId' || !('onError' in (argument as Doc))) {
+        throw new Error('fake Mongo: $convert needs to objectId and onError');
+      }
+      const value = evaluate(doc, input);
+      if (value === MISSING || value === null) return evaluate(doc, onNull);
+      if (value instanceof Types.ObjectId) return value;
+      if (typeof value === 'string' && /^[0-9a-fA-F]{24}$/.test(value)) {
+        return new Types.ObjectId(value.toLowerCase());
+      }
+      return evaluate(doc, onError);
+    }
     case '$eq':
     case '$ne': {
       const [left, right] = argument as [unknown, unknown];
@@ -229,7 +248,10 @@ function runPipeline(rows: readonly Doc[], pipeline: readonly Doc[]): Doc[] {
       for (const doc of docs) {
         const raw = evaluate(doc, idExpression);
         const id = raw === MISSING ? null : raw;
-        const key = JSON.stringify(id);
+        // Mongo groups on the BSON value, type included. An ObjectId and its
+        // hex string serialise to the same JSON, so key on the type as well,
+        // or the fake would merge two values that Mongo keeps apart.
+        const key = `${bsonType(id)}:${JSON.stringify(id)}`;
         const group = groups.get(key) ?? { _id: id };
         for (const field of Object.keys(accumulators)) {
           group[field] = ((group[field] as number | undefined) ?? 0) + 1;
@@ -402,12 +424,23 @@ function myCashbackRows(): Doc[] {
   );
 }
 
+/** Fixed, synthetic link ids. The schema types the field `[ObjectId]`. */
+const LINKED_HEX = [
+  '6510000000000000000000a7',
+  '6510000000000000000000a8',
+  '6510000000000000000000a9',
+] as const;
+
+function linkedId(index: number): Types.ObjectId {
+  return new Types.ObjectId(LINKED_HEX[index]);
+}
+
 function userRows(): Doc[] {
   return [
-    { _id: 'u1', mycashback_linked_ids: ['mcb-07', 'mcb-08'] },
+    { _id: 'u1', mycashback_linked_ids: [linkedId(0), linkedId(1)] },
     { _id: 'u2', mycashback_linked_ids: [] },
     { _id: 'u3' },
-    { _id: 'u4', mycashback_linked_ids: ['mcb-09'] },
+    { _id: 'u4', mycashback_linked_ids: [linkedId(2)] },
   ];
 }
 
@@ -435,6 +468,9 @@ const VALUE_FREE_KEYS = new Set([
   'totalRecords',
   'totalLinkedAccounts',
   'unlinkedRecords',
+  'linkedIdTypeDistribution',
+  'objectId',
+  'string',
   'withdrawalPasswordDistribution',
   'nullOrEmpty',
   'bcryptHash',
@@ -541,6 +577,113 @@ describe('usermycashbacks governance audit', () => {
     });
   });
 
+  describe('linked accounts (#3180)', () => {
+    it('given one user holding the same id twice > then it is one linked account', async () => {
+      // Counting array elements let a duplicate raise totalLinkedAccounts
+      // and lower unlinkedRecords.
+      const db = fakeDb({
+        usermycashbacks: myCashbackRows(),
+        users: [
+          { _id: 'u1', mycashback_linked_ids: [linkedId(0), linkedId(0)] },
+          { _id: 'u2', mycashback_linked_ids: [linkedId(1)] },
+        ],
+      });
+      const summary = await runMyCashbackGovernanceAudit(db);
+
+      expect(summary.totalLinkedAccounts).toBe(2);
+      expect(summary.unlinkedRecords).toBe(15);
+    });
+
+    it('given one account held as an ObjectId and as hex strings in any case > then it is one linked account', async () => {
+      // The resolver treats an ObjectId and its 24-hex string in any letter
+      // case as one account, so the audit must count it once, whether one
+      // user or two hold the variants. Elements the resolver drops are not
+      // accounts at all.
+      const x = linkedId(0);
+      const db = fakeDb({
+        usermycashbacks: myCashbackRows(),
+        users: [
+          {
+            _id: 'u1',
+            mycashback_linked_ids: [
+              x,
+              x.toHexString(),
+              x.toHexString().toUpperCase(),
+            ],
+          },
+          { _id: 'u2', mycashback_linked_ids: [LINKED_HEX[0].toUpperCase()] },
+          { _id: 'u3', mycashback_linked_ids: ['mcb-07', null] },
+        ],
+      });
+      const summary = await runMyCashbackGovernanceAudit(db);
+
+      expect(summary.totalLinkedAccounts).toBe(1);
+      expect(summary.unlinkedRecords).toBe(16);
+    });
+
+    it('given a value held twice > then the type distribution counts each held element', async () => {
+      // The distribution counts held elements, not distinct values, so a
+      // repeat shows here while totalLinkedAccounts counts the account once.
+      const db = fakeDb({
+        usermycashbacks: myCashbackRows(),
+        users: [
+          { _id: 'u1', mycashback_linked_ids: [linkedId(0), linkedId(0)] },
+        ],
+      });
+      const summary = await runMyCashbackGovernanceAudit(db);
+
+      expect(summary.totalLinkedAccounts).toBe(1);
+      expect(summary.linkedIdTypeDistribution).toEqual({
+        objectId: 2,
+        string: 0,
+        null: 0,
+        other: 0,
+      });
+    });
+
+    it('given link ids of several BSON types > then each type is counted', async () => {
+      // The unique index compares BSON values, so an ObjectId and its hex
+      // string (in any case) are different keys to it. The distribution is
+      // the value-free signal that such a representation exists.
+      const x = linkedId(0);
+      const db = fakeDb({
+        usermycashbacks: myCashbackRows(),
+        users: [
+          {
+            _id: 'u1',
+            mycashback_linked_ids: [x, x.toHexString().toUpperCase(), null, 42],
+          },
+        ],
+      });
+      const summary = await runMyCashbackGovernanceAudit(db);
+
+      expect(summary.linkedIdTypeDistribution).toEqual({
+        objectId: 1,
+        string: 1,
+        null: 1,
+        other: 1,
+      });
+      // The ObjectId and its upper-case string are one account, and the null
+      // and the number are not accounts, as the resolver reads them.
+      expect(summary.totalLinkedAccounts).toBe(1);
+    });
+  });
+
+  describe('fake Mongo fidelity', () => {
+    it('given an ObjectId and its lower-case hex string > then a $group on the raw value keeps them apart, as mongod 8.0.28 does', async () => {
+      // Mongo groups on the BSON value, type included. Both values serialise
+      // to the same JSON, so a fake keyed on JSON alone would merge them.
+      const x = linkedId(0);
+      const db = fakeDb({ probe: [{ v: x }, { v: x.toHexString() }] });
+      const groups = await db
+        .collection('probe')
+        .aggregate([{ $group: { _id: '$v' } }])
+        .toArray();
+
+      expect(groups).toHaveLength(2);
+    });
+  });
+
   describe('value-free --json (plan §14.1)', () => {
     it('given the default --json payload > then every key is from the fixed vocabulary and every leaf is a count', async () => {
       const payload: unknown = JSON.parse(await render(['--json']));
@@ -590,6 +733,29 @@ describe('usermycashbacks governance audit', () => {
 
       for (const canary of Object.values(CANARY)) {
         expect(returned).not.toContain(JSON.stringify(canary).slice(1, -1));
+      }
+    });
+
+    it('given linked ids in users > then no link value is read out of the database or printed', async () => {
+      const db = fakeDb({
+        usermycashbacks: myCashbackRows(),
+        users: [
+          {
+            _id: 'u1',
+            mycashback_linked_ids: [linkedId(0), LINKED_HEX[1].toUpperCase()],
+          },
+          { _id: 'u2', mycashback_linked_ids: [LINKED_HEX[2]] },
+        ],
+      });
+      const outputs = [await render([], db), await render(['--json'], db)];
+      const seen = [JSON.stringify(db.returned), ...outputs].map((text) =>
+        text.toLowerCase(),
+      );
+
+      for (const hex of LINKED_HEX) {
+        for (const text of seen) {
+          expect(text).not.toContain(hex);
+        }
       }
     });
   });
@@ -643,6 +809,18 @@ describe('usermycashbacks governance audit', () => {
       expect(table).toContain('--- Buyer Token Posture ---');
       expect(table).toMatch(/hex_32\s*:?\s+2\b/);
       expect(table).toMatch(/other\s*:?\s+3\b/);
+    });
+
+    it('given the default table > then it reports the link representation counts', async () => {
+      const table = await render([]);
+      const [, after] = table.split('--- Link Representation (#3180) ---');
+      const section = (after ?? '').split('\n---')[0];
+
+      expect(after).toBeDefined();
+      expect(section).toMatch(/objectId:\s+3\n/);
+      expect(section).toMatch(/string:\s+0\n/);
+      expect(section).toMatch(/null:\s+0\n/);
+      expect(section).toMatch(/other:\s+0\n/);
     });
   });
 });

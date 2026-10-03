@@ -323,7 +323,7 @@ Contracts also record per path: the type set; the post-flip meaning of NULL; the
 - **Collation-ci unique** → `CREATE UNIQUE INDEX … ON money.withdraws (lower(tx_hash)) WHERE <translated partialFilterExpression>`, e.g. `tx_hash IS NOT NULL AND tx_hash <> ''` (plus `tx_hash__t = 2` if the census finds more than one type). lower() equals ICU strength 2 only for ASCII, so the census asserts ASCII hex; otherwise use a nondeterministic ICU collation.
 - **`mycashback_linked_ids`:**
   - The original array stays in its fidelity column, plus `_state`.
-  - `identity.mycashback_link_owner(mycashback_id text COLLATE "C" PRIMARY KEY CHECK (mycashback_id ~ '^[0-9a-f]{24}$'), user_id text COLLATE "C" NOT NULL)` holds each user's distinct valid ids, normalized as `new ObjectId(String(v)).toHexString()` to match the resolver (`mycashback-link.ts:60-75`).
+  - `identity.mycashback_link_owner(mycashback_id text COLLATE "C" PRIMARY KEY CHECK (mycashback_id ~ '^[0-9a-f]{24}$'), user_id text COLLATE "C" NOT NULL)` holds each user's distinct valid ids, normalized as `new ObjectId(String(v)).toHexString()` to match the resolver (`resolveLinkedMyCashbackIds` in `apps/api/src/user/mycashback-link.ts`).
   - This is deliberately stricter than Mongo for cross-type pairs, backed by the D0 (c) tickets, and is the only §4.1 exception.
   - Ported code catches SQLSTATE 23505.
 - **TTL:**

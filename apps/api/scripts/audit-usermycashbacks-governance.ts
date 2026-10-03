@@ -3,7 +3,16 @@
  *
  * Inspects:
  * 1. Total records in `usermycashbacks`.
- * 2. Active linked accounts in `users` (mycashback_linked_ids).
+ * 2. Linked accounts in `users` (mycashback_linked_ids), #3180:
+ *    - totalLinkedAccounts counts distinct accounts as the money-path
+ *      resolver reads them. An ObjectId and its 24-hex string in any letter
+ *      case are one account, and an element that is not a valid id is not
+ *      counted.
+ *    - linkedIdTypeDistribution counts how many held elements are each BSON
+ *      type. A repeated element counts each time it is held, so this total
+ *      can exceed totalLinkedAccounts. A non-zero `string` or `other` count
+ *      means the uniq_user_mycashback_linked_id index, which compares BSON
+ *      values, is not a complete one-owner guarantee for those elements.
  * 3. Distribution of `withdrawalPassword` formats (bcrypt, hash, plain, null)
  *    WITHOUT ever logging or exporting credential values.
  * 4. Balance holding distribution (how many hold nonzero balances vs empty).
@@ -192,10 +201,49 @@ function toBuyerTokenDistribution(
   return distribution;
 }
 
+/**
+ * BSON types of the elements held in `users.mycashback_linked_ids` (#3180),
+ * in report order. Each held element counts once, repeats included. The
+ * schema types the field `[ObjectId]`; every type other than the three named
+ * ones is counted as `other`.
+ */
+export const LINKED_ID_TYPES = ['objectId', 'string', 'null', 'other'] as const;
+
+export type LinkedIdTypeDistribution = Record<
+  (typeof LINKED_ID_TYPES)[number],
+  number
+>;
+
+/** Maps `$type` groups (type names and counts only) to the fixed keys. */
+function toLinkedIdTypeDistribution(
+  groups: readonly AuditDocument[],
+): LinkedIdTypeDistribution {
+  const distribution: LinkedIdTypeDistribution = {
+    objectId: 0,
+    string: 0,
+    null: 0,
+    other: 0,
+  };
+  for (const group of groups) {
+    const type = group._id;
+    const key =
+      type === 'objectId' || type === 'string' || type === 'null'
+        ? type
+        : 'other';
+    distribution[key] += Number(group.count);
+  }
+  return distribution;
+}
+
 export interface MyCashbackGovernanceSummary {
   totalRecords: number;
+  /**
+   * Distinct accounts held by users, on the canonical ObjectId the resolver
+   * uses; elements that are not a valid id are not counted (#3180).
+   */
   totalLinkedAccounts: number;
   unlinkedRecords: number;
+  linkedIdTypeDistribution: LinkedIdTypeDistribution;
   withdrawalPasswordDistribution: {
     nullOrEmpty: number;
     bcryptHash: number;
@@ -230,16 +278,52 @@ export async function runMyCashbackGovernanceAudit(
 
   const totalRecords = await collection.countDocuments();
 
-  // Find all active links
+  // Linked accounts, counted as resolveLinkedMyCashbackIds reads them (#3180):
+  // an ObjectId and its 24-hex string in any letter case convert to one
+  // ObjectId, so an account held twice (by one user or two, in any of those
+  // representations) counts once. An element that does not convert is not an
+  // account. Only the count leaves Mongo.
+  const linkedIdStages = [
+    { $match: { mycashback_linked_ids: { $exists: true, $ne: [] } } },
+    { $unwind: '$mycashback_linked_ids' },
+  ];
   const linkedAgg = await usersCollection
     .aggregate([
-      { $match: { mycashback_linked_ids: { $exists: true, $ne: [] } } },
-      { $unwind: '$mycashback_linked_ids' },
+      ...linkedIdStages,
+      {
+        $group: {
+          _id: {
+            $convert: {
+              input: '$mycashback_linked_ids',
+              to: 'objectId',
+              onError: null,
+              onNull: null,
+            },
+          },
+        },
+      },
+      { $match: { _id: { $ne: null } } },
       { $group: { _id: null, count: { $sum: 1 } } },
     ])
     .toArray();
   const totalLinkedAccounts = Number(linkedAgg[0]?.count ?? 0);
   const unlinkedRecords = Math.max(0, totalRecords - totalLinkedAccounts);
+
+  // The BSON type of every held link element, as type names and counts only.
+  // A repeated element counts each time it is held.
+  const linkedIdTypeDistribution = toLinkedIdTypeDistribution(
+    await usersCollection
+      .aggregate([
+        ...linkedIdStages,
+        {
+          $group: {
+            _id: { $type: '$mycashback_linked_ids' },
+            count: { $sum: 1 },
+          },
+        },
+      ])
+      .toArray(),
+  );
 
   // Credential format audit: sample patterns without pulling passwords into memory
   const nullOrEmpty = await collection.countDocuments({
@@ -284,6 +368,7 @@ export async function runMyCashbackGovernanceAudit(
     totalRecords,
     totalLinkedAccounts,
     unlinkedRecords,
+    linkedIdTypeDistribution,
     withdrawalPasswordDistribution: {
       nullOrEmpty,
       bcryptHash,
@@ -384,11 +469,18 @@ export function renderGovernanceAudit(
       `${`${bucket}:`.padEnd(34)}${summary.buyerTokenDistribution[bucket].toLocaleString()}`,
   );
   buyerTokenLines[buyerTokenLines.length - 1] += '\n';
+  const linkedIdTypeLines = LINKED_ID_TYPES.map(
+    (type) =>
+      `${`${type}:`.padEnd(34)}${summary.linkedIdTypeDistribution[type].toLocaleString()}`,
+  );
+  linkedIdTypeLines[linkedIdTypeLines.length - 1] += '\n';
   const lines = [
     '\n=== usermycashbacks Governance Audit (#2229) ===\n',
     `Total Records in Collection:      ${summary.totalRecords.toLocaleString()}`,
     `Active Linked Accounts in Users:  ${summary.totalLinkedAccounts.toLocaleString()}`,
     `Unlinked Legacy Records:          ${summary.unlinkedRecords.toLocaleString()}\n`,
+    '--- Link Representation (#3180) ---',
+    ...linkedIdTypeLines,
     '--- Withdrawal Password Posture ---',
     `Null / Empty / Unset:             ${summary.withdrawalPasswordDistribution.nullOrEmpty.toLocaleString()}`,
     `Bcrypt Hash ($2a/$2b):            ${summary.withdrawalPasswordDistribution.bcryptHash.toLocaleString()}`,
