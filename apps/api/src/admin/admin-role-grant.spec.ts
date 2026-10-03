@@ -55,11 +55,13 @@ describe('admin role grant ceiling (#3113)', () => {
     // Accountant ranks as viewer for route floors.
     expect(canGrantAdminRole('accountant', 'accountant')).toBe(false);
     expect(canGrantAdminRole('accountant', 'editor')).toBe(false);
+    expect(canGrantAdminRole('accountant', 'viewer')).toBe(false);
   });
 
-  it.each([undefined, null, '', 'custom-role-id'])(
+  it.each([undefined, null, '', ' superadmin', 'custom-role-id'])(
     'fails closed for an actor role of %p',
     (actor) => {
+      expect(canGrantAdminRole(actor, 'viewer')).toBe(false);
       expect(canGrantAdminRole(actor, 'editor')).toBe(false);
       expect(canGrantAdminRole(actor, 'superadmin')).toBe(false);
       expect(canGrantAdminRole(actor, 'accountant')).toBe(false);
@@ -69,6 +71,12 @@ describe('admin role grant ceiling (#3113)', () => {
   it('refuses a target role that has no rank, even for a Super Admin', () => {
     expect(canGrantAdminRole('superadmin', 'custom-role-id')).toBe(false);
     expect(canGrantAdminRole('superadmin', 'constructor')).toBe(false);
+  });
+
+  it('refuses a target role that is not a string', () => {
+    expect(canGrantAdminRole('admin', ['accountant'])).toBe(false);
+    expect(canGrantAdminRole('superadmin', ['superadmin'])).toBe(false);
+    expect(canGrantAdminRole('superadmin', undefined)).toBe(false);
   });
 
   it('throws a 403 that names the rule, not the caller role', () => {
