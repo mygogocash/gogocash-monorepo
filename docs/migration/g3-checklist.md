@@ -9,8 +9,11 @@ roles match it. The founder runs every step; the agent drafted this checklist
 **CLI status.** A command counts as verified only when it appears in this
 repository. Every other command is marked UNVERIFIED: run its `--help` first
 and record the exact command you used in the ledger. The `pscale` CLI is not
-installed where this checklist was written, so no `pscale` command is given;
-the Console is the default path.
+installed where this checklist was written. The Console stays the default path
+for creating the database. The only `pscale` commands given here are the
+read-only evidence capture in step 7
+([Capture the PlanetScale JSON evidence](#capture-the-planetscale-json-evidence))
+and the sign-out that ends its session, and every one of them is UNVERIFIED.
 
 ## Leak warning (read first)
 
@@ -117,6 +120,64 @@ psql "$PGCONN" -X -c 'SHOW server_version;'
       certificate verifies against the system trust store is UNVERIFIED; if it
       does not, use the CA file PlanetScale documents, never a weaker sslmode.
 
+### Clients assert `sslmode=verify-full`
+
+The zero-loss plan's G3 row ([§2.1](./zero-loss-plan.md#21-gates)) requires
+every client to assert `sslmode=verify-full` in its startup self-test. The two
+services read their Postgres connection string from one environment variable
+each and refuse it, before they open any connection, unless its query string
+sets `sslmode=verify-full`. The refusal names the variable and the rule, never
+the URL or any part of it. The founder's psql sets the same mode in its
+conninfo.
+
+| Client                   | Issue | Where it asserts                                                                                                                                                                                                                                           | Refusal                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/sync-bridge`       | #3020 | `parsePgUrl` in [`apps/sync-bridge/src/config.ts`](../../apps/sync-bridge/src/config.ts), called through `parseConfig` before any connection. Tests: [`apps/sync-bridge/test/config.test.ts`](../../apps/sync-bridge/test/config.test.ts)                  | `SYNC_BRIDGE_PG_URL` without `sslmode=verify-full`: code `PG_URL_SSLMODE`, exit 2. It does not yet have the three stricter checks in the next row; see the gaps below                                                                                                                                                                                           |
+| `apps/migration-compare` | #3017 | `verifiedPgUrlFromEnv` in `apps/migration-compare/src/sql/pg-url.ts`, called by `main()` in `apps/migration-compare/src/main.ts` before any connection. Tests: `apps/migration-compare/test/pg-url.test.ts` and `apps/migration-compare/test/main.test.ts` | `COMPARE_PG_URL` without `sslmode=verify-full`: code `PG_URL_SSLMODE`, exit 2. Also exit 2 (`PG_URL_INVALID`) for an encoded parameter name, a space, control character or malformed percent escape anywhere in the URL, or a relative `sslrootcert`, `sslcert` or `sslkey`; and exit 2 (`PG_TLS_VERIFY_DISABLED`) when `NODE_TLS_REJECT_UNAUTHORIZED=0` is set |
+| The founder's psql       | #3024 | The step 4 conninfo (`sslmode=verify-full sslrootcert=system`)                                                                                                                                                                                             | The connection fails when the certificate or host name does not verify; never retry with a weaker sslmode                                                                                                                                                                                                                                                       |
+| `migration-loader`       | #3022 | Not on main. It owns the same assertion when it is built                                                                                                                                                                                                   | Not built                                                                                                                                                                                                                                                                                                                                                       |
+
+`sslrootcert=system` belongs to the psql row only. It is a libpq keyword
+(libpq 16 or later); node-postgres reads `sslrootcert` as a file path relative
+to the working directory, so in a service URL it fails to connect, or trusts a
+file that happens to be called `system`. The two services use Node's default
+trust store when the URL has no `sslrootcert`, or an absolute CA file path when
+it has one. migration-compare refuses a relative path; sync-bridge does not
+yet.
+
+The test-only Postgres tiers (`npm run test:pg`, which read
+`SYNC_BRIDGE_TEST_PG_URL` and `COMPARE_TEST_PG_URL`) call the database adapters
+directly and never pass through these checks, so they can use a local plaintext
+server. Neither service has a flag or variable of its own that skips the
+checks. The process environment can still weaken TLS: with
+`sslmode=verify-full`, node-postgres passes no `rejectUnauthorized` setting to
+Node, so `NODE_TLS_REJECT_UNAUTHORIZED=0` turns certificate verification off
+for every connection in that process. migration-compare refuses to start with
+it set; sync-bridge does not yet check it.
+
+**Known sync-bridge gaps (follow-up to #3024, not yet fixed).** `parsePgUrl`
+decodes parameter names before it checks them. When the URL also holds a space
+or a malformed percent escape (for example in the password), node-postgres
+re-encodes the string first and reads an encoded name such as `ssl%6Dode`
+literally, finds no `sslmode` and connects without TLS, although the check
+passed. It also accepts a relative `sslrootcert` (including `system`) and does
+not check `NODE_TLS_REJECT_UNAUTHORIZED`. The fix ports the migration-compare
+checks to `parsePgUrl`. Until it lands, the founder checks the sync-bridge
+setting by hand when it is first set.
+
+- [ ] At the reviewed commit, `npm run test -w @gogocash/sync-bridge` and
+      `npm run test -w @gogocash/migration-compare` pass. Both suites hold the
+      refusal tests named above.
+- [ ] Until the sync-bridge follow-up lands, whoever sets `SYNC_BRIDGE_PG_URL`
+      confirms, without printing it, that every query parameter name is
+      written unencoded, that a password holding a space or a `%` is
+      percent-encoded, that `sslrootcert` is absent or an absolute path, and
+      that the service environment does not set `NODE_TLS_REJECT_UNAUTHORIZED`.
+
+Any later Postgres client adds a row to this table and ships the same
+assertion, with the migration-compare checks, before it first connects to
+`gogocash-prod`.
+
 ## 5. Apply the role manifest
 
 [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql) creates:
@@ -209,16 +270,134 @@ Paths given to `roles:diff` resolve from `packages/db`, so pass absolute paths.
 
 A1.7 lists what the G3 checklist records.
 
-| Item                                                 | Status                                                                                                                   |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Major version (17) and point release                 | From step 4                                                                                                              |
-| Backup schedule and the resulting PITR window        | Default: 2 days (verified). A custom schedule for the 30-day production history is decided here; it can add charges (S8) |
-| SLA terms                                            | UNVERIFIED until read (step 0)                                                                                           |
-| Service-token scoping                                | UNVERIFIED (step 2)                                                                                                      |
-| Audit log coverage of Postgres operations            | UNVERIFIED. Until it is proven, the ledger records CLI or API JSON output at each gate                                   |
-| How and when updates are applied                     | UNVERIFIED. Maintenance windows are disabled for Postgres; image updates are optional                                    |
-| Branch protection beyond administrator-only deletion | UNVERIFIED (step 2)                                                                                                      |
-| Deleted-database recovery and residual copies        | UNVERIFIED; the retention budget (#3028) waits for it                                                                    |
+| Item                                                 | Status                                                                                                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Major version (17) and point release                 | From `SHOW server_version` in step 4 and the version JSON (below)                                                                                               |
+| Region (AWS ap-southeast-1, step 1)                  | From the region JSON (below)                                                                                                                                    |
+| HA topology (a primary and two replicas, step 1)     | From the HA topology JSON (below)                                                                                                                               |
+| Backup schedule and the resulting PITR window        | From the backup schedule JSON (below). Default: 2 days (verified). A custom schedule for the 30-day production history is decided here; it can add charges (S8) |
+| SLA terms                                            | UNVERIFIED until read (step 0)                                                                                                                                  |
+| Service-token scoping                                | UNVERIFIED (step 2)                                                                                                                                             |
+| Audit log coverage of Postgres operations            | UNVERIFIED. Until it is proven, the ledger records CLI or API JSON output at each gate                                                                          |
+| How and when updates are applied                     | UNVERIFIED. Maintenance windows are disabled for Postgres; image updates are optional                                                                           |
+| Branch protection beyond administrator-only deletion | UNVERIFIED (step 2)                                                                                                                                             |
+| Deleted-database recovery and residual copies        | UNVERIFIED; the retention budget (#3028) waits for it                                                                                                           |
+
+### Capture the PlanetScale JSON evidence
+
+The #3024 done-when for Amendment A1 asks for PlanetScale CLI or API JSON
+output, not a reading from the Console, as the G3 evidence for four facts:
+region, version, HA topology and backup schedule. Until the audit log is
+proven to cover Postgres operations, the ledger records CLI or API JSON output
+at each gate
+([A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres),
+Audit trail row). One rule follows: a fact read only in the Console does not
+count toward G3. It is recorded as `source: console` and stays UNVERIFIED, and
+G3 is not PASS while any of the four is in that state, unless the founder
+decides otherwise for that fact (step 9).
+
+- Use the CLI. Whether the PlanetScale API can be called without a service
+  token is UNVERIFIED, and G3 creates no service token (steps 1 and 2), so the
+  CLI's interactive sign-in is the route. Sign in the way `pscale --help`
+  documents, never with a token in an argument.
+- A signed-in CLI session is a production credential: it acts with the
+  founder's PlanetScale permissions, which reach `gogocash-prod`. Whether `pscale` keeps
+  the session on disk after the command ends is UNVERIFIED, so treat it as
+  kept. Run the capture in a terminal that no agent session controls, on a
+  machine account where no agent session runs until the sign-out below is
+  confirmed. Otherwise an agent shell could reach production through `pscale`,
+  which [Decision 2](./zero-loss-plan.md#decision-2) forbids, and the step 0
+  re-check would no longer hold.
+- Whether this output carries a hostname, a connection string or a credential
+  is UNVERIFIED, so the leak warning applies to every file: never print it,
+  paste it or attach it anywhere except the private evidence bucket.
+- Each command only reads. Its stdout goes to a file under `umask 077`, never
+  to the terminal.
+
+```sh
+# UNVERIFIED: pscale is not installed where this checklist was written, and no
+# subcommand, flag or output field below is confirmed. Read each help output
+# first and replace each placeholder with what it documents. If one command
+# shows several facts, capture it once and cite that file for each of them.
+( umask 077; mkdir -p "$HOME/.g3-evidence" ) && chmod 700 "$HOME/.g3-evidence"
+pscale --version
+pscale --help
+pscale <subcommand that shows the fact> --help
+( umask 077; set +x; pscale <subcommand that shows the region> <flags from --help: JSON output, database gogocash-prod> > "$HOME/.g3-evidence/region.json" )
+( umask 077; set +x; pscale <subcommand that shows the version> <flags from --help: JSON output, database gogocash-prod> > "$HOME/.g3-evidence/version.json" )
+( umask 077; set +x; pscale <subcommand that shows the HA topology> <flags from --help: JSON output, database gogocash-prod> > "$HOME/.g3-evidence/ha-topology.json" )
+( umask 077; set +x; pscale <subcommand that shows the backup schedule> <flags from --help: JSON output, database gogocash-prod> > "$HOME/.g3-evidence/backup-schedule.json" )
+```
+
+To find the four facts without printing a file, list its key paths first. This
+prints the dotted path of every value and never the value itself (array items
+appear as `.0`, `.1`, and so on):
+
+```sh
+node -e '
+const walk = (value, path) => {
+  if (value !== null && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) walk(child, path === "" ? key : `${path}.${key}`);
+  } else console.log(path === "" ? "(top level)" : path);
+};
+walk(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")), "");
+' "$HOME/.g3-evidence/region.json"
+```
+
+A key can itself carry a value when an object is keyed by name. If a path
+names a password, a secret, a token or a connection string, or contains a
+hostname or an id, stop: do not upload that file, delete it, and rotate any
+credential it held per the leak warning. The facts it held can then only be
+read in the Console, so they stay UNVERIFIED under the rule above.
+
+Then print the value at only the paths that hold the four facts, one path per
+run. An object or array prints as `(not a single value)`:
+
+```sh
+node -e '
+const [file, path] = process.argv.slice(1);
+let value = JSON.parse(require("node:fs").readFileSync(file, "utf8"));
+for (const key of path.split(".")) value = value?.[key];
+console.log(value !== null && typeof value === "object" ? "(not a single value)" : String(value));
+' "$HOME/.g3-evidence/region.json" '<dotted path from the listing>'
+```
+
+These two `node -e` snippets use only Node's standard library and were tried on
+a sample file, not on `pscale` output. jq is not used; a jq equivalent is
+UNVERIFIED.
+
+- [ ] Each fact is recorded from its JSON file. If the CLI cannot show a fact,
+      it may be read in the Console for the record, labelled
+      `source: console` and UNVERIFIED in the ledger body, with the reason. It
+      does not count toward G3 (see the rule above).
+- [ ] Record the digest of each file (`shasum -a 256 "$HOME/.g3-evidence/"*.json`),
+      as the [G0-b census](./g0b-auth-census.md#3-merge-and-summarise) does.
+- [ ] Upload each file to the private evidence bucket, for example under the
+      key `g3/<date>/<fact>.json`, then delete the local copies:
+      `rm -r "$HOME/.g3-evidence"`. Deleting a file on an SSD is not forensic
+      erasure; if a file held a hostname or a credential, the leak warning
+      applies to it.
+- [ ] The ledger body cites each evidence key and its SHA-256 digest, never a
+      hostname or an id.
+- [ ] End the CLI session in the same terminal, the way `pscale --help`
+      documents, then confirm it is over: one read command must now fail
+      because the CLI is not signed in. Its stdout is discarded, so nothing is
+      printed if the sign-out did not work.
+
+      ```sh
+      # UNVERIFIED: no sign-out subcommand, flag or error text is confirmed.
+      # Read the help output and replace each placeholder with what it documents.
+      pscale <sign-out subcommand from --help> --help
+      ( set +x; pscale <sign-out subcommand from --help> )
+      ( set +x; pscale <subcommand that shows the region> <flags from --help: database gogocash-prod> > /dev/null ); echo "exit $?"
+      ```
+
+      A non-zero exit with an error that says the CLI is not signed in
+      confirms it. An exit of 0 means the session is still live: sign out
+      again before any agent session starts on this machine account.
+
+- [ ] The ledger body states that the CLI session was ended and the sign-out
+      confirmed, and that Decision 2 holds again.
 
 ## 8. Decision: IP restrictions
 
@@ -245,18 +424,29 @@ connects at G3, so only the break-glass role is exposed.
       `entries/<date>-g3-create-prod-database.md`: `environment: production`,
       `plan_digest: none`, `run_id: dashboard`, and `post_counts` from the
       role diff (manifest roles, observed roles, extra roles, drift).
-- [ ] `result: PASS` only when step 6 passes and every row of step 7 is
-      recorded or labelled UNVERIFIED.
+- [ ] `run_id` stays `dashboard`: the template allows only a Depot run id, a
+      Railway deployment id or `dashboard`, and the `pscale` evidence capture
+      is neither of the first two.
+- [ ] `result: PASS` only when step 6 passes, each of the four facts
+      (region, version, HA topology and backup schedule) comes from a captured
+      JSON file, every other row of step 7 is recorded or labelled UNVERIFIED,
+      and the `pscale` sign-out is confirmed. A fact read only in the Console
+      blocks PASS. The one exception is a founder decision, quoted exactly in
+      this entry's body, that accepts the Console reading for that named fact;
+      without it, G3 stays open until the JSON is captured.
 - [ ] The body names the route, the version, the SKU and the IP-restriction
       decision, and states that the role diff does not cover schema or table
-      privileges until D1 final (#3026). No hostname, connection string,
-      credential, person or id.
+      privileges until D1 final (#3026). It cites the evidence key and the
+      SHA-256 digest of each JSON file from step 7. No hostname, connection
+      string, credential, person or id.
 
 ## Out of scope
 
 - Table-level grants and `SECURITY DEFINER` money functions: D1 final (#3026).
 - Service credentials, branches and the compare token: #3017, #3020, #3022.
-- Every client's `sslmode=verify-full` startup self-test (zero-loss plan G3)
-  ships with each client; no client exists at G3.
+- Clients not on main yet (the migration-loader, #3022) add the
+  `sslmode=verify-full` startup assertion (zero-loss plan G3) when they ship;
+  the [step 4 table](#clients-assert-sslmodeverify-full) lists the clients that
+  exist.
 - The Neon fallback: if A1 is reversed, the role diff is unchanged, and the
   allowlist gets reviewed Neon entries in place of the PlanetScale ones.

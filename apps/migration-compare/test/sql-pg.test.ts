@@ -4,26 +4,8 @@ import { inspect } from "node:util";
 
 import pg from "pg";
 
-import { connectPg, connectionStringFromEnv, pgClientConfig } from "../src/sql/pg.ts";
+import { connectPg, pgClientConfig } from "../src/sql/pg.ts";
 import { SqlError } from "../src/sql/session.ts";
-
-test("a missing or empty variable names the variable only", () => {
-  for (const env of [{}, { COMPARE_PG_URL: "" }, { OTHER: "postgres://u:SENTINEL_PW@h/db" }]) {
-    assert.throws(
-      () => connectionStringFromEnv(env, "COMPARE_PG_URL"),
-      (error) => {
-        assert.ok(error instanceof Error);
-        assert.equal(error.message, "COMPARE_PG_URL is not set");
-        assert.ok(!inspect(error).includes("SENTINEL_PW"));
-        return true;
-      },
-    );
-  }
-});
-
-test("a set variable is returned as is", () => {
-  assert.equal(connectionStringFromEnv({ COMPARE_PG_URL: "postgres://h/db" }, "COMPARE_PG_URL"), "postgres://h/db");
-});
 
 test("a refused connection rejects with a SqlError that carries neither the password nor the URL", async () => {
   // Port 1 on the loopback interface refuses at once; nothing listens there.

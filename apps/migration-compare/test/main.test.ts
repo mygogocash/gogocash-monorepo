@@ -11,7 +11,9 @@ import { EXIT, main } from "../src/main.ts";
 let dir: string;
 let keyFile: string;
 let shaFile: string;
-const PG_SENTINEL = "postgres://u:SENTINEL_PW@127.0.0.1:1/db";
+// A URL the startup guard accepts, so the tests after the guard keep their
+// meaning; nothing listens on port 1 and no test reaches a connection.
+const PG_SENTINEL = "postgres://u:SENTINEL_PW@127.0.0.1:1/db?sslmode=verify-full";
 
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "compare-main-"));
@@ -139,6 +141,52 @@ test("a missing COMPARE_PG_URL or canary key exits 2 naming the variable only", 
   });
   assert.equal(http.code, EXIT.USAGE);
   assert.match(http.text, /COMPARE_DEADMAN_URL/);
+});
+
+test("a COMPARE_PG_URL without sslmode=verify-full exits 2 naming the variable and rule only", async () => {
+  // run() fails if any SENTINEL (the password, the host, a parameter value)
+  // reaches the output.
+  const base = "postgres://u:SENTINEL_PW@SENTINELHOST.invalid:5432/db";
+  for (const query of [
+    "",
+    "?sslmode=require",
+    "?sslmode=verify-ca",
+    "?sslmode=prefer",
+    "?sslmode=disable",
+    "?sslmode=no-verify",
+    "?sslmode=VERIFY-FULL",
+    "?sslmode=",
+    "?sslmode=verify-full&sslmode=disable",
+    "?sslmode=verify-full&host=SENTINELHOST",
+    "?sslmode=verify-full&options=x",
+    "?ssl%6Dode=verify-full",
+    "?sslmode=verify-full&sslrootcert=system",
+  ]) {
+    const { code, text } = await run(ARGV(), {
+      COMPARE_PG_URL: `${base}${query}`,
+      COMPARE_CANARY_PUBLIC_KEY_FILE: keyFile,
+    });
+    assert.equal(code, EXIT.USAGE, `query of ${query.length} characters`);
+    assert.match(text, /COMPARE_PG_URL/);
+  }
+  // A space in the password makes node-postgres re-encode the URL and read
+  // ssl%6Dode literally, so this URL would have connected without TLS.
+  const { code, text } = await run(ARGV(), {
+    COMPARE_PG_URL: "postgres://u:SENTINEL PW@SENTINELHOST.invalid:5432/db?ssl%6Dode=verify-full",
+    COMPARE_CANARY_PUBLIC_KEY_FILE: keyFile,
+  });
+  assert.equal(code, EXIT.USAGE);
+  assert.match(text, /COMPARE_PG_URL/);
+});
+
+test("NODE_TLS_REJECT_UNAUTHORIZED=0 exits 2 before any connection: it would turn off certificate checks", async () => {
+  const { code, text } = await run(ARGV(), {
+    COMPARE_PG_URL: PG_SENTINEL,
+    COMPARE_CANARY_PUBLIC_KEY_FILE: keyFile,
+    NODE_TLS_REJECT_UNAUTHORIZED: "0",
+  });
+  assert.equal(code, EXIT.USAGE);
+  assert.match(text, /NODE_TLS_REJECT_UNAUTHORIZED/);
 });
 
 test("the PlanetScale provider is refused (exit 4): every capability is UNVERIFIED", async () => {
