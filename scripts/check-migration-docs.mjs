@@ -12,14 +12,15 @@
 //      a `#fragment` must land on a heading slug (GitHub's rules) or an explicit
 //      `<a id>` in the target. Scoped to links FROM docs/migration, so legacy
 //      docs elsewhere cannot fail this gate.
-//   2. REDACTION. The two plan docs must not contain URLs, hostnames on the
-//      TLD allowlist below, host:port pairs, IPs, emails, 32-hex and Neon ids,
-//      reference variables, local paths, the held v2 plan, or the exposure
-//      wording the issue lists. Literal tokens (a bucket name, a Neon project
-//      that shares a person's name) are matched by the SHA-256 of each
-//      lowercased word, so this file never re-commits them. It is a deny-list
-//      of known shapes, not a proof: new evidence still gets a human review.
-//   3. INDEX. docs/migration/README.md links both plan docs.
+//   2. REDACTION. The two plan docs and the data inventory (#3028) must not
+//      contain URLs, hostnames on the TLD allowlist below, host:port pairs,
+//      IPs, emails, 32-hex and Neon ids, reference variables, local paths, the
+//      held v2 plan, or the exposure wording the issue lists. Literal tokens
+//      (a bucket name, a Neon project that shares a person's name) are matched
+//      by the SHA-256 of each lowercased word, so this file never re-commits
+//      them. It is a deny-list of known shapes, not a proof: new evidence still
+//      gets a human review.
+//   3. INDEX. docs/migration/README.md links every redacted doc.
 //
 // Findings name the file, the line and the rule, never the matched text: the
 // gate runs in CI, and a hit is by definition something that must not be
@@ -31,8 +32,15 @@ import path from 'node:path';
 
 const ROOT_DIR = 'docs/migration';
 const INDEX = `${ROOT_DIR}/README.md`;
-/** The two committed plans every migration issue cites. */
-const REDACTED_DOCS = [`${ROOT_DIR}/zero-loss-plan.md`, `${ROOT_DIR}/approved-program.md`];
+/**
+ * The two committed plans every migration issue cites, and the inventory of
+ * every store that holds personal data (#3028).
+ */
+const REDACTED_DOCS = [
+  `${ROOT_DIR}/zero-loss-plan.md`,
+  `${ROOT_DIR}/approved-program.md`,
+  `${ROOT_DIR}/data-inventory.md`,
+];
 
 /**
  * Wording the #3048 review must see before it is committed. The one reviewed
