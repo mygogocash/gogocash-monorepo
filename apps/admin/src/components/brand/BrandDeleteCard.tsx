@@ -14,27 +14,57 @@ type Step = "idle" | "confirm" | "blocked" | "force-confirm";
 
 const ERROR_CLASS =
   "text-head-sm mt-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300";
+const WARNING_CLASS =
+  "text-head-sm mt-4 space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600";
 
 /**
  * Delete (switch off) a brand. The API refuses while the brand still has
  * links or an active grouping and says why; that reason is shown here as is.
  * A superadmin may then delete anyway, which switches every link off.
+ *
+ * Before the delete is confirmed, the API's warnings are shown as is: they
+ * do not block the delete (e.g. a grouping that moved links out of this
+ * brand can no longer put them back once it is deleted).
  */
 export default function BrandDeleteCard({
   brandName,
   canForce,
   onDelete,
   onDeleted,
+  loadWarnings,
 }: {
   brandName: string;
   /** Superadmin: may force a delete the API refused. */
   canForce: boolean;
   onDelete: (options: { force: boolean }) => Promise<unknown>;
   onDeleted: () => void;
+  /** What the delete would cost without blocking it, asked on Delete brand…. */
+  loadWarnings?: () => Promise<{ warnings: string[] }>;
 }) {
   const [step, setStep] = useState<Step>("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
+
+  const startDelete = async () => {
+    setError(null);
+    setWarnings([]);
+    setStep("confirm");
+    if (!loadWarnings) return;
+    setChecking(true);
+    try {
+      const result = await loadWarnings();
+      setWarnings(result.warnings ?? []);
+    } catch {
+      // The warning is advice, not a block: say it could not be checked.
+      setWarnings([
+        `Could not check whether a grouping moved links out of ${brandName}. If one did, undoing it after this delete leaves those links where they are.`,
+      ]);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const run = async (force: boolean) => {
     setBusy(true);
@@ -64,6 +94,14 @@ export default function BrandDeleteCard({
         grouping is undone.
       </CardDescription>
 
+      {step !== "idle" && warnings.length ? (
+        <ul role="status" className={WARNING_CLASS}>
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      ) : null}
+
       {error ? (
         <p role="alert" className={ERROR_CLASS}>
           {error}
@@ -75,10 +113,7 @@ export default function BrandDeleteCard({
           <ControlButton
             role="danger"
             disabled={busy}
-            onClick={() => {
-              setError(null);
-              setStep("confirm");
-            }}
+            onClick={() => void startDelete()}
           >
             Delete brand…
           </ControlButton>
@@ -91,10 +126,10 @@ export default function BrandDeleteCard({
             </span>
             <ControlButton
               role="danger"
-              disabled={busy}
+              disabled={busy || checking}
               onClick={() => void run(false)}
             >
-              {busy ? "Deleting…" : "Delete"}
+              {busy ? "Deleting…" : checking ? "Checking…" : "Delete"}
             </ControlButton>
             <ControlButton
               role="secondary"

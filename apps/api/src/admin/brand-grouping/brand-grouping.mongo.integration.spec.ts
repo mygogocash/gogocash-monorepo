@@ -217,6 +217,86 @@ describeWithMongo('brand grouping real-Mongo concurrency (#3112)', () => {
     }
   }, 60_000);
 
+  it('given a brand delete (switch-off) racing an Apply that joins a link into that brand > then no live link is left in the switched-off brand', async () => {
+    /** The admin brand delete's transaction: switch the brand and its links off. */
+    async function switchOff(brandId: Types.ObjectId) {
+      const session = await connection.startSession();
+      try {
+        await session.withTransaction(async () => {
+          await db()
+            .collection('brands')
+            .updateOne(
+              { _id: brandId },
+              { $set: { disabled: true } },
+              { session },
+            );
+          await db()
+            .collection('offers')
+            .updateMany(
+              { brand_id: brandId },
+              { $set: { disabled: true } },
+              { session },
+            );
+          await gate();
+        });
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    for (let race = 0; race < RACES; race += 1) {
+      gate = rendezvous(2, 1_500);
+      const brandId = new Types.ObjectId();
+      await db()
+        .collection('brands')
+        .insertOne({
+          _id: brandId,
+          brand_name: `Lazada off ${race}`,
+          brand_slug: `lazada_off_${race}_${randomUUID().slice(0, 8)}`,
+          default_country: 'TH',
+          is_global: false,
+          disabled: false,
+        });
+      const member = link('Lazada TH - CPS', brandId);
+      const joining = link('Lazada KOL');
+      await db().collection('offers').insertMany([member, joining]);
+
+      const [deleted, apply] = await Promise.allSettled([
+        switchOff(brandId),
+        service.apply(
+          {
+            country: 'TH',
+            offer_ids: [String(joining._id)],
+            brand_id: String(brandId),
+            request_id: `req-off-${race}-${randomUUID().slice(0, 8)}`,
+          },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ]);
+
+      expect(deleted.status).toBe('fulfilled');
+      // Whichever committed first, the brand ends switched off with every
+      // one of its links switched off too.
+      await expect(
+        db()
+          .collection('offers')
+          .countDocuments({ brand_id: brandId, disabled: { $ne: true } }),
+      ).resolves.toBe(0);
+      const joined = await db()
+        .collection('offers')
+        .findOne({ _id: joining._id });
+      if (apply.status === 'rejected') {
+        expect(String(apply.reason?.message)).toContain(
+          'was deleted or switched off while you were grouping',
+        );
+        expect(joined?.brand_id ?? null).toBeNull();
+      } else {
+        expect(String(joined?.brand_id)).toBe(String(brandId));
+      }
+    }
+  }, 60_000);
+
   it('given two Applies grouping the same links into different brands at once > then exactly one wins and every link is in its brand', async () => {
     for (let race = 0; race < RACES; race += 1) {
       gate = rendezvous(2, 1_500);
@@ -417,12 +497,63 @@ describeWithMongo('brand grouping real-Mongo concurrency (#3112)', () => {
       expect(undone.grouping.undo_result).toMatchObject({
         reverted: [],
         skipped: [String(moving._id)],
+        source_deleted: [String(moving._id)],
         notes: [
           '1 link stayed in Shopee kept because the brand it came from was deleted.',
         ],
       });
       const row = await db().collection('offers').findOne({ _id: moving._id });
       expect(String(row?.brand_id)).toBe(String(shopee));
+    }, 30_000);
+
+    it('given a grouping created a brand and a later one moved a link out of it > then undoing the first keeps the brand, and undoing the second puts the link back in it', async () => {
+      const name = `Shopee new ${randomUUID().slice(0, 8)}`;
+      const first = link('Shopee TH - CPS');
+      const second = link('Shopee KOL');
+      const lazada = await brand('Lazada later');
+      await db().collection('offers').insertMany([first, second]);
+      gate = rendezvous(1, 0);
+      const created = await service.apply(
+        {
+          country: 'TH',
+          offer_ids: [String(first._id), String(second._id)],
+          brand_name: name,
+          request_id: `req-created-${randomUUID()}`,
+        },
+        HQ_ACCESS,
+        ACTOR,
+      );
+      const createdId = new Types.ObjectId(created.grouping.brand_id);
+      gate = rendezvous(1, 0);
+      const { grouping: later } = await (await move([first._id], lazada))();
+
+      gate = rendezvous(1, 0);
+      const undoFirst = await service.undo(
+        created.grouping._id,
+        HQ_ACCESS,
+        ACTOR,
+      );
+      expect(undoFirst.grouping.undo_result).toMatchObject({
+        reverted: [String(second._id)],
+        skipped: [String(first._id)],
+        brand_removed: false,
+        notes: [
+          'Another grouping moved links out of this brand, so it was kept. Undoing that grouping puts them back here.',
+        ],
+      });
+      await expect(
+        db().collection('brands').countDocuments({ _id: createdId }),
+      ).resolves.toBe(1);
+
+      gate = rendezvous(1, 0);
+      const undoLater = await service.undo(later._id, HQ_ACCESS, ACTOR);
+      expect(undoLater.grouping.undo_result).toMatchObject({
+        reverted: [String(first._id)],
+        skipped: [],
+        source_deleted: [],
+      });
+      const row = await db().collection('offers').findOne({ _id: first._id });
+      expect(String(row?.brand_id)).toBe(String(createdId));
     }, 30_000);
   });
 });

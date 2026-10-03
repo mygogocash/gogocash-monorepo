@@ -637,6 +637,46 @@ describe("BrandGroupingClient (#2875)", () => {
       ).toBeNull();
     });
 
+    it("given an undo where a moved link stayed because its brand was deleted > then it is not also counted as moved since", async () => {
+      const moved: BrandGroupingRecord = {
+        ...RECORD,
+        links: [
+          { offer_id: "o-cps", before_brand_id: null },
+          { offer_id: "o-mall", before_brand_id: "b-mall" },
+        ],
+      };
+      mocks.listBrandGroupings.mockResolvedValue({ data: [moved] });
+      mocks.undoBrandGrouping.mockResolvedValue({
+        grouping: {
+          ...moved,
+          status: "undone",
+          undo_result: {
+            reverted: ["o-cps"],
+            skipped: ["o-mall"],
+            source_deleted: ["o-mall"],
+            brand_removed: false,
+            media_restored: false,
+            notes: [
+              "1 link stayed in Shopee because the brand it came from was deleted.",
+              "The brand was kept for the link that stayed.",
+            ],
+          },
+        },
+      });
+      renderClient();
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Undo" }),
+      );
+
+      expect(
+        await screen.findByText(
+          "Undone: 1 link put back. 1 link stayed in Shopee because the brand it came from was deleted. The brand was kept for the link that stayed.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/had moved since/)).toBeNull();
+    });
+
     it("given an applied move > then the confirmation and the list say how many links moved from other brands", async () => {
       const moved: BrandGroupingRecord = {
         ...RECORD,

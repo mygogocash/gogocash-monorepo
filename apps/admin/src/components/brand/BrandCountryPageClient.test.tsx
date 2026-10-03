@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   setBrandMainLink: vi.fn(),
   uploadBrandMedia: vi.fn(),
   getShopLinks: vi.fn(),
+  getBrandDeleteWarnings: vi.fn(),
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
@@ -35,6 +36,7 @@ vi.mock("@/lib/api", () => ({
     setBrandMainLink: mocks.setBrandMainLink,
     uploadBrandMedia: mocks.uploadBrandMedia,
     getShopLinks: mocks.getShopLinks,
+    getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
   },
 }));
 
@@ -230,6 +232,9 @@ describe("BrandCountryPageClient", () => {
       totalPages: 1,
     });
     mocks.uploadBrandMedia.mockReset().mockResolvedValue(undefined);
+    mocks.getBrandDeleteWarnings.mockReset().mockResolvedValue({
+      warnings: [],
+    });
     mocks.canManageBrands = true;
     mocks.apiRole = "superadmin";
     mocks.replace.mockReset();
@@ -621,6 +626,20 @@ describe("BrandCountryPageClient", () => {
     expect(
       screen.getByRole("link", { name: "View all shops →" }),
     ).toHaveAttribute("href", "/shops?marketplace=shopee&country=TH");
+  });
+
+  it("given Delete brand… > then it asks the API what deleting this brand would cost and shows it before the delete (#2875)", async () => {
+    const warning =
+      "Grouping into Shopee Mall (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Shopee Mall, so this brand cannot be put back exactly.";
+    mocks.getBrandDeleteWarnings.mockResolvedValue({ warnings: [warning] });
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete brand…" }),
+    );
+
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(mocks.getBrandDeleteWarnings).toHaveBeenCalledWith("b-shopee");
   });
 
   it("given a brand that is not Shopee or Lazada > shows no shops line", async () => {

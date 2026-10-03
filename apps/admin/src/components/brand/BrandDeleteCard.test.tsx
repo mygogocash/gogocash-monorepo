@@ -132,4 +132,82 @@ describe("BrandDeleteCard (#2875)", () => {
     expect(onDeleted).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  describe("a grouping moved links out of the brand (#2875 slice B)", () => {
+    const WARNING =
+      "Grouping into Shopee (TH) moved 2 links out of this brand. If you delete this brand, undoing that grouping leaves those links in Shopee, so this brand cannot be put back exactly.";
+
+    it("warns before the delete, and the delete still goes ahead: a warning, not a block", async () => {
+      const loadWarnings = vi.fn().mockResolvedValue({ warnings: [WARNING] });
+      const onDelete = vi.fn().mockResolvedValue({ id: "b1", disabled: true });
+      const onDeleted = vi.fn();
+      render(
+        <BrandDeleteCard
+          brandName="Shopee Mall"
+          canForce={false}
+          onDelete={onDelete}
+          onDeleted={onDeleted}
+          loadWarnings={loadWarnings}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Delete brand…" }),
+      );
+
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      expect(loadWarnings).toHaveBeenCalledTimes(1);
+      expect(onDelete).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(onDelete).toHaveBeenCalledWith({ force: false });
+      expect(onDeleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("given nothing to warn about > then the confirm shows no warning", async () => {
+      render(
+        <BrandDeleteCard
+          brandName="Lazada"
+          canForce={false}
+          onDelete={vi.fn()}
+          onDeleted={vi.fn()}
+          loadWarnings={vi.fn().mockResolvedValue({ warnings: [] })}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Delete brand…" }),
+      );
+
+      expect(
+        await screen.findByRole("button", { name: "Delete" }),
+      ).toBeEnabled();
+      expect(screen.queryByText(/cannot be put back exactly/)).toBeNull();
+      expect(screen.queryByText(/Could not check/)).toBeNull();
+    });
+
+    it("given the check fails > then it says so and the delete is still possible", async () => {
+      const onDelete = vi.fn().mockResolvedValue({ id: "b1", disabled: true });
+      render(
+        <BrandDeleteCard
+          brandName="Shopee Mall"
+          canForce={false}
+          onDelete={onDelete}
+          onDeleted={vi.fn()}
+          loadWarnings={vi.fn().mockRejectedValue(new Error("offline"))}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Delete brand…" }),
+      );
+
+      expect(
+        await screen.findByText(
+          /Could not check whether a grouping moved links out of Shopee Mall/,
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(onDelete).toHaveBeenCalledWith({ force: false });
+    });
+  });
 });

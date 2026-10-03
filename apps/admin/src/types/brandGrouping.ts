@@ -101,7 +101,13 @@ export type BrandGroupingPreview = {
 
 export type BrandGroupingUndoResult = {
   reverted: string[];
+  /** Every link not put back, including those in `source_deleted`. */
   skipped: string[];
+  /**
+   * The skipped links that stayed because the brand they came from was
+   * deleted (not links that moved since). Absent from an older API.
+   */
+  source_deleted?: string[];
   brand_removed: boolean;
   media_restored: boolean;
   notes: string[];

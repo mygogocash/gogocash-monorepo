@@ -65,10 +65,14 @@ function sourceSummary(source: BrandGroupingSource): string {
 function undoneSummary(record: BrandGroupingRecord): string {
   const result = record.undo_result;
   if (!result) return "Undone.";
+  // A link that stayed because its old brand was deleted did not move since;
+  // the API's note says why it stayed.
+  const stayed = new Set(result.source_deleted ?? []);
+  const movedSince = result.skipped.filter((id) => !stayed.has(id)).length;
   const parts = [
     `Undone: ${result.reverted.length} ${result.reverted.length === 1 ? "link" : "links"} put back`,
-    ...(result.skipped.length
-      ? [`${result.skipped.length} had moved since and were left alone`]
+    ...(movedSince
+      ? [`${movedSince} had moved since and were left alone`]
       : []),
     ...(result.brand_removed ? ["the new brand was removed"] : []),
     ...(result.media_restored ? ["the old logo and cover are back"] : []),

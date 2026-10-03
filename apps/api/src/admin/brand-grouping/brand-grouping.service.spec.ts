@@ -116,6 +116,7 @@ describe('BrandGroupingService (#2875)', () => {
       ),
       findOneAndUpdate: jest.fn(),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+      countDocuments: jest.fn(() => q(0)),
     };
     routeModel = {
       countDocuments: jest.fn(() => q(0)),
@@ -460,12 +461,28 @@ describe('BrandGroupingService (#2875)', () => {
         brandModel.updateOne.mockResolvedValue({ matchedCount: 0 });
 
         await expect(service.apply(JOIN, HQ_ACCESS, ACTOR)).rejects.toThrow(
-          'Shopee was removed while you were grouping. Preview again.',
+          'Shopee was deleted or switched off while you were grouping. Preview again.',
         );
         expect(brandModel.updateOne).toHaveBeenCalledWith(
-          { _id: SHOPEE },
+          { _id: SHOPEE, disabled: { $ne: true } },
           { $set: { updatedAt: expect.any(Date) } },
           { session: 'session-1' },
+        );
+        expect(groupingModel.create).not.toHaveBeenCalled();
+        expect(activity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('given the brand was deleted (switched off) between the preview and the unit > then Apply is refused inside the unit and nothing is recorded', async () => {
+        // A delete only switches a brand off: the document is still there,
+        // so only a write that requires "not switched off" notices it.
+        brandModel.updateOne.mockImplementation(
+          async (filter: { disabled?: unknown }) => ({
+            matchedCount: filter.disabled ? 0 : 1,
+          }),
+        );
+
+        await expect(service.apply(JOIN, HQ_ACCESS, ACTOR)).rejects.toThrow(
+          'Shopee was deleted or switched off while you were grouping. Preview again.',
         );
         expect(groupingModel.create).not.toHaveBeenCalled();
         expect(activity.appendRequired).not.toHaveBeenCalled();
@@ -476,7 +493,7 @@ describe('BrandGroupingService (#2875)', () => {
         brandModel.updateOne.mockResolvedValue({ matchedCount: 0 });
 
         await expect(service.apply(JOIN, HQ_ACCESS, ACTOR)).rejects.toThrow(
-          'Shopee was removed while you were grouping. Preview again.',
+          'Shopee was deleted or switched off while you were grouping. Preview again.',
         );
         // Checked after the link write: a delete that lands between the two
         // is still caught, and Undo's own recount covers the other order.
@@ -547,6 +564,7 @@ describe('BrandGroupingService (#2875)', () => {
         undo_result: {
           reverted: [String(CPS), String(KOL)],
           skipped: [],
+          source_deleted: [],
           brand_removed: true,
           media_restored: false,
           notes: [],
@@ -591,6 +609,7 @@ describe('BrandGroupingService (#2875)', () => {
       expect(update.$set.undo_result).toEqual({
         reverted: [String(CPS)],
         skipped: [String(KOL)],
+        source_deleted: [],
         brand_removed: false,
         media_restored: false,
         notes: [
@@ -618,6 +637,25 @@ describe('BrandGroupingService (#2875)', () => {
         brand_removed: false,
         notes: [
           'A link was added to the brand while it was being undone, so the brand was kept.',
+        ],
+      });
+    });
+
+    it('given a later applied grouping moved links out of the created brand > then the brand is kept, so undoing that grouping can still put them back', async () => {
+      groupingModel.countDocuments.mockReturnValue(q(1));
+
+      await service.undo(String(GROUPING), HQ_ACCESS, ACTOR);
+
+      expect(groupingModel.countDocuments).toHaveBeenCalledWith({
+        status: 'applied',
+        'links.before_brand_id': SHOPEE,
+      });
+      expect(brandModel.deleteOne).not.toHaveBeenCalled();
+      const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
+      expect(update.$set.undo_result).toMatchObject({
+        brand_removed: false,
+        notes: [
+          'Another grouping moved links out of this brand, so it was kept. Undoing that grouping puts them back here.',
         ],
       });
     });
@@ -824,6 +862,40 @@ describe('BrandGroupingService (#2875)', () => {
       );
     });
 
+    it('given a brand route of the source brand starts pointing at the link after the preview > then Apply is refused inside the unit before that link moves', async () => {
+      const preview = await service.preview(MOVE, HQ_ACCESS);
+      const routes = q(1);
+      routeModel.countDocuments.mockReturnValue(routes);
+
+      await expect(
+        service.apply(
+          {
+            ...MOVE,
+            request_id: 'req-move-0003',
+            plan_hash: preview.plan_hash,
+          },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toThrow(
+        'Shopee Mall TH - CPS is now a brand route of Shopee Mall. Preview again.',
+      );
+      // Counted in the unit, only for the link that leaves another brand.
+      expect(routeModel.countDocuments).toHaveBeenCalledTimes(1);
+      expect(routeModel.countDocuments).toHaveBeenCalledWith({
+        brand_id: MALL,
+        integration_id: MALL_LINK,
+      });
+      expect(routes.session).toHaveBeenCalledWith('session-1');
+      expect(offerModel.updateOne).not.toHaveBeenCalledWith(
+        { _id: MALL_LINK, brand_id: MALL },
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(groupingModel.create).not.toHaveBeenCalled();
+      expect(activity.appendRequired).not.toHaveBeenCalled();
+    });
+
     it('given a move applied without the approved preview > then it is refused before writing', async () => {
       await expect(
         service.apply(
@@ -902,8 +974,42 @@ describe('BrandGroupingService (#2875)', () => {
         expect(update.$set.undo_result).toMatchObject({
           reverted: [],
           skipped: [String(MALL_LINK)],
+          source_deleted: [String(MALL_LINK)],
           notes: [
             '1 link stayed in Shopee because the brand it came from was deleted.',
+          ],
+        });
+      });
+
+      it('given a grouping that created its brand and a source deleted since > then the link that stayed is not counted as added after grouping', async () => {
+        groupingModel.findById.mockReturnValue(
+          q({
+            ...moved,
+            brand_created: true,
+            brand_before: null,
+            links: [
+              { offer_id: CPS, before_brand_id: null },
+              { offer_id: MALL_LINK, before_brand_id: MALL },
+            ],
+          }),
+        );
+        brandModel.updateOne.mockResolvedValue({ matchedCount: 0 });
+        // The only link left in the brand is the one that stayed.
+        offerModel.countDocuments.mockReturnValue(q(1));
+
+        await service.undo(String(GROUPING), HQ_ACCESS, ACTOR);
+
+        expect(brandModel.deleteOne).not.toHaveBeenCalled();
+        const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
+        expect(update.$set.undo_result).toEqual({
+          reverted: [String(CPS)],
+          skipped: [String(MALL_LINK)],
+          source_deleted: [String(MALL_LINK)],
+          brand_removed: false,
+          media_restored: false,
+          notes: [
+            '1 link stayed in Shopee because the brand it came from was deleted.',
+            'The brand was kept for the link that stayed.',
           ],
         });
       });
