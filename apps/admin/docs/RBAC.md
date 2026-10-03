@@ -24,6 +24,12 @@ holders pass the money-approval routes and everyone else gets a 403 that names
 the Accountant role. The admin cannot see that flag, so approve and mark-paid
 controls stay visible and rely on that 403 (see `knowledge/delivery/kill-switches.md`).
 
+**Who can give a role (#3113).** Only a Super Admin can invite or assign the
+Super Admin or Accountant role. Everyone else can invite only roles at or below
+their own (an Admin can invite Admin, Editor and Viewer). The API enforces this
+on `POST /admin/invite` and `PATCH /admin/:id` and answers anything else with a
+403, which the invite form shows inline (`apps/api/src/admin/admin-role-grant.ts`).
+
 ## Permissions (operator guide)
 
 Permission strings are `` `${resource}:${action}` `` (e.g. `withdraw:view`,

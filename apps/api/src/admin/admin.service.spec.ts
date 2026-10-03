@@ -17,6 +17,7 @@ import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { AdminService } from './admin.service';
+import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { AdminBannerService } from './admin-banner.service';
 import { AdminMerchandisingService } from './admin-merchandising.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
@@ -2621,7 +2622,7 @@ describe('AdminService', () => {
         service.update(
           targetId,
           { role: 'support' },
-          { id: targetId, label: 'Root Admin' },
+          { id: targetId, label: 'Root Admin', role: 'superadmin' },
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2694,6 +2695,60 @@ describe('AdminService', () => {
       );
     });
 
+    // #3113 slice C. PATCH /admin/:id is @Roles('superadmin') at the guard; the
+    // service keeps the same ceiling so a dropped decorator cannot reopen it:
+    // only a Super Admin gives the Super Admin or Accountant role.
+    it.each([
+      ['admin', 'accountant'],
+      ['approver', 'accountant'],
+      ['admin', 'superadmin'],
+      ['approver', 'super_admin'],
+    ] as const)(
+      'refuses an Admin-tier actor (%s) assigning %s with 403 before any read or write',
+      async (actorRole, role) => {
+        const targetId = new Types.ObjectId().toString();
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'viewer', email: 'x@gogocash.co' }),
+        );
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: targetId, role, email: 'x@gogocash.co' }),
+        );
+
+        await expect(
+          service.update(
+            targetId,
+            { role },
+            { id: 'admin-1', label: 'Admin', role: actorRole },
+          ),
+        ).rejects.toMatchObject({
+          status: 403,
+          message: ROLE_GRANT_FORBIDDEN_MESSAGE,
+        });
+
+        expect(connection.startSession).not.toHaveBeenCalled();
+        expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a role change from a session with no role, and writes nothing', async () => {
+      const targetId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({ _id: targetId, role: 'viewer' }),
+      );
+
+      await expect(
+        service.update(
+          targetId,
+          { role: 'support' },
+          { id: 'root-1', label: 'Root Admin' },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+
+      expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
     it('refuses the Accountant self-assign when it would leave no superadmin, and writes nothing', async () => {
       const ownerId = new Types.ObjectId().toString();
       userAdminModel.findById.mockReturnValue(
@@ -2705,7 +2760,7 @@ describe('AdminService', () => {
         service.update(
           ownerId,
           { role: 'accountant' },
-          { id: ownerId, label: 'Owner' },
+          { id: ownerId, label: 'Owner', role: 'super_admin' },
         ),
       ).rejects.toMatchObject({ status: 409 });
       expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -2732,7 +2787,7 @@ describe('AdminService', () => {
       await service.update(
         targetId,
         { role: 'support' },
-        { id: 'root-1', label: 'Root Admin' },
+        { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -2761,7 +2816,7 @@ describe('AdminService', () => {
         service.update(
           targetId,
           { role: 'support' },
-          { id: 'root-1', label: 'Root Admin' },
+          { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
         ),
       ).rejects.toMatchObject({ status: 409 });
 
@@ -2784,7 +2839,7 @@ describe('AdminService', () => {
         service.update(
           targetId,
           { role: 'support' },
-          { id: 'root-1', label: 'Root Admin' },
+          { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
         ),
       ).rejects.toThrow('audit unavailable');
 
@@ -2886,7 +2941,7 @@ describe('AdminService', () => {
       await service.update(
         targetId,
         { role: 'editor' },
-        { id: 'root-1', label: 'Root Admin' },
+        { id: 'root-1', label: 'Root Admin', role: 'superadmin' },
       );
 
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
