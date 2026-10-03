@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AppState,
   Platform,
@@ -184,6 +184,16 @@ export function CustomerShopDetailScreen({
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  // Owner, 2026-10-03 (supersedes #1090): the top-left back button returns to
+  // the previous page, and to Home when there is no history (a deep link,
+  // refresh or cold start), never a silent no-op.
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  }, [router]);
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const { width } = useWindowDimensions();
   const windowLayout = useWindowLayout();
@@ -1069,6 +1079,7 @@ export function CustomerShopDetailScreen({
     <>
       <ShopHero
         isDesktop={isDesktop}
+        onBack={handleBack}
         onShopNow={handleShopNow}
         shop={shop}
         wideSummaryCard={wideSummaryCard}
@@ -1235,6 +1246,7 @@ export function CustomerShopDetailScreen({
   const v2PhoneDetailBody = showV2Body ? (
     <ShopDetailV2Body
       authReady={authReady}
+      onBack={handleBack}
       isXtra={liveXtra}
       bestRate={compareVisible && compareOutcome === "win"}
       compareSlot={

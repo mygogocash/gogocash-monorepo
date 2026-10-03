@@ -27,7 +27,10 @@ const mocks = vi.hoisted(() => ({
   activateManualTrackingLink: vi.fn(),
   mintUserTrackingLink: vi.fn(),
   registerXtraClick: vi.fn(),
+  routerBack: vi.fn(),
+  routerCanGoBack: vi.fn(() => true),
   routerPush: vi.fn(),
+  routerReplace: vi.fn(),
   session: {
     current: { access_token: "backend-jwt" } as { access_token: string; _id?: string } | null,
   },
@@ -74,7 +77,13 @@ vi.mock("expo-localization", () => ({
 
 vi.mock("expo-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("expo-router")>();
-  const router = { ...actual.router, push: mocks.routerPush };
+  const router = {
+    ...actual.router,
+    back: mocks.routerBack,
+    canGoBack: mocks.routerCanGoBack,
+    push: mocks.routerPush,
+    replace: mocks.routerReplace,
+  };
   return { ...actual, router, useRouter: () => router };
 });
 
@@ -241,6 +250,10 @@ beforeEach(() => {
   mocks.mintUserTrackingLink.mockReset();
   mocks.mintUserTrackingLink.mockResolvedValue(MINTED);
   mocks.routerPush.mockReset();
+  mocks.routerBack.mockReset();
+  mocks.routerReplace.mockReset();
+  mocks.routerCanGoBack.mockReset();
+  mocks.routerCanGoBack.mockReturnValue(true);
   resetPendingShopNowIntentForTests();
   merchantState.data = null;
   merchantState.status = "ready";
@@ -296,6 +309,61 @@ describe("shop detail v2 body — branch", () => {
   });
 });
 
+/*
+ * Owner, 2026-10-03: "please add back button in the top left to let user tap to
+ * go back to previous page". Supersedes #1090 (founder), which left the dock and
+ * the OS gesture as the only exits. The button lives in the collapsing header so
+ * it stays reachable over the hero and on the collapsed bar alike.
+ */
+describe("shop detail v2 body — back button (owner 2026-10-03, supersedes #1090)", () => {
+  it("sits top-left in the collapsing header, before the title, for guests too", () => {
+    mocks.auth.isAuthed = false;
+    mocks.session.current = null;
+    mountMerchant("Back Merchant", "merchant-back");
+    renderShop();
+
+    const header = screen.getByTestId("shop-detail-v2-header");
+    const back = within(header).getByTestId("shop-detail-v2-back");
+    expect(within(header).getByRole("button", { name: "Back" })).toBe(back);
+    const title = within(header).getByTestId("shop-detail-v2-header-title");
+    expect(back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A guest still sees no heart (#432); the back button does not depend on it.
+    expect(screen.queryByTestId("shop-detail-v2-favorite")).toBeNull();
+  });
+
+  it("given history to pop > goes back to the previous page", () => {
+    mountMerchant("History Merchant", "merchant-history");
+    renderShop();
+
+    fireEvent.click(screen.getByTestId("shop-detail-v2-back"));
+
+    expect(mocks.routerBack).toHaveBeenCalledTimes(1);
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  it("given no history (deep link, refresh, cold start) > falls back to Home instead of doing nothing", () => {
+    mocks.routerCanGoBack.mockReturnValue(false);
+    mountMerchant("Deep Link Merchant", "merchant-deeplink");
+    renderShop();
+
+    fireEvent.click(screen.getByTestId("shop-detail-v2-back"));
+
+    expect(mocks.routerBack).not.toHaveBeenCalled();
+    expect(mocks.routerReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("does not navigate on mount, and leaves the favourite heart and Shop Now alone", () => {
+    mountMerchant("Calm Merchant", "merchant-calm");
+    renderShop();
+
+    expect(mocks.routerBack).not.toHaveBeenCalled();
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("shop-detail-v2-favorite")).toBeTruthy();
+    expect(shopNowButtons("Calm Merchant")).toHaveLength(1);
+  });
+});
+
 describe("shop detail v2 body — the one Shop Now", () => {
   it("exposes exactly one 'Shop now at {brand}', in the sticky bar, never in the identity card", () => {
     mountMerchant("Single Merchant", "merchant-single");
@@ -310,8 +378,10 @@ describe("shop detail v2 body — the one Shop Now", () => {
         name: /Shop now/i,
       }),
     ).toBeNull();
-    // #1090 — no back control anywhere on the v2 page.
-    expect(screen.queryByRole("button", { name: /back/i })).toBeNull();
+    // Owner, 2026-10-03 (supersedes #1090): exactly one back control, in the header.
+    expect(screen.getAllByRole("button", { name: "Back" })).toEqual([
+      screen.getByTestId("shop-detail-v2-back"),
+    ]);
     expect(screen.getByTestId("shop-detail-brand-name").textContent).toBe("Single Merchant");
     // Owner, 2026-09-27: the bar says plainly what the MAX cashback is, beside
     // ONE solid button; no other element on the page is named like it.
