@@ -9,8 +9,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -24,20 +26,30 @@ import {
   APPROVERS,
   DATA_CLASSES,
   DECISIONS,
+  EXPORT_FILE,
   NOTICE_SECTION6_KEYS,
   NOTICE_SOURCE,
   REGISTER_COLUMNS,
   REQUIRED_LEGACY_ROWS,
   SENSITIVE_PATH_EXEMPTIONS,
   SENSITIVE_PATH_PATTERNS,
+  buildExport,
   contractPaths,
   lintRegister,
   loadContracts,
   main,
   parseNoticeSection6,
   parseRegister,
+  renderExport,
   sensitivePatternsFor,
 } from "./disposition-register.mjs";
+// The data-model port the transform uses (#3027 S4), run by Node's type
+// stripping, so the parity tests below compare the two implementations.
+import {
+  DispositionRegisterError,
+  parseDispositionRegister,
+  sensitivePatternIds,
+} from "../../packages/data-model/src/apply-disposition.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = fileURLToPath(
@@ -46,6 +58,7 @@ const SCRIPT = fileURLToPath(
 const REGISTER_FILE = join(ROOT, "docs/migration/disposition-register.md");
 const CONTRACTS_DIR = join(ROOT, "packages/db/contracts/code");
 const SECTION6_FILE = join(ROOT, "docs/migration/notice-section6.json");
+const EXPORT_PATH = join(ROOT, "docs/migration/disposition-register.json");
 
 const committedRegister = () =>
   parseRegister(readFileSync(REGISTER_FILE, "utf8"));
@@ -851,6 +864,39 @@ test("an overlapping row is a finding", () => {
   assert.equal(findings[0].path, "conversions.raw.network");
 });
 
+test("an exclude-from-transform row that ends in * is a finding", () => {
+  // Dropping one array element would leave a gap in the array's indexes, so
+  // the data-model parser refuses such a row; the lint must refuse it first.
+  const contracts = [...FIXTURE_CONTRACTS, contract("users", "tags", "tags.*")];
+  const text = (decision) =>
+    register([...BASELINE_ROWS, row({ path: "users.tags.*", decision })]);
+  const lint = (decision) =>
+    lintRegister(parseRegister(text(decision)), contracts);
+  const findings = lint("exclude-from-transform");
+  assert.deepEqual(rules(findings), ["exclude-array-element"]);
+  assert.equal(findings[0].path, "users.tags.*");
+  assert.equal(findings[0].column, "decision");
+  assert.throws(
+    () =>
+      parseDispositionRegister(
+        buildExport(parseRegister(text("exclude-from-transform"))),
+      ),
+    (error) =>
+      error instanceof DispositionRegisterError &&
+      error.code === "exclude-array-element",
+  );
+  // Every other decision may name an array element.
+  for (const decision of [
+    "keep",
+    "keep-restricted",
+    "purge-before-migrate",
+    "hmac",
+  ]) {
+    assert.deepEqual(rules(lint(decision)), [], decision);
+    parseDispositionRegister(buildExport(parseRegister(text(decision))));
+  }
+});
+
 test("an invalid path is a finding that never echoes the cell", () => {
   const canary = "1234567890123";
   const findings = lintFixture([
@@ -1158,6 +1204,38 @@ test("each exemption is honoured, and only for its own patterns", () => {
   assert.ok(tagged("fixture.lease_token.api_key"));
 });
 
+test("a path exemption lifts its patterns for that segment below it, and only there", () => {
+  // The outbox payloads are Mixed fields: a document's payload children are
+  // reached through the exempted `payload` segment, which must not tag them
+  // again, while a sensitive child is still tagged by its own name.
+  const ids = (path) => sensitivePatternsFor(path).map(({ id }) => id);
+  for (const collection of ["analytics_outbox", "push_outbox", "quest_outbox"]) {
+    assert.deepEqual(ids(`${collection}.payload`), [], collection);
+    assert.deepEqual(ids(`${collection}.payload.event`), [], collection);
+    assert.deepEqual(ids(`${collection}.payload.properties.a`), [], collection);
+    assert.deepEqual(ids(`${collection}.payload.*.title`), [], collection);
+    assert.deepEqual(
+      ids(`${collection}.payload.access_token`),
+      ["bearer-token"],
+      collection,
+    );
+    assert.deepEqual(
+      ids(`${collection}.payload.raw_body`),
+      ["raw-payload"],
+      collection,
+    );
+    assert.deepEqual(
+      ids(`${collection}.payload.*.payload`),
+      ["raw-payload"],
+      collection,
+    );
+  }
+  // The same names on another path keep every pattern.
+  assert.deepEqual(ids("analytics_outbox.meta.payload"), ["raw-payload"]);
+  assert.deepEqual(ids("spend_import_jobs.payload.event"), ["raw-payload"]);
+  assert.deepEqual(ids("users.profile.id_password"), ["password"]);
+});
+
 test("the enums are the plan's", () => {
   assert.deepEqual(DECISIONS, [
     "keep",
@@ -1203,10 +1281,15 @@ const FIXTURE_SECTION6 = `${JSON.stringify({
   rows: [1, 2, 3],
 })}\n`;
 
+// `exportText` defaults to the export that matches `registerText`, so a
+// fixture lints clean unless a test plants a stale one; null writes none.
 function fixtureRoot({
   registerText,
   contracts = FIXTURE_CONTRACTS,
   section6 = FIXTURE_SECTION6,
+  exportText = registerText === undefined
+    ? null
+    : renderExport(parseRegister(registerText)),
 }) {
   const dir = mkdtempSync(join(tmpdir(), "disposition-register-"));
   mkdirSync(join(dir, "docs/migration/ledger/entries"), { recursive: true });
@@ -1219,6 +1302,9 @@ function fixtureRoot({
       join(dir, "docs/migration/disposition-register.md"),
       registerText,
     );
+  }
+  if (exportText !== null) {
+    writeFileSync(join(dir, EXPORT_FILE), exportText);
   }
   for (const item of contracts) {
     writeFileSync(
@@ -1316,4 +1402,341 @@ test("the CLI exits 2 when it cannot read its inputs", async () => {
   }
   const io = capture();
   assert.equal(await main({ argv: ["--bogus"], root: ROOT, ...io }), 2);
+});
+
+// ---------------------------------------------------------------------------
+// The register export: docs/migration/disposition-register.json, the
+// value-free copy of the table and the patterns that packages/data-model's
+// applyDisposition reads (#3027 S4).
+
+const EXPORT_KEYS = ["register", "rows", "sensitive", "version"];
+const EXPORT_ROW_KEYS = ["dataClass", "decision", "path", "source", "status"];
+const EXPORT_PATTERN_KEYS = ["dataClass", "flags", "id", "regex", "scope"];
+const sortedKeys = (object) => Object.keys(object).sort();
+
+test("buildExport is value-free: rows, patterns and exemptions only", () => {
+  const canary = "canary-note-7e1b";
+  const reg = parseRegister(
+    register([
+      ...BASELINE_ROWS,
+      row({
+        path: "users.email",
+        basis: "notice §6 row 1",
+        notes: canary,
+      }),
+    ]),
+  );
+  const exported = buildExport(reg);
+  assert.deepEqual(sortedKeys(exported), EXPORT_KEYS);
+  assert.equal(exported.version, 1);
+  assert.equal(exported.register, "docs/migration/disposition-register.md");
+  assert.deepEqual(
+    exported.rows.map((entry) => entry.path),
+    reg.rows.map((entry) => entry.path),
+  );
+  for (const entry of exported.rows) {
+    assert.deepEqual(sortedKeys(entry), EXPORT_ROW_KEYS);
+  }
+  assert.deepEqual(exported.rows.at(-1), {
+    path: "users.email",
+    source: "code",
+    dataClass: "raw-payload",
+    decision: "keep-restricted",
+    status: "proposed",
+  });
+  assert.deepEqual(sortedKeys(exported.sensitive), ["exemptions", "patterns"]);
+  assert.deepEqual(
+    exported.sensitive.patterns.map(({ id }) => id),
+    SENSITIVE_PATH_PATTERNS.map(({ id }) => id),
+  );
+  exported.sensitive.patterns.forEach((pattern, index) => {
+    assert.deepEqual(sortedKeys(pattern), EXPORT_PATTERN_KEYS);
+    const source = SENSITIVE_PATH_PATTERNS[index].pattern;
+    assert.equal(pattern.regex, source.source);
+    assert.equal(pattern.flags, source.flags);
+  });
+  exported.sensitive.exemptions.forEach((entry, index) => {
+    const source = SENSITIVE_PATH_EXEMPTIONS[index];
+    assert.equal(entry.id, source.id);
+    assert.ok(!("reason" in entry), entry.id);
+    assert.deepEqual(entry.patterns, source.patterns);
+    assert.deepEqual(entry.segments, source.segments);
+    assert.deepEqual(entry.paths, source.paths);
+  });
+  const text = renderExport(reg);
+  for (const absent of [
+    canary,
+    "notice §6",
+    "basis",
+    "approver",
+    "counts",
+    "notes",
+    "reason",
+  ]) {
+    assert.ok(!text.includes(absent), absent);
+  }
+  assert.equal(text, `${JSON.stringify(exported, null, 2)}\n`);
+  // Deterministic: the same register renders the same bytes.
+  assert.equal(
+    renderExport(
+      parseRegister(
+        register([
+          ...BASELINE_ROWS,
+          row({ path: "users.email", notes: canary }),
+        ]),
+      ),
+    ),
+    text,
+  );
+});
+
+test("the committed export equals renderExport of the committed register", () => {
+  assert.equal(
+    readFileSync(EXPORT_PATH, "utf8"),
+    renderExport(committedRegister()),
+  );
+});
+
+test("the CLI exits 1 with export-stale when the export is missing or edited", async () => {
+  const text = register(BASELINE_ROWS);
+  const canary = "canary-export-31c9";
+  const fresh = renderExport(parseRegister(text));
+  for (const exportText of [
+    null,
+    fresh.replace('"exclude-from-transform"', `"${canary}"`),
+    fresh.trimEnd(),
+  ]) {
+    const dir = fixtureRoot({ registerText: text, exportText });
+    try {
+      const io = capture();
+      assert.equal(await main({ argv: [], root: dir, ...io }), 1);
+      const printed = [...io.lines.out, ...io.lines.err].join("\n");
+      assert.match(printed, /export-stale/);
+      assert.ok(printed.includes(EXPORT_FILE));
+      assert.match(printed, /--write-export/);
+      assert.ok(!printed.includes(canary));
+      assert.ok(!printed.includes("spend_import_jobs"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("the CLI exits 2 when the export exists but cannot be read", async () => {
+  const dir = fixtureRoot({
+    registerText: register(BASELINE_ROWS),
+    exportText: null,
+  });
+  try {
+    mkdirSync(join(dir, EXPORT_FILE));
+    const io = capture();
+    assert.equal(await main({ argv: [], root: dir, ...io }), 2);
+    assert.match(io.lines.err.join("\n"), /cannot read/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--write-export writes the export atomically and the next run passes", async () => {
+  const text = register(BASELINE_ROWS);
+  for (const exportText of [null, "stale\n"]) {
+    const dir = fixtureRoot({ registerText: text, exportText });
+    try {
+      const io = capture();
+      assert.equal(
+        await main({ argv: ["--write-export"], root: dir, ...io }),
+        0,
+        io.lines.err.join("\n"),
+      );
+      assert.equal(
+        readFileSync(join(dir, EXPORT_FILE), "utf8"),
+        renderExport(parseRegister(text)),
+      );
+      // No temporary file is left beside it.
+      assert.deepEqual(readdirSync(join(dir, "docs/migration")).sort(), [
+        "disposition-register.json",
+        "disposition-register.md",
+        "ledger",
+        "notice-section6.json",
+      ]);
+      const next = capture();
+      assert.equal(await main({ argv: [], root: dir, ...next }), 0);
+      assert.match(next.lines.out.join("\n"), /\d+ rows, \d+ contract paths/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("--write-export refuses to write while the lint has findings", async () => {
+  const bad = register([
+    ...BASELINE_ROWS.slice(1),
+    row({
+      path: "users.id_card",
+      source: "legacy",
+      "data class": "national-id",
+      decision: "shred",
+    }),
+  ]);
+  for (const exportText of [null, "stale\n"]) {
+    const dir = fixtureRoot({ registerText: bad, exportText });
+    try {
+      const io = capture();
+      assert.equal(
+        await main({ argv: ["--write-export"], root: dir, ...io }),
+        1,
+      );
+      assert.match(io.lines.err.join("\n"), /decision-enum/);
+      if (exportText === null) {
+        assert.ok(!existsSync(join(dir, EXPORT_FILE)));
+      } else {
+        assert.equal(readFileSync(join(dir, EXPORT_FILE), "utf8"), exportText);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("the CLI parses the export with the data-model parser before it compares or writes it", async () => {
+  // check:disposition-register runs on every push and PR, while the parser's
+  // own tests run only behind path filters, so the check proves here that
+  // the transform can load what it exports.
+  const text = register(BASELINE_ROWS);
+  const seen = [];
+  const dir = fixtureRoot({ registerText: text });
+  try {
+    const io = capture();
+    const parseExport = (data) => {
+      seen.push(data);
+      return parseDispositionRegister(data);
+    };
+    assert.equal(
+      await main({ argv: [], root: dir, parseExport, ...io }),
+      0,
+      io.lines.err.join("\n"),
+    );
+    assert.deepEqual(seen, [buildExport(parseRegister(text))]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the CLI exits 1 with export-unparseable when the data-model parser refuses the export", async () => {
+  const text = register(BASELINE_ROWS);
+  const parseExport = () => {
+    throw new DispositionRegisterError("bad-regex", 3);
+  };
+  for (const [argv, exportText] of [
+    [[], undefined],
+    [["--write-export"], null],
+    [["--write-export"], "stale\n"],
+  ]) {
+    const dir = fixtureRoot({ registerText: text, exportText });
+    try {
+      const io = capture();
+      assert.equal(
+        await main({ argv, root: dir, parseExport, ...io }),
+        1,
+        argv.join(" "),
+      );
+      const printed = [...io.lines.out, ...io.lines.err].join("\n");
+      assert.match(printed, /export-unparseable/);
+      assert.match(printed, /bad-regex at index 3/);
+      assert.doesNotMatch(printed, /wrote /);
+      assert.ok(!printed.includes("spend_import_jobs"));
+      // --write-export leaves whatever was there.
+      if (exportText === null) {
+        assert.ok(!existsSync(join(dir, EXPORT_FILE)));
+      } else if (exportText !== undefined) {
+        assert.equal(readFileSync(join(dir, EXPORT_FILE), "utf8"), exportText);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("any other argument still exits 2", async () => {
+  for (const argv of [
+    ["--bogus"],
+    ["--write-export", "--bogus"],
+    ["--write-export", "--write-export"],
+    ["--write-export=docs/x.json"],
+  ]) {
+    const io = capture();
+    assert.equal(await main({ argv, root: ROOT, ...io }), 2, argv.join(" "));
+    assert.ok(!io.lines.err.join("\n").includes("docs/x.json"));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Parity with the data-model port.
+
+test("the data-model parser accepts the committed export", () => {
+  const data = JSON.parse(readFileSync(EXPORT_PATH, "utf8"));
+  const parsed = parseDispositionRegister(data);
+  assert.equal(parsed.rows.length, committedRegister().rows.length);
+  assert.deepEqual(
+    parsed.rows.map((entry) => [entry.path, entry.decision]),
+    committedRegister().rows.map((entry) => [entry.path, entry.decision]),
+  );
+});
+
+test("sensitivePatternIds equals sensitivePatternsFor on every path the lint knows", () => {
+  const parsed = parseDispositionRegister(
+    JSON.parse(readFileSync(EXPORT_PATH, "utf8")),
+  );
+  // Each exempted path, and paths below it, where the exemption still lifts
+  // its patterns for the exempted segment.
+  const exemptionPaths = SENSITIVE_PATH_EXEMPTIONS.flatMap((entry) => [
+    ...(entry.paths ?? []).flatMap((path) => [
+      path,
+      `${path}.event`,
+      `${path}.*.title`,
+      `${path}.access_token`,
+      `${path}.raw_body`,
+      `${path}.*.payload`,
+    ]),
+    ...(entry.segments ?? []).map((segment) => `fixture.${segment}`),
+  ]);
+  const synthetic = [
+    "users.buyer_token",
+    "users.buyerToken",
+    "users.BUYER-TOKEN",
+    "users.api-key",
+    "users.ID-Card",
+    "users.Account-No",
+    "jobs.Lease-Token",
+    "users.provider_api_key",
+    "users.profile.id_password",
+    "withdraws.withdraw",
+    "withdraws.slippage",
+    "withdraws.slip_file",
+    "admintokens.tokenHash",
+    "metrics.lease_token.api_key",
+    "users.*.raw",
+    "pushdevices.subscription",
+    "gogosense_detection_events.url",
+  ];
+  const paths = [
+    ...new Set([
+      ...contractPaths(committedContracts()),
+      ...committedRegister().rows.map((entry) => entry.path),
+      ...exemptionPaths,
+      ...synthetic,
+    ]),
+  ];
+  assert.ok(paths.length > 1000, `expected many paths, got ${paths.length}`);
+  let taggedCount = 0;
+  for (const path of paths) {
+    const expected = sensitivePatternsFor(path).map(({ id }) => id);
+    assert.deepEqual(sensitivePatternIds(path, parsed), expected, path);
+    if (expected.length > 0) taggedCount += 1;
+  }
+  // Not vacuous: both implementations tag many of them.
+  assert.ok(
+    taggedCount >= 50,
+    `expected many tagged paths, got ${taggedCount}`,
+  );
 });

@@ -3,8 +3,8 @@
  * census — the D0 census over a mongodump archive (#3029, plan §3).
  *
  *   node scripts/migration/census.mjs --archive <archive[.gz] | -> \
- *     --expect-db <name> [--expect-db <name> ...] --source preview|live \
- *     --out <directory>
+ *     --archive-key <R2 key> --expect-db <name> [--expect-db <name> ...] \
+ *     --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --fixture --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --check-args <any of the above>
  *
@@ -33,8 +33,21 @@
  * gets one line of counts; errors print a code (and for an archive, a byte
  * offset), never a value.
  *
- * `--check-args` parses the arguments and checks `--out` as above without
- * creating, reading or writing anything, so a workflow can prove its census
+ * THE ARCHIVE RULE (plan §3.1, #3027). `--archive` needs `--archive-key`,
+ * the archive's final R2 key, mongo/<label>-<YYYY-MM-DDTHHMMSSZ>.archive.gz.
+ * Its stamp, taken before mongodump started, must be strictly later than
+ * the `applied_at` of every purge-* and backfill-* entry in this checkout's
+ * ledger (docs/migration/ledger/entries); lib/archive-age.mjs decides it,
+ * the same guard the loader will use. It runs before `--out` is checked or
+ * created and before any archive byte is read, and fails closed on a missing
+ * entries directory and on any entry it cannot classify. There is
+ * deliberately no flag for the ledger's location, so a run cannot be pointed
+ * at an empty one; tests inject `deps.ledgerEntriesDir` through main(). The
+ * workflow also refuses a pinned SHA whose ledger is not main's.
+ *
+ * `--check-args` parses the arguments, applies the archive rule and checks
+ * `--out` as above without creating or writing anything or reading the
+ * archive (only the ledger entries), so a workflow can prove its census
  * invocation is valid at the pinned commit before it fetches an archive.
  *
  * Scans: 1 namespaces, 2 keys, 3 BSON edges, 4 ids, 5 dates, 6 uniqueness,
@@ -46,8 +59,9 @@
  * unexpected_nonempty_databases, namespaces_without_metadata,
  * unknown_namespace_types, unique_checks_not_evaluated,
  * unique_checks_with_parallel_arrays, type_index_checks_not_evaluated), 1 the
- * archive, the census or a contract check failed, 2 a usage error or a refused
- * --out (including one that changed during the run).
+ * archive, the census or a contract check failed, 2 a usage error, an archive
+ * the archive rule refuses (or a ledger it cannot read) or a refused --out
+ * (including one that changed during the run).
  *
  * Path segments follow the rule in lib/engine.mjs: a contracted collection
  * prints only the names its code contract declares at that parent path, and
@@ -82,6 +96,9 @@ import {
   readArchive,
 } from "../../packages/data-model/src/archive/index.ts";
 
+import { LEDGER_ENTRIES_DIR } from "../check-migration-ledger.mjs";
+
+import { ArchiveAgeError, archiveStampFromKey, assertArchiveNewerThanLastApply } from "./lib/archive-age.mjs";
 import { ContractEmitError, emitContracts } from "./lib/contracts.mjs";
 import { edgeCensusScan } from "./lib/edge-census.mjs";
 import { CensusError, createCensus } from "./lib/engine.mjs";
@@ -116,7 +133,7 @@ export const SCANS = Object.freeze([
 const SOURCES = Object.freeze(["preview", "live"]);
 
 const USAGE =
-  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository>\n";
+  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository>\n";
 
 /** The database the synthetic fixture holds its code-known collections in. */
 const FIXTURE_DATABASE = "gogocash";
@@ -168,6 +185,7 @@ function parseArgs(argv) {
     fixture: false,
     checkOnly: false,
     archive: null,
+    archiveKey: null,
     source: null,
     out: null,
     expectDb: [],
@@ -183,6 +201,7 @@ function parseArgs(argv) {
     const value = argv[i + 1];
     if (value === undefined || value.startsWith("--")) return null;
     if (flag === "--archive" && args.archive === null) args.archive = value;
+    else if (flag === "--archive-key" && args.archiveKey === null) args.archiveKey = value;
     else if (flag === "--source" && args.source === null) args.source = value;
     else if (flag === "--out" && args.out === null) args.out = value;
     else if (flag === "--expect-db") args.expectDb.push(value);
@@ -194,6 +213,8 @@ function parseArgs(argv) {
   // computed from, so the operator must state it.
   if (!SOURCES.includes(args.source)) return null;
   if (args.archive !== null && args.expectDb.length === 0) return null;
+  // The archive rule needs the key's stamp, and the fixture has no key.
+  if ((args.archive !== null) !== (args.archiveKey !== null)) return null;
   if (!args.expectDb.every(isReportableDatabase)) return null;
   return args;
 }
@@ -450,9 +471,10 @@ async function* fixtureInput() {
 }
 
 /**
- * The CLI. `deps` replaces stdout, stderr and the repository root for tests,
- * and `deps.beforeWrite(path)` runs right before the re-check of each write,
- * so a test can move the output directory where an attacker would.
+ * The CLI. `deps` replaces stdout, stderr, the repository root and the
+ * ledger entries directory the archive rule reads (`ledgerEntriesDir`) for
+ * tests, and `deps.beforeWrite(path)` runs right before the re-check of each
+ * write, so a test can move the output directory where an attacker would.
  */
 export async function main(argv, deps = {}) {
   const stdout = deps.stdout ?? ((text) => process.stdout.write(text));
@@ -468,6 +490,14 @@ export async function main(argv, deps = {}) {
   const roots = new Set(repositoryRoots(repoRoot).map(identityOf).filter((id) => id !== null));
 
   try {
+    if (args.archive !== null) {
+      // The archive rule comes first: a stale archive costs no --out and no
+      // read, in --check-args as in a run.
+      assertArchiveNewerThanLastApply({
+        archiveTime: archiveStampFromKey(args.archiveKey),
+        entriesDir: deps.ledgerEntriesDir ?? join(repoRoot, LEDGER_ENTRIES_DIR),
+      });
+    }
     if (args.checkOnly) {
       checkOut(args.out, roots);
       stdout("census: arguments ok\n");
@@ -494,7 +524,9 @@ export async function main(argv, deps = {}) {
     );
     return blockers > 0 ? 3 : 0;
   } catch (error) {
-    if (error instanceof OutRefusal) {
+    if (error instanceof OutRefusal || error instanceof ArchiveAgeError) {
+      // An ArchiveAgeError names a code, step ids, entry names and UTC times,
+      // never the key, a path or an entry's contents.
       stderr(`census: ${error.message}\n`);
       return 2;
     }

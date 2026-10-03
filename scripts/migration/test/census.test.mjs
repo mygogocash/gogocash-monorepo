@@ -37,6 +37,17 @@ const repoRoot = resolve(dirname(script), "../..");
 const HMAC_IDS = /hmac:[0-9a-f]{64}/g;
 const FIXTURE = ["--fixture", "--source", "preview"];
 
+/**
+ * A final backup key stamped 2026-10-01T04:40:29Z. Every --archive run below
+ * gets its own ledger through deps.ledgerEntriesDir, never this repository's,
+ * so a ledger entry merged later cannot break these tests (lib/archive-age.mjs
+ * has the one test that reads the real ledger).
+ */
+const ARCHIVE_KEY = "mongo/railway-2026-10-01T044029Z.archive.gz";
+
+/** The same key, before the purge of purgeLedger(t, <a later time>). */
+const STALE_KEY = ARCHIVE_KEY;
+
 /** Every scan of plan §3 this slice implements: 1-8 and 10. */
 const SECTION_IDS = [
   "dates",
@@ -87,6 +98,13 @@ async function runInProcess(args, deps = {}) {
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "census-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** An empty ledger entries directory: no apply, so any archive key passes. */
+function emptyLedger(t) {
+  const dir = join(scratch(t), "entries");
+  mkdirSync(dir);
   return dir;
 }
 
@@ -157,20 +175,25 @@ test("--fixture --source preview writes the census and valid contracts with no f
   assert.match(child.stdout, /2 blockers/);
 });
 
-test("--archive reads a gzipped mongodump archive and matches the fixture run", (t) => {
+test("--archive reads a gzipped mongodump archive and matches the fixture run", async (t) => {
   const dir = scratch(t);
   const archive = join(dir, "fixture.archive.gz");
   writeFileSync(archive, fixtureArchive({ gzip: true }));
-  const fromArchive = run([
-    "--archive",
-    archive,
-    "--expect-db",
-    FIXTURE_DB,
-    "--source",
-    "preview",
-    "--out",
-    join(dir, "a"),
-  ]);
+  const fromArchive = await runInProcess(
+    [
+      "--archive",
+      archive,
+      "--archive-key",
+      ARCHIVE_KEY,
+      "--expect-db",
+      FIXTURE_DB,
+      "--source",
+      "preview",
+      "--out",
+      join(dir, "a"),
+    ],
+    { ledgerEntriesDir: emptyLedger(t) },
+  );
   const fromFixture = run([...FIXTURE, "--out", join(dir, "b")]);
   assert.equal(fromArchive.status, 3, fromArchive.stderr);
   assert.equal(fromFixture.status, 3, fromFixture.stderr);
@@ -339,29 +362,41 @@ test("a contract file that appears before its write is never overwritten", async
   assert.ok(!filesUnder(out).some((file) => file.includes(".census-")), "a scratch file was left");
 });
 
-test("--check-args validates the arguments and --out without reading or creating anything", (t) => {
+test("--check-args validates the arguments and --out without reading or creating anything", async (t) => {
   const dir = scratch(t);
   const out = join(dir, "out");
   const archive = join(dir, "not-fetched-yet.archive.gz");
-  const valid = ["--archive", archive, "--expect-db", FIXTURE_DB, "--source", "live", "--out", out];
-  let child = run(["--check-args", ...valid]);
+  const deps = { ledgerEntriesDir: emptyLedger(t) };
+  const valid = [
+    "--archive",
+    archive,
+    "--archive-key",
+    ARCHIVE_KEY,
+    "--expect-db",
+    FIXTURE_DB,
+    "--source",
+    "live",
+    "--out",
+    out,
+  ];
+  let child = await runInProcess(["--check-args", ...valid], deps);
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout, "census: arguments ok\n");
   assert.equal(existsSync(out), false);
   assert.equal(existsSync(archive), false);
 
-  child = run(["--check-args", ...valid.slice(0, 4), "--source", "production", "--out", out]);
+  child = await runInProcess(["--check-args", ...valid.slice(0, 6), "--source", "production", "--out", out], deps);
   assert.equal(child.status, 2);
   assert.match(child.stderr, /usage: /);
 
-  child = run(["--check-args", ...valid.slice(0, 6), "--out", join(repoRoot, "census-out")]);
+  child = await runInProcess(["--check-args", ...valid.slice(0, 8), "--out", join(repoRoot, "census-out")], deps);
   assert.equal(child.status, 2);
   assert.match(child.stderr, /OUT_INSIDE_REPOSITORY/);
   assert.equal(existsSync(join(repoRoot, "census-out")), false);
 
   mkdirSync(out);
   writeFileSync(join(out, "census.json"), "{}\n");
-  child = run(["--check-args", ...valid]);
+  child = await runInProcess(["--check-args", ...valid], deps);
   assert.equal(child.status, 2);
   assert.match(child.stderr, /OUT_NOT_EMPTY/);
 });
@@ -373,7 +408,29 @@ test("usage errors exit 2 and name no value", (t) => {
     ["--fixture"],
     [...FIXTURE],
     ["--archive", "x", "--source", "live", "--out", out],
+    ["--archive", "x", "--archive-key", STALE_KEY, "--source", "live", "--out", out],
     ["--fixture", "--archive", "x", "--source", "live", "--out", out],
+    ["--archive", "x", "--expect-db", FIXTURE_DB, "--source", "live", "--out", out],
+    ["--check-args", "--archive", "x", "--expect-db", FIXTURE_DB, "--source", "live", "--out", out],
+    ["--archive", "-", "--expect-db", FIXTURE_DB, "--source", "live", "--out", out],
+    [...FIXTURE, "--archive-key", STALE_KEY, "--out", out],
+    ["--check-args", ...FIXTURE, "--archive-key", STALE_KEY, "--out", out],
+    [
+      "--archive",
+      "x",
+      "--archive-key",
+      STALE_KEY,
+      "--archive-key",
+      STALE_KEY,
+      "--expect-db",
+      FIXTURE_DB,
+      "--source",
+      "live",
+      "--out",
+      out,
+    ],
+    ["--archive", "x", "--expect-db", FIXTURE_DB, "--source", "live", "--out", out, "--archive-key"],
+    ["--archive", "x", "--archive-key", "--expect-db", FIXTURE_DB, "--source", "live", "--out", out],
     [...FIXTURE, "--out", out, "--bogus"],
     ["--archive", "--out", out],
     [...FIXTURE, "--check-args", "--check-args", "--out", out],
@@ -385,23 +442,169 @@ test("usage errors exit 2 and name no value", (t) => {
   }
 });
 
-test("a truncated archive fails with a code and an offset only, and writes nothing", (t) => {
+test("a truncated archive fails with a code and an offset only, and writes nothing", async (t) => {
   const dir = scratch(t);
   const archive = join(dir, "truncated.archive");
   const bytes = fixtureArchive();
   writeFileSync(archive, bytes.subarray(0, Math.floor(bytes.length / 3)));
-  const child = run([
+  const child = await runInProcess(
+    [
+      "--archive",
+      archive,
+      "--archive-key",
+      ARCHIVE_KEY,
+      "--expect-db",
+      FIXTURE_DB,
+      "--source",
+      "live",
+      "--out",
+      join(dir, "out"),
+    ],
+    { ledgerEntriesDir: emptyLedger(t) },
+  );
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /census: invalid archive \([a-z-]+ at \d+/);
+  assertClean("stderr", child.stderr);
+  assert.deepEqual(filesUnder(join(dir, "out")), []);
+});
+
+/** A purge entry applied at `appliedAt` (omitted when undefined). */
+function purgeEntry(appliedAt) {
+  return [
+      "---",
+      "step_id: purge-identity-documents",
+      "environment: production",
+      "plan_digest: 0123456789abcdef",
+      "operator: founder",
+      "approver: founder",
+      'approval_quote: "approved"',
+      "approved_at: 2026-10-01T00:00:00Z",
+      ...(appliedAt === undefined ? [] : [`applied_at: ${appliedAt}`]),
+      "pre_counts: none",
+      "post_counts: none",
+      "run_id: dashboard",
+      "result: PASS",
+      "---",
+      "",
+      `Pre-apply dump checked by ${CANARIES[0]}.`,
+      "",
+    ].join("\n");
+}
+
+/** A temporary ledger holding one purge, applied at `appliedAt` (omitted when undefined). */
+function purgeLedger(t, appliedAt) {
+  const dir = join(scratch(t), "entries");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "2026-10-05-purge-identity-documents.md"), purgeEntry(appliedAt));
+  return dir;
+}
+
+test("an archive not newer than the last ledgered apply is refused before --out or the archive is touched", async (t) => {
+  const dir = scratch(t);
+  const out = join(dir, "out");
+  const archive = join(dir, "never-opened.archive.gz");
+  const ledgerEntriesDir = purgeLedger(t, "2026-10-05T10:00:00Z");
+  const args = ["--archive", archive, "--archive-key", STALE_KEY, "--expect-db", FIXTURE_DB, "--source", "live"];
+  for (const argv of [
+    ["--check-args", ...args, "--out", out],
+    [...args, "--out", out],
+    // The archive rule is checked before --out, so it wins over a refused one.
+    ["--check-args", ...args, "--out", join(repoRoot, "census-out")],
+  ]) {
+    const child = await runInProcess(argv, { ledgerEntriesDir });
+    assert.equal(child.status, 2, child.stderr);
+    assert.match(child.stderr, /^census: ARCHIVE_NOT_NEWER_THAN_LAST_APPLY /);
+    assert.match(child.stderr, /2026-10-01T04:40:29Z/);
+    assert.match(child.stderr, /purge-identity-documents applied at 2026-10-05T10:00:00Z/);
+    assert.equal(child.stdout, "");
+    // Run mode creates --out before it opens the archive, and opening this
+    // missing path would fail with exit 1: neither happened.
+    assert.equal(existsSync(out), false);
+    assert.equal(existsSync(archive), false);
+    for (const value of [archive, STALE_KEY, dir, ledgerEntriesDir]) {
+      assert.ok(!child.stderr.includes(value), "a path or key was printed");
+    }
+    assertClean("stderr", child.stderr);
+  }
+  assert.equal(existsSync(join(repoRoot, "census-out")), false);
+});
+
+test("an archive stamped after the last ledgered apply passes the archive rule", async (t) => {
+  const dir = scratch(t);
+  const out = join(dir, "out");
+  const archive = join(dir, "fixture.archive.gz");
+  writeFileSync(archive, fixtureArchive({ gzip: true }));
+  const ledgerEntriesDir = purgeLedger(t, "2026-10-01T04:40:28Z");
+  const args = ["--archive", archive, "--archive-key", STALE_KEY, "--expect-db", FIXTURE_DB, "--source", "live"];
+
+  let child = await runInProcess(["--check-args", ...args, "--out", out], { ledgerEntriesDir });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, "census: arguments ok\n");
+  assert.equal(existsSync(out), false);
+
+  child = await runInProcess([...args, "--out", out], { ledgerEntriesDir });
+  assert.equal(child.status, 3, child.stderr);
+  assert.ok(existsSync(join(out, "census.json")));
+});
+
+test("a ledger the archive rule cannot read, or a malformed key, stops the census before anything is created", async (t) => {
+  const dir = scratch(t);
+  const out = join(dir, "out");
+  const archive = join(dir, "never-opened.archive.gz");
+  const args = ["--archive", archive, "--expect-db", FIXTURE_DB, "--source", "live", "--out", out];
+  const noAppliedAt = purgeLedger(t, undefined);
+  for (const [argv, ledgerEntriesDir, code] of [
+    [["--archive-key", STALE_KEY, ...args], noAppliedAt, "LEDGER_APPLY_TIME_MISSING"],
+    [["--check-args", "--archive-key", STALE_KEY, ...args], noAppliedAt, "LEDGER_APPLY_TIME_MISSING"],
+    [["--archive-key", STALE_KEY.replace("mongo/", "mongo/.incoming/"), ...args], purgeLedger(t, "2026-10-05T10:00:00Z"), "ARCHIVE_KEY_INVALID"],
+    [["--check-args", "--archive-key", "mongo/railway-2026-10-01T04:40:29Z.archive.gz", ...args], undefined, "ARCHIVE_KEY_INVALID"],
+  ]) {
+    const child = await runInProcess(argv, { ledgerEntriesDir });
+    assert.equal(child.status, 2, child.stderr);
+    assert.match(child.stderr, new RegExp(`^census: ${code} `));
+    assert.equal(existsSync(out), false);
+    assert.ok(!child.stderr.includes(argv[argv.indexOf("--archive-key") + 1]), "the key was printed");
+    assert.ok(!child.stderr.includes(dir), "a path was printed");
+    assertClean("stderr", child.stderr);
+  }
+});
+
+test("without deps the archive rule reads the ledger under the repository root, and fails closed without one", async (t) => {
+  // No flag names the ledger: main() reads <repository root>/docs/migration/
+  // ledger/entries. A temporary root stands in for the checkout here.
+  const root = scratch(t);
+  const out = join(scratch(t), "out");
+  const archive = join(root, "never-opened.archive.gz");
+  const args = [
+    "--check-args",
     "--archive",
     archive,
+    "--archive-key",
+    STALE_KEY,
     "--expect-db",
     FIXTURE_DB,
     "--source",
     "live",
     "--out",
-    join(dir, "out"),
-  ]);
-  assert.equal(child.status, 1);
-  assert.match(child.stderr, /census: invalid archive \([a-z-]+ at \d+/);
+    out,
+  ];
+  let child = await runInProcess(args, { repoRoot: root });
+  assert.equal(child.status, 2, child.stderr);
+  assert.match(child.stderr, /^census: LEDGER_UNREADABLE /);
+
+  const entries = join(root, "docs/migration/ledger/entries");
+  mkdirSync(entries, { recursive: true });
+  child = await runInProcess(args, { repoRoot: root });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, "census: arguments ok\n");
+
+  writeFileSync(join(entries, "2026-10-05-purge-identity-documents.md"), purgeEntry("2026-10-05T10:00:00Z"));
+  child = await runInProcess(args, { repoRoot: root });
+  assert.equal(child.status, 2, child.stderr);
+  assert.match(child.stderr, /^census: ARCHIVE_NOT_NEWER_THAN_LAST_APPLY /);
+  for (const value of [root, out, archive, STALE_KEY]) {
+    assert.ok(!child.stderr.includes(value), "a path or key was printed");
+  }
   assertClean("stderr", child.stderr);
-  assert.deepEqual(filesUnder(join(dir, "out")), []);
+  assert.equal(existsSync(out), false);
 });

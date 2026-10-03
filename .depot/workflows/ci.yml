@@ -201,6 +201,12 @@ jobs:
               - 'packages/db/**'
               - 'apps/api/scripts/money-field-inventory.ts'
               - 'apps/api/src/user/mycashback-link.ts'
+              # #3027: the archive rule's test reads the real ledger, so an
+              # apply entry without applied_at fails on its own PR; the
+              # register lint's parity tests read the register and its export.
+              - 'docs/migration/ledger/**'
+              - 'docs/migration/disposition-register.md'
+              - 'docs/migration/disposition-register.json'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'

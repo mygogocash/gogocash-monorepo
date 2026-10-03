@@ -14,7 +14,8 @@ name: Migration Census
 #
 # Order is the control (plan §2.3):
 #   1. guard the inputs, with no secret in reach;
-#   2. check out the pinned main SHA and prove it is on main;
+#   2. check out the pinned main SHA, prove it is on main and that its ledger
+#      is main's, so the gates below never read an older ledger;
 #   3. run the hidden-code and provenance tripwires with node alone, so no
 #      npm configuration from the checkout loads before they pass;
 #   4. verify the ledger signatures and require the G1, G2 and decision-1
@@ -23,6 +24,8 @@ name: Migration Census
 #      before any archive is on disk, then assert that closure;
 #   6. check the exact census arguments with the pinned census.mjs
 #      (--check-args), so a bad invocation never fetches production bytes;
+#      this applies the archive rule (plan §3.1, #3027): the archive_key's
+#      stamp must be later than every ledgered purge or backfill;
 #   7. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
 #   8. pick the mongod image from the archive prelude's server_version;
 #   9. start mongod with the TTL monitor off, cut it off the bridge network,
@@ -127,6 +130,21 @@ jobs:
             exit 1
           fi
 
+      # The G1/G2 gate and the archive rule (#3027) read the ledger of this
+      # checkout. Being on main is enough for the gates, which an older SHA
+      # only makes harder to pass, but not for the archive rule: an older
+      # ledger lacks the latest purge or backfill, so a pre-purge archive
+      # would pass. The pinned SHA's ledger must therefore be main's.
+      - name: Prove the ledger at the pinned SHA matches main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger; then
+            echo "::error::The ledger changed on main after the pinned SHA; pin a main SHA that has every ledger entry"
+            exit 1
+          fi
+
       # The package.json scripts check:hidden-code:branches and
       # check:provenance, run with node directly (as devsecops.yml does).
       - name: Scan every branch for hidden code
@@ -208,13 +226,18 @@ jobs:
 
       # The same arguments as "Run the census", checked by the pinned
       # census.mjs itself before any production byte is fetched: the flags it
-      # accepts, --source, and --out (outside the checkout, a new or empty
-      # directory). It creates, reads and writes nothing.
+      # accepts, --source, --out (outside the checkout, a new or empty
+      # directory) and the archive rule, which refuses an archive_key stamped
+      # no later than the last purge or backfill in this checkout's ledger
+      # (applied_at). It creates, reads and writes nothing.
       - name: Check the census arguments at the pinned SHA
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
         run: |
           set -euo pipefail
           node scripts/migration/census.mjs --check-args \
             --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
+            --archive-key "$ARCHIVE_KEY" \
             --expect-db "$CENSUS_EXPECT_DB" \
             --source "$CENSUS_SOURCE" \
             --out "$CENSUS_OUT_DIR"
@@ -346,11 +369,14 @@ jobs:
 
       - name: Run the census
         id: census
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
         run: |
           set -euo pipefail
           set +e
           node scripts/migration/census.mjs \
             --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
+            --archive-key "$ARCHIVE_KEY" \
             --expect-db "$CENSUS_EXPECT_DB" \
             --source "$CENSUS_SOURCE" \
             --out "$CENSUS_OUT_DIR"

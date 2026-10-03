@@ -131,6 +131,8 @@ touched '^packages/db/' && MIGRATION_SCRIPTS=1
 touched '^apps/api/scripts/money-field-inventory\.ts$' && MIGRATION_SCRIPTS=1
 touched '^apps/api/src/user/mycashback-link\.ts$' && MIGRATION_SCRIPTS=1
 touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1
+# #3027: the archive rule's test reads the real ledger.
+touched '^docs/migration/ledger/' && MIGRATION_SCRIPTS=1
 
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs
@@ -169,6 +171,11 @@ touched '^docs/posthog-web-sourcemaps\.md$' && DELIVERY_SCRIPTS=1
 touched '^scripts/ops/tiktok-shop-1525' && DELIVERY_SCRIPTS=1
 touched '^apps/app/scripts/check-dappstore-apk' && DELIVERY_SCRIPTS=1
 touched '^apps/app/well-known/' && DELIVERY_SCRIPTS=1
+# #3027: the register lint's parity tests import the data-model port and read
+# the register and its export.
+touched '^packages/data-model/' && DELIVERY_SCRIPTS=1
+touched '^docs/migration/disposition-register\.md$' && DELIVERY_SCRIPTS=1
+touched '^docs/migration/disposition-register\.json$' && DELIVERY_SCRIPTS=1
 
 KNOWLEDGE=0
 touched '^knowledge/' && KNOWLEDGE=1
