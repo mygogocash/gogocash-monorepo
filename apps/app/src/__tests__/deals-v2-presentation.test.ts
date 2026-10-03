@@ -39,7 +39,7 @@ function coupon(overrides: Partial<ShopCoupon> = {}): ShopCoupon {
     code: null,
     codeEnabled: false,
     description: null,
-    destinationUrl: null,
+    linkAvailable: false,
     discount: null,
     discountCurrency: null,
     discountType: null,
@@ -176,7 +176,7 @@ describe("deals v2 > conditions come from structured fields", () => {
 describe("deals v2 > filters narrow the list and never lead to an empty one", () => {
   const coupons = [
     coupon({ id: "code", code: "SAVE10", codeEnabled: true, minimumSpend: "300" }),
-    coupon({ id: "link", destinationUrl: "https://brand.test", endDate: dayFromToday(2) }),
+    coupon({ id: "link", linkAvailable: true, endDate: dayFromToday(2) }),
     coupon({ id: "later", code: "LATER", codeEnabled: true, endDate: dayFromToday(30) }),
   ];
 

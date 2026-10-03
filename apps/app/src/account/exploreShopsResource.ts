@@ -14,7 +14,6 @@ export type ExploreShopRow = {
   shopLink?: string;
   shopImage?: string;
   cashbackRate?: number;
-  trackingLink?: string;
   categoryKey?: string | null;
   country?: string;
   offerId?: string | null;

@@ -16,7 +16,6 @@ export type GoLinkOfferLike = {
   offer_name?: string;
   offer_name_display?: string;
   lookup_value?: string;
-  tracking_link?: string;
   commission_store?: number | string;
   logo?: string;
   logo_circle?: string;
@@ -25,7 +24,10 @@ export type GoLinkOfferLike = {
   disabled?: boolean;
   status?: string;
   source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
-  /** Involve Commission Xtra shop — pre-minted trackingLink + aff_sub, no mint. */
+  /**
+   * Involve Commission Xtra shop — the API stamps aff_sub on the shop's
+   * pre-minted link, no mint. #3130: the link itself never reaches the app.
+   */
   isXtra?: boolean;
   /** Exact Xtra row identity used by the server to resolve its shop link. */
   xtraShopId?: number;
@@ -36,7 +38,6 @@ export type GoLinkXtraShopRow = {
   shopId?: number;
   shopName?: string;
   cashbackRate?: number;
-  trackingLink?: string;
   offerId?: string | null;
   parentOfferName?: string;
 };
@@ -418,16 +419,22 @@ export function buildGoLinkXtraShopQuery(options: {
  * `cashbackRate` is a fraction (0.7147 → 71.47); catalog `commission_store` is
  * already percent-like (0.29 → "0.29%"), so we store the display percent number
  * for `goLinkCashbackLabel`. Parent catalog ids feed `registerXtraClick`.
+ *
+ * #3130 — the public row no longer carries `trackingLink`; coverage is the
+ * row's shop identity, and the API loads the shop link when the click is
+ * registered (a row it cannot open fails closed there).
  */
 export function mapXtraShopToGoLinkOffer(
   row: GoLinkXtraShopRow,
   parentOffer?: GoLinkOfferLike | null,
 ): GoLinkOfferLike | null {
-  const trackingLink = row.trackingLink?.trim();
+  const shopId = row.shopId;
   const shopName = row.shopName?.trim();
   const rate = row.cashbackRate;
   if (
-    !trackingLink ||
+    shopId == null ||
+    !Number.isFinite(shopId) ||
+    shopId <= 0 ||
     !shopName ||
     rate == null ||
     !Number.isFinite(rate) ||
@@ -447,13 +454,12 @@ export function mapXtraShopToGoLinkOffer(
     offer_name: parentOffer?.offer_name ?? row.parentOfferName,
     offer_name_display: shopName,
     lookup_value: parentOffer?.lookup_value,
-    tracking_link: trackingLink,
     commission_store: commissionStore,
     logo: parentOffer?.logo,
     logo_circle: parentOffer?.logo_circle,
     logo_mobile: parentOffer?.logo_mobile,
     logo_desktop: parentOffer?.logo_desktop,
     isXtra: true,
-    xtraShopId: row.shopId,
+    xtraShopId: shopId,
   };
 }

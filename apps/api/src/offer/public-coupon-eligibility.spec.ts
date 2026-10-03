@@ -279,6 +279,40 @@ describe('public-coupon-eligibility', () => {
       expect(result.destination_url).toBe('https://track.example/exact?aff=1');
     });
 
+    // #3130 — the app needs only "can this coupon open", never the partner URL.
+    it('reports link_available: true for a populated offer with a safe link', () => {
+      const result = pickPublicCoupon(
+        coupon({
+          offer_id: {
+            _id: 'o1',
+            tracking_link: ' https://invl.me/exact?aff=1 ',
+          },
+        }),
+      );
+      expect(result.link_available).toBe(true);
+    });
+
+    it.each([
+      'javascript:alert(1)',
+      'https://user@track.example/exact',
+      undefined,
+    ])(
+      'reports link_available: false for an unsafe or missing link: %p',
+      (link) => {
+        const result = pickPublicCoupon(
+          coupon({ offer_id: { _id: 'o1', tracking_link: link } }),
+        );
+        expect(result.link_available).toBe(false);
+      },
+    );
+
+    it('reports link_available: false for an unpopulated offer reference', () => {
+      expect(pickPublicCoupon(coupon({ offer_id: 'o1' }))).toHaveProperty(
+        'link_available',
+        false,
+      );
+    });
+
     it.each([
       'javascript:alert(1)',
       'https://user@track.example/exact',

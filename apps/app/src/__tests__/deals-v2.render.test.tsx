@@ -102,7 +102,7 @@ function couponRows() {
       _id: "c-link",
       name: "Beta link deal",
       code_enabled: false,
-      destination_url: "https://beta.test/deal",
+      link_available: true,
       discount: 50,
       discount_type: "cash",
       discount_currency: "VND",

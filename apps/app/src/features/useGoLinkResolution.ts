@@ -736,7 +736,9 @@ export async function openGoLinkTracked(
     return { attributed: true };
   }
 
-  if (isLiveXtraOffer(offer) && offer.tracking_link) {
+  // #3130 — keyed on the Xtra row identity, not a client-held link: the API
+  // loads the shop link and stamps the member tag (registerXtraClick).
+  if (isLiveXtraOffer(offer) && offer.xtraShopId) {
     let xtraFallbackReason: string | undefined;
     const attributed = await registerXtraClick({
       apiUrl,

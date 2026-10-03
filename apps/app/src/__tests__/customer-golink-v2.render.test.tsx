@@ -431,7 +431,6 @@ describe("CustomerGoLinkScreen > a maintenance refusal at Shop Now (#3041)", () 
     merchant_id: 103877,
     offer_id: 5031,
     offer_name: "Shopee",
-    tracking_link: "https://invl.me/aff_m?offer_id=5031",
   };
 
   beforeEach(() => {

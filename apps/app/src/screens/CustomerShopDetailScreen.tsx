@@ -148,13 +148,11 @@ function shopActivationDetail(
   shop: Pick<ShopDetail, "brand">,
   liveXtra: boolean,
   xtraShopId?: number,
-  destinationUrl?: string,
 ): CashbackActivationDetailArgs {
   return {
     brandName: shop.brand,
     inventoryKind: liveXtra ? "xtra_shop" : "offer",
     ...(liveXtra && xtraShopId != null ? { shopId: xtraShopId } : {}),
-    ...(destinationUrl ? { destinationUrl } : {}),
   };
 }
 
@@ -362,7 +360,6 @@ export function CustomerShopDetailScreen({
   const redirectOpenedRef = useRef(false);
   // Activation funnel timing for D9 affiliate click-out telemetry.
   const activationStartedAtRef = useRef<number | null>(null);
-  const activationDestinationUrlRef = useRef<string | undefined>(undefined);
 
   const isStaleClickout = (attempt: ClickoutAttempt) =>
     clickoutAttemptRef.current !== attempt ||
@@ -457,12 +454,7 @@ export function CustomerShopDetailScreen({
         brandId: shop.id,
         openMethod: outcome.method,
         timeToOpenMs,
-        ...shopActivationDetail(
-          shop,
-          liveXtra,
-          xtraShopId,
-          activationDestinationUrlRef.current,
-        ),
+        ...shopActivationDetail(shop, liveXtra, xtraShopId),
       });
       clickoutInFlightRef.current = false;
       return;
@@ -589,11 +581,12 @@ export function CustomerShopDetailScreen({
       void openMerchantUrl(attempt);
       return;
     }
-    // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
+    // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted shop link
     // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
-    // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
-    // the mint path only when the pre-minted link is missing.
-    if (liveXtra && shop.trackingUrl) {
+    // 1,000-unique/30-day /deeplink/generate cap is never touched. #3130 — the API
+    // loads that link from the Xtra row itself, so this keys on the row identity;
+    // without one it falls through to the mint path.
+    if (liveXtra && xtraShopId) {
       // Xtra reuses a pre-minted URL, so this local receipt is the only durable
       // proof tying a later conversion to this member. The API returns the
       // tracked URL decorated from the same authenticated owner as the receipt.
@@ -648,7 +641,7 @@ export function CustomerShopDetailScreen({
   };
 
   const beginCouponRedirect = (coupon: ShopCoupon) => {
-    if (!coupon.destinationUrl) return;
+    if (!coupon.linkAvailable) return;
     if (clickoutInFlightRef.current) return;
     const requestIdentity = screenOwnerRef.current;
     if (
@@ -666,16 +659,13 @@ export function CustomerShopDetailScreen({
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
     setFailureKind(null);
-    // Capture THIS coupon so a retry re-mints its destination, not the
-    // shop-level link the member never chose.
+    // Capture THIS coupon so a retry re-runs the coupon click-out.
     retryRedirectRef.current = () => beginCouponRedirect(coupon);
     mintedLinkRef.current = mintUserTrackingLink({
       apiUrl: getMobileEnv().apiUrl,
-      // The API currently exposes the offer's own provider tracking URL for a
-      // no-code coupon. Ask for a general user mint in that case; merchant
-      // product destinations still pass through the reviewed-host gate.
-      deeplink:
-        coupon.destinationUrl === shop.trackingUrl ? "" : coupon.destinationUrl,
+      // #3130 — a no-code coupon's only destination was the offer's own partner
+      // link, which the public read no longer sends. Always a general mint.
+      deeplink: "",
       merchantId: shop.merchantId,
       offerId: shop.offerId,
       onFallback: reportMintFallback,
@@ -701,7 +691,6 @@ export function CustomerShopDetailScreen({
     }
 
     activationStartedAtRef.current = Date.now();
-    activationDestinationUrlRef.current = undefined;
     trackCashbackActivationStarted(null, {
       brandId: shop.id,
       offerId: shop.offerId,
@@ -775,7 +764,7 @@ export function CustomerShopDetailScreen({
     ) : null;
 
   const handleUseCoupon = (coupon: ShopCoupon) => {
-    if (!coupon.destinationUrl) return;
+    if (!coupon.linkAvailable) return;
     if (clickoutInFlightRef.current) return;
 
     const shopNowPath = decideShopNowPath({
@@ -788,18 +777,12 @@ export function CustomerShopDetailScreen({
     }
 
     activationStartedAtRef.current = Date.now();
-    activationDestinationUrlRef.current = coupon.destinationUrl;
     trackCashbackActivationStarted(null, {
       brandId: shop.id,
       offerId: shop.offerId,
       cashbackRate: shop.cashback,
       source: "coupon",
-      ...shopActivationDetail(
-        shop,
-        liveXtra,
-        xtraShopId,
-        coupon.destinationUrl,
-      ),
+      ...shopActivationDetail(shop, liveXtra, xtraShopId),
     });
 
     switch (shopNowPath) {
@@ -994,14 +977,12 @@ export function CustomerShopDetailScreen({
         (candidate) =>
           candidate.id === intent.couponId &&
           candidate.codeEnabled === false &&
-          Boolean(candidate.destinationUrl),
+          candidate.linkAvailable,
       );
       if (coupon) {
         // The pre-login tap already emitted started/abandoned; the resumed
-        // click-out still has to carry the coupon destination through to
-        // affiliate_link_opened (host/kind), exactly like a direct coupon tap.
+        // click-out restarts the timer for affiliate_link_opened.
         activationStartedAtRef.current = Date.now();
-        activationDestinationUrlRef.current = coupon.destinationUrl ?? undefined;
         beginCouponRedirect(coupon);
       }
       return;
