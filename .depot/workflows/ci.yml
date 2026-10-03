@@ -116,6 +116,9 @@ jobs:
               # to the live Privacy Notice (#3027), so the pin runs on a
               # change to either side.
               - 'docs/migration/notice-section6.json'
+              # onboarding-seen.test.ts pins the welcome brand marks to their
+              # Merchant Brands Figma source files.
+              - 'docs/assets/brand-logos/**'
             admin:
               - 'apps/admin/**'
             # Second Expo app. The trailing `/` in the `admin:` filter above is

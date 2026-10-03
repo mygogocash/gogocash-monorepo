@@ -92,6 +92,13 @@ type BrandLogo = OnboardingLogo & { readonly id: OnboardingBrandLogoId };
  * offset drift reads as a catalogue bigger than one screen. Sizes vary so the
  * eye lands on the biggest first. Partner brands only: payout rails are drawn
  * as generic icons with text, never as a wallet, chain or messenger mark.
+ *
+ * Klook, Lazada, Shopee, Nike, Agoda and KTC are the official marks from the
+ * Merchant Brands Figma set (docs/assets/brand-logos/<slug>, the art the shop
+ * cards use), moved onto a transparent background for the white tile; Lazada
+ * uses its stacked heart-over-wordmark arrangement. onboarding-seen.test.ts
+ * names each source file and pins each hash, so replacing a mark is a
+ * deliberate, reviewed change.
  */
 const BRAND_LOGOS: readonly BrandLogo[] = [
   {
