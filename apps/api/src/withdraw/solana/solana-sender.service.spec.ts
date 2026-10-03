@@ -1,4 +1,9 @@
-import { decodeClaimWire } from '@gogocash/solana-cashback';
+import {
+  buildClaimTransaction,
+  decodeClaimWire,
+  type ClaimWireResult,
+} from '@gogocash/solana-cashback';
+import { address } from '@solana/kit';
 
 import type { SolanaRailConfig } from './solana-rail-config';
 import { loadSolanaRailConfig } from './solana-rail-config';
@@ -18,10 +23,27 @@ import {
   receiptAccount,
   reservedRow,
   systemAccount,
+  testKey,
   tokenAccount,
   vaultAccount,
   type RailFixture,
 } from './testing/solana-rail-fakes';
+
+// Pass-through, so a spec can hand the sender a claim it did not mean to
+// sign (§9.1 step 6). Every other call runs the vendored SDK unchanged.
+jest.mock('@gogocash/solana-cashback', () => {
+  const actual = jest.requireActual<typeof import('@gogocash/solana-cashback')>(
+    '@gogocash/solana-cashback',
+  );
+  return {
+    ...actual,
+    buildClaimTransaction: jest.fn(actual.buildClaimTransaction),
+    decodeClaimWire: jest.fn(actual.decodeClaimWire),
+  };
+});
+const sdk = jest.requireActual<typeof import('@gogocash/solana-cashback')>(
+  '@gogocash/solana-cashback',
+);
 
 const RPC_URL = 'https://rpc.example.invalid/v1/key-abc123';
 const T0 = new Date('2026-10-03T03:00:00.000Z');
@@ -502,6 +524,71 @@ describe('SolanaSenderService (contract v0 §9.1)', () => {
       expect(h.ledger.get(row._id).solana_attempts).toBeUndefined();
       expect(h.chain.sent).toEqual([]);
     });
+  });
+
+  describe('the signed wire check (§9.1 step 6)', () => {
+    const thief = () => address(testKey('thief').address);
+    const buildWith = (
+      change: (
+        input: Parameters<typeof buildClaimTransaction>[0],
+      ) => Parameters<typeof buildClaimTransaction>[0],
+    ) =>
+      jest
+        .mocked(buildClaimTransaction)
+        .mockImplementationOnce((input) =>
+          sdk.buildClaimTransaction(change(input)),
+        );
+    const decodeAs = (change: Record<string, unknown>) =>
+      jest
+        .mocked(decodeClaimWire)
+        .mockImplementationOnce((wire, program): ClaimWireResult => {
+          const decoded = sdk.decodeClaimWire(wire, program);
+          return decoded.ok
+            ? { ok: true, tuple: { ...decoded.tuple, ...change } }
+            : decoded;
+        });
+
+    it.each<[string, () => void]>([
+      [
+        'another recipient',
+        () => buildWith((input) => ({ ...input, recipient: thief() })),
+      ],
+      [
+        'another expires_at',
+        () =>
+          buildWith((input) => ({ ...input, expiresAt: input.expiresAt + 1n })),
+      ],
+      ['another fee payer', () => decodeAs({ feePayer: thief() })],
+      ['another claim authority', () => decodeAs({ claimAuthority: thief() })],
+    ])(
+      'given a signed wire with %s > then T6 simulation_rejected and the latch; nothing is persisted or sent',
+      async (_label, tamper) => {
+        const h = harness();
+        const row = await seeded(h);
+        tamper();
+
+        await h.sender.tick();
+
+        const stored = h.ledger.get(row._id);
+        expect(stored).toMatchObject({
+          solana_claim_state: 'needs_review',
+          solana_review_reason: 'simulation_rejected',
+        });
+        expect(stored.solana_attempts).toBeUndefined();
+        expect(h.events).not.toContain('ledger:persist');
+        expect(h.chain.sent).toEqual([]);
+        expect(h.latch.recordCause).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reason: 'bug',
+            key: `bug:wire_mismatch:${String(row._id)}`,
+            setBy: 'sender',
+          }),
+        );
+        expect(h.alerts.payoutNeedsReview).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'simulation_rejected' }),
+        );
+      },
+    );
   });
 
   describe('unsigned simulation classes (§9.1 step 5)', () => {

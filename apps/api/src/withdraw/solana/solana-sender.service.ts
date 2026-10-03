@@ -549,13 +549,19 @@ export class SolanaSenderService implements SolanaSenderKick {
     const signature = getSignatureFromTransaction(signed);
     const wire = getBase64EncodedWireTransaction(signed);
     const decoded = decodeClaimWire(wire, running.programId as Address);
+    // Every claim field the wire commits to, the recipient first among them:
+    // these bytes are persisted and broadcast next, and cannot be recalled.
     if (
       decoded.ok === false ||
       decoded.tuple.signature !== signature ||
       decoded.tuple.blockhash !== lifetime.blockhash ||
       decoded.tuple.payoutIdHex !== row.solana_payout_id ||
       decoded.tuple.amount !== amount ||
-      decoded.tuple.vault !== running.vault
+      decoded.tuple.vault !== running.vault ||
+      decoded.tuple.recipient !== row.solana_recipient ||
+      decoded.tuple.expiresAt !== expiresAt ||
+      decoded.tuple.feePayer !== signer.feePayer ||
+      decoded.tuple.claimAuthority !== signer.claimAuthority
     ) {
       await halt('bug', `bug:wire_mismatch:${withdrawalId}`, {
         withdrawal_id: withdrawalId,
