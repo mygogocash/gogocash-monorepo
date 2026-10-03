@@ -11,10 +11,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permission } from "@/lib/rbac";
 
-const permissionState = { can: (_p: Permission) => true };
+const permissionState: {
+  can: (p: Permission) => boolean;
+  apiRole?: string;
+} = { can: (_p: Permission) => true };
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: permissionState.apiRole,
     can: (p: Permission) => permissionState.can(p),
     canAny: () => true,
     ready: true,
@@ -62,6 +66,7 @@ function menuEntry(label: string): HTMLElement {
 
 beforeEach(() => {
   permissionState.can = () => true;
+  permissionState.apiRole = undefined;
 });
 
 // vitest's globals are off here, so testing-library's auto-cleanup never
@@ -150,5 +155,43 @@ describe("sidebar > permission filtering runs before the collapse", () => {
     // lacks — the menu must disappear entirely, never collapse into a link.
     expect(screen.queryByText("Withdraw Management")).toBeNull();
     expect(screen.queryByRole("link", { name: /Withdraw/ })).toBeNull();
+  });
+});
+
+/**
+ * #3113: MyCashBack Contested calls `@Roles('approver')` +
+ * `withdraw:approve` routes. Super Admin and Admin no longer list the
+ * permission but the API admits them by rank; the Accountant holds it but the
+ * API refuses it on rank. The item follows the API, not the permission alone.
+ */
+describe("sidebar > MyCashBack Contested follows the API's approver floor", () => {
+  const withoutApprove = (p: Permission) => p !== "withdraw:approve";
+
+  it.each(["superadmin", "super_admin", "approver", "admin"])(
+    "shows it to %s without withdraw:approve",
+    (apiRole) => {
+      permissionState.apiRole = apiRole;
+      permissionState.can = withoutApprove;
+      renderSidebar();
+      expect(screen.queryByText("MyCashBack Contested")).not.toBeNull();
+    },
+  );
+
+  it("hides it from the Accountant even though it holds withdraw:approve", () => {
+    permissionState.apiRole = "accountant";
+    permissionState.can = () => true;
+    renderSidebar();
+    expect(screen.queryByText("MyCashBack Contested")).toBeNull();
+  });
+
+  it("shows it to a custom role only with withdraw:approve", () => {
+    permissionState.apiRole = "finance_ops";
+    permissionState.can = withoutApprove;
+    renderSidebar();
+    expect(screen.queryByText("MyCashBack Contested")).toBeNull();
+    cleanup();
+    permissionState.can = () => true;
+    renderSidebar();
+    expect(screen.queryByText("MyCashBack Contested")).not.toBeNull();
   });
 });

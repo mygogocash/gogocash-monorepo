@@ -436,11 +436,28 @@ describe('AdminController', () => {
         expect.arrayContaining([
           'catalog:manage',
           'payments:refund',
-          'withdraw:approve',
           'partner:credentials',
           'legal:publish',
         ]),
       );
+      // #3113 (founder decision 2026-10-03): approval moved to the Accountant.
+      expect(superAdmin?.permissions).not.toContain('withdraw:approve');
+    });
+
+    it('getRoles > lists the built-in Accountant, the only built-in holding withdraw:approve', async () => {
+      const result = await controller.getRoles();
+      const accountant = result.data.find((role) => role.id === 'accountant');
+
+      expect(accountant).toMatchObject({ label: 'Accountant', system: true });
+      expect(accountant?.permissions).toEqual(
+        expect.arrayContaining(['withdraw:approve', 'withdraw:view']),
+      );
+      expect(
+        result.data
+          .filter((role) => role.system)
+          .filter((role) => role.permissions.includes('withdraw:approve'))
+          .map((role) => role.id),
+      ).toEqual(['accountant']);
     });
 
     it('getRoles > given built-in roles > then partner and legal view are present', async () => {

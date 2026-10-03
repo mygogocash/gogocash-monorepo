@@ -91,6 +91,8 @@ import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { RequirePermission } from './permissions.decorator';
+import { MoneyApproval, assertMoneyApprover } from './money-approval';
+import { isSettledWithdrawStatus } from 'src/withdraw/withdraw-status';
 import { requireAdminActor } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
@@ -351,9 +353,10 @@ export class AdminController {
 
   // ─── Admin invite + password reset (Resend-backed) ───
 
-  // Only superadmins may invite new admins (prevents a lower-privilege admin
-  // from minting a superadmin account). RolesGuard runs after AuthAdminGuard so
-  // req.user.role is populated; it normalises UI/API role vocabularies.
+  // Admin tier and above may invite (region leads mint country users). The
+  // service caps the invited role (#3113): only a superadmin invites a
+  // superadmin or accountant, everyone else at or below their own rank, using
+  // the database-authoritative req.user.role that AuthAdminGuard sets.
   @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
   @Roles('approver')
@@ -821,12 +824,19 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('approver')
   @RequirePermission('withdraw:manage')
+  // #3113: the multipart body (and so the status) is parsed after guards run,
+  // so the Accountant-only check for approved/paid happens below, before the
+  // service writes anything. Other statuses keep today's rules.
+  @MoneyApproval('handler')
   @Patch('update-request-withdraw')
   async updateRequestWithdraw(
     @UploadedFile() file: Express.Multer.File,
     @Body() updateAdminDto: UpdateRequestWithdrawDto,
     @Req() req: Request,
   ) {
+    if (isSettledWithdrawStatus(updateAdminDto?.status)) {
+      assertMoneyApprover(req);
+    }
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;

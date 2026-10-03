@@ -66,6 +66,7 @@ import {
 } from 'src/withdraw/withdraw-dual-payout';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
+import { assertCanGrantAdminRole } from './admin-role-grant';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -536,6 +537,9 @@ export class AdminService {
       ADMIN_ASSIGNABLE_ROLES,
       'admin role',
     );
+    // #3113: the route is superadmin-only; the same ceiling here means a
+    // dropped decorator cannot let a lower tier grant Super Admin or Accountant.
+    assertCanGrantAdminRole(actor.role, role);
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,

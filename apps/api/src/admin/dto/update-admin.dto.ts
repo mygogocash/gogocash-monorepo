@@ -52,6 +52,10 @@ export const ADMIN_ASSIGNABLE_ROLES = [
   'super_admin',
   'admin',
   'editor',
+  // #3113: assignable only here (PATCH /admin/:id, superadmin-only, audited as
+  // admin_role.changed) and deliberately NOT in INVITABLE_ROLES, whose route
+  // admits the Admin tier — an Admin must not be able to mint an approver.
+  'accountant',
 ] as const;
 
 export type AdminAssignableRole = (typeof ADMIN_ASSIGNABLE_ROLES)[number];

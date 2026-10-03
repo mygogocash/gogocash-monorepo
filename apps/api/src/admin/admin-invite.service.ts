@@ -17,6 +17,7 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { adminEmailEquals, normalizeAdminEmail } from './normalize-admin-email';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminActor } from './activity/admin-activity.actor';
+import { assertCanGrantAdminRole } from './admin-role-grant';
 import {
   HQ_ACCESS,
   HQ_SCOPE,
@@ -157,6 +158,11 @@ export class AdminInviteService {
     message: string;
     deliveryStatus: 'accepted';
   }> {
+    // #3113: the route admits the Admin tier, so the role ceiling lives here.
+    // Checked before any lookup or write, so a refused grant cannot probe which
+    // emails already hold an admin account.
+    assertCanGrantAdminRole(actor.role, role);
+
     const normalizedEmail = normalizeAdminEmail(email);
     if (!normalizedEmail) {
       throw new BadRequestException('Email is required');
