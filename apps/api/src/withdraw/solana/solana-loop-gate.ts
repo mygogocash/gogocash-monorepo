@@ -143,6 +143,22 @@ export class SolanaLoopGate {
     if (!isSolanaWithdrawReconcilerEnabled(this.env)) {
       return closed('reconciler_braked');
     }
+    return this.chainReads();
+  }
+
+  /**
+   * #2991 — admin reverify's one read path (§7.3, T13): the reconciler's
+   * gates without its brake, which stops the scheduled ticks only. Like the
+   * reconciler it is not stopped by the master switch, the settlement
+   * switches or the latch (§7.5: "admin reverify and resume"), and it never
+   * sends, so it needs no sender gate.
+   */
+  reverify(): Promise<SolanaLoopGateResult> {
+    return this.chainReads();
+  }
+
+  /** An attested, complete config and the genesis (§9 table, reconciler row). */
+  private async chainReads(): Promise<SolanaLoopGateResult> {
     // Not `ensureFresh`: with the master switch off that is A1's env-only
     // offline snapshot, which never reads the production marker or probes
     // the chain. The reconciler keeps running then (§7.5), so it needs the

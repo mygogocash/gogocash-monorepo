@@ -15,16 +15,18 @@ import type {
 } from './solana-claim-state';
 
 /**
- * Every write the Solana sender and reconciler make to a `withdraws` row
- * (contract v0 §8.2, §9.1, §9.2). Each transition is ONE compare-and-set on
- * `{_id, solana_claim_state: <from>, ...conditions}`; the loops decide the
- * transition with the pure `transitionSolanaClaim` first, after every chain
- * read, so no RPC call ever runs inside a write here.
+ * Every write the Solana sender, reconciler and admin actions make to a
+ * `withdraws` row (contract v0 §7.3, §8.2, §9.1, §9.2). Each transition is
+ * ONE compare-and-set on `{_id, solana_claim_state: <from>, ...conditions}`;
+ * callers decide the transition with the pure `transitionSolanaClaim` first,
+ * after every chain read, so no RPC call ever runs inside a write here.
  *
- * Only `finalize` (T9 and T12) is a transaction: the ledger move
- * `pending` → `paid` and its `appendRequired 'withdraw.solana_paid'` audit row
- * commit together or not at all. It is the rail's single transaction site,
- * listed in docs/migration/tx-sites.md.
+ * `runTransaction` is the rail's single transaction site, listed in
+ * docs/migration/tx-sites.md: `finalize` (T9 and T12) runs in it, so the
+ * ledger move `pending` → `paid` and its `appendRequired 'withdraw.solana_paid'`
+ * audit row commit together or not at all, and so do the admin actions (#2991:
+ * T13, T14 and `rail/resume`), whose state change and `appendRequired` audit
+ * row share one session.
  *
  * `solana_attempts` is append-only and each attempt's `outcome` only moves
  * forward (§8.2 notes): outcome updates match the attempt by `n` and by an
@@ -53,6 +55,8 @@ const TERMINAL_ATTEMPT_OUTCOMES: readonly SolanaAttemptOutcome[] = [
 export interface SolanaClaimRow {
   _id: Types.ObjectId;
   user_id: Types.ObjectId;
+  /** Launch market, denormalised from the user (§6.7): the admin scope. */
+  market?: string;
   status?: string;
   method?: string;
   amount_net?: number;
@@ -89,6 +93,12 @@ export interface SolanaClaimRow {
   solana_attempt_limit?: number;
   solana_sim_retries?: number;
   solana_receipt_seen_at?: Date;
+  solana_slot_active?: boolean;
+  solana_signature?: string;
+  solana_landed_slot?: string;
+  solana_finalized_at?: Date;
+  solana_landed_by_foreign_tx?: boolean;
+  solana_released_at?: Date;
 }
 
 /**
@@ -147,6 +157,26 @@ export interface SolanaFinalizedRow {
 export type SolanaFinalizeResult =
   | { readonly applied: true; readonly row: SolanaFinalizedRow }
   | { readonly applied: false };
+
+/** T14 (#2991, §8.2): bound to the row the admin action assessed. */
+export interface SolanaRetryInput {
+  readonly id: Types.ObjectId;
+  /** The stored review reason the caller found retryable. */
+  readonly reviewReason: string;
+  /** The payout id the admin acknowledged, equal to the stored one. */
+  readonly payoutId: string;
+  /** The `k` attempts the caller saw, every one dead. */
+  readonly attemptCount: number;
+  readonly now: Date;
+  readonly session: ClientSession;
+}
+
+/** `GET rail` (#2991, §7.3): totals over the non-terminal rows. */
+export interface SolanaRailTotals {
+  /** Sum of `solana_amount_atomic`; null when a row cannot be read exactly. */
+  readonly outstandingAtomic: bigint | null;
+  readonly needsReviewCount: number;
+}
 
 /** The ledger surface the loops use. Specs substitute an in-memory one. */
 export interface SolanaClaimLedger {
@@ -211,12 +241,17 @@ export interface SolanaClaimLedger {
     readonly errorCode?: number | null;
     readonly errorName?: string | null;
   }): Promise<boolean>;
-  /** T7 (`submitted`) or T8 (`reserved`) for a `sending` row past its lease. */
+  /**
+   * T7 (`submitted`) or T8 (`reserved`) for a `sending` row past its lease.
+   * With `session`, inside the caller's transaction (admin T13, #2991); so
+   * for the two below.
+   */
   leaseExpired(input: {
     readonly id: Types.ObjectId;
     readonly now: Date;
     readonly attemptCount: number;
     readonly to: 'submitted' | 'reserved';
+    readonly session?: ClientSession;
   }): Promise<boolean>;
   /** T10 (`reserved`) or T11 (`needs_review`) once every attempt is dead. */
   attemptsDead(input: {
@@ -227,6 +262,7 @@ export interface SolanaClaimLedger {
     readonly holdReason: SolanaHoldReason | null;
     readonly reviewReason: SolanaReviewReason | null;
     readonly nextAttemptAt: Date;
+    readonly session?: ClientSession;
   }): Promise<boolean>;
   /** T11 for a reconciler finding: mismatch, inconsistent RPC, deployment. */
   reconcileReview(input: {
@@ -234,6 +270,7 @@ export interface SolanaClaimLedger {
     readonly attemptCount: number;
     readonly outcomes: readonly SolanaAttemptOutcomeChange[];
     readonly reviewReason: SolanaReviewReason;
+    readonly session?: ClientSession;
   }): Promise<boolean>;
   /** Outcome moves with no state change (§9.2 "Attempt outcomes"). */
   updateAttemptOutcomes(input: {
@@ -242,7 +279,40 @@ export interface SolanaClaimLedger {
   }): Promise<void>;
   /** T9 / T12 in one transaction with the audit row (§8.3, §9.2). */
   finalize(input: SolanaFinalizeInput): Promise<SolanaFinalizeResult>;
+  /**
+   * T9 / T12 and its `withdraw.solana_paid` audit row inside the caller's
+   * transaction (admin reverify, #2991). Null when the CAS is lost.
+   */
+  finalizeInSession(
+    input: SolanaFinalizeInput,
+    session: ClientSession,
+  ): Promise<SolanaFinalizedRow | null>;
+  /** T14 inside the caller's transaction (#2991). False when the CAS is lost. */
+  retry(input: SolanaRetryInput): Promise<boolean>;
+  /**
+   * Runs `work` in the rail's one transaction (`{w: 'majority', j: true}`).
+   * The driver may run `work` more than once; it must start clean each time.
+   * No chain call may run inside it.
+   */
+  runTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T>;
+  /** `GET rail` totals (#2991): outstanding amount and needs_review count. */
+  railTotals(): Promise<SolanaRailTotals>;
 }
+
+/** §8.1: the states that hold a reservation (`solana_slot_active: true`). */
+const NON_TERMINAL_STATES: readonly SolanaClaimState[] = [
+  'reserved',
+  'sending',
+  'submitted',
+  'needs_review',
+];
+/** §9.2: "dead" means `dead` or `failed` for T14 (and T10, T11, T15). */
+const DEAD_ATTEMPT_OUTCOMES: readonly SolanaAttemptOutcome[] = [
+  'dead',
+  'failed',
+];
+const PAYOUT_ATOMIC = /^[1-9][0-9]{0,19}$/;
+const U64_MAX = 2n ** 64n - 1n;
 
 const LEASE_FIELDS = { solana_lease_owner: 1, solana_lease_until: 1 } as const;
 
@@ -279,6 +349,13 @@ function attemptOutcomeUpdate(
 /** Binds a write to the attempt set the caller assessed (`k` attempts). */
 function attemptCountFilter(attemptCount: number): Record<string, unknown> {
   return { [`solana_attempts.${attemptCount}`]: { $exists: false } };
+}
+
+/** The caller's transaction session, when it passed one. */
+function sessionOption(session: ClientSession | undefined): {
+  session?: ClientSession;
+} {
+  return session ? { session } : {};
 }
 
 @Injectable()
@@ -511,6 +588,7 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
     now: Date;
     attemptCount: number;
     to: 'submitted' | 'reserved';
+    session?: ClientSession;
   }): Promise<boolean> {
     const result = await this.withdraws
       .updateOne(
@@ -527,6 +605,7 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
               $set: { solana_claim_state: 'reserved' },
               $unset: { ...LEASE_FIELDS, solana_hold_reason: 1 },
             },
+        sessionOption(input.session),
       )
       .exec();
     return result.modifiedCount === 1;
@@ -540,6 +619,7 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
     holdReason: SolanaHoldReason | null;
     reviewReason: SolanaReviewReason | null;
     nextAttemptAt: Date;
+    session?: ClientSession;
   }): Promise<boolean> {
     const { set, arrayFilters } = attemptOutcomeUpdate(input.outcomes);
     const toReserved = input.to === 'reserved';
@@ -568,7 +648,10 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
             ? { $unset: { solana_hold_reason: 1 } }
             : {}),
         },
-        arrayFilters.length > 0 ? { arrayFilters } : {},
+        {
+          ...sessionOption(input.session),
+          ...(arrayFilters.length > 0 ? { arrayFilters } : {}),
+        },
       )
       .exec();
     return result.modifiedCount === 1;
@@ -579,6 +662,7 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
     attemptCount: number;
     outcomes: readonly SolanaAttemptOutcomeChange[];
     reviewReason: SolanaReviewReason;
+    session?: ClientSession;
   }): Promise<boolean> {
     const { set, arrayFilters } = attemptOutcomeUpdate(input.outcomes);
     const result = await this.withdraws
@@ -595,7 +679,10 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
             solana_review_reason: input.reviewReason,
           },
         },
-        arrayFilters.length > 0 ? { arrayFilters } : {},
+        {
+          ...sessionOption(input.session),
+          ...(arrayFilters.length > 0 ? { arrayFilters } : {}),
+        },
       )
       .exec();
     return result.modifiedCount === 1;
@@ -613,25 +700,104 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
   }
 
   async finalize(input: SolanaFinalizeInput): Promise<SolanaFinalizeResult> {
+    const row = await this.runTransaction((session) =>
+      this.finalizeInSession(input, session),
+    );
+    return row ? { applied: true, row } : { applied: false };
+  }
+
+  async runTransaction<T>(
+    work: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
     const session = await this.connection.startSession();
-    let finalized: SolanaFinalizedRow | null = null;
+    let box: { value: T } | null = null;
     try {
       await session.withTransaction(
         async () => {
           // The driver may re-run this callback: start every run clean.
-          finalized = null;
-          finalized = await this.finalizeInSession(input, session);
+          box = null;
+          box = { value: await work(session) };
         },
         { writeConcern: { w: 'majority', j: true } },
       );
     } finally {
       await session.endSession();
     }
-    const row = finalized as SolanaFinalizedRow | null;
-    return row ? { applied: true, row } : { applied: false };
+    const committed = box as { value: T } | null;
+    if (!committed) {
+      throw new Error('solana_transaction_committed_without_a_result');
+    }
+    return committed.value;
   }
 
-  private async finalizeInSession(
+  async retry(input: SolanaRetryInput): Promise<boolean> {
+    const result = await this.withdraws
+      .updateOne(
+        {
+          _id: input.id,
+          method: 'solana_usdc',
+          status: 'pending',
+          solana_claim_state: 'needs_review',
+          solana_review_reason: input.reviewReason,
+          solana_payout_id: input.payoutId,
+          solana_lease_until: { $not: { $gt: input.now } },
+          ...attemptCountFilter(input.attemptCount),
+          // Every attempt dead (§9.2: `dead` or `failed`); none may be live.
+          solana_attempts: {
+            $not: { $elemMatch: { outcome: { $nin: DEAD_ATTEMPT_OUTCOMES } } },
+          },
+        },
+        {
+          $set: {
+            solana_claim_state: 'reserved',
+            solana_next_attempt_at: input.now,
+            solana_sim_retries: 0,
+          },
+          $inc: { solana_attempt_limit: 5 },
+          $unset: {
+            ...LEASE_FIELDS,
+            solana_review_reason: 1,
+            solana_hold_reason: 1,
+          },
+        },
+        { session: input.session },
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
+  async railTotals(): Promise<SolanaRailTotals> {
+    let outstanding: bigint | null = 0n;
+    let needsReviewCount = 0;
+    const cursor = this.withdraws
+      .find(
+        {
+          method: 'solana_usdc',
+          solana_claim_state: { $in: NON_TERMINAL_STATES },
+        },
+        { _id: 0, solana_claim_state: 1, solana_amount_atomic: 1 },
+      )
+      .lean()
+      .cursor({ batchSize: 500 });
+    for await (const row of cursor) {
+      if (row.solana_claim_state === 'needs_review') needsReviewCount += 1;
+      const amount = row.solana_amount_atomic;
+      if (
+        outstanding !== null &&
+        typeof amount === 'string' &&
+        PAYOUT_ATOMIC.test(amount) &&
+        BigInt(amount) <= U64_MAX
+      ) {
+        outstanding += BigInt(amount);
+      } else {
+        // Summed as bigint or not at all: an unreadable amount is unknown.
+        outstanding = null;
+      }
+    }
+    return { outstandingAtomic: outstanding, needsReviewCount };
+  }
+
+  async finalizeInSession(
     input: SolanaFinalizeInput,
     session: ClientSession,
   ): Promise<SolanaFinalizedRow | null> {

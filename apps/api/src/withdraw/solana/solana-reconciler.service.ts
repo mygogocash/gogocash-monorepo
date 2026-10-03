@@ -5,7 +5,7 @@ import {
   type Pda,
 } from '@gogocash/solana-cashback';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 
 import {
   SolanaFlowHeartbeatService,
@@ -15,7 +15,10 @@ import {
 import { WithdrawTelemetryService } from '../withdraw-telemetry.service';
 import {
   transitionSolanaClaim,
+  type SolanaClaimRefusalReason,
   type SolanaClaimRowFacts,
+  type SolanaClaimTransition,
+  type SolanaReconcilerEvent,
   type SolanaReviewReason,
 } from './solana-claim-state';
 import { SolanaHaltLatchService } from './solana-halt-latch.service';
@@ -24,6 +27,7 @@ import {
   SolanaLedgerTransitions,
   type SolanaClaimLedger,
   type SolanaClaimRow,
+  type SolanaFinalizedRow,
 } from './solana-ledger-transitions';
 import {
   SolanaLoopGate,
@@ -58,6 +62,39 @@ const ACTOR = 'solana_reconciler';
 /** The same, when the watcher found the receipt (§9.3 step 6, T12). */
 const WATCHER_SETTER = 'watcher';
 const WATCHER_ACTOR = 'solana_watcher';
+/** The same, for admin reverify (T13, #2991); the admin is in its own audit row. */
+const REVERIFY_SETTER = 'admin_reverify';
+const REVERIFY_ACTOR = 'solana_admin_reverify';
+
+/** What admin reverify (T13, contract v0 §7.3, #2991) did with one row. */
+export type SolanaReverifyResult =
+  /** Before any read: a live lease, or a terminal row (`409`). */
+  | { readonly kind: 'refused'; readonly reason: SolanaClaimRefusalReason }
+  /** The chain could not be read (gates or RPC); nothing changed (`503`). */
+  | { readonly kind: 'outcome_unknown' }
+  /** The row moved between the reads and the write; nothing changed (`409`). */
+  | { readonly kind: 'conflict' }
+  /** Applied, or a no-op T13 (`transition.changed === false`). */
+  | { readonly kind: 'done'; readonly transition: SolanaClaimTransition };
+
+/**
+ * Writes the admin's audit row for one T13: inside the state change's
+ * transaction (`session`), or on its own (`null`) when nothing changed. A
+ * throw aborts the transaction, so the state change never commits alone.
+ */
+export type SolanaReverifyAudit = (
+  transition: SolanaClaimTransition,
+  session: ClientSession | null,
+) => Promise<void>;
+
+type ReverifyFinding = SolanaReconcilerEvent | { readonly type: 'no_change' };
+
+interface ReverifyRead {
+  readonly finding: ReverifyFinding;
+  /** Null when the row was not read (deployment mismatch, §3.8 step 1). */
+  readonly decision: SolanaReconcileDecision | null;
+  readonly cluster: string;
+}
 
 interface FinalizeActor {
   readonly actor: string;
@@ -485,31 +522,13 @@ export class SolanaReconcilerService implements SolanaReceiptFinalizeHook {
           failureClass: decision.failureClass,
         });
         if (!transition.ok) return;
-        const toReview = transition.to === 'needs_review';
-        const reviewReason =
-          toReview &&
-          transition.reviewReason !== 'keep' &&
-          transition.reviewReason !== 'unset'
-            ? transition.reviewReason
-            : null;
-        const moved = await this.ledger.attemptsDead({
-          id: row._id,
-          attemptCount: row.solana_attempts?.length ?? 0,
-          outcomes: decision.outcomes,
-          to: toReview ? 'needs_review' : 'reserved',
-          holdReason: toReview ? null : decision.holdReason,
-          reviewReason,
-          nextAttemptAt: solanaHoldRetryAt(
-            toReview ? null : decision.holdReason,
-            now,
-            row.solana_hold_reason,
-          ),
-        });
-        if (moved && reviewReason) {
+        const write = this.attemptsDeadWrite(row, decision, transition, now);
+        const moved = await this.ledger.attemptsDead(write);
+        if (moved && write.reviewReason) {
           this.alerts.payoutNeedsReview({
             withdrawalId,
             userId: String(row.user_id),
-            reason: reviewReason,
+            reason: write.reviewReason,
             cluster: context.cluster,
             at: now,
           });
@@ -538,6 +557,309 @@ export class SolanaReconcilerService implements SolanaReceiptFinalizeHook {
         );
       }
     }
+  }
+
+  /**
+   * Admin reverify (T13, contract v0 §7.3, §8.2; #2991): this reconciler's
+   * read path once for one row, through the same claim-state machine.
+   *
+   * - A live lease or a terminal row is refused before any read.
+   * - Gates: an attested, complete config and the genesis; not the
+   *   reconciler brake, the master switch or the latch (§7.5).
+   * - Reads, all at `finalized`, as a tick does: H and S, the receipt, the
+   *   attempt statuses. A row bound to another deployment is not read.
+   *   Any failure there is `outcome_unknown`: nothing changes.
+   * - The latch is recorded as the tick and the watcher would (mismatch,
+   *   foreign receipt, deployment mismatch; a latching landed failure only
+   *   with the `submitted` row's T10 / T11 write).
+   * - A change runs in the rail's one transaction together with the admin's
+   *   audit row (`audit`); `needs_review` only ever moves to `finalized`.
+   *   A no-op still calls `audit`, with no session.
+   *
+   * Never sends: no rebroadcast, no new attempt, no signature (§9.4).
+   */
+  async reverify(
+    row: SolanaClaimRow,
+    audit: SolanaReverifyAudit,
+  ): Promise<SolanaReverifyResult> {
+    const withdrawalId = String(row._id);
+    const now = this.clock();
+    const facts = this.facts(row, now);
+    const before = transitionSolanaClaim(facts, {
+      type: 'admin_reverify',
+      finding: { type: 'no_change' },
+    });
+    if (before.ok === false) return { kind: 'refused', reason: before.reason };
+
+    let found: ReverifyRead | null;
+    try {
+      found = await this.readForReverify(row, now);
+    } catch (error) {
+      this.logger.warn(
+        `solana_reverify_read_failed withdrawal=${withdrawalId} error=${errorName(error)}`,
+      );
+      return { kind: 'outcome_unknown' };
+    }
+    if (!found) return { kind: 'outcome_unknown' };
+    const read: ReverifyRead = found;
+    const finding = read.finding;
+
+    // As a tick: the decision has proven every attempt dead (§9.2).
+    const transition = transitionSolanaClaim(
+      finding.type === 'attempts_dead' ? { ...facts, liveAttempts: 0 } : facts,
+      { type: 'admin_reverify', finding },
+    );
+    if (transition.ok === false) {
+      // The lease and terminal checks passed above, so only a malformed
+      // finding is left: a bug, never a state the admin can act on.
+      throw new Error(`solana_reverify_refused reason=${transition.reason}`);
+    }
+    if (!transition.changed) {
+      await audit(transition, null);
+      return { kind: 'done', transition };
+    }
+
+    const moved = await this.ledger.runTransaction(async (session) => {
+      const result = await this.applyReverify(
+        row,
+        transition,
+        read,
+        now,
+        session,
+      );
+      if (result === null) return null;
+      await audit(transition, session);
+      return result;
+    });
+    if (moved === null) return { kind: 'conflict' };
+
+    this.logger.log(
+      `solana_reverify_applied withdrawal=${withdrawalId} from=${String(transition.from)} to=${transition.to}`,
+    );
+    if (moved !== true) await this.afterPaid(moved);
+    if (
+      transition.to === 'needs_review' &&
+      transition.reviewReason !== 'keep' &&
+      transition.reviewReason !== 'unset'
+    ) {
+      this.alerts.payoutNeedsReview({
+        withdrawalId,
+        userId: String(row.user_id),
+        reason: transition.reviewReason,
+        cluster: read.cluster,
+        at: now,
+      });
+    }
+    return { kind: 'done', transition };
+  }
+
+  /** Null when the gates are closed; throws on any chain read failure. */
+  private async readForReverify(
+    row: SolanaClaimRow,
+    now: Date,
+  ): Promise<ReverifyRead | null> {
+    const withdrawalId = String(row._id);
+    const gate = await this.gate.reverify();
+    if (gate.open === false) {
+      this.logger.warn(
+        `solana_reverify_gated withdrawal=${withdrawalId} reason=${gate.reason}`,
+      );
+      return null;
+    }
+    const { context } = gate;
+    const state = row.solana_claim_state;
+    const binding = await checkDeploymentBinding(
+      solanaReceiptRow(row),
+      context.running,
+    ).catch(() => ({ ok: false as const, mismatched: ['receiptAddress'] }));
+    if (binding.ok === false) {
+      await this.recordHalt(
+        'deployment_mismatch',
+        `deployment_mismatch:${withdrawalId}`,
+        {
+          withdrawal_id: withdrawalId,
+          mismatched: binding.mismatched.join(','),
+        },
+        REVERIFY_SETTER,
+      );
+      return {
+        finding:
+          state === 'submitted'
+            ? { type: 'reconcile_review', reviewReason: 'deployment_mismatch' }
+            : state === 'sending'
+              ? { type: 'lease_expired' }
+              : { type: 'no_change' },
+        decision: null,
+        cluster: context.cluster,
+      };
+    }
+    const bound = [{ row, receipt: binding.receipt }];
+    const reads = await this.readChain(bound, context, null);
+    const decision = this.decide(row, binding.receipt, reads, 0, now);
+    const finding = reverifyFinding(state, decision);
+    await this.recordDecisionHalt(row, decision, finding);
+    return { finding, decision, cluster: context.cluster };
+  }
+
+  /**
+   * The latch causes a tick records for this decision, before any write.
+   *
+   * A mismatched receipt and a deployment mismatch are conditions: the
+   * watcher re-reads every non-terminal row and re-records them each tick
+   * (§9.3), so they are recorded here for any state. A landed failure of a
+   * latching class is an event the tick records once, with the T10 / T11
+   * write that takes the row out of `submitted`; reverify records it only
+   * with that same write. A `reserved` or `needs_review` row already left
+   * `submitted` and latched then, so recording it again would re-halt a
+   * rail the operator resumed after acknowledging that cause.
+   */
+  private async recordDecisionHalt(
+    row: SolanaClaimRow,
+    decision: SolanaReconcileDecision,
+    finding: ReverifyFinding,
+  ): Promise<void> {
+    const withdrawalId = String(row._id);
+    if (decision.kind === 'finalize' && decision.foreign) {
+      await this.recordHalt(
+        'foreign_receipt',
+        `foreign_receipt:${withdrawalId}`,
+        {
+          withdrawal_id: withdrawalId,
+          landed_slot: decision.landedSlot.toString(),
+        },
+        REVERIFY_SETTER,
+      );
+    } else if (
+      decision.kind === 'review' &&
+      decision.reviewReason === 'receipt_mismatch'
+    ) {
+      await this.recordHalt(
+        'receipt_mismatch',
+        `receipt_mismatch:${withdrawalId}`,
+        { withdrawal_id: withdrawalId },
+        REVERIFY_SETTER,
+      );
+    } else if (decision.kind === 'attempts_dead' && decision.latch) {
+      const code = String(
+        decision.latch.code ?? decision.latch.name ?? 'unknown',
+      );
+      if (finding.type !== 'attempts_dead') {
+        this.logger.log(
+          `solana_reverify_latch_skipped withdrawal=${withdrawalId} state=${String(row.solana_claim_state)} class=${decision.latch.class}`,
+        );
+        return;
+      }
+      await this.recordHalt(
+        decision.latch.class === 'hold'
+          ? 'vault_token_account_frozen'
+          : decision.latch.class,
+        `${decision.latch.class}:landed:${withdrawalId}:${code}`,
+        { withdrawal_id: withdrawalId, error_code: code },
+        REVERIFY_SETTER,
+      );
+    }
+  }
+
+  /**
+   * One T13 write inside the admin's transaction, by its target: the paid
+   * transaction's write for `finalized`, the T8 CAS for an expired
+   * `sending` row, the T10 / T11 CAS for `submitted`. Null when the CAS is
+   * lost; the finalized row for `finalized`, else true.
+   */
+  private async applyReverify(
+    row: SolanaClaimRow,
+    transition: SolanaClaimTransition,
+    read: ReverifyRead,
+    now: Date,
+    session: ClientSession,
+  ): Promise<SolanaFinalizedRow | true | null> {
+    const from = row.solana_claim_state;
+    const { decision, finding } = read;
+    const attemptCount = row.solana_attempts?.length ?? 0;
+    if (transition.to === 'finalized') {
+      if (
+        decision?.kind !== 'finalize' ||
+        (from !== 'reserved' &&
+          from !== 'sending' &&
+          from !== 'submitted' &&
+          from !== 'needs_review')
+      ) {
+        throw new Error('solana_reverify_finalize_without_a_match');
+      }
+      return this.ledger.finalizeInSession(
+        {
+          id: row._id,
+          from,
+          finalizedAt: now,
+          landedSlot: decision.landedSlot,
+          signature: decision.signature,
+          foreign: decision.foreign,
+          outcomes: decision.outcomes,
+          actor: REVERIFY_ACTOR,
+        },
+        session,
+      );
+    }
+    let moved: boolean;
+    if (finding.type === 'lease_expired') {
+      moved = await this.ledger.leaseExpired({
+        id: row._id,
+        now,
+        attemptCount,
+        to: 'reserved',
+        session,
+      });
+    } else if (
+      finding.type === 'attempts_dead' &&
+      decision?.kind === 'attempts_dead'
+    ) {
+      moved = await this.ledger.attemptsDead({
+        ...this.attemptsDeadWrite(row, decision, transition, now),
+        session,
+      });
+    } else if (finding.type === 'reconcile_review') {
+      moved = await this.ledger.reconcileReview({
+        id: row._id,
+        attemptCount,
+        outcomes: decision?.outcomes ?? [],
+        reviewReason: finding.reviewReason,
+        session,
+      });
+    } else {
+      throw new Error(`solana_reverify_unexpected_finding ${finding.type}`);
+    }
+    return moved ? true : null;
+  }
+
+  /** T10 / T11 write for a decision that proved every attempt dead (§9.2). */
+  private attemptsDeadWrite(
+    row: SolanaClaimRow,
+    decision: Extract<SolanaReconcileDecision, { kind: 'attempts_dead' }>,
+    transition: SolanaClaimTransition,
+    now: Date,
+  ): Parameters<SolanaClaimLedger['attemptsDead']>[0] & {
+    readonly reviewReason: SolanaReviewReason | null;
+  } {
+    const toReview = transition.to === 'needs_review';
+    const reviewReason =
+      toReview &&
+      transition.reviewReason !== 'keep' &&
+      transition.reviewReason !== 'unset'
+        ? transition.reviewReason
+        : null;
+    return {
+      id: row._id,
+      attemptCount: row.solana_attempts?.length ?? 0,
+      outcomes: decision.outcomes,
+      to: toReview ? 'needs_review' : 'reserved',
+      holdReason: toReview ? null : decision.holdReason,
+      reviewReason,
+      nextAttemptAt: solanaHoldRetryAt(
+        toReview ? null : decision.holdReason,
+        now,
+        row.solana_hold_reason,
+      ),
+    };
   }
 
   /** §9.2: skipPreflight, maxRetries 0, AlreadyProcessed ignored; no state change. */
@@ -651,4 +973,30 @@ export class SolanaReconcilerService implements SolanaReceiptFinalizeHook {
       );
     }
   }
+}
+
+/**
+ * The reconciler event a T13 applies (§8.2): the receipt finalizes any
+ * non-terminal row; an expired `sending` row takes T8 (T7 is the tick's
+ * alone); a `submitted` row takes the tick's own finding; anything else read
+ * here changes nothing.
+ */
+function reverifyFinding(
+  state: SolanaClaimRow['solana_claim_state'],
+  decision: SolanaReconcileDecision,
+): ReverifyFinding {
+  if (decision.kind === 'finalize') return { type: 'receipt_finalized' };
+  if (state === 'sending') return { type: 'lease_expired' };
+  if (state !== 'submitted') return { type: 'no_change' };
+  if (decision.kind === 'review') {
+    return { type: 'reconcile_review', reviewReason: decision.reviewReason };
+  }
+  if (decision.kind === 'attempts_dead') {
+    return {
+      type: 'attempts_dead',
+      holdReason: decision.holdReason,
+      failureClass: decision.failureClass,
+    };
+  }
+  return { type: 'no_change' };
 }

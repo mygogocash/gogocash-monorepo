@@ -95,6 +95,7 @@ import {
   SolanaWithdrawChallengeSchema,
 } from './solana/schemas/solana-withdraw-challenge.schema';
 import { SolanaRailModule } from './solana/solana-rail.module';
+import { SolanaAdminActionsService } from './solana/solana-admin-actions.service';
 import { SolanaAdminController } from './solana/solana-admin.controller';
 import {
   SOLANA_ADMIN_RAIL_CONTEXT,
@@ -220,8 +221,10 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
     ]),
   ],
   // #3123 — the Solana admin controller: the audited superadmin allowlist
-  // routes (contract v0 §7.3), reachable while the rail is off. #2988 — the
-  // member routes (§7.1), which answer "disabled" while the rail is off.
+  // routes (contract v0 §7.3), reachable while the rail is off; #2991 adds
+  // its row and rail actions (reverify, retry, resume, GET rail, row view).
+  // #2988 — the member routes (§7.1), which answer "disabled" while the rail
+  // is off.
   controllers: [
     WithdrawController,
     SolanaAdminController,
@@ -270,6 +273,10 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
     SolanaWatcherService,
     SolanaWatcherCron,
     SolanaWatcherReadinessService,
+    // #2991 — the admin row and rail actions: reverify runs the reconciler's
+    // read path, and every action shares the rail's one transaction in
+    // solana-ledger-transitions.ts with its audit row.
+    SolanaAdminActionsService,
     {
       provide: SOLANA_WATCHER_READINESS,
       useExisting: SolanaWatcherReadinessService,

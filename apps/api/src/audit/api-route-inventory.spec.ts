@@ -628,6 +628,12 @@ describe('API route inventory', () => {
     //   authenticated): member routes, Firebase + terms + rate limit, Play
     //   Integrity last on the submit (contract v0 §7.1). With the rail off
     //   they answer "disabled".
+    // 2026-10-03: #2991 adds the Solana row and rail actions to
+    //   SolanaAdminController: GET /rail, GET /withdrawals/{id}, POST
+    //   /withdrawals/{id}/reverify, POST /withdrawals/{id}/retry and POST
+    //   /rail/resume (+5 paths, +5 total, +5 role_gated), all `approver` +
+    //   `withdraw:approve`; the rail routes also need HQ access. Every write
+    //   is audited in the same transaction as its state change.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -637,12 +643,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 625,
+      total: 630,
       controllers: 102,
-      paths: 541,
+      paths: 546,
       public: 96,
       authenticated: 140,
-      role_gated: 382,
+      role_gated: 387,
       partner_scoped: 1,
       internal: 6,
     });
@@ -698,6 +704,25 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: ['superadmin'],
+      });
+    }
+  });
+
+  // #2991: the Solana row and rail actions (contract v0 §7.3) are `approver`
+  // (with `withdraw:approve`), never `viewer`: reverify can mark a payout
+  // paid, retry re-queues one and resume clears the halt latch.
+  it('classifies the Solana row and rail admin routes', () => {
+    for (const [method, path] of [
+      ['GET', '/withdraw/solana/admin/rail'],
+      ['POST', '/withdraw/solana/admin/rail/resume'],
+      ['GET', '/withdraw/solana/admin/withdrawals/{id}'],
+      ['POST', '/withdraw/solana/admin/withdrawals/{id}/reverify'],
+      ['POST', '/withdraw/solana/admin/withdrawals/{id}/retry'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['approver'],
       });
     }
   });

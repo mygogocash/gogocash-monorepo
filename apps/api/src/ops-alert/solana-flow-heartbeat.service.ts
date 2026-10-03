@@ -200,6 +200,31 @@ export class SolanaFlowHeartbeatService {
   }
 
   /**
+   * `GET rail` (#2991, contract v0 §7.3): whole seconds since each loop's
+   * last successful tick, or null when it never succeeded. A stamp from the
+   * future (clock skew) reads as 0. A failed read rejects: the admin sees
+   * the error rather than an age the database did not give.
+   */
+  async lastOkAgesSeconds(
+    now: Date = new Date(),
+  ): Promise<Record<SolanaFlowKey, number | null>> {
+    const rows = (await this.healthModel
+      .find({ _id: { $in: SOLANA_FLOW_KEYS } }, { last_ok_at: 1 })
+      .lean()) as unknown as FlowRow[];
+    const lastOkByFlow = new Map(
+      rows.map((row) => [String(row._id ?? ''), validDate(row.last_ok_at)]),
+    );
+    const ages = {} as Record<SolanaFlowKey, number | null>;
+    for (const flow of SOLANA_FLOW_KEYS) {
+      const lastOk = lastOkByFlow.get(flow);
+      ages[flow] = lastOk
+        ? Math.max(0, Math.floor((now.getTime() - lastOk.getTime()) / 1000))
+        : null;
+    }
+    return ages;
+  }
+
+  /**
    * The stale reader inside `SchedulerHeartbeatWatchdogCron`'s tick (§9.6).
    *
    * Reads only when the rail is on in THIS service's environment, and only the

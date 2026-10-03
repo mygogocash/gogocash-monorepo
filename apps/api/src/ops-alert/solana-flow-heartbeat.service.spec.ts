@@ -313,6 +313,48 @@ describe('SolanaFlowHeartbeatService', () => {
     });
   });
 
+  describe('lastOkAgesSeconds (GET rail, #2991)', () => {
+    it('reports whole seconds since each loop last succeeded, null when it never did', async () => {
+      const { service, find } = build({
+        rows: [
+          { _id: 'solana_sender', last_ok_at: ago(4_999) },
+          { _id: 'solana_watcher', last_ok_at: ago(61_000) },
+          // A stamp from the future (skew between services) reads as 0.
+          {
+            _id: 'solana_reconciler',
+            last_ok_at: new Date(NOW.getTime() + 5_000),
+          },
+        ],
+      });
+
+      await expect(service.lastOkAgesSeconds(NOW)).resolves.toEqual({
+        solana_sender: 4,
+        solana_reconciler: 0,
+        solana_watcher: 61,
+      });
+      expect(find).toHaveBeenCalledWith(
+        { _id: { $in: ALL_FLOWS } },
+        { last_ok_at: 1 },
+      );
+    });
+
+    it('reports null for a flow with no row or an unreadable stamp', async () => {
+      const { service } = build({
+        rows: [{ _id: 'solana_sender', last_ok_at: 'yesterday' }],
+      });
+      await expect(service.lastOkAgesSeconds(NOW)).resolves.toEqual({
+        solana_sender: null,
+        solana_reconciler: null,
+        solana_watcher: null,
+      });
+    });
+
+    it('rejects when the read fails, rather than reporting an age it did not read', async () => {
+      const { service } = build({ findError: new Error('db down') });
+      await expect(service.lastOkAgesSeconds(NOW)).rejects.toThrow('db down');
+    });
+  });
+
   describe('checkAndAlertStale (the watchdog tick, §9.6)', () => {
     /**
      * The rail is OFF by default. With SOLANA_WITHDRAW_ENABLED unset, or any

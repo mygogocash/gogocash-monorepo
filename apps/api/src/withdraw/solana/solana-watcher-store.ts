@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import type { ClientSession, Model } from 'mongoose';
 
 import { isDuplicateKeyError } from 'src/ops-alert/ops-alert.service';
 
 import { Withdraw } from '../schemas/withdraw.schema';
 import { SolanaRailState } from './schemas/solana-rail-state.schema';
+import type { SolanaAdminObservation } from './solana-admin-views';
 import { parseSolanaUint } from './solana-amounts';
 import type { SolanaClaimState } from './solana-claim-state';
 import {
@@ -150,6 +151,8 @@ const validDate = (value: unknown): Date | null =>
  *
  * Only plain single-document writes: the baseline is one compare-and-set and
  * nothing here opens a transaction, so no chain read can ever sit inside one.
+ * The one write that runs inside a transaction is the admin's
+ * `replaceExpectedVaultConfig`, in the `rail/resume` transaction it is given.
  */
 @Injectable()
 export class SolanaWatcherStore {
@@ -177,6 +180,73 @@ export class SolanaWatcherStore {
       .lean()
       .exec()) as unknown as WatcherDoc | null;
     return doc ? parseWatcherDoc(doc) : null;
+  }
+
+  /**
+   * #2991 — the last observation for `GET rail` (§7.3): each value only when
+   * it is well formed, else null (unknown, never guessed).
+   */
+  async readObservation(): Promise<SolanaAdminObservation | null> {
+    const doc = (await this.railState
+      .findOne(
+        { _id: WATCHER_ID },
+        {
+          observed_at: 1,
+          paused: 1,
+          vault_token_balance_atomic: 1,
+          fee_payer_lamports: 1,
+          max_per_claim: 1,
+          max_per_day: 1,
+          current_day: 1,
+          claimed_today: 1,
+        },
+      )
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+    if (!doc) return null;
+    const u64 = (value: unknown): string | null =>
+      parseBoundedUint(value, U64_MAX)?.toString() ?? null;
+    return {
+      observedAt: validDate(doc.observed_at),
+      paused: typeof doc.paused === 'boolean' ? doc.paused : null,
+      vaultBalanceAtomic: u64(doc.vault_token_balance_atomic),
+      feePayerLamports: u64(doc.fee_payer_lamports),
+      maxPerClaim: u64(doc.max_per_claim),
+      maxPerDay: u64(doc.max_per_day),
+      currentDay: u64(doc.current_day),
+      claimedToday: u64(doc.claimed_today),
+    };
+  }
+
+  /**
+   * §7.8, §9.3 step 1 (#2991): replaces `expected_vault_config` inside the
+   * `rail/resume` transaction, with the observed values the operator
+   * acknowledged. Only onto this vault's document and only once its baseline
+   * exists: the baseline and the expectation are written together (a
+   * document with one and not the other is corrupt). False when nothing
+   * matched; the watcher then re-latches on its next tick if the
+   * difference still holds.
+   */
+  async replaceExpectedVaultConfig(input: {
+    readonly vault: string;
+    readonly expected: SolanaVaultConfigValues;
+    readonly session: ClientSession;
+  }): Promise<boolean> {
+    const expected = Object.fromEntries(
+      SOLANA_VAULT_CONFIG_FIELDS.map((field) => [field, input.expected[field]]),
+    );
+    const result = await this.railState
+      .updateOne(
+        {
+          _id: WATCHER_ID,
+          vault: input.vault,
+          baseline_total_claimed: { $exists: true },
+        },
+        { $set: { expected_vault_config: expected } },
+        { session: input.session },
+      )
+      .exec();
+    return result.matchedCount === 1;
   }
 
   /** §6.8: the last observation, written every tick; leaves the baseline alone. */

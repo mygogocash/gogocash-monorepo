@@ -19,6 +19,19 @@ const HALT_ID = 'halt';
 /** Bounded retries of step 1 + step 2 when a clear races the set (§7.8). */
 const MAX_SET_ATTEMPTS = 3;
 
+/**
+ * §7.8 read, fail closed: a latch document that does not say `halted: false`
+ * is a set latch, and no document is a clear one. The gates, `GET rail`, the
+ * resume route and the clear CAS all use this one rule, so a document whose
+ * `halted` is missing or not a boolean (a manual edit, a partial restore) is
+ * shown as halted and can be resumed, instead of pausing the rail unseen.
+ */
+export function isSolanaLatchSet(
+  doc: { readonly halted?: unknown } | null | undefined,
+): boolean {
+  return doc !== null && doc !== undefined && doc.halted !== false;
+}
+
 export interface SolanaHaltCauseRecord extends SolanaHaltCauseInput {
   /** Which setter recorded it, e.g. `config_pin_check`, `sender`. */
   readonly setBy: string;
@@ -41,8 +54,8 @@ export interface SolanaHaltRecordResult {
  *   once and a new event always is. Every newly recorded cause raises its own
  *   CRITICAL `ops.solana.rail_halted`, whether or not the latch was set.
  * - **Read** fails closed: an unreadable latch is a set latch.
- * - **Cleared** only by a CAS on the version the admin acknowledged, for the
- *   audited resume route (#2991). No route here.
+ * - **Cleared** only by a CAS on the version the admin acknowledged, inside
+ *   the audited `rail/resume` transaction (#2991, `SolanaAdminActionsService`).
  *
  * Logs carry the cause reason and setter only: the key and evidence can hold
  * onchain values, and none of it ever holds a secret or the RPC URL.
@@ -125,7 +138,7 @@ export class SolanaHaltLatchService {
         .lean()
         .exec();
       // A latch document that does not say `false` is not proof of clear.
-      return doc ? doc.halted !== false : false;
+      return isSolanaLatchSet(doc);
     } catch (error) {
       this.logger.warn(
         `solana_rail_halt_read_failed fail_closed=true error=${
@@ -137,11 +150,35 @@ export class SolanaHaltLatchService {
   }
 
   /**
-   * §7.8 clear: CAS on `{halted: true, version: acknowledgedVersion}`. The
-   * causes are read first and written back as `last_cleared_causes`; the
-   * version in the filter guarantees they are the ones the admin saw, since
-   * every new cause increments it. Pass the resume route's session to run
-   * this inside its transaction.
+   * The latch document as stored, or null before anything set it (#2991:
+   * `GET rail` and the resume route's checks; pass the resume transaction's
+   * session to read inside it). Unlike `isHalted`, a read error propagates:
+   * these callers report it instead of acting on a guess.
+   */
+  async read(session?: ClientSession): Promise<{
+    halted?: boolean;
+    reason?: string;
+    at?: Date;
+    version?: number;
+    causes?: SolanaRailHaltCause[];
+  } | null> {
+    return this.model
+      .findOne(
+        { _id: HALT_ID },
+        { halted: 1, reason: 1, at: 1, version: 1, causes: 1 },
+        session ? { session } : {},
+      )
+      .lean()
+      .exec();
+  }
+
+  /**
+   * §7.8 clear: CAS on a set latch (`halted` not `false`, `isSolanaLatchSet`;
+   * the same as `halted: true` for every document this service writes) at
+   * `version: acknowledgedVersion`. The causes are read first and written
+   * back as `last_cleared_causes`; the version in the filter guarantees they
+   * are the ones the admin saw, since every new cause increments it. Pass the
+   * resume route's session to run this inside its transaction.
    */
   async clear(input: {
     readonly acknowledgedVersion: number;
@@ -156,7 +193,8 @@ export class SolanaHaltLatchService {
       .lean()
       .exec();
     if (
-      current?.halted !== true ||
+      !current ||
+      !isSolanaLatchSet(current) ||
       current.version !== input.acknowledgedVersion
     ) {
       return { cleared: false, causes: [] };
@@ -164,7 +202,11 @@ export class SolanaHaltLatchService {
     const causes = current.causes ?? [];
     const result = await this.model
       .updateOne(
-        { _id: HALT_ID, halted: true, version: input.acknowledgedVersion },
+        {
+          _id: HALT_ID,
+          halted: { $ne: false },
+          version: input.acknowledgedVersion,
+        },
         {
           $set: {
             halted: false,

@@ -14,6 +14,13 @@ export const DENIED_ADMIN_MCP_TOOLS = [
   // only (withdraw.solana_allowlist_added / withdraw.solana_allowlist_removed).
   "add_solana_allowlist_entry",
   "remove_solana_allowlist_entry",
+  // Solana USDC rail row and rail actions (contract v0 §7.3, #2991): reverify
+  // can mark a payout paid, retry re-queues one for sending, resume clears the
+  // halt latch. Audited approver routes only (withdraw.solana_reverified /
+  // withdraw.solana_retried / withdraw.solana_rail_resumed).
+  "reverify_solana_withdrawal",
+  "retry_solana_withdrawal",
+  "resume_solana_rail",
 ] as const;
 
 export const ALLOWED_WRITE_TOOLS = [

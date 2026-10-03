@@ -23,6 +23,7 @@ import {
 } from 'src/admin/session/admin-session.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { SolanaAdminActionsService } from './solana/solana-admin-actions.service';
 import { SolanaAdminController } from './solana/solana-admin.controller';
 import { SOLANA_ADMIN_RAIL_CONTEXT } from './solana/solana-admin-rail-context';
 import { SolanaAllowlistService } from './solana/solana-allowlist.service';
@@ -49,7 +50,10 @@ const ADMIN_SECRET = 'test-only-admin-secret-not-a-real-credential';
 const VIEWER_ID = new Types.ObjectId().toHexString();
 const APPROVER_ID = new Types.ObjectId().toHexString();
 const SUPERADMIN_ID = new Types.ObjectId().toHexString();
+/** #2991 — an approver whose access is one market, not HQ. */
+const COUNTRY_APPROVER_ID = new Types.ObjectId().toHexString();
 const SOLANA_MEMBER_ID = '64f0000000000000004a9011';
+const SOLANA_WITHDRAWAL_ID = 'cddbbad6db231771bc0060be';
 const SOLANA_REASON = 'Colosseum judge slot 1, devnet pilot';
 
 type AdminRow = {
@@ -93,6 +97,16 @@ const ADMIN_ROWS = new Map<string, AdminRow>([
       session_version: 0,
     },
   ],
+  [
+    COUNTRY_APPROVER_ID,
+    {
+      _id: new Types.ObjectId(COUNTRY_APPROVER_ID),
+      email: 'approver-th@example.test',
+      username: 'approver-th',
+      role: 'approver',
+      session_version: 0,
+    },
+  ],
 ]);
 
 /** Stands in for the single `useradmins` read AuthAdminGuard performs. */
@@ -128,6 +142,16 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
     addEntry: jest.fn().mockResolvedValue({ user_id: SOLANA_MEMBER_ID }),
     removeEntry: jest.fn().mockResolvedValue(undefined),
   };
+  // #2991 — the Solana row and rail actions (contract v0 §7.3).
+  const solanaActionsStub = {
+    rail: jest.fn().mockResolvedValue({ latch: { halted: false } }),
+    view: jest.fn().mockResolvedValue({ withdrawal_id: SOLANA_WITHDRAWAL_ID }),
+    reverify: jest
+      .fn()
+      .mockResolvedValue({ withdrawal_id: SOLANA_WITHDRAWAL_ID }),
+    retry: jest.fn().mockResolvedValue({ withdrawal_id: SOLANA_WITHDRAWAL_ID }),
+    resume: jest.fn().mockResolvedValue({ latch: { halted: false } }),
+  };
 
   beforeAll(async () => {
     previousSecret = process.env.JWT_ADMIN_SECRET;
@@ -141,9 +165,20 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
         RolesGuard,
         // #3123 — the Solana allowlist writes (contract v0 §7.3).
         { provide: SolanaAllowlistService, useValue: solanaAllowlistStub },
+        { provide: SolanaAdminActionsService, useValue: solanaActionsStub },
         {
           provide: AdminScopeService,
-          useValue: { resolveFromRequest: () => Promise.resolve(HQ_ACCESS) },
+          useValue: {
+            resolveFromRequest: (req: { user?: { sub?: string } }) =>
+              Promise.resolve(
+                req.user?.sub === COUNTRY_APPROVER_ID
+                  ? {
+                      scope: { kind: 'country', countryCode: 'TH' },
+                      countrySet: ['TH'],
+                    }
+                  : HQ_ACCESS,
+              ),
+          },
         },
         {
           provide: SOLANA_ADMIN_RAIL_CONTEXT,
@@ -232,6 +267,74 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
   ];
 
   /**
+   * #2991 — the Solana row actions (contract v0 §7.3): `approver` +
+   * `withdraw:approve`, market-scoped to the row owner by the service.
+   * Reverify can mark a payout paid; retry re-queues a payout for sending.
+   */
+  const SOLANA_ROW_ROUTES: Array<{
+    label: string;
+    send: (agent: request.Agent, token: string) => request.Test;
+  }> = [
+    {
+      label: 'GET /withdraw/solana/admin/withdrawals/:id (admin row view)',
+      send: (agent, token) =>
+        agent
+          .get(`/withdraw/solana/admin/withdrawals/${SOLANA_WITHDRAWAL_ID}`)
+          .set('authorization', `Bearer ${token}`),
+    },
+    {
+      label:
+        'POST /withdraw/solana/admin/withdrawals/:id/reverify (can mark paid)',
+      send: (agent, token) =>
+        agent
+          .post(
+            `/withdraw/solana/admin/withdrawals/${SOLANA_WITHDRAWAL_ID}/reverify`,
+          )
+          .set('authorization', `Bearer ${token}`)
+          .send({ reason: SOLANA_REASON }),
+    },
+    {
+      label:
+        'POST /withdraw/solana/admin/withdrawals/:id/retry (re-queues a payout)',
+      send: (agent, token) =>
+        agent
+          .post(
+            `/withdraw/solana/admin/withdrawals/${SOLANA_WITHDRAWAL_ID}/retry`,
+          )
+          .set('authorization', `Bearer ${token}`)
+          .send({
+            acknowledged_payout_id: 'ab'.repeat(32),
+            reason: SOLANA_REASON,
+          }),
+    },
+  ];
+
+  /**
+   * #2991 — the Solana rail-level actions: `approver` + `withdraw:approve`
+   * AND HQ access. Resume clears the halt latch that stops every payout.
+   */
+  const SOLANA_RAIL_ROUTES: Array<{
+    label: string;
+    send: (agent: request.Agent, token: string) => request.Test;
+  }> = [
+    {
+      label: 'GET /withdraw/solana/admin/rail (rail status)',
+      send: (agent, token) =>
+        agent
+          .get('/withdraw/solana/admin/rail')
+          .set('authorization', `Bearer ${token}`),
+    },
+    {
+      label: 'POST /withdraw/solana/admin/rail/resume (clears the halt latch)',
+      send: (agent, token) =>
+        agent
+          .post('/withdraw/solana/admin/rail/resume')
+          .set('authorization', `Bearer ${token}`)
+          .send({ acknowledged_version: 1, reason: SOLANA_REASON }),
+    },
+  ];
+
+  /**
    * Each entry is a route that mints or moves money. A `viewer` reaching any of
    * these with 2xx is the live vulnerability this suite exists to prevent.
    */
@@ -288,6 +391,8 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
           .send({ tx_hash: '0x' + '1'.repeat(64) }),
     },
     ...SOLANA_ALLOWLIST_ROUTES,
+    ...SOLANA_ROW_ROUTES,
+    ...SOLANA_RAIL_ROUTES,
   ];
 
   it.each(MONEY_ROUTES.map((r) => [r.label, r] as const))(
@@ -332,6 +437,50 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
     expect(solanaAllowlistStub.addEntry).toHaveBeenCalledTimes(1);
     expect(solanaAllowlistStub.removeEntry).toHaveBeenCalledTimes(1);
   });
+
+  it.each(
+    [...SOLANA_ROW_ROUTES, ...SOLANA_RAIL_ROUTES].map(
+      (r) => [r.label, r] as const,
+    ),
+  )(
+    'an HQ approver (holds withdraw:approve) is allowed: %s',
+    async (_label, route) => {
+      const response = await route.send(
+        request(app.getHttpServer()),
+        tokenFor(APPROVER_ID),
+      );
+
+      expect(response.status).toBe(200);
+    },
+  );
+
+  it.each(SOLANA_ROW_ROUTES.map((r) => [r.label, r] as const))(
+    'a market-scoped approver reaches the row action, scoped to the row owner by the service: %s',
+    async (_label, route) => {
+      const response = await route.send(
+        request(app.getHttpServer()),
+        tokenFor(COUNTRY_APPROVER_ID),
+      );
+
+      expect(response.status).toBe(200);
+    },
+  );
+
+  it.each(SOLANA_RAIL_ROUTES.map((r) => [r.label, r] as const))(
+    'a market-scoped approver is refused the rail-level action with 403 (HQ only): %s',
+    async (_label, route) => {
+      solanaActionsStub.rail.mockClear();
+      solanaActionsStub.resume.mockClear();
+      const response = await route.send(
+        request(app.getHttpServer()),
+        tokenFor(COUNTRY_APPROVER_ID),
+      );
+
+      expect(response.status).toBe(403);
+      expect(solanaActionsStub.rail).not.toHaveBeenCalled();
+      expect(solanaActionsStub.resume).not.toHaveBeenCalled();
+    },
+  );
 
   /**
    * POSITIVE CONTROL. Without this, a misconfigured module in which every

@@ -21,6 +21,17 @@ describe("admin MCP deny list", () => {
     assert.throws(() => assertToolAllowed("remove_solana_allowlist_entry"));
   });
 
+  it("blocks the Solana rail row and rail actions (contract v0 §7.3, #2991)", () => {
+    for (const name of [
+      "reverify_solana_withdrawal",
+      "retry_solana_withdrawal",
+      "resume_solana_rail",
+    ]) {
+      assert.ok(isDeniedAdminMcpTool(name), name);
+      assert.throws(() => assertToolAllowed(name), name);
+    }
+  });
+
   it("never registers a denied tool", () => {
     const registered = [
       ...listRegisteredToolNames(false),

@@ -258,7 +258,9 @@ describe('SolanaHaltLatchService.clear (contract §7.8 clear, for #2991)', () =>
       causes: [STORED_CAUSE],
     });
     expect(h.model.updateOne).toHaveBeenCalledWith(
-      { _id: 'halt', halted: true, version: 3 },
+      // `halted: true` for every document this service writes; fail closed
+      // for any other value, as `isHalted` reads it.
+      { _id: 'halt', halted: { $ne: false }, version: 3 },
       {
         $set: {
           halted: false,
@@ -301,11 +303,26 @@ describe('SolanaHaltLatchService.clear (contract §7.8 clear, for #2991)', () =>
     });
   });
 
-  it('given a latch that is not set > then there is nothing to clear', async () => {
+  it.each([
+    ['a cleared latch', { _id: 'halt', halted: false, version: 3 }],
+    ['no latch document', null],
+  ])('given %s > then there is nothing to clear', async (_label, doc) => {
     const h = harness();
-    h.findOne.mockResolvedValueOnce({ _id: 'halt', halted: false, version: 3 });
+    h.findOne.mockResolvedValueOnce(doc);
     await expect(h.service.clear(input)).resolves.toEqual({
       cleared: false,
+      causes: [],
+    });
+    expect(h.model.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given a latch document without a halted flag (which isHalted reads as set) > then the acknowledged version clears it', async () => {
+    const h = harness();
+    h.findOne.mockResolvedValueOnce({ _id: 'halt', version: 3, causes: [] });
+    h.updateOne.mockResolvedValueOnce({ matchedCount: 1 });
+
+    await expect(h.service.clear(input)).resolves.toEqual({
+      cleared: true,
       causes: [],
     });
   });
@@ -327,5 +344,39 @@ describe('SolanaHaltLatchService.clear (contract §7.8 clear, for #2991)', () =>
       session,
     });
     expect(h.model.updateOne.mock.calls[0][2]).toEqual({ session });
+  });
+});
+
+describe('SolanaHaltLatchService.read (#2991: GET rail and resume)', () => {
+  it('returns the stored latch, read inside the given session', async () => {
+    const h = harness();
+    const doc = {
+      _id: 'halt',
+      halted: true,
+      version: 2,
+      causes: [STORED_CAUSE],
+    };
+    h.findOne.mockResolvedValueOnce(doc);
+    const session = { id: 'resume-tx' };
+
+    await expect(h.service.read(session as never)).resolves.toBe(doc);
+
+    expect(h.model.findOne).toHaveBeenCalledWith(
+      { _id: 'halt' },
+      { halted: 1, reason: 1, at: 1, version: 1, causes: 1 },
+      { session },
+    );
+  });
+
+  it('returns null before anything set the latch', async () => {
+    const h = harness();
+    h.findOne.mockResolvedValueOnce(null);
+    await expect(h.service.read()).resolves.toBeNull();
+  });
+
+  it('propagates a read error instead of guessing (unlike isHalted)', async () => {
+    const h = harness();
+    h.findOne.mockRejectedValueOnce(new Error('db down'));
+    await expect(h.service.read()).rejects.toThrow('db down');
   });
 });

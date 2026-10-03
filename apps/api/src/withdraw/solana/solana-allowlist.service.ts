@@ -70,8 +70,11 @@ function parseUserId(value: unknown): Types.ObjectId {
   return new Types.ObjectId(value);
 }
 
-/** §7.3: every mutating body carries a `reason` of 10 to 500 characters. */
-function parseReason(value: unknown): string {
+/**
+ * §7.3: every mutating body carries a `reason` of 10 to 500 characters
+ * (shared with the row and rail actions, #2991).
+ */
+export function parseSolanaAdminReason(value: unknown): string {
   const reason = typeof value === 'string' ? value.trim() : '';
   const chars = [...reason].length;
   if (chars < REASON_MIN_CHARS || chars > REASON_MAX_CHARS) {
@@ -173,7 +176,7 @@ export class SolanaAllowlistService {
   }): Promise<SolanaAllowlistEntryResponse> {
     const { cluster, actor } = input;
     const userObjectId = parseUserId(input.userId);
-    const reason = parseReason(input.reason);
+    const reason = parseSolanaAdminReason(input.reason);
     if (cluster === null) {
       // Without a cluster there is no mode, so no wallet rule to apply.
       throw refusal(
@@ -255,7 +258,7 @@ export class SolanaAllowlistService {
   }): Promise<void> {
     const { cluster, actor } = input;
     const userObjectId = parseUserId(input.userId);
-    const reason = parseReason(input.reason);
+    const reason = parseSolanaAdminReason(input.reason);
     // A member with no entry never takes the withdraw lock.
     const present = await this.entries
       .findOne({ user_id: userObjectId }, { _id: 1 })

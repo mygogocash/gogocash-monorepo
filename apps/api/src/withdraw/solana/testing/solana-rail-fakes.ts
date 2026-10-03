@@ -30,15 +30,18 @@ import {
   getBase58Decoder,
   type Address,
 } from '@solana/kit';
-import { Types } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
 
 import type { SolanaWithdrawAttempt } from '../../schemas/withdraw.schema';
 import type {
   SolanaAttemptOutcomeChange,
   SolanaClaimLedger,
   SolanaClaimRow,
+  SolanaFinalizedRow,
   SolanaFinalizeInput,
   SolanaFinalizeResult,
+  SolanaRailTotals,
+  SolanaRetryInput,
 } from '../solana-ledger-transitions';
 import { SOLANA_LEASE_MS } from '../solana-ledger-transitions';
 import { SolanaRpcError, type SolanaRawAccount } from '../solana-rpc.client';
@@ -472,14 +475,49 @@ function leaseLive(row: SolanaClaimRow, now: Date): boolean {
   return row.solana_lease_until !== undefined && row.solana_lease_until > now;
 }
 
-/** CAS semantics of `SolanaLedgerTransitions`, in memory. */
+/**
+ * CAS semantics of `SolanaLedgerTransitions`, in memory. `runTransaction`
+ * keeps the transaction's all-or-nothing rule: when `work` throws, every row
+ * and audit is put back as it was.
+ */
 export class InMemorySolanaLedger implements SolanaClaimLedger {
   readonly rows = new Map<string, SolanaClaimRow>();
   readonly audits: { id: string; transition: string; actor: string }[] = [];
   /** Next `persistAttempt` outcomes, consumed in order. */
   readonly persistScript: ('lost' | 'throw')[] = [];
+  /** The session each write that took one ran in, in order. */
+  readonly writeSessions: unknown[] = [];
+  private transactions = 0;
 
   constructor(readonly events: string[] = []) {}
+
+  async runTransaction<T>(
+    work: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    this.transactions += 1;
+    const session = {
+      fakeTransaction: this.transactions,
+    } as unknown as ClientSession;
+    const rows = new Map(
+      [...this.rows.entries()].map(([id, row]) => [id, clone(row)]),
+    );
+    const audits = this.audits.map((audit) => ({ ...audit }));
+    const writeSessions = [...this.writeSessions];
+    try {
+      return await work(session);
+    } catch (error) {
+      this.rows.clear();
+      for (const [id, row] of rows) this.rows.set(id, row);
+      this.audits.splice(0, this.audits.length, ...audits);
+      this.writeSessions.splice(0, this.writeSessions.length, ...writeSessions);
+      this.events.push('ledger:rollback');
+      throw error;
+    }
+  }
+
+  private noteSession(session: ClientSession | undefined): void {
+    if (session) this.writeSessions.push(session);
+  }
 
   put(row: SolanaClaimRow): void {
     this.rows.set(String(row._id), clone(row));
@@ -677,7 +715,9 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
     now: Date;
     attemptCount: number;
     to: 'submitted' | 'reserved';
+    session?: ClientSession;
   }) {
+    this.noteSession(input.session);
     const row = this.row(input.id);
     if (
       !row ||
@@ -702,7 +742,9 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
     holdReason: SolanaClaimRow['solana_hold_reason'] | null;
     reviewReason: string | null;
     nextAttemptAt: Date;
+    session?: ClientSession;
   }) {
+    this.noteSession(input.session);
     const row = this.row(input.id);
     if (
       !row ||
@@ -730,7 +772,9 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
     attemptCount: number;
     outcomes: readonly SolanaAttemptOutcomeChange[];
     reviewReason: string;
+    session?: ClientSession;
   }) {
+    this.noteSession(input.session);
     const row = this.row(input.id);
     if (
       !row ||
@@ -755,13 +799,71 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
   }
 
   async finalize(input: SolanaFinalizeInput): Promise<SolanaFinalizeResult> {
+    const row = this.finalizeRow(input);
+    return row ? { applied: true, row } : { applied: false };
+  }
+
+  async finalizeInSession(
+    input: SolanaFinalizeInput,
+    session: ClientSession,
+  ): Promise<SolanaFinalizedRow | null> {
+    this.noteSession(session);
+    return this.finalizeRow(input);
+  }
+
+  async retry(input: SolanaRetryInput): Promise<boolean> {
+    this.noteSession(input.session);
+    const row = this.row(input.id);
+    const attempts = row?.solana_attempts ?? [];
+    if (
+      !row ||
+      row.method !== 'solana_usdc' ||
+      row.status !== 'pending' ||
+      row.solana_claim_state !== 'needs_review' ||
+      row.solana_review_reason !== input.reviewReason ||
+      row.solana_payout_id !== input.payoutId ||
+      leaseLive(row, input.now) ||
+      attempts.length > input.attemptCount ||
+      attempts.some((a) => a.outcome !== 'dead' && a.outcome !== 'failed')
+    ) {
+      return false;
+    }
+    row.solana_claim_state = 'reserved';
+    row.solana_next_attempt_at = input.now;
+    row.solana_sim_retries = 0;
+    row.solana_attempt_limit = (row.solana_attempt_limit ?? 0) + 5;
+    delete row.solana_review_reason;
+    delete row.solana_hold_reason;
+    this.clearLease(row);
+    this.events.push('ledger:retry');
+    return true;
+  }
+
+  async railTotals(): Promise<SolanaRailTotals> {
+    const open = [...this.rows.values()].filter((row) =>
+      ['reserved', 'sending', 'submitted', 'needs_review'].includes(
+        row.solana_claim_state ?? '',
+      ),
+    );
+    return {
+      outstandingAtomic: open.reduce(
+        (sum, row) => sum + BigInt(row.solana_amount_atomic ?? '0'),
+        0n,
+      ),
+      needsReviewCount: open.filter(
+        (row) => row.solana_claim_state === 'needs_review',
+      ).length,
+    };
+  }
+
+  private finalizeRow(input: SolanaFinalizeInput): SolanaClaimRow | null {
     const row = this.row(input.id);
     if (
       !row ||
       row.status !== 'pending' ||
       row.solana_claim_state !== input.from
     ) {
-      return { applied: false };
+      return null;
     }
     this.applyOutcomes(row, input.outcomes);
     row.solana_claim_state = 'finalized';
@@ -783,6 +885,6 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
       actor: input.actor,
     });
     this.events.push('ledger:finalize');
-    return { applied: true, row: clone(row) };
+    return clone(row);
   }
 }
