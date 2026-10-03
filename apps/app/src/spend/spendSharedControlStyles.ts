@@ -17,14 +17,17 @@ import { CONTROL_HEIGHT } from "@mobile/spend/spendLayout";
  * and Import (`CustomerSpendImportScreen`, also its own stylesheet): both
  * declared the same two one-line opacity rules, word for word.
  *
- * ONLY THESE TEN MOVED. `spendStyles.ts` and `CustomerSpendAllScreen.tsx`
- * still separately declare 27 other key NAMES in common: 20 of them are
+ * `primaryLabel`, `secondaryButton`, `secondaryLabel` and `step` followed
+ * (#2668): each was byte-identical in two of the three sheets.
+ *
+ * ONLY THESE FOURTEEN MOVED. `spendStyles.ts` and `CustomerSpendAllScreen.tsx`
+ * still separately declare 25 other key NAMES in common: 19 of them are
  * recorded, each with a reason, in `KNOWN_REMAINING_DUPLICATES` in
- * `spend-shared-controls.test.ts`, and the other seven — `amountCurrency`,
- * `amountInput`, `amountRow`, `chip`, `input`, `monthDropdown`,
- * `primaryButton` — have DIFFERENT bodies. That is why the records page must
- * not simply import `createSpendStyles`: it would repaint those seven
- * controls with the front page's versions and no test would notice.
+ * `spend-shared-controls.test.ts`, and the other six — `amountCurrency`,
+ * `amountInput`, `amountRow`, `chip`, `input`, `monthDropdown` — have
+ * DIFFERENT bodies. That is why the records page must not simply import
+ * `createSpendStyles`: it would repaint those six controls with the front
+ * page's versions and no test would notice.
  *
  * Returns plain objects, not `StyleSheet.create` output, so every caller can
  * spread it into their own `StyleSheet.create`.
@@ -40,6 +43,10 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
   messageBad: TextStyle;
   controlDisabled: ViewStyle;
   controlPressed: ViewStyle;
+  primaryLabel: TextStyle;
+  secondaryButton: ViewStyle;
+  secondaryLabel: TextStyle;
+  step: TextStyle;
 } {
   return {
     segmentRow: {
@@ -125,5 +132,42 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
      */
     controlDisabled: { opacity: 0.4 },
     controlPressed: { opacity: 0.7 },
+    /*
+     * The CTA label, the outlined secondary button and its label, and the
+     * muted caption (#2668). Records and Import draw the green CTA label;
+     * Overview and Import draw the other three. Each `primaryButton` stays
+     * with its own sheet: Records' has no `marginTop`.
+     */
+    primaryLabel: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: typography.action,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.actionLineHeight,
+    },
+    secondaryButton: {
+      alignItems: "center",
+      borderColor: colors.borderStrong,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      justifyContent: "center",
+      marginTop: spacing.xs,
+      minHeight: CONTROL_HEIGHT,
+      paddingHorizontal: spacing.md,
+    },
+    secondaryLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.action,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.actionLineHeight,
+    },
+    step: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.captionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
   };
 }

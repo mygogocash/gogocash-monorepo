@@ -12,6 +12,10 @@ import { describe, expect, it } from "vitest";
  * `controlDisabled` / `controlPressed` are the same story between Records and
  * Import: two one-line opacity rules, declared byte-for-byte in both.
  *
+ * The primary CTA label, the secondary button and its label, and the `step`
+ * caption followed (#2668): each was declared byte-for-byte by two of the
+ * three sheets, which this guard's own three-way sweep surfaced.
+ *
  * The copies did not diverge only because someone remembered. This guard is
  * the thing that remembers — and it now watches all three stylesheets
  * pairwise, not just the front/records pair it started with. Import used to
@@ -42,6 +46,10 @@ const MOVED = [
   "messageBad",
   "controlDisabled",
   "controlPressed",
+  "primaryLabel",
+  "secondaryButton",
+  "secondaryLabel",
+  "step",
 ] as const;
 
 /** Index of the `}` matching the `{` at `open`, skipping strings/comments. */
@@ -182,9 +190,9 @@ describe("the shared spend controls have one declaration", () => {
   });
 
   /*
-   * `controlDisabled` / `controlPressed` are the two of the ten that Import
-   * used to declare too, verbatim. `message` / `messageBad` are deliberately
-   * NOT asserted against Import here: the import tab still renders a flat,
+   * `controlDisabled` / `controlPressed` are the two of the original ten
+   * that Import used to declare too, verbatim. `message` / `messageBad` are
+   * deliberately NOT asserted against Import here: the import tab still renders a flat,
    * untoned message string of its own (no `tone`, no `messageBad`, no alert
    * role) — porting it to this shared tone model is scoped, not done, and is
    * reported separately rather than implemented.
@@ -198,6 +206,42 @@ describe("the shared spend controls have one declaration", () => {
     },
   );
 
+  /*
+   * The four moved in #2668 were copied in Import as well — `primaryLabel`
+   * matched Records, the other three matched the front page.
+   */
+  it.each(["primaryLabel", "secondaryButton", "secondaryLabel", "step"] as const)(
+    "%s is not re-declared by the import tab either (#2668)",
+    (name) => {
+      expect(styleBlocks(read(IMPORT)).has(name), `${IMPORT} re-declares ${name}`).toBe(
+        false,
+      );
+    },
+  );
+
+  /*
+   * The front page's `cardTitle` and `primaryButton` were byte-identical to
+   * Import's, but nothing on the Overview ever read them — the only consumers
+   * of `createSpendStyles` are CustomerSpendScreen and SpendIntroScreen. They
+   * were deleted rather than shared, so Import now owns both alone; sharing
+   * `primaryButton` would have made Records override it with its own,
+   * different body after the spread.
+   */
+  it.each(["cardTitle", "primaryButton"] as const)(
+    "%s is not declared by the front page, which never rendered it (#2668)",
+    (name) => {
+      expect(styleBlocks(read(FRONT)).has(name), `${FRONT} declares ${name}`).toBe(false);
+      for (const consumer of [
+        "screens/CustomerSpendScreen.tsx",
+        "spend/SpendIntroScreen.tsx",
+      ]) {
+        expect(read(consumer), `${consumer} reads styles.${name}`).not.toMatch(
+          new RegExp(`styles\\.${name}\\b`),
+        );
+      }
+    },
+  );
+
   it.each([FRONT, RECORDS, IMPORT])("%s spreads the shared factory", (file) => {
     expect(read(file)).toContain("...createSpendSharedControlStyles(colors),");
   });
@@ -206,7 +250,9 @@ describe("the shared spend controls have one declaration", () => {
 /*
  * The wider sweep, now three-way. 27 style blocks were byte-identical between
  * front and records before this branch; six of them are now shared (plus
- * `controlDisabled` / `controlPressed`, shared as of this fix). The rest are
+ * `controlDisabled` / `controlPressed`, shared as of this fix, and the four
+ * CTA/caption styles of #2668, which also retired the front page's unused
+ * `cardTitle` / `primaryButton` copies). The rest are
  * recorded here WITH their reason rather than quietly tolerated, so a new
  * copy cannot be added without this list being edited and the reason being
  * stated.
@@ -240,32 +286,6 @@ const KNOWN_REMAINING_DUPLICATES: ReadonlyMap<string, string> = new Map([
   ["monthMenuItemTextActive", "month picker — its own extraction"],
   ["monthSection", "month picker — its own extraction"],
   ["placeholder", "one colour read as a prop, not a style"],
-  [
-    "primaryLabel",
-    "primary CTA label text; the paired `primaryButton` differs for records, " +
-      "but matches — along with this key — between front and import",
-  ],
-  [
-    "primaryButton",
-    "front and import's primary CTA is byte-identical; records' primaryButton " +
-      "differs (see the differing-bodies test above), so this is a front/import-only duplicate",
-  ],
-  [
-    "cardTitle",
-    "front and import's card heading text is byte-identical; records has no `cardTitle` of its own",
-  ],
-  [
-    "secondaryButton",
-    "front and import share one secondary-button treatment, byte-identical; records has no `secondaryButton`",
-  ],
-  [
-    "secondaryLabel",
-    "front and import share one secondary-button label, byte-identical; records has no `secondaryLabel`",
-  ],
-  [
-    "step",
-    "front and import's numbered step caption is byte-identical; records has no `step` style",
-  ],
 ]);
 
 /** Every `{name, body}` pair identical between two of the three sheets. */
