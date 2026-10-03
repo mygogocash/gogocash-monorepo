@@ -12,8 +12,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import vm from "node:vm";
 
@@ -26,11 +28,13 @@ import {
   READER_ACTIONS,
   ROLE_BY_CONSUMER,
   WRITER_ACTIONS,
+  assertDatabase,
   buildRolePlan,
   renderMongoshScript,
   roleCommands,
   writerMapFromContracts,
 } from "../lib/g6-roles.mjs";
+import { opsRunGrants } from "../lib/g6-ops-grants.mjs";
 import { loadCodeContracts } from "../lib/writer-map.mjs";
 
 const FIXTURE = fileURLToPath(
@@ -42,6 +46,9 @@ const DB = "g6db";
 const synthetic = () => JSON.parse(readFileSync(FIXTURE, "utf8"));
 const planFor = (map = synthetic(), database = DB) =>
   buildRolePlan(map, { database });
+/** The plan the CLI prints: the map plus the committed ops-run grants. */
+const cliPlanFor = (map = synthetic(), database = DB) =>
+  buildRolePlan(map, { database, opsGrants: opsRunGrants() });
 const roleOf = (plan, name) => {
   const role = plan.roles.find((r) => r.role === name);
   assert.ok(role, `no role ${name} in the plan`);
@@ -687,11 +694,15 @@ test("11. CLI: usage errors exit 2, plan and mongosh formats print the library o
     assert.ok(!run.stderr.includes("canary-flag-91"));
   }
 
-  const plan = planFor();
+  const plan = cliPlanFor();
   const asPlan = await cli(["--database", DB, "--writer-map", FIXTURE]);
   assert.equal(asPlan.code, 0);
   assert.equal(asPlan.stdout, `${JSON.stringify(plan, null, 2)}\n`);
   assert.ok(asPlan.stderr.includes(plan.digest));
+  assert.equal(
+    asPlan.stderr,
+    `g6-roles: ${plan.roles.length} roles over 4 collections, ${opsRunGrants().length} ops-run grants, digest ${plan.digest}\n`,
+  );
 
   const asScript = await cli([
     "--format",
@@ -708,7 +719,7 @@ test("11. CLI: usage errors exit 2, plan and mongosh formats print the library o
   assert.equal(fromCode.code, 0);
   assert.equal(
     fromCode.stdout,
-    `${JSON.stringify(planFor(writerMapFromContracts()), null, 2)}\n`,
+    `${JSON.stringify(cliPlanFor(writerMapFromContracts()), null, 2)}\n`,
   );
 
   const help = await cli(["--help"]);
@@ -766,5 +777,188 @@ test("11c. CLI: started as a script, it exits with main's code", () => {
     { encoding: "utf8" },
   );
   assert.equal(ok.status, 0);
-  assert.equal(ok.stdout, renderMongoshScript(planFor()));
+  assert.equal(ok.stdout, renderMongoshScript(cliPlanFor()));
+});
+
+const OPS_RUN_MANIFEST = (name) =>
+  new URL(`../../../apps/ops-run/manifests/${name}.json`, import.meta.url);
+const manifestNs = (name) =>
+  JSON.parse(readFileSync(OPS_RUN_MANIFEST(name), "utf8")).ns;
+
+test("12. the default CLI plan gives gogocash_ops_rw find and update on every collection an ops-run DML step writes", async () => {
+  let stdout = "";
+  const code = await main({
+    argv: ["--database", DB],
+    out: (text) => {
+      stdout += text;
+    },
+    err: () => {},
+  });
+  assert.equal(code, 0);
+  const plan = JSON.parse(stdout);
+  const purged = manifestNs("purge-identity-documents");
+  const retained = manifestNs("backfill-gototrack-detection-retention");
+  assert.equal(purged, "users");
+  assert.equal(retained, "gogosense_detection_events");
+
+  const ops = roleOf(plan, "gogocash_ops_rw");
+  assert.deepEqual(ops.privileges, [
+    LIST_COLLECTIONS,
+    privilege(retained, ["find", "update"]),
+    privilege(purged, ["find", "update"]),
+  ]);
+  for (const { actions } of ops.privileges) {
+    assert.ok(!actions.includes("insert"), "gogocash_ops_rw holds insert");
+    assert.ok(!actions.includes("remove"), "gogocash_ops_rw holds remove");
+  }
+});
+
+test("12b. opsGrants merge into gogocash_ops_rw on the plan database, as a union with ops writer-map entries", () => {
+  const grants = [
+    { collection: "users", actions: ["update", "find"] },
+    { collection: "gogosense_detection_events", actions: ["find"] },
+    { collection: "gogosense_detection_events", actions: ["update"] },
+  ];
+  const plan = buildRolePlan(synthetic(), { database: DB, opsGrants: grants });
+  assert.deepEqual(roleOf(plan, "gogocash_ops_rw").privileges, [
+    LIST_COLLECTIONS,
+    privilege("gogosense_detection_events", ["find", "update"]),
+    privilege("users", ["find", "update"]),
+  ]);
+  // Only gogocash_ops_rw changes: every other role is the map's.
+  const base = planFor();
+  for (const role of base.roles) {
+    if (role.role === "gogocash_ops_rw") continue;
+    assert.deepEqual(roleOf(plan, role.role), role);
+  }
+  assert.notEqual(plan.digest, base.digest);
+  // The default and an explicit empty list are the plan without ops grants.
+  assert.equal(
+    buildRolePlan(synthetic(), { database: DB, opsGrants: [] }).digest,
+    base.digest,
+  );
+
+  // A union with the map's ops entries: insert and remove there stay, and
+  // find and update from the grant join them once.
+  const map = synthetic();
+  map.collections.users = { writers: ["api", "worker"], readers: ["ops"] };
+  map.collections.withdraws = { writers: ["ops"] };
+  const merged = buildRolePlan(map, {
+    database: DB,
+    opsGrants: [
+      { collection: "users", actions: ["update"] },
+      { collection: "withdraws", actions: ["find", "update"] },
+    ],
+  });
+  assert.deepEqual(roleOf(merged, "gogocash_ops_rw").privileges, [
+    LIST_COLLECTIONS,
+    privilege("users", ["find", "listIndexes", "update"]),
+    privilege("withdraws", DML_ACTIONS),
+  ]);
+});
+
+test("12c. each opsGrants rule throws G6_OPS_GRANT_INVALID and never echoes the value", () => {
+  const CANARY = "canary-ops-4417";
+  for (const opsGrants of [
+    null,
+    CANARY,
+    { collection: "users", actions: ["find"] },
+    [CANARY],
+    [null],
+    [["users", ["find"]]],
+    [{ collection: "users" }],
+    [{ actions: ["find"] }],
+    [{ collection: "users", actions: ["find"], [CANARY]: true }],
+    [{ collection: `${CANARY}$`, actions: ["find"] }],
+    [{ collection: `system.${CANARY}`, actions: ["find"] }],
+    [{ collection: "sync_barrier", actions: ["find"] }],
+    [{ collection: "", actions: ["find"] }],
+    [{ collection: 42, actions: ["find"] }],
+    [{ collection: "users", actions: [] }],
+    [{ collection: "users", actions: CANARY }],
+    [{ collection: "users", actions: [CANARY] }],
+    [{ collection: "users", actions: ["listIndexes"] }],
+    [{ collection: "users", actions: ["createIndex"] }],
+    [
+      { collection: "users", actions: ["find"] },
+      { collection: "users", actions: ["dropIndex"] },
+    ],
+  ]) {
+    assert.throws(
+      () => buildRolePlan(synthetic(), { database: DB, opsGrants }),
+      (error) => {
+        assert.ok(error instanceof G6RoleError, "not a G6RoleError");
+        assert.equal(error.code, "G6_OPS_GRANT_INVALID");
+        assert.ok(error.message.startsWith("G6_OPS_GRANT_INVALID: "));
+        assert.ok(!error.message.includes(CANARY), "the rule echoed its value");
+        return true;
+      },
+    );
+  }
+  // Every DML action is accepted, so a writer-map-shaped ops grant still fits.
+  buildRolePlan(synthetic(), {
+    database: DB,
+    opsGrants: [{ collection: "users", actions: [...DML_ACTIONS] }],
+  });
+});
+
+test("12d. assertDatabase is the --database rule buildRolePlan applies", () => {
+  for (const database of [DB, "d".repeat(63), "gogocash-preview"]) {
+    assert.equal(assertDatabase(database), undefined);
+  }
+  for (const database of [undefined, "", "admin", "local", "config", "a.b"]) {
+    assert.throws(() => assertDatabase(database), {
+      code: "G6_DATABASE_INVALID",
+    });
+  }
+});
+
+test("12e. CLI: an invalid ops-run manifest exits 1, value-free, and prints nothing on stdout", async () => {
+  const CANARY = "canary-manifest-2208";
+  const dir = mkdtempSync(join(tmpdir(), "g6-roles-manifests-"));
+  try {
+    const manifests = pathToFileURL(`${dir}/`);
+    for (const content of [
+      `{"ns":"${CANARY}`,
+      JSON.stringify({ ns: `${CANARY} x` }),
+      JSON.stringify({ ns: `system.${CANARY}` }),
+    ]) {
+      writeFileSync(join(dir, `${CANARY}.json`), content);
+      for (const writerMap of [[], ["--writer-map", FIXTURE]]) {
+        let stdout = "";
+        let stderr = "";
+        const code = await main({
+          argv: ["--database", DB, ...writerMap],
+          out: (text) => {
+            stdout += text;
+          },
+          err: (text) => {
+            stderr += `${text}\n`;
+          },
+          loadOpsGrants: () => opsRunGrants(manifests),
+        });
+        assert.equal(code, 1);
+        assert.equal(stdout, "");
+        assert.match(stderr, /^g6-roles: G6_OPS_MANIFEST_INVALID: /);
+        assert.ok(!stderr.includes(CANARY), "the CLI echoed a manifest");
+        assert.ok(!stderr.includes(dir), "the CLI echoed the manifest path");
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // An injected loader whose grants break a rule is refused the same way.
+  let stderr = "";
+  const code = await main({
+    argv: ["--database", DB],
+    out: () => {},
+    err: (text) => {
+      stderr += `${text}\n`;
+    },
+    loadOpsGrants: () => [{ collection: `${CANARY} x`, actions: ["find"] }],
+  });
+  assert.equal(code, 1);
+  assert.match(stderr, /G6_OPS_GRANT_INVALID/);
+  assert.ok(!stderr.includes(CANARY));
 });

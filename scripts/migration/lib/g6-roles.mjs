@@ -26,6 +26,14 @@
 // createCollection are why the application roles hold WRITER_ACTIONS rather
 // than plain DML.
 //
+// OPS-RUN. The interim map names no ops consumer, so gogocash_ops_rw gets its
+// collection privileges from the ops-run step manifests instead
+// (lib/g6-ops-grants.mjs, passed in as opsGrants): find and update on each
+// collection an ops-run DML step writes, never insert, remove or readWrite.
+// The ops-run DDL and cluster commands (collMod, replSetResizeOplog,
+// setClusterParameter) stay out of gogocash_ops_rw and of this plan; they
+// belong to the separate, time-boxed gogocash_ops_ddl role.
+//
 // VALUE-FREE. Errors name the rule that failed and a position, never a value
 // read from the input, so a malformed map cannot leak through an error.
 
@@ -121,13 +129,71 @@ const isValidDatabase = (database) =>
   DATABASE.test(database) &&
   !SYSTEM_DATABASES.has(database);
 
-function assertDatabase(database) {
+/** Throws G6_DATABASE_INVALID unless `database` may hold the G6 roles' privileges. */
+export function assertDatabase(database) {
   if (!isValidDatabase(database)) {
     throw new G6RoleError(
       "G6_DATABASE_INVALID",
       "--database must match ^[A-Za-z0-9_-]{1,63}$ and must not be admin, local or config",
     );
   }
+}
+
+/**
+ * True for a collection a G6 role may hold privileges on: it matches the
+ * collection rule, is not a system collection and is not sync_barrier, which
+ * belongs to the fixed ops_barrier role.
+ */
+export function isGrantableCollection(name) {
+  return (
+    typeof name === "string" &&
+    COLLECTION.test(name) &&
+    !name.startsWith("system.") &&
+    name !== BARRIER
+  );
+}
+
+/**
+ * Validates the ops grants: an array of exactly {collection, actions}, each
+ * collection grantable and each actions list a non-empty subset of
+ * DML_ACTIONS. Returns [collection, actions] pairs in input order.
+ */
+function opsGrantsOf(opsGrants) {
+  if (!Array.isArray(opsGrants)) {
+    throw new G6RoleError(
+      "G6_OPS_GRANT_INVALID",
+      "opsGrants must be an array of {collection, actions}",
+    );
+  }
+  return opsGrants.map((grant, index) => {
+    const where = `ops grant ${index + 1} of ${opsGrants.length}`;
+    if (
+      !isObject(grant) ||
+      Object.keys(grant).sort().join() !== "actions,collection"
+    ) {
+      throw new G6RoleError(
+        "G6_OPS_GRANT_INVALID",
+        `${where}: a grant holds exactly a collection and an actions array`,
+      );
+    }
+    if (!isGrantableCollection(grant.collection)) {
+      throw new G6RoleError(
+        "G6_OPS_GRANT_INVALID",
+        `${where}: the collection must match ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$, not start with system. and not be ${BARRIER}`,
+      );
+    }
+    if (
+      !Array.isArray(grant.actions) ||
+      grant.actions.length === 0 ||
+      grant.actions.some((action) => !DML_ACTIONS.includes(action))
+    ) {
+      throw new G6RoleError(
+        "G6_OPS_GRANT_INVALID",
+        `${where}: actions must be a non-empty subset of ${DML_ACTIONS.join(", ")}`,
+      );
+    }
+    return [grant.collection, grant.actions];
+  });
 }
 
 /** Checks one writers or readers list and returns its consumers, deduplicated. */
@@ -254,10 +320,15 @@ export function writerMapFromContracts(contracts = loadCodeContracts()) {
   });
 }
 
-/** The role plan for one database: deep-frozen, sorted and digested. */
-export function buildRolePlan(writerMap, { database } = {}) {
+/**
+ * The role plan for one database: deep-frozen, sorted and digested.
+ * `opsGrants` (from opsRunGrants in lib/g6-ops-grants.mjs) adds collection
+ * privileges to gogocash_ops_rw, as a union with any ops entries of the map.
+ */
+export function buildRolePlan(writerMap, { database, opsGrants = [] } = {}) {
   assertDatabase(database);
   const entries = entriesOf(writerMap);
+  const opsEntries = opsGrantsOf(opsGrants);
 
   const grants = new Map(ALWAYS_EMITTED.map((role) => [role, new Map()]));
   const grant = (role, db, collection, actions) => {
@@ -291,6 +362,9 @@ export function buildRolePlan(writerMap, { database } = {}) {
     for (const consumer of readers) {
       grant(ROLE_BY_CONSUMER[consumer], database, collection, READER_ACTIONS);
     }
+  }
+  for (const [collection, actions] of opsEntries) {
+    grant(ROLE_BY_CONSUMER.ops, database, collection, actions);
   }
 
   const roles = [...grants.keys()].sort().map((role) => ({

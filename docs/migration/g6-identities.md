@@ -20,11 +20,11 @@ All three are dependency-free apart from the `mongodb` driver the probe uses,
 print names and counts only, and never echo an argument, a connection string or
 a server error message.
 
-| Tool                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/migration/g6-roles.mjs`                   | Generates the role plan (`g6-roles/v1`) from a writer map, or a mongosh script that applies it: `createRole` for a role the server lacks, `updateRole` (which replaces the privileges) for one it holds, so a second run changes nothing. Role definitions only: no login identity, no credential, nothing deleted. Prints the role count, collection count and the plan digest on stderr.           |
-| `scripts/migration/mongo-auth-census.mjs --grants` | Reduces the raw `usersInfo` and `rolesInfo` replies to a `mongo-grants-census/v1` document: user and auth database, role bindings, effective roles and each custom role's resources and actions. User ids, mechanisms and credentials are dropped on read; a reply that carries credentials is refused (exit 4). `--grants-summary` prints the counts, the verdict and the SHA-256 of a grants file. |
-| `scripts/migration/g6-negative-probe.mjs`          | Attempts, as one principal, every write its role must not make, and passes only when each is refused with code 13. Exit 0 PASS, 1 FAIL or INCONCLUSIVE (or a connection failure), 2 usage, 3 no `G6_PROBE_URI`, 4 refused, or an invalid plan or one whose digest does not match its content.                                                                                                        |
+| Tool                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/migration/g6-roles.mjs`                   | Generates the role plan (`g6-roles/v1`) from a writer map plus the committed ops-run manifests (`apps/ops-run/manifests`), or a mongosh script that applies it: `createRole` for a role the server lacks, `updateRole` (which replaces the privileges) for one it holds, so a second run changes nothing. Role definitions only: no login identity, no credential, nothing deleted. Prints the role count, collection count, ops-run grant count and the plan digest on stderr; the digest changes whenever a manifest at the checked-out commit changes. |
+| `scripts/migration/mongo-auth-census.mjs --grants` | Reduces the raw `usersInfo` and `rolesInfo` replies to a `mongo-grants-census/v1` document: user and auth database, role bindings, effective roles and each custom role's resources and actions. User ids, mechanisms and credentials are dropped on read; a reply that carries credentials is refused (exit 4). `--grants-summary` prints the counts, the verdict and the SHA-256 of a grants file.                                                                                                                                                      |
+| `scripts/migration/g6-negative-probe.mjs`          | Attempts, as one principal, every write its role must not make, and passes only when each is refused with code 13. Exit 0 PASS, 1 FAIL or INCONCLUSIVE (or a connection failure), 2 usage, 3 no `G6_PROBE_URI`, 4 refused, or an invalid plan or one whose digest does not match its content.                                                                                                                                                                                                                                                             |
 
 ```sh
 # The plan for review, and the script that applies it.
@@ -78,17 +78,19 @@ inherits no role, and holds privileges on single collections of one database,
 with three fixed exceptions: `listCollections` on the database for the
 application roles, the change stream of `bridge_cdc` on the database, and
 `find` on `local.oplog.rs` for `bridge_cdc`. No role reaches the cluster or
-`anyResource`.
+`anyResource`. The cluster and DDL actions some ops-run steps need belong to a
+separate role that sits outside this plan and is generated disabled
+([below](#the-time-boxed-ops-ddl-role-proposed-disabled)).
 
-| Role                 | Consumer in the writer map | Privileges                                                                                    |
-| -------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `gogocash_api_rw`    | `api`                      | `WRITER_ACTIONS` on each collection it writes, `find` and `listIndexes` on each it only reads |
-| `gogocash_worker_rw` | `worker`                   | The same for the worker                                                                       |
-| `gogocash_ops_rw`    | `ops`                      | `find`, `insert`, `remove`, `update` on each collection it writes; used only through ops-run  |
-| `bridge_cdc`         | (fixed)                    | `find` and `changeStream` on the database, `find` on `local.oplog.rs`                         |
-| `bridge_reverse`     | `bridge_reverse`           | DML on flipped collections only; empty until a wave flips                                     |
-| `ops_barrier`        | (fixed)                    | `insert` on `sync_barrier` only                                                               |
-| `ext_mcb_writer`     | `ext_mcb`                  | Emitted only if G0 finds an external writer                                                   |
+| Role                 | Consumer in the writer map | Privileges                                                                                                                                                                                                                                                                          |
+| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gogocash_api_rw`    | `api`                      | `WRITER_ACTIONS` on each collection it writes, `find` and `listIndexes` on each it only reads                                                                                                                                                                                       |
+| `gogocash_worker_rw` | `worker`                   | The same for the worker                                                                                                                                                                                                                                                             |
+| `gogocash_ops_rw`    | `ops`                      | `find` and `update` on each collection an ops-run DML step writes, from `apps/ops-run/manifests` (today `users` and `gogosense_detection_events`); `find`, `insert`, `remove`, `update` on any writer-map `ops` entry; `listCollections` on the database; used only through ops-run |
+| `bridge_cdc`         | (fixed)                    | `find` and `changeStream` on the database, `find` on `local.oplog.rs`                                                                                                                                                                                                               |
+| `bridge_reverse`     | `bridge_reverse`           | DML on flipped collections only; empty until a wave flips                                                                                                                                                                                                                           |
+| `ops_barrier`        | (fixed)                    | `insert` on `sync_barrier` only                                                                                                                                                                                                                                                     |
+| `ext_mcb_writer`     | `ext_mcb`                  | Emitted only if G0 finds an external writer                                                                                                                                                                                                                                         |
 
 The backup user keeps its built-in `backup` role; the grants census allows
 `backup`, `clusterMonitor` and `read` and flags every built-in that writes,
@@ -125,6 +127,101 @@ consent, register, refresh and tracking-link. A refused TTL `createIndex` is
 only logged as a warning, which leaves the collection without expiry, so the
 role needs that action too.
 
+### The ops-run grants and the coverage pin
+
+ops-run (#3042) is the only way ops writes reach the database. Its DML steps,
+`purge-identity-documents` and `backfill-gototrack-detection-retention`, each
+read their collection from a reviewed manifest in `apps/ops-run/manifests` and
+send `count`, `aggregate` and a multi `update` on it; the pre-apply dump sends
+`aggregate` and a paged `find` on the same collection. MongoDB authorizes those
+reads with `find` and the update with `update`, so `opsRunGrants`
+(`scripts/migration/lib/g6-ops-grants.mjs`) gives `gogocash_ops_rw` exactly
+`find` and `update` on each manifest collection, and `g6-roles.mjs` always adds
+these grants to the plan, with or without `--writer-map`. Never `insert` or
+`remove`: the ops-run command guard refuses `insert`, `delete` and
+`findAndModify` in every phase.
+
+The coverage pin (`scripts/migration/test/g6-ops-grants.test.mjs`) imports the
+live ops-run step registry and reads the command guard's own `WRITE_COMMANDS`
+map from `apps/ops-run/src/commands.ts` (`opsRunGuardWrites`), not a list of
+command names. It fails when a step is missing from `OPS_RUN_STEP_CLASSES`
+(`dml`, `ddl` or `check`), when a DML step writes a collection the grants miss,
+when a grant names a collection no DML step writes, or when the guard allows
+any write besides the four the ops roles model (`update` and `collMod` on the
+target, `replSetResizeOplog` and `setClusterParameter` on `admin`), whatever
+its name: an admin-level `bulkWrite` or the `findandmodify` alias fails it too.
+A new ops-run step that writes a collection therefore fails a test until the
+grants cover it, instead of failing in production with code 13.
+
+## The time-boxed ops DDL role (proposed, disabled)
+
+The other ops-run steps are not collection DML. `images-on` and `images-off`
+send `collMod` to every collection of the target database, `oplog-retention`
+sends `replSetResizeOplog` and `setClusterParameter`, and the read-only checks
+`images-coverage` and `oplog-window` read every database's collection list, the
+oplog and the pre-image collection. Those cluster and DDL actions stay out of
+`gogocash_ops_rw`, which is a standing service credential.
+`buildOpsDdlRolePlan` (`scripts/migration/lib/g6-ops-ddl-role.mjs`) proposes
+them as a separate role, `gogocash_ops_ddl`, for those five steps, with exactly
+these privileges:
+
+| Resource                                           | Actions                                                                                                                                   | Sent by                                                                                                                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ cluster: true }`                                | `getClusterParameter`, `getCmdLineOpts`, `listDatabases`, `replSetGetStatus`, `replSetResizeOplog`, `serverStatus`, `setClusterParameter` | oplog-retention and oplog-window read the G5 settings; oplog-retention writes `replSetResizeOplog` and `setClusterParameter`; images-coverage lists databases |
+| `{ db: "", collection: "" }`                       | `listCollections`                                                                                                                         | images-coverage on every non-system database, images-on and images-off on the target; all with `authorizedCollections: false`                                 |
+| `{ db: "config", collection: "system.preimages" }` | `find`                                                                                                                                    | oplog-window: the oldest pre-image's timestamp only                                                                                                           |
+| `{ db: "<database>", collection: "" }`             | `collMod`                                                                                                                                 | images-on and images-off                                                                                                                                      |
+| `{ db: "local", collection: "oplog.rs" }`          | `find`                                                                                                                                    | oplog-window: the first and last oplog timestamps only                                                                                                        |
+
+- **Outside the plan and the mongosh script.** The role has its own schema
+  (`g6-ops-ddl-role/v1`), the status `proposed-disabled` and `enabled: false`.
+  It is not part of the `g6-roles/v1` plan, so `g6-roles.mjs` never prints it
+  or writes it into the mongosh script, and `roleCommands` and
+  `renderMongoshScript` refuse it. Nothing emits `createUser`,
+  `grantRolesToUser` or a credential for it. It holds no `find`, `insert`,
+  `update` or `remove` on any application collection and no `anyResource`.
+- **The time-box is founder-only.** If the role is approved, the founder
+  creates it once as the break-glass administrator, grants it to a per-person
+  operator user (#3010) at the start of each change window, and revokes it at
+  the end. Both the grant and the revoke go in the
+  [ledger](./ledger/README.md) with the window, the operator user and the plan
+  digest. During the window, ops-run connects as that operator user: the
+  `OPS_RUN_MONGO_URI` for the run names the per-person user, one of the models
+  in `apps/ops-run/README.md` decision 3. The role is never granted to the
+  standing service credential (the user the deployed service's
+  `OPS_RUN_MONGO_URI` names outside a window) or to any user that holds a
+  `gogocash_*_rw` role; `gogocash_ops_rw` is a role, not a principal. Whether
+  a revoke cuts the operator's open sessions is not verified (see UNVERIFIED
+  below), so end those sessions too.
+- **What the grant allows beyond ops-run.** `collMod` has no narrower
+  privilege: while the role is granted, it also lets the holder set a TTL
+  `expireAfterSeconds` on an index (the server then deletes documents itself),
+  turn a validator off or change it, and hide or convert indexes, on every
+  collection of the target database. `setClusterParameter` lets the holder set
+  any cluster parameter, not only `changeStreamOptions`. The ops-run command
+  guard limits what ops-run sends, but a per-person user holding the role is
+  not forced through ops-run. That is why the grant is time-boxed to a
+  per-person user and both the grant and the revoke are ledgered.
+- **The grants census runs outside a window.** Founder step 5 requires a PASS
+  with the break-glass administrator as the only exempt principal. An operator
+  user that holds `gogocash_ops_ddl` fails it: the cluster actions the census
+  does not count as reads (`replSetResizeOplog`, `setClusterParameter`,
+  `getClusterParameter` and `getCmdLineOpts`) give `privilege:cluster-write`,
+  and `collMod` on the whole target database gives `privilege:db-wide-write`. Run the census only after the
+  revoke, record in the ledger that no window was open when it ran, and never
+  add the operator user with `--exempt`.
+- **The decision is pending.** Whether ops-run gets this role, another
+  credential model or the break-glass administrator for these steps is an open
+  founder decision: #3042 ("Decide the Mongo credential model before and after
+  G6, including a time-boxed DDL/cluster role for ops-run") and its S6,
+  `apps/ops-run/README.md` decision 3, and the #3177 founder question 3. Until
+  it is decided, nothing applies this role.
+
+`scripts/migration/test/g6-ops-ddl-role.test.mjs` pins the role: the exact
+privileges, no DML on an application collection, the renderers' refusal, every
+write in the ops-run guard's `WRITE_COMMANDS` map besides `update` mapped to an
+action the role holds, and this table.
+
 ## Founder-only steps
 
 None of these is run by the agent. Do them on preview first and keep the
@@ -158,7 +255,9 @@ orders: a preview copy of the role split comes before D4-P.
    all give the same grants file. Upload the grants file to the private
    evidence bucket, and record only the `--grants-summary`
    counts and SHA-256 in the [ledger](./ledger/README.md). The verdict must be
-   PASS with the break-glass administrator as the only exempt principal.
+   PASS with the break-glass administrator as the only exempt principal, so run
+   it with no `gogocash_ops_ddl` change window open (see the time-boxed ops DDL
+   role above).
 6. **Probe every principal.** Run the probe once per consumer principal with
    the plan whose digest you recorded. Set the URI through a hidden prompt and
    unset it afterwards:
@@ -198,7 +297,18 @@ the grants census (PASS with the break-glass administrator exempt,
 `forbidden-role:root` without it, and no credential, mechanism or generated
 password in the output), gets the same census from the same replies exported as
 relaxed and canonical Extended JSON, and checks that a `readWrite` user is
-caught by both tools. Without `G6_MONGOD_BIN` every test is
+caught by both tools. Test (e) re-applies the plan with the ops-run grants and,
+as a `gogocash_ops_rw` user, runs the real `purge-identity-documents` and
+`backfill-gototrack-detection-retention` steps through the ops-run command
+guard (plan, the pre-apply dump into a private temporary directory, apply,
+verify) on synthetic documents with no code 13, while `insert` and `delete` on
+`users` and `update` on `offers` are refused with code 13 and the probe is PASS
+for the role. Test (f) creates `gogocash_ops_ddl` with its proposed privileges,
+which proves the action names on 8.0.28, and, as a user holding it, runs
+`getClusterParameter`, `replSetGetStatus` and `collMod` and the real
+`images-coverage`, `oplog-window`, `oplog-retention`, `images-on` and
+`images-off` steps through the guard, while `find`, `insert`, `update` and
+`delete` on `users` are refused with code 13. Without `G6_MONGOD_BIN` every test is
 skipped; with `G6_REQUIRE_MONGO=1` and no binary, every test fails. The
 throwaway passwords and keyFile stay in the test process, and the data
 directory is removed afterwards. The pure unit tests run in CI through
@@ -222,6 +332,9 @@ directory is removed afterwards. The pure unit tests run in CI through
   only, while G6 step 4 leaves the operator access path to the private risk
   register. Where the probe and the census run against production depends on
   that answer.
-- **The cluster-level actions `gogocash_ops_rw` needs for ops-run.** The
-  generated role holds collection DML only; the cluster actions of the G5 and
-  images steps are left to the ops-run role step (#3042 S6).
+- **The `gogocash_ops_ddl` action names on production.** The action names are
+  proven on a local mongod 8.0.28 by rs0 test (f). Two things stay
+  unverified: the production server version
+  ([railway-mongo-replica-set.md](../railway-mongo-replica-set.md) line 18
+  records 8.0.4 on dev and 8.3.4 on staging; production is not recorded), and
+  whether revoking a role cuts a session that is already open.
