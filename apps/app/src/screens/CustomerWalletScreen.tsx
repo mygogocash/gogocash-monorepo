@@ -28,6 +28,7 @@ import {
   shouldShowWalletPagination,
 } from "@mobile/wallet/transactionPagination";
 import { isTxInDateWindow } from "@mobile/wallet/transactionDateFilter";
+import { WalletTxExplorerLink } from "@mobile/wallet/WalletTxExplorerLink";
 import { ListPagination } from "@mobile/components/ListPagination";
 import {
   scrollWalletListIntoView,
@@ -698,6 +699,8 @@ export function WalletTransactions({
                       {row.accountName}
                     </Text>
                   ) : null}
+                  {/* Paid Solana USDC withdrawals only (#2997). */}
+                  <WalletTxExplorerLink row={row} />
                   <WalletTxIdentifierSlots identifiers={row.identifiers} />
                 </View>
                 <View style={styles.txRight}>
