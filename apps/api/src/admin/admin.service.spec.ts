@@ -50,6 +50,7 @@ import { AdminActivityService } from './activity/admin-activity.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { CountriesService } from 'src/countries/countries.service';
 import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
 function makeQuery<T>(value: T) {
@@ -135,6 +136,7 @@ describe('AdminService', () => {
   let policyMediaRegistry: { touchAttachInSession: jest.Mock };
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
   let analytics: { capture: jest.Mock };
+  let telemetry: { notifyWithdrawTransition: jest.Mock };
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -198,6 +200,9 @@ describe('AdminService', () => {
     };
     analytics = {
       capture: jest.fn().mockResolvedValue(undefined),
+    };
+    telemetry = {
+      notifyWithdrawTransition: jest.fn().mockResolvedValue(undefined),
     };
     session = {
       withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
@@ -454,6 +459,7 @@ describe('AdminService', () => {
           },
         },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: WithdrawTelemetryService, useValue: telemetry },
         { provide: getConnectionToken(), useValue: connection },
       ],
     }).compile();
@@ -2413,6 +2419,262 @@ describe('AdminService', () => {
         withdrawFeeCouponRedemptionModel.findOneAndDelete,
       ).not.toHaveBeenCalled();
       expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    /*
+     * #3113 slice A. A bank-transfer member was told "We will email you when it
+     * is paid" (withdrawal.requested copy) and then heard nothing: this path
+     * dispatched analytics only. The notice goes out after the commit, once per
+     * withdrawal (the withdraw id is the occurrence id), and never carries the
+     * admin-only rejection_reason.
+     */
+    describe('member notices (#3113)', () => {
+      const arrangeTransition = (input: {
+        id: string;
+        ownerId: Types.ObjectId;
+        from: string;
+        to: string;
+        companions?: Array<Record<string, unknown>>;
+        row?: Record<string, unknown>;
+      }) => {
+        const row = bankWithdraw({
+          _id: new Types.ObjectId(input.id),
+          user_id: input.ownerId,
+          status: input.from,
+          slip_file: 'stored-evidence',
+          amount_total: 100,
+          amount_net: 100,
+          currency: 'THB',
+          withdraw_fee_final: 20,
+          ...input.row,
+        });
+        withdrawModel.findById.mockReturnValue(makeQuery(row));
+        userModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: input.ownerId, wallet_frozen: false }),
+        );
+        withdrawModel.find.mockReturnValue(makeQuery(input.companions ?? []));
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({
+            acknowledged: true,
+            matchedCount: (input.companions ?? []).length,
+            modifiedCount: (input.companions ?? []).length,
+          }),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ ...row, status: input.to }),
+        );
+        return row;
+      };
+
+      it('given pending -> approved on a bank transfer > then sends one withdrawal.paid notice for GGC + MyCashback − fee', async () => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        arrangeTransition({
+          id,
+          ownerId,
+          from: 'pending',
+          to: 'approved',
+          row: { mycashback_companion_amount: 88 },
+          companions: [
+            {
+              amount_net: 88,
+              amount_total: 88,
+              status: 'pending',
+              mycashback_voided_at: null,
+            },
+          ],
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        );
+
+        expect(telemetry.notifyWithdrawTransition).toHaveBeenCalledTimes(1);
+        const [event, record, reason] =
+          telemetry.notifyWithdrawTransition.mock.calls[0];
+        expect(event).toBe('withdrawal.paid');
+        // The withdraw id is the occurrence id, so a replay cannot email twice.
+        expect(String(record._id)).toBe(id);
+        expect(String(record.user_id)).toBe(String(ownerId));
+        // 100 GGC + 88 MyCashback − 20 fee: what lands in the bank account.
+        expect(record.amount_net).toBe(168);
+        expect(record.currency).toBe('THB');
+        expect(record.method).toBe('bank_transfer');
+        expect(reason).toBeUndefined();
+      });
+
+      it('given pending -> rejected > then sends withdrawal.rejected without the admin-only rejection reason', async () => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        arrangeTransition({ id, ownerId, from: 'pending', to: 'rejected' });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Internal: account name mismatch on KBank.',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        expect(telemetry.notifyWithdrawTransition).toHaveBeenCalledTimes(1);
+        const call = telemetry.notifyWithdrawTransition.mock.calls[0];
+        expect(call[0]).toBe('withdrawal.rejected');
+        expect(String(call[1]._id)).toBe(id);
+        expect(call[1].amount_net).toBe(80);
+        expect(call[2]).toBeUndefined();
+        expect(JSON.stringify(call)).not.toContain('account name mismatch');
+      });
+
+      it('given awaiting_payout_details -> rejected > then the member is told the request ended', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'awaiting_payout_details',
+          to: 'rejected',
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'rejected', rejection_reason: 'Member never replied.' },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        expect(telemetry.notifyWithdrawTransition).toHaveBeenCalledTimes(1);
+        expect(telemetry.notifyWithdrawTransition.mock.calls[0][0]).toBe(
+          'withdrawal.rejected',
+        );
+      });
+
+      it('given pending -> awaiting_payout_details > then sends no paid or rejected notice', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'awaiting_payout_details',
+        });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        expect(telemetry.notifyWithdrawTransition).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['approved', 'approved'],
+        ['rejected', 'rejected'],
+      ])(
+        'given a no-op %s -> %s replay > then sends nothing',
+        async (from, to) => {
+          const id = new Types.ObjectId().toString();
+          arrangeTransition({ id, ownerId: new Types.ObjectId(), from, to });
+
+          await service.updateRequestWithdraw(
+            {
+              id,
+              status: to as 'approved' | 'rejected',
+              ...(to === 'rejected' ? { rejection_reason: 'Replay.' } : {}),
+            },
+            undefined as never,
+            { id: 'admin-1', label: 'Approver' },
+          );
+
+          expect(telemetry.notifyWithdrawTransition).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given a legacy completed row normalised to approved > then no paid notice is sent years later', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'completed',
+          to: 'approved',
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        );
+
+        expect(telemetry.notifyWithdrawTransition).not.toHaveBeenCalled();
+      });
+
+      it('given a MyCashback companion row > then the companion gets no notice of its own', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'rejected',
+          row: { parent_withdraw_id: new Types.ObjectId() },
+        });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'rejected', rejection_reason: 'Companion leg.' },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        expect(telemetry.notifyWithdrawTransition).not.toHaveBeenCalled();
+      });
+
+      it('given the transaction throws > then no notice is sent', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'approved',
+        });
+        adminActivity.appendRequired.mockRejectedValueOnce(
+          new Error('audit write failed'),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'approved' },
+            undefined as never,
+            { id: 'admin-1', label: 'Approver' },
+          ),
+        ).rejects.toThrow('audit write failed');
+
+        expect(telemetry.notifyWithdrawTransition).not.toHaveBeenCalled();
+      });
+
+      it('given the notice dispatch rejects > then the committed approval still returns', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeTransition({
+          id,
+          ownerId: new Types.ObjectId(),
+          from: 'pending',
+          to: 'approved',
+        });
+        telemetry.notifyWithdrawTransition.mockRejectedValueOnce(
+          new Error('mail down'),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'approved' },
+            undefined as never,
+            { id: 'admin-1', label: 'Approver' },
+          ),
+        ).resolves.toMatchObject({ status: 'approved' });
+      });
     });
   });
 

@@ -59,11 +59,13 @@ import {
 import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
 import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
 import {
+  bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
   liveCompanionMongoFilter,
   type DualPayoutCompanionRow,
 } from 'src/withdraw/withdraw-dual-payout';
+import { WithdrawTelemetryService } from 'src/withdraw/withdraw-telemetry.service';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import { assertCanGrantAdminRole } from './admin-role-grant';
@@ -426,6 +428,9 @@ export class AdminService {
     private readonly countries: CountriesService,
     @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly analytics?: AnalyticsService,
+    // Member paid/rejected notices for bank transfers (#3113). Optional so a
+    // context without NotificationModule still boots; AdminModule provides it.
+    @Optional() private readonly telemetry?: WithdrawTelemetryService,
   ) {}
 
   private async surfaceMediaCleanup<T>(
@@ -708,6 +713,8 @@ export class AdminService {
     let previousSlipFile: string | undefined;
     let slipChanged = false;
     let companionStatusChanges = 0;
+    // MyCashback leg of this request, for the member notice amount (#3113).
+    let liveCompanionAmountTotal = 0;
     let restoredCoupon:
       | { couponId: string; code?: string | null; dailyCheckin: boolean }
       | undefined;
@@ -724,6 +731,7 @@ export class AdminService {
         previousSlipFile = undefined;
         slipChanged = false;
         companionStatusChanges = 0;
+        liveCompanionAmountTotal = 0;
         restoredCoupon = undefined;
         skippedCouponRestore = undefined;
 
@@ -817,6 +825,10 @@ export class AdminService {
             .session(session)
             .lean()
             .exec()) as DualPayoutCompanionRow[];
+          liveCompanionAmountTotal = liveCompanions.reduce(
+            (sum, row) => sum + (Number(row.amount_total) || 0),
+            0,
+          );
           const ready = evaluateDualPayoutSettlement({
             expectedCompanionAmount: existing.mycashback_companion_amount,
             companions: liveCompanions,
@@ -1221,7 +1233,77 @@ export class AdminService {
       }
     }
 
+    // Member notice AFTER commit, like the analytics above (#3113).
+    await this.notifyBankTransferMember({
+      updated,
+      statusChanged,
+      previousStatus,
+      nextStatus,
+      companionAmountTotal: liveCompanionAmountTotal,
+    });
+
     return updated;
+  }
+
+  /**
+   * Tells a bank-transfer member that their withdrawal was paid or could not
+   * be completed (#3113). The `withdrawal.requested` copy promises this email,
+   * and before this nothing on the admin path sent it.
+   *
+   * Called only after the transaction committed, and only for a real status
+   * change on the member's own row: a no-op replay, a legacy `completed` row
+   * being normalised, a move to `awaiting_payout_details` (which has its own
+   * in-app prompt) and a MyCashback companion row all send nothing. The
+   * withdraw id is the occurrence id, so a replayed action cannot email twice.
+   *
+   * The amount is what reaches the bank account: GGC + MyCashback − the fee
+   * charged, the formula the SLA reminder and the admin amount cell use. The
+   * admin's `rejection_reason` is admin-facing only (see the schema), so it is
+   * never passed; the copy's generic reason is shown instead.
+   */
+  private async notifyBankTransferMember(input: {
+    updated: WithdrawDocument | undefined;
+    statusChanged: boolean;
+    previousStatus: string | undefined;
+    nextStatus: string;
+    companionAmountTotal: number;
+  }): Promise<void> {
+    const { updated, previousStatus, nextStatus } = input;
+    if (!this.telemetry || !input.statusChanged || !updated) return;
+    if (updated.parent_withdraw_id) return;
+    if (String(updated.method ?? '') !== 'bank_transfer') return;
+
+    let event: 'withdrawal.paid' | 'withdrawal.rejected' | undefined;
+    if (previousStatus === 'pending' && nextStatus === 'approved') {
+      event = 'withdrawal.paid';
+    } else if (
+      nextStatus === 'rejected' &&
+      (previousStatus === 'pending' ||
+        previousStatus === AWAITING_PAYOUT_DETAILS)
+    ) {
+      event = 'withdrawal.rejected';
+    }
+    if (!event) return;
+
+    try {
+      await this.telemetry.notifyWithdrawTransition(event, {
+        _id: updated._id,
+        user_id: updated.user_id,
+        amount_net: bankTransferPayoutAmount(
+          updated.amount_total,
+          input.companionAmountTotal,
+          updated.withdraw_fee_final,
+        ),
+        currency: updated.currency,
+        method: updated.method,
+      });
+    } catch {
+      // notifyWithdrawTransition already swallows dispatch errors; this guard
+      // keeps a committed money transition from ever failing on a notice.
+      this.logger.error(
+        `Member notice ${event} could not be dispatched; the withdrawal transition is unaffected.`,
+      );
+    }
   }
 
   async remove(id: string, actor: AdminActor) {
