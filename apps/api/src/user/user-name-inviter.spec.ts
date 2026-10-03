@@ -166,6 +166,26 @@ describe('UserService naming an inviter', () => {
       expect(userModel.updateOne).not.toHaveBeenCalled();
     });
 
+    /*
+     * #2608 — the inviter named the friend at the same moment (the opposite
+     * write lands between the walk and this write). The write re-walks, finds
+     * the loop, takes its own value back and answers the same refusal.
+     */
+    it('given a loop appears beside the write > then it is taken back and refused', async () => {
+      userModel.updateOne.mockImplementationOnce(() => {
+        referredBy[INVITER_HEX] = FRIEND_HEX;
+        return Promise.resolve({ modifiedCount: 1 });
+      });
+
+      await expect(
+        service.nameMyInviter({ code: INVITER_CODE, userId: FRIEND_HEX }),
+      ).resolves.toEqual({ named: false, reason: 'referral_cycle' });
+      expect(userModel.updateOne).toHaveBeenLastCalledWith(
+        { _id: FRIEND, referred_by: INVITER_HEX },
+        { $unset: { referred_by: '' } },
+      );
+    });
+
     it('given an ordinary chain above the inviter > then the friend is credited', async () => {
       referredBy[INVITER_HEX] = MIDDLE_HEX;
 
@@ -183,7 +203,14 @@ describe('UserService naming an inviter', () => {
       const walked = userModel.findById.mock.calls
         .map(([id]) => String(id))
         .filter((id) => id !== FRIEND_HEX);
-      expect(walked).toEqual([INVITER_HEX, MIDDLE_HEX]);
+      // Once before the write, and once after it (#2608): the second walk is
+      // the only one that can see an opposite write landing at the same time.
+      expect(walked).toEqual([
+        INVITER_HEX,
+        MIDDLE_HEX,
+        INVITER_HEX,
+        MIDDLE_HEX,
+      ]);
       expect(selections).toContain('_id referred_by');
     });
 

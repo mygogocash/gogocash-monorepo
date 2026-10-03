@@ -4,6 +4,11 @@ import {
   buildReferralAttributionRepairedOutboxDoc,
   parseReferredBy,
 } from '../quest-task-engine/referral-phone-verified-recovery';
+import {
+  type ReferredByLookup,
+  inviterChainReaches,
+  referredByReader,
+} from './referral-chain';
 
 /**
  * An operator settling one missing-inviter claim (A3).
@@ -28,13 +33,18 @@ import {
  * friend already referred and refuses, which is the safe end state. The
  * opposite order would mark a claim approved with no inviter written, and
  * nothing would ever notice.
+ *
+ * NO LOOPS (#2608). An approval whose inviter was themselves invited by the
+ * friend, directly or further up, is refused as `referral_cycle` and the claim
+ * keeps waiting, like `already_referred`, for the operator to reject.
  */
 
 export type ReferralClaimSettlement =
   | { settled: true; status: 'approved' | 'rejected' }
   | {
       settled: false;
-      status: 'already_referred' | 'not_found' | 'not_pending';
+      status:
+        'already_referred' | 'not_found' | 'not_pending' | 'referral_cycle';
     };
 
 export interface ReferralClaimSettleDeps {
@@ -88,6 +98,75 @@ export const NO_INVITER_YET = [
   { referred_by: '' },
   { referred_by: null },
 ];
+
+/** What recording an inviter needs from the member collection. */
+export interface InviterWriteUserModel extends ReferredByLookup {
+  updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+  ): Promise<{ modifiedCount?: number } | null>;
+}
+
+export type InviterWriteOutcome =
+  'written' | 'already_referred' | 'referral_cycle';
+
+/**
+ * Record `inviterId` as `friendId`'s inviter: only while the friend has none,
+ * and never so that the two end up each other's inviter (#2608).
+ *
+ * Every write of `referred_by` on an existing member goes through here — the
+ * inviter's report, the friend's own answer, the operator's approval and the
+ * nightly matcher. (Sign-up writes it too, onto an account so new that no
+ * chain can lead back to it. The admin repair writes inside its own
+ * transaction and walks the same chain with the same helper.)
+ *
+ * CALLERS WALK THE CHAIN FIRST, so an ordinary loop is refused without a
+ * write and in the caller's own words. That read cannot see a write landing at
+ * the same moment on a DIFFERENT member: A naming B while B names A each walk
+ * a clear chain, and the no-inviter filter cannot help because each writes a
+ * different document. So once this write has landed the chain is walked
+ * again. Of any writes that close a loop, the last to land sees all the
+ * others when it re-walks, so a loop can never stand; at worst both sides are
+ * refused and may simply try again.
+ *
+ * THE TAKE-BACK MATCHES ONLY ITS OWN VALUE (`referred_by` still this inviter),
+ * so it can never remove an inviter somebody else recorded. It runs before any
+ * join points are queued or any record is made, so a refused credit leaves
+ * nothing behind. A re-walk that cannot read takes the write back too and
+ * rethrows: fail closed.
+ */
+export async function recordInviterIfUnset(
+  userModel: InviterWriteUserModel,
+  input: { friendId: Types.ObjectId; inviterId: string },
+): Promise<InviterWriteOutcome> {
+  const friendHex = String(input.friendId).toLowerCase();
+  if (String(input.inviterId).trim().toLowerCase() === friendHex) {
+    return 'referral_cycle';
+  }
+
+  const written = await userModel.updateOne(
+    { $or: NO_INVITER_YET, _id: input.friendId },
+    { $set: { referred_by: input.inviterId } },
+  );
+  if (!Number(written?.modifiedCount ?? 0)) return 'already_referred';
+
+  let loops = true;
+  try {
+    loops = await inviterChainReaches(
+      referredByReader(userModel),
+      input.inviterId,
+      friendHex,
+    );
+  } finally {
+    if (loops) {
+      await userModel.updateOne(
+        { _id: input.friendId, referred_by: input.inviterId },
+        { $unset: { referred_by: '' } },
+      );
+    }
+  }
+  return loops ? 'referral_cycle' : 'written';
+}
 
 /** The one method of the quest outbox a join-points row needs. */
 export interface ReferralJoinPointsOutbox {
@@ -245,14 +324,26 @@ export async function settleReferralClaim(
         : '';
     if (existing) return { settled: false, status: 'already_referred' };
 
-    const written = await deps.userModel.updateOne(
-      { $or: NO_INVITER_YET, _id: claimantId },
-      { $set: { referred_by: inviterId } },
-    );
-    // Zero modified means somebody won the race between the read above and this
-    // write. The claim stays waiting, which is the state an operator can act on.
-    if (!Number(written?.modifiedCount ?? 0)) {
-      return { settled: false, status: 'already_referred' };
+    // The claimant invited the inviter, directly or further up (#2608).
+    if (
+      await inviterChainReaches(
+        referredByReader(deps.userModel),
+        inviterId,
+        String(claimantId),
+      )
+    ) {
+      return { settled: false, status: 'referral_cycle' };
+    }
+
+    const written = await recordInviterIfUnset(deps.userModel, {
+      friendId: claimantId,
+      inviterId,
+    });
+    // Somebody won the race between the read above and this write, or a write
+    // landing beside it closed a loop. Either way the claim stays waiting,
+    // which is the state an operator can act on.
+    if (written !== 'written') {
+      return { settled: false, status: written };
     }
 
     // Between the member write and the claim stamp: see queueReferralJoinPoints.
@@ -285,12 +376,8 @@ export interface CreditReferralClaimDeps {
   claimModel: {
     create(doc: Record<string, unknown>): Promise<unknown>;
   };
-  userModel: {
-    updateOne(
-      filter: Record<string, unknown>,
-      update: Record<string, unknown>,
-    ): Promise<{ modifiedCount?: number } | null>;
-  };
+  /** Written through `recordInviterIfUnset`, which also walks the chain. */
+  userModel: InviterWriteUserModel;
   /**
    * Where a credit backed by evidence queues the inviter's JOIN POINTS
    * (#2819). Optional so a caller without it still credits exactly as before.
@@ -345,16 +432,23 @@ export interface CreditReferralClaimInput {
  * engine reads at the friend's NEXT approved conversion, and, when the evidence
  * earns them, queues the inviter's quest join points (#2819). Settled purchases
  * are not reopened.
+ *
+ * NO LOOPS (#2608). Callers refuse a loop they can see before calling; the
+ * write itself takes the credit back when one appears beside it, and then
+ * nothing is queued or recorded (`recordInviterIfUnset`).
  */
 export async function creditReferralClaimNow(
   deps: CreditReferralClaimDeps,
   input: CreditReferralClaimInput,
-): Promise<{ credited: boolean }> {
-  const written = await deps.userModel.updateOne(
-    { $or: NO_INVITER_YET, _id: input.friendId },
-    { $set: { referred_by: input.inviterId } },
-  );
-  if (!Number(written?.modifiedCount ?? 0)) return { credited: false };
+): Promise<
+  | { credited: true }
+  | { credited: false; reason: 'already_referred' | 'referral_cycle' }
+> {
+  const written = await recordInviterIfUnset(deps.userModel, {
+    friendId: input.friendId,
+    inviterId: input.inviterId,
+  });
+  if (written !== 'written') return { credited: false, reason: written };
 
   // Between the member write and the record: see queueReferralJoinPoints.
   if (deps.questOutboxModel && evidenceEarnsJoinPoints(input.evidence)) {
