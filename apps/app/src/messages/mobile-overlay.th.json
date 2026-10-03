@@ -1984,6 +1984,7 @@
   "solanaWithdrawErrorWalletNotSupported": "กระเป๋าเงินนี้ไม่รองรับเครือข่ายนี้ โปรดใช้กระเป๋าเงิน Solana อื่น",
   "solanaWithdrawErrorCancelled": "ยกเลิกแล้ว ยังไม่มีการส่งเงิน",
   "solanaWithdrawErrorAddressChanged": "กระเป๋าเงินของคุณเปลี่ยนบัญชี โปรดเชื่อมต่ออีกครั้งเพื่อดำเนินการต่อ",
+  "solanaWithdrawErrorReconnect": "กระเป๋าเงินของคุณต้องให้เชื่อมต่ออีกครั้ง ยังไม่มีการส่งเงิน",
   "solanaWithdrawErrorWallet": "เกิดข้อผิดพลาดในกระเป๋าเงินของคุณ",
   "solanaWithdrawErrorExpired": "ราคานี้หมดอายุแล้ว ขอราคาใหม่เพื่อดำเนินการต่อ",
   "solanaWithdrawErrorQuoteChanged": "ราคานี้ใช้ไม่ได้แล้ว ขอราคาใหม่เพื่อดำเนินการต่อ",

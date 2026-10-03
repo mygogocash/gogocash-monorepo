@@ -186,10 +186,15 @@ describe("MWA error mapping (one test per §10.8 row)", () => {
     });
   });
 
-  it("'EUNSPECIFIED' (bare Throwable rejection) is a wallet_error", () => {
+  it("'EUNSPECIFIED' (Back on a wallet sheet, or the wallet died: B0) is a cancel that keeps the token", () => {
     expect(
       classifyMobileWalletError(adapterError("EUNSPECIFIED")),
-    ).toMatchObject(bug("wallet_error"));
+    ).toMatchObject({
+      kind: "cancelled",
+      handling: "keep_token",
+      copyKey: "cancelled",
+      report: false,
+    });
   });
 
   it("browser-only 'ERROR_SESSION_TIMEOUT' maps like the timeout rows", () => {

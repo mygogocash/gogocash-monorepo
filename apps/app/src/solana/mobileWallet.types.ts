@@ -88,7 +88,9 @@ export type MobileWalletCopyKey =
   | "unavailable"
   | "generic"
   | "tap_again"
-  | "address_changed";
+  | "address_changed"
+  /** The wallet refused its own token at signing: Session A again, fresh. */
+  | "reconnect";
 
 /**
  * The only error the client throws. It carries the classification and the raw

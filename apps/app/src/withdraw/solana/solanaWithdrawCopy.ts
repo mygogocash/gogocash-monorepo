@@ -82,6 +82,7 @@ export const solanaWithdrawErrorCopy: Readonly<
     "This wallet doesn't support this network. Use another Solana wallet.",
   cancelled: "Cancelled. Nothing was sent.",
   address_changed: "Your wallet switched accounts. Connect again to continue.",
+  reconnect: "Your wallet needs you to connect again. Nothing was sent.",
   wallet_error: "Something went wrong in your wallet.",
   expired: "This quote expired. Get a new quote to continue.",
   quote_changed: "This quote is no longer valid. Get a new quote to continue.",

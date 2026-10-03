@@ -690,6 +690,13 @@ export function createNativeMobileWalletClient(
             singleSessionWallets.add(singleSessionKey(connection));
             throw fail("single_session_required", "tap_again", false, -1);
           }
+          if (progress.authorized) {
+            // -1 from sign_messages (B0 E1): the wallet accepted the silent
+            // authorize, then refused the token for signing. The member did
+            // not decline and the wallet is not single-session: drop the
+            // connection so the next tap runs Session A without a token.
+            throw fail("authorization_failed", "reconnect", false, -1);
+          }
         }
         throw fromWalletError(error);
       }

@@ -4,9 +4,13 @@ import type {
 } from "./mobileWallet.types";
 
 /**
- * MWA error mapping, contract v0 §10.8. PROVISIONAL (GRAPH-17) until the B0
- * device capture (#2993) confirms every row; the contract fixture
- * `mwa-errors.provisional.json` lands in v0.1 (#3120).
+ * MWA error mapping, contract v0 §10.8. PROVISIONAL (GRAPH-17) until the
+ * contract fixture `mwa-errors.provisional.json` lands in v0.1 (#3120). The
+ * B0 emulator capture (#2993, evidence/dappstore/b0-emulator-2026-10-03.md)
+ * confirmed -1, -2, -3, -6, -7, -32603 (other number), EUNSPECIFIED,
+ * ERROR_WALLET_NOT_FOUND, the association-cancel string and the 90 s
+ * response timeout, and changed two rows: EUNSPECIFIED is a cancel, and -1
+ * from sign_messages asks the member to connect again (signOnce, not here).
  *
  * Classify on the raw `code` only, a number or an exact native string. Never
  * on `message`, and never on the library's named constants: MWA 2.3.0 names
@@ -122,7 +126,7 @@ export const MOBILE_WALLET_ERROR_TABLE: readonly MobileWalletErrorRow[] = [
   ),
   row(
     "Session not established: Local association cancelled by user",
-    "member backed out of the chooser",
+    "member backed out of the chooser; also a back-to-back session while the last wallet activity is still finishing (B2 waits for the hand-back before its one automatic retry)",
     "cancelled",
     "keep_token",
     "cancelled",
@@ -154,11 +158,11 @@ export const MOBILE_WALLET_ERROR_TABLE: readonly MobileWalletErrorRow[] = [
   ),
   row(
     "EUNSPECIFIED",
-    "React Native default code for a bare Throwable",
-    "wallet_error",
-    "report",
-    "generic",
-    true,
+    "CancellationException: Back on the wallet's authorize or sign sheet, or the wallet process died (B0); not classifiable further without reading message",
+    "cancelled",
+    "keep_token",
+    "cancelled",
+    false,
   ),
   row(
     "ERROR_SESSION_TIMEOUT",

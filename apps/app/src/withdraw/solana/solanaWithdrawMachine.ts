@@ -49,6 +49,7 @@ export type SolanaWithdrawErrorKind =
   | "wallet_not_supported"
   | "cancelled"
   | "address_changed"
+  | "reconnect"
   | "wallet_error"
   // API refusals (§7.2).
   | "expired"
@@ -256,8 +257,12 @@ const WALLET_ERROR_BY_COPY: Record<
   cancelled: "cancelled",
   unavailable: "unavailable",
   address_changed: "address_changed",
+  reconnect: "reconnect",
   generic: "wallet_error",
 };
+
+const restartsSessionA = (error: SolanaWithdrawErrorKind) =>
+  error === "address_changed" || error === "reconnect";
 
 function walletErrorKind(error: unknown): SolanaWithdrawErrorKind {
   if (!(error instanceof MobileWalletError) || error.copyKey === "tap_again") {
@@ -413,7 +418,11 @@ function fromChallengeFailure(
     case "wallet_frozen":
     case "terms_required":
     case "session_expired":
-      return errorState(seq, { error: failure.kind, recovery: "none", connection });
+      return errorState(seq, {
+        error: failure.kind,
+        recovery: "none",
+        connection,
+      });
     case "paused":
     case "unavailable":
       return errorState(seq, {
@@ -743,10 +752,11 @@ export function transitionSolanaWithdraw(
         const error = walletErrorKind(event.error);
         return errorState(seq, {
           error,
-          // §10.3: an address change restarts Session A; any other failure
-          // returns to confirm, and the next attempt gets a new challenge.
-          recovery: error === "address_changed" ? "connect" : "new_challenge",
-          connection: error === "address_changed" ? null : state.connection,
+          // §10.3: an address change, or a wallet that refused its own token
+          // at signing, restarts Session A; any other failure returns to
+          // confirm, and the next attempt gets a new challenge.
+          recovery: restartsSessionA(error) ? "connect" : "new_challenge",
+          connection: restartsSessionA(error) ? null : state.connection,
         });
       }
       return state;
@@ -811,7 +821,10 @@ export function transitionSolanaWithdraw(
       }
       if (event.type === "POLL_FAILED") {
         if (event.failure.kind === "session_expired") {
-          return errorState(seq, { error: "session_expired", recovery: "none" });
+          return errorState(seq, {
+            error: "session_expired",
+            recovery: "none",
+          });
         }
         if (
           event.failure.kind === "withdrawal_not_found" &&

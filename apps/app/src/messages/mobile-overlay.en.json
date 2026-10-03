@@ -1984,6 +1984,7 @@
   "solanaWithdrawErrorWalletNotSupported": "This wallet doesn't support this network. Use another Solana wallet.",
   "solanaWithdrawErrorCancelled": "Cancelled. Nothing was sent.",
   "solanaWithdrawErrorAddressChanged": "Your wallet switched accounts. Connect again to continue.",
+  "solanaWithdrawErrorReconnect": "Your wallet needs you to connect again. Nothing was sent.",
   "solanaWithdrawErrorWallet": "Something went wrong in your wallet.",
   "solanaWithdrawErrorExpired": "This quote expired. Get a new quote to continue.",
   "solanaWithdrawErrorQuoteChanged": "This quote is no longer valid. Get a new quote to continue.",

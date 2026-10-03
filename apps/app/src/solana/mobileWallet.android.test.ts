@@ -464,7 +464,9 @@ describe("Android MWA client: Session A (connect)", () => {
       { stored: {}, waitForWalletHandBack },
     );
     const pending = client.connect(CTX);
-    await vi.waitFor(() => expect(waitForWalletHandBack).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(waitForWalletHandBack).toHaveBeenCalledTimes(1),
+    );
     expect(fake.sessions).toHaveLength(1);
     releaseHandBack();
     const connection = await pending;
@@ -856,6 +858,30 @@ describe("Android MWA client: Session B (signConsent)", () => {
     );
     expect(error).toMatchObject({ kind: "not_signed", copyKey: "not_signed" });
     expect(values.has(TOKEN_KEY)).toBe(true);
+  });
+
+  it("-1 from sign_messages after the silent authorize (B0 E1): clears the token, asks to connect again, not single-session", async () => {
+    const { client, values, secureStore } = setup(
+      [
+        {
+          authorize: [{ result: authorization() }],
+          signMessages: { error: rawJsonRpc(-1) },
+        },
+      ],
+      { stored: {} },
+    );
+    const error = await rejection(
+      client.signConsent(CTX, { connection: CONNECTION, message: MESSAGE_B64 }),
+    );
+    expect(error).toMatchObject({
+      kind: "authorization_failed",
+      copyKey: "reconnect",
+      rawCode: -1,
+      report: false,
+    });
+    expect(secureStore.deleteItemAsync).toHaveBeenCalledWith(TOKEN_KEY);
+    expect(values.has(TOKEN_KEY)).toBe(false);
+    expect(client.requiresSingleSession(CONNECTION)).toBe(false);
   });
 
   it("'Failed to end session' after signing: uses the captured signature", async () => {

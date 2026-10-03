@@ -687,6 +687,23 @@ describe("wallet errors (contract v0 §10.8 copy keys)", () => {
     });
   });
 
+  it("a wallet that refused its own token at signing restarts Session A without the connection", () => {
+    const failed = run(signing, {
+      type: "SIGN_FAILED",
+      error: walletError("authorization_failed", "reconnect"),
+    });
+    expect(failed).toMatchObject({
+      step: "error",
+      error: "reconnect",
+      recovery: "connect",
+      connection: null,
+    });
+    expect(run(failed, { type: "RETRY", nowMs: T0 })).toMatchObject({
+      step: "connecting",
+      useDifferentWallet: false,
+    });
+  });
+
   it("an unknown thrown value is a generic wallet error", () => {
     expect(
       run(connecting, { type: "CONNECT_FAILED", error: new Error("boom") }),

@@ -1916,6 +1916,7 @@
   "solanaWithdrawErrorWalletNotSupported": "Ví này không hỗ trợ mạng này. Hãy dùng ví Solana khác.",
   "solanaWithdrawErrorCancelled": "Đã hủy. Chưa có gì được gửi.",
   "solanaWithdrawErrorAddressChanged": "Ví của bạn đã đổi tài khoản. Hãy kết nối lại để tiếp tục.",
+  "solanaWithdrawErrorReconnect": "Ví của bạn cần kết nối lại. Chưa có gì được gửi.",
   "solanaWithdrawErrorWallet": "Đã xảy ra lỗi trong ví của bạn.",
   "solanaWithdrawErrorExpired": "Báo giá này đã hết hạn. Hãy lấy báo giá mới để tiếp tục.",
   "solanaWithdrawErrorQuoteChanged": "Báo giá này không còn hiệu lực. Hãy lấy báo giá mới để tiếp tục.",
