@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -15,6 +15,16 @@
     },
     {
       "file": "apps/api/scripts/audit-money-precision.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/parity/gather-for-user-raw.ts",
+      "symbol": "'quest_task_progress'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/read-only-source.ts",
       "symbol": "name",
       "kind": "raw-collection"
     },
