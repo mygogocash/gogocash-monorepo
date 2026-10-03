@@ -66,8 +66,13 @@ const ISOLATED_GIT_ENV = {
 };
 const FIXED_DATE = "2026-09-25T08:00:00Z";
 
+// No background auto-maintenance or gc: a detached `git maintenance --auto`
+// after a fixture commit writes and removes .git/objects/maintenance.lock
+// while a snapshot is walking the tree (seen in CI).
+const NO_AUTO_MAINTENANCE = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+
 function fixtureGit(repo, args, date, input) {
-  return execFileSync("git", args, {
+  return execFileSync("git", [...NO_AUTO_MAINTENANCE, ...args], {
     cwd: repo,
     env: date
       ? { ...ISOLATED_GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
@@ -279,13 +284,17 @@ function runExport(argv, deps = {}) {
   return { status, stdout: out, stderr: err };
 }
 
-/** Every file under dir (the .git directory included), relative path -> bytes or link target. */
+/**
+ * Every file under dir (the .git directory included), relative path -> bytes
+ * or link target. Git's transient *.lock files are skipped: they are not state.
+ */
 function snapshot(dir) {
   const files = {};
   const walk = (current) => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       const full = path.join(current, entry.name);
       const key = path.relative(dir, full).split(path.sep).join("/");
+      if (entry.name.endsWith(".lock")) continue;
       if (entry.isSymbolicLink()) files[key] = `-> ${fs.readlinkSync(full)}`;
       else if (entry.isDirectory()) walk(full);
       else files[key] = fs.readFileSync(full);
