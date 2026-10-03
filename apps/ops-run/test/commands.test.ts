@@ -227,3 +227,92 @@ test("the wire copy keeps regular expression flags byte for byte", async () => {
     Buffer.from(BSON.serialize(doc)),
   );
 });
+
+// ---- the oplog-window reads on the server's local and config databases (#3013) ----
+
+// Spelled out here rather than imported from commands.ts, for the same reason
+// as READS: these tests pin the exact shapes, so a wider one fails them.
+const SERVER_READS: Array<[DatabaseName, CommandDocument]> = [
+  [
+    "local",
+    { find: "oplog.rs", filter: {}, projection: { _id: 0, ts: 1 }, sort: { $natural: 1 }, limit: 1, singleBatch: true, maxTimeMS: 60000 },
+  ],
+  [
+    "local",
+    { find: "oplog.rs", filter: {}, projection: { _id: 0, ts: 1 }, sort: { $natural: -1 }, limit: 1, singleBatch: true, maxTimeMS: 60000 },
+  ],
+  [
+    "config",
+    {
+      find: "system.preimages",
+      filter: {},
+      projection: { _id: 0, ts: "$_id.ts" },
+      sort: { "_id.ts": 1 },
+      limit: 1,
+      singleBatch: true,
+      maxTimeMS: 60000,
+    },
+  ],
+];
+
+/** The first oplog read with one field replaced, added or removed. */
+function oplogReadWith(change: Record<string, unknown>, drop: string[] = []): CommandDocument {
+  const doc: CommandDocument = { ...SERVER_READS[0]![1], ...change };
+  for (const key of drop) delete doc[key];
+  return doc;
+}
+
+test("the oplog-window reads classify as reads on local and config, and nowhere else on those databases", () => {
+  for (const [database, doc] of SERVER_READS) {
+    assert.deepEqual(classifyCommand(database, doc), { kind: "read", name: "find", reason: null }, JSON.stringify(doc));
+  }
+  // Each read is allowed only on its own database.
+  assert.equal(classifyCommand("config", SERVER_READS[0]![1]).kind, "forbidden");
+  assert.equal(classifyCommand("local", SERVER_READS[2]![1]).kind, "forbidden");
+});
+
+test("any other command on local or config is refused, however read-like: a wider projection, another sort, a filter, another collection", () => {
+  const refused: Array<[string, DatabaseName, CommandDocument]> = [
+    ["no projection", "local", oplogReadWith({}, ["projection"])],
+    ["a projection that keeps _id", "local", oplogReadWith({ projection: { ts: 1 } })],
+    ["a projection with values", "local", oplogReadWith({ projection: { _id: 0, ts: 1, o: 1 } })],
+    ["a value-only projection", "local", oplogReadWith({ projection: { o: 1 } })],
+    ["another sort", "local", oplogReadWith({ sort: { ts: 1 } })],
+    ["a filter", "local", oplogReadWith({ filter: { ns: "gogocash.users" } })],
+    ["a larger limit", "local", oplogReadWith({ limit: 2 })],
+    ["a Double limit", "local", oplogReadWith({ limit: new Double(1) })],
+    ["no singleBatch", "local", oplogReadWith({}, ["singleBatch"])],
+    ["no maxTimeMS", "local", oplogReadWith({}, ["maxTimeMS"])],
+    ["an extra option", "local", oplogReadWith({ batchSize: 1 })],
+    ["another local collection", "local", oplogReadWith({ find: "system.replset" })],
+    ["a pre-image read with the image", "config", { ...SERVER_READS[2]![1], projection: { _id: 0, ts: "$_id.ts", preImage: 1 } }],
+    ["a count", "local", { count: "oplog.rs" }],
+    ["an aggregate", "config", { aggregate: "system.preimages", pipeline: [{ $match: {} }], cursor: {} }],
+    ["a listCollections", "config", { listCollections: 1 }],
+    ["a ping", "local", { ping: 1 }],
+    ["a collMod", "local", { collMod: "oplog.rs" }],
+    ["an update", "config", { update: "system.preimages", updates: [{ q: {}, u: { $set: { x: 1 } } }] }],
+    ["a replSetResizeOplog", "local", { replSetResizeOplog: 1, minRetentionHours: 72 }],
+    ["a drop", "local", { drop: "oplog.rs" }],
+  ];
+  for (const [label, database, doc] of refused) {
+    assert.equal(classifyCommand(database, doc).kind, "forbidden", label);
+  }
+});
+
+test("the guard sends the oplog-window reads in the read phase, counts them as reads, and refuses a disguised wider one", async () => {
+  const { db, sent } = recordingDb();
+  const guard = createCommandGuard(db);
+  for (const [database, doc] of SERVER_READS) await guard.db.command(database, doc);
+  assert.deepEqual(sent, ["find", "find", "find"]);
+  assert.deepEqual(guard.sent, { reads: 3, writes: 0 });
+
+  // Looks exactly like the allowed read, but encodes with the oplog entry's values.
+  const disguised = encodesAs(SERVER_READS[0]![1], oplogReadWith({ projection: { _id: 0, ts: 1, o: 1 } }));
+  await assert.rejects(guard.db.command("local", disguised), CommandRefusedError);
+  guard.setPhase("apply");
+  await assert.rejects(guard.db.command("local", { collMod: "oplog.rs" }), CommandRefusedError);
+  await assert.rejects(guard.db.command("config", { drop: "system.preimages" }), CommandRefusedError);
+  assert.deepEqual(sent, ["find", "find", "find"]);
+  assert.deepEqual(guard.sent, { reads: 3, writes: 0 });
+});

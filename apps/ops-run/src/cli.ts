@@ -38,6 +38,8 @@ export interface CliOptions {
   apply: boolean;
   /** Both --apply and --dry-run were given, so the run is a dry-run. */
   dryRunOverride: boolean;
+  /** `--post-apply`: a check judges the change just applied, not the steady state. main() allows it only for a check that accepts it. */
+  postApply: boolean;
   /** Trimmed, lower-cased and 16 hex characters. */
   confirmPlanDigest: string | undefined;
   operator: string | undefined;
@@ -67,6 +69,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   let help = false;
   let apply = false;
   let dryRun = false;
+  let postApply = false;
   let stepId: string | null = null;
   const values: Partial<Record<ValueFlag, string>> = {};
 
@@ -81,10 +84,11 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     const flag = eq === -1 ? arg : arg.slice(0, eq);
     const inline = eq === -1 ? undefined : arg.slice(eq + 1);
 
-    if (flag === "--apply" || flag === "--dry-run" || flag === "--help" || flag === "-h") {
+    if (flag === "--apply" || flag === "--dry-run" || flag === "--post-apply" || flag === "--help" || flag === "-h") {
       if (inline !== undefined) throw new UsageError(`${flag} takes no value`);
       if (flag === "--apply") apply = true;
       else if (flag === "--dry-run") dryRun = true;
+      else if (flag === "--post-apply") postApply = true;
       else help = true;
       continue;
     }
@@ -137,6 +141,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     stepId,
     apply: apply && !dryRun,
     dryRunOverride: apply && dryRun,
+    postApply,
     confirmPlanDigest,
     operator: values.operator,
     environment: values.environment as Environment | undefined,
@@ -149,6 +154,7 @@ export function usage(stepIds: readonly string[]): string {
   ops-run <step> [--dry-run] [--environment <preview|production>] [--pre-apply-dump <evidence key>]
   ops-run <step> --apply --operator <name> --environment <preview|production>
                  --confirm-plan-digest <plan_digest> [--pre-apply-dump <evidence key>]
+  ops-run <check> [--environment <preview|production>] [--post-apply]
 
 Steps: ${stepIds.join(", ") || "(none registered)"}
 
@@ -156,13 +162,16 @@ A dry-run is the default and sends read commands only; --dry-run beats --apply.
 Apply recomputes the plan from live state and refuses unless --confirm-plan-digest
 matches it and a scheduled restore-drill PASS no older than 7 days exists (G4).
 The digest binds --environment and --pre-apply-dump, so pass the same values on
-the dry-run whose digest you confirm.
+the dry-run whose digest you confirm. A read-only check (oplog-window) has no
+--apply: it prints its report and PASS or FAIL, and sends read commands only.
+By default oplog-window is the weekly G5 record and needs both its config and
+window verdicts; --post-apply, straight after oplog-retention, needs config only.
 
 Environment:
   OPS_RUN_MONGO_URI   connection string with an explicit /<database>; never pass it as an argument
   OPS_RUN_IMAGE_SHA   the image build, bound into the digest (default: local)
 
 Exit codes: 0 ok, 1 unexpected error, 2 usage or target error, 3 plan digest mismatch,
-4 G4 refused, 5 verify failed after apply.
+4 G4 refused, 5 verify failed after apply, 6 check FAIL (nothing written).
 `;
 }

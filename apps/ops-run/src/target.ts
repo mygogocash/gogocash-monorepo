@@ -10,9 +10,9 @@
  * apps/api/scripts/cleanup-blank-unique-contacts.ts: no credentials, no
  * query options, no scheme.
  */
-import { MongoClient } from "mongodb";
+import { MongoClient, type Db } from "mongodb";
 
-import type { OpsConnection } from "./types.ts";
+import type { DatabaseName, OpsConnection } from "./types.ts";
 
 export interface Target {
   /** Lower-cased, de-duplicated and sorted. */
@@ -102,10 +102,16 @@ export async function connectMongo(target: Target, appName: string): Promise<Ops
     await client.close().catch(() => undefined);
     throw error;
   }
-  const targetDb = client.db(target.database);
-  const adminDb = client.db("admin");
+  // An explicit map, so a database name never falls through to the target:
+  // `local` and `config` carry only the guard's fixed oplog-window reads.
+  const databases: Record<DatabaseName, Db> = {
+    target: client.db(target.database),
+    admin: client.db("admin"),
+    local: client.db("local"),
+    config: client.db("config"),
+  };
   return {
-    command: (database, doc) => (database === "admin" ? adminDb : targetDb).command(doc),
+    command: (database, doc) => databases[database].command(doc),
     close: () => client.close(),
   };
 }

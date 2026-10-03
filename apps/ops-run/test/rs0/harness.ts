@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { MongoClient, type Db } from "mongodb";
 
@@ -20,7 +20,7 @@ import { createCommandGuard } from "../../src/commands.ts";
 import { EXIT, main, type Deps } from "../../src/main.ts";
 import { registry } from "../../src/steps/index.ts";
 import { connectMongo } from "../../src/target.ts";
-import type { OpsConnection, OpsDb, StepContext } from "../../src/types.ts";
+import type { DatabaseName, OpsConnection, OpsDb, StepContext } from "../../src/types.ts";
 
 export { EXIT };
 
@@ -49,7 +49,7 @@ const READS = new Set([
  * Registers `body` as an rs0 test, skipped without a URI unless the URI is
  * required, in which case a missing URI fails the run.
  */
-export function rs0Test(name: string, body: () => Promise<void>): void {
+export function rs0Test(name: string, body: (t: TestContext) => Promise<void>): void {
   if (BASE_URI) {
     test(name, { timeout: 120_000 }, body);
   } else if (REQUIRED) {
@@ -79,6 +79,8 @@ export interface Rs0 {
   db: Db;
   /** Command names ops-run sent, across every run in this suite. */
   sent: string[];
+  /** The same commands with the database each was sent to, in order. */
+  calls: Array<{ database: DatabaseName; command: string }>;
   writesSent(): string[];
   /** Runs the CLI the way bin/ops-run.ts does, with a fresh G4 PASS. */
   run(argv: string[], hooks?: RunHooks): Promise<{ code: number; stdout: string; stderr: string }>;
@@ -94,11 +96,13 @@ export async function openRs0(prefix: string): Promise<Rs0> {
   const db = client.db(database);
   await db.dropDatabase();
   const sent: string[] = [];
+  const calls: Rs0["calls"] = [];
 
   const spied = (connection: OpsConnection, hooks: RunHooks): OpsConnection => ({
     command: async (name, doc) => {
       const command = Object.keys(doc)[0] ?? "";
       sent.push(command);
+      calls.push({ database: name, command });
       await hooks.beforeSend?.(command);
       return connection.command(name, doc);
     },
@@ -106,7 +110,7 @@ export async function openRs0(prefix: string): Promise<Rs0> {
   });
 
   const plain: OpsDb = {
-    command: (name, doc) => (name === "admin" ? client.db("admin") : db).command(doc),
+    command: (name, doc) => (name === "target" ? db : client.db(name)).command(doc),
   };
 
   return {
@@ -114,6 +118,7 @@ export async function openRs0(prefix: string): Promise<Rs0> {
     client,
     db,
     sent,
+    calls,
     writesSent: () => sent.filter((name) => !READS.has(name)),
     async run(argv, hooks = {}) {
       let stdout = "";

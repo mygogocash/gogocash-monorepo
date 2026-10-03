@@ -17,10 +17,11 @@
  * change it did not make.
  */
 
-import type { Counts, Step, StepContext, VerifyResult } from "../types.ts";
+import type { CommandReply, Counts, Step, StepContext, VerifyResult } from "../types.ts";
 
-const TARGET_MIN_RETENTION_HOURS = 72;
-const TARGET_IMAGES_EXPIRE_AFTER_SECONDS = 259200;
+/** The G5 targets, shared with the read-only oplog-window check. */
+export const TARGET_MIN_RETENTION_HOURS = 72;
+export const TARGET_IMAGES_EXPIRE_AFTER_SECONDS = 259200;
 
 export type OplogRetentionChange =
   | { setting: "oplogMinRetentionHours"; from: number; to: number }
@@ -54,11 +55,48 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * but ledger counts are whole numbers, so a fractional value halts the step for
  * a person to look at rather than being rounded into the record.
  */
-function hoursField(value: unknown, field: string): number {
+function hoursField(value: unknown, field: string, stepId: string): number {
   if (value === undefined) return 0;
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
-  throw new Error(`${field} is not a whole number of hours; the oplog-retention step halts.`);
+  throw new Error(`${field} is not a whole number of hours; the ${stepId} step halts.`);
 }
+
+/*
+ * Parsers for the three G5 settings, shared with the oplog-window check so
+ * both read them the same way. `stepId` names the step in the halt message.
+ */
+
+/** The minimum retention in effect now, from a `serverStatus` reply. */
+export function minRetentionHoursFrom(server: CommandReply, stepId: string): number {
+  const truncation = asRecord(server.oplogTruncation);
+  if (!truncation) {
+    throw new Error(`serverStatus has no oplogTruncation section; the ${stepId} step halts.`);
+  }
+  return hoursField(truncation.oplogMinRetentionHours, "serverStatus.oplogTruncation.oplogMinRetentionHours", stepId);
+}
+
+/** The `--oplogMinRetentionHours` startup value, from a `getCmdLineOpts` reply. */
+export function startupMinRetentionHoursFrom(cmdLine: CommandReply, stepId: string): number {
+  const storage = asRecord(asRecord(cmdLine.parsed)?.storage);
+  return hoursField(storage?.oplogMinRetentionHours, "getCmdLineOpts.parsed.storage.oplogMinRetentionHours", stepId);
+}
+
+/** Pre- and post-image expiry, from a `getClusterParameter: "changeStreamOptions"` reply. */
+export function imagesExpireAfterSecondsFrom(cluster: CommandReply, stepId: string): number | "off" {
+  const parameters = cluster.clusterParameters;
+  const changeStreamOptions = Array.isArray(parameters)
+    ? parameters.map(asRecord).find((parameter) => parameter?._id === "changeStreamOptions")
+    : undefined;
+  const expire = asRecord(changeStreamOptions?.preAndPostImages)?.expireAfterSeconds;
+  if (expire !== "off" && !(typeof expire === "number" && Number.isSafeInteger(expire) && expire > 0)) {
+    throw new Error(
+      `changeStreamOptions.preAndPostImages.expireAfterSeconds is neither "off" nor a positive integer; the ${stepId} step halts.`,
+    );
+  }
+  return expire;
+}
+
+const STEP_ID = "oplog-retention";
 
 async function readState(ctx: StepContext): Promise<RetentionState> {
   const status = await ctx.db.command("admin", { replSetGetStatus: 1 });
@@ -72,40 +110,20 @@ async function readState(ctx: StepContext): Promise<RetentionState> {
     );
   }
 
-  const server = await ctx.db.command("admin", { serverStatus: 1 });
-  const truncation = asRecord(server.oplogTruncation);
-  if (!truncation) {
-    throw new Error("serverStatus has no oplogTruncation section; the oplog-retention step halts.");
-  }
-  const minRetentionHours = hoursField(
-    truncation.oplogMinRetentionHours,
-    "serverStatus.oplogTruncation.oplogMinRetentionHours",
+  const minRetentionHours = minRetentionHoursFrom(await ctx.db.command("admin", { serverStatus: 1 }), STEP_ID);
+  const startupMinRetentionHours = startupMinRetentionHoursFrom(
+    await ctx.db.command("admin", { getCmdLineOpts: 1 }),
+    STEP_ID,
   );
-
-  const cmdLine = await ctx.db.command("admin", { getCmdLineOpts: 1 });
-  const storage = asRecord(asRecord(cmdLine.parsed)?.storage);
-  const startupMinRetentionHours = hoursField(
-    storage?.oplogMinRetentionHours,
-    "getCmdLineOpts.parsed.storage.oplogMinRetentionHours",
+  const imagesExpireAfterSeconds = imagesExpireAfterSecondsFrom(
+    await ctx.db.command("admin", { getClusterParameter: "changeStreamOptions" }),
+    STEP_ID,
   );
-
-  const cluster = await ctx.db.command("admin", { getClusterParameter: "changeStreamOptions" });
-  const parameters = cluster.clusterParameters;
-  const changeStreamOptions = Array.isArray(parameters)
-    ? parameters.map(asRecord).find((parameter) => parameter?._id === "changeStreamOptions")
-    : undefined;
-  const expire = asRecord(changeStreamOptions?.preAndPostImages)?.expireAfterSeconds;
-  if (expire !== "off" && !(typeof expire === "number" && Number.isSafeInteger(expire) && expire > 0)) {
-    throw new Error(
-      "changeStreamOptions.preAndPostImages.expireAfterSeconds is neither \"off\" nor a positive integer; the oplog-retention step halts.",
-    );
-  }
-
-  return { minRetentionHours, startupMinRetentionHours, imagesExpireAfterSeconds: expire };
+  return { minRetentionHours, startupMinRetentionHours, imagesExpireAfterSeconds };
 }
 
 export const oplogRetention: Step<OplogRetentionPlan> = {
-  id: "oplog-retention",
+  id: STEP_ID,
   version: 1,
   summary: `G5: set the oplog minimum retention to ${TARGET_MIN_RETENTION_HOURS} h (replSetResizeOplog) and pre/post-image expiry to ${TARGET_IMAGES_EXPIRE_AFTER_SECONDS} s (setClusterParameter).`,
 

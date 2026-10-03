@@ -6,7 +6,7 @@
   "description": "Digest-gated runner for Gate-2 MongoDB steps (#3042). Dry-run by default; apply needs a fresh plan digest and a G4 drill PASS. Prints names, counts and digests, never document values or connection strings.",
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "test:rs0": "node --test test/rs0/*.rs0.test.ts",
+    "test:rs0": "node --test --test-concurrency=1 test/rs0/*.rs0.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
