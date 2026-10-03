@@ -777,7 +777,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_link -directory_page -preview_url -tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -shop_now_url -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
+        '-tracking_link -directory_page -preview_url -app_deeplink -tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -shop_now_url -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
       );
     });
 
@@ -5869,7 +5869,7 @@ describe('OfferService', () => {
   describe('public responses never carry a raw partner link (#3130)', () => {
     const RAW_LINK = /invl\.(me|us)|invol\.co/;
     const RAW_LINK_KEY =
-      /"(tracking_link|directory_page|preview_url|destination_url|trackingLink)"/;
+      /"(tracking_link|directory_page|preview_url|destination_url|trackingLink|shop_now_url|app_deeplink)"/;
     const NOW = new Date('2026-07-15T12:00:00.000Z');
     const offerId = new Types.ObjectId().toHexString();
 
@@ -5888,6 +5888,9 @@ describe('OfferService', () => {
         directory_page: 'https://invl.us/y',
         // Admin-created rows copy the affiliate link into preview_url.
         preview_url: 'https://invol.co/z',
+        shop_now_url: 'https://invl.me/shop',
+        // Admin-writable to any URL, so a pasted partner link must not leak.
+        app_deeplink: 'https://invl.me/app',
       };
     }
 
