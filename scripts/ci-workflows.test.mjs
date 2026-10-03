@@ -148,6 +148,7 @@ const MYCASHBACK_LINK_WRITERS = [
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
+const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -177,6 +178,7 @@ const ACTIVE_DEPOT = [
   VERIFY,
   DRILL,
   CAPTURE_PROBES,
+  MIGRATION_CENSUS,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -833,6 +835,414 @@ test('a change to the register notice rows runs the app pin that checks them', (
     /^\s+touched '\^docs\/migration\/notice-section6\\\.json\$' && APP=1$/m,
     'pre-push must run the app tests for docs/migration/notice-section6.json',
   );
+});
+
+test('the D0 census engine tests run in CI delivery and in pre-push (#3029)', () => {
+  // The census reads restored production archives once G1 and G2 pass, so its
+  // value-free reporter and every scan counter must stay under test. It imports
+  // packages/data-model (walker, archive reader), packages/money (float
+  // classifier), packages/db (validateContract, the code contracts), the money
+  // field inventory and, in the uniqueness parity test, the mycashback link
+  // resolver by relative path, so a change to any of them must re-run it too.
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(
+    manifest.scripts['test:migration-scripts'],
+    'node --test scripts/migration/test/*.test.mjs',
+  );
+
+  const ci = read(CI);
+  assert.match(jobBlock(ci, 'delivery'), /- run: npm run test:migration-scripts/);
+  const filters = stripComments(ci);
+  const deliveryFilter = filters.slice(
+    filters.indexOf('\n            delivery:'),
+    filters.indexOf('\n            workflows:', filters.indexOf('\n            delivery:')),
+  );
+  for (const path of [
+    'scripts/**',
+    'packages/data-model/**',
+    'packages/money/**',
+    'packages/db/**',
+    'apps/api/scripts/money-field-inventory.ts',
+    'apps/api/src/user/mycashback-link.ts',
+  ]) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
+      `${path} must trigger the delivery job that runs the census tests`,
+    );
+  }
+
+  const prePush = stripComments(read(PRE_PUSH));
+  assert.match(prePush, /^MIGRATION_SCRIPTS=0$/m);
+  for (const pattern of [
+    "touched '^scripts/migration/' && MIGRATION_SCRIPTS=1",
+    "touched '^packages/data-model/' && MIGRATION_SCRIPTS=1",
+    "touched '^packages/money/' && MIGRATION_SCRIPTS=1",
+    "touched '^packages/db/' && MIGRATION_SCRIPTS=1",
+    "touched '^apps/api/scripts/money-field-inventory\\.ts$' && MIGRATION_SCRIPTS=1",
+    "touched '^apps/api/src/user/mycashback-link\\.ts$' && MIGRATION_SCRIPTS=1",
+    'touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1',
+  ]) {
+    assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
+  const gate = prePush.slice(prePush.indexOf('if [ "$MIGRATION_SCRIPTS" = 1 ]; then'));
+  assert.match(
+    gate.slice(0, gate.indexOf('\nfi')),
+    /run '[^']+' npm run test:migration-scripts/,
+    'pre-push must run the census tests when their inputs change',
+  );
+});
+
+const CENSUS_LEDGER_STEP_IDS = ['g1-processor-transfer-update', 'g2-branch-protection', 'decision-1-d0-timing'];
+const workflowSteps = (body) =>
+  body
+    .split('\n      - name: ')
+    .slice(1)
+    .map((chunk) => ({ name: chunk.slice(0, chunk.indexOf('\n')), text: chunk }));
+// workflowStepScript wants `run:` right after the name; census steps also
+// carry `id:` and `if:`, so read the run block wherever it sits in the step.
+const censusStepScript = (body, stepName) => {
+  const step = workflowSteps(body).find((s) => s.name === stepName);
+  assert.ok(step, `missing census step: ${stepName}`);
+  const lines = step.text.split('\n');
+  const runAt = lines.indexOf('        run: |');
+  assert.notEqual(runAt, -1, `${stepName} must be a shell run step`);
+  const script = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line !== '' && !line.startsWith('          ')) break;
+    script.push(line.slice(10));
+  }
+  return script.join('\n');
+};
+
+test('the migration census workflow is dispatch-only and waits on the G1, G2 and decision-1 ledger (#3029)', () => {
+  // The census reads a restored production archive. It is written and pinned
+  // now but never dispatched before G1 (#3031), G2 (#2785) and decision 1
+  // (#3036) are ledgered, so no schedule, push or PR trigger may reach it,
+  // and the dispatcher must type the acknowledgement.
+  const census = read(MIGRATION_CENSUS);
+  const source = stripComments(census);
+  const on = /^on:\n((?: {2,}.*\n|\n)+)/m.exec(source);
+  assert.ok(on, 'the census workflow must declare its triggers');
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
+    ['workflow_dispatch'],
+    'workflow_dispatch must be the only trigger',
+  );
+  for (const input of ['archive_key', 'main_sha', 'ledger_ack']) {
+    assert.match(
+      on[1],
+      new RegExp(`^ {6}${input}:\\n(?: {8}.*\\n)*? {8}required: true\\n`, 'm'),
+      `${input} must be a required input`,
+    );
+  }
+  assert.match(source, /^ {2}LEDGER_ACK_PHRASE: G1 G2 decision-1 ledgered$/m);
+  // The typed acknowledgement is the second factor; the first is a signed
+  // ledger entry per gate, by these step ids, which the runbook documents.
+  assert.match(
+    source,
+    /^ {2}LEDGER_STEP_IDS: g1-processor-transfer-update g2-branch-protection decision-1-d0-timing$/m,
+  );
+  const runbook = read('docs/migration/census.md');
+  for (const id of CENSUS_LEDGER_STEP_IDS) {
+    assert.ok(runbook.includes(`\`${id}\``), `docs/migration/census.md must document the ${id} ledger step id`);
+  }
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `migration-census\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `MONGO_BACKUP_R2_\*` \|$/m,
+    'the workflows README must list the census workflow, its trigger and its secrets',
+  );
+  assert.match(source, /^permissions:\n {2}contents: read\n(?!\s{2}\S)/m);
+  assert.doesNotMatch(source, /:\s*write\b/, 'the census needs no write permission');
+  assert.match(source, /concurrency:\s*\n\s*group: migration-census\s*\n\s*cancel-in-progress: false/);
+  assert.match(source, /^ {4}timeout-minutes: \d+$/m);
+
+  const steps = workflowSteps(census);
+  const guard = censusStepScript(census, steps[0].name);
+  assert.equal(steps[0].name, 'Guard the dispatch inputs');
+  assert.match(guard, /"\$GITHUB_REF" != "refs\/heads\/main"/);
+  assert.match(guard, /"\$LEDGER_ACK" != "\$LEDGER_ACK_PHRASE"/);
+  assert.match(guard, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(guard, /archive\\\\\.gz\$/);
+  // Inputs reach scripts through env only: a ${{ inputs.* }} inside run is
+  // script injection.
+  for (const step of steps) {
+    const run = step.text.slice(step.text.indexOf('        run: |'));
+    if (step.text.includes('        run: |')) {
+      assert.doesNotMatch(run, /\$\{\{\s*(?:inputs|github\.event)\./, `${step.name} interpolates an input`);
+    }
+  }
+  assert.ok(
+    census.split('\n').every((line) => !/^ {6}- (?!name: )/.test(line)),
+    'every census step must be named, so the step contracts below can find it',
+  );
+});
+
+test('the census workflow runs the tripwires and the ledger gate at the pinned main SHA before a minimal --ignore-scripts install', () => {
+  // Plan §2.3: any job that installs next to a restored archive first runs
+  // check:hidden-code:branches and check:provenance, then npm ci
+  // --ignore-scripts from a pinned main SHA. The ledger gate and the census
+  // argument check also run before the archive is fetched, and only the
+  // census's own closure is installed.
+  const raw = read(MIGRATION_CENSUS);
+  const census = stripComments(raw);
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(census, /ref: \$\{\{ inputs\.main_sha \}\}/);
+  assert.match(census, /fetch-depth: 0/);
+  assert.match(census, /persist-credentials: false/);
+  const order = [
+    ['Guard the dispatch inputs', '"$LEDGER_ACK" != "$LEDGER_ACK_PHRASE"'],
+    ['Prove the pinned SHA is on main', 'git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main'],
+    ['Scan every branch for hidden code', manifest.scripts['check:hidden-code:branches']],
+    ['Verify lane commit provenance', manifest.scripts['check:provenance']],
+    ['Require the signed G1, G2 and decision-1 ledger entries', 'node scripts/check-migration-ledger.mjs'],
+    ['Install only the census dependency closure', 'npm ci --ignore-scripts'],
+    ['Check the census arguments at the pinned SHA', 'node scripts/migration/census.mjs --check-args'],
+    ['Fetch the archive and verify its checksum', 'aws s3 cp'],
+    ['Read the archive prelude and pick the mongod image', 'node packages/data-model/bin/archive-meta.ts'],
+    ['Start mongod with the TTL monitor off, off the network', 'docker run'],
+    ['Restore the archive into the disconnected mongod', 'mongorestore'],
+    ['Run the census', 'node scripts/migration/census.mjs'],
+  ];
+  const names = workflowSteps(raw).map((step) => step.name);
+  let last = -1;
+  for (const [name, marker] of order) {
+    const at = names.indexOf(name);
+    assert.ok(at > last, `${name} must be a step after the one before it`);
+    assert.ok(censusStepScript(raw, name).includes(marker), `${name} must run ${marker}`);
+    last = at;
+  }
+  // The tripwires run with node alone, exactly as package.json defines them,
+  // so no npm configuration from the checkout loads before they pass.
+  assert.equal(manifest.scripts['check:hidden-code:branches'], 'node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/');
+  assert.equal(manifest.scripts['check:provenance'], 'node scripts/check-commit-provenance.mjs');
+  assert.match(census, /PROVENANCE_EVENT: workflow_dispatch/);
+
+  const install = censusStepScript(read(MIGRATION_CENSUS), 'Install only the census dependency closure');
+  assert.match(
+    install,
+    /npm ci --ignore-scripts --omit=dev --no-audit --no-fund \\\n\s+--workspace @gogocash\/data-model --workspace @gogocash\/db\n/,
+  );
+  assert.doesNotMatch(install, /include-workspace-root/);
+  const lock = JSON.parse(read('package-lock.json'));
+  const closure = {};
+  for (const name of ['bson', 'ajv', 'fast-deep-equal', 'fast-uri', 'json-schema-traverse', 'require-from-string']) {
+    closure[name] = lock.packages[`node_modules/${name}`].version;
+    assert.ok(
+      install.includes(`"${name}": "${closure[name]}"`),
+      `the install must pin ${name}@${closure[name]} from the lockfile`,
+    );
+  }
+  assert.equal(closure.bson, '7.3.1');
+  assert.deepEqual(lock.packages['packages/data-model'].dependencies, { bson: closure.bson });
+  assert.deepEqual(lock.packages['packages/db'].dependencies, { ajv: closure.ajv });
+  assert.doesNotMatch(census, /\bcurl\b|\bwget\b/, 'the census downloads no tool');
+});
+
+test('the census workflow gives MONGO_BACKUP_R2_* to the fetch step only', () => {
+  const census = read(MIGRATION_CENSUS);
+  const steps = workflowSteps(census);
+  const withSecrets = steps.filter((step) => step.text.includes('secrets.MONGO_BACKUP_R2_'));
+  assert.deepEqual(withSecrets.map((step) => step.name), ['Fetch the archive and verify its checksum']);
+  const beforeSteps = census.slice(0, census.indexOf('\n    steps:'));
+  assert.doesNotMatch(beforeSteps, /secrets\./, 'no workflow- or job-level secret');
+  assert.match(withSecrets[0].text, /grep -Eq '\^\[0-9a-f\]\{64\}\$'/);
+  assert.match(withSecrets[0].text, /sha256sum/);
+});
+
+test('the census ledger gate needs a signed PASS entry for each of G1, G2 and decision 1, and fails closed', () => {
+  // The step runs the real ledger signature checker first; its own tests are
+  // scripts/check-migration-ledger.test.mjs, so here a stand-in exits with a
+  // chosen code and the step's id check runs over a temporary ledger.
+  const raw = read(MIGRATION_CENSUS);
+  const script = censusStepScript(raw, 'Require the signed G1, G2 and decision-1 ledger entries');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.match(script, /^node scripts\/check-migration-ledger\.mjs$/m);
+  const ids = /^ {2}LEDGER_STEP_IDS: (.+)$/m.exec(stripComments(raw))?.[1].trim() ?? '';
+  assert.deepEqual(ids.split(' '), CENSUS_LEDGER_STEP_IDS);
+
+  const root = mkdtempSync(join(tmpdir(), 'census-ledger-gate-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    writeFileSync(
+      join(root, 'scripts', 'check-migration-ledger.mjs'),
+      'process.exit(Number(process.env.LEDGER_CHECK_EXIT ?? 0));\n',
+    );
+    const entries = join(root, 'docs', 'migration', 'ledger', 'entries');
+    const gate = (files, env = {}) => {
+      rmSync(entries, { recursive: true, force: true });
+      mkdirSync(entries, { recursive: true });
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(entries, name), text);
+      return spawnSync('bash', ['-c', script], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', LEDGER_STEP_IDS: ids, ...env },
+      });
+    };
+    const entry = (stepId, result) =>
+      [
+        '---',
+        `step_id: ${stepId}`,
+        'environment: production',
+        'plan_digest: none',
+        'operator: founder',
+        'approver: founder',
+        'approval_quote: "approved"',
+        'approved_at: 2026-12-01T00:00:00Z',
+        'pre_counts: none',
+        'post_counts: none',
+        'run_id: dashboard',
+        `result: ${result}`,
+        '---',
+        '',
+        'Recorded.',
+        '',
+      ].join('\n');
+    const ledger = (stepIds, { unsigned = [], results = {} } = {}) => {
+      const files = {};
+      for (const id of stepIds) {
+        files[`2026-12-01-${id}.md`] = entry(id, results[id] ?? 'PASS');
+        if (!unsigned.includes(id)) files[`2026-12-01-${id}.md.sig`] = 'signature\n';
+      }
+      return files;
+    };
+
+    let result = gate(ledger(CENSUS_LEDGER_STEP_IDS));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^ledger: signed PASS entries for /m);
+
+    result = gate({});
+    assert.equal(result.status, 1, 'an empty ledger must fail closed');
+    assert.match(result.stderr, new RegExp(`step id\\(s\\): ${CENSUS_LEDGER_STEP_IDS.join(', ')}$`, 'm'));
+
+    for (const id of CENSUS_LEDGER_STEP_IDS) {
+      result = gate(ledger(CENSUS_LEDGER_STEP_IDS.filter((other) => other !== id)));
+      assert.equal(result.status, 1, `${id} missing`);
+      assert.match(result.stderr, new RegExp(`step id\\(s\\): ${escapeRegExp(id)}$`, 'm'));
+      result = gate(ledger(CENSUS_LEDGER_STEP_IDS, { unsigned: [id] }));
+      assert.equal(result.status, 1, `${id} unsigned`);
+      result = gate(ledger(CENSUS_LEDGER_STEP_IDS, { results: { [id]: 'FAIL' } }));
+      assert.equal(result.status, 1, `${id} FAIL`);
+    }
+
+    // A failed or unverifiable signature check stops the step first.
+    for (const code of ['1', '2']) {
+      result = gate(ledger(CENSUS_LEDGER_STEP_IDS), { LEDGER_CHECK_EXIT: code });
+      assert.equal(result.status, Number(code), `checker exit ${code}`);
+      assert.doesNotMatch(result.stdout, /ledger: signed PASS/);
+    }
+    result = gate(ledger(CENSUS_LEDGER_STEP_IDS), { LEDGER_STEP_IDS: '' });
+    assert.equal(result.status, 1, 'no configured step ids must fail closed');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the census workflow checks its exact census arguments with the pinned census.mjs before the fetch', () => {
+  // A dispatch whose census invocation the pinned census.mjs would refuse (a
+  // bad --source, an --out it will not write) stops before production bytes
+  // are fetched. Both steps must pass the same arguments.
+  const raw = read(MIGRATION_CENSUS);
+  const argsOf = (stepName) => {
+    const script = censusStepScript(raw, stepName);
+    const at = script.indexOf('node scripts/migration/census.mjs');
+    assert.notEqual(at, -1, `${stepName} must run the census CLI`);
+    const lines = [];
+    for (const line of script.slice(at).split('\n')) {
+      lines.push(line.replace(/\\\s*$/, ''));
+      if (!/\\\s*$/.test(line)) break;
+    }
+    return lines.join(' ').split(/\s+/).filter(Boolean).slice(2);
+  };
+  const checked = argsOf('Check the census arguments at the pinned SHA');
+  const run = argsOf('Run the census');
+  assert.equal(checked[0], '--check-args');
+  assert.deepEqual(checked.slice(1), run, 'the check must pass exactly the arguments of the census run');
+  assert.deepEqual(run, [
+    '--archive',
+    '"$CENSUS_WORK_DIR/backup.archive.gz"',
+    '--expect-db',
+    '"$CENSUS_EXPECT_DB"',
+    '--source',
+    '"$CENSUS_SOURCE"',
+    '--out',
+    '"$CENSUS_OUT_DIR"',
+  ]);
+  assert.match(stripComments(raw), /^ {2}CENSUS_SOURCE: live$/m);
+  assert.match(censusStepScript(raw, 'Check the census arguments at the pinned SHA'), /^set -euo pipefail$/m);
+  const names = workflowSteps(raw).map((step) => step.name);
+  assert.ok(
+    names.indexOf('Check the census arguments at the pinned SHA') <
+      names.indexOf('Fetch the archive and verify its checksum'),
+    'the argument check must run before the fetch',
+  );
+});
+
+test('the census workflow restores and saves no package-manager cache', () => {
+  const raw = read(MIGRATION_CENSUS);
+  const setup = workflowSteps(raw).find((step) => step.name === 'Set up Node');
+  assert.ok(setup, 'missing census step: Set up Node');
+  assert.match(
+    setup.text,
+    /^ {8}uses: actions\/setup-node@[0-9a-f]{40} # v[0-9.]+\n {8}with:\n(?: {10}.*\n)*? {10}package-manager-cache: false\n/m,
+  );
+  assert.doesNotMatch(stripComments(raw), /^\s+cache:/m, 'no setup-node cache input');
+  assert.doesNotMatch(raw, /actions\/cache@/, 'no cache action');
+});
+
+test('the census workflow picks mongod by the archive prelude server_version and fails closed', () => {
+  // The census mongod must run the archive's own server version (plan §3).
+  // Only 8.0.28 is proven; any other prelude version stops the job.
+  const census = stripComments(read(MIGRATION_CENSUS));
+  const script = censusStepScript(read(MIGRATION_CENSUS), 'Read the archive prelude and pick the mongod image');
+  assert.match(script, /node packages\/data-model\/bin\/archive-meta\.ts/);
+  assert.match(script, /server_version/);
+  const arms = [...script.matchAll(/^\s+([^\s)]+)\) image="([^"]+)"/gm)].map((match) => [match[1], match[2]]);
+  const e2e = /image: (mongo:8\.0\.28@sha256:[0-9a-f]{64})/.exec(read(E2E_COMPOSE));
+  assert.ok(e2e, 'docker-compose.e2e.yml pins mongo:8.0.28 by digest');
+  assert.deepEqual(arms, [['8.0.28', e2e[1]]]);
+  assert.match(script, /^\s+\*\)\n\s+echo "::error::[^\n]+"\n\s+exit 1/m);
+  assert.doesNotMatch(census, /mongo:[0-9.]+(?!@sha256:)[\s"]/, 'every mongod image is pinned by digest');
+});
+
+test('the census mongod runs with the TTL monitor off, asserted, off the network, and leaves no volume', () => {
+  const census = read(MIGRATION_CENSUS);
+  const start = censusStepScript(census, 'Start mongod with the TTL monitor off, off the network');
+  assert.match(start, /--setParameter ttlMonitorEnabled=false/);
+  assert.match(start, /getParameter: 1, ttlMonitorEnabled: 1/);
+  assert.match(start, /if \[ "\$ttl" != "false" \]; then/);
+  assert.match(start, /docker network disconnect bridge "\$container"/);
+  assert.doesNotMatch(start, /--publish|\s-p\s+\d/, 'the census mongod publishes no port');
+  assert.ok(
+    start.indexOf('docker network disconnect bridge') < start.indexOf('getParameter'),
+    'the network goes before anything else talks to mongod',
+  );
+  const restore = censusStepScript(census, 'Restore the archive into the disconnected mongod');
+  assert.match(restore, /docker exec "\$MONGO_CONTAINER_NAME" mongorestore/);
+  assert.doesNotMatch(
+    restore,
+    /\b(?:cat|tail|head|less)\b[^|\n]*(?:restore\.log|\$log\b)/,
+    'mongorestore logs can quote values, so they are never printed',
+  );
+  const cleanup = censusStepScript(census, 'Shred the archive and remove the mongod with its volumes');
+  assert.match(census, /- name: Shred the archive and remove the mongod with its volumes\n\s+if: \$\{\{ always\(\) \}\}/);
+  assert.match(cleanup, /docker rm -f -v "\$MONGO_CONTAINER_NAME"/);
+  assert.match(cleanup, /shred -u/);
+});
+
+test('the census workflow summary and artifact are value-free', () => {
+  const census = read(MIGRATION_CENSUS);
+  const summary = censusStepScript(census, 'Census summary');
+  assert.match(census, /- name: Census summary\n\s+if: \$\{\{ always\(\) \}\}/);
+  assert.doesNotMatch(summary, /census\.(?:json|md)|restore\.log|archive-meta|\bcat\b|\bjq\b/);
+  for (const line of summary.split('\n').filter((l) => l.trim().startsWith('echo '))) {
+    assert.match(line.trim(), /^echo "[^"$`]*(?:\$\{[A-Z_]+(?::-n\/a)?\}[^"$`]*)*"$/, `unexpected summary line: ${line}`);
+  }
+  const counts = censusStepScript(census, 'Run the census');
+  assert.match(counts, /--source "\$CENSUS_SOURCE"/);
+  assert.match(counts, /--out "\$CENSUS_OUT_DIR"/);
+  assert.match(census, /retention-days: 7/);
+  assert.match(census, /path: \/tmp\/census-out\//);
 });
 
 test('the security rotation contract runs in a gate, not only by hand', () => {
