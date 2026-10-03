@@ -27,6 +27,13 @@ export class ApiError extends Error {
    */
   public readonly remediation?: string;
 
+  /**
+   * The validated coded extras of a Solana rail refusal (contract v0 §7):
+   * the active withdrawal to jump to, the amount bounds, the unavailable
+   * reason. Set only for `SOLANA_*` codes and only with allowlisted fields.
+   */
+  public readonly details?: ApiErrorDetails;
+
   constructor(
     message: string,
     public readonly status: number,
@@ -49,14 +56,81 @@ export class ApiError extends Error {
      * failed" with nothing saying whether the device was offline, DNS failed,
      * or the request was malformed (GH #1374).
      */
-    options?: { cause?: unknown; remediation?: string },
+    options?: {
+      cause?: unknown;
+      remediation?: string;
+      details?: ApiErrorDetails;
+    },
   ) {
     super(message, options);
     this.name = "ApiError";
     if (options?.remediation !== undefined) {
       this.remediation = options.remediation;
     }
+    if (options?.details !== undefined) {
+      this.details = options.details;
+    }
   }
+}
+
+export type ApiErrorDetailName =
+  | "reason"
+  | "min_payout_atomic"
+  | "max_payout_atomic"
+  | "active_withdrawal_id"
+  | "withdrawal_id"
+  | "unavailable_reason";
+
+export type ApiErrorDetails = Readonly<
+  Partial<Record<ApiErrorDetailName, string>>
+>;
+
+const SOLANA_ERROR_REASONS = new Set([
+  "invalid_amount",
+  "fee_exceeds_amount",
+  "exceeds_u64",
+  "below_minimum",
+  "above_maximum",
+  "consent_address_mismatch",
+  "consent_message_mismatch",
+  "consent_signature_invalid",
+  "consent_already_used",
+  "consent_expired",
+]);
+const SOLANA_ATOMIC_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
+const SOLANA_ID_PATTERN = /^[0-9a-f]{24}$/;
+const SOLANA_ERROR_DETAIL_RULES: Readonly<
+  Record<ApiErrorDetailName, (value: string) => boolean>
+> = {
+  reason: (value) => SOLANA_ERROR_REASONS.has(value),
+  min_payout_atomic: (value) => SOLANA_ATOMIC_PATTERN.test(value),
+  max_payout_atomic: (value) => SOLANA_ATOMIC_PATTERN.test(value),
+  active_withdrawal_id: (value) => SOLANA_ID_PATTERN.test(value),
+  withdrawal_id: (value) => SOLANA_ID_PATTERN.test(value),
+  unavailable_reason: (value) =>
+    value === "disabled" || value === "paused" || value === "maintenance",
+};
+
+/**
+ * Contract v0 §7: re-validate the server's per-code extras, as its filter
+ * does, and copy only the allowlisted names. Anything else is dropped.
+ */
+function readSolanaErrorDetails(
+  code: string | undefined,
+  responseBody: unknown,
+): ApiErrorDetails | undefined {
+  if (!code?.startsWith("SOLANA_")) return undefined;
+  const body = readObjectBody(responseBody);
+  if (!body) return undefined;
+  const details: Partial<Record<ApiErrorDetailName, string>> = {};
+  for (const [name, isValid] of Object.entries(SOLANA_ERROR_DETAIL_RULES) as [
+    ApiErrorDetailName,
+    (value: string) => boolean,
+  ][]) {
+    const value = body[name];
+    if (typeof value === "string" && isValid(value)) details[name] = value;
+  }
+  return Object.keys(details).length > 0 ? details : undefined;
 }
 
 const SAFE_API_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -678,17 +752,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         const remediation = sessionInvalidationFailed
           ? undefined
           : readSafeRemediation(responseBody);
+        const errorCode = sessionInvalidationFailed
+          ? "SESSION_TEARDOWN_FAILED"
+          : readSafeApiErrorCode(responseBody);
+        const details = readSolanaErrorDetails(errorCode, responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
             : errorMessage,
           response.status,
-          sessionInvalidationFailed
-            ? "SESSION_TEARDOWN_FAILED"
-            : readSafeApiErrorCode(responseBody),
+          errorCode,
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
-          remediation !== undefined ? { remediation } : undefined,
+          remediation !== undefined || details !== undefined
+            ? {
+                ...(remediation !== undefined ? { remediation } : {}),
+                ...(details !== undefined ? { details } : {}),
+              }
+            : undefined,
         );
       }
 
