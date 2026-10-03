@@ -2,6 +2,7 @@ import {
   isPayoutCorrectionField,
   normalizePayoutCorrectionFields,
   PAYOUT_CORRECTION_FIELDS,
+  payoutCorrectionSatisfiedBy,
 } from './payout-detail-correction';
 
 describe('payout detail correction fields', () => {
@@ -36,5 +37,50 @@ describe('payout detail correction fields', () => {
     expect(normalizePayoutCorrectionFields(undefined)).toEqual([]);
     expect(normalizePayoutCorrectionFields('')).toEqual([]);
     expect(normalizePayoutCorrectionFields('amount_net')).toEqual([]);
+  });
+});
+
+// #3113: one rule for the correction endpoint and the payout-method editor.
+describe('payoutCorrectionSatisfiedBy', () => {
+  const row = {
+    account_number: '0000000001',
+    account_name: 'Kanapuchr',
+    bank_name: 'Krungthai',
+  };
+  const next = (over: Partial<typeof row> = {}) => ({ ...row, ...over });
+
+  it('payoutCorrectionSatisfiedBy > given no named field > then the account number must change', () => {
+    expect(payoutCorrectionSatisfiedBy(row, next())).toBe(false);
+    expect(
+      payoutCorrectionSatisfiedBy(row, next({ account_name: 'Other' })),
+    ).toBe(false);
+    expect(
+      payoutCorrectionSatisfiedBy(row, next({ account_number: '1234567890' })),
+    ).toBe(true);
+  });
+
+  it('payoutCorrectionSatisfiedBy > given the same number with separators > then it is not a change', () => {
+    expect(
+      payoutCorrectionSatisfiedBy(
+        row,
+        next({ account_number: ' 000-000 0001 ' }),
+      ),
+    ).toBe(false);
+  });
+
+  it('payoutCorrectionSatisfiedBy > given several named fields > then every one must change', () => {
+    const flagged = {
+      ...row,
+      payout_correction_fields: ['account_name', 'bank_name'],
+    };
+    expect(
+      payoutCorrectionSatisfiedBy(flagged, next({ account_name: 'Other' })),
+    ).toBe(false);
+    expect(
+      payoutCorrectionSatisfiedBy(
+        flagged,
+        next({ account_name: 'Other', bank_name: 'KBank' }),
+      ),
+    ).toBe(true);
   });
 });

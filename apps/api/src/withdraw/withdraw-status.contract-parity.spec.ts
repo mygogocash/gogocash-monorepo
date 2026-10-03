@@ -146,6 +146,28 @@ describe('withdraw status downstream consumers agree with the source of truth', 
     ).toBe(false);
   });
 
+  it('isAllowedWithdrawStatusTransition > given a returned transfer (#3113) > then only a confirmed bank transfer can come back, and it stays returned', () => {
+    expect(isAllowedWithdrawStatusTransition('approved', 'returned')).toBe(
+      true,
+    );
+    for (const previous of [
+      'pending',
+      'awaiting_payout_details',
+      'rejected',
+      'paid',
+      'completed',
+    ]) {
+      expect(isAllowedWithdrawStatusTransition(previous, 'returned')).toBe(
+        false,
+      );
+    }
+    for (const next of WITHDRAW_ADMIN_SETTABLE_STATUSES) {
+      expect(isAllowedWithdrawStatusTransition('returned', next)).toBe(
+        next === 'returned',
+      );
+    }
+  });
+
   it('isAllowedWithdrawStatusTransition > given a legacy completed row > then it may only be normalised to approved, never released', () => {
     // Releasing a settled row to `rejected` would return its reservation to the
     // balance — money that already left, made withdrawable a second time.
@@ -192,6 +214,8 @@ describe('withdraw settled statuses match the shared contract', () => {
       'pending',
       'awaiting_payout_details',
       'rejected',
+      // #3113: a returned transfer is back in Available, never settled.
+      'returned',
       // Legacy padding and casing: both sides must trim BEFORE lowercasing.
       '  PAID  ',
       'Approved',

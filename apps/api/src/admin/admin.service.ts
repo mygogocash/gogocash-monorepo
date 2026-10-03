@@ -57,7 +57,13 @@ import {
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
 import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
-import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
+import {
+  AWAITING_PAYOUT_DETAILS,
+  WITHDRAW_RETURNED,
+  canonicalWithdrawStatus,
+  isReleasedWithdrawStatus,
+} from 'src/withdraw/withdraw-status';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
@@ -431,6 +437,12 @@ export class AdminService {
     // Member paid/rejected notices for bank transfers (#3113). Optional so a
     // context without NotificationModule still boots; AdminModule provides it.
     @Optional() private readonly telemetry?: WithdrawTelemetryService,
+    // Flags a saved payout method when a transfer to it comes back (#3113).
+    // Registered in AdminModule; optional only so positional test
+    // constructions keep compiling.
+    @Optional()
+    @InjectModel(WithdrawMethod.name)
+    private readonly withdrawMethodModel?: Model<WithdrawMethod>,
   ) {}
 
   private async surfaceMediaCleanup<T>(
@@ -692,6 +704,40 @@ export class AdminService {
         );
       }
     }
+    // #3113, founder decision Q2 (2026-10-03): the bank sent a confirmed
+    // transfer back. Reason and evidence are checked here, before the upload
+    // and the transaction, like the rejection reason. The reason is
+    // admin-only; the member is told what to fix through the correction
+    // fields, which default to the account number.
+    let returnReason: string | undefined;
+    let returnCorrectionFields: string[] | undefined;
+    let returnCorrectionNote: string | undefined;
+    if (nextStatus === WITHDRAW_RETURNED) {
+      const raw = updateRequestWithdrawDto.return_reason;
+      if (typeof raw !== 'string' || !raw.trim()) {
+        throw new BadRequestException(
+          'A reason is required when marking a transfer as returned.',
+        );
+      }
+      returnReason = requireTrimmedString(raw, 500, 'return reason');
+      if (!file) {
+        throw new BadRequestException(
+          'Attach the bank evidence that the transfer was returned.',
+        );
+      }
+      const named = normalizePayoutCorrectionFields(
+        updateRequestWithdrawDto.payout_correction_fields,
+      );
+      returnCorrectionFields = named.length > 0 ? named : ['account_number'];
+      const rawNote = updateRequestWithdrawDto.payout_correction_note;
+      if (typeof rawNote === 'string' && rawNote.trim()) {
+        returnCorrectionNote = requireTrimmedString(
+          rawNote,
+          500,
+          'payout correction note',
+        );
+      }
+    }
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -699,11 +745,16 @@ export class AdminService {
       'admin actor label',
     );
     let slipFile: string | undefined;
+    let returnEvidenceFile: string | undefined;
     if (file) {
-      slipFile = await this.storedMediaService.upload(
+      const stored = await this.storedMediaService.upload(
         file,
         MEDIA_FOLDER.WITHDRAW_SLIPS,
       );
+      // A return's file is evidence of the RETURN. It never touches the
+      // payout slip, which stays immutable once attached.
+      if (nextStatus === WITHDRAW_RETURNED) returnEvidenceFile = stored;
+      else slipFile = stored;
     }
 
     let session: ClientSession | undefined;
@@ -715,6 +766,9 @@ export class AdminService {
     let companionStatusChanges = 0;
     // MyCashback leg of this request, for the member notice amount (#3113).
     let liveCompanionAmountTotal = 0;
+    // A returned -> returned replay commits nothing, so its upload is unused.
+    let returnEvidenceUnused = false;
+    let payoutMethodsFlagged = 0;
     let restoredCoupon:
       | { couponId: string; code?: string | null; dailyCheckin: boolean }
       | undefined;
@@ -732,6 +786,8 @@ export class AdminService {
         slipChanged = false;
         companionStatusChanges = 0;
         liveCompanionAmountTotal = 0;
+        returnEvidenceUnused = false;
+        payoutMethodsFlagged = 0;
         restoredCoupon = undefined;
         skippedCouponRestore = undefined;
 
@@ -814,6 +870,7 @@ export class AdminService {
         }
 
         if (!statusChanged && !slipFile && !payoutCorrectionFields) {
+          returnEvidenceUnused = Boolean(returnEvidenceFile);
           updated = existing;
           return;
         }
@@ -837,6 +894,25 @@ export class AdminService {
           });
           if (ready.ok === false) {
             throw dualPayoutIncompleteConflict(ready);
+          }
+          // Full refund (#3113): the MyCashback half must come back with the
+          // GoGoCash half. A live half still reserved in any other status
+          // would not match the companion update below and would stay
+          // reserved, leaving the member short by its amount, so the return
+          // is refused before any write. A half already released (rejected or
+          // returned) holds no money and is left as it is.
+          if (
+            nextStatus === WITHDRAW_RETURNED &&
+            liveCompanions.some((row) => {
+              const status = canonicalWithdrawStatus(row.status);
+              return (
+                status !== previousStatus && !isReleasedWithdrawStatus(status)
+              );
+            })
+          ) {
+            throw new ConflictException(
+              'The MyCashback half of this withdrawal is not in the same state as the GoGoCash half, so it cannot be returned with it. Nothing was changed.',
+            );
           }
         }
 
@@ -876,6 +952,20 @@ export class AdminService {
                     payout_correction_requested_by: actorId,
                     ...(payoutCorrectionNote
                       ? { payout_correction_note: payoutCorrectionNote }
+                      : {}),
+                  }
+                : {}),
+              ...(statusChanged && nextStatus === WITHDRAW_RETURNED
+                ? {
+                    returned_at: new Date(),
+                    returned_by: actorId,
+                    return_reason: returnReason,
+                    return_evidence_file: returnEvidenceFile,
+                    payout_correction_fields: returnCorrectionFields,
+                    payout_correction_requested_at: new Date(),
+                    payout_correction_requested_by: actorId,
+                    ...(returnCorrectionNote
+                      ? { payout_correction_note: returnCorrectionNote }
                       : {}),
                   }
                 : {}),
@@ -926,9 +1016,28 @@ export class AdminService {
           if (settled.ok === false) {
             throw dualPayoutIncompleteConflict(settled);
           }
+          if (nextStatus === WITHDRAW_RETURNED) {
+            // Every half still reserved was checked to be in the parent's
+            // status above; each must also have been written. Fail closed; the
+            // transaction undoes the parent's write.
+            const reservedCompanions = liveCompanions.filter(
+              (row) => canonicalWithdrawStatus(row.status) === previousStatus,
+            ).length;
+            if (companionStatusChanges !== reservedCompanions) {
+              throw new ConflictException(
+                'The MyCashback half of this withdrawal could not be returned with the GoGoCash half. Nothing was changed; refresh and try again.',
+              );
+            }
+          }
         }
 
-        if (statusChanged && nextStatus === 'rejected') {
+        // Rejected and returned (#3113) both release the reservation, so both
+        // give the fee waiver back.
+        const releaseLabel =
+          nextStatus === WITHDRAW_RETURNED
+            ? 'a returned transfer'
+            : 'withdraw reject';
+        if (statusChanged && isReleasedWithdrawStatus(nextStatus)) {
           const redemption = await this.goGoPassBenefitRedemptionModel
             .findOneAndDelete({ withdraw_id: withdrawId }, { session })
             .exec();
@@ -949,7 +1058,7 @@ export class AdminService {
                 action: 'withdraw.gogopass_benefit.released',
                 entity_type: 'withdraw',
                 entity_id: String(withdrawId),
-                summary: `Released GoGoPass benefit slot ${redemption.slot} after withdraw reject`,
+                summary: `Released GoGoPass benefit slot ${redemption.slot} after ${releaseLabel}`,
                 metadata: {
                   redemption_id: String(redemption._id),
                   membership_id: String(redemption.membership_id),
@@ -1055,10 +1164,10 @@ export class AdminService {
               entity_id: String(withdrawId),
               summary:
                 auditCode !== undefined
-                  ? `Restored fee coupon ${auditCode} after withdraw reject`
+                  ? `Restored fee coupon ${auditCode} after ${releaseLabel}`
                   : restoredCoupon.dailyCheckin
-                    ? 'Restored a Daily Rewards fee coupon after withdraw reject'
-                    : 'Restored fee coupon after withdraw reject',
+                    ? `Restored a Daily Rewards fee coupon after ${releaseLabel}`
+                    : `Restored fee coupon after ${releaseLabel}`,
               metadata: {
                 coupon_id: restoredCoupon.couponId,
                 ...(auditCode !== undefined ? { code: auditCode } : {}),
@@ -1082,8 +1191,7 @@ export class AdminService {
               action: 'withdraw.fee_coupon.restore_skipped',
               entity_type: 'withdraw',
               entity_id: String(withdrawId),
-              summary:
-                'Did not restore a Daily Rewards fee coupon after withdraw reject: the member already holds another',
+              summary: `Did not restore a Daily Rewards fee coupon after ${releaseLabel}: the member already holds another`,
               metadata: {
                 coupon_id: skippedCouponRestore.couponId,
                 held_coupon_id: skippedCouponRestore.heldCouponId,
@@ -1095,6 +1203,33 @@ export class AdminService {
             },
             session!,
           );
+        }
+
+        if (
+          statusChanged &&
+          nextStatus === WITHDRAW_RETURNED &&
+          this.withdrawMethodModel &&
+          existing.account_number
+        ) {
+          // The member must fix the account the bank refused before using it
+          // again: flag every saved method for it. Cleared by the member's
+          // correction (WithdrawService.correctPayoutDetails).
+          const flagged = await this.withdrawMethodModel
+            .updateMany(
+              {
+                user_id: existing.user_id,
+                account_no: existing.account_number,
+              },
+              {
+                $set: {
+                  needs_update_at: new Date(),
+                  needs_update_reason: 'transfer_returned',
+                },
+              },
+              { session },
+            )
+            .exec();
+          payoutMethodsFlagged = Number(flagged.modifiedCount ?? 0);
         }
 
         if (slipChanged && slipFile) {
@@ -1136,6 +1271,14 @@ export class AdminService {
                 ...(payoutCorrectionFields
                   ? { payout_correction_fields: payoutCorrectionFields }
                   : {}),
+                ...(nextStatus === WITHDRAW_RETURNED
+                  ? {
+                      return_reason: returnReason,
+                      return_evidence_file: returnEvidenceFile,
+                      payout_correction_fields: returnCorrectionFields,
+                      payout_methods_flagged: payoutMethodsFlagged,
+                    }
+                  : {}),
               },
             },
             session!,
@@ -1143,12 +1286,17 @@ export class AdminService {
         }
       });
     } catch (error: unknown) {
-      if (!slipFile) throw error;
+      const uploadedFile = slipFile ?? returnEvidenceFile;
+      if (!uploadedFile) throw error;
 
       let authoritative: WithdrawDocument | null;
       try {
-        authoritative = await this.withdrawModel
-          .findById(withdrawId)
+        const authoritativeQuery = this.withdrawModel.findById(withdrawId);
+        authoritative = await (
+          returnEvidenceFile
+            ? authoritativeQuery.select('+return_evidence_file')
+            : authoritativeQuery
+        )
           .read('primary')
           .exec();
       } catch {
@@ -1163,14 +1311,18 @@ export class AdminService {
         });
       }
 
-      if (authoritative?.slip_file === slipFile) {
+      if (
+        slipFile
+          ? authoritative?.slip_file === slipFile
+          : authoritative?.return_evidence_file === returnEvidenceFile
+      ) {
         // UnknownTransactionCommitResult can be reported after a successful
         // commit. The unique fresh reference is authoritative proof that this
         // request committed, so reconcile to the stored record and continue.
         updated = authoritative;
       } else {
         try {
-          await this.storedMediaService.deleteStored(slipFile);
+          await this.storedMediaService.deleteStored(uploadedFile);
         } catch {
           throw new ServiceUnavailableException({
             statusCode: 503,
@@ -1233,6 +1385,18 @@ export class AdminService {
       }
     }
 
+    if (returnEvidenceUnused && returnEvidenceFile) {
+      // A replay of an already-returned transfer: nothing references this
+      // upload. Best effort; an orphan object is not a money problem.
+      await this.storedMediaService
+        .deleteStored(returnEvidenceFile)
+        .catch(() =>
+          this.logger.warn(
+            'Unused returned-transfer evidence could not be deleted.',
+          ),
+        );
+    }
+
     // Member notice AFTER commit, like the analytics above (#3113).
     await this.notifyBankTransferMember({
       updated,
@@ -1246,9 +1410,10 @@ export class AdminService {
   }
 
   /**
-   * Tells a bank-transfer member that their withdrawal was paid or could not
-   * be completed (#3113). The `withdrawal.requested` copy promises this email,
-   * and before this nothing on the admin path sent it.
+   * Tells a bank-transfer member that their withdrawal was paid, could not be
+   * completed, or came back from the bank (#3113). The `withdrawal.requested`
+   * copy promises this email, and before this nothing on the admin path sent
+   * it.
    *
    * Called only after the transaction committed, and only for a real status
    * change on the member's own row: a no-op replay, a legacy `completed` row
@@ -1258,8 +1423,8 @@ export class AdminService {
    *
    * The amount is what reaches the bank account: GGC + MyCashback − the fee
    * charged, the formula the SLA reminder and the admin amount cell use. The
-   * admin's `rejection_reason` is admin-facing only (see the schema), so it is
-   * never passed; the copy's generic reason is shown instead.
+   * admin's `rejection_reason` and `return_reason` are admin-facing only (see
+   * the schema), so neither is passed; the copy's generic wording is shown.
    */
   private async notifyBankTransferMember(input: {
     updated: WithdrawDocument | undefined;
@@ -1273,9 +1438,18 @@ export class AdminService {
     if (updated.parent_withdraw_id) return;
     if (String(updated.method ?? '') !== 'bank_transfer') return;
 
-    let event: 'withdrawal.paid' | 'withdrawal.rejected' | undefined;
+    let event:
+      | 'withdrawal.paid'
+      | 'withdrawal.rejected'
+      | 'withdrawal.returned'
+      | undefined;
     if (previousStatus === 'pending' && nextStatus === 'approved') {
       event = 'withdrawal.paid';
+    } else if (
+      previousStatus === 'approved' &&
+      nextStatus === WITHDRAW_RETURNED
+    ) {
+      event = 'withdrawal.returned';
     } else if (
       nextStatus === 'rejected' &&
       (previousStatus === 'pending' ||
@@ -1612,6 +1786,9 @@ export class AdminService {
     const [data, total] = await Promise.all([
       this.withdrawModel
         .find(scopedQuery)
+        // Admin-only, `select: false` on the schema (#3113): opted in here,
+        // where the operator reviews a returned transfer.
+        .select('+return_reason +return_evidence_file')
         .populate('user_id', 'username email address _id')
         .skip(skip)
         .limit(limit)

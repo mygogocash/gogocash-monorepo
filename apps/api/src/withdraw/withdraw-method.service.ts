@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
-import { SEEDED_COUNTRIES } from '@gogocash/contracts';
+import { normalizePayoutDigits, SEEDED_COUNTRIES } from '@gogocash/contracts';
 import { User } from 'src/user/schemas/user.schema';
 import { CountriesService } from 'src/countries/countries.service';
 import { thaiBanks } from 'src/utils/helper';
@@ -21,6 +21,9 @@ import {
 } from 'src/common/mongo-query';
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
+import { Withdraw } from './schemas/withdraw.schema';
+import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
+import { WITHDRAW_RETURNED } from './withdraw-status';
 import { assertPayoutRailAllowedForMarket } from './withdraw-gate';
 
 const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
@@ -60,6 +63,12 @@ export class WithdrawMethodService {
     @InjectModel(WithdrawMethod.name)
     private withdrawMethodModel: Model<WithdrawMethod>,
     @Optional() private readonly countries?: CountriesService,
+    // Lifts a returned transfer's withdraw block when the member fixes the
+    // flagged account here (#3113). Optional only so hand-built test
+    // constructions keep compiling; WithdrawModule registers the model.
+    @Optional()
+    @InjectModel(Withdraw.name)
+    private readonly withdrawModel?: Model<Withdraw>,
   ) {}
 
   /**
@@ -147,6 +156,58 @@ export class WithdrawMethodService {
     };
   }
 
+  /**
+   * Returned bank transfers (#3113) to the account this saved method held
+   * before the edit, split into those the edit fixes (every flagged field
+   * changes) and those it does not. Only a method the admin flagged is
+   * looked at; an ordinary edit reads no withdrawal.
+   */
+  private async returnedTransfersFixedBy(
+    ownerFilter: Record<string, unknown>,
+    userId: string,
+    patch: Partial<CreateWithdrawMethod>,
+  ): Promise<{ fixedIds: Types.ObjectId[]; unfixed: number }> {
+    const none = { fixedIds: [] as Types.ObjectId[], unfixed: 0 };
+    if (!this.withdrawModel) return none;
+    const previous = (await this.withdrawMethodModel.findOne(ownerFilter)) as
+      (Partial<WithdrawMethod> & { needs_update_at?: Date | null }) | null;
+    if (!previous?.needs_update_at || !previous.account_no) return none;
+    const previousNumber = String(previous.account_no);
+    const rows = await this.withdrawModel
+      .find(
+        mongoFilter({
+          user_id: requireObjectId(userId, 'user id'),
+          method: 'bank_transfer',
+          status: WITHDRAW_RETURNED,
+          return_fixed_at: null,
+          account_number: {
+            $in: [
+              ...new Set([
+                previousNumber,
+                normalizePayoutDigits(previousNumber),
+              ]),
+            ],
+          },
+        }),
+      )
+      .exec();
+    const next = {
+      account_number: String(patch.account_no ?? previous.account_no ?? ''),
+      account_name: String(patch.account_name ?? previous.account_name ?? ''),
+      bank_name: String(patch.bank_name ?? previous.bank_name ?? ''),
+    };
+    const fixedIds: Types.ObjectId[] = [];
+    let unfixed = 0;
+    for (const row of rows) {
+      if (payoutCorrectionSatisfiedBy(row, next)) {
+        fixedIds.push(row._id as Types.ObjectId);
+      } else {
+        unfixed += 1;
+      }
+    }
+    return { fixedIds, unfixed };
+  }
+
   getBankList() {
     return thaiBanks;
   }
@@ -211,14 +272,32 @@ export class WithdrawMethodService {
     if (updateData.is_default !== undefined) {
       patch.is_default = updateData.is_default;
     }
+    // #3113: editing the account itself is the member fixing a method a
+    // returned transfer flagged. The default toggle alone fixes nothing.
+    const identifiersChanged =
+      patch.account_no !== undefined ||
+      patch.account_name !== undefined ||
+      patch.bank_name !== undefined ||
+      patch.bank_code !== undefined;
+    const ownerFilter = mongoFilter({
+      _id: requireObjectId(id),
+      user_id: requireObjectId(userId, 'user id'),
+    });
+    const returnFix = identifiersChanged
+      ? await this.returnedTransfersFixedBy(ownerFilter, userId, patch)
+      : { fixedIds: [], unfixed: 0 };
     let updated: unknown;
     try {
       updated = await this.withdrawMethodModel.findOneAndUpdate(
-        mongoFilter({
-          _id: requireObjectId(id),
-          user_id: requireObjectId(userId, 'user id'),
+        ownerFilter,
+        mongoSetUpdate({
+          ...patch,
+          // The flag clears only when every return it stands for is fixed by
+          // this edit, so the flag and the withdraw block never disagree.
+          ...(identifiersChanged && returnFix.unfixed === 0
+            ? { needs_update_at: null, needs_update_reason: null }
+            : {}),
         }),
-        mongoSetUpdate(patch),
         { returnDocument: 'after' },
       );
     } catch (error) {
@@ -230,6 +309,20 @@ export class WithdrawMethodService {
     // No match means the method does not exist or is not owned by this caller.
     if (!updated) {
       throw new NotFoundException('Withdraw method not found');
+    }
+    if (returnFix.fixedIds.length > 0 && this.withdrawModel) {
+      // After the method write on purpose: if this write fails, the block on
+      // the old account stays (fail closed) and the correction panel still
+      // offers the fix. Conditional on the row still being an unfixed return.
+      await this.withdrawModel.updateMany(
+        mongoFilter({
+          _id: { $in: returnFix.fixedIds },
+          user_id: requireObjectId(userId, 'user id'),
+          status: WITHDRAW_RETURNED,
+          return_fixed_at: null,
+        }),
+        mongoSetUpdate({ return_fixed_at: new Date() }),
+      );
     }
     // Match createWithdrawMethod's envelope so the client reads the same
     // `{ message, data, status }` shape on both create and edit (issue: edit

@@ -5,6 +5,8 @@
  * names which snapshot fields are wrong. The member then submits replacement
  * identifiers. Amounts stay frozen; staff never type the customer's number.
  */
+import { normalizePayoutDigits } from '@gogocash/contracts';
+
 export const PAYOUT_CORRECTION_FIELDS = [
   'account_number',
   'account_name',
@@ -48,4 +50,32 @@ export function normalizePayoutCorrectionFields(
     }
   }
   return unique;
+}
+
+/** The payout identifiers a correction or a method edit leaves on the account. */
+export type PayoutIdentifiers = Record<PayoutCorrectionField, string>;
+
+/**
+ * True when `next` changes every field the row flagged (the account number
+ * when none is named). One rule for the correction endpoint and the
+ * payout-method editor (#3113), so a returned transfer is "fixed" the same way
+ * on both. The account number is compared without the separators a person
+ * types: re-entering the same number with dashes is not a fix.
+ */
+export function payoutCorrectionSatisfiedBy(
+  row: Partial<Record<PayoutCorrectionField, unknown>> & {
+    payout_correction_fields?: unknown;
+  },
+  next: PayoutIdentifiers,
+): boolean {
+  const flagged = normalizePayoutCorrectionFields(row.payout_correction_fields);
+  const mustChange: readonly PayoutCorrectionField[] =
+    flagged.length > 0 ? flagged : ['account_number'];
+  return mustChange.every((field) => {
+    const before = String(row[field] ?? '').trim();
+    const after = String(next[field] ?? '').trim();
+    return field === 'account_number'
+      ? normalizePayoutDigits(after) !== normalizePayoutDigits(before)
+      : after !== before;
+  });
 }

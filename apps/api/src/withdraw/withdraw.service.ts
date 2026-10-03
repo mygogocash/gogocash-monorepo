@@ -64,7 +64,7 @@ import {
   SEEDED_COUNTRIES,
 } from '@gogocash/contracts';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
-import { normalizePayoutCorrectionFields } from './payout-detail-correction';
+import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
@@ -81,6 +81,9 @@ import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
   AWAITING_PAYOUT_DETAILS,
+  WITHDRAW_RELEASED_STATUSES,
+  WITHDRAW_RETURNED,
+  canonicalWithdrawStatus,
   isSettledWithdrawStatus,
   isUnsentReservedWithdrawStatus,
   reservedWithdrawStatusMongoMatch,
@@ -4793,7 +4796,9 @@ export class WithdrawService {
                   user_id: new Types.ObjectId(user._id),
                   idempotency_key: /^legacy:/,
                   idempotency_effect_hash: idempotencyEffectHash,
-                  status: { $ne: 'rejected' },
+                  // A released command (rejected, or returned by the bank
+                  // #3113) holds no money, so a fresh request is not its retry.
+                  status: { $nin: [...WITHDRAW_RELEASED_STATUSES] },
                   createdAt: {
                     $gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
                   },
@@ -4824,6 +4829,31 @@ export class WithdrawService {
             replayed: true,
             companionAmount: 0,
           };
+        }
+
+        // #3113: the bank sent a transfer to this account back and the member
+        // has not fixed it yet. Refused before anything is reserved, after the
+        // replay lookup so a retried earlier command still resolves.
+        const accountCandidates = [
+          ...new Set([accountNumber, normalizePayoutDigits(accountNumber)]),
+        ].filter(Boolean);
+        const returnedToAccount = await this.withdrawModel
+          .exists({
+            user_id: new Types.ObjectId(user._id),
+            method: 'bank_transfer',
+            status: WITHDRAW_RETURNED,
+            account_number: { $in: accountCandidates },
+            return_fixed_at: null,
+          })
+          .session(session)
+          .exec();
+        if (returnedToAccount) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'PAYOUT_ACCOUNT_RETURNED',
+            message:
+              'Your bank returned the last transfer to this account. Update your bank details in the GoGoCash app, or withdraw to a different account.',
+          });
         }
 
         const fee = await this.feeRateModel.findOne().exec();
@@ -5243,9 +5273,11 @@ export class WithdrawService {
         user_id: new Types.ObjectId(user._id),
         status: settledWithdrawStatusMongoMatch(),
       }),
+      // Ended without the money arriving: rejected, or returned by the bank
+      // (#3113, refunded in full like a rejection).
       rejected: await this.withdrawModel.countDocuments({
         user_id: new Types.ObjectId(user._id),
-        status: 'rejected',
+        status: { $in: [...WITHDRAW_RELEASED_STATUSES] },
       }),
     };
 
@@ -5265,6 +5297,12 @@ export class WithdrawService {
    * Member correction of reserved bank-transfer snapshots that are waiting
    * on updated payout identifiers. Amounts are CAS-matched and never written.
    * Staff cannot type the replacement number; only the signed-in owner can.
+   *
+   * #3113: also the fix for a returned transfer. Its money is already back in
+   * Available, so the returned row keeps its status, amounts and the snapshot
+   * of where the money went; the correction only marks the return fixed
+   * (which lifts the createBankTransfer block on that account) and updates and
+   * unflags the saved payout method.
    */
   async correctPayoutDetails(
     userId: string | undefined,
@@ -5309,6 +5347,7 @@ export class WithdrawService {
       const correctionSession = session;
       let outcome = {
         updatedIds: [] as string[],
+        returnedFixedIds: [] as string[],
         methodUpdated: false,
       };
       await session.withTransaction(async () => {
@@ -5320,42 +5359,55 @@ export class WithdrawService {
           })
           .session(session)
           .exec();
-        if (!rows.length) {
+        const returnedRows = (
+          await this.withdrawModel
+            .find({
+              user_id: ownerId,
+              method: 'bank_transfer',
+              status: WITHDRAW_RETURNED,
+              return_fixed_at: null,
+            })
+            .session(session)
+            .exec()
+        ).filter(
+          (row) =>
+            canonicalWithdrawStatus(row.status) === WITHDRAW_RETURNED &&
+            row.return_fixed_at == null,
+        );
+        if (!rows.length && !returnedRows.length) {
           throw new NotFoundException(
             'No withdrawal is waiting for updated bank details.',
           );
         }
 
+        // The member must change what was flagged; resubmitting the same
+        // identifiers is not a fix, for a hold or a returned transfer.
+        // Same rule as the payout-method editor (payoutCorrectionSatisfiedBy).
+        const corrected = {
+          account_number: accountNumber,
+          account_name: accountName,
+          bank_name: bankName,
+        };
+        const assertFlaggedFieldsChanged = (row: {
+          payout_correction_fields?: unknown;
+          account_number?: unknown;
+          account_name?: unknown;
+          bank_name?: unknown;
+        }) => {
+          if (!payoutCorrectionSatisfiedBy(row, corrected)) {
+            throw new BadRequestException(
+              'Correct the flagged payout details. The new value must be different.',
+            );
+          }
+        };
+
         const previousAccountNumbers = new Set<string>();
         const updatedIds: string[] = [];
         for (const row of rows) {
-          const flagged = normalizePayoutCorrectionFields(
-            row.payout_correction_fields,
-          );
           const previousNumber = String(row.account_number ?? '');
           const previousName = String(row.account_name ?? '');
           const previousBank = String(row.bank_name ?? '');
-          const mustChange =
-            flagged.length > 0 ? flagged : (['account_number'] as const);
-          for (const field of mustChange) {
-            const next =
-              field === 'account_number'
-                ? accountNumber
-                : field === 'account_name'
-                  ? accountName
-                  : bankName;
-            const prev =
-              field === 'account_number'
-                ? previousNumber
-                : field === 'account_name'
-                  ? previousName
-                  : previousBank;
-            if (next === prev) {
-              throw new BadRequestException(
-                'Correct the flagged payout details. The new value must be different.',
-              );
-            }
-          }
+          assertFlaggedFieldsChanged(row);
 
           const nextRow = await this.withdrawModel
             .findOneAndUpdate(
@@ -5397,10 +5449,39 @@ export class WithdrawService {
           }
         }
 
-        const methodPatch: Record<string, string> = {
+        const returnedFixedIds: string[] = [];
+        for (const row of returnedRows) {
+          assertFlaggedFieldsChanged(row);
+          const fixed = await this.withdrawModel
+            .findOneAndUpdate(
+              mongoFilter({
+                _id: row._id,
+                user_id: ownerId,
+                method: 'bank_transfer',
+                status: WITHDRAW_RETURNED,
+                return_fixed_at: null,
+              }),
+              mongoSetUpdate({ return_fixed_at: new Date() }),
+              { returnDocument: 'after', session },
+            )
+            .exec();
+          if (!fixed) {
+            throw new ConflictException(
+              'The withdrawal changed while you were editing. Refresh and try again.',
+            );
+          }
+          returnedFixedIds.push(String(fixed._id));
+          const returnedNumber = String(row.account_number ?? '');
+          if (returnedNumber) previousAccountNumbers.add(returnedNumber);
+        }
+
+        // Clears the returned-transfer flag (#3113) with the correction.
+        const methodPatch: Record<string, string | null> = {
           account_no: accountNumber,
           account_name: accountName,
           bank_name: bankName,
+          needs_update_at: null,
+          needs_update_reason: null,
         };
         if (bankCode) methodPatch.bank_code = bankCode;
 
@@ -5445,14 +5526,15 @@ export class WithdrawService {
           }
         }
 
-        outcome = { updatedIds, methodUpdated };
+        outcome = { updatedIds, returnedFixedIds, methodUpdated };
       });
 
       return {
         message: 'Payout details updated',
         data: {
           updated: outcome.updatedIds.length,
-          withdraw_ids: outcome.updatedIds,
+          returned_fixed: outcome.returnedFixedIds.length,
+          withdraw_ids: [...outcome.updatedIds, ...outcome.returnedFixedIds],
           method_updated: outcome.methodUpdated,
         },
         status: 'success',

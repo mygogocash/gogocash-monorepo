@@ -4,6 +4,7 @@
 // of rows the wallet screen renders. Pure + defensive: unknown/partial docs
 // coerce to safe values so a malformed row can never crash the wallet.
 
+import { isReturnedWithdrawStatus } from "@mobile/withdraw/payoutDetailCorrection";
 import {
   shortSolanaAddress,
   solanaExplorerUrlForRow,
@@ -677,7 +678,11 @@ function solanaWithdrawDetails(
 
 function mapWithdraw(raw: unknown, i: number): WalletTxRow {
   const w = (raw ?? {}) as Record<string, unknown>;
-  const status = mapStatus(str(w.status));
+  // #3113: the bank sent the transfer back and the full amount is in the
+  // balance again. Withdraw-only, so the shared earn/withdraw mapStatus is left
+  // alone: it ended without the money arriving, like a rejection.
+  const returned = isReturnedWithdrawStatus(w.status);
+  const status = returned ? "failed" : mapStatus(str(w.status));
   const ts = tsOf(w.createdAt ?? w.updatedAt);
   const amount = num(w.amount_net ?? w.amount_total);
   const isBank = /bank/i.test(str(w.method)) || !!str(w.bank_name);
@@ -702,9 +707,11 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     ...solanaWithdrawDetails(w),
     kind: "withdraw",
     status,
-    statusLabel: isAwaitingPayoutDetailsStatus(str(w.status))
-      ? "Update bank details"
-      : STATUS_LABEL[status],
+    statusLabel: returned
+      ? "Returned"
+      : isAwaitingPayoutDetailsStatus(str(w.status))
+        ? "Update bank details"
+        : STATUS_LABEL[status],
     ts,
   };
 }

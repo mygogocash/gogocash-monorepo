@@ -139,6 +139,8 @@ describe('computeGoGoPassValuePreview', () => {
     ['pending', 'pending'],
     ['admin-rejected', 'rejected'],
     ['awaiting payout details', 'awaiting_payout_details'],
+    // #3113: a returned transfer is read exactly like a rejection.
+    ['bank-returned', 'returned'],
   ])(
     'lets an earlier %s request take a waiver slot without counting it as a saving',
     (_label, status) => {

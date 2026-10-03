@@ -134,6 +134,10 @@ const STATUS: Readonly<Record<string, SupportSourceStatus>> = {
   // "count reached". This one reads "เสร็จสิ้น", as the API's status answer does.
   completed: { label: "Payout completed", tone: "success" },
   awaiting_payout_details: { label: "Payout details needed", tone: "pending" },
+  // #3113: the bank sent a confirmed transfer back; the money is in the balance
+  // again. Neutral, not red: nothing was refused. Reads "ธนาคารตีกลับ", as the
+  // API's status answer does.
+  returned: { label: "Returned by your bank", tone: "neutral" },
 };
 
 // Mirrors the API's status table: missing-order `under_review` reads "Pending"
@@ -152,6 +156,7 @@ const WITHDRAWAL_STATUS: Readonly<Record<string, string>> = {
   paid: "paid",
   completed: "completed",
   rejected: "rejected",
+  returned: "returned",
 };
 
 const STATUS_UNAVAILABLE: SupportSourceStatus = { label: "Status unavailable", tone: "neutral" };

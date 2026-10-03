@@ -189,7 +189,15 @@ describe("Activity v2 withdraw gate and pending strip", () => {
 
 describe("Activity v2 status chips", () => {
   it("keeps the status map total and every chip labelled", () => {
-    const ids: ActivityStatusId[] = ["pending", "confirmed", "failed", "onHold", "updateBankDetails"];
+    const ids: ActivityStatusId[] = [
+      "pending",
+      "confirmed",
+      "failed",
+      "onHold",
+      "updateBankDetails",
+      // #3113: a transfer the bank sent back.
+      "returned",
+    ];
     expect(Object.keys(ACTIVITY_STATUS).sort()).toEqual([...ids].sort());
     expect(ACTIVITY_STATUS.onHold.tone).toBe("neutral");
     expect(ACTIVITY_STATUS.failed.tone).toBe("danger");
@@ -548,6 +556,7 @@ describe("Activity v2 copy", () => {
       { kind: "withdraw", status: "success", statusLabel: "Success" },
       { kind: "withdraw", status: "failed", statusLabel: "Failed" },
       { kind: "withdraw", status: "pending", statusLabel: "Update bank details" },
+      { kind: "withdraw", status: "failed", statusLabel: "Returned" },
     ];
     for (const partial of partials) {
       for (const step of buildActivityTimeline(row(partial))) {

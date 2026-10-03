@@ -274,7 +274,8 @@ export class WithdrawTelemetryService {
       | 'withdrawal.requested'
       | 'withdrawal.approved'
       | 'withdrawal.paid'
-      | 'withdrawal.rejected',
+      | 'withdrawal.rejected'
+      | 'withdrawal.returned',
     record: {
       _id: unknown;
       user_id: unknown;

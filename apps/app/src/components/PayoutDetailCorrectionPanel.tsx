@@ -41,6 +41,11 @@ const BANK_NAME_LABEL = "Bank name";
 const SAVE_LABEL = "Save updated bank details";
 const SUCCESS_LABEL =
   "Bank details updated. We will transfer your cash shortly.";
+// #3113: a transfer the bank sent back was refunded in full, so nothing is
+// reserved and no transfer follows the fix. The member withdraws again.
+const RETURNED_BODY =
+  "Your bank sent back a withdrawal. The full amount, including the fee, is back in your balance. Update your bank details before you withdraw again.";
+const RETURNED_SUCCESS_LABEL = "Bank details updated. You can withdraw again.";
 const ERROR_LABEL = "Could not update bank details. Please try again.";
 const DIGITS_ONLY = "Account number must contain digits only.";
 const DIGITS_LENGTH = "Account number must be 4-20 digits.";
@@ -68,6 +73,11 @@ export function PayoutDetailCorrectionPanel({
     }
     return "";
   }, [rows]);
+  // A hold keeps its cash reserved and is transferred after the fix; a
+  // returned transfer (#3113) is already back in the balance. Each row kind
+  // gets only the copy that is true for it.
+  const hasHold = rows.some((row) => row.returned !== true);
+  const hasReturn = rows.some((row) => row.returned === true);
 
   if (rows.length === 0 || getMobileEnv().accountDataSource !== "backend") {
     return null;
@@ -124,7 +134,7 @@ export function PayoutDetailCorrectionPanel({
         integrity.headers,
       );
       await invalidateCustomerWalletQueries(queryClient);
-      setSuccess(tc(SUCCESS_LABEL));
+      setSuccess(tc(hasHold ? SUCCESS_LABEL : RETURNED_SUCCESS_LABEL));
     } catch (caught) {
       if (isPlayIntegrityRefusal(caught)) {
         await maybeShowPlayIntegrityRemediation(caught, integrity);
@@ -138,7 +148,8 @@ export function PayoutDetailCorrectionPanel({
   return (
     <View style={styles.card} testID="payout-detail-correction-panel">
       <Text style={styles.title}>{tc(TITLE)}</Text>
-      <Text style={styles.body}>{tc(BODY)}</Text>
+      {hasHold ? <Text style={styles.body}>{tc(BODY)}</Text> : null}
+      {hasReturn ? <Text style={styles.body}>{tc(RETURNED_BODY)}</Text> : null}
       {note ? <Text style={styles.note}>{note}</Text> : null}
       <Text style={styles.label}>{tc(BANK_NAME_LABEL)}</Text>
       <TextInput
