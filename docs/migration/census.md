@@ -231,9 +231,33 @@ this order:
    with node alone.
 4. It requires the signed G1, G2 and decision-1 ledger entries above, with
    node alone.
-5. It installs only the census's dependency closure (`bson`, `ajv` and the
-   four packages `ajv` needs) with `npm ci --ignore-scripts`, before any
-   archive is on disk, and fails if anything else was installed.
+5. It switches to the repository's `packageManager` npm (12.0.1), installed
+   from the runner's temporary directory outside the checkout and checked
+   with `npm --version`, because which packages `--omit=dev` keeps is npm's
+   own decision. It then installs the census workspaces
+   (`@gogocash/data-model` and `@gogocash/db`) with
+   `npm ci --ignore-scripts --omit=dev`, before any archive is on disk, and
+   runs `node scripts/migration/install-closure.mjs` with the same
+   `--workspace` names. That check derives the expected closure from `package-lock.json`,
+   using the root `.npmrc` setting `legacy-peer-deps=true` and npm's `os`,
+   `cpu` and `libc` rules, and compares it with
+   `node_modules/.package-lock.json` by path and version. It fails on any
+   extra, missing or version-drifted package, on any denied package
+   (`@electric-sql/pglite`, `typescript`, `vitest`, `vite`, `jest`, `ts-node`
+   and `tsx`), matched by folder name and by the real package name that the
+   lockfiles record for an npm alias, and on any installed package that
+   declares install scripts.
+
+   The closure is wider than what the census needs at runtime, which is
+   `bson`, `ajv` and the four packages `ajv` needs. The rest are packages
+   that the workspaces' devDependencies reach and that other workspaces use
+   at runtime, so the lockfile does not mark them dev and `--omit=dev` keeps
+   them: `postcss`, `lightningcss` with its platform binary, `tinyglobby`,
+   `magic-string` and similar build tooling. The closure is 22 packages on
+   darwin-arm64 and 23 on linux-x64. On linux-x64 npm installs both
+   `lightningcss-linux-x64-gnu` and `lightningcss-linux-x64-musl`, because
+   the lockfile records no `libc` for either.
+
 6. It runs the pinned `census.mjs --check-args` with exactly the arguments of
    the census run (`--source` comes from `CENSUS_SOURCE`, `live`, and
    `--archive-key` from the `archive_key` input through `env`), so an

@@ -176,6 +176,35 @@ touched '^apps/ops-run/src/' && MIGRATION_SCRIPTS=1
 touched '^apps/ops-run/manifests/' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/g6-identities\.md$' && MIGRATION_SCRIPTS=1
 
+# #3022: loader-image.test.mjs pins the loader's Dockerfile, entrypoint and
+# railway.json, its bake target, and the image pins they must equal.
+touched '^apps/migration-loader/' && MIGRATION_SCRIPTS=1
+touched '^docker-bake\.hcl$' && MIGRATION_SCRIPTS=1
+touched '^docker-compose\.e2e\.yml$' && MIGRATION_SCRIPTS=1
+touched '^apps/admin/Dockerfile$' && MIGRATION_SCRIPTS=1
+touched '^\.depot/workflows/\(images\|docker-cache\|capture-probes\)\.yml$' && MIGRATION_SCRIPTS=1
+# #3022: install-closure.test.mjs reads the real lockfile and .npmrc
+# (legacy-peer-deps). ROOT_CONFIG above already covers package-lock.json.
+touched '^\.npmrc$' && MIGRATION_SCRIPTS=1
+
+# The D3 migration-loader (#3022). Its tests load the synthetic archive end
+# to end into PGlite and drive the psql adapter with a fake psql, so they are
+# cheap. It imports packages/data-model (and, through it, packages/money) and
+# packages/db by relative path and reads the disposition register, the ledger
+# and the archive rule, so a change to any of them re-runs it too.
+MIGRATION_LOADER=0
+touched '^apps/migration-loader/' && MIGRATION_LOADER=1
+touched '^packages/data-model/' && MIGRATION_LOADER=1
+touched '^packages/money/' && MIGRATION_LOADER=1
+touched '^packages/db/' && MIGRATION_LOADER=1
+touched '^packages/tsconfig/' && MIGRATION_LOADER=1
+touched '^docs/migration/disposition-register\.json$' && MIGRATION_LOADER=1
+touched '^docs/migration/ledger/' && MIGRATION_LOADER=1
+touched '^scripts/migration/lib/archive-age\.mjs$' && MIGRATION_LOADER=1
+touched '^scripts/migration/test/fixtures/' && MIGRATION_LOADER=1
+touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_LOADER=1
+touched "$ROOT_CONFIG" && MIGRATION_LOADER=1
+
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs
 # the same suite (CI / delivery scripts · guards), but this local gate fails
@@ -255,6 +284,10 @@ touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
 # #3192: the docker-cache PR package list is derived from these manifests.
 touched '^apps/\(api\|admin\|app\)/package\.json$' && CI_WORKFLOWS=1
 touched '^packages/[^/]*/package\.json$' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs reads the D3 runbook, the loader manifest and knip.json (#3022).
+touched '^docs/migration/d3-runbook\.md$' && CI_WORKFLOWS=1
+touched '^apps/migration-loader/package\.json$' && CI_WORKFLOWS=1
+touched '^knip\.json$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
@@ -355,6 +388,11 @@ fi
 
 if [ "$MIGRATION_SCRIPTS" = 1 ]; then
   run 'repo · migration census' npm run test:migration-scripts
+fi
+
+if [ "$MIGRATION_LOADER" = 1 ]; then
+  run 'loader · typecheck' npm run typecheck -w @gogocash/migration-loader
+  run 'loader · tests'     npm run test -w @gogocash/migration-loader
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then

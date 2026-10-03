@@ -1,0 +1,131 @@
+# GoGoCash migration-loader (#3022): the D3 backfill loader image.
+#
+# BUILD CONTEXT = monorepo ROOT. The bake target is docker-bake.hcl
+# "migration-loader", which is in no group and has no registry tag, so no
+# cache-warm or publish run builds it. Nothing builds or deploys this image
+# without a reviewed PR that adds it to a lane on purpose.
+#
+# What runs: docker/entrypoint.sh starts a loopback-only mongod with the TTL
+# monitor off, then the loader CLI (bin/migration-loader.ts) under Node type
+# stripping. The loader writes to Postgres through psql \copy, so the image
+# carries the PGDG psql 17 client and pg 8.22.0 (decision 17), and no
+# pg-copy-streams.
+#
+# Supply chain (scripts/migration/test/loader-image.test.mjs pins all of it):
+# - every FROM is pinned by digest; the mongo digest is the one in
+#   docker-compose.e2e.yml and capture-probes.yml, and the node digest is
+#   NODE_SLIM_DIGEST (apps/admin/Dockerfile);
+# - nothing is downloaded with curl or wget. apt verifies every package
+#   against the signed Ubuntu and PGDG indexes. The PGDG signing key is not
+#   fetched from the web: it is taken from Ubuntu's own postgresql-common
+#   package (apt-get download verifies it against the signed Ubuntu index),
+#   and its fingerprint must equal PGDG_SIGNER_FINGERPRINT before apt trusts it;
+# - npm installs the three workspaces' non-dev packages from the lockfile,
+#   with lifecycle scripts off. That is about 40 packages, more than the
+#   loader's runtime closure, because npm keeps packages that other
+#   workspaces use at runtime (see scripts/migration/lib/install-closure.mjs);
+#   none of them is a compiler, test runner or PGlite.
+#
+# The base image declares EXPOSE 27017, which a child image cannot remove.
+# It is metadata only: mongod binds 127.0.0.1, and the Railway service has no
+# domain or TCP proxy (railway.json, README).
+#
+# Railway: when the founder creates the private migration-loader service, its
+# source is this image by digest, not this repository, so no repo auto-deploy
+# or watch path applies. railway.json sets only a single replica and a NEVER
+# restart policy (a failed load must stay failed, never retry on its own).
+
+FROM node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS node
+WORKDIR /app
+
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate rejects the older npm bundled in the base image (the same
+# step as apps/api/Dockerfile and apps/admin/Dockerfile).
+RUN npm install --global npm@12.0.1
+
+# The lockfile and the manifests of the three workspaces whose runtime
+# dependencies the loader loads: pg (the loader), bson (data-model) and ajv
+# (db). --ignore-scripts: no install-time code runs; --omit=dev: no compiler,
+# test runner or PGlite.
+COPY package.json package-lock.json .npmrc ./
+COPY apps/migration-loader/package.json ./apps/migration-loader/package.json
+COPY packages/data-model/package.json ./packages/data-model/package.json
+COPY packages/db/package.json ./packages/db/package.json
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
+      --workspace @gogocash/migration-loader \
+      --workspace @gogocash/data-model \
+      --workspace @gogocash/db \
+ && mkdir -p apps/migration-loader/node_modules
+
+FROM mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
+
+# The PGDG psql 17 client at an exact version. PGDG keeps only the newest
+# build of each major in its index, so a new 17.x minor release fails this
+# install until the pin is bumped by PR: it never floats. gpg is needed only
+# to read the key's fingerprint; the apt-mark lines remove it and anything
+# else this step added that psql does not need.
+ARG PSQL_VERSION=17.11-1.pgdg24.04+1
+# The PGDG archive signing key (key id ACCC4CF8), as published at
+# https://www.postgresql.org/download/linux/ubuntu/.
+ARG PGDG_SIGNER_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+
+RUN set -eu; \
+    . /etc/os-release; \
+    codename="$VERSION_CODENAME"; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    savedAptMark="$(apt-mark showmanual)"; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends gpg; \
+    work="$(mktemp -d)"; \
+    chown _apt "$work"; \
+    cd "$work"; \
+    apt-get download postgresql-common; \
+    dpkg-deb -x postgresql-common_*.deb "$work/root"; \
+    key="$work/root/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"; \
+    mkdir -m 700 "$work/gnupg"; \
+    fpr="$(GNUPGHOME="$work/gnupg" gpg --batch --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10; exit }')"; \
+    [ "$fpr" = "${PGDG_SIGNER_FINGERPRINT}" ]; \
+    install -d -m 0755 /usr/share/postgresql-common/pgdg; \
+    install -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc; \
+    echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends "postgresql-client-17=${PSQL_VERSION}"; \
+    apt-mark auto '.*' > /dev/null; \
+    [ -z "$savedAptMark" ] || apt-mark manual $savedAptMark > /dev/null; \
+    apt-mark manual postgresql-client-17 > /dev/null; \
+    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
+    cd /; \
+    rm -rf "$work" /var/lib/apt/lists/*; \
+    /usr/lib/postgresql/17/bin/psql --version | grep -Eq '^psql \(PostgreSQL\) 17\.'
+
+# The psql 17 binary itself, ahead of the postgresql-common version wrapper.
+ENV PATH=/usr/lib/postgresql/17/bin:$PATH
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+
+WORKDIR /app
+COPY --from=node /app/node_modules ./node_modules
+COPY --from=node /app/apps/migration-loader/node_modules ./apps/migration-loader/node_modules
+
+# The loader and only the repository inputs it reads. The package.json files
+# carry "type": "module" for the type-stripped sources; packages/money is
+# imported by the data-model transforms.
+COPY apps/migration-loader ./apps/migration-loader
+COPY packages/data-model/package.json ./packages/data-model/package.json
+COPY packages/data-model/src ./packages/data-model/src
+COPY packages/money/package.json ./packages/money/package.json
+COPY packages/money/src ./packages/money/src
+COPY packages/db/package.json ./packages/db/package.json
+COPY packages/db/src ./packages/db/src
+COPY packages/db/contracts ./packages/db/contracts
+COPY packages/db/ddl ./packages/db/ddl
+COPY docs/migration/disposition-register.json ./docs/migration/disposition-register.json
+COPY docs/migration/ledger ./docs/migration/ledger
+COPY scripts/migration/lib/archive-age.mjs ./scripts/migration/lib/archive-age.mjs
+COPY scripts/check-migration-ledger.mjs ./scripts/check-migration-ledger.mjs
+
+# mongodb (uid 999) owns /data/db in the base image.
+USER mongodb:mongodb
+ENTRYPOINT ["/app/apps/migration-loader/docker/entrypoint.sh"]
+CMD []

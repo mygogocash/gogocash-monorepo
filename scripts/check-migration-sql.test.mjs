@@ -202,6 +202,18 @@ test("selects SQL anywhere and code only under the migration workspaces", () => 
   }
 });
 
+test("scans the migration-loader workspace, which writes every row by COPY (#3022)", () => {
+  for (const path of [
+    "apps/migration-loader/bin/migration-loader.ts",
+    "apps/migration-loader/src/ports/psql.ts",
+    "apps/migration-loader/bench/load.ts",
+  ]) {
+    assert.equal(isMigrationSqlTarget(path), true, path);
+  }
+  assert.equal(isMigrationSqlTarget("apps/migration-loader/README.md"), false);
+  assert.equal(isMigrationSqlTarget("apps/migration-loader-x/src/a.ts"), false);
+});
+
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "migration-sql-"));
   execFileSync("git", [

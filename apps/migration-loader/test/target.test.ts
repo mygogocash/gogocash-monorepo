@@ -1,0 +1,197 @@
+// The target plan (#3022): the D1 draft DDL split into what runs before the
+// load (schemas, tables with their inline primary keys, the codec columns
+// D1 does not have yet) and what runs after it (indexes, the code-declared
+// uniques built as live, presence triggers, write rules), with every other
+// deferral-list recipe counted and left to the flip.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+import { PGlite } from "@electric-sql/pglite";
+
+import { parseDomains } from "../../../packages/db/src/ddl/domains.ts";
+import { readCatalog } from "../src/catalog.ts";
+import { pglitePort } from "../src/ports/pglite.ts";
+import { planTarget, RAW_ONLY_SCHEMA_PREFIX, REQUIRED_EXTENSIONS } from "../src/target.ts";
+import { EXPECT_DB, REPO_ROOT, codeContracts, namespaces, rowsOf, wellFormedDocs } from "./support/loader-archive.ts";
+
+const contracts = [...codeContracts().values()];
+const domains = parseDomains(JSON.parse(readFileSync(join(REPO_ROOT, "packages/db/ddl/domains.json"), "utf8")));
+const deferralList = JSON.parse(readFileSync(join(REPO_ROOT, "packages/db/ddl/draft/deferral-list.json"), "utf8")) as {
+  schemas: Record<string, Record<string, Record<string, unknown[]>>>;
+};
+
+function deferralCounts(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const tables of Object.values(deferralList.schemas)) {
+    for (const recipes of Object.values(tables)) {
+      for (const [recipe, entries] of Object.entries(recipes)) {
+        counts.set(recipe, (counts.get(recipe) ?? 0) + entries.length);
+      }
+    }
+  }
+  return counts;
+}
+
+const allPlan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: [] });
+
+test("there are 186 committed contracts and no required extension", () => {
+  assert.equal(contracts.length, 186);
+  assert.deepEqual(REQUIRED_EXTENSIONS, []);
+  assert.deepEqual(allPlan.extensions, []);
+});
+
+test("scope 'all' applies before and after the load on PGlite for every contract", async () => {
+  const db = new PGlite();
+  const port = await pglitePort({ db });
+  try {
+    for (const statement of allPlan.preLoad) await port.exec(statement);
+    for (const step of allPlan.postLoad) {
+      if (step.sql !== null) await port.exec(step.sql);
+    }
+    const tables = await port.query(
+      "SELECT count(*)::text AS n FROM pg_catalog.pg_tables WHERE schemaname <> ALL (ARRAY['pg_catalog', 'information_schema'])",
+    );
+    assert.equal(Number(tables[0]!.n), allPlan.tables.length);
+    // Every column type of every planned table is one the encoder writes.
+    const catalog = await readCatalog(port, allPlan.tables);
+    assert.equal(catalog.size, allPlan.tables.length);
+    for (const [name, table] of catalog) assert.ok(table.primaryKey.length > 0, `${name} has a primary key`);
+  } finally {
+    await port.close();
+    await db.close();
+  }
+});
+
+test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED code", () => {
+  const counts = deferralCounts();
+  const uniques = allPlan.postLoad.filter((step) => step.kind === "unique");
+  assert.equal(uniques.length, counts.get("unique-not-live"));
+  assert.equal(uniques.length, 181);
+  for (const step of uniques) {
+    assert.ok((step.sql === null) !== (step.skip === null), `${step.name}: sql xor skip`);
+    if (step.sql !== null) assert.match(step.sql, /^CREATE UNIQUE INDEX "[^"]+" ON "[^"]+"\."[^"]+" .* NULLS NOT DISTINCT/);
+    else assert.match(step.skip!, /^[a-z0-9-]+$/);
+    assert.match(step.table!, /^[a-z_]+\./);
+  }
+  assert.ok(uniques.some((step) => step.sql !== null));
+});
+
+test("deferredToFlip counts every other recipe of deferral-list.json and nothing is applied for them", () => {
+  const counts = deferralCounts();
+  counts.delete("unique-not-live");
+  assert.deepEqual(new Map(Object.entries(allPlan.deferredToFlip)), counts);
+  for (const statement of [...allPlan.preLoad, ...allPlan.postLoad.map((step) => step.sql ?? "")]) {
+    assert.doesNotMatch(statement, /\bNOT VALID\b|\bSET NOT NULL\b|FOREIGN KEY/);
+  }
+});
+
+test("postLoad runs index, then unique, then trigger, then write-rules", () => {
+  const order = ["index", "unique", "trigger", "write-rules"];
+  const kinds = allPlan.postLoad.map((step) => order.indexOf(step.kind));
+  assert.ok(kinds.every((kind) => kind >= 0));
+  assert.deepEqual(kinds, [...kinds].sort((a, b) => a - b));
+  const draftIndexes = ["app_config", "catalog", "content", "engagement", "identity", "money_core", "rewards", "spend"]
+    .map((schema) => readFileSync(join(REPO_ROOT, `packages/db/ddl/draft/${schema}.sql`), "utf8"))
+    .join("\n")
+    .match(/^CREATE INDEX /gm)!.length;
+  assert.equal(allPlan.postLoad.filter((step) => step.kind === "index").length, draftIndexes);
+  const writeRules = allPlan.postLoad.filter((step) => step.kind === "write-rules");
+  assert.equal(writeRules.length, 1);
+  assert.notEqual(writeRules[0]!.sql, null);
+});
+
+test("the primary key stays inline in CREATE TABLE", () => {
+  const creates = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE TABLE"));
+  assert.ok(creates.length > 186);
+  for (const statement of creates) assert.match(statement, /PRIMARY KEY/);
+  assert.ok(!allPlan.postLoad.some((step) => /PRIMARY KEY/.test(step.sql ?? "")));
+});
+
+test("scope 'present' plans the fixture's namespaces: contracts, raw-only schemas, system and views", () => {
+  const plan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
+  const users = plan.resolve(EXPECT_DB, "users");
+  assert.equal(users.kind, "contract");
+  assert.equal("schema" in users && users.schema, "identity");
+  const scratch = plan.resolve("scratch", "tmp");
+  assert.equal(scratch.kind, "raw-only");
+  assert.equal("schema" in scratch && scratch.schema, `${RAW_ONLY_SCHEMA_PREFIX}scratch`);
+  const edges = plan.resolve(EXPECT_DB, "census_edges");
+  assert.equal(edges.kind, "raw-only");
+  assert.equal("schema" in edges && edges.schema, "raw__gogocash");
+  assert.equal(plan.resolve("admin", "system.version").kind, "system");
+  // mongodump --oplog's namespace carries oplog entries, never rows.
+  const withOplog = planTarget({
+    contracts,
+    domains,
+    expectDb: EXPECT_DB,
+    namespaces: [...namespaces(), { db: "", collection: "oplog", type: "collection", metadata: "" }],
+    scope: "present",
+  });
+  assert.equal(withOplog.resolve("", "oplog").kind, "system");
+  assert.equal(withOplog.tables.length, plan.tables.length);
+  assert.equal(plan.resolve(EXPECT_DB, "users_view").kind, "excluded");
+  assert.throws(() => plan.resolve(EXPECT_DB, "not_in_the_prelude"), /namespace-unplanned/);
+  const writeRules = plan.postLoad.filter((step) => step.kind === "write-rules");
+  assert.equal(writeRules.length, 1);
+  assert.equal(writeRules[0]!.sql, null);
+  assert.match(writeRules[0]!.skip!, /^[a-z0-9-]+$/);
+  assert.deepEqual(plan.linkOwner, { schema: "identity", table: "mycashback_link_owner" });
+  assert.deepEqual(plan.anomalies, { schema: "sync", table: "money_conversion_anomalies" });
+});
+
+test("the codec columns cover every cell toPg writes for the fixture", async () => {
+  const plan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
+  const db = new PGlite();
+  const port = await pglitePort({ db });
+  try {
+    for (const statement of plan.preLoad) await port.exec(statement);
+    const catalog = await readCatalog(port, plan.tables);
+    const columnsOf = (schema: string, table: string) => {
+      const found = catalog.get(`${schema}.${table}`);
+      assert.ok(found, `${schema}.${table} is planned`);
+      return new Set(found.columns.map((column) => column.name));
+    };
+    let checked = 0;
+    for (const item of wellFormedDocs()) {
+      const target = plan.resolve(item.db, item.collection);
+      if (!("schema" in target)) continue;
+      const { rows } = rowsOf(item);
+      const parent = columnsOf(target.schema, target.table);
+      for (const cell of Object.keys(rows.parent.cells)) assert.ok(parent.has(cell), `${target.table}.${cell}`);
+      for (const child of rows.children) {
+        const columns = columnsOf(target.schema, child.table);
+        for (const cell of Object.keys(child.cells)) assert.ok(columns.has(cell), `${child.table}.${cell}`);
+      }
+      const link = columnsOf(plan.linkOwner.schema, plan.linkOwner.table);
+      for (const row of rows.linkOwners) for (const cell of Object.keys(row)) assert.ok(link.has(cell));
+      const anomalies = columnsOf(plan.anomalies.schema, plan.anomalies.table);
+      for (const row of rows.anomalies) for (const cell of Object.keys(row)) assert.ok(anomalies.has(cell));
+      checked += 1;
+    }
+    assert.ok(checked >= 20);
+    // The three codec column families exist where the D2 codec needs them.
+    const balance = catalog.get("money_core.usermycashbacks__balance")!;
+    const types = new Map(balance.columns.map((column) => [column.name, column.type]));
+    assert.equal(types.get("_extra_bson"), "bytea");
+    assert.equal(types.get("amount_neg_zero"), "boolean");
+    assert.deepEqual(balance.primaryKey, ["parent_id", "ordinal"]);
+    assert.deepEqual(catalog.get("identity.users")!.primaryKey, ["id"]);
+    assert.deepEqual(catalog.get("raw__gogocash.census_edges")!.primaryKey, ["id__t", "id"]);
+  } finally {
+    await port.close();
+    await db.close();
+  }
+});
+
+test("a raw-only schema may not shadow a domain schema", () => {
+  const bad = parseDomains({
+    ...JSON.parse(readFileSync(join(REPO_ROOT, "packages/db/ddl/domains.json"), "utf8")),
+  });
+  const shadow = { ...bad, schemas: { ...bad.schemas, raw__gogocash: "W9" } };
+  assert.throws(
+    () => planTarget({ contracts, domains: shadow, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" }),
+    /schema-collision/,
+  );
+});

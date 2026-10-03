@@ -1,0 +1,261 @@
+# D3 backfill rehearsal runbook (#3022)
+
+D3 loads one mongodump archive into an empty Postgres 17 target, verifies the
+load and records how long both took
+([zero-loss plan §6](./zero-loss-plan.md#6-stage-d3-full-backfill-rehearsals--2--3-ew-repeatable)).
+The loader is `apps/migration-loader` (`@gogocash/migration-loader`). Every
+output holds names, counts, codes, SQLSTATEs, durations and per-run HMAC ids
+only, never a document value
+([§14.1](./zero-loss-plan.md#141-output-contract)).
+
+**Status.** The loader, the verify suite and the timing harness are proven on
+synthetic archives only, on PGlite. No rehearsal has run. Rehearsals 1 and 2
+wait for the G1 (#3031), G2 (#2785) and
+[decision 6](./zero-loss-plan.md#decision-6) ledger entries, the D0.5 applies
+(#3027), [decision 3](./zero-loss-plan.md#decision-3) and an archive taken
+after the last apply. Rehearsal 3 also waits for G3 (#3024), G7 (#3035),
+[decision 7](./zero-loss-plan.md#decision-7) and a G4 restore-drill PASS no
+older than 7 days.
+
+## What one run does
+
+1. **Load** (`migration-loader load`). It reads the archive with the #3046
+   reader and takes T0 from the last oplog entry
+   ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)). When the archive
+   oplog is empty, T0 is the archive key's stamp minus 10 minutes, and every
+   loaded parent row gets that start as its `_src_ts`. For each
+   document it runs `applyDisposition` (#3164), then `toPg` (#3166), and
+   loads the rows with COPY in `_id` order. Uniques and indexes are built
+   after the load, from the #3155 deferral list. The first error fails the
+   run, and no row is ever skipped. It writes `load-report.json`.
+2. **Verify** (`migration-loader verify`). It reads the same archive again,
+   applies the same disposition with the same HMAC key and compares the
+   result with the loaded rows:
+   - **I1**: per namespace, the archive document count against the parent
+     table's `count(*)` and the load report. The link-owner and anomaly row
+     counts must equal the `toPg` totals.
+   - **I2**: every document, 100%, is rebuilt from its rows with `toMongo`
+     and compared with the archive bytes under relation v1. A difference is
+     reported as a value-free path and a diff kind.
+   - **I7**: the id sets. An archive id with no row is `missing` (its HMAC
+     id); a row with no archive document is `extra` (an HMAC of its key).
+   - **SKIPPED for now**: I3 per value and per sum, I6 indexed counts,
+     orphans against the D0 census, the anomaly reconciliation, frozen counts
+     and the media-reference report. They need the restored mongod or the D0
+     census and are a #3022 follow-up.
+
+   It writes `verify-report.json`. Exit 0 means every check that ran passed.
+
+3. **Record** (`migration-loader runbook`). It renders the rehearsal record
+   from both reports. It refuses to render without T_etl and T_verify.
+
+## Ledger entries the workflow requires
+
+The rehearsal workflow refuses to run until each step id below has a signed
+`PASS` entry in [the ledger](./ledger/README.md) at the pinned main SHA. It
+checks this before it installs anything or fetches an archive.
+
+| Step id                        | Gate or decision                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `g1-processor-transfer-update` | G1 (#3031): the processor and transfer update is published, and the notice lists Depot               |
+| `g2-branch-protection`         | G2 (#2785): actions 1–5 done, including GitHub Team and branch protection on main                    |
+| `decision-6-relation-v1`       | [Decision 6](./zero-loss-plan.md#decision-6): the founder signs relation v1, the equivalence I2 uses |
+
+The step ids are proposals until the founder records the entries. If an entry
+is recorded under another id, change `LEDGER_STEP_IDS` in the workflow and
+this table in the same reviewed PR (UNVERIFIED: the final ids).
+
+## Timing record
+
+Plan §6 step 4 sets one budget everywhere:
+**T_etl + T_verify ≤ 1/3 of the freeze window**. Both routes use a 30-minute
+window, so the budget is **10 min (600000 ms)**. The rehearsal record prints
+these fields; copy them here after each run.
+
+| Field                     | Meaning                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| T_etl                     | `load-report.json` `timings.t_etl_ms`: from the first archive byte to the last post-load constraint step |
+| T_verify                  | `verify-report.json` `timings.t_verify_ms`: the whole verify run                                         |
+| T_etl + T_verify          | The sum the budget judges                                                                                |
+| Budget                    | `floor(freeze window / 3)`: 10 min for a 30-minute window                                                |
+| Budget result             | `PASS` when the sum is at most the budget, otherwise `FAIL`                                              |
+| Branch creation time (S5) | Rehearsal 3 only: how long the restored rehearsal branch took to become usable (spike S5)                |
+| Budget evidence           | `no` for `pglite-synthetic` runs: PGlite timings are never evidence for the budget                       |
+
+| Rehearsal | Date | Archive key | Target kind | T_etl | T_verify | Sum | Budget result | Branch creation (S5) | Clean |
+| --------- | ---- | ----------- | ----------- | ----- | -------- | --- | ------------- | -------------------- | ----- |
+| 1         |      |             |             |       |          |     |               | n/a                  |       |
+| 2         |      |             |             |       |          |     |               | n/a                  |       |
+| 3         |      |             |             |       |          |     |               |                      |       |
+
+### Synthetic timing (early feasibility only)
+
+Plan §6 asks for an early measurement against the budget on synthetic data.
+The harness generates users-, usermycashbacks- and withdraws-shaped documents
+from a fixed seed, streams them as a mongodump archive and never holds the
+archive in memory:
+
+```sh
+node apps/migration-loader/bench/d3-timing.ts --docs 2000 --target pglite --out <new empty dir outside the repo>
+```
+
+The roughly 1.5M-document run is manual and never runs in CI (with `CI`
+set, more than 20,000 documents is refused). On PGlite its record says
+`pglite-synthetic` and is not budget evidence; PGlite also holds the whole
+database in memory, so the full-size run needs `--target psql`. The
+feasibility number comes from `--target psql` against a local postgres 17
+(builtin C.UTF-8) with synthetic data only. Not measured yet.
+
+| Run (not budget evidence)      | Documents | T_etl | T_verify | Sum    |
+| ------------------------------ | --------- | ----- | -------- | ------ |
+| PGlite, one laptop, 2026-10-03 | 50,000    | 4.8 s | 5.8 s    | 10.6 s |
+
+## Rehearsals 1 and 2: the Depot workflow
+
+Rehearsals 1 and 2 run in `.depot/workflows/migration-rehearsal.yml`. It loads
+into an ephemeral postgres 17 container with no network, inside the Depot job.
+Depot never connects to `gogocash-prod`.
+
+**Order.** Rehearsal 1, then rehearsal 2, each on the newest archive taken
+after the last D0.5 apply ([§3.1](./zero-loss-plan.md#31-stage-d05-sensitive-field-disposition-gate-1--gate-2-before-full-snapshot-d2-d3-and-d4)).
+Rehearsal 3 runs only after two clean Depot rehearsals.
+
+**Dispatch** from `main` only, with these inputs:
+
+| Input         | Value                                                                                |
+| ------------- | ------------------------------------------------------------------------------------ |
+| `archive_key` | The archive's exact key, `mongo/railway-<YYYY-MM-DDTHHMMSSZ>.archive.gz`             |
+| `main_sha`    | The full 40-hex SHA of the main commit to run                                        |
+| `ledger_ack`  | Typed exactly `G1 G2 decision-6 ledgered`, once the three ledger entries above exist |
+| `rehearsal`   | `1` or `2`: the rehearsal this run records. Rehearsal 3 never runs here              |
+
+The job runs these steps in order, and the order is the control
+([§2.3](./zero-loss-plan.md#23-where-things-run-control-surfaces)):
+
+1. Guard the dispatch inputs: main ref, the typed ack, a 40-hex SHA, the
+   archive key pattern and a rehearsal of 1 or 2. Inputs reach scripts only
+   through the environment.
+2. Check out the pinned main SHA, prove it is on main, and prove its ledger
+   matches main's.
+3. Scan every branch for hidden code and verify lane commit provenance.
+4. Require the signed G1, G2 and decision-6 ledger entries.
+5. Switch to the repository's `packageManager` npm (12.0.1), installed from
+   the runner's temporary directory outside the checkout and checked with
+   `npm --version`, because which packages `--omit=dev` keeps is npm's own
+   decision. Then install the loader workspaces
+   (`@gogocash/migration-loader`, `@gogocash/data-model` and
+   `@gogocash/db`) with `npm ci --ignore-scripts --omit=dev`, before any
+   archive is on disk, and run
+   `node scripts/migration/install-closure.mjs` with the same `--workspace`
+   names. That check derives the expected closure from
+   `package-lock.json`, using the root `.npmrc` setting
+   `legacy-peer-deps=true` and npm's `os`, `cpu` and `libc` rules, and
+   compares it with `node_modules/.package-lock.json` by path and version. It
+   fails on any extra, missing or version-drifted package, on any denied
+   package (`@electric-sql/pglite`, `typescript`, `vitest`, `vite`, `jest`,
+   `ts-node` and `tsx`), matched by folder name and by the real package name
+   that the lockfiles record for an npm alias, and on any installed package
+   that declares install scripts.
+
+   The closure is wider than what the loader needs at runtime, which is `pg`
+   (decision 17), `bson` and `ajv` with their dependencies. The rest are
+   packages that the workspaces' devDependencies reach and that other
+   workspaces use at runtime, so the lockfile does not mark them dev and
+   `--omit=dev` keeps them: `@types/pg`, which also brings `@types/node` and
+   `undici-types`, then `postcss`, `lightningcss` with its platform binary,
+   `tinyglobby`, `magic-string` and similar build tooling. The closure is 39
+   packages on darwin-arm64 and 40 on linux-x64. On linux-x64 npm installs
+   both `lightningcss-linux-x64-gnu` and `lightningcss-linux-x64-musl`,
+   because the lockfile records no `libc` for either.
+
+6. Check the loader arguments at the pinned SHA (`load --check-args`), with a
+   per-run disposition HMAC key. This applies the archive-age rule before any
+   fetch.
+7. Fetch the archive and verify its checksum. This is the only step that sees
+   the read-only backup credentials.
+8. Start postgres 17 with no network, builtin C.UTF-8.
+9. Load, verify, write the rehearsal record and upload the value-free
+   reports (kept 7 days). The loader's spool, which holds disposed rows in
+   plaintext, lives under the archive's work directory (`TMPDIR`).
+10. If the load or the verify reported FAIL, fail the job after the upload.
+11. Always remove the container and its volumes, and shred the archive, the
+    spool and the HMAC key.
+
+A load or verify that reports FAIL (exit 1) still wrote its value-free
+report: the job records the exit code, skips what needs a PASS (the verify
+needs a PASS load), uploads the reports and then fails. Any other failed
+step stops the job. Re-dispatch only after the cause is fixed on main, with
+a new `main_sha`.
+
+## Rehearsal 3: a PlanetScale branch (Amendment A1)
+
+Rehearsal 3 runs in the private `migration-loader` Railway service
+([§2.3](./zero-loss-plan.md#23-where-things-run-control-surfaces)). Under
+[Amendment A1](./approved-program.md#amendment-a1) it loads into a
+`rehearsal-<date>` branch of `gogocash-prod` on PlanetScale Postgres 17, not a
+Neon branch. Every step marked **Founder** happens outside any agent, and no
+agent or MCP server ever gets access to the branch.
+
+1. **Founder: create the branch.** Create `rehearsal-<date>` restored from a
+   backup of `gogocash-prod`. A restored branch has the parent's schema and
+   data and inherits its cluster size unless another size is chosen. Record
+   how long it took to become usable, in milliseconds; this is the branch
+   creation time for spike S5. UNVERIFIED: the creation time (spike S5).
+   UNVERIFIED: whether PlanetScale enforces a native branch expiry, so the
+   daily age check in step 7 is the control.
+2. **CREATE EXTENSION first.** A restored branch does not carry extensions.
+   The loader runs its planned `CREATE EXTENSION` statements before any DDL;
+   the list is empty today because the draft DDL needs no extension. A target
+   that already holds any planned table is refused (`target-not-empty`).
+3. **Founder: set the passwords.** A restore resets role passwords. Set the
+   `etl_loader` and `verify_ro` passwords on the branch from your own terminal
+   or the console, never through an agent, chat or a command argument. Store
+   them only as `migration-loader` service variables, scoped to this one
+   branch. The service holds exactly one rehearsal branch's credentials at a
+   time. UNVERIFIED: whether `verify_ro` can read the loaded tables before
+   the D1 final grants land (#3026).
+4. **Check the image's ledger.** The image copies `docs/migration/ledger`
+   when it is built, and the loader's archive rule reads that copy, so an
+   apply ledgered after the build is invisible to it. Run only an image
+   built from a main SHA whose `docs/migration/ledger` equals main's at run
+   time (the Depot workflow proves the same of its checkout). If the ledger
+   changed on main after the build, rebuild with
+   `depot bake migration-loader` and repin the service. Record the image
+   digest and its source SHA in the rehearsal's ledger entry.
+5. **Run the loader** in the service: `load` as `etl_loader`, then `verify`
+   as `verify_ro`, then `runbook` with `--rehearsal 3`,
+   `--target-kind planetscale-branch` and `--branch-create-ms` set to the
+   time from step 1. The connection comes from the libpq environment only,
+   with `PGSSLMODE=verify-full` for a TCP host. UNVERIFIED: the CA bundle the
+   branch presents.
+6. **Record** the timings in the table above and attach the value-free
+   reports to the rehearsal's ledger entry.
+7. **Daily age check.** A scheduled check fails on any `rehearsal-*` branch
+   older than 7 days. It replaces the plan's check for a missing
+   `expires_at` (Amendment A1, Branches row). UNVERIFIED: the check is not
+   built yet; #3028 owns it.
+8. **Founder: delete the branch and the credentials.** Delete the branch,
+   remove the `etl_loader` and `verify_ro` service variables, and record the
+   deletion in the ledger. Do this after every rehearsal 3, clean or not.
+
+## Done when
+
+**3 consecutive clean rehearsals**, with this page's timing record filled
+from their rehearsal records (plan §6 step 5). A rehearsal is clean when the
+load and every constraint step pass and every verify check passes; a SKIPPED
+check is not clean, so the follow-up checks must land first. A failed
+rehearsal resets the count. The budget is judged separately for the route
+decision ([§13a](./zero-loss-plan.md#13a-route-decision-criteria-decided-at-the-d3-exit)
+criterion 1).
+
+## UNVERIFIED items
+
+- The ledger step ids `g1-processor-transfer-update`, `g2-branch-protection`
+  and `decision-6-relation-v1` are proposals until the founder records them.
+- The production archive's mongod version against the image's mongod 8.0.28.
+- PlanetScale branch creation time (spike S5) and native branch expiry.
+- Whether `verify_ro` can read the loaded tables before #3026's grants.
+- The CA bundle for `PGSSLMODE=verify-full` on a PlanetScale branch.
+- The daily `rehearsal-*` age check (#3028) does not exist yet.
+- Whether the 10-minute budget is feasible at about 1.5M documents. No
+  postgres 17 synthetic run has been recorded.
