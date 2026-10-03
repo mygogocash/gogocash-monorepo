@@ -22,6 +22,7 @@ import {
 
 import { decideWithdrawCommandReplay } from '../withdraw/withdraw-command-replay';
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
+import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
   const json = jest.fn();
@@ -220,6 +221,24 @@ describe('SanitisedExceptionFilter', () => {
       );
 
       expect(body).not.toHaveProperty('tracked_status');
+    });
+  });
+
+  it('given a programme delete blocked by its history > then the admin gets the code and the message (#3112)', () => {
+    const { status, body } = invoke(
+      new ConflictException(
+        offerDeleteBlockedBody({ orders: true, taps: false, claims: true }),
+      ),
+      '/offer/66f000000000000000000001',
+    );
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: 'OFFER_DELETE_BLOCKED',
+      message:
+        'This programme cannot be deleted because it has orders and missing-order claims. Deleting it would break those records. Switch it Off instead: members stop seeing it and its history stays.',
+      timestamp: expect.any(String),
+      path: '/offer/66f000000000000000000001',
     });
   });
 
