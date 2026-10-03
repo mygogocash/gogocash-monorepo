@@ -144,10 +144,13 @@ import {
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
 import {
+  TRACKED_ORDER_FIELDS,
   claimedOrderFilter,
   combinedTrackedOrderStatus,
+  matchedOrderField,
   normalizeClaimOrderNumber,
   trackedOrderFilter,
+  type TrackedOrderConversionFields,
 } from './missing-order-tracked-order';
 import {
   assertMissingOrderEvidenceAcceptable,
@@ -2805,17 +2808,23 @@ export class OfferService implements OnApplicationBootstrap {
    * 409 names only the closed-set status, not the partner's conversion id.
    * Blocks under every status, including rejected or cancelled: the partner
    * answers a second filing for a known order with "Not match" anyway.
+   *
+   * Each block is logged as `missing_order_claim_blocked` with the code, the
+   * closed-set status, which adv_sub field held the order and the offer's
+   * source, so the block rate is measurable. Never the order number, the
+   * conversion id or anything about the member.
    */
   private async assertMissingOrderNotRepeated(
     userObjectId: Types.ObjectId,
     typedOrderId: string,
+    offerSource: unknown,
   ): Promise<void> {
     const orderNumber = normalizeClaimOrderNumber(typedOrderId);
     if (!orderNumber) return;
     const [trackedConversions, openClaim] = await Promise.all([
       this.conversionModel
         .find(trackedOrderFilter(userObjectId, orderNumber) as never)
-        .select('conversion_status')
+        .select(['conversion_status', ...TRACKED_ORDER_FIELDS].join(' '))
         .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
         .lean(),
       this.missionOrderModel
@@ -2823,13 +2832,28 @@ export class OfferService implements OnApplicationBootstrap {
         .select('_id')
         .lean(),
     ]);
-    const trackedRows = (trackedConversions ?? []) as unknown as {
+    const trackedRows = (trackedConversions ??
+      []) as unknown as (TrackedOrderConversionFields & {
       conversion_status?: unknown;
-    }[];
+    })[];
+    const source =
+      typeof offerSource === 'string' && offerSource.trim()
+        ? offerSource.trim()
+        : null;
     if (trackedRows.length > 0) {
       const trackedStatus = combinedTrackedOrderStatus(
         trackedRows.map((row) => row.conversion_status),
       );
+      this.logger.log({
+        event: 'missing_order_claim_blocked',
+        code: MISSING_ORDER_ALREADY_TRACKED_CODE,
+        tracked_status: trackedStatus,
+        matched_field:
+          trackedRows
+            .map((row) => matchedOrderField(row, orderNumber))
+            .find(Boolean) ?? null,
+        offer_source: source,
+      });
       throw new ConflictException({
         code: MISSING_ORDER_ALREADY_TRACKED_CODE,
         tracked_status: trackedStatus,
@@ -2837,6 +2861,11 @@ export class OfferService implements OnApplicationBootstrap {
       });
     }
     if (openClaim) {
+      this.logger.log({
+        event: 'missing_order_claim_blocked',
+        code: MISSING_ORDER_ALREADY_CLAIMED_CODE,
+        offer_source: source,
+      });
       throw new ConflictException({
         code: MISSING_ORDER_ALREADY_CLAIMED_CODE,
         message: MISSING_ORDER_ALREADY_CLAIMED_MESSAGE,
@@ -2968,7 +2997,11 @@ export class OfferService implements OnApplicationBootstrap {
     }
     // #3094 — after the evidence fence and decode (both stay free of DB I/O)
     // and before any evidence is stored or a claim written.
-    await this.assertMissingOrderNotRepeated(userObjectId, orderId);
+    await this.assertMissingOrderNotRepeated(
+      userObjectId,
+      orderId,
+      (offer as { source?: unknown }).source,
+    );
 
     const offerRow = offer as unknown as {
       source?: string;

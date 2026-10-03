@@ -15,7 +15,7 @@
  * Privacy: every Mongo filter built here is scoped to one member's `user_id`.
  * Nothing here ever looks across accounts.
  */
-import type { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import type { MissingOrderTrackedStatus } from '@gogocash/contracts';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -36,27 +36,66 @@ export const MIN_TRACKED_ORDER_NUMBER_LENGTH = 6;
 /** Bounds the regex built from member input; real order numbers are far shorter. */
 export const MAX_TRACKED_ORDER_NUMBER_LENGTH = 64;
 
+/**
+ * Order numbers one regex carries when many are looked up at once (admin
+ * partner stats). At most 64 characters each, so a pattern stays a few KB.
+ */
+export const TRACKED_ORDER_NUMBERS_PER_PATTERN = 50;
+
+export type TrackedOrderField = (typeof TRACKED_ORDER_FIELDS)[number];
+
 export type TrackedOrderConversionFields = Partial<
-  Record<(typeof TRACKED_ORDER_FIELDS)[number], unknown>
+  Record<TrackedOrderField, unknown>
 >;
 
 type CaseInsensitiveRegex = { $regex: string; $options: 'i' };
 
+export type TrackedOrderFilter = {
+  user_id: Types.ObjectId;
+  $or: Record<string, CaseInsensitiveRegex>[];
+};
+
+/**
+ * C0 controls, DEL and the C1 range: never part of an order number. A
+ * code-point scan rather than a character class, which trips
+ * `no-control-regex` (same reading as `point/admin-point-grant.ts`).
+ */
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
+}
+
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
 /**
  * The claim's order number as compared: trimmed, NFKC-folded (full-width
  * characters from a phone keyboard), upper case. Null when it is too short or
- * too long to look up safely; the claim then goes through as before.
+ * too long to look up safely, or carries a control character inside (Mongo
+ * refuses a regex with an embedded NUL, which would surface as a 500); the
+ * claim then goes through as before.
  */
 export function normalizeClaimOrderNumber(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.normalize('NFKC').trim().toUpperCase();
   if (
     normalized.length < MIN_TRACKED_ORDER_NUMBER_LENGTH ||
-    normalized.length > MAX_TRACKED_ORDER_NUMBER_LENGTH
+    normalized.length > MAX_TRACKED_ORDER_NUMBER_LENGTH ||
+    hasControlCharacter(normalized)
   ) {
     return null;
   }
   return normalized;
+}
+
+function fieldOrderNumbers(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  return value
+    .split('|')
+    .map((part) => part.trim().toUpperCase())
+    .filter(Boolean);
 }
 
 /** Every whole order-number part a conversion carries, upper case. */
@@ -65,14 +104,26 @@ export function conversionOrderNumbers(
 ): string[] {
   const parts = new Set<string>();
   for (const field of TRACKED_ORDER_FIELDS) {
-    const value = conversion[field];
-    if (typeof value !== 'string') continue;
-    for (const part of value.split('|')) {
-      const token = part.trim().toUpperCase();
-      if (token) parts.add(token);
-    }
+    for (const part of fieldOrderNumbers(conversion[field])) parts.add(part);
   }
   return [...parts];
+}
+
+/**
+ * The first adv_sub field that carries the order number as a whole part. For
+ * logs: which field a partner keeps the order in, never the order itself.
+ */
+export function matchedOrderField(
+  conversion: TrackedOrderConversionFields,
+  orderNumber: string,
+): TrackedOrderField | null {
+  const wanted = orderNumber.trim().toUpperCase();
+  if (!wanted) return null;
+  return (
+    TRACKED_ORDER_FIELDS.find((field) =>
+      fieldOrderNumbers(conversion[field]).includes(wanted),
+    ) ?? null
+  );
 }
 
 export function conversionCarriesOrderNumber(
@@ -83,31 +134,62 @@ export function conversionCarriesOrderNumber(
   return wanted !== '' && conversionOrderNumbers(conversion).includes(wanted);
 }
 
-/** Matches the order number as a whole `|`-separated part of a field. */
-function wholePartRegex(orderNumber: string): CaseInsensitiveRegex {
+/** Matches any of the order numbers as a whole `|`-separated part of a field. */
+function wholePartRegex(orderNumbers: readonly string[]): CaseInsensitiveRegex {
+  const alternatives = orderNumbers.map(escapeRegexLiteral).join('|');
   return {
-    $regex: `(^|\\|)\\s*${escapeRegexLiteral(orderNumber)}\\s*(\\||$)`,
+    $regex: `(^|\\|)\\s*(?:${alternatives})\\s*(\\||$)`,
     $options: 'i',
   };
 }
 
 /**
- * The member's own conversions carrying the order number. `user_id` comes
- * first so Mongo seeks on the `user_id_1` index and the regexes only filter
- * that member's rows.
+ * The member's own conversions carrying the order number (or any of several).
+ * `user_id` comes first so Mongo seeks on the `user_id_1` index and the
+ * regexes only filter that member's rows.
  */
 export function trackedOrderFilter(
   userObjectId: Types.ObjectId,
-  orderNumber: string,
-): {
-  user_id: Types.ObjectId;
-  $or: Record<string, CaseInsensitiveRegex>[];
-} {
-  const pattern = wholePartRegex(orderNumber);
+  orderNumbers: string | readonly string[],
+): TrackedOrderFilter {
+  const pattern = wholePartRegex(
+    typeof orderNumbers === 'string' ? [orderNumbers] : orderNumbers,
+  );
   return {
     user_id: userObjectId,
     $or: TRACKED_ORDER_FIELDS.map((field) => ({ [field]: pattern })),
   };
+}
+
+/**
+ * Filters for many members' claims at once (admin partner stats): one
+ * `trackedOrderFilter` per member and per chunk of that member's order
+ * numbers. Each filter is scoped to a single `user_id`, so OR-ing them still
+ * never reads one member's conversion for another member's claim. Keys are
+ * 24-hex member ids; anything else is skipped.
+ */
+export function trackedOrderFilters(
+  orderNumbersByUser: ReadonlyMap<string, Iterable<string>>,
+): TrackedOrderFilter[] {
+  const filters: TrackedOrderFilter[] = [];
+  for (const [userId, orderNumbers] of orderNumbersByUser) {
+    if (!OBJECT_ID_HEX.test(userId)) continue;
+    const userObjectId = new Types.ObjectId(userId);
+    const numbers = [...orderNumbers];
+    for (
+      let start = 0;
+      start < numbers.length;
+      start += TRACKED_ORDER_NUMBERS_PER_PATTERN
+    ) {
+      filters.push(
+        trackedOrderFilter(
+          userObjectId,
+          numbers.slice(start, start + TRACKED_ORDER_NUMBERS_PER_PATTERN),
+        ),
+      );
+    }
+  }
+  return filters;
 }
 
 /**

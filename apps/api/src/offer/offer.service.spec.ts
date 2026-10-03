@@ -5164,6 +5164,111 @@ describe('OfferService', () => {
         expect(filter).not.toHaveProperty('offer_id');
       });
 
+      it('given the order is already tracked > then logs the block with code, status, matched field and offer source, never the order number or the member', async () => {
+        wireMissionOrderCtor();
+        const log = jest.spyOn((service as any).logger, 'log');
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            conversion_id: 676970821,
+            adv_sub1: `99 | ${trackedOrder}`,
+            conversion_status: 'paid',
+          },
+        ]);
+
+        await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: trackedOrder },
+            [],
+          ),
+        );
+
+        expect(log).toHaveBeenCalledWith({
+          event: 'missing_order_claim_blocked',
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: 'approved',
+          matched_field: 'adv_sub1',
+          offer_source: 'involve',
+        });
+        const logged = JSON.stringify(log.mock.calls);
+        expect(logged).not.toContain(trackedOrder);
+        expect(logged).not.toContain(userId);
+        expect(logged).not.toContain('676970821');
+      });
+
+      it('given the member already claimed the order > then logs the block with its code and offer source only', async () => {
+        wireMissionOrderCtor();
+        const log = jest.spyOn((service as any).logger, 'log');
+        missionOrderModel.findOne.mockReturnValue(
+          makeQuery({ _id: 'mo-0', status: 'pending' }),
+        );
+
+        await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: '2604063ENPVNCS' },
+            [],
+          ),
+        );
+
+        expect(log).toHaveBeenCalledWith({
+          event: 'missing_order_claim_blocked',
+          code: 'MISSING_ORDER_ALREADY_CLAIMED',
+          offer_source: 'involve',
+        });
+        const logged = JSON.stringify(log.mock.calls);
+        expect(logged).not.toContain('2604063ENPVNCS');
+        expect(logged).not.toContain(userId);
+      });
+
+      it('given a claim that goes through > then no block is logged', async () => {
+        wireMissionOrderCtor();
+        const log = jest.spyOn((service as any).logger, 'log');
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: trackedOrder },
+          [],
+        );
+
+        expect(log).not.toHaveBeenCalledWith(
+          expect.objectContaining({ event: 'missing_order_claim_blocked' }),
+        );
+      });
+
+      it('given an order number with a control character inside > then no regex lookup runs and the claim is saved, not a 500', async () => {
+        // Mongo refuses a regex with an embedded NUL byte (a 500 if reached).
+        const refuseNul = jest.fn((filter: unknown) => {
+          if (JSON.stringify(filter).includes('\\u0000')) {
+            throw new Error(
+              'Regular expression cannot contain an embedded null byte',
+            );
+          }
+          return makeQuery([]);
+        });
+        conversionModel.find = refuseNul;
+        missionOrderModel.findOne = jest.fn((filter: unknown) => {
+          if (JSON.stringify(filter).includes('\\u0000')) {
+            throw new Error(
+              'Regular expression cannot contain an embedded null byte',
+            );
+          }
+          return makeQuery(null);
+        });
+        const { save } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: '260224\u0000GR68U4U3' },
+          [],
+        );
+
+        expect(refuseNul).not.toHaveBeenCalled();
+        expect(missionOrderModel.findOne).not.toHaveBeenCalled();
+        expect(save).toHaveBeenCalledTimes(1);
+      });
+
       it('given an order number shorter than 6 characters > then no lookup runs and the claim is saved as before', async () => {
         const { save } = wireMissionOrderCtor();
 

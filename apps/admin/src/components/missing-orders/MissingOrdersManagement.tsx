@@ -139,12 +139,15 @@ function outcomeShare(
 const TRACKED_REASON_ID = "missing-order-tracked-reason";
 
 /**
- * #3094 — the claimant already has this order number as a conversion, so the
- * partner would reject the claim as a repeat. Submit is off while this shows.
+ * #3094 — the claimant already has this order number as a conversion. On a
+ * New claim the partner would reject a repeat, so Submit is off while this
+ * shows. On a claim already sent or answered there is no Submit to explain;
+ * the frame names the conversion the partner reported instead.
  */
 function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
   const conversions = claim.trackedConversions ?? [];
-  if (conversions.length === 0) return null;
+  const [latest] = conversions;
+  if (!latest) return null;
   return (
     <section
       aria-labelledby="missing-order-tracked-heading"
@@ -153,10 +156,17 @@ function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
       <h3 id="missing-order-tracked-heading" className="font-semibold">
         Already tracked
       </h3>
-      <p id={TRACKED_REASON_ID} className="mt-1">
-        Submit is off: the partner already reported this order, so it would
-        reject a repeat claim.
-      </p>
+      {claim.status === "pending" ? (
+        <p id={TRACKED_REASON_ID} className="mt-1">
+          Submit is off: the partner already reported this order, so it would
+          reject a repeat claim.
+        </p>
+      ) : (
+        <p className="mt-1">
+          Partner reported this order as conversion {latest.conversionId} (
+          {latest.status}).
+        </p>
+      )}
       <ul className="mt-3 space-y-1">
         {conversions.map((conversion, index) => (
           <li key={`${conversion.conversionId}-${index}`}>

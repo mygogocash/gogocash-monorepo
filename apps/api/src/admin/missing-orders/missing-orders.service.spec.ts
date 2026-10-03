@@ -59,6 +59,57 @@ function queryReturning(result: unknown) {
   return query;
 }
 
+/**
+ * Answers a filter the way Mongo would, for the operators these services use:
+ * `$or`, equality (ObjectIds compare by value), `$in` and `$regex`. Anything
+ * else throws, so a test cannot pass on a filter Mongo would read differently.
+ */
+function matchesMongoFilter(
+  row: Record<string, unknown>,
+  filter: Record<string, unknown>,
+): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$or') {
+      return (condition as Record<string, unknown>[]).some((clause) =>
+        matchesMongoFilter(row, clause),
+      );
+    }
+    if (key.startsWith('$')) throw new Error(`unsupported operator ${key}`);
+    const value = row[key];
+    const sameValue = (wanted: unknown) =>
+      wanted instanceof RegExp
+        ? typeof value === 'string' && wanted.test(value)
+        : value !== undefined &&
+          value !== null &&
+          (wanted instanceof Types.ObjectId || value instanceof Types.ObjectId
+            ? String(value) === String(wanted)
+            : value === wanted);
+    if (
+      condition !== null &&
+      typeof condition === 'object' &&
+      !(condition instanceof Types.ObjectId) &&
+      !(condition instanceof RegExp)
+    ) {
+      const operators = condition as Record<string, unknown>;
+      return Object.entries(operators).every(([operator, operand]) => {
+        if (operator === '$in') return (operand as unknown[]).some(sameValue);
+        if (operator === '$regex') {
+          return (
+            typeof value === 'string' &&
+            new RegExp(
+              operand as string,
+              (operators.$options as string) ?? '',
+            ).test(value)
+          );
+        }
+        if (operator === '$options') return true;
+        throw new Error(`unsupported operator ${operator}`);
+      });
+    }
+    return sameValue(condition);
+  });
+}
+
 function makeModel(row: Record<string, unknown> = canonicalClaim()) {
   const listQuery = queryReturning([row]);
   const detailQuery = queryReturning(row);
@@ -393,25 +444,40 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     });
   });
 
+  /** A conversion store that only returns the rows the filter selects. */
+  function enforcingConversionStore(rows: Record<string, unknown>[]) {
+    const returned: Record<string, unknown>[] = [];
+    return {
+      returned,
+      find: jest.fn((filter: Record<string, unknown>) => {
+        const selected = rows.filter((row) => matchesMongoFilter(row, filter));
+        returned.push(...selected);
+        return queryReturning(selected);
+      }),
+    };
+  }
+
   it('stats > given submitted claims in the date range > then reports what the partner answered for them', async () => {
     const model = makeModel();
-    model.find = jest
-      .fn()
-      .mockReturnValue(
-        queryReturning([
-          { order_id: '260924USU7E6K4' },
-          { order_id: ' 250918qk7xt3mb ' },
-          { order_id: '250909ZT6MKQ1D' },
-        ]),
-      );
-    const conversionModel = {
-      find: jest.fn().mockReturnValue(
-        queryReturning([
-          { conversion_status: 'approved', adv_sub2: '260924USU7E6K4' },
-          { conversion_status: 'rejected', adv_sub2: '250918QK7XT3MB' },
-        ]),
-      ),
-    };
+    model.find = jest.fn().mockReturnValue(
+      queryReturning([
+        { user_id: USER_ID, order_id: '260924USU7E6K4' },
+        { user_id: USER_ID, order_id: ' 250918qk7xt3mb ' },
+        { user_id: USER_ID, order_id: '250909ZT6MKQ1D' },
+      ]),
+    );
+    const conversionModel = enforcingConversionStore([
+      {
+        user_id: USER_ID,
+        conversion_status: 'approved',
+        adv_sub2: '260924USU7E6K4',
+      },
+      {
+        user_id: USER_ID,
+        conversion_status: 'rejected',
+        adv_sub2: '250918QK7XT3MB',
+      },
+    ]);
     const service = new MissingOrdersService(
       model as never,
       makeOfferModel() as never,
@@ -438,13 +504,65 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         $lte: new Date('2026-09-30T23:59:59.999Z'),
       },
     });
-    const conversionFilter = conversionModel.find.mock.calls[0][0];
-    expect(conversionFilter.$or).toEqual(
-      expect.arrayContaining([
-        { adv_sub2: { $in: expect.arrayContaining(['260924USU7E6K4']) } },
-        { adv_sub1: { $in: expect.arrayContaining(['250918QK7XT3MB']) } },
+    // The claimant's member id comes back with each claim, to scope the lookup.
+    expect(model.find.mock.calls[0][1]).toMatchObject({ user_id: 1 });
+  });
+
+  it('#3094 stats > given checkout | order values and another member with the same order number > then counts only the claimant’s own conversions, whole parts included', async () => {
+    const otherMember = new Types.ObjectId('507f1f77bcf86cd799439099');
+    const secondClaimant = new Types.ObjectId('507f1f77bcf86cd799439022');
+    const model = makeModel();
+    model.find = jest.fn().mockReturnValue(
+      queryReturning([
+        { user_id: USER_ID, order_id: '260224GR68U4U3' },
+        { user_id: USER_ID, order_id: '26062512H5C9R3' },
+        { user_id: secondClaimant, order_id: '2775771202253103481' },
       ]),
     );
+    const conversionModel = enforcingConversionStore([
+      // Shopee TH keeps `checkout | order` in adv_sub1 (#3093).
+      {
+        user_id: USER_ID,
+        conversion_status: 'approved',
+        adv_sub1: '123456789 | 260224gr68u4u3',
+      },
+      {
+        user_id: USER_ID,
+        conversion_status: 'rejected',
+        adv_sub2: '26062512H5C9R3',
+      },
+      // Another member's conversion for the second claimant's order number.
+      {
+        user_id: otherMember,
+        conversion_status: 'rejected',
+        adv_sub2: '2775771202253103481',
+      },
+      // The order number inside other text is not the order.
+      {
+        user_id: secondClaimant,
+        conversion_status: 'approved',
+        adv_sub3: 'Gift 2775771202253103481 box',
+      },
+    ]);
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      undefined,
+      conversionModel as never,
+    );
+
+    const stats = await service.getStats();
+
+    expect(stats.partnerOutcome).toEqual({
+      submitted: 3,
+      approved: 1,
+      rejected: 1,
+    });
+    // Mongo never hands back another member's conversion.
+    expect(
+      conversionModel.returned.map((row) => String(row.user_id)),
+    ).not.toContain(otherMember.toHexString());
   });
 
   it('stats > given nothing was submitted in the range > then skips the conversion lookup', async () => {
