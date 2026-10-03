@@ -184,6 +184,13 @@ jobs:
               - '.depot/workflows/images.yml'
               - 'docs/posthog-web-sourcemaps.md'
               - 'scripts/ops/tiktok-shop-1525*'
+              # The dApp Store APK gate (#2999) lives with the app it checks
+              # but runs in this suite, so its files must trigger this job. Its
+              # drift test reads the committed assetlinks files, so an edit to
+              # them must run it too.
+              - 'apps/app/scripts/check-dappstore-apk.mjs'
+              - 'apps/app/scripts/check-dappstore-apk.test.mjs'
+              - 'apps/app/well-known/**'
               # The census engine tests (#3029) import, by relative path, the
               # raw-BSON walker and archive reader (packages/data-model), the
               # float classifier (packages/money), validateContract and the

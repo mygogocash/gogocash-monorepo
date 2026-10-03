@@ -47,3 +47,20 @@ export function readNativeUpdateChannel(): string | undefined {
     return undefined;
   }
 }
+
+/**
+ * Device gate D0 (#2999): one logcat line naming the distribution this binary
+ * resolved, so QA can prove which lane an APK belongs to. The channel is a
+ * build-profile name from eas.json, not user data.
+ */
+export function formatDistributionMarker(channel: string | undefined): string {
+  const dappStore = isDappStoreUpdateChannel(channel) ? "yes" : "no";
+  return `[gogocash] distribution channel=${channel ?? "none"} dappstore=${dappStore}`;
+}
+
+export function logDistributionMarker(
+  log: (message: string) => void = console.log,
+  channel: string | undefined = readNativeUpdateChannel(),
+): void {
+  log(formatDistributionMarker(channel));
+}
