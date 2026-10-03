@@ -148,6 +148,7 @@ const MYCASHBACK_LINK_WRITERS = [
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
+const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
@@ -178,6 +179,7 @@ const ACTIVE_DEPOT = [
   VERIFY,
   DRILL,
   CAPTURE_PROBES,
+  SYNC_BRIDGE_CONFORMANCE,
   MIGRATION_CENSUS,
   DOCKER_CACHE,
   DEVSECOPS,
@@ -631,6 +633,173 @@ test('capture probes run in their own lean, secret-free Depot workflow (#3045)',
       `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
     );
   }
+});
+
+test('sync-bridge conformance runs in its own lean, secret-free Depot workflow', () => {
+  // #3020: the rs0 and Postgres-engine tiers need Docker, which ci.yml may
+  // never run, so they get their own workflow, built like capture-probes.yml.
+  // It gates PRs that touch the workspace and can be dispatched; it has no
+  // schedule. The data is synthetic, but nothing may leave as an artifact.
+  // The tiers also bind against code outside the workspace: the pg and
+  // mongodb driver closures in package-lock.json (pg's own dependencies are
+  // caret ranges), the D2 transforms (packages/data-model), the D1 DDL
+  // (packages/db) and the money codec (packages/money). A PR touching any of
+  // them runs the tiers too.
+  const w = stripComments(read(SYNC_BRIDGE_CONFORMANCE));
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'sync-bridge conformance triggers on a PR and on dispatch only',
+  );
+  const paths = [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]);
+  for (const required of [
+    'apps/sync-bridge/**',
+    SYNC_BRIDGE_CONFORMANCE,
+    'package-lock.json',
+    'packages/data-model/**',
+    'packages/db/**',
+    'packages/money/**',
+  ]) {
+    assert.ok(paths.includes(required), `sync-bridge conformance must run on a PR touching ${required}`);
+  }
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'sync-bridge conformance has no schedule and no push trigger');
+
+  // Every permissions block, top-level or job-level, is exactly contents: read.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(
+    permissionBlocks.some((block) => block.indent === 0),
+    'sync-bridge conformance declares top-level permissions',
+  );
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'sync-bridge conformance must not receive a secret');
+
+  // Only the two pinned actions run. Checkout keeps no token, and setup-node
+  // restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    uses.map((ref) => ref.split('@')[0]).sort(),
+    ['actions/checkout', 'actions/setup-node'],
+    'sync-bridge conformance uses actions/checkout and actions/setup-node only',
+  );
+  for (const ref of uses) {
+    assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/, `${ref} must be pinned by SHA`);
+  }
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const stepsUsing = (action) =>
+    steps.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(stepsUsing('checkout').length, 1);
+  for (const step of stepsUsing('checkout')) {
+    assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+    assert.equal(step.match(/persist-credentials:/g).length, 1, 'persist-credentials must be set exactly once');
+  }
+  assert.equal(stepsUsing('setup-node').length, 1);
+  for (const step of stepsUsing('setup-node')) {
+    assert.doesNotMatch(step, /^\s+cache(?:-dependency-path)?:/m, 'setup-node must not restore a cache');
+    assert.match(
+      step,
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      'the pinned setup-node caches by default for a packageManager field; turn it off',
+    );
+    assert.match(step, /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  }
+  assert.doesNotMatch(w, /github\.token/, 'sync-bridge conformance must not reach the GitHub token');
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
+
+  // Every image is tag@sha256. Mongo is the docker-compose.e2e.yml pin.
+  // Postgres is exactly the string below: the postgres:17 index digest Docker
+  // Hub reported on 2026-10-03 (postgres:17 == postgres:17.11). The pin cannot
+  // prove offline that a digest exists, so changing it means changing this
+  // constant in the same review, and a well-known placeholder is refused here
+  // as well.
+  const PG17_IMAGE = 'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
+  const pg17Digest = PG17_IMAGE.split('@sha256:')[1];
+  assert.match(pg17Digest, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(pg17Digest, /^(.)\1{63}$/, 'the Postgres digest may not be one repeated character');
+  assert.doesNotMatch(pg17Digest, /deadbeef|0123456789abcdef/, 'the Postgres digest may not be a placeholder');
+  const mongoImages = [...w.matchAll(/\bmongo:[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(mongoImages.length > 0, 'sync-bridge conformance must name its Mongo image');
+  const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
+  for (const image of mongoImages) {
+    assert.equal(image, e2ePin, `${image} must be the docker-compose.e2e.yml pin`);
+  }
+  const postgresImages = [...w.matchAll(/\bpostgres:(?!\/\/)[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(postgresImages.length > 0, 'sync-bridge conformance must name its Postgres image');
+  for (const image of postgresImages) {
+    assert.equal(image, PG17_IMAGE, `${image} must be the pinned postgres:17.11 digest`);
+  }
+
+  // Both engines listen on the runner's loopback only. Postgres gets the C.UTF-8
+  // builtin locale, and mongod a single-member replica set named rs0.
+  const publishes = [...w.matchAll(/(?:^|\s)(?:-p|--publish)[ =](\S+)/g)].map((match) => match[1]);
+  assert.equal(publishes.length, 2, 'one published port per engine');
+  for (const publish of publishes) {
+    assert.match(publish, /^127\.0\.0\.1:\d+:\d+$/, `${publish} must bind 127.0.0.1 only`);
+  }
+  assert.match(w, /docker run -d[^\n]*\n?[^\n]*mongo:[^\s"']+[^\n]*--replSet rs0/);
+  assert.match(w, /POSTGRES_HOST_AUTH_METHOD=trust/);
+  assert.match(w, /POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C\.UTF-8 --encoding=UTF8'/);
+
+  // Hidden code is scanned before the install, and the install runs no
+  // lifecycle scripts.
+  const scan = w.indexOf('node scripts/check-hidden-code.mjs');
+  const npmPin = w.indexOf('npm install --global npm@12.0.1');
+  const install = w.indexOf('npm ci --ignore-scripts');
+  assert.ok(scan > 0, 'sync-bridge conformance must scan for hidden code');
+  assert.ok(npmPin > scan, 'the npm pin comes after the hidden-code scan');
+  assert.ok(install > npmPin, 'the hidden-code scan and the npm pin must precede npm ci');
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
+  assert.ok(w.indexOf('docker run -d') > install, 'the containers start after the install');
+
+  // Both tiers run, and neither may pass by skipping.
+  const rs0 = steps.find((step) => step.includes('npm run test:rs0 -w @gogocash/sync-bridge'));
+  assert.ok(rs0, 'sync-bridge conformance must run the rs0 tier');
+  assert.match(rs0, /SYNC_BRIDGE_TEST_MONGO_URI: "mongodb:\/\/127\.0\.0\.1:27017\/\?replicaSet=rs0&directConnection=true"/);
+  assert.match(rs0, /SYNC_BRIDGE_TEST_MONGO_INITIATE: "1"/);
+  assert.match(rs0, /SYNC_BRIDGE_REQUIRE_MONGO: "1"/);
+  const pg = steps.find((step) => step.includes('npm run test:pg -w @gogocash/sync-bridge'));
+  assert.ok(pg, 'sync-bridge conformance must run the Postgres tier');
+  assert.match(pg, /SYNC_BRIDGE_TEST_PG_URL: "postgres:\/\/postgres@127\.0\.0\.1:5432\/postgres"/);
+  assert.match(pg, /SYNC_BRIDGE_REQUIRE_PG: "1"/);
+
+  // The containers and their anonymous volumes go, whatever happened before.
+  const cleanup = steps.filter((step) => step.includes('docker rm -f -v'));
+  assert.equal(cleanup.length, 1, 'one cleanup step removes the containers');
+  assert.match(cleanup[0], /^\s+if:\s*always\(\)\s*$/m, 'the cleanup step must run under if: always()');
+  assert.ok(steps.indexOf(cleanup[0]) === steps.length - 1, 'the cleanup step runs last');
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `sync-bridge-conformance\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
+    'the workflows README must list the conformance workflow, its trigger and that it has no secrets',
+  );
 });
 
 test('the capture-probe analyzers and report run in the delivery suite; the probes do not', () => {
@@ -1771,6 +1940,89 @@ test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
   // knip treats the binary as an entry, so an unwired export still fails dead-code.
   const knip = JSON.parse(read('knip.json'));
   assert.ok(knip.workspaces['apps/ops-run']?.entry?.includes('bin/ops-run.ts'), 'knip must enter ops-run at bin/ops-run.ts');
+});
+
+test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
+  // The bridge is the D4 live mirror, so its unit tests (config guards, exit
+  // codes, the PGlite applier) gate every change to it. As for ops-run, the
+  // output, the filter, the job and the gate are pinned together: a mistyped
+  // output is a permanently skipped job, which ci-gate reads as green.
+  const ci = stripComments(read(CI));
+  assert.match(ci, /syncBridge: \$\{\{ steps\.filter\.outputs\.syncBridge \}\}/);
+  const filter = /^\s{12}syncBridge:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(filter, 'ci.yml must define a syncBridge path filter');
+  assert.match(filter[1], /- 'apps\/sync-bridge\/\*\*'/);
+
+  const job = jobBlock(ci, 'sync-bridge');
+  assert.match(job, /name: sync-bridge · typecheck \+ tests/);
+  assert.match(
+    job,
+    /if: needs\.changes\.outputs\.syncBridge == 'true' \|\| needs\.changes\.outputs\.packages == 'true' \|\| needs\.changes\.outputs\.root == 'true'/,
+  );
+  assert.match(job, /uses: \.\/\.depot\/actions\/setup-node-monorepo/);
+  assert.match(job, /run: npm run typecheck -w @gogocash\/sync-bridge/);
+  assert.match(job, /run: npm run test -w @gogocash\/sync-bridge/);
+  // The rs0 and Postgres-engine tiers need Docker; they run only in
+  // sync-bridge-conformance.yml, never in the lean ci.yml.
+  assert.doesNotMatch(ci, /test:(?:rs0|pg) -w @gogocash\/sync-bridge/);
+  const gate = jobBlock(read(CI), 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('sync-bridge'), 'ci-gate must require the sync-bridge job');
+  assert.ok(gateResultReferences(gate).includes('sync-bridge'), 'ci-gate must inspect the sync-bridge job result');
+
+  // pre-push runs `set -eu`, so SYNC_BRIDGE must be initialised before any use.
+  // The workspace imports packages/data-model and packages/db by relative
+  // path, packages/money through data-model's toPg, and extends
+  // packages/tsconfig, so a change to any of them re-runs it.
+  const hook = stripComments(read(PRE_PUSH));
+  const init = hook.search(/^SYNC_BRIDGE=0$/m);
+  assert.ok(init > 0, 'pre-push must initialise SYNC_BRIDGE=0');
+  for (const rule of [
+    "touched '^apps/sync-bridge/' && SYNC_BRIDGE=1",
+    "touched '^packages/data-model/' && SYNC_BRIDGE=1",
+    "touched '^packages/db/' && SYNC_BRIDGE=1",
+    "touched '^packages/money/' && SYNC_BRIDGE=1",
+    "touched '^packages/tsconfig/' && SYNC_BRIDGE=1",
+    'touched "$ROOT_CONFIG" && SYNC_BRIDGE=1',
+  ]) {
+    const at = hook.indexOf(`\n${rule}\n`);
+    assert.ok(at > init, `pre-push must set SYNC_BRIDGE after initialising it: ${rule}`);
+  }
+  assert.match(
+    hook,
+    /^if \[ "\$SYNC_BRIDGE" = 1 \]; then\n\s+run '[^'\n]+'\s+npm run typecheck -w @gogocash\/sync-bridge\n\s+run '[^'\n]+'\s+npm run test -w @gogocash\/sync-bridge\nfi$/m,
+  );
+  assert.doesNotMatch(hook, /test:(?:rs0|pg) -w @gogocash\/sync-bridge/);
+
+  // knip enters at the binary and the tests. kill-child.ts is spawned as a
+  // child process, never imported, so it is an entry of its own.
+  const knip = JSON.parse(read('knip.json'));
+  assert.deepEqual(knip.workspaces['apps/sync-bridge'], {
+    entry: ['bin/sync-bridge.ts', 'test/**/*.test.ts', 'test/support/kill-child.ts'],
+    project: ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts'],
+  });
+});
+
+test('pg is allowed only in migration workspaces (decision 17)', () => {
+  // Decision 17 (2026-10-03): node-postgres is the bridge's runtime driver,
+  // pinned exactly, and no product workspace may take a Postgres driver
+  // through the back door.
+  const DRIVERS = ['pg', 'pg-pool', 'postgres'];
+  const FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+  for (const workspace of ['apps/api', 'apps/app', 'apps/admin', 'apps/admin-native']) {
+    const manifest = JSON.parse(read(`${workspace}/package.json`));
+    for (const field of FIELDS) {
+      for (const driver of DRIVERS) {
+        assert.equal(
+          Object.hasOwn(manifest[field] ?? {}, driver),
+          false,
+          `${workspace} must not list ${driver} in ${field} (decision 17)`,
+        );
+      }
+    }
+  }
+  const bridge = JSON.parse(read('apps/sync-bridge/package.json'));
+  assert.equal(bridge.name, '@gogocash/sync-bridge');
+  assert.deepEqual(bridge.dependencies, { mongodb: '7.5.0', pg: '8.22.0' });
 });
 
 test('the float8::numeric migration-SQL ban runs in a gate (#3047)', () => {

@@ -117,6 +117,20 @@ touched '^scripts/check-migration-ledger\.mjs$' && OPS_RUN=1
 touched '^packages/tsconfig/' && OPS_RUN=1
 touched "$ROOT_CONFIG" && OPS_RUN=1
 
+# The D4 sync bridge (#3020). Its unit tests run the config guards, the exit
+# codes and the applier on in-process PGlite, so they are cheap; the rs0 and
+# Postgres-engine tiers need Docker and run in sync-bridge-conformance.yml or
+# by hand (see apps/sync-bridge/README.md). It imports packages/data-model and
+# packages/db by relative path, packages/money through data-model's toPg (the
+# float classifier and shortest-decimal codec), and extends packages/tsconfig.
+SYNC_BRIDGE=0
+touched '^apps/sync-bridge/' && SYNC_BRIDGE=1
+touched '^packages/data-model/' && SYNC_BRIDGE=1
+touched '^packages/db/' && SYNC_BRIDGE=1
+touched '^packages/money/' && SYNC_BRIDGE=1
+touched '^packages/tsconfig/' && SYNC_BRIDGE=1
+touched "$ROOT_CONFIG" && SYNC_BRIDGE=1
+
 # The D0 census engine (#3029). Its tests run over a synthetic archive and
 # import, by relative path, the raw-BSON walker and archive reader
 # (packages/data-model), the float classifier (packages/money),
@@ -298,6 +312,11 @@ fi
 if [ "$OPS_RUN" = 1 ]; then
   run 'ops  · ops-run typecheck' npm run typecheck -w @gogocash/ops-run
   run 'ops  · ops-run tests'     npm run test -w @gogocash/ops-run
+fi
+
+if [ "$SYNC_BRIDGE" = 1 ]; then
+  run 'sync · sync-bridge typecheck' npm run typecheck -w @gogocash/sync-bridge
+  run 'sync · sync-bridge tests'     npm run test -w @gogocash/sync-bridge
 fi
 
 if [ "$MIGRATION_SCRIPTS" = 1 ]; then

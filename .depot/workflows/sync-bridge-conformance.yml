@@ -1,0 +1,117 @@
+name: Sync Bridge Conformance
+
+# The sync bridge's real-engine tiers (#3020): the rs0 tests against the
+# docker-compose.e2e.yml mongod 8.0.28 pin as a single-member replica set, and
+# the Postgres tests against a digest-pinned postgres:17 with the C.UTF-8
+# builtin locale. Synthetic data only, no secrets, and nothing leaves the
+# runner. ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs),
+# so these tiers run here; ci.yml runs the unit tier.
+#
+# Triggers: a PR that touches the workspace, this workflow, or the code the
+# tiers bind against outside the workspace (the lockfile that pins the pg and
+# mongodb driver closures, the D2 transforms in packages/data-model, the D1
+# DDL in packages/db and the money codec in packages/money), and manual
+# dispatch. No schedule and no push. Both containers listen on the runner's
+# loopback only and are removed, with their anonymous volumes, at the end.
+
+on:
+  pull_request:
+    paths:
+      - "apps/sync-bridge/**"
+      - ".depot/workflows/sync-bridge-conformance.yml"
+      - "package-lock.json"
+      - "packages/data-model/**"
+      - "packages/db/**"
+      - "packages/money/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-bridge-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    name: sync-bridge conformance · rs0 + Postgres 17
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The tiers need the root mongodb and pg drivers. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      # The docker-compose.e2e.yml pin. The rs0 harness initiates the set
+      # (SYNC_BRIDGE_TEST_MONGO_INITIATE) and connects directly.
+      - name: Start mongod 8.0.28 as replica set rs0
+        run: |
+          set -euo pipefail
+          docker run -d --name sync-bridge-mongo --publish 127.0.0.1:27017:27017 mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --replSet rs0 --bind_ip_all
+
+      # postgres:17.11, the index digest of postgres:17 on 2026-10-03.
+      - name: Start Postgres 17 (C.UTF-8 builtin locale)
+        run: |
+          set -euo pipefail
+          docker run -d --name sync-bridge-postgres --publish 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8' postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+
+      # Postgres is checked over TCP: the image's init-time server listens on
+      # its socket only, so a TCP answer means the final server is up.
+      - name: Wait for both engines
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if docker exec sync-bridge-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1 \
+              && docker exec sync-bridge-postgres pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then
+              echo "mongod and Postgres are ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::mongod or Postgres did not become ready"
+          exit 1
+
+      - name: rs0 tier
+        env:
+          SYNC_BRIDGE_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
+          SYNC_BRIDGE_TEST_MONGO_INITIATE: "1"
+          SYNC_BRIDGE_REQUIRE_MONGO: "1"
+        run: npm run test:rs0 -w @gogocash/sync-bridge
+
+      - name: Postgres tier
+        env:
+          SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
+          SYNC_BRIDGE_REQUIRE_PG: "1"
+        run: npm run test:pg -w @gogocash/sync-bridge
+
+      - name: Remove the containers and their volumes
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^sync-bridge-" | xargs --no-run-if-empty docker rm -f -v

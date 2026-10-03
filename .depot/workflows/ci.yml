@@ -52,6 +52,7 @@ jobs:
       admin: ${{ steps.filter.outputs.admin }}
       adminNative: ${{ steps.filter.outputs.adminNative }}
       opsRun: ${{ steps.filter.outputs.opsRun }}
+      syncBridge: ${{ steps.filter.outputs.syncBridge }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -131,6 +132,11 @@ jobs:
             opsRun:
               - 'apps/ops-run/**'
               - 'scripts/check-migration-ledger.mjs'
+            # The D4 sync bridge (#3020). It imports packages/data-model and
+            # packages/db by relative path; the job's `packages` and `root`
+            # conditions cover those.
+            syncBridge:
+              - 'apps/sync-bridge/**'
             packages:
               - 'packages/**'
             mcp:
@@ -356,6 +362,21 @@ jobs:
       - run: npm run typecheck -w @gogocash/ops-run
       - run: npm run test -w @gogocash/ops-run
 
+  # The sync bridge (#3020): config guards, exit codes and the PGlite applier
+  # tests. Unit tests only. The rs0 and Postgres-engine tiers need Docker and
+  # run in sync-bridge-conformance.yml, never in this lean workflow.
+  sync-bridge:
+    name: sync-bridge · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.syncBridge == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/sync-bridge
+      - run: npm run test -w @gogocash/sync-bridge
+
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
   # and the issue DoD call out; keep them as a path-filtered gate so a
@@ -483,6 +504,7 @@ jobs:
         mcp,
         packages,
         ops-run,
+        sync-bridge,
         gototrack,
         knowledge,
         delivery,
@@ -505,6 +527,7 @@ jobs:
             "${{ needs.mcp.result }}"
             "${{ needs.packages.result }}"
             "${{ needs.ops-run.result }}"
+            "${{ needs.sync-bridge.result }}"
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"

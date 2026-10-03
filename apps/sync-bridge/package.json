@@ -1,0 +1,22 @@
+{
+  "name": "@gogocash/sync-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Forward change-stream mirror from MongoDB to Postgres 17 with one ordered applier (#3020). Not deployed. Logs and errors carry codes, namespaces and counts only, never document values or connection strings.",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:rs0": "node --test --test-concurrency=1 test/rs0/*.rs0.test.ts",
+    "test:pg": "node --test --test-concurrency=1 test/pg/*.pg.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "mongodb": "7.5.0",
+    "pg": "8.22.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@types/pg": "8.15.6",
+    "typescript": "^7.0.2"
+  }
+}

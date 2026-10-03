@@ -1,0 +1,64 @@
+-- The sync bridge's own state (#3020 S2; plan sections 7, 7.1 and 7.4).
+-- Idempotent: every statement creates only what is missing, so the bridge
+-- runs it at every start. The "sync" schema is shared with the generated D1
+-- draft (packages/db/ddl/draft/sync.sql, sync.money_conversion_anomalies),
+-- which this file never creates or alters. Statements end with a semicolon at
+-- the end of a line; store.ts splits on that.
+
+CREATE SCHEMA IF NOT EXISTS sync;
+
+CREATE SCHEMA IF NOT EXISTS raw;
+
+-- The plan's sync.state: one row. An OplogTs is held as one int64,
+-- (t << 32) | i, so the column orders as the timestamp does.
+CREATE TABLE IF NOT EXISTS sync.checkpoint (
+  id smallint PRIMARY KEY CHECK (id = 1),
+  state text NOT NULL CHECK (state IN ('STREAMING', 'HALTED', 'RESEED_REQUIRED')),
+  reason text,
+  resume_token bytea,
+  start_at bigint NOT NULL,
+  t0 bigint NOT NULL,
+  last_seq bigint,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- One row per committed group. lsn_before is the first statement of the
+-- group's transaction: the WAL insert position before any of its writes.
+CREATE TABLE IF NOT EXISTS sync.checkpoint_history (
+  seq bigserial PRIMARY KEY,
+  group_max_cluster_time bigint NOT NULL,
+  resume_token bytea NOT NULL,
+  lsn_before pg_lsn NOT NULL,
+  committed_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Latest state only: the exact BSON of applyDisposition(post-image), keyed by
+-- the documentKey's raw bytes, removed on a delete event.
+CREATE TABLE IF NOT EXISTS raw.docs (
+  ns text COLLATE "C" NOT NULL,
+  id bytea NOT NULL,
+  doc bytea NOT NULL,
+  cluster_time bigint NOT NULL,
+  token bytea NOT NULL,
+  sha256 bytea NOT NULL CHECK (octet_length(sha256) = 32),
+  PRIMARY KEY (ns, id)
+);
+
+-- Id and time only. The key makes a re-applied group's delete a no-op.
+CREATE TABLE IF NOT EXISTS sync.delete_log (
+  ns text COLLATE "C" NOT NULL,
+  id bytea NOT NULL,
+  cluster_time bigint NOT NULL,
+  logged_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ns, id, cluster_time)
+);
+
+-- Metadata only: never an event's documents or descriptions.
+CREATE TABLE IF NOT EXISTS sync.unmapped_events (
+  seq bigserial PRIMARY KEY,
+  ns text,
+  operation_type text NOT NULL,
+  cluster_time bigint NOT NULL,
+  token bytea NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
