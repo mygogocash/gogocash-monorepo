@@ -210,6 +210,73 @@ describe('previewAttributionRepair (#2608)', () => {
     expect(preview.blocked?.code).toBe('cycle');
   });
 
+  /*
+   * FAIL CLOSED (#2608). The guard reads at most 25 members up the proposed
+   * inviter's chain. Running out of reads has not shown the repair is
+   * loop-free, so it is refused with its own reason rather than allowed.
+   */
+  it('given an inviter chain longer than the walk limit > refuses rather than allows', async () => {
+    const above = Array.from(
+      { length: 30 },
+      (_, i) => `507f1f77bcf86cd7994${String(i).padStart(5, '0')}`,
+    );
+    const { store, users } = memoryStore({
+      users: [
+        ...people(),
+        ...above.map((id, i) => ({
+          _id: id,
+          referred_by: above[i + 1] ?? null,
+          username: `m${i}`,
+        })),
+      ],
+    });
+    users.get(INVITER)!.referred_by = above[0];
+
+    const preview = await previewAttributionRepair(ctx(store), {
+      friendId: FRIEND,
+      inviterId: INVITER,
+    });
+    expect(preview.allowed).toBe(false);
+    expect(preview.blocked?.code).toBe('chain_too_deep');
+    expect(preview.blocked?.message).toMatch(/25/);
+    expect(preview.effects.future_paying_conversions).toBe(0);
+
+    await expect(
+      applyAttributionRepair(ctx(store), {
+        friendId: FRIEND,
+        inviterId: INVITER,
+        reason: 'Support ticket 4411',
+        actor: ACTOR,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(users.get(FRIEND)!.referred_by ?? null).toBeNull();
+  });
+
+  it('given a long but ordinary inviter chain under the limit > still allows', async () => {
+    const above = Array.from(
+      { length: 10 },
+      (_, i) => `507f1f77bcf86cd7994${String(i).padStart(5, '0')}`,
+    );
+    const { store, users } = memoryStore({
+      users: [
+        ...people(),
+        ...above.map((id, i) => ({
+          _id: id,
+          referred_by: above[i + 1] ?? null,
+          username: `m${i}`,
+        })),
+      ],
+    });
+    users.get(INVITER)!.referred_by = above[0];
+
+    const preview = await previewAttributionRepair(ctx(store), {
+      friendId: FRIEND,
+      inviterId: INVITER,
+    });
+    expect(preview.blocked).toBeNull();
+    expect(preview.allowed).toBe(true);
+  });
+
   it('given an unknown inviter or friend > says so', async () => {
     const { store } = memoryStore({ users: people() });
     const preview = await previewAttributionRepair(ctx(store), {

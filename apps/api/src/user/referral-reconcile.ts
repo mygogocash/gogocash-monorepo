@@ -2,7 +2,8 @@ import { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
 import { resolveReferralAttribution } from './referral-attribution';
-import { NO_INVITER_YET } from './referral-claim-settle';
+import { inviterChainReaches, referredByReader } from './referral-chain';
+import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
 
 /**
  * Credit the inviters our own funnel already knows about (owner call
@@ -32,6 +33,10 @@ import { NO_INVITER_YET } from './referral-claim-settle';
  * NOTHING IS PAID HERE. It writes `referred_by`, which is what the bonus engine
  * reads at the friend's NEXT approved conversion. Settled purchases are never
  * reopened.
+ *
+ * NO LOOPS (#2608). A route naming somebody the friend themselves invited,
+ * directly or further down, is refused like every other door refuses it, and
+ * counted as `referralCycle` in both modes.
  */
 
 export interface ReferralReconcileDeps {
@@ -39,6 +44,12 @@ export interface ReferralReconcileDeps {
     find(filter: Record<string, unknown>): {
       limit(count: number): {
         lean(): { exec(): Promise<Record<string, unknown>[]> };
+      };
+    };
+    /** One hop of the loop guard's walk: `_id` and `referred_by` only. */
+    findById(id: unknown): {
+      select(fields: string): {
+        lean(): { exec(): Promise<unknown> };
       };
     };
     updateOne(
@@ -97,6 +108,12 @@ export interface ReferralReconcileSummary {
   unknownCode: number;
   /** The route named the friend themselves. */
   selfReferral: number;
+  /**
+   * The route named somebody the friend invited, directly or further down, or
+   * an inviter whose chain is too long to walk (#2608). Crediting either would
+   * risk making the two each other's inviter, so neither is credited.
+   */
+  referralCycle: number;
   /** Somebody else credited them between the read and the write. */
   alreadyReferred: number;
   /** Credits whose join points were queued as well as their cash. */
@@ -136,6 +153,7 @@ export async function reconcileReferralAttribution(
     creditable: 0,
     credited: 0,
     examined: 0,
+    referralCycle: 0,
     selfReferral: 0,
     unknownCode: 0,
     pointsQueued: 0,
@@ -243,6 +261,22 @@ export async function reconcileReferralAttribution(
       continue;
     }
 
+    /*
+     * The loop guard every door shares. Walked in the report-only run as well,
+     * so the number somebody reads before switching writes on is honest. A
+     * reader failure throws and ends the pass, like any other failed read.
+     */
+    if (
+      await inviterChainReaches(
+        referredByReader(deps.userModel),
+        inviterId,
+        friendId.toHexString(),
+      )
+    ) {
+      summary.referralCycle += 1;
+      continue;
+    }
+
     summary.creditable += 1;
     if (!apply) continue;
 
@@ -250,14 +284,21 @@ export async function reconcileReferralAttribution(
      * The condition rides in the filter, not only in the read above. Between
      * that read and this write the friend may have gained an inviter by the
      * ordinary route, and replacing it would move a bonus from one member to
-     * another with no record of why.
+     * another with no record of why. The write also re-walks the chain once it
+     * has landed, and takes itself back if a write beside it closed a loop.
      */
-    const written = await deps.userModel.updateOne(
-      { $or: NO_INVITER_YET, _id: friendId },
-      { $set: { referred_by: inviterId } },
-    );
-    if (!Number(written?.modifiedCount ?? 0)) {
+    const written = await recordInviterIfUnset(deps.userModel, {
+      friendId,
+      inviterId,
+    });
+    if (written === 'already_referred') {
       summary.alreadyReferred += 1;
+      continue;
+    }
+    // Counted in `creditable` too, like a lost race: it passed every check
+    // that could be made before the write.
+    if (written === 'referral_cycle') {
+      summary.referralCycle += 1;
       continue;
     }
 

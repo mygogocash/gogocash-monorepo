@@ -100,6 +100,56 @@ describe('decideReferralClaimEligibility', () => {
   });
 
   /*
+   * #2608 — A invited by B names B as a friend. B has no inviter, so every
+   * rule above says yes, and recording it would make each the other's inviter:
+   * both earn on each other. The chain walk (`referral-chain.ts`) answers it.
+   */
+  it('given the friend sits above the inviter in their own chain > then referral_cycle', () => {
+    expect(
+      decideReferralClaimEligibility({
+        friendId: FRIEND,
+        friendReferredBy: null,
+        hasPendingClaim: false,
+        inviterChainReachesFriend: true,
+        inviterId: INVITER,
+      }),
+    ).toEqual({ ok: false, reason: 'referral_cycle' });
+  });
+
+  it('given the chain does not reach the friend > then the claim may be filed', () => {
+    expect(
+      decideReferralClaimEligibility({
+        friendId: FRIEND,
+        inviterChainReachesFriend: false,
+        inviterId: INVITER,
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  /*
+   * Last on purpose, as on the friend's own path: it is the only rule that
+   * reads beyond the friend's row, so the service walks only once every
+   * cheaper answer has said yes.
+   */
+  it('given a loop and a cheaper refusal at once > then the cheaper refusal wins', () => {
+    expect(
+      decideReferralClaimEligibility({
+        friendId: FRIEND,
+        friendReferredBy: 'someone-else',
+        inviterChainReachesFriend: true,
+        inviterId: INVITER,
+      }),
+    ).toEqual({ ok: false, reason: 'already_referred' });
+    expect(
+      decideReferralClaimEligibility({
+        friendId: INVITER,
+        inviterChainReachesFriend: true,
+        inviterId: INVITER,
+      }),
+    ).toEqual({ ok: false, reason: 'self_referral' });
+  });
+
+  /*
    * An empty-string `referred_by` is one of the three shapes an unreferred
    * member is stored as, and the settle path's filter already treats all three
    * alike. A claim refused here for a blank field would be unfileable forever.
