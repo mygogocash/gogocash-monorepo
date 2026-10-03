@@ -4413,11 +4413,16 @@ describe('OfferService', () => {
         return { save };
       });
       ctor.find = missionOrderModel.find;
+      ctor.findOne = missionOrderModel.findOne;
       (service as any).missionOrderModel = ctor;
       return { save, getCaptured: () => captured };
     }
 
     beforeEach(() => {
+      // #3094 — the repeat-claim lookups: by default the member has no
+      // conversion and no open claim for the order.
+      conversionModel.find = jest.fn().mockReturnValue(makeQuery([]));
+      missionOrderModel.findOne = jest.fn().mockReturnValue(makeQuery(null));
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: new Types.ObjectId(offerId),
@@ -4935,6 +4940,243 @@ describe('OfferService', () => {
       ).resolves.toBeDefined();
 
       expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * #3094 — block repeat claims. A claim for an order the member already
+     * has as a conversion (any status), or already claimed under another
+     * programme of the shop, is refused with a coded 409 before anything is
+     * stored. Every lookup is scoped to the claimant: another member's
+     * conversion or claim for the same order number never blocks and never
+     * leaks.
+     */
+    describe('#3094 repeat claims', () => {
+      const trackedOrder = '260224GR68U4U3';
+      const otherUserId = new Types.ObjectId().toHexString();
+
+      /**
+       * A tiny conversion store that answers the service's filter the way
+       * Mongo would: user_id equality plus the per-field regexes.
+       */
+      function conversionStore(rows: Record<string, unknown>[]) {
+        conversionModel.find = jest.fn((filter: any) => {
+          const matches = rows.filter(
+            (row) =>
+              String(row.user_id) === String(filter.user_id) &&
+              (filter.$or as Record<string, any>[]).some((clause) => {
+                const [field, value] = Object.entries(clause)[0];
+                return (
+                  typeof row[field] === 'string' &&
+                  new RegExp(value.$regex, value.$options).test(
+                    row[field] as string,
+                  )
+                );
+              }),
+          );
+          return makeQuery(matches);
+        });
+      }
+
+      async function conflictOf(promise: Promise<unknown>) {
+        const error = await promise.then(
+          () => {
+            throw new Error('expected a 409');
+          },
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(ConflictException);
+        return (error as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+      }
+
+      it('given the member already has the order as an approved conversion (checkout | order) > then 409 ALREADY_TRACKED with its status, nothing stored', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            conversion_id: 676970821,
+            adv_sub1: `99 | ${trackedOrder}`,
+            conversion_status: 'approved',
+          },
+        ]);
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: trackedOrder },
+            [],
+          ),
+        );
+
+        expect(body).toEqual({
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: 'approved',
+          message: expect.stringMatching(/already tracked/i),
+        });
+        // The member is told the status, never the partner's conversion id.
+        expect(JSON.stringify(body)).not.toContain('676970821');
+        expect(save).not.toHaveBeenCalled();
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(analytics.capture).not.toHaveBeenCalled();
+        const filter = conversionModel.find.mock.calls[0][0];
+        expect(String(filter.user_id)).toBe(userId);
+      });
+
+      it('given the order number typed in lower case with spaces > then it still blocks', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            adv_sub2: trackedOrder,
+            conversion_status: 'pending',
+          },
+        ]);
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: `  ${trackedOrder.toLowerCase()} ` },
+            [],
+          ),
+        );
+
+        expect(body.tracked_status).toBe('pending');
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('given the tracked conversion was cancelled by the shop > then it still blocks, as rejected', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            adv_sub1: `55 | 26062512H5C9R3`,
+            conversion_status: 'cancelled',
+          },
+        ]);
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: '26062512H5C9R3' },
+            [],
+          ),
+        );
+
+        expect(body).toMatchObject({
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: 'rejected',
+        });
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('given evidence uploads are on > then a tracked order is refused before any evidence is stored', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        try {
+          const { save } = wireMissionOrderCtor();
+          conversionStore([
+            {
+              user_id: new Types.ObjectId(userId),
+              adv_sub2: trackedOrder,
+              conversion_status: 'approved',
+            },
+          ]);
+          const pngBuffer = await sharp({
+            create: {
+              width: 8,
+              height: 8,
+              channels: 3,
+              background: { r: 10, g: 20, b: 30 },
+            },
+          })
+            .png()
+            .toBuffer();
+          const png = {
+            originalname: 'receipt.png',
+            mimetype: 'image/png',
+            size: pngBuffer.length,
+            buffer: pngBuffer,
+          } as Express.Multer.File;
+
+          await conflictOf(
+            service.saveMissingOrder(
+              userId,
+              { ...payload, orderId: trackedOrder },
+              [png],
+            ),
+          );
+
+          expect(storedMediaService.upload).not.toHaveBeenCalled();
+          expect(save).not.toHaveBeenCalled();
+        } finally {
+          delete process.env.MISSING_ORDER_EVIDENCE_ENABLED;
+        }
+      });
+
+      it('given another member owns a conversion with the same order number > then the claim is saved and nothing about them is read', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(otherUserId),
+            adv_sub2: trackedOrder,
+            conversion_status: 'approved',
+          },
+        ]);
+
+        const result = await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: trackedOrder },
+          [],
+        );
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({ orderId: trackedOrder });
+        expect(result).not.toHaveProperty('trackedConversions');
+        for (const [filter] of conversionModel.find.mock.calls) {
+          expect(String(filter.user_id)).toBe(userId);
+        }
+      });
+
+      it('given the member has an open claim for the order under another programme > then 409 ALREADY_CLAIMED, nothing stored', async () => {
+        const { save } = wireMissionOrderCtor();
+        missionOrderModel.findOne.mockReturnValue(
+          makeQuery({ _id: 'mo-0', status: 'under_review' }),
+        );
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: '2604063ENPVNCS' },
+            [],
+          ),
+        );
+
+        expect(body).toEqual({
+          code: 'MISSING_ORDER_ALREADY_CLAIMED',
+          message: expect.stringMatching(/already filed a claim/i),
+        });
+        expect(save).not.toHaveBeenCalled();
+        const filter = missionOrderModel.findOne.mock.calls[0][0];
+        expect(String(filter.user_id)).toBe(userId);
+        expect(filter.status).toEqual({ $ne: 'rejected' });
+        // Any programme of the shop: the lookup is not narrowed to this offer.
+        expect(filter).not.toHaveProperty('offer_id');
+      });
+
+      it('given an order number shorter than 6 characters > then no lookup runs and the claim is saved as before', async () => {
+        const { save } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: 'ORD-1' },
+          [],
+        );
+
+        expect(conversionModel.find).not.toHaveBeenCalled();
+        expect(missionOrderModel.findOne).not.toHaveBeenCalled();
+        expect(save).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

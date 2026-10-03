@@ -19,6 +19,10 @@ import {
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 import { isMaintenanceError } from "@mobile/api/maintenanceError";
 import { CLIENT_BUILD_HEADER } from "@mobile/api/clientBuildHeader";
+import {
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  isMissingOrderTrackedStatus,
+} from "@gogocash/contracts";
 
 export class ApiError extends Error {
   /**
@@ -82,8 +86,15 @@ export type ApiErrorDetailName =
   | "withdrawal_id"
   | "unavailable_reason";
 
+/**
+ * #3094 — the one extra a repeat missing-order claim carries: the closed-set
+ * status of the order we already tracked. Kept apart from the Solana names so
+ * neither rail's reader can copy the other's fields.
+ */
+export type MissingOrderErrorDetailName = "tracked_status";
+
 export type ApiErrorDetails = Readonly<
-  Partial<Record<ApiErrorDetailName, string>>
+  Partial<Record<ApiErrorDetailName | MissingOrderErrorDetailName, string>>
 >;
 
 const SOLANA_ERROR_REASONS = new Set([
@@ -132,6 +143,22 @@ function readSolanaErrorDetails(
     if (typeof value === "string" && isValid(value)) details[name] = value;
   }
   return Object.keys(details).length > 0 ? details : undefined;
+}
+
+/**
+ * #3094 — `tracked_status` from a 409 MISSING_ORDER_ALREADY_TRACKED, only when
+ * it is in the closed set the server filter also enforces. The claim submit is
+ * multipart, so both multipart transports read it; nothing else is copied.
+ */
+function readMissingOrderErrorDetails(
+  code: string | undefined,
+  responseBody: unknown,
+): ApiErrorDetails | undefined {
+  if (code !== MISSING_ORDER_ALREADY_TRACKED_CODE) return undefined;
+  const trackedStatus = readObjectBody(responseBody)?.tracked_status;
+  return isMissingOrderTrackedStatus(trackedStatus)
+    ? { tracked_status: trackedStatus }
+    : undefined;
 }
 
 const SAFE_API_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -932,17 +959,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         const remediation = sessionInvalidationFailed
           ? undefined
           : readSafeRemediation(responseBody);
+        const errorCode = sessionInvalidationFailed
+          ? "SESSION_TEARDOWN_FAILED"
+          : readSafeApiErrorCode(responseBody);
+        const details = readMissingOrderErrorDetails(errorCode, responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
             : errorMessage,
           response.status,
-          sessionInvalidationFailed
-            ? "SESSION_TEARDOWN_FAILED"
-            : readSafeApiErrorCode(responseBody),
+          errorCode,
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
-          remediation !== undefined ? { remediation } : undefined,
+          remediation !== undefined || details !== undefined
+            ? {
+                ...(remediation !== undefined ? { remediation } : {}),
+                ...(details !== undefined ? { details } : {}),
+              }
+            : undefined,
         );
       }
 
@@ -1151,17 +1185,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       const remediation = sessionInvalidationFailed
         ? undefined
         : readSafeRemediation(responseBody);
+      const errorCode = sessionInvalidationFailed
+        ? "SESSION_TEARDOWN_FAILED"
+        : readSafeApiErrorCode(responseBody);
+      const details = readMissingOrderErrorDetails(errorCode, responseBody);
       throw new ApiError(
         sessionInvalidationFailed
           ? "Could not clear the expired session."
           : errorMessage,
         raw.status,
-        sessionInvalidationFailed
-          ? "SESSION_TEARDOWN_FAILED"
-          : readSafeApiErrorCode(responseBody),
+        errorCode,
         rateLimitMeta.retryAfterSeconds,
         rateLimitMeta.bucket,
-        remediation !== undefined ? { remediation } : undefined,
+        remediation !== undefined || details !== undefined
+          ? {
+              ...(remediation !== undefined ? { remediation } : {}),
+              ...(details !== undefined ? { details } : {}),
+            }
+          : undefined,
       );
     }
 

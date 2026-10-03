@@ -2,9 +2,12 @@
  * What the partner answered for claims admin has submitted. Our side ends at
  * Submit; the partner approves or rejects the ORDER, and that answer arrives
  * as its own conversion carrying the shop's order number in one of the
- * partner's order fields (Involve Shopee: adv_sub2). One order can arrive as
- * several conversions, one per item.
+ * partner's order fields (Involve Shopee: adv_sub2; Shopee TH may send
+ * `checkout_id | order_id`, #3093). One order can arrive as several
+ * conversions, one per item. Which parts of a conversion are order numbers is
+ * the shared reading in `offer/missing-order-tracked-order.ts` (#3094).
  */
+import { conversionOrderNumbers } from 'src/offer/missing-order-tracked-order';
 
 export interface OutcomeConversion {
   conversion_status?: string;
@@ -72,12 +75,7 @@ export function partnerOutcomeCounts(
     const status = String(conversion.conversion_status ?? '')
       .trim()
       .toLowerCase();
-    const orders = new Set(
-      PARTNER_ORDER_FIELDS.map((field) =>
-        normalizeOrderNumber(conversion[field]),
-      ).filter(Boolean),
-    );
-    for (const order of orders) {
+    for (const order of conversionOrderNumbers(conversion)) {
       statusesByOrder.set(order, [
         ...(statusesByOrder.get(order) ?? []),
         status,

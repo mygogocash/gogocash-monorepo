@@ -87,6 +87,24 @@ describe('partnerOutcomeCounts', () => {
     expect(result.rejected).toBe(1);
   });
 
+  it('#3094 > given Shopee TH keeps the order as checkout | order in adv_sub1 > then it still matches', () => {
+    const result = partnerOutcomeCounts(
+      [claim('260224GR68U4U3')],
+      [conversion('approved', { adv_sub1: '123456789 | 260224gr68u4u3' })],
+    );
+
+    expect(result.approved).toBe(1);
+  });
+
+  it('#3094 > given a field that only contains the order number inside other text > then it does not match', () => {
+    const result = partnerOutcomeCounts(
+      [claim('260224GR68U4U3')],
+      [conversion('approved', { adv_sub3: 'Gift 260224GR68U4U3 box' })],
+    );
+
+    expect(result.approved).toBe(0);
+  });
+
   it('given a claim saved with the older orderId field > then it still matches', () => {
     const result = partnerOutcomeCounts(
       [{ orderId: '260924USU7E6K4' }],

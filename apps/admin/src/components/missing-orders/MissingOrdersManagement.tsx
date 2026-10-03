@@ -136,6 +136,42 @@ function outcomeShare(
   return `${Math.round((outcome[key] / outcome.submitted) * 100)}%`;
 }
 
+const TRACKED_REASON_ID = "missing-order-tracked-reason";
+
+/**
+ * #3094 — the claimant already has this order number as a conversion, so the
+ * partner would reject the claim as a repeat. Submit is off while this shows.
+ */
+function AlreadyTrackedFrame({ claim }: { claim: MissingOrderClaim }) {
+  const conversions = claim.trackedConversions ?? [];
+  if (conversions.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="missing-order-tracked-heading"
+      className="text-head-sm rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-600"
+    >
+      <h3 id="missing-order-tracked-heading" className="font-semibold">
+        Already tracked
+      </h3>
+      <p id={TRACKED_REASON_ID} className="mt-1">
+        Submit is off: the partner already reported this order, so it would
+        reject a repeat claim.
+      </p>
+      <ul className="mt-3 space-y-1">
+        {conversions.map((conversion, index) => (
+          <li key={`${conversion.conversionId}-${index}`}>
+            <span className="font-mono">
+              Conversion {conversion.conversionId}
+            </span>{" "}
+            · {conversion.status} · {conversion.offerName || "—"} ·{" "}
+            {formatDateTime(conversion.convertedAt ?? "", { seconds: false })}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // Which partner and programme the customer's last tap went through.
 function PartnerLine({ claim }: { claim: MissingOrderClaim }) {
   const tracking = claim.partnerTracking;
@@ -294,6 +330,7 @@ export default function MissingOrdersManagement() {
 
   const stats = statsQ.data;
   const rows = listQ.data?.data ?? [];
+  const alreadyTracked = (detailQ.data?.trackedConversions?.length ?? 0) > 0;
 
   return (
     <div className="space-y-6">
@@ -323,7 +360,11 @@ export default function MissingOrdersManagement() {
                 disabled={
                   (detailQ.data.partnerTracking != null &&
                     !detailQ.data.partnerTracking.partner) ||
+                  alreadyTracked ||
                   submitClaim.isPending
+                }
+                aria-describedby={
+                  alreadyTracked ? TRACKED_REASON_ID : undefined
                 }
                 onClick={() => void submitClaim.mutateAsync(claimId!)}
               >
@@ -343,6 +384,7 @@ export default function MissingOrdersManagement() {
             />
           ) : detailQ.data ? (
             <div className="max-w-2xl space-y-4">
+              <AlreadyTrackedFrame claim={detailQ.data} />
               <PartnerTrackingFrame
                 claim={detailQ.data}
                 onUndo={() => void unsubmitClaim.mutateAsync(claimId!)}

@@ -13,6 +13,8 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SOLANA_WITHDRAW_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
@@ -146,6 +148,79 @@ describe('SanitisedExceptionFilter', () => {
     expect((body as Record<string, unknown>).account_no).toBeUndefined();
     expect(body.reference_counts).toBeUndefined();
     expect(body.retry_after_seconds).toBeUndefined();
+  });
+
+  describe('#3094 repeat missing-order claims', () => {
+    it.each(['approved', 'pending', 'rejected'])(
+      'given MISSING_ORDER_ALREADY_TRACKED with tracked_status %s > then surfaces the code and that status only',
+      (trackedStatus) => {
+        const { status, body } = invoke(
+          new ConflictException({
+            code: MISSING_ORDER_ALREADY_TRACKED_CODE,
+            tracked_status: trackedStatus,
+            message: 'This order is already tracked.',
+            conversion_id: 676970821,
+            user_id: '694e422de1e210338c1d2b65',
+          }),
+          '/offer/saveMissingOrder',
+        );
+
+        expect(status).toBe(409);
+        expect(body).toEqual({
+          statusCode: 409,
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: trackedStatus,
+          message: 'This order is already tracked.',
+          timestamp: expect.any(String),
+          path: '/offer/saveMissingOrder',
+        });
+      },
+    );
+
+    it.each(['paid', 'APPROVED', '<b>approved</b>', 42, null])(
+      'given a tracked_status outside the closed set (%p) > then drops it but keeps the code',
+      (trackedStatus) => {
+        const { body } = invoke(
+          new ConflictException({
+            code: MISSING_ORDER_ALREADY_TRACKED_CODE,
+            tracked_status: trackedStatus,
+            message: 'This order is already tracked.',
+          }),
+        );
+
+        expect(body.code).toBe('MISSING_ORDER_ALREADY_TRACKED');
+        expect(body).not.toHaveProperty('tracked_status');
+      },
+    );
+
+    it('given MISSING_ORDER_ALREADY_CLAIMED > then surfaces the code and never a tracked_status', () => {
+      const { status, body } = invoke(
+        new ConflictException({
+          code: MISSING_ORDER_ALREADY_CLAIMED_CODE,
+          tracked_status: 'approved',
+          message: 'You already filed a claim for this order.',
+          claim_id: 'mo-0',
+        }),
+      );
+
+      expect(status).toBe(409);
+      expect(body.code).toBe('MISSING_ORDER_ALREADY_CLAIMED');
+      expect(body.message).toBe('You already filed a claim for this order.');
+      expect(body).not.toHaveProperty('tracked_status');
+      expect(body).not.toHaveProperty('claim_id');
+    });
+
+    it('given a different allowlisted code carrying tracked_status > then drops it', () => {
+      const { body } = invoke(
+        new ConflictException({
+          code: 'WITHDRAW_METHOD_DUPLICATE',
+          tracked_status: 'approved',
+          message: 'dup',
+        }),
+      );
+
+      expect(body).not.toHaveProperty('tracked_status');
+    });
   });
 
   it('given a rewarded-ad daily cap > then preserves the stable client code', () => {

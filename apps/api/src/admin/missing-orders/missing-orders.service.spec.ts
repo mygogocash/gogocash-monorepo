@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { Mongoose, Types } from 'mongoose';
 
 import { MissionOrderSchema } from 'src/offer/schemas/missing-order.schema';
@@ -667,6 +668,150 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       expect.objectContaining({ _id: CLAIM_ID, user_id: USER_ID }),
     );
     expect(result.partnerTracking).toEqual(TRACKING);
+  });
+
+  describe('#3094 tracked conversions', () => {
+    const otherUserId = new Types.ObjectId('507f1f77bcf86cd799439099');
+
+    /** Answers the service's filter like Mongo: user_id plus field regexes. */
+    function conversionStore(rows: Record<string, unknown>[]) {
+      return {
+        find: jest.fn((filter: Record<string, any>) =>
+          queryReturning(
+            rows.filter(
+              (row) =>
+                String(row.user_id) === String(filter.user_id) &&
+                (filter.$or as Record<string, any>[]).some((clause) => {
+                  const [field, value] = Object.entries(clause)[0];
+                  return (
+                    typeof row[field] === 'string' &&
+                    new RegExp(value.$regex, value.$options).test(
+                      row[field] as string,
+                    )
+                  );
+                }),
+            ),
+          ),
+        ),
+      };
+    }
+
+    const trackedRow = {
+      user_id: USER_ID,
+      conversion_id: 676970821,
+      conversion_status: 'paid',
+      offer_name: 'Shopee TH - CPS',
+      adv_sub1: '99 | order-9',
+      datetime_conversion: new Date('2026-06-24T10:00:00.000Z'),
+    };
+
+    it('findOne > given the claimant already has the order as a conversion > then lists it, admin only', async () => {
+      const conversionModel = conversionStore([
+        trackedRow,
+        { ...trackedRow, user_id: otherUserId, conversion_id: 1 },
+      ]);
+      const service = new MissingOrdersService(
+        makeModel() as never,
+        makeOfferModel() as never,
+        undefined,
+        undefined,
+        conversionModel as never,
+      );
+
+      const result = await service.findOne(CLAIM_ID.toHexString());
+
+      expect(result.trackedConversions).toEqual([
+        {
+          conversionId: '676970821',
+          status: 'approved',
+          offerName: 'Shopee TH - CPS',
+          convertedAt: '2026-06-24T10:00:00.000Z',
+        },
+      ]);
+      // Scoped to the claimant: the other member's conversion is never read.
+      const filter = conversionModel.find.mock.calls[0][0];
+      expect(String(filter.user_id)).toBe(USER_ID.toHexString());
+    });
+
+    it('findOne > given no matching conversion > then an empty list', async () => {
+      const service = new MissingOrdersService(
+        makeModel() as never,
+        makeOfferModel() as never,
+        undefined,
+        undefined,
+        conversionStore([]) as never,
+      );
+
+      const result = await service.findOne(CLAIM_ID.toHexString());
+
+      expect(result.trackedConversions).toEqual([]);
+    });
+
+    it('findAll > never carries tracked conversions (list rows stay as they were)', async () => {
+      const service = new MissingOrdersService(
+        makeModel() as never,
+        makeOfferModel() as never,
+        undefined,
+        undefined,
+        conversionStore([trackedRow]) as never,
+      );
+
+      const result = await service.findAll({ page: '1', limit: '20' });
+
+      expect(result.data[0]).not.toHaveProperty('trackedConversions');
+    });
+
+    it('submit > given the order is already tracked > then refuses with 409 naming the conversion and leaves the claim New', async () => {
+      const model = {
+        ...makeModel(canonicalClaim()),
+        findOneAndUpdate: jest.fn(),
+      };
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        undefined,
+        makeTracer(TRACKING) as never,
+        conversionStore([trackedRow]) as never,
+      );
+
+      const error = await service
+        .submit(CLAIM_ID.toHexString(), {
+          adminId: 'admin-7',
+          adminName: 'Ploy',
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).message).toBe(
+        'This order is already tracked as conversion 676970821 (approved). Do not send it to the partner again.',
+      );
+      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('submit > given only another member has the order as a conversion > then submits as before', async () => {
+      const submittedRow = canonicalClaim({ status: 'under_review' });
+      const model = {
+        ...makeModel(canonicalClaim()),
+        findOneAndUpdate: jest
+          .fn()
+          .mockReturnValue(queryReturning(submittedRow)),
+      };
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        undefined,
+        makeTracer(TRACKING) as never,
+        conversionStore([{ ...trackedRow, user_id: otherUserId }]) as never,
+      );
+
+      const result = await service.submit(CLAIM_ID.toHexString(), {
+        adminId: 'admin-7',
+        adminName: 'Ploy',
+      });
+
+      expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe('under_review');
+    });
   });
 
   it('findAll > given a partner tracer > then attaches partner tracking to every row', async () => {
