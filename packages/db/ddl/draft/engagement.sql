@@ -42,6 +42,30 @@ CREATE INDEX "analytics_outbox__analytics_outbox_dispatch" ON "engagement"."anal
 
 CREATE INDEX "analytics_outbox__analytics_outbox_retention" ON "engagement"."analytics_outbox" ("status", "delivered_at");
 
+CREATE FUNCTION "engagement"."analytics_outbox__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delivered_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delivered_at'); END IF;
+  IF NEW."distinct_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'distinct_id'); END IF;
+  IF NEW."error_class" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error_class'); END IF;
+  IF NEW."event_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_name'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."source_event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_event_id'); END IF;
+  IF NEW."source_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_type'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "analytics_outbox__presence" BEFORE INSERT OR UPDATE ON "engagement"."analytics_outbox" FOR EACH ROW EXECUTE FUNCTION "engagement"."analytics_outbox__presence"();
+
 -- campaign_inbox_cursors (apps/api/src/notification-campaign/schemas/campaign-inbox-cursor.schema.ts#CampaignInboxCursorSchema)
 CREATE TABLE "engagement"."campaign_inbox_cursors" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -60,6 +84,17 @@ CREATE TABLE "engagement"."campaign_inbox_cursors" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "engagement"."campaign_inbox_cursors__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."read_through_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'read_through_at'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "campaign_inbox_cursors__presence" BEFORE INSERT OR UPDATE ON "engagement"."campaign_inbox_cursors" FOR EACH ROW EXECUTE FUNCTION "engagement"."campaign_inbox_cursors__presence"();
 
 -- campaign_inbox_items (apps/api/src/notification-campaign/schemas/campaign-inbox-item.schema.ts#CampaignInboxItemSchema)
 CREATE TABLE "engagement"."campaign_inbox_items" (
@@ -82,6 +117,15 @@ CREATE TABLE "engagement"."campaign_inbox_items" (
 );
 
 CREATE INDEX "campaign_inbox_items__campaign_inbox_items_user_recent" ON "engagement"."campaign_inbox_items" ("user_id", "created_at" DESC, id DESC);
+
+CREATE FUNCTION "engagement"."campaign_inbox_items__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "campaign_inbox_items__presence" BEFORE INSERT OR UPDATE ON "engagement"."campaign_inbox_items" FOR EACH ROW EXECUTE FUNCTION "engagement"."campaign_inbox_items__presence"();
 
 -- campaign_outbox (apps/api/src/notification-campaign/schemas/campaign-outbox.schema.ts#CampaignOutboxSchema)
 CREATE TABLE "engagement"."campaign_outbox" (
@@ -122,6 +166,28 @@ CREATE INDEX "campaign_outbox__campaign_outbox_dispatch" ON "engagement"."campai
 
 CREATE INDEX "campaign_outbox__campaign_outbox_retention" ON "engagement"."campaign_outbox" ("status", "completed_at");
 
+CREATE FUNCTION "engagement"."campaign_outbox__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."batch_number" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'batch_number'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."cursor_after" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cursor_after'); END IF;
+  IF NEW."dispatched" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dispatched'); END IF;
+  IF NEW."error_class" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error_class'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."send_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'send_token'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "campaign_outbox__presence" BEFORE INSERT OR UPDATE ON "engagement"."campaign_outbox" FOR EACH ROW EXECUTE FUNCTION "engagement"."campaign_outbox__presence"();
+
 -- campaign_recipients (apps/api/src/notification-campaign/schemas/campaign-recipient.schema.ts#CampaignRecipientSchema)
 CREATE TABLE "engagement"."campaign_recipients" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -145,6 +211,18 @@ CREATE TABLE "engagement"."campaign_recipients" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "engagement"."campaign_recipients__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."claimed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'claimed_at'); END IF;
+  IF NEW."dispatch_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dispatch_status'); END IF;
+  IF NEW."push_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'push_status'); END IF;
+  IF NEW."send_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'send_token'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "campaign_recipients__presence" BEFORE INSERT OR UPDATE ON "engagement"."campaign_recipients" FOR EACH ROW EXECUTE FUNCTION "engagement"."campaign_recipients__presence"();
+
 -- channel_usage_snapshots (apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema)
 CREATE TABLE "engagement"."channel_usage_snapshots" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -165,6 +243,20 @@ CREATE TABLE "engagement"."channel_usage_snapshots" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "engagement"."channel_usage_snapshots__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'date'); END IF;
+  IF NEW."fetched_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fetched_at'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."quota_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quota_type'); END IF;
+  IF NEW."quota_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quota_value'); END IF;
+  IF NEW."total_usage" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'total_usage'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "channel_usage_snapshots__presence" BEFORE INSERT OR UPDATE ON "engagement"."channel_usage_snapshots" FOR EACH ROW EXECUTE FUNCTION "engagement"."channel_usage_snapshots__presence"();
 
 -- expo_push_receipts (apps/api/src/notification/schemas/expo-push-receipt.schema.ts#ExpoPushReceiptSchema)
 CREATE TABLE "engagement"."expo_push_receipts" (
@@ -196,6 +288,24 @@ CREATE TABLE "engagement"."expo_push_receipts" (
 CREATE INDEX "expo_push_receipts__expo_push_receipt_reconcile" ON "engagement"."expo_push_receipts" ("status", "available_at", "lease_expires_at");
 
 CREATE INDEX "expo_push_receipts__expo_push_receipt_retention" ON "engagement"."expo_push_receipts" ("status", "completed_at");
+
+CREATE FUNCTION "engagement"."expo_push_receipts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."error_class" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error_class'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."receipt_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'receipt_id'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "expo_push_receipts__presence" BEFORE INSERT OR UPDATE ON "engagement"."expo_push_receipts" FOR EACH ROW EXECUTE FUNCTION "engagement"."expo_push_receipts__presence"();
 
 -- notification_campaigns (apps/api/src/notification-campaign/schemas/notification-campaign.schema.ts#NotificationCampaignSchema)
 CREATE TABLE "engagement"."notification_campaigns" (
@@ -261,6 +371,44 @@ CREATE INDEX "notification_campaigns__notification_campaigns_market_recent" ON "
 
 CREATE INDEX "notification_campaigns__notification_campaigns_schedule_due" ON "engagement"."notification_campaigns" ("status", "scheduled_at", "schedule_lease_expires_at");
 
+CREATE FUNCTION "engagement"."notification_campaigns__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."approved_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'approved_at'); END IF;
+  IF NEW."approved_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'approved_by'); END IF;
+  IF NEW."approved_content_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'approved_content_hash'); END IF;
+  IF NEW."cancelled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancelled_at'); END IF;
+  IF NEW."category" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'category'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."dispatched_count" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dispatched_count'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."path" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'path'); END IF;
+  IF NEW."recipient_count" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient_count'); END IF;
+  IF NEW."retract_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retract_reason'); END IF;
+  IF NEW."retracted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retracted_at'); END IF;
+  IF NEW."retracted_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retracted_by'); END IF;
+  IF NEW."schedule_actual_recipient_count" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schedule_actual_recipient_count'); END IF;
+  IF NEW."schedule_attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schedule_attempts'); END IF;
+  IF NEW."schedule_lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schedule_lease_expires_at'); END IF;
+  IF NEW."schedule_lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schedule_lease_token'); END IF;
+  IF NEW."schedule_review_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schedule_review_reason'); END IF;
+  IF NEW."scheduled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'scheduled_at'); END IF;
+  IF NEW."scheduled_recipient_count" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'scheduled_recipient_count'); END IF;
+  IF NEW."send_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'send_started_at'); END IF;
+  IF NEW."send_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'send_token'); END IF;
+  IF NEW."sent_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sent_at'); END IF;
+  IF NEW."sent_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sent_by'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "notification_campaigns__presence" BEFORE INSERT OR UPDATE ON "engagement"."notification_campaigns" FOR EACH ROW EXECUTE FUNCTION "engagement"."notification_campaigns__presence"();
+
 -- notificationdeliveries (apps/api/src/notification/schemas/notification-delivery.schema.ts#NotificationDeliverySchema)
 CREATE TABLE "engagement"."notificationdeliveries" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -292,6 +440,22 @@ CREATE INDEX "notificationdeliveries__user_id_1_channel_1_createdAt_-1" ON "enga
 
 CREATE INDEX "notificationdeliveries__user_id_1_createdAt_-1" ON "engagement"."notificationdeliveries" ("user_id", "createdAt" DESC);
 
+CREATE FUNCTION "engagement"."notificationdeliveries__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."event_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_key'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."provider_message_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_message_id'); END IF;
+  IF NEW."sent_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sent_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "notificationdeliveries__presence" BEFORE INSERT OR UPDATE ON "engagement"."notificationdeliveries" FOR EACH ROW EXECUTE FUNCTION "engagement"."notificationdeliveries__presence"();
+
 -- notificationpreferences (apps/api/src/notification/schemas/notification-preference.schema.ts#NotificationPreferenceSchema)
 CREATE TABLE "engagement"."notificationpreferences" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -312,6 +476,19 @@ CREATE TABLE "engagement"."notificationpreferences" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "engagement"."notificationpreferences__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."email_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email_enabled'); END IF;
+  IF NEW."line_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'line_enabled'); END IF;
+  IF NEW."push_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'push_enabled'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "notificationpreferences__presence" BEFORE INSERT OR UPDATE ON "engagement"."notificationpreferences" FOR EACH ROW EXECUTE FUNCTION "engagement"."notificationpreferences__presence"();
 
 -- opsalertdeliveries (apps/api/src/ops-alert/schemas/ops-alert-delivery.schema.ts#OpsAlertDeliverySchema)
 CREATE TABLE "engagement"."opsalertdeliveries" (
@@ -338,6 +515,24 @@ CREATE TABLE "engagement"."opsalertdeliveries" (
 );
 
 CREATE INDEX "opsalertdeliveries__event_key_1_createdAt_-1" ON "engagement"."opsalertdeliveries" ("event_key", "createdAt" DESC);
+
+CREATE FUNCTION "engagement"."opsalertdeliveries__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."batch_size" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'batch_size'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."event_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_key'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."provider_message_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_message_id'); END IF;
+  IF NEW."recipient" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient'); END IF;
+  IF NEW."sent_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sent_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "opsalertdeliveries__presence" BEFORE INSERT OR UPDATE ON "engagement"."opsalertdeliveries" FOR EACH ROW EXECUTE FUNCTION "engagement"."opsalertdeliveries__presence"();
 
 -- posthog_person_deletions (apps/api/src/analytics/schemas/posthog-person-deletion.schema.ts#PosthogPersonDeletionSchema)
 CREATE TABLE "engagement"."posthog_person_deletions" (
@@ -367,6 +562,27 @@ CREATE TABLE "engagement"."posthog_person_deletions" (
 );
 
 CREATE INDEX "posthog_person_deletions__posthog_person_deletion_dispatch" ON "engagement"."posthog_person_deletions" ("status", "available_at", "lease_expires_at");
+
+CREATE FUNCTION "engagement"."posthog_person_deletions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."distinct_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'distinct_id'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."requested_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'requested_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id_hash'); END IF;
+  IF NEW."vendor_job_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'vendor_job_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "posthog_person_deletions__presence" BEFORE INSERT OR UPDATE ON "engagement"."posthog_person_deletions" FOR EACH ROW EXECUTE FUNCTION "engagement"."posthog_person_deletions__presence"();
 
 -- push_outbox (apps/api/src/notification/schemas/push-outbox.schema.ts#PushOutboxSchema)
 CREATE TABLE "engagement"."push_outbox" (
@@ -407,6 +623,26 @@ CREATE INDEX "push_outbox__push_outbox_dispatch" ON "engagement"."push_outbox" (
 
 CREATE INDEX "push_outbox__push_outbox_retention" ON "engagement"."push_outbox" ("status", "completed_at");
 
+CREATE FUNCTION "engagement"."push_outbox__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."error_class" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error_class'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."locale" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'locale'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."transport" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'transport'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "push_outbox__presence" BEFORE INSERT OR UPDATE ON "engagement"."push_outbox" FOR EACH ROW EXECUTE FUNCTION "engagement"."push_outbox__presence"();
+
 -- pushdevices (apps/api/src/notification/schemas/push-device.schema.ts#PushDeviceSchema)
 CREATE TABLE "engagement"."pushdevices" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -435,6 +671,21 @@ CREATE TABLE "engagement"."pushdevices" (
 
 CREATE INDEX "pushdevices__user_id_1" ON "engagement"."pushdevices" ("user_id");
 
+CREATE FUNCTION "engagement"."pushdevices__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."last_seen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_seen_at'); END IF;
+  IF NEW."locale" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'locale'); END IF;
+  IF NEW."platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'platform'); END IF;
+  IF NEW."token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'token'); END IF;
+  IF NEW."transport" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'transport'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "pushdevices__presence" BEFORE INSERT OR UPDATE ON "engagement"."pushdevices" FOR EACH ROW EXECUTE FUNCTION "engagement"."pushdevices__presence"();
+
 -- scheduled_flow_health (apps/api/src/ops-alert/schemas/scheduled-flow-health.schema.ts#ScheduledFlowHealthSchema)
 CREATE TABLE "engagement"."scheduled_flow_health" (
   id text COLLATE "C" PRIMARY KEY,
@@ -454,6 +705,20 @@ CREATE TABLE "engagement"."scheduled_flow_health" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "engagement"."scheduled_flow_health__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."last_ok_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_ok_at'); END IF;
+  IF NEW."last_outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_outcome'); END IF;
+  IF NEW."last_run_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_run_at'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "scheduled_flow_health__presence" BEFORE INSERT OR UPDATE ON "engagement"."scheduled_flow_health" FOR EACH ROW EXECUTE FUNCTION "engagement"."scheduled_flow_health__presence"();
+
 -- scheduler_heartbeats (apps/api/src/ops-alert/schemas/scheduler-heartbeat.schema.ts#SchedulerHeartbeatSchema)
 CREATE TABLE "engagement"."scheduler_heartbeats" (
   id text COLLATE "C" PRIMARY KEY,
@@ -471,6 +736,19 @@ CREATE TABLE "engagement"."scheduler_heartbeats" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "engagement"."scheduler_heartbeats__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."beat_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'beat_at'); END IF;
+  IF NEW."boot_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'boot_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."owner_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_token'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "scheduler_heartbeats__presence" BEFORE INSERT OR UPDATE ON "engagement"."scheduler_heartbeats" FOR EACH ROW EXECUTE FUNCTION "engagement"."scheduler_heartbeats__presence"();
 
 -- support_messages (apps/api/src/support-inbox/schemas/support-message.schema.ts#SupportMessageSchema)
 CREATE TABLE "engagement"."support_messages" (
@@ -517,6 +795,29 @@ CREATE INDEX "support_messages__channel_1_direction_1_createdAt_1" ON "engagemen
 CREATE INDEX "support_messages__thread_id_1_createdAt_1" ON "engagement"."support_messages" ("thread_id", "createdAt");
 
 CREATE INDEX "support_messages__thread_id_1_createdAt_1__id_1" ON "engagement"."support_messages" ("thread_id", "createdAt", id);
+
+CREATE FUNCTION "engagement"."support_messages__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."body" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'body'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delivery_kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delivery_kind'); END IF;
+  IF NEW."delivery_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delivery_state'); END IF;
+  IF NEW."direction" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'direction'); END IF;
+  IF NEW."kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'kind'); END IF;
+  IF NEW."outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'outcome'); END IF;
+  IF NEW."provider_message_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_message_id'); END IF;
+  IF NEW."provider_retry_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_retry_key'); END IF;
+  IF NEW."sender_display_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sender_display_name'); END IF;
+  IF NEW."sent_by_admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sent_by_admin_id'); END IF;
+  IF NEW."system_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'system_code'); END IF;
+  IF NEW."topic" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'topic'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "support_messages__presence" BEFORE INSERT OR UPDATE ON "engagement"."support_messages" FOR EACH ROW EXECUTE FUNCTION "engagement"."support_messages__presence"();
 
 -- support_threads (apps/api/src/support-inbox/schemas/support-thread.schema.ts#SupportThreadSchema)
 CREATE TABLE "engagement"."support_threads" (
@@ -568,3 +869,30 @@ CREATE INDEX "support_threads__last_message_at_-1__id_-1" ON "engagement"."suppo
 CREATE INDEX "support_threads__retain_until_1__id_1" ON "engagement"."support_threads" ("retain_until", id);
 
 CREATE INDEX "support_threads__status_1_last_message_at_-1" ON "engagement"."support_threads" ("status", "last_message_at" DESC);
+
+CREATE FUNCTION "engagement"."support_threads__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."assigned_admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'assigned_admin_id'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."channel_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel_user_id'); END IF;
+  IF NEW."closed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'closed_at'); END IF;
+  IF NEW."closed_by_admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'closed_by_admin_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."last_auto_ack_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_auto_ack_at'); END IF;
+  IF NEW."last_inbound_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_inbound_at'); END IF;
+  IF NEW."last_member_push_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_member_push_at'); END IF;
+  IF NEW."last_message_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_message_at'); END IF;
+  IF NEW."linked_how" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'linked_how'); END IF;
+  IF NEW."member_last_read_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'member_last_read_at'); END IF;
+  IF NEW."messaging_window_ends_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'messaging_window_ends_at'); END IF;
+  IF NEW."resolved_via" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolved_via'); END IF;
+  IF NEW."retain_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retain_until'); END IF;
+  IF NEW."staff_last_read_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'staff_last_read_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."support_blocked_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'support_blocked_until'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "support_threads__presence" BEFORE INSERT OR UPDATE ON "engagement"."support_threads" FOR EACH ROW EXECUTE FUNCTION "engagement"."support_threads__presence"();

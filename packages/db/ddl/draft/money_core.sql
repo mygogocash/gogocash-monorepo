@@ -32,6 +32,22 @@ CREATE TABLE "money_core"."admin_money_operation_previews" (
 
 CREATE INDEX "admin_money_operation_previews__ttl_expires_at" ON "money_core"."admin_money_operation_previews" ("expires_at");
 
+CREATE FUNCTION "money_core"."admin_money_operation_previews__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'kind'); END IF;
+  IF NEW."params_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'params_key'); END IF;
+  IF NEW."state_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'state_hash'); END IF;
+  IF NEW."token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'token'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_money_operation_previews__presence" BEFORE INSERT OR UPDATE ON "money_core"."admin_money_operation_previews" FOR EACH ROW EXECUTE FUNCTION "money_core"."admin_money_operation_previews__presence"();
+
 -- admin_money_operations (apps/api/src/admin/money-operations/schemas/admin-money-operation.schema.ts#AdminMoneyOperationSchema)
 CREATE TABLE "money_core"."admin_money_operations" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -69,6 +85,28 @@ CREATE TABLE "money_core"."admin_money_operations" (
 );
 
 CREATE INDEX "admin_money_operations__operation_1_started_at_-1" ON "money_core"."admin_money_operations" ("operation", "started_at" DESC);
+
+CREATE FUNCTION "money_core"."admin_money_operations__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_id'); END IF;
+  IF NEW."actor_label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_label'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error'); END IF;
+  IF NEW."finished_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'finished_at'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."lock_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lock_key'); END IF;
+  IF NEW."operation" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'operation'); END IF;
+  IF NEW."params_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'params_key'); END IF;
+  IF NEW."preview_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'preview_token'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'started_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_money_operations__presence" BEFORE INSERT OR UPDATE ON "money_core"."admin_money_operations" FOR EACH ROW EXECUTE FUNCTION "money_core"."admin_money_operations__presence"();
 
 -- commerce_carts (apps/api/src/catalog/schemas/cart.schema.ts#CartSchema)
 CREATE TABLE "money_core"."commerce_carts" (
@@ -114,6 +152,34 @@ CREATE INDEX "commerce_carts__user_id_1" ON "money_core"."commerce_carts" ("user
 
 CREATE INDEX "commerce_carts__user_id_1_status_1" ON "money_core"."commerce_carts" ("user_id", "status");
 
+CREATE FUNCTION "money_core"."commerce_carts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."subtotal_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'subtotal_amount'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "commerce_carts__presence" BEFORE INSERT OR UPDATE ON "money_core"."commerce_carts" FOR EACH ROW EXECUTE FUNCTION "money_core"."commerce_carts__presence"();
+
+CREATE FUNCTION "money_core"."commerce_carts__items__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."image_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_url'); END IF;
+  IF NEW."product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'product_id'); END IF;
+  IF NEW."quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."unit_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'unit_amount'); END IF;
+  IF NEW."variant_sku" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'variant_sku'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "commerce_carts__items__presence" BEFORE INSERT OR UPDATE ON "money_core"."commerce_carts__items" FOR EACH ROW EXECUTE FUNCTION "money_core"."commerce_carts__items__presence"();
+
 -- commerce_inventory_reservations (apps/api/src/catalog/schemas/inventory-reservation.schema.ts#InventoryReservationSchema)
 CREATE TABLE "money_core"."commerce_inventory_reservations" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -146,6 +212,23 @@ CREATE INDEX "commerce_inventory_reservations__product_id_1" ON "money_core"."co
 CREATE INDEX "commerce_inventory_reservations__product_id_1_variant__280e7eeb" ON "money_core"."commerce_inventory_reservations" ("product_id", "variant_sku", "status");
 
 CREATE INDEX "commerce_inventory_reservations__status_1" ON "money_core"."commerce_inventory_reservations" ("status");
+
+CREATE FUNCTION "money_core"."commerce_inventory_reservations__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."order_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'order_id'); END IF;
+  IF NEW."product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'product_id'); END IF;
+  IF NEW."quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  IF NEW."variant_sku" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'variant_sku'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "commerce_inventory_reservations__presence" BEFORE INSERT OR UPDATE ON "money_core"."commerce_inventory_reservations" FOR EACH ROW EXECUTE FUNCTION "money_core"."commerce_inventory_reservations__presence"();
 
 -- commerce_orders (apps/api/src/catalog/schemas/order.schema.ts#CommerceOrderSchema)
 CREATE TABLE "money_core"."commerce_orders" (
@@ -209,6 +292,42 @@ CREATE INDEX "commerce_orders__user_id_1" ON "money_core"."commerce_orders" ("us
 
 CREATE INDEX "commerce_orders__user_id_1_createdAt_-1" ON "money_core"."commerce_orders" ("user_id", "createdAt" DESC);
 
+CREATE FUNCTION "money_core"."commerce_orders__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."admin_note" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_note'); END IF;
+  IF NEW."checkout_session_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'checkout_session_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."fulfilled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fulfilled_at'); END IF;
+  IF NEW."order_number" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'order_number'); END IF;
+  IF NEW."paid_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'paid_at'); END IF;
+  IF NEW."payment_provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payment_provider'); END IF;
+  IF NEW."payment_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payment_status'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."subtotal_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'subtotal_amount'); END IF;
+  IF NEW."total_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'total_amount'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "commerce_orders__presence" BEFORE INSERT OR UPDATE ON "money_core"."commerce_orders" FOR EACH ROW EXECUTE FUNCTION "money_core"."commerce_orders__presence"();
+
+CREATE FUNCTION "money_core"."commerce_orders__items__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."image_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_url'); END IF;
+  IF NEW."product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'product_id'); END IF;
+  IF NEW."quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."unit_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'unit_amount'); END IF;
+  IF NEW."variant_sku" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'variant_sku'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "commerce_orders__items__presence" BEFORE INSERT OR UPDATE ON "money_core"."commerce_orders__items" FOR EACH ROW EXECUTE FUNCTION "money_core"."commerce_orders__items__presence"();
+
 -- commerce_payment_attempts (apps/api/src/catalog/schemas/payment-attempt.schema.ts#PaymentAttemptSchema)
 CREATE TABLE "money_core"."commerce_payment_attempts" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -248,6 +367,25 @@ CREATE INDEX "commerce_payment_attempts__provider_session_id_1" ON "money_core".
 CREATE INDEX "commerce_payment_attempts__status_1" ON "money_core"."commerce_payment_attempts" ("status");
 
 CREATE INDEX "commerce_payment_attempts__user_id_1" ON "money_core"."commerce_payment_attempts" ("user_id");
+
+CREATE FUNCTION "money_core"."commerce_payment_attempts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount'); END IF;
+  IF NEW."checkout_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'checkout_url'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."order_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'order_id'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."provider_session_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_session_id'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "commerce_payment_attempts__presence" BEFORE INSERT OR UPDATE ON "money_core"."commerce_payment_attempts" FOR EACH ROW EXECUTE FUNCTION "money_core"."commerce_payment_attempts__presence"();
 
 -- conversions (apps/api/src/withdraw/schemas/conversion.schema.ts#ConversionSchema)
 CREATE TABLE "money_core"."conversions" (
@@ -388,6 +526,91 @@ CREATE INDEX "conversions__user_id_1" ON "money_core"."conversions" ("user_id");
 
 CREATE INDEX "conversions__user_id_1_conversion_status_1" ON "money_core"."conversions" ("user_id", "conversion_status");
 
+CREATE FUNCTION "money_core"."conversions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."add_point" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'add_point'); END IF;
+  IF NEW."admin_flag_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_flag_reason'); END IF;
+  IF NEW."admin_manual_effect_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_manual_effect_hash'); END IF;
+  IF NEW."adv_sub1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'adv_sub1'); END IF;
+  IF NEW."adv_sub2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'adv_sub2'); END IF;
+  IF NEW."adv_sub3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'adv_sub3'); END IF;
+  IF NEW."adv_sub4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'adv_sub4'); END IF;
+  IF NEW."adv_sub5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'adv_sub5'); END IF;
+  IF NEW."aff_sub1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'aff_sub1'); END IF;
+  IF NEW."aff_sub2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'aff_sub2'); END IF;
+  IF NEW."aff_sub3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'aff_sub3'); END IF;
+  IF NEW."aff_sub4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'aff_sub4'); END IF;
+  IF NEW."aff_sub5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'aff_sub5'); END IF;
+  IF NEW."affiliate_remarks" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'affiliate_remarks'); END IF;
+  IF NEW."attribution_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attribution_source'); END IF;
+  IF NEW."base_payout" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'base_payout'); END IF;
+  IF NEW."bonus_payout" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bonus_payout'); END IF;
+  IF NEW."catalog_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_currency'); END IF;
+  IF NEW."catalog_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_max_cap'); END IF;
+  IF NEW."catalog_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_offer_id'); END IF;
+  IF NEW."catalog_offer_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_offer_source'); END IF;
+  IF NEW."catalog_policy_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_policy_version'); END IF;
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."conversion_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_status'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."datetime_conversion" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'datetime_conversion'); END IF;
+  IF NEW."flag_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flag_reason'); END IF;
+  IF NEW."flagged" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flagged'); END IF;
+  IF NEW."ingest_fx_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ingest_fx_at'); END IF;
+  IF NEW."ingest_fx_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ingest_fx_rate'); END IF;
+  IF NEW."legacy_point_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_amount'); END IF;
+  IF NEW."legacy_point_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_completed_at'); END IF;
+  IF NEW."legacy_point_payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_payout_key'); END IF;
+  IF NEW."legacy_point_reconciled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_reconciled_at'); END IF;
+  IF NEW."legacy_point_reconciliation_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_reconciliation_status'); END IF;
+  IF NEW."legacy_point_reconciliation_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_reconciliation_version'); END IF;
+  IF NEW."legacy_point_reversal_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_reversal_key'); END IF;
+  IF NEW."legacy_point_reversed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_point_reversed_at'); END IF;
+  IF NEW."lifecycle_occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lifecycle_occurred_at'); END IF;
+  IF NEW."lifecycle_ordering_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lifecycle_ordering_key'); END IF;
+  IF NEW."lifecycle_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lifecycle_payload_hash'); END IF;
+  IF NEW."lifecycle_transition_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lifecycle_transition_id'); END IF;
+  IF NEW."lifecycle_transition_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lifecycle_transition_version'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."network_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'network_account'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."offer_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_name'); END IF;
+  IF NEW."original_base_payout" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_base_payout'); END IF;
+  IF NEW."original_bonus_payout" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_bonus_payout'); END IF;
+  IF NEW."original_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_currency'); END IF;
+  IF NEW."original_payout" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_payout'); END IF;
+  IF NEW."original_sale_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_sale_amount'); END IF;
+  IF NEW."payout" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout'); END IF;
+  IF NEW."provider_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_account'); END IF;
+  IF NEW."provider_conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_conversion_id'); END IF;
+  IF NEW."quest_payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_payout_key'); END IF;
+  IF NEW."quest_synthetic_reward" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_synthetic_reward'); END IF;
+  IF NEW."referral_bonus_dispatch_attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_attempts'); END IF;
+  IF NEW."referral_bonus_dispatch_last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_last_error'); END IF;
+  IF NEW."referral_bonus_dispatch_next_attempt_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_next_attempt_at'); END IF;
+  IF NEW."referral_bonus_dispatch_outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_outcome'); END IF;
+  IF NEW."referral_bonus_dispatch_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_percent'); END IF;
+  IF NEW."referral_bonus_dispatch_settled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_settled_at'); END IF;
+  IF NEW."referral_bonus_dispatch_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_dispatch_status'); END IF;
+  IF NEW."referral_bonus_payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_payout_key'); END IF;
+  IF NEW."referral_bonus_source_conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_source_conversion_id'); END IF;
+  IF NEW."reward_idempotency_actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_actor_id'); END IF;
+  IF NEW."reward_idempotency_effect_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_effect_hash'); END IF;
+  IF NEW."reward_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_idempotency_key'); END IF;
+  IF NEW."sale_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sale_amount'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."upsize_max_cap_snapshot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_max_cap_snapshot'); END IF;
+  IF NEW."upsize_snapshot_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_snapshot_at'); END IF;
+  IF NEW."upsize_window_matched" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_window_matched'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "conversions__presence" BEFORE INSERT OR UPDATE ON "money_core"."conversions" FOR EACH ROW EXECUTE FUNCTION "money_core"."conversions__presence"();
+
 -- creditscoreaudits (apps/api/src/admin/credit-scores/schemas/credit-score-audit.schema.ts#CreditScoreAuditSchema)
 CREATE TABLE "money_core"."creditscoreaudits" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -420,6 +643,23 @@ CREATE TABLE "money_core"."creditscoreaudits" (
 
 CREATE INDEX "creditscoreaudits__user_id_1" ON "money_core"."creditscoreaudits" ("user_id");
 
+CREATE FUNCTION "money_core"."creditscoreaudits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_id'); END IF;
+  IF NEW."change_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'change_type'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."new_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'new_score'); END IF;
+  IF NEW."new_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'new_tier'); END IF;
+  IF NEW."previous_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'previous_score'); END IF;
+  IF NEW."previous_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'previous_tier'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "creditscoreaudits__presence" BEFORE INSERT OR UPDATE ON "money_core"."creditscoreaudits" FOR EACH ROW EXECUTE FUNCTION "money_core"."creditscoreaudits__presence"();
+
 -- creditscoreconfigs (apps/api/src/admin/credit-scores/schemas/credit-score-config.schema.ts#CreditScoreConfigSchema)
 CREATE TABLE "money_core"."creditscoreconfigs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -442,6 +682,17 @@ CREATE TABLE "money_core"."creditscoreconfigs" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "money_core"."creditscoreconfigs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."max_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_score'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "creditscoreconfigs__presence" BEFORE INSERT OR UPDATE ON "money_core"."creditscoreconfigs" FOR EACH ROW EXECUTE FUNCTION "money_core"."creditscoreconfigs__presence"();
 
 -- feerates (apps/api/src/withdraw/schemas/feeRate.schema.ts#FeeRateSchema)
 CREATE TABLE "money_core"."feerates" (
@@ -509,6 +760,48 @@ CREATE TABLE "money_core"."feerates__withdraw_regions" (
   PRIMARY KEY (parent_id, ordinal)
 );
 
+CREATE FUNCTION "money_core"."feerates__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."fee_withdraw_thb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fee_withdraw_thb'); END IF;
+  IF NEW."fee_withdraw_usd" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fee_withdraw_usd'); END IF;
+  IF NEW."global_max_cap_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_max_cap_amount'); END IF;
+  IF NEW."global_max_cap_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_max_cap_currency'); END IF;
+  IF NEW."global_max_cap_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_max_cap_mode'); END IF;
+  IF NEW."global_max_cap_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_max_cap_percent'); END IF;
+  IF NEW."global_minimum_withdraw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_minimum_withdraw'); END IF;
+  IF NEW."global_withdraw_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_withdraw_currency'); END IF;
+  IF NEW."global_withdraw_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'global_withdraw_fee'); END IF;
+  IF NEW."max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap'); END IF;
+  IF NEW."minimum_withdraw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'minimum_withdraw'); END IF;
+  IF NEW."minimum_withdraw_thb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'minimum_withdraw_thb'); END IF;
+  IF NEW."minimum_withdraw_usd" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'minimum_withdraw_usd'); END IF;
+  IF NEW."referral_bonus_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_percent'); END IF;
+  IF NEW."store" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'store'); END IF;
+  IF NEW."system" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'system'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "feerates__presence" BEFORE INSERT OR UPDATE ON "money_core"."feerates" FOR EACH ROW EXECUTE FUNCTION "money_core"."feerates__presence"();
+
+CREATE FUNCTION "money_core"."feerates__withdraw_regions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."countryCode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'countryCode'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."feeWithdraw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'feeWithdraw'); END IF;
+  IF NEW."id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id'); END IF;
+  IF NEW."max_cap_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap_amount'); END IF;
+  IF NEW."max_cap_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap_currency'); END IF;
+  IF NEW."max_cap_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap_mode'); END IF;
+  IF NEW."max_cap_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap_percent'); END IF;
+  IF NEW."minimumWithdraw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'minimumWithdraw'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "feerates__withdraw_regions__presence" BEFORE INSERT OR UPDATE ON "money_core"."feerates__withdraw_regions" FOR EACH ROW EXECUTE FUNCTION "money_core"."feerates__withdraw_regions__presence"();
+
 -- gogopass_benefit_redemptions (apps/api/src/withdraw/schemas/gogopass-benefit-redemption.schema.ts#GoGoPassBenefitRedemptionSchema)
 CREATE TABLE "money_core"."gogopass_benefit_redemptions" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -559,6 +852,27 @@ CREATE INDEX "gogopass_benefit_redemptions__user_id_1" ON "money_core"."gogopass
 
 CREATE INDEX "gogopass_benefit_redemptions__withdraw_id_1" ON "money_core"."gogopass_benefit_redemptions" ("withdraw_id");
 
+CREATE FUNCTION "money_core"."gogopass_benefit_redemptions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."base_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'base_fee'); END IF;
+  IF NEW."base_fee_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'base_fee_minor'); END IF;
+  IF NEW."benefit_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'benefit_key'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."discount_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_amount'); END IF;
+  IF NEW."discount_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_minor'); END IF;
+  IF NEW."final_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'final_fee'); END IF;
+  IF NEW."final_fee_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'final_fee_minor'); END IF;
+  IF NEW."period_end" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'period_end'); END IF;
+  IF NEW."period_start" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'period_start'); END IF;
+  IF NEW."policy_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'policy_version'); END IF;
+  IF NEW."slot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slot'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogopass_benefit_redemptions__presence" BEFORE INSERT OR UPDATE ON "money_core"."gogopass_benefit_redemptions" FOR EACH ROW EXECUTE FUNCTION "money_core"."gogopass_benefit_redemptions__presence"();
+
 -- referral_attribution_repairs (apps/api/src/admin/referrals/schemas/referral-attribution-repair.schema.ts#ReferralAttributionRepairSchema)
 CREATE TABLE "money_core"."referral_attribution_repairs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -588,6 +902,26 @@ CREATE TABLE "money_core"."referral_attribution_repairs" (
 CREATE INDEX "referral_attribution_repairs__friend_id_1" ON "money_core"."referral_attribution_repairs" ("friend_id");
 
 CREATE INDEX "referral_attribution_repairs__friend_id_1_seq_1" ON "money_core"."referral_attribution_repairs" ("friend_id", "seq");
+
+CREATE FUNCTION "money_core"."referral_attribution_repairs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action'); END IF;
+  IF NEW."actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_id'); END IF;
+  IF NEW."actor_label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_label'); END IF;
+  IF NEW."friend_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'friend_id'); END IF;
+  IF NEW."from_inviter" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'from_inviter'); END IF;
+  IF NEW."hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'hash'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."prev_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'prev_hash'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."reverts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reverts'); END IF;
+  IF NEW."seq" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'seq'); END IF;
+  IF NEW."to_inviter" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'to_inviter'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referral_attribution_repairs__presence" BEFORE INSERT OR UPDATE ON "money_core"."referral_attribution_repairs" FOR EACH ROW EXECUTE FUNCTION "money_core"."referral_attribution_repairs__presence"();
 
 -- referralclaims (apps/api/src/user/schemas/referral-claim.schema.ts#ReferralClaimSchema)
 CREATE TABLE "money_core"."referralclaims" (
@@ -622,6 +956,24 @@ CREATE INDEX "referralclaims__claimant_id_1_status_1" ON "money_core"."referralc
 
 CREATE INDEX "referralclaims__status_1_createdAt_1" ON "money_core"."referralclaims" ("status", "createdAt");
 
+CREATE FUNCTION "money_core"."referralclaims__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."decided_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'decided_at'); END IF;
+  IF NEW."decided_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'decided_by'); END IF;
+  IF NEW."decided_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'decided_reason'); END IF;
+  IF NEW."evidence" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'evidence'); END IF;
+  IF NEW."masked" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'masked'); END IF;
+  IF NEW."named_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'named_by'); END IF;
+  IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralclaims__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralclaims" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralclaims__presence"();
+
 -- referralcodeentries (apps/api/src/user/schemas/referral-code-entry.schema.ts#ReferralCodeEntrySchema)
 CREATE TABLE "money_core"."referralcodeentries" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -649,6 +1001,18 @@ CREATE INDEX "referralcodeentries__referral_code_entry_typed" ON "money_core"."r
 
 CREATE INDEX "referralcodeentries__user_id_1" ON "money_core"."referralcodeentries" ("user_id");
 
+CREATE FUNCTION "money_core"."referralcodeentries__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."typed" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'typed'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralcodeentries__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralcodeentries" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralcodeentries__presence"();
+
 -- referralfunneldays (apps/api/src/user/schemas/referral-funnel-day.schema.ts#ReferralFunnelDaySchema)
 CREATE TABLE "money_core"."referralfunneldays" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -669,6 +1033,21 @@ CREATE TABLE "money_core"."referralfunneldays" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "money_core"."referralfunneldays__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."consent_granted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consent_granted'); END IF;
+  IF NEW."count" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'count'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."day" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'day'); END IF;
+  IF NEW."device" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'device'); END IF;
+  IF NEW."step" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'step'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralfunneldays__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralfunneldays" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralfunneldays__presence"();
 
 -- referrallinkopens (apps/api/src/user/schemas/referral-link-open.schema.ts#ReferralLinkOpenSchema)
 CREATE TABLE "money_core"."referrallinkopens" (
@@ -693,6 +1072,20 @@ CREATE TABLE "money_core"."referrallinkopens" (
 CREATE INDEX "referrallinkopens__referral_link_open_code_created_at" ON "money_core"."referrallinkopens" ("referral_code", "createdAt" DESC);
 
 CREATE INDEX "referrallinkopens__ttl_referral_link_open" ON "money_core"."referrallinkopens" ("expires_at");
+
+CREATE FUNCTION "money_core"."referrallinkopens__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."link_shape" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_shape'); END IF;
+  IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
+  IF NEW."resolved" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolved'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referrallinkopens__presence" BEFORE INSERT OR UPDATE ON "money_core"."referrallinkopens" FOR EACH ROW EXECUTE FUNCTION "money_core"."referrallinkopens__presence"();
 
 -- referralpayouts (apps/api/src/point/schemas/referral-payout.schema.ts#ReferralPayoutSchema)
 CREATE TABLE "money_core"."referralpayouts" (
@@ -732,6 +1125,23 @@ CREATE INDEX "referralpayouts__referee_id_1" ON "money_core"."referralpayouts" (
 CREATE INDEX "referralpayouts__referral_payout_created_at_desc" ON "money_core"."referralpayouts" ("createdAt" DESC);
 
 CREATE INDEX "referralpayouts__referrer_id_1" ON "money_core"."referralpayouts" ("referrer_id");
+
+CREATE FUNCTION "money_core"."referralpayouts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."bonus_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bonus_amount'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'percent'); END IF;
+  IF NEW."source_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_amount'); END IF;
+  IF NEW."source_conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_conversion_id'); END IF;
+  IF NEW."source_net_cashback" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_net_cashback'); END IF;
+  IF NEW."source_payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_payout_key'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralpayouts__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralpayouts" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralpayouts__presence"();
 
 -- referralprogrammes (apps/api/src/point/schemas/referral-programme.schema.ts#ReferralProgrammeSchema)
 CREATE TABLE "money_core"."referralprogrammes" (
@@ -775,6 +1185,37 @@ CREATE TABLE "money_core"."referralprogrammes" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "money_core"."referralprogrammes__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."bonus_period_ends_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bonus_period_ends_at'); END IF;
+  IF NEW."bonus_period_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bonus_period_max_cap'); END IF;
+  IF NEW."bonus_period_max_conversions" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bonus_period_max_conversions'); END IF;
+  IF NEW."bonus_period_starts_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bonus_period_starts_at'); END IF;
+  IF NEW."cash_body_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_body_en'); END IF;
+  IF NEW."cash_body_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_body_th'); END IF;
+  IF NEW."cash_fine_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_fine_en'); END IF;
+  IF NEW."cash_fine_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_fine_th'); END IF;
+  IF NEW."cash_lead_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_lead_en'); END IF;
+  IF NEW."cash_lead_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_lead_th'); END IF;
+  IF NEW."cash_tag_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_tag_en'); END IF;
+  IF NEW."cash_tag_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cash_tag_th'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."friend_purchase_window_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'friend_purchase_window_days'); END IF;
+  IF NEW."inviter_bonus_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_bonus_started_at'); END IF;
+  IF NEW."inviter_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_max_cap'); END IF;
+  IF NEW."inviter_max_conversions" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_max_conversions'); END IF;
+  IF NEW."inviter_reward_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inviter_reward_percent'); END IF;
+  IF NEW."referral_bonus_paused" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_bonus_paused'); END IF;
+  IF NEW."referral_v2_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_v2_started_at'); END IF;
+  IF NEW."singleton_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'singleton_key'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralprogrammes__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralprogrammes" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralprogrammes__presence"();
+
 -- referralshares (apps/api/src/user/schemas/referral-share.schema.ts#ReferralShareSchema)
 CREATE TABLE "money_core"."referralshares" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -803,6 +1244,20 @@ CREATE INDEX "referralshares__referral_share_code_shared_at" ON "money_core"."re
 CREATE INDEX "referralshares__referral_share_referrer_shared_at" ON "money_core"."referralshares" ("referrer_id", "shared_at" DESC);
 
 CREATE INDEX "referralshares__ttl_referral_share" ON "money_core"."referralshares" ("expires_at");
+
+CREATE FUNCTION "money_core"."referralshares__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
+  IF NEW."shared_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shared_at'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralshares__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralshares" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralshares__presence"();
 
 -- referralvisits (apps/api/src/user/schemas/referral-visit.schema.ts#ReferralVisitSchema)
 CREATE TABLE "money_core"."referralvisits" (
@@ -842,6 +1297,25 @@ CREATE INDEX "referralvisits__referral_visit_code_last_seen" ON "money_core"."re
 
 CREATE INDEX "referralvisits__ttl_referral_visit" ON "money_core"."referralvisits" ("expires_at");
 
+CREATE FUNCTION "money_core"."referralvisits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."consent_granted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consent_granted'); END IF;
+  IF NEW."converted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'converted_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."device" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'device'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."first_seen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'first_seen_at'); END IF;
+  IF NEW."last_seen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_seen_at'); END IF;
+  IF NEW."link_shape" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_shape'); END IF;
+  IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."view_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'view_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "referralvisits__presence" BEFORE INSERT OR UPDATE ON "money_core"."referralvisits" FOR EACH ROW EXECUTE FUNCTION "money_core"."referralvisits__presence"();
+
 -- rewardlists (apps/api/src/withdraw/schemas/rewardList.schema.ts#RewardListSchema)
 CREATE TABLE "money_core"."rewardlists" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -868,6 +1342,25 @@ CREATE TABLE "money_core"."rewardlists__data" (
   PRIMARY KEY (parent_id, ordinal)
 );
 
+CREATE FUNCTION "money_core"."rewardlists__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "rewardlists__presence" BEFORE INSERT OR UPDATE ON "money_core"."rewardlists" FOR EACH ROW EXECUTE FUNCTION "money_core"."rewardlists__presence"();
+
+CREATE FUNCTION "money_core"."rewardlists__data__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."reward_ejson" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "rewardlists__data__presence" BEFORE INSERT OR UPDATE ON "money_core"."rewardlists__data" FOR EACH ROW EXECUTE FUNCTION "money_core"."rewardlists__data__presence"();
+
 -- solana_allowlist (apps/api/src/withdraw/solana/schemas/solana-allowlist.schema.ts#SolanaAllowlistEntrySchema)
 CREATE TABLE "money_core"."solana_allowlist" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -886,6 +1379,19 @@ CREATE TABLE "money_core"."solana_allowlist" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "money_core"."solana_allowlist__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."added_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'added_at'); END IF;
+  IF NEW."added_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'added_by'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  IF NEW."wallet" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "solana_allowlist__presence" BEFORE INSERT OR UPDATE ON "money_core"."solana_allowlist" FOR EACH ROW EXECUTE FUNCTION "money_core"."solana_allowlist__presence"();
+
 -- solana_ata_sponsorships (apps/api/src/withdraw/solana/schemas/solana-ata-sponsorship.schema.ts#SolanaAtaSponsorshipSchema)
 CREATE TABLE "money_core"."solana_ata_sponsorships" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -903,6 +1409,19 @@ CREATE TABLE "money_core"."solana_ata_sponsorships" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "money_core"."solana_ata_sponsorships__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  IF NEW."recipient" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient'); END IF;
+  IF NEW."recipient_token_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient_token_account'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  IF NEW."withdrawal_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdrawal_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "solana_ata_sponsorships__presence" BEFORE INSERT OR UPDATE ON "money_core"."solana_ata_sponsorships" FOR EACH ROW EXECUTE FUNCTION "money_core"."solana_ata_sponsorships__presence"();
 
 -- solana_rail_state (apps/api/src/withdraw/solana/schemas/solana-rail-state.schema.ts#SolanaRailStateSchema)
 CREATE TABLE "money_core"."solana_rail_state" (
@@ -937,6 +1456,27 @@ CREATE TABLE "money_core"."solana_rail_state" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "money_core"."solana_rail_state__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'at'); END IF;
+  IF NEW."clear_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'clear_reason'); END IF;
+  IF NEW."cleared_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cleared_at'); END IF;
+  IF NEW."cleared_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cleared_by'); END IF;
+  IF NEW."cluster" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cluster'); END IF;
+  IF NEW."genesis_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'genesis_hash'); END IF;
+  IF NEW."halted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'halted'); END IF;
+  IF NEW."program_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'program_id'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."set_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'set_by'); END IF;
+  IF NEW."vault" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'vault'); END IF;
+  IF NEW."version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'version'); END IF;
+  IF NEW."written_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'written_at'); END IF;
+  IF NEW."written_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'written_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "solana_rail_state__presence" BEFORE INSERT OR UPDATE ON "money_core"."solana_rail_state" FOR EACH ROW EXECUTE FUNCTION "money_core"."solana_rail_state__presence"();
+
 -- solana_wallet_bindings (apps/api/src/withdraw/solana/schemas/solana-wallet-binding.schema.ts#SolanaWalletBindingSchema)
 CREATE TABLE "money_core"."solana_wallet_bindings" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -955,6 +1495,20 @@ CREATE TABLE "money_core"."solana_wallet_bindings" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "money_core"."solana_wallet_bindings__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."bound_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bound_at'); END IF;
+  IF NEW."cluster" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cluster'); END IF;
+  IF NEW."first_withdrawal_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'first_withdrawal_id'); END IF;
+  IF NEW."recipient" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "solana_wallet_bindings__presence" BEFORE INSERT OR UPDATE ON "money_core"."solana_wallet_bindings" FOR EACH ROW EXECUTE FUNCTION "money_core"."solana_wallet_bindings__presence"();
 
 -- solana_withdraw_challenges (apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema)
 CREATE TABLE "money_core"."solana_withdraw_challenges" (
@@ -1014,6 +1568,51 @@ CREATE INDEX "solana_withdraw_challenges__ttl_solana_challenge_purge_at" ON "mon
 
 CREATE INDEX "solana_withdraw_challenges__user_id_1_state_1" ON "money_core"."solana_withdraw_challenges" ("user_id", "state");
 
+CREATE FUNCTION "money_core"."solana_withdraw_challenges__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."ata_sponsored" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ata_sponsored'); END IF;
+  IF NEW."cluster" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cluster'); END IF;
+  IF NEW."consumed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consumed_at'); END IF;
+  IF NEW."deducted_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deducted_minor'); END IF;
+  IF NEW."domain" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'domain'); END IF;
+  IF NEW."dust_policy" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dust_policy'); END IF;
+  IF NEW."expiration_ms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expiration_ms'); END IF;
+  IF NEW."fee_floor_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fee_floor_minor'); END IF;
+  IF NEW."fee_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fee_minor'); END IF;
+  IF NEW."fee_policy_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fee_policy_minor'); END IF;
+  IF NEW."fx_as_of" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_as_of'); END IF;
+  IF NEW."fx_fetched_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_fetched_at'); END IF;
+  IF NEW."fx_raw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_raw'); END IF;
+  IF NEW."fx_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_source'); END IF;
+  IF NEW."fx_spread_bps" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_spread_bps'); END IF;
+  IF NEW."fx_thb_per_usd_e8" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_thb_per_usd_e8'); END IF;
+  IF NEW."genesis_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'genesis_hash'); END IF;
+  IF NEW."issued_at_ms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'issued_at_ms'); END IF;
+  IF NEW."message" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'message'); END IF;
+  IF NEW."net_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'net_minor'); END IF;
+  IF NEW."nonce" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'nonce'); END IF;
+  IF NEW."payout_amount_atomic" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_amount_atomic'); END IF;
+  IF NEW."payout_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_id'); END IF;
+  IF NEW."program_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'program_id'); END IF;
+  IF NEW."purge_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purge_at'); END IF;
+  IF NEW."recipient" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient'); END IF;
+  IF NEW."recipient_token_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient_token_account'); END IF;
+  IF NEW."remainder_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'remainder_minor'); END IF;
+  IF NEW."requested_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'requested_minor'); END IF;
+  IF NEW."state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'state'); END IF;
+  IF NEW."uri" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'uri'); END IF;
+  IF NEW."usdc_mint" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'usdc_mint'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  IF NEW."value_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'value_minor'); END IF;
+  IF NEW."vault" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'vault'); END IF;
+  IF NEW."vault_token_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'vault_token_account'); END IF;
+  IF NEW."withdrawal_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdrawal_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "solana_withdraw_challenges__presence" BEFORE INSERT OR UPDATE ON "money_core"."solana_withdraw_challenges" FOR EACH ROW EXECUTE FUNCTION "money_core"."solana_withdraw_challenges__presence"();
+
 -- user_contact_otps (apps/api/src/withdraw/schemas/user-contact-otp.schema.ts#UserContactOtpSchema)
 CREATE TABLE "money_core"."user_contact_otps" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1043,6 +1642,22 @@ CREATE TABLE "money_core"."user_contact_otps" (
 CREATE INDEX "user_contact_otps__expiresAt_1" ON "money_core"."user_contact_otps" ("expiresAt");
 
 CREATE INDEX "user_contact_otps__userId_1" ON "money_core"."user_contact_otps" ("userId");
+
+CREATE FUNCTION "money_core"."user_contact_otps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expiresAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expiresAt'); END IF;
+  IF NEW."otpHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'otpHash'); END IF;
+  IF NEW."target" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'target'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."verified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verified'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "user_contact_otps__presence" BEFORE INSERT OR UPDATE ON "money_core"."user_contact_otps" FOR EACH ROW EXECUTE FUNCTION "money_core"."user_contact_otps__presence"();
 
 -- usermycashbacks (apps/api/src/user/schemas/user-my-cashback.schema.ts#UserMyCashbackSchema)
 CREATE TABLE "money_core"."usermycashbacks" (
@@ -1117,6 +1732,55 @@ CREATE INDEX "usermycashbacks__email_1" ON "money_core"."usermycashbacks" ("emai
 
 CREATE INDEX "usermycashbacks__phoneNumber_1" ON "money_core"."usermycashbacks" ("phoneNumber");
 
+CREATE FUNCTION "money_core"."usermycashbacks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'address'); END IF;
+  IF NEW."banned" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banned'); END IF;
+  IF NEW."bannedNote" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bannedNote'); END IF;
+  IF NEW."binded" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'binded'); END IF;
+  IF NEW."buyerId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'buyerId'); END IF;
+  IF NEW."buyerToken" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'buyerToken'); END IF;
+  IF NEW."city" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'city'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."creditScoreType" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'creditScoreType'); END IF;
+  IF NEW."dateOfBirth" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dateOfBirth'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."emailVerified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'emailVerified'); END IF;
+  IF NEW."facebookIdentity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'facebookIdentity'); END IF;
+  IF NEW."firstName" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'firstName'); END IF;
+  IF NEW."gender" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gender'); END IF;
+  IF NEW."instagramIdentity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'instagramIdentity'); END IF;
+  IF NEW."isReSeller" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'isReSeller'); END IF;
+  IF NEW."lastName" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lastName'); END IF;
+  IF NEW."lineIdentity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lineIdentity'); END IF;
+  IF NEW."note" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'note'); END IF;
+  IF NEW."phoneNumber" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'phoneNumber'); END IF;
+  IF NEW."phoneNumberVerified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'phoneNumberVerified'); END IF;
+  IF NEW."pictureProfile" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'pictureProfile'); END IF;
+  IF NEW."rating" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rating'); END IF;
+  IF NEW."twitterIdentity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'twitterIdentity'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."withdrawalPassword" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdrawalPassword'); END IF;
+  IF NEW."zipCode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'zipCode'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "usermycashbacks__presence" BEFORE INSERT OR UPDATE ON "money_core"."usermycashbacks" FOR EACH ROW EXECUTE FUNCTION "money_core"."usermycashbacks__presence"();
+
+CREATE FUNCTION "money_core"."usermycashbacks__balance__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '_id'); END IF;
+  IF NEW."amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."lastUpdated" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lastUpdated'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "usermycashbacks__balance__presence" BEFORE INSERT OR UPDATE ON "money_core"."usermycashbacks__balance" FOR EACH ROW EXECUTE FUNCTION "money_core"."usermycashbacks__balance__presence"();
+
 -- walletadjustments (apps/api/src/admin/wallets/schemas/wallet-adjustment.schema.ts#WalletAdjustmentSchema)
 CREATE TABLE "money_core"."walletadjustments" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1145,6 +1809,24 @@ CREATE TABLE "money_core"."walletadjustments" (
 );
 
 CREATE INDEX "walletadjustments__user_id_1" ON "money_core"."walletadjustments" ("user_id");
+
+CREATE FUNCTION "money_core"."walletadjustments__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_id'); END IF;
+  IF NEW."admin_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_name'); END IF;
+  IF NEW."amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."idempotency_effect_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_effect_hash'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "walletadjustments__presence" BEFORE INSERT OR UPDATE ON "money_core"."walletadjustments" FOR EACH ROW EXECUTE FUNCTION "money_core"."walletadjustments__presence"();
 
 -- withdraw_fee_coupon_redemptions (apps/api/src/withdraw/schemas/withdraw-fee-coupon-redemption.schema.ts#WithdrawFeeCouponRedemptionSchema)
 CREATE TABLE "money_core"."withdraw_fee_coupon_redemptions" (
@@ -1184,6 +1866,20 @@ CREATE INDEX "withdraw_fee_coupon_redemptions__coupon_id_1_user_id_1" ON "money_
 CREATE INDEX "withdraw_fee_coupon_redemptions__user_id_1" ON "money_core"."withdraw_fee_coupon_redemptions" ("user_id");
 
 CREATE INDEX "withdraw_fee_coupon_redemptions__withdraw_id_1" ON "money_core"."withdraw_fee_coupon_redemptions" ("withdraw_id");
+
+CREATE FUNCTION "money_core"."withdraw_fee_coupon_redemptions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."base_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'base_fee'); END IF;
+  IF NEW."code_snapshot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code_snapshot'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."discount_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_amount'); END IF;
+  IF NEW."final_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'final_fee'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "withdraw_fee_coupon_redemptions__presence" BEFORE INSERT OR UPDATE ON "money_core"."withdraw_fee_coupon_redemptions" FOR EACH ROW EXECUTE FUNCTION "money_core"."withdraw_fee_coupon_redemptions__presence"();
 
 -- withdraw_fee_coupons (apps/api/src/withdraw/schemas/withdraw-fee-coupon.schema.ts#WithdrawFeeCouponSchema)
 CREATE TABLE "money_core"."withdraw_fee_coupons" (
@@ -1235,6 +1931,32 @@ CREATE INDEX "withdraw_fee_coupons__withdraw_fee_coupon_assigned_user_id" ON "mo
 
 CREATE INDEX "withdraw_fee_coupons__withdraw_fee_coupon_source_created_at" ON "money_core"."withdraw_fee_coupons" ("source", "createdAt");
 
+CREATE FUNCTION "money_core"."withdraw_fee_coupons__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."disabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'disabled'); END IF;
+  IF NEW."discount_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_mode'); END IF;
+  IF NEW."discount_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_value'); END IF;
+  IF NEW."end_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_at'); END IF;
+  IF NEW."min_withdraw_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'min_withdraw_amount'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity'); END IF;
+  IF NEW."quantity_used" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity_used'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."source_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_key'); END IF;
+  IF NEW."start_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_at'); END IF;
+  IF NEW."unlimited_quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'unlimited_quantity'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."usage_per_user" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'usage_per_user'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "withdraw_fee_coupons__presence" BEFORE INSERT OR UPDATE ON "money_core"."withdraw_fee_coupons" FOR EACH ROW EXECUTE FUNCTION "money_core"."withdraw_fee_coupons__presence"();
+
 -- withdraw_payout_identifier_rejections (raw-only: no model, disposition unknown)
 CREATE TABLE "money_core"."withdraw_payout_identifier_rejections" (
   id__t smallint NOT NULL,
@@ -1248,6 +1970,13 @@ CREATE TABLE "money_core"."withdraw_payout_identifier_rejections" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "money_core"."withdraw_payout_identifier_rejections__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "withdraw_payout_identifier_rejections__presence" BEFORE INSERT OR UPDATE ON "money_core"."withdraw_payout_identifier_rejections" FOR EACH ROW EXECUTE FUNCTION "money_core"."withdraw_payout_identifier_rejections__presence"();
 
 -- withdrawmethods (apps/api/src/withdraw/schemas/withdrawMethod.schema.ts#WithdrawMethodSchema)
 CREATE TABLE "money_core"."withdrawmethods" (
@@ -1271,6 +2000,21 @@ CREATE TABLE "money_core"."withdrawmethods" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "money_core"."withdrawmethods__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."account_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'account_name'); END IF;
+  IF NEW."account_no" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'account_no'); END IF;
+  IF NEW."bank_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bank_code'); END IF;
+  IF NEW."bank_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bank_name'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."is_default" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_default'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "withdrawmethods__presence" BEFORE INSERT OR UPDATE ON "money_core"."withdrawmethods" FOR EACH ROW EXECUTE FUNCTION "money_core"."withdrawmethods__presence"();
 
 -- withdraws (apps/api/src/withdraw/schemas/withdraw.schema.ts#WithdrawSchema)
 CREATE TABLE "money_core"."withdraws" (
@@ -1467,3 +2211,126 @@ CREATE INDEX "withdraws__status_1_createdAt_-1" ON "money_core"."withdraws" ("st
 CREATE INDEX "withdraws__user_id_1_method_1_status_1_authorization_e_64d02d46" ON "money_core"."withdraws" ("user_id", "method", "status", "authorization_expires_at");
 
 CREATE INDEX "withdraws__withdraw_mode_1_status_1" ON "money_core"."withdraws" ("withdraw_mode", "status");
+
+CREATE FUNCTION "money_core"."withdraws__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."account_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'account_name'); END IF;
+  IF NEW."account_number" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'account_number'); END IF;
+  IF NEW."address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'address'); END IF;
+  IF NEW."admin_flag_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_flag_reason'); END IF;
+  IF NEW."amount_net" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount_net'); END IF;
+  IF NEW."amount_total" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount_total'); END IF;
+  IF NEW."approved_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'approved_at'); END IF;
+  IF NEW."approved_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'approved_by'); END IF;
+  IF NEW."authorization_amount_atomic_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_amount_atomic'); END IF;
+  IF NEW."authorization_chain_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_chain_id'); END IF;
+  IF NEW."authorization_contract" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_contract'); END IF;
+  IF NEW."authorization_conversion_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_conversion_hash'); END IF;
+  IF NEW."authorization_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_expires_at'); END IF;
+  IF NEW."authorization_request_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_request_hash'); END IF;
+  IF NEW."authorization_signature" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_signature'); END IF;
+  IF NEW."authorization_slot_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_slot_active'); END IF;
+  IF NEW."authorization_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authorization_state'); END IF;
+  IF NEW."bank_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bank_name'); END IF;
+  IF NEW."chain" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain'); END IF;
+  IF NEW."chain_record_attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_attempts'); END IF;
+  IF NEW."chain_record_broadcast_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_broadcast_at'); END IF;
+  IF NEW."chain_record_broadcast_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_broadcast_hash'); END IF;
+  IF NEW."chain_record_chain_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_chain_id'); END IF;
+  IF NEW."chain_record_confirmed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_confirmed_at'); END IF;
+  IF NEW."chain_record_lease_owner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_lease_owner'); END IF;
+  IF NEW."chain_record_lease_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_lease_until'); END IF;
+  IF NEW."chain_record_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_record_state'); END IF;
+  IF NEW."coupon_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'coupon_code'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."flag_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flag_reason'); END IF;
+  IF NEW."flagged" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flagged'); END IF;
+  IF NEW."gogopass_benefit_period_end" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gogopass_benefit_period_end'); END IF;
+  IF NEW."gogopass_benefit_period_start" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gogopass_benefit_period_start'); END IF;
+  IF NEW."gogopass_benefit_slot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gogopass_benefit_slot'); END IF;
+  IF NEW."gogopass_fee_waiver" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gogopass_fee_waiver'); END IF;
+  IF NEW."idempotency_effect_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_effect_hash'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."method" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'method'); END IF;
+  IF NEW."mycashback_companion_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_companion_amount'); END IF;
+  IF NEW."mycashback_void_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_void_reason'); END IF;
+  IF NEW."mycashback_voided_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_voided_at'); END IF;
+  IF NEW."paid_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'paid_at'); END IF;
+  IF NEW."paid_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'paid_by'); END IF;
+  IF NEW."payout_correction_corrected_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_corrected_at'); END IF;
+  IF NEW."payout_correction_note" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_note'); END IF;
+  IF NEW."payout_correction_previous_account_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_previous_account_name'); END IF;
+  IF NEW."payout_correction_previous_account_number" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_previous_account_number'); END IF;
+  IF NEW."payout_correction_previous_bank_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_previous_bank_name'); END IF;
+  IF NEW."payout_correction_requested_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_requested_at'); END IF;
+  IF NEW."payout_correction_requested_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_correction_requested_by'); END IF;
+  IF NEW."percent_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'percent_fee'); END IF;
+  IF NEW."rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rate'); END IF;
+  IF NEW."rejection_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_reason'); END IF;
+  IF NEW."slip_file" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slip_file'); END IF;
+  IF NEW."solana_amount_atomic_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_amount_atomic'); END IF;
+  IF NEW."solana_ata_sponsored" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_ata_sponsored'); END IF;
+  IF NEW."solana_attempt_limit" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_attempt_limit'); END IF;
+  IF NEW."solana_challenge_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_challenge_id'); END IF;
+  IF NEW."solana_claim_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_claim_state'); END IF;
+  IF NEW."solana_cluster" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_cluster'); END IF;
+  IF NEW."solana_consent_domain" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_domain'); END IF;
+  IF NEW."solana_consent_expiration_ms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_expiration_ms'); END IF;
+  IF NEW."solana_consent_issued_at_ms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_issued_at_ms'); END IF;
+  IF NEW."solana_consent_message" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_message'); END IF;
+  IF NEW."solana_consent_nonce" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_nonce'); END IF;
+  IF NEW."solana_consent_signature" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_signature'); END IF;
+  IF NEW."solana_consent_uri" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consent_uri'); END IF;
+  IF NEW."solana_consented_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_consented_at'); END IF;
+  IF NEW."solana_deducted_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_deducted_minor'); END IF;
+  IF NEW."solana_dust_policy" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_dust_policy'); END IF;
+  IF NEW."solana_fee_floor_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fee_floor_minor'); END IF;
+  IF NEW."solana_fee_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fee_minor'); END IF;
+  IF NEW."solana_fee_policy_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fee_policy_minor'); END IF;
+  IF NEW."solana_finalized_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_finalized_at'); END IF;
+  IF NEW."solana_fx_as_of" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fx_as_of'); END IF;
+  IF NEW."solana_fx_fetched_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fx_fetched_at'); END IF;
+  IF NEW."solana_fx_raw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fx_raw'); END IF;
+  IF NEW."solana_fx_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fx_source'); END IF;
+  IF NEW."solana_fx_spread_bps" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fx_spread_bps'); END IF;
+  IF NEW."solana_fx_thb_per_usd_e8" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_fx_thb_per_usd_e8'); END IF;
+  IF NEW."solana_genesis_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_genesis_hash'); END IF;
+  IF NEW."solana_hold_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_hold_reason'); END IF;
+  IF NEW."solana_landed_by_foreign_tx" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_landed_by_foreign_tx'); END IF;
+  IF NEW."solana_landed_slot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_landed_slot'); END IF;
+  IF NEW."solana_lease_owner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_lease_owner'); END IF;
+  IF NEW."solana_lease_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_lease_until'); END IF;
+  IF NEW."solana_mint" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_mint'); END IF;
+  IF NEW."solana_net_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_net_minor'); END IF;
+  IF NEW."solana_next_attempt_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_next_attempt_at'); END IF;
+  IF NEW."solana_payout_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_payout_id'); END IF;
+  IF NEW."solana_program_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_program_id'); END IF;
+  IF NEW."solana_receipt_address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_receipt_address'); END IF;
+  IF NEW."solana_receipt_seen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_receipt_seen_at'); END IF;
+  IF NEW."solana_recipient" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_recipient'); END IF;
+  IF NEW."solana_recipient_token_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_recipient_token_account'); END IF;
+  IF NEW."solana_released_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_released_at'); END IF;
+  IF NEW."solana_remainder_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_remainder_minor'); END IF;
+  IF NEW."solana_requested_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_requested_minor'); END IF;
+  IF NEW."solana_review_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_review_reason'); END IF;
+  IF NEW."solana_signature" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_signature'); END IF;
+  IF NEW."solana_sim_retries" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_sim_retries'); END IF;
+  IF NEW."solana_slot_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_slot_active'); END IF;
+  IF NEW."solana_value_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_value_minor'); END IF;
+  IF NEW."solana_vault" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_vault'); END IF;
+  IF NEW."solana_vault_token_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_vault_token_account'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."tx_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tx_hash'); END IF;
+  IF NEW."tx_hash_record" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tx_hash_record'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."withdraw_fee_base" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdraw_fee_base'); END IF;
+  IF NEW."withdraw_fee_discount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdraw_fee_discount'); END IF;
+  IF NEW."withdraw_fee_final" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdraw_fee_final'); END IF;
+  IF NEW."withdraw_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdraw_mode'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "withdraws__presence" BEFORE INSERT OR UPDATE ON "money_core"."withdraws" FOR EACH ROW EXECUTE FUNCTION "money_core"."withdraws__presence"();

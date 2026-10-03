@@ -70,6 +70,14 @@ const TYPE_CODES: Readonly<Record<string, readonly number[]>> = {
   number: [1, 16, 18, 19],
 };
 
+/** The type numbers a $type alias names, or undefined for an unknown alias. */
+function codesOf(alias: unknown): readonly number[] | undefined {
+  return typeof alias === "string" &&
+    Object.prototype.hasOwnProperty.call(TYPE_CODES, alias)
+    ? TYPE_CODES[alias]
+    : undefined;
+}
+
 const NUMERIC_TYPES: ReadonlySet<string> = new Set([
   "double",
   "int",
@@ -94,13 +102,31 @@ function literal(value: unknown): string {
 }
 
 /**
+ * The emitter stores a tagged path's value in a numeric column when every
+ * type it holds is numeric, and in a text column otherwise (a money string's
+ * <f>_text included), so only a number fits the one and only a string the
+ * other, whatever a $type narrows the Mongo types to.
+ */
+function fitsTaggedStorage(field: FilterColumn, value: unknown): boolean {
+  if (kindOf(field) !== "tagged" || field.bsonTypes === undefined) return true;
+  const numeric =
+    field.bsonTypes.length > 0 &&
+    field.bsonTypes.every((type) => NUMERIC_TYPES.has(type));
+  return typeof value === (numeric ? "number" : "string");
+}
+
+/**
  * Mongo compares a literal only with values of its own type class, while a
  * typed Postgres column either rejects the literal or compares across types,
- * so a literal must match every type the column holds.
+ * so a literal must match every type the column holds (`types`, which a
+ * sibling $type may narrow) and the column's own storage.
  */
-function checkedLiteral(field: FilterColumn, value: unknown): string {
+function checkedLiteral(
+  field: FilterColumn,
+  value: unknown,
+  types: readonly BsonTypeName[] | undefined = field.bsonTypes,
+): string {
   const sql = literal(value);
-  const types = field.bsonTypes;
   if (types === undefined) return sql;
   const fits =
     typeof value === "string"
@@ -108,7 +134,7 @@ function checkedLiteral(field: FilterColumn, value: unknown): string {
       : typeof value === "number"
         ? types.every((type) => NUMERIC_TYPES.has(type))
         : types.every((type) => type === "bool");
-  if (!fits || types.length === 0) {
+  if (!fits || types.length === 0 || !fitsTaggedStorage(field, value)) {
     throw new UnsupportedFilterError(
       typeof value,
       "filter-type-mismatch",
@@ -151,7 +177,7 @@ function typeTest(field: FilterColumn, spec: unknown): string {
   }
   const aliases = Array.isArray(spec) ? spec : [spec];
   const codes = aliases.flatMap((alias) => {
-    const found = typeof alias === "string" ? TYPE_CODES[alias] : undefined;
+    const found = codesOf(alias);
     if (found === undefined) throw new UnsupportedFilterError("$type");
     return [...found];
   });
@@ -165,7 +191,9 @@ function typeTest(field: FilterColumn, spec: unknown): string {
   const types = field.bsonTypes;
   if (
     types !== undefined &&
-    !types.every((type) => (TYPE_CODES[type] ?? []).some((code) => codes.includes(code)))
+    !types.every((type) =>
+      (TYPE_CODES[type] ?? []).some((code) => codes.includes(code)),
+    )
   ) {
     throw new UnsupportedFilterError(
       "$type",
@@ -194,6 +222,26 @@ function compared(field: FilterColumn, operator: string): void {
   }
 }
 
+/**
+ * A $type beside a comparison narrows the types its literal must fit: Mongo
+ * compares only within the literal's type class, and the __t test emitted for
+ * the $type keeps every other type out of the Postgres predicate. Only a
+ * tagged column narrows; a single-type column already names its one type.
+ * The column's storage is not narrowed: checkedLiteral still checks it.
+ */
+function narrowedByType(
+  field: FilterColumn,
+  spec: unknown,
+): readonly BsonTypeName[] | undefined {
+  if (spec === undefined || field.typeTag === null) return field.bsonTypes;
+  if (field.bsonTypes === undefined) return undefined;
+  const aliases = Array.isArray(spec) ? spec : [spec];
+  const codes = aliases.flatMap((alias) => [...(codesOf(alias) ?? [])]);
+  return field.bsonTypes.filter((type) =>
+    (TYPE_CODES[type] ?? []).some((code) => codes.includes(code)),
+  );
+}
+
 function fieldTest(field: FilterColumn, condition: unknown): string[] {
   if (
     condition === null ||
@@ -203,23 +251,62 @@ function fieldTest(field: FilterColumn, condition: unknown): string[] {
     compared(field, "equality");
     return [`${field.column} = ${checkedLiteral(field, condition)}`];
   }
-  return Object.entries(condition as Record<string, unknown>).map(
-    ([operator, value]) => {
-      if (operator === "$exists") {
-        return value === true ? presenceTest(field) : absenceTest(field);
-      }
-      if (operator === "$type") return typeTest(field, value);
-      if (operator in COMPARE) {
-        compared(field, operator);
-        return `${field.column} ${COMPARE[operator]} ${checkedLiteral(field, value)}`;
-      }
-      if (operator === "$in" && Array.isArray(value) && value.length > 0) {
-        compared(field, operator);
-        return `${field.column} IN (${value.map((item) => checkedLiteral(field, item)).join(", ")})`;
-      }
-      throw new UnsupportedFilterError(operator);
-    },
-  );
+  const record = condition as Record<string, unknown>;
+  const typed = narrowedByType(field, record.$type);
+  return Object.entries(record).map(([operator, value]) => {
+    if (operator === "$exists") {
+      return value === true ? presenceTest(field) : absenceTest(field);
+    }
+    if (operator === "$type") return typeTest(field, value);
+    if (operator in COMPARE) {
+      compared(field, operator);
+      return `${field.column} ${COMPARE[operator]} ${checkedLiteral(field, value, typed)}`;
+    }
+    if (operator === "$in" && Array.isArray(value) && value.length > 0) {
+      compared(field, operator);
+      return `${field.column} IN (${value.map((item) => checkedLiteral(field, item, typed)).join(", ")})`;
+    }
+    throw new UnsupportedFilterError(operator);
+  });
+}
+
+const FIRST_ELEMENT = /^([^.]+)\.0$/;
+
+/**
+ * `{'<f>.0': {$exists: true}}` selects documents whose array f has at least
+ * one element. That is `<f>_state = 'value'` only when f can hold nothing but
+ * an array: on an object, '0' is a key, and on a string the path is missing.
+ * Every other '.0' form, like every other dotted path, throws nested-filter.
+ */
+function firstElementTest(
+  field: string,
+  root: string,
+  condition: unknown,
+  columnFor: (field: string) => FilterColumn,
+): string {
+  const nested = () =>
+    new UnsupportedFilterError(field, "nested-filter", "nested filter path");
+  const existsTrue =
+    condition !== null &&
+    typeof condition === "object" &&
+    !Array.isArray(condition) &&
+    Object.keys(condition).length === 1 &&
+    (condition as Record<string, unknown>).$exists === true;
+  if (!existsTrue) throw nested();
+  let column: FilterColumn;
+  try {
+    column = columnFor(root);
+  } catch (error) {
+    if (error instanceof UnsupportedFilterError) throw nested();
+    throw error;
+  }
+  const arrayOnly =
+    kindOf(column) === "array" &&
+    column.state !== undefined &&
+    column.bsonTypes?.length === 1 &&
+    column.bsonTypes[0] === "array";
+  if (!arrayOnly) throw nested();
+  return `${column.state} = 'value'`;
 }
 
 export function translatePartialFilter(
@@ -234,6 +321,10 @@ export function translatePartialFilter(
       );
     }
     if (field.startsWith("$")) throw new UnsupportedFilterError(field);
+    const element = FIRST_ELEMENT.exec(field);
+    if (element !== null) {
+      return [firstElementTest(field, element[1]!, condition, columnFor)];
+    }
     return fieldTest(columnFor(field), condition);
   });
   if (parts.length === 0) throw new UnsupportedFilterError("empty filter");

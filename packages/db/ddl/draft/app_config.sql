@@ -53,6 +53,49 @@ CREATE TABLE "app_config"."all_brand_banners" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "app_config"."all_brand_banners__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."enabled_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_1'); END IF;
+  IF NEW."enabled_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_2'); END IF;
+  IF NEW."enabled_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_3'); END IF;
+  IF NEW."enabled_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_4'); END IF;
+  IF NEW."enabled_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_5'); END IF;
+  IF NEW."end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date'); END IF;
+  IF NEW."end_date_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_1'); END IF;
+  IF NEW."end_date_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_2'); END IF;
+  IF NEW."end_date_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_3'); END IF;
+  IF NEW."end_date_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_4'); END IF;
+  IF NEW."end_date_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_5'); END IF;
+  IF NEW."image_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_1'); END IF;
+  IF NEW."image_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_2'); END IF;
+  IF NEW."image_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_3'); END IF;
+  IF NEW."image_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_4'); END IF;
+  IF NEW."image_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_5'); END IF;
+  IF NEW."link_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_1'); END IF;
+  IF NEW."link_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_2'); END IF;
+  IF NEW."link_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_3'); END IF;
+  IF NEW."link_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_4'); END IF;
+  IF NEW."link_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_5'); END IF;
+  IF NEW."link_kind_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_1'); END IF;
+  IF NEW."link_kind_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_2'); END IF;
+  IF NEW."link_kind_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_3'); END IF;
+  IF NEW."link_kind_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_4'); END IF;
+  IF NEW."link_kind_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_5'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date'); END IF;
+  IF NEW."start_date_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_1'); END IF;
+  IF NEW."start_date_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_2'); END IF;
+  IF NEW."start_date_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_3'); END IF;
+  IF NEW."start_date_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_4'); END IF;
+  IF NEW."start_date_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_5'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "all_brand_banners__presence" BEFORE INSERT OR UPDATE ON "app_config"."all_brand_banners" FOR EACH ROW EXECUTE FUNCTION "app_config"."all_brand_banners__presence"();
+
 -- app_open_popup_sets (apps/api/src/app-open-popup/schemas/app-open-popup.schema.ts#AppOpenPopupSetSchema)
 CREATE TABLE "app_config"."app_open_popup_sets" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -72,6 +115,18 @@ CREATE TABLE "app_config"."app_open_popup_sets" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "app_config"."app_open_popup_sets__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'key'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "app_open_popup_sets__presence" BEFORE INSERT OR UPDATE ON "app_config"."app_open_popup_sets" FOR EACH ROW EXECUTE FUNCTION "app_config"."app_open_popup_sets__presence"();
 
 -- auth_provider_availability (apps/api/src/auth-provider-availability/schemas/auth-provider-availability.schema.ts#AuthProviderAvailabilityEntrySchema)
 CREATE TABLE "app_config"."auth_provider_availability" (
@@ -95,6 +150,20 @@ CREATE TABLE "app_config"."auth_provider_availability" (
 CREATE INDEX "auth_provider_availability__platform_1" ON "app_config"."auth_provider_availability" ("platform");
 
 CREATE INDEX "auth_provider_availability__provider_1" ON "app_config"."auth_provider_availability" ("provider");
+
+CREATE FUNCTION "app_config"."auth_provider_availability__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'platform'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "auth_provider_availability__presence" BEFORE INSERT OR UPDATE ON "app_config"."auth_provider_availability" FOR EACH ROW EXECUTE FUNCTION "app_config"."auth_provider_availability__presence"();
 
 -- banners (apps/api/src/offer/schemas/banner.schema.ts#BannerSchema)
 CREATE TABLE "app_config"."banners" (
@@ -144,6 +213,49 @@ CREATE TABLE "app_config"."banners" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "app_config"."banners__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."enabled_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_1'); END IF;
+  IF NEW."enabled_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_2'); END IF;
+  IF NEW."enabled_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_3'); END IF;
+  IF NEW."enabled_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_4'); END IF;
+  IF NEW."enabled_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_5'); END IF;
+  IF NEW."end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date'); END IF;
+  IF NEW."end_date_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_1'); END IF;
+  IF NEW."end_date_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_2'); END IF;
+  IF NEW."end_date_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_3'); END IF;
+  IF NEW."end_date_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_4'); END IF;
+  IF NEW."end_date_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_5'); END IF;
+  IF NEW."image_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_1'); END IF;
+  IF NEW."image_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_2'); END IF;
+  IF NEW."image_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_3'); END IF;
+  IF NEW."image_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_4'); END IF;
+  IF NEW."image_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_5'); END IF;
+  IF NEW."link_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_1'); END IF;
+  IF NEW."link_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_2'); END IF;
+  IF NEW."link_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_3'); END IF;
+  IF NEW."link_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_4'); END IF;
+  IF NEW."link_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_5'); END IF;
+  IF NEW."link_kind_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_1'); END IF;
+  IF NEW."link_kind_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_2'); END IF;
+  IF NEW."link_kind_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_3'); END IF;
+  IF NEW."link_kind_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_4'); END IF;
+  IF NEW."link_kind_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_5'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date'); END IF;
+  IF NEW."start_date_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_1'); END IF;
+  IF NEW."start_date_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_2'); END IF;
+  IF NEW."start_date_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_3'); END IF;
+  IF NEW."start_date_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_4'); END IF;
+  IF NEW."start_date_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_5'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "banners__presence" BEFORE INSERT OR UPDATE ON "app_config"."banners" FOR EACH ROW EXECUTE FUNCTION "app_config"."banners__presence"();
+
 -- countries (apps/api/src/countries/schemas/country.schema.ts#CountryEntrySchema)
 CREATE TABLE "app_config"."countries" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -169,6 +281,20 @@ CREATE TABLE "app_config"."countries" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "app_config"."countries__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."fee_lane" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fee_lane'); END IF;
+  IF NEW."iso2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'iso2'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."timezone" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'timezone'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "countries__presence" BEFORE INSERT OR UPDATE ON "app_config"."countries" FOR EACH ROW EXECUTE FUNCTION "app_config"."countries__presence"();
+
 -- floating_widget_sets (apps/api/src/floating-widget/schemas/floating-widget-set.schema.ts#FloatingWidgetSetSchema)
 CREATE TABLE "app_config"."floating_widget_sets" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -188,6 +314,18 @@ CREATE TABLE "app_config"."floating_widget_sets" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "app_config"."floating_widget_sets__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'key'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "floating_widget_sets__presence" BEFORE INSERT OR UPDATE ON "app_config"."floating_widget_sets" FOR EACH ROW EXECUTE FUNCTION "app_config"."floating_widget_sets__presence"();
 
 -- landingrailconfigs (apps/api/src/offer/schemas/landing-rail-config.schema.ts#LandingRailConfigSchema)
 CREATE TABLE "app_config"."landingrailconfigs" (
@@ -222,6 +360,24 @@ CREATE TABLE "app_config"."landingrailconfigs" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "app_config"."landingrailconfigs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."cardVariant" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cardVariant'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."emoji" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'emoji'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."link" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."position" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'position'); END IF;
+  IF NEW."railId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'railId'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "landingrailconfigs__presence" BEFORE INSERT OR UPDATE ON "app_config"."landingrailconfigs" FOR EACH ROW EXECUTE FUNCTION "app_config"."landingrailconfigs__presence"();
+
 -- market_app_chrome (apps/api/src/app-chrome/schemas/app-chrome.schema.ts#AppChromeEntrySchema)
 CREATE TABLE "app_config"."market_app_chrome" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -240,6 +396,20 @@ CREATE TABLE "app_config"."market_app_chrome" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "app_config"."market_app_chrome__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."badge" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'badge'); END IF;
+  IF NEW."destination" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."slot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slot'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "market_app_chrome__presence" BEFORE INSERT OR UPDATE ON "app_config"."market_app_chrome" FOR EACH ROW EXECUTE FUNCTION "app_config"."market_app_chrome__presence"();
 
 -- market_availability (apps/api/src/market-availability/schemas/market-availability.schema.ts#MarketAvailabilityEntrySchema)
 CREATE TABLE "app_config"."market_availability" (
@@ -260,6 +430,20 @@ CREATE TABLE "app_config"."market_availability" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "app_config"."market_availability__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."hold_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'hold_reason'); END IF;
+  IF NEW."launched" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'launched'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  IF NEW."withdrawals_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdrawals_enabled'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "market_availability__presence" BEFORE INSERT OR UPDATE ON "app_config"."market_availability" FOR EACH ROW EXECUTE FUNCTION "app_config"."market_availability__presence"();
+
 -- market_home_layout (apps/api/src/home-layout/schemas/home-layout.schema.ts#HomeLayoutEntrySchema)
 CREATE TABLE "app_config"."market_home_layout" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -278,6 +462,17 @@ CREATE TABLE "app_config"."market_home_layout" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "app_config"."market_home_layout__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "market_home_layout__presence" BEFORE INSERT OR UPDATE ON "app_config"."market_home_layout" FOR EACH ROW EXECUTE FUNCTION "app_config"."market_home_layout__presence"();
 
 -- specific_page_banners (apps/api/src/offer/schemas/specific-page-banner.schema.ts#SpecificPageBannerSchema)
 CREATE TABLE "app_config"."specific_page_banners" (
@@ -328,6 +523,50 @@ CREATE TABLE "app_config"."specific_page_banners" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "app_config"."specific_page_banners__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."enabled_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_1'); END IF;
+  IF NEW."enabled_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_2'); END IF;
+  IF NEW."enabled_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_3'); END IF;
+  IF NEW."enabled_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_4'); END IF;
+  IF NEW."enabled_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled_5'); END IF;
+  IF NEW."end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date'); END IF;
+  IF NEW."end_date_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_1'); END IF;
+  IF NEW."end_date_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_2'); END IF;
+  IF NEW."end_date_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_3'); END IF;
+  IF NEW."end_date_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_4'); END IF;
+  IF NEW."end_date_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date_5'); END IF;
+  IF NEW."image_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_1'); END IF;
+  IF NEW."image_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_2'); END IF;
+  IF NEW."image_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_3'); END IF;
+  IF NEW."image_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_4'); END IF;
+  IF NEW."image_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_5'); END IF;
+  IF NEW."link_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_1'); END IF;
+  IF NEW."link_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_2'); END IF;
+  IF NEW."link_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_3'); END IF;
+  IF NEW."link_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_4'); END IF;
+  IF NEW."link_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_5'); END IF;
+  IF NEW."link_kind_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_1'); END IF;
+  IF NEW."link_kind_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_2'); END IF;
+  IF NEW."link_kind_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_3'); END IF;
+  IF NEW."link_kind_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_4'); END IF;
+  IF NEW."link_kind_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link_kind_5'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date'); END IF;
+  IF NEW."start_date_1" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_1'); END IF;
+  IF NEW."start_date_2" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_2'); END IF;
+  IF NEW."start_date_3" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_3'); END IF;
+  IF NEW."start_date_4" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_4'); END IF;
+  IF NEW."start_date_5" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date_5'); END IF;
+  IF NEW."target" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'target'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "specific_page_banners__presence" BEFORE INSERT OR UPDATE ON "app_config"."specific_page_banners" FOR EACH ROW EXECUTE FUNCTION "app_config"."specific_page_banners__presence"();
+
 -- topbrandconfigs (apps/api/src/offer/schemas/top-brand-config.schema.ts#TopBrandConfigSchema)
 CREATE TABLE "app_config"."topbrandconfigs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -352,3 +591,14 @@ CREATE TABLE "app_config"."topbrandconfigs" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "app_config"."topbrandconfigs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "topbrandconfigs__presence" BEFORE INSERT OR UPDATE ON "app_config"."topbrandconfigs" FOR EACH ROW EXECUTE FUNCTION "app_config"."topbrandconfigs__presence"();
