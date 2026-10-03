@@ -18,7 +18,7 @@ burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 | Workflow                    | When                             | What                                                                                                                       |
 | --------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yml`                    | PR → `main`, push → `main`       | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA.  |
-| `devsecops.yml`             | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA.                                         |
+| `devsecops.yml`             | PR + deploy-branch push + weekly | Pinned scanners. Lane pushes kept for the #2785 provenance tripwire; promotion evidence binds by SHA to the main run.      |
 | `images.yml`                | push → `preview` / `production`  | Build immutable candidates → scan exact digests → publish GHCR lane tags.                                                  |
 | `pre-deploy-verify.yml`     | push → `preview` / `production`  | Railway acceptance smoke bound to exact deployment identity.                                                               |
 | `mongo-restore-drill.yml`   | weekly + exact-key manual        | Verify Railway archive digest and restore proof; Depot never produces dumps.                                               |

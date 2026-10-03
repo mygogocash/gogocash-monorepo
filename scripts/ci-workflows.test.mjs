@@ -3178,6 +3178,278 @@ test('waiver and asset-guard changes always trigger their local and CI contracts
   );
 });
 
+// The `on.<event>:` block of a workflow, comments stripped. It ends at the next
+// key indented two spaces or less, so the last event stops at the next
+// top-level key.
+const workflowTriggerBlock = (body, event) => {
+  const source = stripComments(body);
+  const start = source.search(new RegExp(`^  ${escapeRegExp(event)}:`, 'm'));
+  assert.notEqual(start, -1, `missing workflow trigger: ${event}`);
+  const bodyAt = source.indexOf('\n', start) + 1;
+  const next = source.slice(bodyAt).search(/^ {0,2}[a-z_]+:/m);
+  return source.slice(start, next === -1 ? undefined : bodyAt + next);
+};
+
+// The globs listed under `paths:` for one trigger event, in any YAML scalar
+// form (double-quoted, single-quoted or plain). The list ends at the first line
+// indented no deeper than `paths:`; any other line inside it fails, so an entry
+// this parser cannot read is never silently dropped.
+const workflowTriggerPaths = (body, event) => {
+  const lines = workflowTriggerBlock(body, event).split('\n');
+  const pathsAt = lines.findIndex((line) => /^\s+paths:\s*$/.test(line));
+  assert.notEqual(pathsAt, -1, `${event} must declare paths`);
+  const pathsIndent = lines[pathsAt].search(/\S/);
+  const paths = [];
+  for (const line of lines.slice(pathsAt + 1)) {
+    if (line.trim() === '') continue;
+    if (line.search(/\S/) <= pathsIndent) break;
+    const match = line.match(/^\s+-\s+(?:"([^"]*)"|'([^']*)'|([^\s"'#][^#]*?))\s*$/);
+    assert.ok(match, `${event} paths: cannot read the line "${line.trim()}"`);
+    paths.push(match[1] ?? match[2] ?? match[3]);
+  }
+  assert.ok(paths.length > 0, `${event} paths must not be empty`);
+  return paths;
+};
+
+test('workflowTriggerPaths reads every YAML scalar form and rejects a line it cannot read (#3192)', () => {
+  // An entry the parser skipped would let the #3192 pin below pass while the
+  // workflow still bakes on it, so every scalar form must be read and any
+  // other line inside the list must fail rather than end the list.
+  const workflow = [
+    'on:',
+    '  pull_request:',
+    '    paths:',
+    '      - "apps/api/Dockerfile"',
+    '      # a comment line',
+    "      - 'docker-bake.hcl'",
+    '      - packages/** # trailing comment',
+    '  push:',
+    '    paths:',
+    '      - "package.json"',
+    '    branches: [main]',
+    'jobs:',
+  ].join('\n');
+  assert.deepEqual(workflowTriggerPaths(workflow, 'pull_request'), [
+    'apps/api/Dockerfile',
+    'docker-bake.hcl',
+    'packages/**',
+  ]);
+  assert.deepEqual(workflowTriggerPaths(workflow, 'push'), ['package.json']);
+  assert.throws(
+    () => workflowTriggerPaths(workflow.replace('      - packages/**', '      packages/**: true'), 'pull_request'),
+    /cannot read/,
+  );
+});
+
+// Workspaces whose Dockerfile docker-bake.hcl bakes in the cache-warm group:
+// the directory of each target's dockerfile, when it holds a package.json. A
+// Dockerfile outside a workspace (today only scripts/backup/Dockerfile) must
+// not copy packages/ at all.
+const imageWorkspaces = () => {
+  const bake = stripComments(read(DOCKER_BAKE));
+  const group = bake.match(/^group "cache-warm" \{\s*\n\s*targets\s*=\s*\[([^\]]*)\]/m);
+  assert.ok(group, 'docker-bake.hcl must list the cache-warm group targets');
+  const targets = [...group[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(targets.length > 0, 'the cache-warm group must bake at least one target');
+  const workspaces = new Set();
+  for (const target of targets) {
+    const block = bake.match(new RegExp(`^target "${escapeRegExp(target)}" \\{([\\s\\S]*?)^\\}`, 'm'));
+    assert.ok(block, `docker-bake.hcl must define the cache-warm target ${target}`);
+    const dockerfile = block[1].match(/^\s*dockerfile\s*=\s*"([^"]+)"/m)?.[1];
+    assert.ok(dockerfile, `cache-warm target ${target} must name its dockerfile`);
+    const workspace = dirname(dockerfile);
+    if (exists(`${workspace}/package.json`)) {
+      workspaces.add(workspace);
+    } else {
+      assert.doesNotMatch(
+        stripComments(read(dockerfile)),
+        /^COPY\s+(?:--\S+\s+)*(?:packages\b|\.\s)/m,
+        `${dockerfile} copies packages/ but is not in a workspace, so its packages are not derived`,
+      );
+    }
+  }
+  return [...workspaces].sort();
+};
+
+// Directories and files of an image workspace that never ship in an image.
+const NON_SHIPPED_DIRS = new Set([
+  'node_modules',
+  'dist',
+  '.next',
+  '.expo',
+  'coverage',
+  'test-results',
+  'ios',
+  'android',
+  'e2e',
+  'test',
+  '__tests__',
+  '__mocks__',
+  'docs',
+  'evidence',
+]);
+const SHIPPED_SOURCE = /\.[cm]?[jt]sx?$/;
+const NON_SHIPPED_SOURCE = /\.(?:spec|test)\.[cm]?[jt]sx?$|^(?:vitest|jest|playwright)\./;
+
+// packages/<dir> reached by a relative path (for example
+// '../../packages/money/src') from the shipped sources of one workspace, mapped
+// to the first file that does it. Such an import compiles the package into the
+// image without any manifest declaring it.
+const relativePackageImports = (workspace) => {
+  const packagesRoot = resolve(repoRoot, 'packages');
+  const found = new Map();
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!NON_SHIPPED_DIRS.has(entry.name)) walk(path);
+        continue;
+      }
+      if (!entry.isFile() || !SHIPPED_SOURCE.test(entry.name) || NON_SHIPPED_SOURCE.test(entry.name)) continue;
+      for (const [, specifier] of readFileSync(path, 'utf8').matchAll(/['"`](\.\.?\/[^'"`\n]*)['"`]/g)) {
+        const target = resolve(dir, specifier);
+        if (!target.startsWith(`${packagesRoot}/`)) continue;
+        const pkg = target.slice(packagesRoot.length + 1).split('/')[0];
+        if (!found.has(pkg)) found.set(pkg, path.slice(repoRoot.length + 1));
+      }
+    }
+  };
+  walk(resolve(repoRoot, workspace));
+  return found;
+};
+
+// packages/<dir>/** for every @gogocash/* package an image workspace depends on,
+// closed over the dependencies and peerDependencies of packages/*. These are
+// the packages compiled into a Railway image; the rest are only copied.
+const imageCompiledPackageGlobs = () => {
+  const manifests = new Map();
+  for (const dir of readdirSync(resolve(repoRoot, 'packages'))) {
+    const rel = `packages/${dir}/package.json`;
+    if (!exists(rel)) continue;
+    const manifest = JSON.parse(read(rel));
+    manifests.set(manifest.name, { dir, manifest });
+  }
+  const internal = (manifest, fields) =>
+    fields.flatMap((field) => Object.keys(manifest[field] ?? {})).filter((name) => name.startsWith('@gogocash/'));
+  const pending = imageWorkspaces().flatMap((workspace) =>
+    internal(JSON.parse(read(`${workspace}/package.json`)), ['dependencies', 'devDependencies']),
+  );
+  const seen = new Set();
+  while (pending.length > 0) {
+    const name = pending.pop();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const entry = manifests.get(name);
+    assert.ok(entry, `${name} must resolve to a packages/* workspace`);
+    pending.push(...internal(entry.manifest, ['dependencies', 'peerDependencies']));
+  }
+  return [...seen].map((name) => `packages/${manifests.get(name).dir}/**`).sort();
+};
+
+test('docker-cache bakes image-compiled packages on PRs and every package on main (#3192)', () => {
+  // #3192: a PR that touches only packages the images never compile (db,
+  // data-model, money, the MCP servers) no longer bakes. ci.yml still tests
+  // those packages on the PR, and the main-push bake below still covers every
+  // packages/** change before images.yml publishes on preview.
+  const dockerCache = read(DOCKER_CACHE);
+  const pullRequest = workflowTriggerPaths(dockerCache, 'pull_request');
+  const push = workflowTriggerPaths(dockerCache, 'push');
+  // Every workspace manifest stays on PRs: the admin image runs `npm ci` with
+  // lifecycle scripts after copying packages/, and a `prepare` script added to
+  // a package manifest leaves package-lock.json unchanged.
+  const packageManifests = 'packages/*/package.json';
+  const keep = [
+    'apps/api/Dockerfile',
+    'apps/admin/Dockerfile',
+    'apps/admin/next.config.ts',
+    'apps/admin/package.json',
+    'apps/app/Dockerfile.web.railway',
+    'apps/app/Dockerfile.web.depot',
+    'scripts/backup/Dockerfile',
+    'scripts/setup-git-hooks.mjs',
+    'docker-bake.hcl',
+    'package.json',
+    'package-lock.json',
+    '.npmrc',
+    '.depot/workflows/docker-cache.yml',
+    'scripts/image-asset-magic-bytes.test.mjs',
+    packageManifests,
+  ];
+  const bakesOnPush = (path) => push.includes(path) || (path.startsWith('packages/') && push.includes('packages/**'));
+
+  assert.ok(
+    !pullRequest.includes('packages/**'),
+    'PRs must not bake for every packages/** change; list the image-compiled packages instead (#3192)',
+  );
+  const compiled = imageCompiledPackageGlobs();
+  assert.deepEqual(
+    pullRequest.filter((path) => path.startsWith('packages/') && path !== packageManifests),
+    compiled,
+    'PR package globs must be exactly the packages an image workspace declares (directly or through ' +
+      'another package), so a newly declared image dependency bakes on its PR',
+  );
+  // A relative import compiles a package into the image without a manifest
+  // declaring it (sync-bridge and migration-compare already import packages
+  // this way), so the declared list above would miss it.
+  for (const workspace of imageWorkspaces()) {
+    for (const [pkg, file] of relativePackageImports(workspace)) {
+      assert.ok(
+        compiled.includes(`packages/${pkg}/**`),
+        `${file} imports packages/${pkg} by relative path, so it ships in the ${workspace} image. Declare its ` +
+          `@gogocash/* package in ${workspace}/package.json so docker-cache bakes it on its PR (#3192).`,
+      );
+    }
+  }
+  for (const path of keep) {
+    assert.ok(pullRequest.includes(path), `PRs must still bake when ${path} changes`);
+  }
+  assert.ok(push.includes('packages/**'), 'main pushes must still bake every packages/** change');
+  for (const path of keep) {
+    assert.ok(bakesOnPush(path), `main pushes must still bake when ${path} changes`);
+  }
+  for (const path of pullRequest) {
+    assert.ok(bakesOnPush(path), `${path} bakes on PRs but would not bake on the main push`);
+  }
+  assert.match(
+    workflowTriggerBlock(dockerCache, 'push'),
+    /^\s+branches:\s*\[main\]\s*$/m,
+    'the push bake stays main-only; images.yml owns preview and production',
+  );
+});
+
+test('a change to an input of the docker-cache package list runs the workflow contract (#3192)', () => {
+  // The PR package list above is derived from docker-bake.hcl and the image
+  // workspace and package manifests. A PR that changes only one of them must
+  // run this contract itself, or the list goes stale silently and the pin
+  // fails later on an unrelated .depot/** change.
+  const lines = stripComments(read(CI)).split('\n');
+  const filterAt = lines.indexOf('            workflows:');
+  assert.notEqual(filterAt, -1, 'ci.yml must declare the workflows paths filter');
+  const ciFilter = [];
+  for (const line of lines.slice(filterAt + 1)) {
+    if (line.trim() === '') continue;
+    const match = line.match(/^ {14}- '([^']+)'\s*$/);
+    if (!match) break;
+    ciFilter.push(match[1]);
+  }
+  // pre-push `touched` patterns are grep basic regular expressions.
+  const prePushTriggers = [...stripComments(read(PRE_PUSH)).matchAll(/^touched '([^']+)' && CI_WORKFLOWS=1\s*$/gm)].map(
+    ([, pattern]) => new RegExp(pattern.replace(/\\([()|])/g, '$1')),
+  );
+  const inputs = [
+    ['docker-bake.hcl', 'docker-bake.hcl'],
+    ['packages/*/package.json', 'packages/money/package.json'],
+    ...imageWorkspaces().map((workspace) => [`${workspace}/package.json`, `${workspace}/package.json`]),
+  ];
+  for (const [glob, example] of inputs) {
+    assert.ok(ciFilter.includes(glob), `ci.yml's workflows filter must include '${glob}'`);
+    assert.ok(
+      prePushTriggers.some((trigger) => trigger.test(example)),
+      `.githooks/pre-push must set CI_WORKFLOWS=1 when ${example} changes`,
+    );
+  }
+});
+
 for (const [label, workflow] of [
   ['devsecops', DEVSECOPS],
   ['images', IMAGES],
@@ -3306,7 +3578,12 @@ test('DevSecOps fails a lane push that no merge or promotion could produce', () 
   for (const block of [provenance, hiddenCode]) {
     assert.doesNotMatch(block, /npm |setup-node-monorepo/, 'lane checks must not install or run repository tooling');
   }
-  assert.match(w, /push:\s*\n\s*branches:\s*\[main, preview, production\]/, 'every lane push must be checked');
+  assert.match(
+    w,
+    /push:\s*\n\s*branches:\s*\[main, preview, production\]/,
+    'every lane push must be checked. See #3192: lane-mode provenance (evaluatePush) only runs on a lane push, ' +
+      'so the preview and production triggers stay even though promotion evidence binds by SHA to the main run',
+  );
 });
 
 // #2785 G2: the branch-protection verifier is the evidence that the lanes refuse

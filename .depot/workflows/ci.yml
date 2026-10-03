@@ -237,6 +237,12 @@ jobs:
               - '.github/**'
               - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'
+              # #3192: the docker-cache PR package list is derived from these.
+              - 'docker-bake.hcl'
+              - 'apps/api/package.json'
+              - 'apps/admin/package.json'
+              - 'apps/app/package.json'
+              - 'packages/*/package.json'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
