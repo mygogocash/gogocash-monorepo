@@ -3,11 +3,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { MongoServerError, Timestamp } from "mongodb";
+
 import { imagesOff } from "../src/steps/images-off.ts";
 import { imagesOn } from "../src/steps/images-on.ts";
 import { oplogRetention } from "../src/steps/oplog-retention.ts";
+import { oplogWindow, type OplogWindowReport } from "../src/steps/oplog-window.ts";
 import { purgeIdentityDocuments } from "../src/steps/purge-identity-documents.ts";
-import type { CommandDocument, CommandReply, DatabaseName, OpsDb, StepContext } from "../src/types.ts";
+import type { CheckContext, CommandDocument, CommandReply, DatabaseName, OpsDb, StepContext } from "../src/types.ts";
 
 // Spelled out here rather than imported from commands.ts, so a widened
 // allowlist there cannot quietly widen what these tests accept as a read.
@@ -661,5 +664,317 @@ test("purge: an update reply without a usable n halts apply", async () => {
     const mongo = usersMongo(SEED, { updateReply });
     const plan = await purgeIdentityDocuments.plan(ctxFor(mongo.db));
     await assert.rejects(purgeIdentityDocuments.apply(ctxFor(mongo.db, "apply"), plan), /no usable n/, JSON.stringify(updateReply));
+  }
+});
+
+// ---------------------------------------------------------------- oplog-window
+
+const HOUR = 3600;
+/** The server clock in the fake, in seconds since the epoch. */
+const SERVER_NOW = 1_790_000_000;
+
+interface WindowState {
+  members?: number;
+  /** undefined mirrors the server omitting the field when the minimum is 0. */
+  minRetentionHours?: number;
+  startupHours?: number;
+  expireAfterSeconds: unknown;
+  /** Seconds before SERVER_NOW of the first and last oplog entry; null is an empty oplog. */
+  oplogFirstAgo: number | null;
+  oplogLastAgo?: number;
+  /** Seconds before SERVER_NOW of the oldest pre-image; null is none. */
+  oldestPreImageAgo: number | null;
+  /** Thrown by the pre-image read instead of answering it, as the driver throws a server error. */
+  preImageError?: Error;
+  localTime?: unknown;
+  ts?: (seconds: number) => unknown;
+}
+
+/** Answers the check's reads; it has no handler for any write, so a write would throw. */
+function windowMongo(state: WindowState) {
+  const ts = state.ts ?? ((seconds: number) => new Timestamp({ t: seconds, i: 1 }));
+  const batch = (database: DatabaseName, doc: CommandDocument, ago: number | null) => ({
+    ok: 1,
+    cursor: { id: 0, ns: `${database}.${String(doc.find)}`, firstBatch: ago === null ? [] : [{ ts: ts(SERVER_NOW - ago) }] },
+  });
+  return fakeDb({
+    replSetGetStatus: () =>
+      state.members === undefined
+        ? { ok: 1 }
+        : { ok: 1, set: "rs0", members: Array.from({ length: state.members }, (_, id) => ({ _id: id })) },
+    serverStatus: () => ({
+      ok: 1,
+      localTime: "localTime" in state ? state.localTime : new Date(SERVER_NOW * 1000),
+      oplogTruncation: {
+        processingMethod: "scanning",
+        ...(state.minRetentionHours === undefined ? {} : { oplogMinRetentionHours: state.minRetentionHours }),
+      },
+    }),
+    getCmdLineOpts: () => ({
+      ok: 1,
+      parsed: { storage: state.startupHours === undefined ? {} : { oplogMinRetentionHours: state.startupHours } },
+    }),
+    getClusterParameter: () => ({
+      ok: 1,
+      clusterParameters: [{ _id: "changeStreamOptions", preAndPostImages: { expireAfterSeconds: state.expireAfterSeconds } }],
+    }),
+    find: (doc, database) => {
+      if (database === "local") {
+        const natural = (doc.sort as { $natural: number }).$natural;
+        return batch(database, doc, natural === 1 ? state.oplogFirstAgo : (state.oplogLastAgo ?? 0));
+      }
+      if (database === "config") {
+        if (state.preImageError !== undefined) throw state.preImageError;
+        return batch(database, doc, state.oldestPreImageAgo);
+      }
+      throw new Error(`unexpected find on ${database}`);
+    },
+  });
+}
+
+/** The context main() hands a check: the weekly record by default, `--post-apply` when asked. */
+function checkCtx(db: OpsDb, postApply = false): CheckContext {
+  return { ...ctxFor(db), postApply };
+}
+
+/** The server's reply when a read runs past its maxTimeMS, as the 8.0 driver raises it. */
+const maxTimeExpired = () =>
+  new MongoServerError({ ok: 0, code: 50, codeName: "MaxTimeMSExpired", errmsg: "operation exceeded time limit" });
+
+/** A fresh local rs0: minutes of oplog, no minimum, expiry off, one young pre-image. */
+const SHORT: WindowState = { members: 1, expireAfterSeconds: "off", oplogFirstAgo: 30 * 60, oldestPreImageAgo: 90 };
+/** What `oplog-retention` leaves behind, straight after its apply: the targets set, the window still short. */
+const APPLIED: WindowState = { ...SHORT, minRetentionHours: 72, expireAfterSeconds: 259200 };
+/** A steady state that meets G5: 72 h of oplog, the minimum in effect and on the startup flag, expiry at 259200 s. */
+const STEADY: WindowState = { ...APPLIED, startupHours: 72, oplogFirstAgo: 80 * HOUR, oplogLastAgo: 60 };
+
+const WINDOW_REASON_SHORT =
+  "the oplog window is 0.5 h; the weekly G5 record needs an observed window of at least 72 h. A minimum retention stops truncation from the moment it takes effect, but entries truncated before then are gone, so the window can stay short for up to 72 h after the apply. Until then, run with --post-apply to judge the configuration alone.";
+
+test("oplog-window: a short window with no minimum and expiry off fails both verdicts, and sends only its seven reads", async () => {
+  const mongo = windowMongo(SHORT);
+  const report = await oplogWindow.plan(checkCtx(mongo.db));
+  assert.deepEqual(report, {
+    replica_set_members: 1,
+    mode: "weekly",
+    requires: ["config", "window"],
+    oplog: {
+      window_seconds: 1800,
+      window_hours: 0.5,
+      min_retention_hours: 0,
+      startup_min_retention_hours: 0,
+      reverts_on_restart: false,
+    },
+    pre_images: { expire_after_seconds: "off", oldest_age_seconds: 90, oldest_age_timed_out: false },
+    verdicts: { config: "FAIL", window: "FAIL" },
+    result: "FAIL",
+  } satisfies OplogWindowReport);
+  assert.deepEqual(oplogWindow.evaluate(report), {
+    ok: false,
+    reasons: [
+      "the minimum oplog retention in effect is 0 h; G5 needs at least 72 h (oplog-retention sets it, and a restart reverts it to the startup value, 0 h).",
+      "pre-image expiry is off, so pre-images expire only with the oplog; G5 sets expireAfterSeconds to 259200.",
+      WINDOW_REASON_SHORT,
+    ],
+    notes: [],
+  });
+  // The spy: every command the check sent, in order, and nothing else.
+  assert.deepEqual(
+    mongo.sent.map(({ database, doc }) => [database, doc]),
+    [
+      ["admin", { replSetGetStatus: 1 }],
+      ["admin", { serverStatus: 1 }],
+      ["admin", { getCmdLineOpts: 1 }],
+      ["admin", { getClusterParameter: "changeStreamOptions" }],
+      ["local", { find: "oplog.rs", filter: {}, projection: { _id: 0, ts: 1 }, sort: { $natural: 1 }, limit: 1, singleBatch: true, maxTimeMS: 60000 }],
+      ["local", { find: "oplog.rs", filter: {}, projection: { _id: 0, ts: 1 }, sort: { $natural: -1 }, limit: 1, singleBatch: true, maxTimeMS: 60000 }],
+      [
+        "config",
+        { find: "system.preimages", filter: {}, projection: { _id: 0, ts: "$_id.ts" }, sort: { "_id.ts": 1 }, limit: 1, singleBatch: true, maxTimeMS: 60000 },
+      ],
+    ],
+  );
+  assert.deepEqual(mongo.writes(), []);
+});
+
+test("oplog-window: the weekly record FAILs on a short window even with the 72 h minimum and 259200 s expiry in effect", async () => {
+  const report = await oplogWindow.plan(checkCtx(windowMongo(APPLIED).db));
+  assert.deepEqual([report.mode, report.requires], ["weekly", ["config", "window"]]);
+  assert.deepEqual(report.verdicts, { config: "PASS", window: "FAIL" });
+  assert.equal(report.result, "FAIL");
+  // replSetResizeOplog without the startup flag: the minimum drops back to 0 on restart.
+  assert.equal(report.oplog.reverts_on_restart, true);
+  assert.deepEqual(oplogWindow.evaluate(report), { ok: false, reasons: [WINDOW_REASON_SHORT], notes: [] });
+});
+
+test("oplog-window: --post-apply accepts the configuration alone, and says the run is not the weekly record", async () => {
+  const report = await oplogWindow.plan(checkCtx(windowMongo(APPLIED).db, true));
+  assert.deepEqual([report.mode, report.requires], ["post-apply", ["config"]]);
+  assert.deepEqual(report.verdicts, { config: "PASS", window: "FAIL" });
+  assert.equal(report.result, "PASS");
+  assert.deepEqual(oplogWindow.evaluate(report), {
+    ok: true,
+    reasons: [],
+    notes: [
+      "post-apply: this PASS rests on the configuration alone (the minimum retention in effect and pre-image expiry). The window verdict is FAIL at 0.5 h, so this run is not the weekly G5 record.",
+    ],
+  });
+});
+
+test("oplog-window: --post-apply still FAILs when the configuration misses, and never on the window", async () => {
+  const report = await oplogWindow.plan(checkCtx(windowMongo({ ...APPLIED, minRetentionHours: 24 }).db, true));
+  assert.deepEqual(report.verdicts, { config: "FAIL", window: "FAIL" });
+  assert.equal(report.result, "FAIL");
+  const verdict = oplogWindow.evaluate(report);
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.reasons, [
+    "the minimum oplog retention in effect is 24 h; G5 needs at least 72 h (oplog-retention sets it, and a restart reverts it to the startup value, 0 h).",
+  ]);
+});
+
+test("oplog-window: the weekly record PASSes on a steady state, at 72 h exactly and above", async () => {
+  const steady = await oplogWindow.plan(checkCtx(windowMongo(STEADY).db));
+  assert.deepEqual([steady.verdicts, steady.result, steady.oplog.reverts_on_restart], [{ config: "PASS", window: "PASS" }, "PASS", false]);
+  assert.deepEqual(oplogWindow.evaluate(steady), { ok: true, reasons: [], notes: [] });
+
+  const exact = await oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, oplogFirstAgo: 72 * HOUR + 5, oplogLastAgo: 5 }).db));
+  assert.deepEqual([exact.oplog.window_seconds, exact.oplog.window_hours, exact.verdicts.window], [259200, 72, "PASS"]);
+  const short = await oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, oplogFirstAgo: 72 * HOUR - 1, oplogLastAgo: 0 }).db));
+  assert.deepEqual([short.oplog.window_hours, short.verdicts.window, short.result], [71.99, "FAIL", "FAIL"], "the hours round down, never up to the target");
+
+  const higher = await oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, minRetentionHours: 96 }).db));
+  assert.deepEqual([higher.verdicts.config, higher.result], ["PASS", "PASS"]);
+});
+
+test("oplog-window: a 72 h window with no minimum in effect passes the window verdict and fails the weekly record on config", async () => {
+  // The case after an unplanned restart without the startup flag: the window
+  // is still long, but nothing stops truncation inside 72 h any more.
+  const report = await oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, minRetentionHours: undefined, startupHours: undefined }).db));
+  assert.deepEqual(report.verdicts, { config: "FAIL", window: "PASS" });
+  assert.equal(report.result, "FAIL");
+  assert.deepEqual(oplogWindow.evaluate(report).reasons, [
+    "the minimum oplog retention in effect is 0 h; G5 needs at least 72 h (oplog-retention sets it, and a restart reverts it to the startup value, 0 h).",
+  ]);
+});
+
+test("oplog-window: pre-image expiry passes the config verdict only at exactly 259200 s, and each miss says which way", async () => {
+  const cases: Array<[unknown, string | null]> = [
+    [259200, null],
+    [3600, "pre-image expireAfterSeconds is 3600, below 259200: pre-images can expire before 72 h."],
+    [604800, "pre-image expireAfterSeconds is 604800, above 259200: pre-images are kept longer than the 72 h the plan discloses."],
+  ];
+  for (const [expireAfterSeconds, reason] of cases) {
+    const report = await oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, expireAfterSeconds }).db));
+    assert.equal(report.verdicts.config, reason === null ? "PASS" : "FAIL");
+    assert.deepEqual(
+      oplogWindow.evaluate(report),
+      reason === null ? { ok: true, reasons: [], notes: [] } : { ok: false, reasons: [reason], notes: [] },
+    );
+  }
+});
+
+test("oplog-window: a pre-image read past its maxTimeMS reports a timed-out flag and a null age, and leaves both verdicts as they are", async () => {
+  for (const [state, postApply, result] of [
+    [STEADY, false, "PASS"],
+    [APPLIED, true, "PASS"],
+    [SHORT, false, "FAIL"],
+  ] as const) {
+    const mongo = windowMongo({ ...state, preImageError: maxTimeExpired() });
+    const report = await oplogWindow.plan(checkCtx(mongo.db, postApply));
+    assert.deepEqual(report.pre_images.oldest_age_seconds, null);
+    assert.equal(report.pre_images.oldest_age_timed_out, true);
+    assert.equal(report.result, result);
+    const verdict = oplogWindow.evaluate(report);
+    assert.equal(verdict.ok, result === "PASS");
+    assert.ok(
+      verdict.notes.includes(
+        "the oldest pre-image read ran past its maxTimeMS (60000 ms), so its age is null; the age is reported, never judged.",
+      ),
+      JSON.stringify(verdict.notes),
+    );
+    assert.equal(mongo.sent.length, 7, "the timed-out read is the last; nothing is retried");
+    assert.deepEqual(mongo.writes(), []);
+  }
+});
+
+test("oplog-window: any other error on the pre-image read still halts the check", async () => {
+  const errors = [
+    new MongoServerError({ ok: 0, code: 13, codeName: "Unauthorized", errmsg: "not authorized on config" }),
+    new Error("connection reset"),
+  ];
+  for (const preImageError of errors) {
+    await assert.rejects(oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, preImageError }).db)), preImageError);
+  }
+});
+
+test("oplog-window: counts carry the mode, both verdicts and the pre-image flags as whole numbers", async () => {
+  const none = await oplogWindow.plan(checkCtx(windowMongo({ ...SHORT, oldestPreImageAgo: null }).db));
+  assert.equal(none.pre_images.oldest_age_seconds, null);
+  assert.deepEqual(oplogWindow.counts(none), {
+    replica_set_members: 1,
+    post_apply_mode: 0,
+    oplog_window_seconds: 1800,
+    oplog_min_retention_hours: 0,
+    startup_oplog_min_retention_hours: 0,
+    images_expiry_off: 1,
+    images_expire_after_seconds: 0,
+    pre_images_none: 1,
+    oldest_pre_image_timed_out: 0,
+    oldest_pre_image_age_seconds: 0,
+    config_verdict_failed: 1,
+    window_verdict_failed: 1,
+  });
+
+  const steady = await oplogWindow.plan(checkCtx(windowMongo({ ...STEADY, oldestPreImageAgo: 7200 }).db));
+  assert.deepEqual(oplogWindow.counts(steady), {
+    replica_set_members: 1,
+    post_apply_mode: 0,
+    oplog_window_seconds: 80 * HOUR - 60,
+    oplog_min_retention_hours: 72,
+    startup_oplog_min_retention_hours: 72,
+    images_expiry_off: 0,
+    images_expire_after_seconds: 259200,
+    pre_images_none: 0,
+    oldest_pre_image_timed_out: 0,
+    oldest_pre_image_age_seconds: 7200,
+    config_verdict_failed: 0,
+    window_verdict_failed: 0,
+  });
+
+  const timedOut = await oplogWindow.plan(checkCtx(windowMongo({ ...APPLIED, preImageError: maxTimeExpired() }).db, true));
+  const counts = oplogWindow.counts(timedOut);
+  assert.deepEqual(
+    [counts.post_apply_mode, counts.pre_images_none, counts.oldest_pre_image_timed_out, counts.oldest_pre_image_age_seconds, counts.window_verdict_failed],
+    [1, 0, 1, 0, 1],
+    "a timed-out read is not 'no pre-images'",
+  );
+});
+
+test("oplog-window: a multi-member set is reported, not refused, because the check writes nothing", async () => {
+  const mongo = windowMongo({ ...SHORT, members: 3 });
+  const report = await oplogWindow.plan(checkCtx(mongo.db));
+  assert.equal(report.replica_set_members, 3);
+  assert.deepEqual(mongo.writes(), []);
+});
+
+test("oplog-window: a pre-image stamped a moment after the server clock has age 0, not a negative age", async () => {
+  const report = await oplogWindow.plan(checkCtx(windowMongo({ ...SHORT, oldestPreImageAgo: -1 }).db));
+  assert.equal(report.pre_images.oldest_age_seconds, 0);
+});
+
+test("oplog-window: halts on state it cannot read safely, naming the check, and sends no write", async () => {
+  const cases: Array<[Partial<WindowState>, RegExp]> = [
+    [{ members: undefined }, /no members; the oplog-window check needs a replica set/],
+    [{ minRetentionHours: 1.5 }, /whole number of hours; the oplog-window step halts/],
+    [{ expireAfterSeconds: "sometimes" }, /neither "off" nor a positive integer; the oplog-window step halts/],
+    [{ localTime: undefined }, /serverStatus has no localTime/],
+    [{ oplogFirstAgo: null }, /local\.oplog\.rs returned no entry/],
+    [{ ts: () => 1_790_000_000 }, /not a BSON Timestamp/],
+    [{ oplogFirstAgo: 10, oplogLastAgo: 20 }, /newest oplog entry is older than the oldest/],
+  ];
+  for (const [override, message] of cases) {
+    const mongo = windowMongo({ ...SHORT, ...override });
+    await assert.rejects(oplogWindow.plan(checkCtx(mongo.db)), message, JSON.stringify(Object.keys(override)));
+    assert.deepEqual(mongo.writes(), []);
   }
 });

@@ -26,6 +26,7 @@ founder approval. Until the founder decides the G4 evidence source, every
 | `images-off`               | The same with `enabled: false`, for decommission.                                                                                                                     | No (`images-on`)                 |
 | `oplog-retention`          | G5: `replSetResizeOplog {minRetentionHours: 72}`, then `setClusterParameter {changeStreamOptions: {preAndPostImages: {expireAfterSeconds: 259200}}}`. Sets exactly 72 h and 259200 s, lowering a higher value. **Single-member replica sets only**: it refuses a set with more than one member, because `replSetResizeOplog` changes only the member it runs on. | No, but see the restart note     |
 | `purge-identity-documents` | D0.5: one `update` with `multi: true` that unsets `id_card` and `passport`, from the declarative manifest in `manifests/`, which is pinned to the reviewed API script. Needs MongoDB 7.0 or later (`$toHashedIndexKey`). | **Yes**: needs `--pre-apply-dump` |
+| `oplog-window`             | **A read-only check, with no apply** (#3013). It reports the G5 retention horizon as two verdicts, `config` and `window`, and PASS or FAIL; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 
 `oplog-retention` reads the minimum retention in effect from
 `serverStatus().oplogTruncation.oplogMinRetentionHours`, and the startup flag
@@ -34,6 +35,69 @@ header in `src/steps/oplog-retention.ts` records both as verified against a
 throwaway mongod 8.0.28 replica set. `replSetResizeOplog` does not survive a
 restart, so making 72 hours permanent (the startup flag) stays a founder step
 (plan G5).
+
+### The `oplog-window` check
+
+`oplog-window` is a check, not a step: its module exports `kind: "check"` with
+`plan`, `evaluate` and `counts`, and no `apply` or `verify`. A check runs the
+same path as a dry-run (allowlisted reads, the printed report and its
+`plan_digest`), then prints `check: PASS` or `check: FAIL`, any
+`check: note:` lines that qualify the verdict, and one reason per missed
+target. It exits 0 on PASS and 6 on FAIL. The guard never leaves the read
+phase for a check, and the registry refuses a check that defines `apply`,
+`verify`, `appliedCounts` or `requiresPreApplyDump`. A separate check
+subcommand was not added: it would duplicate the target parsing, appName,
+guard and digest wiring that a registered step already gets.
+
+`--post-apply` is accepted only by a check that declares
+`acceptsPostApply: true` (today, `oplog-window`); on any other step or check it
+exits 2 before connecting. The check records the mode in its report, so the
+mode is printed and bound into the `plan_digest`.
+
+It sends seven reads and nothing else: `replSetGetStatus`, `serverStatus`,
+`getCmdLineOpts` and `getClusterParameter changeStreamOptions` on admin
+(parsed by the same functions `oplog-retention` uses), then the first and last
+`local.oplog.rs` entry and the oldest `config.system.preimages` entry, each a
+fixed timestamp-only `find`. It judges two verdicts on every run:
+
+- `config`: the minimum retention in effect is at least 72 h, and pre-image
+  `expireAfterSeconds` is exactly 259200, the value `oplog-retention` sets.
+- `window`: the observed oplog window is at least 72 h, plan G5's
+  `timeDiffHours >= 72`.
+
+By default the run is the weekly G5 record, and exit 0 needs both verdicts.
+With `--post-apply`, for the run straight after `oplog-retention`, exit 0
+needs `config` alone, and the output says so in a `check: note:` line. The
+configuration does not stand in for the window: a minimum retention stops
+truncation from the moment it takes effect, but entries an oplog capped by
+size had already truncated are gone, so the window can stay short for up to
+72 h after the apply, and the check cannot tell a young oplog from a truncated
+one.
+
+Its report holds durations and counts only:
+
+| Field                                          | Meaning                                                                                                  |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `replica_set_members`                          | The oplog figures are those of the member the driver reads (the primary); each member has its own oplog. |
+| `mode`, `requires`                             | `weekly` (the default) needs `config` and `window`; `post-apply` needs `config`.                         |
+| `oplog.window_seconds`, `oplog.window_hours`   | Newest minus oldest oplog entry. The hours round down to 0.01 h, so they never round up to 72.           |
+| `oplog.min_retention_hours`                    | The minimum in effect (`serverStatus`).                                                                  |
+| `oplog.startup_min_retention_hours`            | The startup flag (`getCmdLineOpts`), which a restart reverts to.                                         |
+| `oplog.reverts_on_restart`                     | The minimum in effect is above the startup flag, so a restart lowers it.                                 |
+| `pre_images.expire_after_seconds`              | `expireAfterSeconds`, or `off`.                                                                          |
+| `pre_images.oldest_age_seconds`                | Age of the oldest pre-image against the server clock; `null` when there are none or the read timed out. Reported, not judged. |
+| `pre_images.oldest_age_timed_out`              | The oldest pre-image read ran past its `maxTimeMS`; the verdicts are unaffected.                         |
+| `verdicts.config`, `verdicts.window`           | Each verdict, PASS or FAIL, whatever the mode.                                                           |
+| `result`                                       | PASS when every verdict in `requires` passes.                                                            |
+
+The check runs at the weekly peak, as plan G5 requires. The oldest pre-image
+is found with one collection scan and a top-1 sort, because the collection is
+clustered by collection UUID first; every local and config read is bounded by
+`maxTimeMS` 60000. When the server stops the pre-image read at that bound
+(code 50), the age is `null`, `oldest_age_timed_out` is true, a
+`check: note:` line says so, and both verdicts stand; any other error halts
+the check with exit 1. The founder procedure is
+[docs/migration/g5-runbook.md](../../docs/migration/g5-runbook.md).
 
 ## Usage
 
@@ -48,6 +112,12 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-on --apply \
 # The purge also binds the evidence key of the dump taken before it.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts purge-identity-documents \
   --environment preview --pre-apply-dump <evidence key>
+
+# The read-only G5 check. Exit 0 is PASS, 6 is FAIL; it has no --apply.
+# The default run is the weekly record and needs the config and window verdicts.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts oplog-window --environment preview
+# Straight after oplog-retention: the config verdict alone.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts oplog-window --environment preview --post-apply
 ```
 
 The digest binds `--environment` and `--pre-apply-dump`, so a dry-run without
@@ -98,6 +168,7 @@ workspace.
 | 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs, G4 run, environment or pre-apply dump key). Zero writes; the fresh digest is printed. |
 | 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
 | 5    | Verify failed after apply. The target was changed; record the run in the ledger as FAIL.                            |
+| 6    | Check FAIL: a read-only check (`oplog-window`) ran and a verdict its mode requires is not met. Zero writes; the reasons are printed. |
 
 For `purge-identity-documents`, exit 5 has distinct reasons:
 
@@ -144,6 +215,12 @@ or a write is classified as what the server receives.
   `apply` returns (never in `plan` or `verify`): `collMod` and `update` on the
   target database (never on `system.*`), `replSetResizeOplog` and
   `setClusterParameter` on `admin`.
+- On the server's own `local` and `config` databases, three fixed reads and
+  nothing else, matched byte for byte against the wire copy: the first and
+  last `local.oplog.rs` entry and the oldest `config.system.preimages` entry,
+  each a `find` with an empty filter, a timestamp-only projection, one sort,
+  `limit: 1`, `singleBatch: true` and `maxTimeMS: 60000`. A wider projection,
+  another sort, a filter or any other command there is refused in every phase.
 - Anything else is refused in every phase, before it reaches the driver.
 
 **G4** (`src/g4.ts`). Apply needs `newestScheduledPass()` to return a run no
@@ -183,6 +260,14 @@ OPS_RUN_TEST_MONGO_URI='mongodb://127.0.0.1:<port>/?replicaSet=rs0' OPS_RUN_REQU
   npm run test:rs0 -w @gogocash/ops-run  # against a disposable local replica set
 ```
 
+Start the throwaway `mongod` with `--setParameter enableTestCommands=1`: the
+`oplog-window` timeout test uses a `failCommand` fail point, and it skips
+itself (it does not fail) on a server without test commands.
+
+`test:rs0` runs its files one at a time (`--test-concurrency=1`): the
+`oplog-retention` and `oplog-window` suites both change server-wide retention
+settings, so in parallel they would race.
+
 The unit tests prove the refusal paths with a fake that records every command:
 no flags is a dry-run with zero writes, `--apply` without a digest exits 2, a
 stale digest exits 3 with zero writes and prints the fresh digest, a fresh
@@ -218,7 +303,11 @@ out of `ci.yml`; their proof workflow comes with S9.
 5. **Oplog retention: exactly 72 h or at least 72 h.** `oplog-retention` sets
    exactly `minRetentionHours: 72` and `expireAfterSeconds: 259200`, so a
    server already above either is lowered to it. Decide whether G5 means
-   exactly or at least 72 h.
+   exactly or at least 72 h. `oplog-window` judges the minimum retention and
+   the observed window as at least 72 h (its `window` verdict is plan G5's
+   `timeDiffHours >= 72`), and pre-image expiry as exactly 259200 s inside its
+   `config` verdict (the plan discloses 72 h for pre-images); the decision may
+   change the last.
 6. **Production topology.** `oplog-retention` refuses a replica set with more
    than one member, because `replSetResizeOplog` changes only the member it
    runs on. The production topology is unconfirmed; a multi-member set needs

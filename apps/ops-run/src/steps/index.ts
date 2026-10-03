@@ -6,6 +6,7 @@ import { createRegistry } from "../main.ts";
 import { imagesOff } from "./images-off.ts";
 import { imagesOn } from "./images-on.ts";
 import { oplogRetention } from "./oplog-retention.ts";
+import { oplogWindow } from "./oplog-window.ts";
 import { purgeIdentityDocuments } from "./purge-identity-documents.ts";
 
-export const registry = createRegistry([imagesOn, imagesOff, oplogRetention, purgeIdentityDocuments]);
+export const registry = createRegistry([imagesOn, imagesOff, oplogRetention, oplogWindow, purgeIdentityDocuments]);

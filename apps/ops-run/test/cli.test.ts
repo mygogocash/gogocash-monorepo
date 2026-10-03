@@ -8,7 +8,7 @@ import { UsageError, parseArgs } from "../src/cli.ts";
 import type { DrillEvidenceSource, DrillPass } from "../src/g4.ts";
 import { EXIT, createRegistry, main, type Deps } from "../src/main.ts";
 import type { Target } from "../src/target.ts";
-import type { CommandDocument, CommandReply, DatabaseName, OpsConnection, Step } from "../src/types.ts";
+import type { CheckStep, CommandDocument, CommandReply, DatabaseName, OpsConnection, RegisteredStep, Step } from "../src/types.ts";
 
 const ledgerCheck = (await import(
   new URL("../../../scripts/check-migration-ledger.mjs", import.meta.url).href
@@ -138,7 +138,7 @@ const NO_PASS: DrillEvidenceSource = { newestScheduledPass: async () => null };
 
 interface RunOptions {
   fake?: FakeMongo;
-  steps?: Step[];
+  steps?: RegisteredStep[];
   env?: Record<string, string | undefined>;
   g4?: DrillEvidenceSource;
 }
@@ -222,6 +222,15 @@ test("parseArgs: refuses unknown, repeated, valueless and malformed flags", () =
     [],
   ]) {
     assert.throws(() => parseArgs(argv), UsageError, JSON.stringify(argv));
+  }
+});
+
+test("parseArgs: --post-apply is a flag without a value, off by default", () => {
+  assert.equal(parseArgs(["s"]).postApply, false);
+  assert.equal(parseArgs(["s", "--post-apply"]).postApply, true);
+  assert.equal(parseArgs(["s", "--post-apply", "--environment", "preview"]).environment, "preview");
+  for (const argv of [["s", "--post-apply=true"], ["s", "--post-apply=1"]]) {
+    assert.throws(() => parseArgs(argv), /--post-apply takes no value/, JSON.stringify(argv));
   }
 });
 
@@ -531,6 +540,151 @@ test("a write attempted while verifying is refused, so verify cannot repair what
   assert.equal(fake.writes().length, 1, "only the apply-phase collMod was sent");
 });
 
+// ---- main: read-only checks (#3013) ----------------------------------------
+
+interface FakeCheckReport {
+  collections: number;
+  enabled: number;
+}
+
+/** A read-only check written against the fake: every collection has pre- and post-images. */
+function fakeCheck(overrides: Partial<CheckStep<FakeCheckReport>> = {}): CheckStep<FakeCheckReport> {
+  return {
+    kind: "check",
+    id: "fake-check",
+    version: 1,
+    summary: "Every collection has pre- and post-images (test double)",
+    async plan(ctx) {
+      const reply = await ctx.db.command("target", { listCollections: 1, nameOnly: false });
+      const batch = (reply.cursor as { firstBatch: Array<{ options: { changeStreamPreAndPostImages: { enabled: boolean } } }> }).firstBatch;
+      return { collections: batch.length, enabled: batch.filter((entry) => entry.options.changeStreamPreAndPostImages.enabled).length };
+    },
+    evaluate(report) {
+      const off = report.collections - report.enabled;
+      return off === 0 ? { ok: true, reasons: [], notes: [] } : { ok: false, reasons: [`${off} collections have images off.`], notes: [] };
+    },
+    counts(report) {
+      return { collections: report.collections, collections_enabled: report.enabled };
+    },
+    ...overrides,
+  };
+}
+
+test("a check that passes exits 0 with its report, digest and PASS, reads only and no apply line", async () => {
+  const fake = new FakeMongo({ offers: true, users: true });
+  const { code, stdout, stderr } = await run(["fake-check", "--environment", "preview"], { fake, steps: [fakeCheck()] });
+  assert.equal(code, EXIT.OK, stderr);
+  assert.match(stdout, /^ops-run fake-check v1 \(check\)$/m);
+  assert.match(stdout, /^counts: \{"collections":2,"collections_enabled":2\}$/m);
+  assert.match(stdout, /^plan_digest: [0-9a-f]{16}$/m);
+  assert.match(stdout, /^check: PASS$/m);
+  assert.match(stdout, /^check: read-only; no write command was sent \(1 read commands\)\.$/m);
+  assert.doesNotMatch(stdout, /To apply/);
+  assert.equal(stderr, "");
+  assert.deepEqual(fake.sent.map((entry) => entry.name), ["listCollections"]);
+  assert.equal(fake.closed, 1);
+  assertValueFree(stdout + stderr);
+});
+
+test("a check that fails exits 6 with each reason, on stdout and stderr, and sends no write", async () => {
+  const fake = new FakeMongo({ offers: false, users: true, wallets: false });
+  const { code, stdout, stderr } = await run(["fake-check"], { fake, steps: [fakeCheck()] });
+  assert.equal(code, EXIT.CHECK_FAILED);
+  assert.equal(EXIT.CHECK_FAILED, 6);
+  assert.match(stdout, /^check: FAIL$/m);
+  assert.match(stdout, /^check: 2 collections have images off\.$/m);
+  assert.match(stderr, /^ops-run: fake-check check FAILED: 2 collections have images off\. Nothing was written\.$/m);
+  assert.deepEqual(fake.writes(), []);
+  assert.equal(fake.closed, 1);
+});
+
+test("--apply on a check exits 2 before connecting, even with a digest, an operator and an environment", async () => {
+  const fake = new FakeMongo({ offers: true });
+  const { code, stderr } = await run(["fake-check", ...APPLY, "--confirm-plan-digest", "0123456789abcdef"], {
+    fake,
+    steps: [fakeCheck()],
+  });
+  assert.equal(code, EXIT.USAGE);
+  assert.match(stderr, /Refusing to apply: fake-check is a read-only check and has no apply/);
+  assert.equal(fake.connects.length, 0);
+});
+
+test("--apply --dry-run on a check runs the check, because --dry-run wins", async () => {
+  const { code, stdout } = await run(["fake-check", "--apply", "--dry-run"], {
+    fake: new FakeMongo({ offers: true }),
+    steps: [fakeCheck()],
+  });
+  assert.equal(code, EXIT.OK);
+  assert.match(stdout, /^check: PASS$/m);
+});
+
+test("a check never reaches the apply phase: a write in its plan is refused and never sent", async () => {
+  const check = fakeCheck({
+    async plan(ctx) {
+      await ctx.db.command("target", { collMod: "users", changeStreamPreAndPostImages: { enabled: true } });
+      return { collections: 0, enabled: 0 };
+    },
+  });
+  const { code, stderr, fake } = await run(["fake-check"], { steps: [check] });
+  assert.equal(code, EXIT.UNEXPECTED);
+  assert.match(stderr, /plan failed before any write: refused collMod: writes are refused outside the apply phase/);
+  assert.deepEqual(fake.writes(), []);
+});
+
+test("a check whose evaluate throws exits 1 before any write, by error name only", async () => {
+  const check = fakeCheck({
+    evaluate() {
+      throw new RangeError("a value: someone@example.com");
+    },
+  });
+  const { code, stderr, fake } = await run(["fake-check"], { steps: [check] });
+  assert.equal(code, EXIT.UNEXPECTED);
+  assert.match(stderr, /check failed before any write: RangeError$/m);
+  assert.doesNotMatch(stderr, /someone@example\.com/);
+  assert.deepEqual(fake.writes(), []);
+});
+
+test("--post-apply on a step that changes the target exits 2 before connecting", async () => {
+  const fake = new FakeMongo({ offers: true });
+  const { code, stderr } = await run(["fake-images", "--post-apply"], { fake });
+  assert.equal(code, EXIT.USAGE);
+  assert.match(stderr, /^ops-run: --post-apply applies only to a read-only check that accepts it; fake-images does not\.$/m);
+  assert.equal(fake.connects.length, 0);
+});
+
+test("--post-apply on a check that does not accept it exits 2 before connecting", async () => {
+  const fake = new FakeMongo({ offers: true });
+  const { code, stderr } = await run(["fake-check", "--post-apply"], { fake, steps: [fakeCheck()] });
+  assert.equal(code, EXIT.USAGE);
+  assert.match(stderr, /--post-apply applies only to a read-only check that accepts it; fake-check does not/);
+  assert.equal(fake.connects.length, 0);
+});
+
+test("a check that accepts --post-apply sees it in its context, binds it into the digest and prints its notes", async () => {
+  const seen: boolean[] = [];
+  const check = fakeCheck({
+    acceptsPostApply: true,
+    async plan(ctx) {
+      seen.push(ctx.postApply);
+      await ctx.db.command("target", { listCollections: 1, nameOnly: false });
+      return { collections: 2, enabled: ctx.postApply ? 2 : 1 };
+    },
+    evaluate(report) {
+      return report.enabled === report.collections
+        ? { ok: true, reasons: [], notes: ["post-apply: judged on the configuration alone."] }
+        : { ok: false, reasons: ["1 collections have images off."], notes: [] };
+    },
+  });
+  const weekly = await run(["fake-check", ...DRY], { steps: [check] });
+  const postApply = await run(["fake-check", ...DRY, "--post-apply"], { steps: [check] });
+  assert.deepEqual(seen, [false, true]);
+  assert.equal(weekly.code, EXIT.CHECK_FAILED);
+  assert.equal(postApply.code, EXIT.OK, postApply.stderr);
+  assert.match(postApply.stdout, /^check: PASS\ncheck: note: post-apply: judged on the configuration alone\.$/m);
+  assert.notEqual(digestOf(weekly.stdout), digestOf(postApply.stdout));
+  assert.deepEqual(postApply.fake.writes(), []);
+});
+
 // ---- main: apply ----------------------------------------------------------
 
 test("--apply with a fresh digest and a G4 PASS applies, verifies and prints a valid ledger draft", async () => {
@@ -621,9 +775,27 @@ test("the registry refuses duplicate ids and malformed steps", () => {
   assert.equal(registry.get("missing"), undefined);
 });
 
-test("the real registry lists exactly the four steps of this PR", async () => {
+test("the real registry lists exactly the four steps of #3042 and the oplog-window check of #3013", async () => {
   const { registry } = await import("../src/steps/index.ts");
-  assert.deepEqual(registry.ids, ["images-off", "images-on", "oplog-retention", "purge-identity-documents"]);
+  assert.deepEqual(registry.ids, ["images-off", "images-on", "oplog-retention", "oplog-window", "purge-identity-documents"]);
+  assert.equal((registry.get("oplog-window") as { kind?: unknown } | undefined)?.kind, "check");
+});
+
+test("the registry refuses a check that could write or cannot judge", () => {
+  const noop = async () => undefined;
+  const malformed: Array<[string, unknown]> = [
+    ["apply", { ...fakeCheck(), apply: noop }],
+    ["verify", { ...fakeCheck(), verify: async () => ({ ok: true, reasons: [] }) }],
+    ["appliedCounts", { ...fakeCheck(), appliedCounts: () => ({}) }],
+    ["requiresPreApplyDump", { ...fakeCheck(), requiresPreApplyDump: true }],
+    ["evaluate", { ...fakeCheck(), evaluate: undefined }],
+    ["counts", { ...fakeCheck(), counts: undefined }],
+  ];
+  for (const [field, check] of malformed) {
+    assert.throws(() => createRegistry([check as RegisteredStep]), new RegExp(field), field);
+  }
+  assert.throws(() => createRegistry([{ ...fakeImagesStep(), kind: "other" } as unknown as RegisteredStep]), /kind/);
+  assert.deepEqual(createRegistry([fakeCheck(), fakeImagesStep()]).ids, ["fake-check", "fake-images"]);
 });
 
 // ---- the real binary, on paths that never reach a database ----------------
@@ -643,6 +815,22 @@ test("bin: --apply without --confirm-plan-digest exits 2 before connecting", () 
   const { status, stderr } = spawnBin(["images-on", "--apply"], { OPS_RUN_MONGO_URI: URI });
   assert.equal(status, EXIT.USAGE);
   assert.match(stderr, /Refusing to apply: --confirm-plan-digest is required/);
+  assertValueFree(stderr);
+});
+
+test("bin: --apply on the read-only oplog-window check exits 2 before connecting", () => {
+  const { status, stderr } = spawnBin(["oplog-window", "--apply", "--operator", "kunanon", "--environment", "preview"], {
+    OPS_RUN_MONGO_URI: URI,
+  });
+  assert.equal(status, EXIT.USAGE);
+  assert.match(stderr, /Refusing to apply: oplog-window is a read-only check and has no apply/);
+  assertValueFree(stderr);
+});
+
+test("bin: --post-apply on a step that changes the target exits 2 before connecting", () => {
+  const { status, stderr } = spawnBin(["oplog-retention", "--post-apply"], { OPS_RUN_MONGO_URI: URI });
+  assert.equal(status, EXIT.USAGE);
+  assert.match(stderr, /--post-apply applies only to a read-only check that accepts it; oplog-retention does not/);
   assertValueFree(stderr);
 });
 
