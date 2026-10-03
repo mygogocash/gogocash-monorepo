@@ -434,6 +434,7 @@ describe("SolanaWalletWithdrawView: one render per state", () => {
     ["wallet_not_supported", "connect", solanaWithdrawCopy.tryAgain],
     ["cancelled", "connect", solanaWithdrawCopy.tryAgain],
     ["address_changed", "connect", solanaWithdrawCopy.connectAgain],
+    ["reconnect", "connect", solanaWithdrawCopy.connectAgain],
     ["wallet_error", "new_challenge", solanaWithdrawCopy.tryAgain],
     ["expired", "new_challenge", solanaWithdrawCopy.newQuote],
     ["quote_changed", "new_challenge", solanaWithdrawCopy.newQuote],

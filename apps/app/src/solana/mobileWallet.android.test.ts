@@ -1072,6 +1072,36 @@ describe("Android MWA client: single-session fallback (§10.4)", () => {
       "authorize",
     ]);
   });
+
+  it("-1 from sign_messages after the fresh authorize: reported generic failure, token cleared, never asks to reconnect", async () => {
+    const { client, values, report } = setup(
+      [
+        {
+          authorize: [{ result: authorization() }],
+          signMessages: { error: rawJsonRpc(-1) },
+        },
+      ],
+      { stored: {} },
+    );
+    const error = await rejection(
+      client.signConsentSingleSession(CTX, {
+        connection: CONNECTION,
+        requestChallenge: async (address: string) => ({
+          message: MESSAGE_B64,
+          address,
+        }),
+      }),
+    );
+    expect(error).toMatchObject({
+      kind: "authorization_failed",
+      copyKey: "generic",
+      rawCode: -1,
+      report: true,
+    });
+    expect(report).toHaveBeenCalledWith(error);
+    expect(values.has(TOKEN_KEY)).toBe(false);
+    expect(client.requiresSingleSession(CONNECTION)).toBe(false);
+  });
 });
 
 describe("Android MWA client: never keeps or serializes the wallet Proxy (§10.7)", () => {

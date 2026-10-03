@@ -186,14 +186,14 @@ describe("MWA error mapping (one test per §10.8 row)", () => {
     });
   });
 
-  it("'EUNSPECIFIED' (Back on a wallet sheet, or the wallet died: B0) is a cancel that keeps the token", () => {
+  it("'EUNSPECIFIED' (Back on a wallet sheet, or the wallet died: B0) is a reported cancel that keeps the token", () => {
     expect(
       classifyMobileWalletError(adapterError("EUNSPECIFIED")),
     ).toMatchObject({
       kind: "cancelled",
       handling: "keep_token",
       copyKey: "cancelled",
-      report: false,
+      report: true,
     });
   });
 

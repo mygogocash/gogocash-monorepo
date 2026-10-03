@@ -26,6 +26,7 @@ import {
   isSolanaExplorerUrl,
 } from "@mobile/withdraw/solana/solanaWithdrawFormat";
 import {
+  restartsSolanaSessionA,
   solanaConfirmSecondsLeft,
   type SolanaWithdrawState,
 } from "@mobile/withdraw/solana/solanaWithdrawMachine";
@@ -460,7 +461,7 @@ export function SolanaWalletWithdrawView({
             ? c.differentWallet
             : state.error === "expired" || state.error === "quote_changed"
               ? c.newQuote
-              : state.error === "address_changed"
+              : restartsSolanaSessionA(state.error)
                 ? c.connectAgain
                 : c.tryAgain;
       body = (
