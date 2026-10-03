@@ -18,6 +18,8 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `sync-bridge-conformance.yml` | PR touching `apps/sync-bridge/**`, the workflow, `package-lock.json`, `packages/data-model/**`, `packages/db/**` or `packages/money/**` + manual | The sync bridge's real-engine tiers (#3020): `test:rs0` against the `docker-compose.e2e.yml` mongod 8.0.28 pin as a single-member replica set, and `test:pg` against digest-pinned `postgres:17.11` with the C.UTF-8 builtin locale, both on runner loopback, synthetic data only. Hidden-code scan before `npm ci --ignore-scripts`; `SYNC_BRIDGE_REQUIRE_MONGO=1` and `SYNC_BRIDGE_REQUIRE_PG=1` so neither tier can pass by skipping; containers removed with `docker rm -f -v` under `if: always()`. No artifact, no cache, no schedule. The unit tier runs in `ci.yml`. | none |
 | `migration-census.yml` | manual (main only), never before the signed G1, G2 and decision-1 ledger entries | D0 census of one exact-key archive (#3029): ledger gate and `census.mjs --check-args` before the fetch, digest-verified restore into a networkless mongod with the TTL monitor off, then a value-free census and live contracts as a 7-day artifact. | read-only `MONGO_BACKUP_R2_*` |
 | `migration-compare-conformance.yml` | PR touching `apps/migration-compare/**`, the workflow or `package-lock.json` + manual | The nightly compare's real-Postgres tier (#3017): `test:pg` against a fresh `postgres:17` pinned by digest on runner loopback, synthetic data only. Proves the two-session snapshot import PGlite cannot, the read-only session and the restored-seq guard. Hidden-code scan before `npm ci --ignore-scripts`; `COMPARE_REQUIRE_PG=1` so the tier cannot pass by skipping; the container is removed with `docker rm -f -v` under `if: always()`. No artifact, no cache, no schedule. The unit tier runs in `ci.yml`. | none |
+| `pg-backup-roundtrip.yml` | PR touching `scripts/pg-backup/**` or the workflow + manual | Synthetic Postgres backup proof (#3023): two ephemeral `postgres:17` containers pinned by digest, a synthetic seed with concurrent writes during `pg_dump -Fc`, the producer against fake R2, then `pg-restore-verify.sh` and a manifest compare. Hidden-code scan first; no `npm ci`, no artifact, value-free step summary. No schedule. | none |
+| `pg-restore-drill.yml` | manual (main only); no schedule until enablement (#3023 S7) | Restore one Postgres dump (exact key, or the newest at most 36 h old) into a throwaway digest-pinned `postgres:17` container with `--network none`, after a sha256 check; compare against the producer's value-free manifest. The dead-man pings only on the newest-dump path. | read-only `PG_BACKUP_R2_*` + `PG_RESTORE_DRILL_DEADMAN_URL` |
 | `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
 | `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. | environment-scoped Railway token |
 | `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. | `EXPO_TOKEN`; optional `DEPOT_TOKEN` |
@@ -47,6 +49,16 @@ for the private bucket. Never reuse app `R2_*` (public media).
 The producer publishes a SHA-256 sidecar beside each archive; the drill
 requires an exact digest match before restoring into an authenticated Mongo
 container exposed only on runner loopback.
+
+Postgres backups (#3023) follow the same split. Depot never receives `PG_BACKUP_DATABASE_*`
+or the offsite `PG_BACKUP_OFFSITE_R2_*` keys, and never produces a dump (zero-loss
+plan §2.3). The producer is planned as a private Railway service, pending the
+founder's S6 decision. `pg-restore-drill.yml`
+receives only four workflow-scoped, read-only
+`PG_BACKUP_R2_{ACCOUNT_ID,ACCESS_KEY_ID,SECRET_ACCESS_KEY,BUCKET}` values for
+the primary pg_dump bucket, used only by its guard and fetch steps, and
+`PG_RESTORE_DRILL_DEADMAN_URL`, used only by its guard and dead-man ping. See
+[`scripts/pg-backup/README.md`](../../scripts/pg-backup/README.md).
 
 Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.

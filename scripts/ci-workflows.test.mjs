@@ -150,6 +150,12 @@ const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
+const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
+const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
+// The one postgres:17 image both pg-backup workflows run (#3023): the OCI index
+// digest that postgres:17.11 (and the floating postgres:17) resolved to in the
+// registry on 2026-10-03.
+const PG17_IMAGE = 'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -181,6 +187,8 @@ const ACTIVE_DEPOT = [
   CAPTURE_PROBES,
   SYNC_BRIDGE_CONFORMANCE,
   MIGRATION_CENSUS,
+  PG_BACKUP_ROUNDTRIP,
+  PG_RESTORE_DRILL,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -2289,6 +2297,10 @@ test('ci.yml stays lean — none of the heavy jobs that made CI too expensive', 
     /runs-on:\s*macos/i,
     /\btrivy\s+(?:fs|image|repo|config)\b/i,
     /\bsemgrep\s+scan\b/i,
+    // #3023: the Postgres dump/restore round trip has its own workflow.
+    /postgres:\d/i,
+    /pg_dump|pg_restore/i,
+    /synthetic-roundtrip/,
   ];
   for (const h of heavy) {
     assert.doesNotMatch(ci, h, `ci.yml must not contain a heavy step matching ${h}`);
@@ -2302,6 +2314,8 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     VERIFY,
     DRILL,
     CAPTURE_PROBES,
+    PG_BACKUP_ROUNDTRIP,
+    PG_RESTORE_DRILL,
     DOCKER_CACHE,
     DEVSECOPS,
     IMAGES,
@@ -3662,6 +3676,18 @@ test('secret-bearing manual workflows execute only immutable main code', () => {
     /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
     'Railway drift must checkout the immutable trusted main SHA',
   );
+
+  const pgDrill = stripComments(read(PG_RESTORE_DRILL));
+  assert.match(
+    pgDrill,
+    /^\s{2}restore-drill:\s*$[\s\S]*?^\s{4}if:\s*github\.ref == 'refs\/heads\/main'\s*$/m,
+    'the pg restore drill must reject dispatches from untrusted refs before loading its R2 token',
+  );
+  assert.match(
+    pgDrill,
+    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
+    'the pg restore drill must checkout the immutable trusted main SHA',
+  );
 });
 
 // Issue #2718: the apply lane documented a reviewer approval that never ran.
@@ -3711,6 +3737,641 @@ test('PostHog apply is gated on a plan digest, not an approval that cannot exist
     /secret scopes, not approval gates/i,
     'the workflows README must say plainly what the PostHog environments do and do not do',
   );
+});
+
+// #3023 (Amendment A1): Postgres backups. Depot never holds the producer's
+// database credential (zero-loss plan §2.3); where the producer runs is the
+// founder's S6 decision. Depot runs only a synthetic round trip and a
+// read-only restore drill. These pins cover the workflow, package and README text; the
+// scripts themselves have their own fake-tool suites under scripts/pg-backup.
+const PG_DRILL_STEPS = [
+  'Guard the dispatch ref, the archive key and the required secrets',
+  'Check out the immutable main SHA',
+  'Set up Node',
+  'Hidden code (before anything executes)',
+  'Start a networkless throwaway Postgres 17',
+  'Select and download the dump, checksum and manifest',
+  'Restore and verify inside the networkless container',
+  'Ping the restore-drill dead-man monitor',
+  'Drill summary (value-free)',
+  'Remove the dump, the sidecars and the throwaway container',
+];
+const PG_DRILL_R2_SECRETS = [
+  'PG_BACKUP_R2_ACCOUNT_ID',
+  'PG_BACKUP_R2_ACCESS_KEY_ID',
+  'PG_BACKUP_R2_SECRET_ACCESS_KEY',
+  'PG_BACKUP_R2_BUCKET',
+];
+const PG_DRILL_DEADMAN_SECRET = 'PG_RESTORE_DRILL_DEADMAN_URL';
+const PG_DUMP_KEY = 'pg/gogocash-prod-2026-10-03T180000Z.dump';
+const pgPermissionBlocks = (w) => {
+  const lines = w.split('\n');
+  const blocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    blocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  return blocks;
+};
+// Line continuations folded, so a multi-line command reads as one line.
+const foldContinuations = (script) => script.replace(/[ \t]*\\\n[ \t]*/g, ' ');
+// Runs one drill step's shell script with the given env and fake tools first
+// on PATH. The step scripts are workflow text, so this is the only place
+// their behaviour is exercised before a real dispatch.
+const runPgDrillStep = (stepName, env, fakeTools = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'pg-drill-step-'));
+  const bin = join(root, 'bin');
+  const runnerTemp = join(root, 'runner-temp');
+  mkdirSync(bin);
+  mkdirSync(runnerTemp);
+  for (const [name, body] of Object.entries(fakeTools)) {
+    writeFileSync(join(bin, name), body);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const scriptPath = join(root, 'step.sh');
+  writeFileSync(scriptPath, censusStepScript(read(PG_RESTORE_DRILL), stepName));
+  const output = join(root, 'github-output');
+  writeFileSync(output, '');
+  const result = spawnSync('bash', [scriptPath], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: root,
+      RUNNER_TEMP: runnerTemp,
+      GITHUB_OUTPUT: output,
+      GITHUB_REF: 'refs/heads/main',
+      PG_BACKUP_LABEL: 'gogocash-prod',
+      MAX_DUMP_AGE_HOURS: '36',
+      ...env,
+    },
+  });
+  return { root, runnerTemp, result, output: readFileSync(output, 'utf8') };
+};
+const pgDrillR2Env = {
+  R2_ACCOUNT_ID: 'test-account',
+  R2_ACCESS_KEY_ID: 'test-key-id',
+  R2_SECRET_ACCESS_KEY: 'test-secret',
+  R2_BUCKET: 'test-bucket',
+};
+
+test('the pg_dump round trip runs in its own lean, secret-free Depot workflow (#3023)', () => {
+  // Two ephemeral digest-pinned postgres:17 containers need Docker, which
+  // ci.yml may never run ("ci.yml stays lean"), so the synthetic round trip
+  // gets its own path-filtered workflow, like capture-probes.yml.
+  const w = stripComments(read(PG_BACKUP_ROUNDTRIP));
+  assert.match(w, /^name: PG Backup Round Trip$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the round trip triggers on a PR and on dispatch only',
+  );
+  assert.deepEqual(
+    [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]),
+    ['scripts/pg-backup/**', PG_BACKUP_ROUNDTRIP],
+    'the round trip runs on a PR touching scripts/pg-backup or this workflow',
+  );
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the round trip has no schedule and no push trigger');
+  assert.doesNotMatch(on, /^ {4}inputs:/m, 'the round trip takes no dispatch input');
+
+  const permissions = pgPermissionBlocks(w);
+  assert.ok(permissions.some((block) => block.indent === 0), 'the round trip declares top-level permissions');
+  for (const block of permissions) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: pg-backup-roundtrip-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true\n/m,
+  );
+  assert.doesNotMatch(w, /\bsecrets\./, 'the round trip must not receive a secret');
+  assert.doesNotMatch(w, /github\.token/, 'the round trip must not reach the GitHub token');
+
+  const job = jobBlock(w, 'roundtrip');
+  assert.match(job, /^ {4}name: pg-backup · synthetic dump\/restore round trip$/m);
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: 15$/m);
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['roundtrip'],
+    'the round trip is one job',
+  );
+
+  // Only the two pinned actions run, each once: checkout keeps no token and
+  // setup-node restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses, [
+    'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/setup-node@820762786026740c76f36085b0efc47a31fe5020',
+  ]);
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const checkout = steps.find((step) => /^\s*uses:\s*actions\/checkout@/m.test(step));
+  assert.match(checkout, /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+  const setupNode = steps.find((step) => /^\s*uses:\s*actions\/setup-node@/m.test(step));
+  assert.match(setupNode, /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  assert.match(setupNode, /^\s+package-manager-cache:\s*false\s*$/m);
+  assert.doesNotMatch(setupNode, /^\s+cache(?:-dependency-path)?:/m, 'setup-node must not restore a cache');
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry round-trip data');
+  assert.doesNotMatch(w, /\bnpm\s+(?:ci|install|i|run|exec)\b|\bnpx\b/, 'the round trip installs and runs nothing from npm');
+
+  // One image, pinned by digest, and it is the shared PG17_IMAGE.
+  assert.match(PG17_IMAGE, /^postgres:17\.\d+@sha256:[0-9a-f]{64}$/);
+  assert.match(job, new RegExp(`^ {4}env:\\n(?:[ \\t]*\\n)*? {6}PG_IMAGE: "${escapeRegExp(PG17_IMAGE)}"$`, 'm'));
+  const images = [...w.matchAll(/\bpostgres:[^\s"']+/g)].map((match) => match[0]);
+  assert.deepEqual(images, [PG17_IMAGE], 'the round trip names exactly one postgres image, PG17_IMAGE');
+
+  // The hidden-code scan runs before the image pull and the round trip.
+  const scan = w.indexOf('run: node scripts/check-hidden-code.mjs');
+  const pull = w.indexOf('docker pull --quiet "$PG_IMAGE"');
+  const roundTrip = w.indexOf('bash scripts/pg-backup/synthetic-roundtrip.sh');
+  assert.ok(scan > w.indexOf('actions/setup-node@'), 'the hidden-code scan follows setup-node');
+  assert.ok(pull > scan, 'the hidden-code scan precedes the image pull');
+  assert.ok(roundTrip > pull, 'the image pull precedes the round trip');
+  assert.match(w, /- name: Hidden code \(before anything executes\)\n\s+run: node scripts\/check-hidden-code\.mjs\n/);
+  assert.match(w, /^\s+PGRT_RUN_ID: depot-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/m);
+  assert.match(w, /PGRT_SUMMARY_FILE="\$GITHUB_STEP_SUMMARY" bash scripts\/pg-backup\/synthetic-roundtrip\.sh/);
+  assert.doesNotMatch(w, /--publish\b|\s-p\s|--network[= ]host|--net[= ]host/, 'the workflow publishes no port');
+
+  // Cleanup always runs, and takes the anonymous PGDATA volumes and the
+  // round-trip networks with the containers.
+  const cleanup = steps.find((step) => step.includes('docker rm --force --volumes'));
+  assert.ok(cleanup, 'the round trip must remove its containers');
+  assert.match(cleanup, /^\s+if: always\(\)$/m);
+  assert.match(
+    cleanup,
+    /docker ps -aq --filter name=\^pgrt- \| xargs --no-run-if-empty docker rm --force --volumes/,
+  );
+  assert.match(
+    cleanup,
+    /docker network ls -q --filter name=\^pgrt- \| xargs --no-run-if-empty docker network rm/,
+  );
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
+});
+
+test('the pg restore drill is dispatch-only, main-only and networkless until S7 enables it (#3023)', () => {
+  const raw = read(PG_RESTORE_DRILL);
+  const w = stripComments(raw);
+  assert.match(w, /^name: PG Restore Drill$/m);
+  const on = /^on:\n((?: {2,}.*\n|\n)+)/m.exec(w);
+  assert.ok(on, 'the drill must declare its triggers');
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
+    ['workflow_dispatch'],
+    'workflow_dispatch must be the only trigger',
+  );
+  // S7's enabling PR adds the weekly schedule after the first exact-key PASS,
+  // and flips this assertion with it.
+  assert.doesNotMatch(w, /^\s*schedule:/m, 'the drill has no schedule until S7 enables it');
+  assert.deepEqual([...on[1].matchAll(/^ {6}([a-z_]+):/gm)].map((match) => match[1]), ['archive_key']);
+  assert.match(on[1], /^ {6}archive_key:\n(?: {8}.*\n)*? {8}required: false\n/m, 'archive_key is optional');
+  assert.match(on[1], /^ {8}type: string$/m);
+
+  assert.match(w, /^permissions:\n {2}contents: read\n(?!\s{2}\S)/m);
+  for (const block of pgPermissionBlocks(w)) {
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /:\s*write\b/, 'the drill needs no write permission');
+  assert.match(w, /^concurrency:\n {2}group: pg-restore-drill\n {2}cancel-in-progress: false\n/m);
+  for (const line of [
+    '  PG_BACKUP_LABEL: gogocash-prod',
+    '  MAX_DUMP_AGE_HOURS: "36"',
+    '  AWS_DEFAULT_REGION: auto',
+    '  AWS_REQUEST_CHECKSUM_CALCULATION: when_required',
+    '  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required',
+  ]) {
+    assert.match(w, new RegExp(`^${escapeRegExp(line)}$`, 'm'), `the drill env must set ${line.trim()}`);
+  }
+
+  const job = jobBlock(w, 'restore-drill');
+  assert.match(job, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(job, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(job, /^ {4}timeout-minutes: \d+$/m);
+  assert.match(job, new RegExp(`^ {6}PG_IMAGE: "${escapeRegExp(PG17_IMAGE)}"$`, 'm'));
+  assert.deepEqual(
+    [...w.matchAll(/\bpostgres:[^\s"']+/g)].map((match) => match[0]),
+    [PG17_IMAGE],
+    'the drill names exactly one postgres image, PG17_IMAGE',
+  );
+  assert.doesNotMatch(w, /\bnpm\s+(?:ci|install|i|run|exec)\b|\bnpx\b/, 'the drill installs nothing from npm');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry a production dump');
+
+  // Every step is named, in this order, so the step contracts can find them.
+  assert.ok(
+    raw.split('\n').every((line) => !/^ {6}- (?!name: )/.test(line)),
+    'every drill step must be named',
+  );
+  const steps = workflowSteps(raw);
+  assert.deepEqual(steps.map((step) => step.name), PG_DRILL_STEPS);
+  const step = (name) => steps.find((s) => s.name === name).text;
+  const script = (name) => censusStepScript(raw, name);
+
+  // Checkout, setup-node and the hidden-code scan all run before the fetch.
+  const checkout = stripComments(step('Check out the immutable main SHA'));
+  assert.match(checkout, /uses: actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s+with:\n\s+ref: \$\{\{ github\.sha \}\}\n\s+persist-credentials: false\n/);
+  const setupNode = stripComments(step('Set up Node'));
+  assert.match(setupNode, /uses: actions\/setup-node@820762786026740c76f36085b0efc47a31fe5020/);
+  assert.match(setupNode, /^\s+node-version: "26\.5\.1"$/m);
+  assert.match(setupNode, /^\s+package-manager-cache: false$/m);
+  assert.match(step('Hidden code (before anything executes)'), /^\s+run: node scripts\/check-hidden-code\.mjs$/m);
+
+  // The throwaway server has no network at all, a per-run masked password
+  // that never reaches a command line, and read-only mounts.
+  const start = foldContinuations(script('Start a networkless throwaway Postgres 17'));
+  assert.match(start, /^set -euo pipefail$/m);
+  assert.match(start, /container="pgdrill-\$\{GITHUB_RUN_ID\}-\$\{GITHUB_RUN_ATTEMPT\}"/);
+  assert.match(start, /password="\$\(openssl rand -hex 32\)"/);
+  assert.match(start, /echo "::add-mask::\$password"/);
+  assert.ok(
+    start.indexOf('::add-mask::$password') < start.indexOf('docker run'),
+    'the password is masked before the container starts',
+  );
+  assert.match(start, /POSTGRES_PASSWORD="\$password" docker run --detach /);
+  assert.match(start, / --env POSTGRES_PASSWORD /, 'the password reaches docker from the environment');
+  assert.doesNotMatch(start, /--env "?POSTGRES_PASSWORD=/, 'the password must not be a command-line argument');
+  assert.match(start, / --network none /);
+  assert.doesNotMatch(raw, /--publish\b|\s-p\s+\d|--network[= ]host|--net[= ]host/, 'nothing is published or host-networked');
+  assert.match(start, /--volume "\$RUNNER_TEMP\/pgdrill:\/work:ro"/);
+  assert.match(start, /--volume "\$GITHUB_WORKSPACE\/scripts\/pg-backup:\/pgb:ro"/);
+  assert.match(start, /"\$PG_IMAGE"/);
+  assert.match(start, /docker exec "\$container" pg_isready /);
+  assert.match(start, /printf 'PGDRILL_CONTAINER=%s\\n' "\$container" >> "\$GITHUB_ENV"/);
+
+  // The fetch selects, bounds and downloads; it has the id the ping gates on.
+  const fetchStep = step('Select and download the dump, checksum and manifest');
+  assert.match(fetchStep, /^\s+id: fetch$/m);
+  const fetch = foldContinuations(script('Select and download the dump, checksum and manifest'));
+  assert.match(
+    fetch,
+    /--query 'sort_by\(Contents\[\?ends_with\(Key, `\.dump`\)\] \|\| `\[\]`, &LastModified\)\[-1\]\.Key' --output json/,
+    'the listing must be JSON: with text output the CLI applies --query per page',
+  );
+  assert.match(fetch, /MAX_DUMP_AGE_HOURS \* 3600/);
+  assert.match(fetch, /aws s3api head-object /);
+  assert.match(fetch, /"\$dump_size" -lt 1024/);
+  assert.match(fetch, /^umask 077$/m);
+  for (const [suffix, file] of [
+    ['', 'backup.dump'],
+    ['.sha256', 'backup.dump.sha256'],
+    ['.manifest.json', 'backup.dump.manifest.json'],
+  ]) {
+    assert.ok(
+      fetch.includes(`aws s3 cp "s3://\${R2_BUCKET}/\${dump_key}${suffix}" "$work/${file}" `),
+      `the fetch downloads ${file}`,
+    );
+  }
+  assert.match(fetch, /work="\$RUNNER_TEMP\/pgdrill"/);
+  assert.ok(fetch.indexOf('umask 077') < fetch.indexOf('aws s3 cp'), 'umask 077 precedes every download');
+
+  // The verifier runs inside the networkless container, over its socket.
+  const verifyStep = step('Restore and verify inside the networkless container');
+  assert.match(verifyStep, /^\s+id: verify$/m);
+  const verify = foldContinuations(script('Restore and verify inside the networkless container'));
+  assert.ok(
+    verify.includes(
+      'docker exec --env PGHOST=/var/run/postgresql --env PGUSER=postgres "$PGDRILL_CONTAINER" bash /pgb/pg-restore-verify.sh --dump /work/backup.dump --sha256 /work/backup.dump.sha256 --manifest /work/backup.dump.manifest.json --target-db restore_verify --require-rows --summary /tmp/s',
+    ),
+    'the drill must run pg-restore-verify.sh with the exact verify flags',
+  );
+  assert.doesNotMatch(raw, /PG_RESTORE_VERIFY_SHOW_ERRORS/, 'pg_restore error text can carry row values');
+
+  // The dead-man pings only for a successful newest-dump run, and fails
+  // closed without its URL.
+  const ping = step('Ping the restore-drill dead-man monitor');
+  assert.match(ping, /^\s+if: steps\.fetch\.outputs\.path == 'newest'$/m);
+  assert.match(script('Ping the restore-drill dead-man monitor'), /curl -fsS --max-time 20 "\$DEADMAN_URL"/);
+
+  const summary = step('Drill summary (value-free)');
+  assert.match(summary, /^\s+if: always\(\)$/m);
+  assert.match(script('Drill summary (value-free)'), />> "\$GITHUB_STEP_SUMMARY"/);
+
+  const cleanupStep = step('Remove the dump, the sidecars and the throwaway container');
+  assert.match(cleanupStep, /^\s+if: always\(\)$/m);
+  const cleanup = script('Remove the dump, the sidecars and the throwaway container');
+  assert.match(cleanup, /shred -u "\$work\/backup\.dump"/);
+  assert.match(cleanup, /rm -f "\$work\/backup\.dump\.sha256" "\$work\/backup\.dump\.manifest\.json"/);
+  assert.match(cleanup, /docker rm --force --volumes "\$PGDRILL_CONTAINER"/);
+
+  // Inputs and every other expression reach scripts through env only.
+  for (const s of steps) {
+    if (!s.text.includes('        run: |')) continue;
+    const run = censusStepScript(raw, s.name);
+    assert.doesNotMatch(run, /\$\{\{/, `${s.name} interpolates an expression inside run`);
+  }
+  assert.doesNotMatch(raw, /\$\{\{\s*github\.event\./, 'the drill reads no github.event field');
+});
+
+test('the pg restore drill hands each secret only to the steps that need it (#3023)', () => {
+  const raw = read(PG_RESTORE_DRILL);
+  const beforeSteps = raw.slice(0, raw.indexOf('\n    steps:'));
+  assert.doesNotMatch(beforeSteps, /secrets\./, 'no workflow- or job-level secret');
+  const steps = workflowSteps(raw);
+  const secretsOf = (text) => [...new Set([...text.matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
+  assert.deepEqual(
+    secretsOf(raw).sort(),
+    [...PG_DRILL_R2_SECRETS, PG_DRILL_DEADMAN_SECRET].sort(),
+    'the drill uses only the read-only PG_BACKUP_R2_* token and its own dead-man URL',
+  );
+  for (const name of PG_DRILL_R2_SECRETS) {
+    assert.deepEqual(
+      steps.filter((s) => s.text.includes(`secrets.${name}`)).map((s) => s.name),
+      [PG_DRILL_STEPS[0], 'Select and download the dump, checksum and manifest'],
+      `${name} reaches only the guard and the fetch`,
+    );
+  }
+  assert.deepEqual(
+    steps.filter((s) => s.text.includes(`secrets.${PG_DRILL_DEADMAN_SECRET}`)).map((s) => s.name),
+    [PG_DRILL_STEPS[0], 'Ping the restore-drill dead-man monitor'],
+    'the dead-man URL reaches only the guard and the ping',
+  );
+  // The fetch hands the read-only key to the AWS CLI under its own names.
+  const fetch = steps.find((s) => s.name === 'Select and download the dump, checksum and manifest').text;
+  assert.match(fetch, /AWS_ACCESS_KEY_ID: \$\{\{ secrets\.PG_BACKUP_R2_ACCESS_KEY_ID \}\}/);
+  assert.match(fetch, /AWS_SECRET_ACCESS_KEY: \$\{\{ secrets\.PG_BACKUP_R2_SECRET_ACCESS_KEY \}\}/);
+  for (const s of steps) {
+    assert.match(
+      s.text.split('\n').filter((line) => line.includes('${{')).join('\n') || 'none',
+      /^(?:none|(?:\s+(?:[A-Z][A-Z0-9_]*|if|ref|name): .*\n?)+)$/,
+      `${s.name} may use expressions only in env, if or ref lines`,
+    );
+  }
+});
+
+test('the pg restore drill guard accepts only exact dump keys from main and fails closed on missing secrets', () => {
+  const guard = PG_DRILL_STEPS[0];
+  const deadman = { DEADMAN_URL: 'https://deadman.invalid/ping' };
+  const ok = (env) => {
+    const { root, result } = runPgDrillStep(guard, env);
+    rmSync(root, { recursive: true, force: true });
+    return result;
+  };
+  // An exact key needs no dead-man URL: it never pings. The newest path does.
+  assert.equal(ok({ ...pgDrillR2Env, REQUESTED_ARCHIVE_KEY: PG_DUMP_KEY }).status, 0);
+  assert.equal(ok({ ...pgDrillR2Env, ...deadman }).status, 0);
+  const newestWithoutDeadman = ok({ ...pgDrillR2Env });
+  assert.notEqual(newestWithoutDeadman.status, 0);
+  assert.match(newestWithoutDeadman.stdout, /PG_RESTORE_DRILL_DEADMAN_URL/);
+  for (const name of Object.keys(pgDrillR2Env)) {
+    const result = ok({ ...pgDrillR2Env, ...deadman, [name]: '' });
+    assert.notEqual(result.status, 0, `a missing ${name} must fail the guard`);
+    assert.match(result.stdout, new RegExp(name));
+  }
+  const fromBranch = ok({ ...pgDrillR2Env, ...deadman, GITHUB_REF: 'refs/heads/feature' });
+  assert.notEqual(fromBranch.status, 0, 'the guard refuses any ref but main');
+  for (const key of [
+    'pg/other-prod-2026-10-03T180000Z.dump',
+    'pg/.incoming/gogocash-prod-2026-10-03T180000Z.dump',
+    `${PG_DUMP_KEY}.sha256`,
+    `${PG_DUMP_KEY}.manifest.json`,
+    'pg/gogocash-prod-2026-10-03T18000Z.dump',
+    'pg/gogocash-prod-2026-10-03 180000Z.dump',
+    `${PG_DUMP_KEY}\nmongo/x.archive.gz`,
+    `mongo/x\n${PG_DUMP_KEY}`,
+    ` ${PG_DUMP_KEY}`,
+    `pg/../${PG_DUMP_KEY}`,
+    `s3://bucket/${PG_DUMP_KEY}`,
+    'pg/gogocash-prod-2026-10-03T180000Zxdump',
+  ]) {
+    const result = ok({ ...pgDrillR2Env, ...deadman, REQUESTED_ARCHIVE_KEY: key });
+    assert.notEqual(result.status, 0, `the guard must reject ${JSON.stringify(key)}`);
+    assert.ok(!result.stdout.includes(key) && !result.stderr.includes(key), 'the guard never echoes the input');
+  }
+});
+
+// The fake aws answers list/head/cp from FAKE_* env and logs every call; the
+// fake date handles only the two GNU forms the fetch uses.
+const PG_FAKE_AWS = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_AWS_LOG, JSON.stringify(args) + '\\n');
+const flag = (name) => args[args.indexOf(name) + 1];
+if (args[0] === 's3api' && args[1] === 'list-objects-v2') {
+  // JSON output: the full result, then the query (a key string, or null).
+  const key = process.env.FAKE_NEWEST_KEY;
+  process.stdout.write(JSON.stringify(key && key !== 'None' ? key : null) + '\\n');
+} else if (args[0] === 's3api' && args[1] === 'head-object') {
+  process.stdout.write(process.env.FAKE_SIZE + '\\t' + process.env.FAKE_MODIFIED + '\\n');
+} else if (args[0] === 's3' && args[1] === 'cp') {
+  const body = args[2].endsWith('.dump') ? Buffer.alloc(Number(process.env.FAKE_DOWNLOAD_SIZE || process.env.FAKE_SIZE), 7) : 'sidecar\\n';
+  fs.writeFileSync(args[3], body);
+} else {
+  process.exit(9);
+}
+`;
+const PG_FAKE_DATE = `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args.join(' ') === '-u +%s') process.stdout.write(Math.floor(Number(process.env.FAKE_NOW_MS) / 1000) + '\\n');
+else if (args[0] === '-u' && args[1] === '-d' && args[3] === '+%s') process.stdout.write(Math.floor(Date.parse(args[2]) / 1000) + '\\n');
+else process.exit(9);
+`;
+
+test('the pg restore drill fetch picks a fresh newest dump or an exact key, bounds its size and stays private', () => {
+  const step = 'Select and download the dump, checksum and manifest';
+  const now = Date.parse('2026-10-04T06:00:00Z');
+  const fetch = (env) => {
+    const run = runPgDrillStep(
+      step,
+      { ...pgDrillR2Env, FAKE_NOW_MS: String(now), FAKE_SIZE: '4096', FAKE_MODIFIED: '2026-10-03T18:05:00+00:00', ...env },
+      { aws: PG_FAKE_AWS, date: PG_FAKE_DATE },
+    );
+    return run;
+  };
+  const withLog = (env) => {
+    const root = mkdtempSync(join(tmpdir(), 'pg-drill-aws-log-'));
+    const log = join(root, 'aws.log');
+    writeFileSync(log, '');
+    const run = fetch({ FAKE_AWS_LOG: log, ...env });
+    const calls = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    rmSync(root, { recursive: true, force: true });
+    return { ...run, calls };
+  };
+
+  // Newest path: listed, 12 h old, downloaded privately, path=newest.
+  const newest = withLog({ FAKE_NEWEST_KEY: PG_DUMP_KEY });
+  try {
+    assert.equal(newest.result.status, 0, newest.result.stdout + newest.result.stderr);
+    assert.match(newest.output, /^path=newest$/m);
+    assert.match(newest.output, new RegExp(`^dump_key=${escapeRegExp(PG_DUMP_KEY)}$`, 'm'));
+    assert.match(newest.output, /^dump_size=4096$/m);
+    assert.match(newest.output, /^dump_sha256=[0-9a-f]{64}$/m);
+    const list = newest.calls.find((args) => args[1] === 'list-objects-v2');
+    assert.equal(list[list.indexOf('--prefix') + 1], 'pg/gogocash-prod-');
+    assert.deepEqual(
+      newest.calls.filter((args) => args[0] === 's3').map((args) => args[2]),
+      [`s3://test-bucket/${PG_DUMP_KEY}`, `s3://test-bucket/${PG_DUMP_KEY}.sha256`, `s3://test-bucket/${PG_DUMP_KEY}.manifest.json`],
+    );
+    for (const file of ['backup.dump', 'backup.dump.sha256', 'backup.dump.manifest.json']) {
+      const mode = spawnSync('stat', process.platform === 'darwin' ? ['-f', '%Lp', file] : ['-c', '%a', file], {
+        cwd: join(newest.runnerTemp, 'pgdrill'),
+        encoding: 'utf8',
+      }).stdout.trim();
+      assert.equal(mode, '600', `${file} must be private to the runner user`);
+    }
+    for (const args of newest.calls) {
+      assert.ok(args.includes('--endpoint-url') && args[args.indexOf('--endpoint-url') + 1] === 'https://test-account.r2.cloudflarestorage.com');
+    }
+  } finally {
+    rmSync(newest.root, { recursive: true, force: true });
+  }
+
+  // Exact path: no listing, and an old dump is allowed (the first S7 proof).
+  const exact = withLog({ REQUESTED_ARCHIVE_KEY: PG_DUMP_KEY, FAKE_MODIFIED: '2026-09-20T18:05:00+00:00' });
+  try {
+    assert.equal(exact.result.status, 0, exact.result.stdout + exact.result.stderr);
+    assert.match(exact.output, /^path=exact$/m);
+    assert.ok(!exact.calls.some((args) => args[1] === 'list-objects-v2'), 'an exact key is never listed');
+  } finally {
+    rmSync(exact.root, { recursive: true, force: true });
+  }
+
+  for (const [label, env, message] of [
+    ['a stale newest dump', { FAKE_NEWEST_KEY: PG_DUMP_KEY, FAKE_MODIFIED: '2026-10-02T17:59:00+00:00' }, /older than 36 hours/],
+    ['an empty bucket', { FAKE_NEWEST_KEY: 'None' }, /No pg\/gogocash-prod-\*\.dump/],
+    ['a stray newest key', { FAKE_NEWEST_KEY: 'pg/gogocash-prod-manual.dump' }, /not an exact/],
+    ['a tiny dump', { FAKE_NEWEST_KEY: PG_DUMP_KEY, FAKE_SIZE: '1023' }, /under 1024 bytes/],
+    ['a size that is not a number', { FAKE_NEWEST_KEY: PG_DUMP_KEY, FAKE_SIZE: 'None' }, /no valid size/],
+    ['a dump from the future', { FAKE_NEWEST_KEY: PG_DUMP_KEY, FAKE_MODIFIED: '2026-10-04T07:00:00+00:00' }, /in the future/],
+    ['a short download', { FAKE_NEWEST_KEY: PG_DUMP_KEY, FAKE_DOWNLOAD_SIZE: '2048' }, /does not match/],
+    ['an unsafe exact key', { REQUESTED_ARCHIVE_KEY: `${PG_DUMP_KEY}.sha256` }, /not an exact/],
+  ]) {
+    const run = withLog(env);
+    try {
+      assert.notEqual(run.result.status, 0, `${label} must fail the fetch`);
+      assert.match(run.result.stdout, message, label);
+      assert.doesNotMatch(run.output, /^path=/m, `${label} must not set the path output`);
+    } finally {
+      rmSync(run.root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('the pg restore drill verify step keeps the verifier exit code and only value-free summary fields', () => {
+  const step = 'Restore and verify inside the networkless container';
+  const fakeDocker = [
+    '#!/bin/sh',
+    'case "$*" in',
+    '  *pg-restore-verify.sh*) exit "${FAKE_VERIFY_EXIT:-0}" ;;',
+    '  *"cat /tmp/s"*) printf "%b" "$FAKE_SUMMARY" ;;',
+    '  *) exit 9 ;;',
+    'esac',
+    '',
+  ].join('\n');
+  const run = (env) => {
+    const result = runPgDrillStep(step, { PGDRILL_CONTAINER: 'pgdrill-1-1', ...env }, { docker: fakeDocker });
+    rmSync(result.root, { recursive: true, force: true });
+    return result;
+  };
+
+  const pass = run({ FAKE_VERIFY_EXIT: '0', FAKE_SUMMARY: 'tables=3\\nrows=1200\\nresult=PASS\\n' });
+  assert.equal(pass.result.status, 0);
+  assert.deepEqual(pass.output.trim().split('\n'), ['verify_exit=0', 'tables=3', 'rows=1200', 'result=PASS']);
+
+  // A failed compare fails the step with the verifier's own exit code.
+  const mismatch = run({ FAKE_VERIFY_EXIT: '6', FAKE_SUMMARY: 'tables=3\\nrows=1200\\nresult=MANIFEST_MISMATCH\\n' });
+  assert.equal(mismatch.result.status, 6);
+  assert.match(mismatch.output, /^verify_exit=6$/m);
+  assert.match(mismatch.output, /^result=MANIFEST_MISMATCH$/m);
+  assert.match(mismatch.result.stdout, /pg-restore-verify\.sh exited 6/);
+
+  // Anything outside the three fields and their shapes is dropped.
+  const hostile = run({
+    FAKE_VERIFY_EXIT: '0',
+    FAKE_SUMMARY: 'tables=3 4\\nrows=$(id)\\nresult=pass\\nemail=a@b.example\\nresult=PASS; x\\ntables=12\\n',
+  });
+  assert.equal(hostile.result.status, 0);
+  assert.deepEqual(hostile.output.trim().split('\n'), ['verify_exit=0', 'tables=12']);
+
+  // A missing summary file still records the exit code.
+  const none = run({ FAKE_VERIFY_EXIT: '3', FAKE_SUMMARY: '' });
+  assert.equal(none.result.status, 3);
+  assert.deepEqual(none.output.trim().split('\n'), ['verify_exit=3']);
+});
+
+test('the pg restore drill dead-man ping fails closed and calls curl once', () => {
+  const step = 'Ping the restore-drill dead-man monitor';
+  const fakeCurl = '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_CURL_LOG"\n';
+  const root = mkdtempSync(join(tmpdir(), 'pg-drill-curl-'));
+  try {
+    const log = join(root, 'curl.log');
+    const empty = runPgDrillStep(step, { DEADMAN_URL: '', FAKE_CURL_LOG: log }, { curl: fakeCurl });
+    rmSync(empty.root, { recursive: true, force: true });
+    assert.notEqual(empty.result.status, 0);
+    assert.match(empty.result.stdout, /PG_RESTORE_DRILL_DEADMAN_URL is required/);
+    assert.equal(existsSync(log), false, 'no ping without a URL');
+
+    const pinged = runPgDrillStep(step, { DEADMAN_URL: 'https://deadman.invalid/ping', FAKE_CURL_LOG: log }, { curl: fakeCurl });
+    rmSync(pinged.root, { recursive: true, force: true });
+    assert.equal(pinged.result.status, 0);
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['-fsS', '--max-time', '20', 'https://deadman.invalid/ping']);
+    assert.ok(!pinged.result.stdout.includes('deadman.invalid'), 'the ping never prints its URL');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Depot never holds a production database credential or the offsite keys (§2.3, #3023)', () => {
+  // Zero-loss plan §2.3: Depot never holds a gogocash-prod credential, so no
+  // Depot workflow may name the producer's database or offsite credentials.
+  // This pins the credential boundary, not a file name or the producer's
+  // placement, which is the founder's S6 decision.
+  const workflows = readdirSync(resolve(repoRoot, '.depot/workflows')).filter((f) => /\.ya?ml$/.test(f));
+  assert.ok(workflows.includes('pg-restore-drill.yml') && workflows.includes('pg-backup-roundtrip.yml'));
+  for (const file of workflows) {
+    const body = read(`.depot/workflows/${file}`);
+    for (const name of ['PG_BACKUP_DATABASE_URL', 'PG_BACKUP_DATABASE_PASSWORD', 'PG_BACKUP_OFFSITE_R2_']) {
+      assert.ok(!body.includes(name), `${file} must not reference ${name}`);
+    }
+  }
+  const drill = read(PG_RESTORE_DRILL);
+  assert.doesNotMatch(drill, /secrets\.R2_/, "the drill must not reuse the app's public-media R2 secrets");
+  assert.doesNotMatch(drill, /postgres(?:ql)?:\/\/[^\s"']*@/, 'the drill must not inline a credentialed URI');
+});
+
+test('the pg-backup fake-tool suites run in the delivery suite; the Docker round trip does not (#3023)', () => {
+  const manifest = JSON.parse(read('package.json'));
+  const files = [
+    'scripts/pg-backup/pg-r2-backup.test.mjs',
+    'scripts/pg-backup/pg-restore-verify.test.mjs',
+    'scripts/pg-backup/roundtrip-harness.test.mjs',
+  ];
+  assert.equal(manifest.scripts['test:pg-backup'], `node --test ${files.join(' ')}`);
+  const suite = manifest.scripts['test:delivery-scripts'];
+  for (const file of files) {
+    assert.match(suite, new RegExp(`(?:^|\\s)${escapeRegExp(file)}(?:\\s|$)`), `test:delivery-scripts must run ${file}`);
+  }
+  assert.doesNotMatch(suite, /synthetic-roundtrip/, 'the Docker round trip runs only in pg-backup-roundtrip.yml');
+});
+
+test('the workflows README lists both pg-backup workflows and the Depot secret boundary (#3023)', () => {
+  const readme = read(DEPOT_WORKFLOWS_README);
+  assert.match(
+    readme,
+    /^\| `pg-backup-roundtrip\.yml` \| PR touching `scripts\/pg-backup\/\*\*` or the workflow \+ manual \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the round trip, its trigger and no secrets',
+  );
+  assert.match(
+    readme,
+    /^\| `pg-restore-drill\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `PG_BACKUP_R2_\*` \+ `PG_RESTORE_DRILL_DEADMAN_URL` \|$/m,
+    'the workflows README must list the drill, its trigger and its secrets',
+  );
+  assert.match(readme, /Depot never receives `PG_BACKUP_DATABASE_\*`/);
 });
 
 test('backup dead-man ownership and restore proof stay explicit', () => {
