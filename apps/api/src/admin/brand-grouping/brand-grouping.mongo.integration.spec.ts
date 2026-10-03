@@ -284,4 +284,145 @@ describeWithMongo('brand grouping real-Mongo concurrency (#3112)', () => {
       await expect(danglingLinks(links.map((l) => l._id))).resolves.toEqual([]);
     }
   }, 60_000);
+
+  describe('moving links between brands (#2875 slice B)', () => {
+    async function brand(name: string) {
+      const _id = new Types.ObjectId();
+      await db()
+        .collection('brands')
+        .insertOne({
+          _id,
+          brand_name: name,
+          brand_slug: `${name.toLowerCase().replace(/\W+/g, '_')}_${randomUUID().slice(0, 8)}`,
+          default_country: 'TH',
+          is_global: false,
+          disabled: false,
+        });
+      return _id;
+    }
+
+    /** Previews, then applies with the approved plan, as the admin does. */
+    async function move(offerIds: Types.ObjectId[], brandId: Types.ObjectId) {
+      const input = {
+        country: 'TH',
+        offer_ids: offerIds.map(String),
+        brand_id: String(brandId),
+      };
+      const preview = await service.preview(input, HQ_ACCESS);
+      return () =>
+        service.apply(
+          {
+            ...input,
+            request_id: `req-move-${randomUUID()}`,
+            plan_hash: preview.plan_hash,
+          },
+          HQ_ACCESS,
+          ACTOR,
+        );
+    }
+
+    it('given two Applies moving the same link out of a brand into different brands at once > then exactly one wins and the brand it left is untouched', async () => {
+      for (let race = 0; race < RACES; race += 1) {
+        gate = rendezvous(2, 1_500);
+        const mall = await brand(`Shopee Mall ${race}`);
+        const [shopee, lazada] = [
+          await brand(`Shopee ${race}`),
+          await brand(`Lazada ${race}`),
+        ];
+        const moving = link('Shopee Mall TH - CPS', mall);
+        const staying = link('Shopee Mall TH (KOL)', mall);
+        await db().collection('offers').insertMany([moving, staying]);
+        const mallBefore = await db()
+          .collection('brands')
+          .findOne({ _id: mall });
+
+        const applies = [
+          await move([moving._id], shopee),
+          await move([moving._id], lazada),
+        ];
+        const results = await Promise.allSettled(applies.map((a) => a()));
+
+        const won = results.filter((r) => r.status === 'fulfilled');
+        expect(won).toHaveLength(1);
+        const winner = (
+          won[0] as PromiseFulfilledResult<{ grouping: { brand_id: string } }>
+        ).value.grouping.brand_id;
+        const row = await db()
+          .collection('offers')
+          .findOne({ _id: moving._id });
+        expect(String(row?.brand_id)).toBe(winner);
+        await expect(
+          db()
+            .collection('brand_groupings')
+            .countDocuments({ 'links.offer_id': moving._id }),
+        ).resolves.toBe(1);
+        // The brand it left is never written: same document, other link kept.
+        await expect(
+          db().collection('brands').findOne({ _id: mall }),
+        ).resolves.toEqual(mallBefore);
+        const kept = await db()
+          .collection('offers')
+          .findOne({ _id: staying._id });
+        expect(String(kept?.brand_id)).toBe(String(mall));
+      }
+    }, 60_000);
+
+    it('given a move is undone > then the link is back in its brand and that brand is exactly as it was', async () => {
+      gate = rendezvous(1, 0);
+      const mall = await brand('Shopee Mall undo');
+      const shopee = await brand('Shopee undo');
+      const moving = link('Shopee Mall TH - CPS', mall);
+      await db().collection('offers').insertOne(moving);
+      await db()
+        .collection('brands')
+        .updateOne(
+          { _id: mall },
+          { $set: { main_links: [{ country: 'TH', offer_id: moving._id }] } },
+        );
+      const mallBefore = await db().collection('brands').findOne({ _id: mall });
+
+      const { grouping } = await (await move([moving._id], shopee))();
+      gate = rendezvous(1, 0);
+      const undone = await service.undo(grouping._id, HQ_ACCESS, ACTOR);
+
+      expect(undone.grouping.undo_result).toMatchObject({
+        reverted: [String(moving._id)],
+        skipped: [],
+      });
+      const row = await db().collection('offers').findOne({ _id: moving._id });
+      expect(String(row?.brand_id)).toBe(String(mall));
+      // Only the existence check's timestamp moves.
+      const { updatedAt: _after, ...mallAfter } = (await db()
+        .collection('brands')
+        .findOne({ _id: mall }))!;
+      const { updatedAt: _before, ...mallWas } = mallBefore!;
+      expect(mallAfter).toEqual(mallWas);
+    }, 30_000);
+
+    it('given the brand a link left was deleted (switched off) before the Undo > then the link stays in the brand it joined and Undo says why', async () => {
+      gate = rendezvous(1, 0);
+      const mall = await brand('Shopee Mall deleted');
+      const shopee = await brand('Shopee kept');
+      const moving = link('Shopee Mall TH - CPS', mall);
+      await db().collection('offers').insertOne(moving);
+
+      const { grouping } = await (await move([moving._id], shopee))();
+      // The admin's brand delete is a soft delete: the brand is switched off.
+      await db()
+        .collection('brands')
+        .updateOne({ _id: mall }, { $set: { disabled: true } });
+      gate = rendezvous(1, 0);
+      const undone = await service.undo(grouping._id, HQ_ACCESS, ACTOR);
+
+      expect(undone.grouping.undo_result).toMatchObject({
+        reverted: [],
+        skipped: [String(moving._id)],
+        notes: [
+          '1 link stayed in Shopee kept because the brand it came from was deleted.',
+        ],
+      });
+      const row = await db().collection('offers').findOne({ _id: moving._id });
+      expect(String(row?.brand_id)).toBe(String(shopee));
+    }, 30_000);
+  });
 });

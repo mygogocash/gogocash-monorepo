@@ -117,7 +117,10 @@ describe('BrandGroupingService (#2875)', () => {
       findOneAndUpdate: jest.fn(),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
     };
-    routeModel = { countDocuments: jest.fn(() => q(0)) };
+    routeModel = {
+      countDocuments: jest.fn(() => q(0)),
+      find: jest.fn(() => q([])),
+    };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
       withIntegrityMutation: jest.fn((writer) => writer('session-1')),
@@ -686,6 +689,276 @@ describe('BrandGroupingService (#2875)', () => {
       await expect(
         service.undo(String(GROUPING), VN_ONLY, ACTOR),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('moving links between brands (#2875 slice B)', () => {
+    const MALL = new Types.ObjectId();
+    const MALL_LINK = new Types.ObjectId();
+    const MALL_KOL = new Types.ObjectId();
+    const mallBrand = {
+      _id: MALL,
+      brand_name: 'Shopee Mall',
+      brand_slug: 'shopee_mall',
+      default_country: 'TH',
+      main_links: [{ country: 'TH', offer_id: MALL_LINK }],
+    };
+    const mallLink = {
+      _id: MALL_LINK,
+      offer_name: 'Shopee Mall TH - CPS',
+      source: 'involve',
+      countries_iso: ['TH'],
+      commission_store: 2,
+      brand_id: MALL,
+    };
+    const mallKol = {
+      _id: MALL_KOL,
+      offer_name: 'Shopee Mall TH (KOL)',
+      source: 'involve',
+      countries_iso: ['TH'],
+      commission_store: 1,
+      brand_id: MALL,
+    };
+    const MOVE = {
+      country: 'TH',
+      offer_ids: [String(CPS), String(MALL_LINK)],
+      brand_name: 'Shopee',
+    };
+
+    beforeEach(() => {
+      offerModel.find.mockImplementation(
+        (filter: { _id?: unknown; brand_id?: unknown }) =>
+          q(filter?.brand_id ? [mallLink, mallKol] : [OFFERS[0], mallLink]),
+      );
+      brandModel.find.mockReturnValue(q([mallBrand]));
+    });
+
+    it('given a link in another brand > then the preview says Move from that brand and what that brand loses', async () => {
+      const preview = await service.preview(MOVE, HQ_ACCESS);
+
+      expect(preview.blockers).toEqual([]);
+      expect(
+        preview.links.find((l) => l.offer_id === String(MALL_LINK))?.move_from,
+      ).toEqual({ brand_id: String(MALL), brand_name: 'Shopee Mall' });
+      expect(preview.sources[0]).toMatchObject({
+        brand_id: String(MALL),
+        links_left: 1,
+        consequences: [
+          "Shopee Mall TH (KOL) becomes Shopee Mall's main link in TH.",
+        ],
+      });
+      // The source brand's own links are read to say what it loses.
+      expect(offerModel.find).toHaveBeenCalledWith(
+        { brand_id: { $in: [MALL] } },
+        expect.any(String),
+      );
+      expect(routeModel.find).toHaveBeenCalledWith(
+        { brand_id: { $in: [MALL] }, integration_id: { $in: [MALL_LINK] } },
+        'brand_id integration_id',
+      );
+    });
+
+    it('given a brand route of the source brand points at the link > then the preview blocks the move', async () => {
+      routeModel.find.mockReturnValue(
+        q([{ brand_id: MALL, integration_id: MALL_LINK }]),
+      );
+
+      const preview = await service.preview(MOVE, HQ_ACCESS);
+
+      expect(preview.blockers).toEqual([
+        'Shopee Mall TH - CPS is a brand route of Shopee Mall. Remove that route on Shopee Mall first.',
+      ]);
+    });
+
+    it('given a TH admin moving a link out of a worldwide brand they cannot change > then it is refused', async () => {
+      const thOnly: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      brandModel.find.mockReturnValue(q([{ ...mallBrand, is_global: true }]));
+
+      await expect(service.preview(MOVE, thOnly)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('given an approved move > then the link moves only if it is still in its brand, the source brand is never written, and the move is recorded for Undo', async () => {
+      const preview = await service.preview(MOVE, HQ_ACCESS);
+
+      await service.apply(
+        { ...MOVE, request_id: 'req-move-0001', plan_hash: preview.plan_hash },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const brandId = brandModel.create.mock.calls[0][0][0]._id;
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: MALL_LINK, brand_id: MALL },
+        { $set: { brand_id: brandId } },
+        { session: 'session-1' },
+      );
+      for (const call of [
+        ...brandModel.updateOne.mock.calls,
+        ...brandModel.deleteOne.mock.calls,
+      ]) {
+        expect(String((call[0] as { _id: unknown })._id)).not.toBe(
+          String(MALL),
+        );
+      }
+      const record = groupingModel.create.mock.calls[0][0][0];
+      expect(record.links).toEqual([
+        { offer_id: CPS, before_brand_id: null },
+        { offer_id: MALL_LINK, before_brand_id: MALL },
+      ]);
+      expect(activity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summary:
+            'Grouped 2 links into Shopee (TH), 1 moved from another brand',
+          metadata: expect.objectContaining({
+            moved_from: [
+              { offer_id: String(MALL_LINK), brand_id: String(MALL) },
+            ],
+          }),
+        }),
+        'session-1',
+      );
+    });
+
+    it('given a move applied without the approved preview > then it is refused before writing', async () => {
+      await expect(
+        service.apply(
+          { ...MOVE, request_id: 'req-move-0002' },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toThrow(
+        'Moving a link out of another brand needs the preview you approved. Preview again, then Apply.',
+      );
+      expect(brandModel.create).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    describe('undo of a move', () => {
+      const moved = {
+        _id: GROUPING,
+        request_id: 'req-move-0001',
+        payload_hash: 'x',
+        country: 'TH',
+        brand_id: SHOPEE,
+        brand_created: false,
+        links: [{ offer_id: MALL_LINK, before_brand_id: MALL }],
+        brand_before: { brand_name: 'Shopee', brand_slug: 'shopee' },
+        brand_after: { brand_name: 'Shopee', brand_slug: 'shopee' },
+        status: 'applied',
+        applied_by: ACTOR,
+        applied_at: new Date('2026-10-03T03:00:00Z'),
+      };
+
+      beforeEach(() => {
+        groupingModel.findById.mockReturnValue(q(moved));
+        groupingModel.findOneAndUpdate.mockImplementation(
+          (_filter: unknown, update: { $set: Record<string, unknown> }) =>
+            q({ ...moved, ...update.$set }),
+        );
+      });
+
+      it('given the source brand still exists > then the link goes back to it and nothing else of that brand is written', async () => {
+        await service.undo(String(GROUPING), HQ_ACCESS, ACTOR);
+
+        expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(offerModel.updateOne).toHaveBeenCalledWith(
+          { _id: MALL_LINK, brand_id: SHOPEE },
+          { $set: { brand_id: MALL } },
+          { session: 'session-1' },
+        );
+        // Only the existence check touches the source brand. A deleted brand
+        // is only switched off, so "still there" means not switched off.
+        expect(brandModel.updateOne).toHaveBeenCalledWith(
+          { _id: MALL, disabled: { $ne: true } },
+          { $set: { updatedAt: expect.any(Date) } },
+          { session: 'session-1' },
+        );
+        expect(brandModel.deleteOne).not.toHaveBeenCalled();
+        const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
+        expect(update.$set.undo_result).toMatchObject({
+          reverted: [String(MALL_LINK)],
+          skipped: [],
+          notes: [],
+        });
+      });
+
+      it('given the source brand was deleted since (switched off, or removed) > then the link stays where it is and Undo says why', async () => {
+        brandModel.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+        await service.undo(String(GROUPING), HQ_ACCESS, ACTOR);
+
+        // Put straight back into the grouped brand, in the same unit.
+        expect(offerModel.updateOne).toHaveBeenLastCalledWith(
+          { _id: MALL_LINK, brand_id: MALL },
+          { $set: { brand_id: SHOPEE } },
+          { session: 'session-1' },
+        );
+        const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
+        expect(update.$set.undo_result).toMatchObject({
+          reverted: [],
+          skipped: [String(MALL_LINK)],
+          notes: [
+            '1 link stayed in Shopee because the brand it came from was deleted.',
+          ],
+        });
+      });
+
+      it('given a TH admin undoing their move out of a brand left with no TH link > then undo is allowed, as Apply was', async () => {
+        const thOnly: AdminGeoAccess = {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        };
+        // A MY brand whose only TH link was the one moved out.
+        brandModel.findById.mockImplementation((id: unknown) =>
+          q(
+            String(id) === String(MALL)
+              ? { ...mallBrand, default_country: 'MY' }
+              : { _id: SHOPEE, brand_name: 'Shopee', default_country: 'TH' },
+          ),
+        );
+        offerModel.find.mockImplementation((filter: { brand_id?: unknown }) =>
+          q(
+            filter?.brand_id && String(filter.brand_id) === String(MALL)
+              ? [{ ...mallKol, countries_iso: ['MY'] }]
+              : [{ ...mallLink, brand_id: SHOPEE }],
+          ),
+        );
+
+        await service.undo(String(GROUPING), thOnly, ACTOR);
+
+        expect(offerModel.updateOne).toHaveBeenCalledWith(
+          { _id: MALL_LINK, brand_id: SHOPEE },
+          { $set: { brand_id: MALL } },
+          { session: 'session-1' },
+        );
+      });
+
+      it('given a TH admin who cannot change the source brand > then undo is refused', async () => {
+        const thOnly: AdminGeoAccess = {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        };
+        brandModel.findById.mockImplementation((id: unknown) =>
+          q(
+            String(id) === String(MALL)
+              ? { ...mallBrand, is_global: true }
+              : { _id: SHOPEE, brand_name: 'Shopee', default_country: 'TH' },
+          ),
+        );
+        offerModel.find.mockImplementation(() =>
+          q([{ ...mallLink, countries_iso: ['TH'] }]),
+        );
+
+        await expect(
+          service.undo(String(GROUPING), thOnly, ACTOR),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(offerModel.updateOne).not.toHaveBeenCalled();
+      });
     });
   });
 
