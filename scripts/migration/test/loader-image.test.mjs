@@ -304,3 +304,16 @@ test("no credential or production name appears in the image files", () => {
     }
   }
 });
+
+test("no ARG or ENV name reads as a secret to the DevSecOps Trivy misconfig scan", () => {
+  // Trivy's DS-0031 flags an ARG or ENV whose name looks like a credential as
+  // CRITICAL, which fails DevSecOps even for a public value such as the PGDG
+  // signing-key fingerprint. Names stay clear of the words the rule matches.
+  const SECRET_LIKE = /(?:^|_)(?:KEY|TOKEN|TKN|SECRET|PASS|PASSWD|PASSWORD|ACCESS|APIKEY|API_KEY|CREDENTIALS?|AUTH)(?:_|$)/i;
+  const names = read(DOCKERFILE)
+    .split("\n")
+    .map((line) => /^\s*(?:ARG|ENV)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(line)?.[1])
+    .filter(Boolean);
+  assert.ok(names.length > 0, "the Dockerfile declares ARG or ENV names");
+  for (const name of names) assert.doesNotMatch(name, SECRET_LIKE, `${name} would be flagged by DS-0031`);
+});
