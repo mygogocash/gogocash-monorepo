@@ -67,8 +67,19 @@ export const REFERRAL_CLAIM_METHODS = ['email', 'phone', 'user_id'] as const;
 
 export type ReferralClaimMethod = (typeof REFERRAL_CLAIM_METHODS)[number];
 
+/**
+ * `referral_cycle` (#2608): the friend already sits above the inviter in the
+ * inviter's own chain — they invited the inviter, directly or through people
+ * in between — so recording the claim would make each the other's inviter and
+ * both would earn on each other. Also answered, fail closed, when the chain is
+ * too long to walk to the top (`referral-chain.ts`).
+ */
 export type ReferralClaimRefusal =
-  'already_pending' | 'already_referred' | 'not_found' | 'self_referral';
+  | 'already_pending'
+  | 'already_referred'
+  | 'not_found'
+  | 'referral_cycle'
+  | 'self_referral';
 
 export type ReferralClaimDecision =
   { ok: true } | { ok: false; reason: ReferralClaimRefusal };
@@ -82,6 +93,11 @@ export interface ReferralClaimEligibilityInput {
   hasPendingClaim?: boolean;
   /** The member filing it — always the caller, never the body. */
   inviterId: string;
+  /**
+   * Whether the inviter's own chain (`referred_by` upwards) reaches the friend
+   * — see `inviterChainReaches`. Omitted means not known to.
+   */
+  inviterChainReachesFriend?: boolean;
 }
 
 /**
@@ -122,9 +138,18 @@ export function decideReferralClaimEligibility(
       : '';
   if (existing) return { ok: false, reason: 'already_referred' };
 
-  // Last, because it is the only one that may be different tomorrow.
+  // Because it is the only one that may be different tomorrow.
   if (input.hasPendingClaim === true) {
     return { ok: false, reason: 'already_pending' };
+  }
+
+  /*
+   * Last on purpose, as on the friend's own path (`decideNameInviter`). It is
+   * the only rule that needs reads beyond the friend's own row, so the service
+   * walks the chain only once every cheaper answer has said yes.
+   */
+  if (input.inviterChainReachesFriend === true) {
+    return { ok: false, reason: 'referral_cycle' };
   }
 
   return { ok: true };

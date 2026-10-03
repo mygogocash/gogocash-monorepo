@@ -121,6 +121,17 @@ describe("the missing-friend report card", () => {
     );
   });
 
+  it("given the friend invited the inviter > then it says so, not try again (#2608)", async () => {
+    file.mockResolvedValue({ filed: false, reason: "referral_cycle" });
+    renderCard();
+
+    send("Your friend's email", "friend@example.com");
+
+    await waitFor(() =>
+      expect(screen.getByText(/that person invited you/i)).toBeTruthy(),
+    );
+  });
+
   /*
    * A missing reason means the request never landed. Saying "rejected" there
    * would tell somebody we refused a report we never received.

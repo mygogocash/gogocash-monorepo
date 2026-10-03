@@ -110,6 +110,18 @@ async function main(): Promise<void> {
                 }),
               }),
             }),
+            // The loop guard's walk (#2608): the member's id and inviter only.
+            findById: (id) => ({
+              select: () => ({
+                lean: () => ({
+                  exec: () =>
+                    users.findOne(
+                      { _id: id as Types.ObjectId },
+                      { projection: { _id: 1, referred_by: 1 } },
+                    ),
+                }),
+              }),
+            }),
             updateOne: (filter, update) => users.updateOne(filter, update),
           },
           questOutboxModel: {
@@ -185,6 +197,7 @@ async function main(): Promise<void> {
       `[reconcile-referral-attribution] ${mode} — examined ${summary.examined}, ` +
         `creditable ${summary.creditable}, credited ${summary.credited}, ` +
         `unknown code ${summary.unknownCode}, self-referral ${summary.selfReferral}, ` +
+        `referral loop ${summary.referralCycle}, ` +
         `already referred ${summary.alreadyReferred}`,
     );
     console.log(

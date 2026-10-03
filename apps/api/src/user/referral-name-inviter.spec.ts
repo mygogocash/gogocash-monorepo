@@ -176,7 +176,11 @@ describe('walking an inviter chain', () => {
     ).resolves.toBe(true);
   });
 
-  it('given a chain longer than the limit > then it stops without error', async () => {
+  /*
+   * FAIL CLOSED (#2608): running out of reads has not shown the chain is
+   * loop-free, so it refuses rather than credits on a guess.
+   */
+  it('given a chain longer than the limit > then it stops and refuses', async () => {
     const ids = Array.from(
       { length: 40 },
       (_, i) => `6a78a0fa0b79a708a09${String(i).padStart(5, '0')}`,
@@ -189,7 +193,7 @@ describe('walking an inviter chain', () => {
     chain[ids[ids.length - 1]] = A;
     const read = reader(chain);
 
-    await expect(inviterChainReaches(read, ids[0], A)).resolves.toBe(false);
+    await expect(inviterChainReaches(read, ids[0], A)).resolves.toBe(true);
     expect(read).toHaveBeenCalledTimes(REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT);
   });
 

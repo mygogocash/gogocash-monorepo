@@ -53,6 +53,7 @@ const REFUSAL_COPY: Record<ReferralClaimRefusal, string> = {
   already_pending: webReferralPage.claim.refusals.already_pending,
   already_referred: webReferralPage.claim.refusals.already_referred,
   not_found: webReferralPage.claim.refusals.not_found,
+  referral_cycle: webReferralPage.claim.refusals.referral_cycle,
   self_referral: webReferralPage.claim.refusals.self_referral,
 };
 
