@@ -833,6 +833,19 @@ test('the Solana preview-env generator stays registered, and its api contract sp
   assert.notEqual(unrelated.status, 0, 'the rule must not match the node test');
 });
 
+test('the Solana public export stays registered in the delivery suite', () => {
+  // #3001: the export copies private code into the public repo, so its
+  // allowlist, read-from-ref and disclosure tests must run in CI and pre-push,
+  // not only by hand. Both filters trigger on `scripts/**` (pinned above), so
+  // registration in the suite is the only thing that can drift.
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(
+    manifest.scripts['test:delivery-scripts'],
+    /(?:^|\s)scripts\/export-solana-public\.test\.mjs(?:\s|$)/,
+  );
+  assert.equal(manifest.scripts['export:solana-public'], 'node scripts/export-solana-public.mjs');
+});
+
 test('the disposition register lint stays registered in the delivery suite', () => {
   // #3027: the lint is what stops a sensitive contract path from reaching the
   // target Postgres without a register row (plan §3.1), so it must run in CI

@@ -1,0 +1,132 @@
+# gitleaks configuration for scripts/export-solana-public.mjs (pass 1, strict).
+#
+# The export copies private monorepo files into gogocash-public, so it cannot
+# rely on the monorepo .gitleaks.toml: that file allowlists every *.spec.ts,
+# *.test.ts and __tests__/ path, and 39 exported spec and test files went
+# unscanned under it. This file keeps the upstream ruleset and the GoGoCash
+# custom rules, and has NO path allowlist: every exported byte is scanned.
+#
+# The [[rules]] below are copied verbatim from the monorepo .gitleaks.toml.
+# scripts/export-solana-public.test.mjs pins their ids and fails if the copy
+# drifts from that file, so change both together.
+#
+# The only allowlist entries are exact public placeholder values that really
+# are in the export. Each one is anchored (^...$), scoped to the one rule it
+# trips, and named below. A new value is a new finding: review it, then add it
+# here with its justification, never a pattern.
+
+title = "GoGoCash Solana public export: strict secret-scan rules"
+
+[extend]
+# Keep every upstream provider rule (AWS, GCP, Stripe, generic-api-key, jwt, ...).
+useDefault = true
+
+[[rules]]
+id = "gogocash-mongodb-uri-with-credentials"
+description = "MongoDB connection string with embedded username:password"
+# Matches mongodb+srv://user:pass@host — NOT credential-less local URIs
+# (mongodb://localhost:27017/gogocash has no `user:pass@`, so it is ignored).
+regex = '''mongodb(\+srv)?://[^\s:@/]{1,64}:[^\s:@/]{1,128}@[^\s/"']+'''
+keywords = ["mongodb://", "mongodb+srv://"]
+
+[[rules]]
+id = "gogocash-jwt-secret"
+description = "GoGoCash JWT signing secret assigned to a high-entropy literal"
+regex = '''(?i)\b(jwt_admin_secret|jwt_secret)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{24,})["']?'''
+secretGroup = 2
+keywords = ["jwt_secret", "jwt_admin_secret"]
+
+[[rules]]
+id = "gogocash-resend-api-key"
+description = "Resend API key (re_...)"
+regex = '''\bre_[A-Za-z0-9]{6,}_?[A-Za-z0-9]{8,}\b'''
+keywords = ["re_"]
+
+[[rules]]
+id = "gogocash-cloudflare-r2-credential"
+description = "Cloudflare API token or R2 access/secret key assignment"
+regex = '''(?i)\b(cloudflare_api_token|cf_api_token|r2_access_key_id|r2_secret_access_key|r2_secret_key|cloudflare_r2_[a-z_]+)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{20,})["']?'''
+secretGroup = 2
+keywords = ["cloudflare", "r2_access", "r2_secret", "cf_api"]
+
+[[rules]]
+id = "gogocash-involve-secret"
+description = "Involve Asia affiliate secret (INVOLVE_SECRET / INVOVLE_SECRET typo / postback secret)"
+regex = '''(?i)\b(involve_secret|invovle_secret|involve_postback_secret)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{16,})["']?'''
+secretGroup = 2
+keywords = ["involve", "invovle"]
+
+[[rules]]
+id = "gogocash-jwt-in-url"
+description = "Signed JWT passed as a URL query parameter (token=, access_token=, id_token=, jwt=)"
+# The upstream `jwt` rule only matches a token followed by a quote, whitespace,
+# `;`, a backtick or end of line. Inside a URL the token is followed by `&`, so
+# `gogocash://auth/callback?token=<jwt>&callbackUrl=%2F` passed both the
+# pre-commit hook and CI, and twelve real session JWTs reached
+# apps/app/evidence/ in 2026-07 (#2818, #2819). Scoped to query parameters so
+# a bare token is still reported once, by the upstream rule.
+regex = '''[?&](?:[A-Za-z_]*token|jwt)=(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})'''
+secretGroup = 1
+keywords = ["token=", "jwt="]
+
+[[rules]]
+id = "gogocash-android-keystore-password"
+description = "Android keystore or key password (EAS credentials.json, Gradle signing config)"
+# Matches "keystorePassword": "...", keyPassword: '...', storePassword '...'
+# (Groovy) and KEYSTORE_PASSWORD="...". The value must be quoted, so a getenv()
+# call never matches. "$VAR" references are not reported: the upstream default
+# allowlist (useDefault) drops them, and this file's $VAR entry is a second layer.
+regex = '''(?i)\b(?:android_)?(?:keystore|store|key)_?password\b["']?\s*[:=]?\s*["']([^"'\s]{6,})["']'''
+secretGroup = 1
+keywords = ["password"]
+
+[[rules]]
+id = "gogocash-solana-keypair-json"
+description = "Solana keypair file contents: a JSON array of exactly 64 byte values"
+# The format solana-keygen, Anchor and keygen scripts write: a 32-byte seed
+# plus the 32-byte public key. 8-byte discriminators and 32-byte seeds or
+# public keys do not match.
+regex = '''\[\s*(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\s*,\s*){63}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\s*\]'''
+
+[[rules]]
+id = "gogocash-solana-secret-key-base58"
+description = "Base58 64-byte Solana secret key assigned to a key-like name"
+# A base58 64-byte key is 86-89 characters. Transaction signatures have the
+# same length but are public, so only a value assigned to a secret-looking name
+# (SOLANA_*_KEYPAIR=..., "secretKey": "...") matches.
+regex = '''(?i)\b[a-z0-9_]*(?:secret[_-]?key|private[_-]?key|keypair)\b["']?\s*[:=]\s*["']?([1-9A-HJ-NP-Za-km-z]{86,89})\b'''
+secretGroup = 1
+keywords = ["secret", "private", "keypair"]
+
+[[allowlists]]
+description = "Public Solana contract vectors (gogocash-public docs/CONTRACT.md), not secrets"
+# generic-api-key reports these 32-byte public addresses where a spec assigns
+# them to a name such as KEY, TEST_KEY_1 or recipient_token_account. Both are
+# published in the public contract. A 64-byte secret key (86-89 base58
+# characters) cannot equal either, and gogocash-solana-secret-key-base58 above
+# still reports one. The other contract vectors in the export (the program id
+# placeholder, the devnet USDC mint) trip no rule, so they are not listed.
+targetRules = ["generic-api-key"]
+regexes = [
+  # §5.4: fixture test_key_1, a published contract test key whose seed is in
+  # CONTRACT.md §4.6; never a funded or real wallet
+  # (api/src/withdraw/solana/solana-base58.spec.ts, solana-recipient-rules.spec.ts,
+  # solana-admin-rail-context.spec.ts).
+  '''^HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4$''',
+  # §2.4: the recipient ATA vector, ATA(test_key_1, devnet USDC mint)
+  # (mobile/src/withdraw/solana/solanaWithdrawApi.test.ts, solanaWithdrawMachine.test.ts).
+  '''^8ozizdVK9uxjW7HSYXVyquw3Yn2BfNLkPTPLByfieR62$''',
+]
+
+[[allowlists]]
+description = "Placeholder MongoDB URIs in api/src/withdraw/solana/solana-env-attestation.spec.ts"
+# The spec proves the rail refuses a hosted database and accepts a loopback
+# one. The credentials are literal placeholders on an example.mongodb.net host
+# and on localhost, so neither can reach a real cluster. Matched against the
+# whole reported match, which stops before the database path.
+targetRules = ["gogocash-mongodb-uri-with-credentials"]
+regexTarget = "match"
+regexes = [
+  '''^mongodb\+srv://user:pw@cluster0\.example\.mongodb\.net$''',
+  '''^mongodb://user:secret@localhost:27017$''',
+]
