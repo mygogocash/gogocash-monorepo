@@ -7,6 +7,30 @@ export const AWAITING_PAYOUT_DETAILS_STATUS = "awaiting_payout_details";
  */
 export const RETURNED_WITHDRAW_STATUS = "returned";
 
+/**
+ * #3113: the API refuses a correction it cannot pin to one account (transfers
+ * to several accounts came back and nothing names one) with
+ * `409 PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS`. Retrying the same panel cannot
+ * succeed, so the member is sent to Payout Methods (each saved account is
+ * fixed on its own) or support. Matched on the code, never the message body.
+ */
+export const PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS_CODE =
+  "PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS";
+export const PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS_USER_COPY =
+  "Transfers to more than one of your bank accounts came back. Fix each account in Payout Methods, or contact support.";
+
+/** Closed English copy for a known correction refusal, else null. */
+export function payoutCorrectionErrorCopy(error: unknown): string | null {
+  if (
+    error instanceof Error &&
+    (error as { code?: unknown }).code ===
+      PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS_CODE
+  ) {
+    return PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS_USER_COPY;
+  }
+  return null;
+}
+
 export type AwaitingPayoutCorrection = {
   id: string;
   amountNet: number;

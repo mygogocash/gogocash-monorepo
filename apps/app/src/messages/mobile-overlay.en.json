@@ -860,6 +860,7 @@
   "withdrawReturnedRefunded": "The full amount, including the fee, is back in your balance.",
   "payoutCorrectionReturnedBody": "Your bank sent back a withdrawal. The full amount, including the fee, is back in your balance. Update your bank details before you withdraw again.",
   "payoutCorrectionReturnedSuccess": "Bank details updated. You can withdraw again.",
+  "payoutCorrectionAccountAmbiguous": "Transfers to more than one of your bank accounts came back. Fix each account in Payout Methods, or contact support.",
   "withdrawPayoutAccountReturned": "Your bank returned the last transfer to this account. Update your bank details, or withdraw to a different account.",
   "lineAppLoginNoticeTitle": "Shopping with us on LINE?",
   "lineAppLoginNoticeBody": "If you shop with us on LINE, do not create a new sign-in here. Open the LINE mini-app, go to Profile, tap Link Phone Number, then come back and sign in with that number. You keep the same account and cashback.",

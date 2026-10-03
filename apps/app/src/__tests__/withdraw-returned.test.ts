@@ -215,6 +215,11 @@ describe("returned-transfer copy speaks Thai and Vietnamese (#3113)", () => {
       "Đã cập nhật thông tin ngân hàng. Bạn có thể rút tiền lại.",
     ],
     [
+      "Transfers to more than one of your bank accounts came back. Fix each account in Payout Methods, or contact support.",
+      "ธนาคารตีกลับยอดโอนไปยังบัญชีของคุณมากกว่าหนึ่งบัญชี แก้ไขแต่ละบัญชีได้ที่ช่องทางการรับเงิน หรือติดต่อฝ่ายสนับสนุน",
+      "Ngân hàng đã hoàn lại khoản chuyển vào nhiều tài khoản ngân hàng của bạn. Hãy cập nhật từng tài khoản trong Phương thức nhận tiền, hoặc liên hệ bộ phận hỗ trợ.",
+    ],
+    [
       PAYOUT_ACCOUNT_RETURNED_USER_COPY,
       "ธนาคารตีกลับยอดโอนล่าสุดไปยังบัญชีนี้ อัปเดตข้อมูลบัญชีธนาคาร หรือถอนไปยังบัญชีอื่น",
       "Ngân hàng đã hoàn lại khoản chuyển gần nhất vào tài khoản này. Hãy cập nhật thông tin ngân hàng, hoặc rút tiền về một tài khoản khác.",

@@ -22,7 +22,10 @@ import {
   evaluatePayoutBankName,
 } from "@gogocash/contracts";
 import { normalizeDigitPayoutAccountInput } from "@mobile/withdraw/payoutMethodModel";
-import type { AwaitingPayoutCorrection } from "@mobile/withdraw/payoutDetailCorrection";
+import {
+  payoutCorrectionErrorCopy,
+  type AwaitingPayoutCorrection,
+} from "@mobile/withdraw/payoutDetailCorrection";
 import {
   getPlayIntegrityHeaders,
   isPlayIntegrityRefusal,
@@ -139,7 +142,13 @@ export function PayoutDetailCorrectionPanel({
       if (isPlayIntegrityRefusal(caught)) {
         await maybeShowPlayIntegrityRemediation(caught, integrity);
       }
-      setError(tc(playIntegrityErrorCopy(caught) ?? ERROR_LABEL));
+      setError(
+        tc(
+          playIntegrityErrorCopy(caught) ??
+            payoutCorrectionErrorCopy(caught) ??
+            ERROR_LABEL,
+        ),
+      );
     } finally {
       setBusy(false);
     }
