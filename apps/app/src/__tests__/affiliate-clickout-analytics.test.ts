@@ -410,6 +410,51 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     expect(captureHandledException).not.toHaveBeenCalled();
   });
 
+  // #3041 — a maintenance refusal is counted as maintenance, the same reason
+  // the mint and manual branches report, so the window is visible in the
+  // funnel instead of hiding inside xtra_click_registration_failed.
+  it("given Xtra click registration is refused for maintenance > emits affiliate_link_failed with the maintenance reason", async () => {
+    const { capture } = makeAdapter();
+    registerXtraClick.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: { status?: number }) => void;
+      }) => {
+        onFallback?.("maintenance", { status: 504 });
+        return null;
+      },
+    );
+
+    await openGoLinkTracked(
+      {
+        ...offer,
+        isXtra: true,
+      },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    await vi.waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "register" &&
+            call[1].failure_reason === "maintenance",
+        ),
+      ).toBe(true);
+    });
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "affiliate_link_failed" &&
+          call[1].failure_reason === "xtra_click_registration_failed",
+      ),
+    ).toBe(false);
+    expect(captureHandledException).not.toHaveBeenCalled();
+  });
+
   it("given mint failure and an invalid shared fallback > never opens any target", async () => {
     const { capture } = makeAdapter();
     mintUserTrackingLink.mockResolvedValueOnce(null);

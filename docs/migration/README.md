@@ -32,6 +32,8 @@ any new gate evidence by hand before it lands here.
 
 [g5-runbook.md](./g5-runbook.md): gate G5 (#3013), the 72 h oplog and pre-image retention horizon. The reviewed start-command change adding `--oplogMinRetentionHours 72`, the §7.6 order (preview D4-P first; no production oplog change before #3014), the read-only `oplog-window` check (exit 0 PASS, 6 FAIL; the weekly record needs an observed 72 h window, and `--post-apply` judges the configuration alone), a disk-headroom sizing worksheet (formulas only) and the open discrepancies, including that no issue owns mongo-preview's retention.
 
+[maintenance-contract.md](./maintenance-contract.md): the refusal the API sends during a maintenance window (#3040) and how the customer app handles it (#3041). The code is `MAINTENANCE`, with 503 for writes and 504 for the mint and click-out family. The page lists what each flow shows and records the OTA decision: JavaScript only, so it ships as an OTA update that reaches only runtime 1.0.10 binaries, and older binaries get the 504's retryable provider state.
+
 ## Evidence
 
 [phase0-evidence.md](./phase0-evidence.md): value-free results of the §14.2-A change-stream capture probes (#3045), one row per probe and pinned image, what each PASS means, and what the bridge must take from them. Probes 1–5 PASS on mongod 8.0.28 (local macOS build); the Linux image rows exist only in the step summary of `.depot/workflows/capture-probes.yml` until its collapsed results JSON is fed back to `probes:report --in`. Probe 6 and the production `server_version` run are deferred. The harness is `scripts/migration/capture-probes/` (`npm run probes:capture`, `npm run probes:report`).
