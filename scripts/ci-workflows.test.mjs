@@ -1146,6 +1146,37 @@ test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#30
   assert.doesNotMatch(read(CI), /test:g6-rs0/);
 });
 
+test('the G6 ops-run coverage pin re-runs when ops-run steps, the command guard, manifests or the G6 runbook change (#3015)', () => {
+  // The G6 ops-role pin in test:migration-scripts reads the ops-run step
+  // registry, the command guard (apps/ops-run/src) and the step manifests
+  // (apps/ops-run/manifests), so a PR that only adds an ops-run step that
+  // writes a new collection must still run it, in CI and in pre-push. Its
+  // runbook pins read docs/migration/g6-identities.md, so a runbook-only edit
+  // must run them too.
+  const ci = read(CI);
+  assert.match(jobBlock(ci, 'delivery'), /- run: npm run test:migration-scripts/);
+  const filters = stripComments(ci);
+  const deliveryAt = filters.indexOf('\n            delivery:');
+  assert.notEqual(deliveryAt, -1, 'missing delivery path filter');
+  const deliveryFilter = filters.slice(deliveryAt, filters.indexOf('\n            workflows:', deliveryAt));
+  for (const path of ['apps/ops-run/src/**', 'apps/ops-run/manifests/**', 'docs/migration/g6-identities.md']) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
+      `${path} must trigger the delivery job that runs the G6 ops-role pin`,
+    );
+  }
+
+  const prePush = stripComments(read(PRE_PUSH));
+  for (const pattern of [
+    "touched '^apps/ops-run/src/' && MIGRATION_SCRIPTS=1",
+    "touched '^apps/ops-run/manifests/' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/g6-identities\\.md$' && MIGRATION_SCRIPTS=1",
+  ]) {
+    assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
+});
+
 const CENSUS_LEDGER_STEP_IDS = ['g1-processor-transfer-update', 'g2-branch-protection', 'decision-1-d0-timing'];
 const workflowSteps = (body) =>
   body

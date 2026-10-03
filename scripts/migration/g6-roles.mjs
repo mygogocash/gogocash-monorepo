@@ -12,12 +12,17 @@
  * WHAT IT READS. A writer map (`g6-writer-map/v1`) from --writer-map, or, by
  * default, the interim map derived from the committed code contracts in
  * packages/db/contracts/code, where the API and the worker write every
- * collection. It is dependency-free and makes no network or database call.
+ * collection. With either map it also reads the committed ops-run step
+ * manifests (apps/ops-run/manifests/*.json): gogocash_ops_rw gets find and
+ * update on each collection an ops-run DML step writes, and nothing on the
+ * cluster (the ops-run DDL commands belong to the separate gogocash_ops_ddl
+ * role). It is dependency-free and makes no network or database call.
  *
  * WHAT IT WRITES. To stdout, the role plan (`g6-roles/v1`) or the mongosh
- * script; to stderr, one line with the role count, the collection count and
- * the digest. Role definitions only: never a login identity, a credential or a
- * connection string. Rules are in scripts/migration/lib/g6-roles.mjs.
+ * script; to stderr, one line with the role count, the collection count, the
+ * ops-run grant count and the digest. Role definitions only: never a login
+ * identity, a credential or a connection string. Rules are in
+ * scripts/migration/lib/g6-roles.mjs and scripts/migration/lib/g6-ops-grants.mjs.
  *
  * USAGE.
  *   node scripts/migration/g6-roles.mjs --database <name> [--writer-map <file>] [--format plan|mongosh]
@@ -25,8 +30,9 @@
  *   node scripts/migration/g6-roles.mjs --database gogocash --format mongosh > g6-roles.js
  *
  * Errors name the rule that failed and never echo an argument or the content
- * of the map. Exit 0 done, 1 invalid input (an unreadable or malformed map, or
- * a database or map that breaks a rule), 2 a usage error.
+ * of the map or a manifest. Exit 0 done, 1 invalid input (an unreadable or
+ * malformed map or ops-run manifest, or a database or map that breaks a rule),
+ * 2 a usage error.
  */
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,6 +43,7 @@ import {
   renderMongoshScript,
   writerMapFromContracts,
 } from "./lib/g6-roles.mjs";
+import { opsRunGrants } from "./lib/g6-ops-grants.mjs";
 
 const USAGE = `Usage:
   node scripts/migration/g6-roles.mjs --database <name> [--writer-map <file>] [--format plan|mongosh]
@@ -47,6 +54,9 @@ const USAGE = `Usage:
                        from packages/db/contracts/code)
   --format plan        print the role plan as JSON (default)
   --format mongosh     print a mongosh script that creates or updates the roles
+
+  With either map, gogocash_ops_rw also gets find and update on each collection
+  named by the ops-run step manifests (apps/ops-run/manifests/*.json).
 `;
 
 const FLAGS = new Set(["--database", "--writer-map", "--format"]);
@@ -103,6 +113,7 @@ export async function main({
   out = (text) => process.stdout.write(text),
   err = (text) => process.stderr.write(`${text}\n`),
   readFile = (path) => readFileSync(path, "utf8"),
+  loadOpsGrants = opsRunGrants,
 } = {}) {
   const args = parseArgs(argv);
   if (args === null) {
@@ -121,14 +132,18 @@ export async function main({
       args.writerMapPath === undefined
         ? writerMapFromContracts()
         : readWriterMap(readFile, args.writerMapPath);
-    const plan = buildRolePlan(writerMap, { database: args.database });
+    const opsGrants = loadOpsGrants();
+    const plan = buildRolePlan(writerMap, {
+      database: args.database,
+      opsGrants,
+    });
     out(
       args.format === "mongosh"
         ? renderMongoshScript(plan)
         : `${JSON.stringify(plan, null, 2)}\n`,
     );
     err(
-      `g6-roles: ${plan.roles.length} roles over ${Object.keys(writerMap.collections).length} collections, digest ${plan.digest}`,
+      `g6-roles: ${plan.roles.length} roles over ${Object.keys(writerMap.collections).length} collections, ${opsGrants.length} ops-run grants, digest ${plan.digest}`,
     );
     return 0;
   } catch (error) {
