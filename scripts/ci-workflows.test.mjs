@@ -659,10 +659,17 @@ test('every delivery-suite script triggers the delivery job in CI and pre-push',
   // guard skipped its own tests while the gate still reported green. Assert the
   // invariant instead of re-listing paths that will drift again.
   const manifest = JSON.parse(read('package.json'));
+  // Every target, not only scripts/: a suite file that lives in a workspace
+  // (apps/app/scripts/check-dappstore-apk.test.mjs, #2999) is outside the
+  // scripts/** prefix and needs its own filter entries.
   const targets = manifest.scripts['test:delivery-scripts']
     .split(/\s+/)
-    .filter((token) => token.startsWith('scripts/') && token.endsWith('.test.mjs'));
+    .filter((token) => token.endsWith('.test.mjs'));
   assert.ok(targets.length >= 20, 'expected the delivery suite to cover many scripts');
+  assert.ok(
+    targets.includes('apps/app/scripts/check-dappstore-apk.test.mjs'),
+    'the dApp Store APK gate must stay in the delivery suite',
+  );
 
   const ci = stripComments(read(CI));
   const deliveryFilterStart = ci.indexOf('\n            delivery:');
@@ -695,6 +702,22 @@ test('every delivery-suite script triggers the delivery job in CI and pre-push',
     assert.ok(ciHit, `${target} must trigger the Depot delivery job`);
     const prePushHit = prePushPatterns.some((pattern) => new RegExp(pattern).test(target));
     assert.ok(prePushHit, `${target} must trigger the pre-push delivery gate`);
+  }
+
+  // Data a suite test reads, not only the test files: the dApp Store APK
+  // gate's drift test parses the committed assetlinks files (#2999).
+  for (const dataFile of [
+    'apps/app/well-known/assetlinks.production.json',
+    'apps/app/well-known/assetlinks.staging.json',
+  ]) {
+    assert.ok(
+      ciPatterns.some((pattern) => pattern.endsWith('**') && dataFile.startsWith(pattern.slice(0, -2))),
+      `${dataFile} must trigger the Depot delivery job`,
+    );
+    assert.ok(
+      prePushPatterns.some((pattern) => new RegExp(pattern).test(dataFile)),
+      `${dataFile} must trigger the pre-push delivery gate`,
+    );
   }
 });
 
