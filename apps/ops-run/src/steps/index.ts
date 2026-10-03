@@ -3,10 +3,18 @@
  * reviewed code change, never a flag or a file dropped into the image.
  */
 import { createRegistry } from "../main.ts";
+import { imagesCoverage } from "./images-coverage.ts";
 import { imagesOff } from "./images-off.ts";
 import { imagesOn } from "./images-on.ts";
 import { oplogRetention } from "./oplog-retention.ts";
 import { oplogWindow } from "./oplog-window.ts";
 import { purgeIdentityDocuments } from "./purge-identity-documents.ts";
 
-export const registry = createRegistry([imagesOn, imagesOff, oplogRetention, oplogWindow, purgeIdentityDocuments]);
+export const registry = createRegistry([
+  imagesOn,
+  imagesOff,
+  imagesCoverage,
+  oplogRetention,
+  oplogWindow,
+  purgeIdentityDocuments,
+]);

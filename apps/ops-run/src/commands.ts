@@ -17,11 +17,14 @@
  *
  * The server's own `local` and `config` databases get no allowlist of command
  * names at all: only the fixed reads built below, matched byte for byte, so a
- * wider projection, another sort or another collection is refused there.
+ * wider projection, another sort or another collection is refused there. A
+ * listed database (`listed:<name>`, any other non-system database, for the
+ * images-coverage check) is held to one such read, `listCollectionsRead()`,
+ * so no write, `find` or `aggregate` can reach it in any phase.
  */
 import { BSON } from "mongodb";
 
-import type { CommandDocument, CommandReply, DatabaseName, OpsDb } from "./types.ts";
+import type { CommandDocument, CommandReply, DatabaseName, ListedDatabase, OpsDb } from "./types.ts";
 
 const READ_COMMANDS: ReadonlySet<string> = new Set([
   "listCollections",
@@ -93,11 +96,55 @@ export function oldestPreImageRead(): CommandDocument {
   };
 }
 
+/**
+ * The one command the guard allows on a listed database, for the
+ * images-coverage check: every collection with its options (`nameOnly: false`,
+ * so `changeStreamPreAndPostImages` is in the reply), whatever the connected
+ * user's own collection privileges (`authorizedCollections: false`, so a
+ * missing privilege is an error rather than a shorter list). The reply carries
+ * collection names and options, never document values. images-on and
+ * images-off send the same command on the target.
+ */
+export function listCollectionsRead(): CommandDocument {
+  return { listCollections: 1, nameOnly: false, authorizedCollections: false };
+}
+
+const LISTED_PREFIX = "listed:";
+/** MongoDB's limit is 64 bytes; target.ts already caps the target at 63 characters. */
+const LISTED_NAME_MAX_BYTES = 63;
+/** The characters MongoDB refuses in a database name on Unix: / \ . space " $ and NUL. */
+const LISTED_NAME_FORBIDDEN = /[\/\\. "$\0]/;
+/** Each has its own handle and rules; none may be reached as a listed database. */
+const SERVER_DATABASE_NAMES: ReadonlySet<string> = new Set(["admin", "local", "config"]);
+
+/** Why `name` cannot be a listed database, or null when it can. Never quotes the name. */
+function listedNameProblem(name: string): string | null {
+  if (name === "") return "is empty";
+  if (Buffer.byteLength(name, "utf8") > LISTED_NAME_MAX_BYTES) return `is over ${LISTED_NAME_MAX_BYTES} bytes`;
+  if (LISTED_NAME_FORBIDDEN.test(name)) return "contains a character MongoDB refuses in a database name";
+  if (SERVER_DATABASE_NAMES.has(name)) return "is a server database (admin, local or config)";
+  return null;
+}
+
+/**
+ * The guard's handle for a database `listDatabases` returned. It throws for a
+ * name that is empty, over 63 bytes, contains `/`, `\`, `.`, a space, `"`,
+ * `$` or NUL, or is admin, local or config. The error never quotes the name.
+ */
+export function listedDatabase(name: string): ListedDatabase {
+  const problem = listedNameProblem(name);
+  if (problem !== null) throw new Error(`a listed database name ${problem}; the name is not echoed.`);
+  return `${LISTED_PREFIX}${name}`;
+}
+
 /** The encoded form of every command allowed on the server's own databases. */
 const SERVER_DATABASE_READS: ReadonlyMap<string, readonly Uint8Array[]> = new Map([
   ["local", [oplogEdgeRead(1), oplogEdgeRead(-1)].map((doc) => BSON.serialize(doc, { ignoreUndefined: false }))],
   ["config", [BSON.serialize(oldestPreImageRead(), { ignoreUndefined: false })]],
 ]);
+
+/** The encoded form of the only command allowed on a listed database. */
+const LISTED_DATABASE_READS: readonly Uint8Array[] = [BSON.serialize(listCollectionsRead(), { ignoreUndefined: false })];
 
 /** True when `doc` encodes to exactly one of `allowed`. */
 function isExactRead(doc: CommandDocument, allowed: readonly Uint8Array[]): boolean {
@@ -164,6 +211,16 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
     return isExactRead(doc, serverReads)
       ? { kind: "read", name, reason: null }
       : forbidden(name, `only the oplog-window reads may run on the ${database} database`);
+  }
+  if (typeof database === "string" && database.startsWith(LISTED_PREFIX)) {
+    // target.ts validates the name again before selecting the database; this
+    // copy keeps the guard from passing a server database under the prefix.
+    if (listedNameProblem(database.slice(LISTED_PREFIX.length)) !== null) {
+      return forbidden(name, "a listed database needs a valid, non-server database name");
+    }
+    return isExactRead(doc, LISTED_DATABASE_READS)
+      ? { kind: "read", name, reason: null }
+      : forbidden(name, "only the images-coverage listCollections may run on a listed database");
   }
   if (database !== "target" && database !== "admin") return forbidden(name, "unknown database");
 

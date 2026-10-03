@@ -27,6 +27,7 @@ founder approval. Until the founder decides the G4 evidence source, every
 | `oplog-retention`          | G5: `replSetResizeOplog {minRetentionHours: 72}`, then `setClusterParameter {changeStreamOptions: {preAndPostImages: {expireAfterSeconds: 259200}}}`. Sets exactly 72 h and 259200 s, lowering a higher value. **Single-member replica sets only**: it refuses a set with more than one member, because `replSetResizeOplog` changes only the member it runs on. | No, but see the restart note     |
 | `purge-identity-documents` | D0.5: one `update` with `multi: true` that unsets `id_card` and `passport`, from the declarative manifest in `manifests/`, which is pinned to the reviewed API script. Needs MongoDB 7.0 or later (`$toHashedIndexKey`). | **Yes**: needs `--pre-apply-dump` |
 | `oplog-window`             | **A read-only check, with no apply** (#3013). It reports the G5 retention horizon as two verdicts, `config` and `window`, and PASS or FAIL; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
+| `images-coverage`          | **A read-only check, with no apply** (#3012). It proves `changeStreamPreAndPostImages.enabled: true` on every regular collection in every non-system database, the plan §7 exit's zero namespaces without images; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 
 `oplog-retention` reads the minimum retention in effect from
 `serverStatus().oplogTruncation.oplogMinRetentionHours`, and the startup flag
@@ -99,6 +100,46 @@ clustered by collection UUID first; every local and config read is bounded by
 the check with exit 1. The founder procedure is
 [docs/migration/g5-runbook.md](../../docs/migration/g5-runbook.md).
 
+### The `images-coverage` check
+
+`images-on` turns pre- and post-images on only in the database
+`OPS_RUN_MONGO_URI` names. Plan I1 counts every non-system database, and the
+plan §7 exit needs zero namespaces without images, so `images-coverage` reads
+them all. It is a check like `oplog-window`: same output, exit 0 on PASS and 6
+on FAIL, no `--apply` (exit 2 before connecting) and no `--post-apply`.
+
+It sends only reads:
+
+1. `listDatabases {nameOnly: true, authorizedDatabases: false}` on admin, so a
+   user who may not list every database gets an error, not a shorter list.
+2. For each database it returns except admin, local and config, one
+   `listCollections {nameOnly: false, authorizedCollections: false}`, sent on
+   the guard's `listed:<name>` handle. The guard allows that exact command on a
+   listed database and nothing else, in any phase, and refuses a name that is
+   empty, over 63 bytes, contains `/ \ . " $`, a space or NUL, or is a server
+   database.
+
+Each listing applies the images steps' rules: `system.*`, views and
+time-series collections are skipped (the server refuses the option on them),
+an unknown collection type halts the check, and so does a second cursor batch.
+The report is `{target, target_listed, databases: [{name, eligible, enabled,
+without_images}]}`, with names in code-unit order, and the counts are
+`databases_checked`, `collections_eligible` and `collections_without_images`.
+
+It PASSes when the target database is among the listed databases and no listed
+database has a regular collection without images. Each miss is one reason,
+`<db>.<collection> does not have changeStreamPreAndPostImages enabled.`, and a
+target that `listDatabases` does not return is a reason of its own. When more
+than one database is listed, a `check: note:` line says that `images-on`
+changes only the database in `OPS_RUN_MONGO_URI`.
+
+So the §7 collMod is one `images-on` run per database: for each database the
+check names, a dry-run and a digest-confirmed apply with `OPS_RUN_MONGO_URI`
+naming that database, each ledgered as its own `images-on` entry. Then run
+`images-coverage` until it PASSes; its digest and PASS are the evidence that
+no namespace lacks images. Run it again before the stream opens, because a
+collection created after the apply starts without images.
+
 ## Usage
 
 ```bash
@@ -118,6 +159,9 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts purge-identity-documents \
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts oplog-window --environment preview
 # Straight after oplog-retention: the config verdict alone.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts oplog-window --environment preview --post-apply
+
+# The read-only §7 check across every non-system database. Exit 0 is PASS, 6 is FAIL.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-coverage --environment preview
 ```
 
 The digest binds `--environment` and `--pre-apply-dump`, so a dry-run without
@@ -168,7 +212,7 @@ workspace.
 | 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs, G4 run, environment or pre-apply dump key). Zero writes; the fresh digest is printed. |
 | 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
 | 5    | Verify failed after apply. The target was changed; record the run in the ledger as FAIL.                            |
-| 6    | Check FAIL: a read-only check (`oplog-window`) ran and a verdict its mode requires is not met. Zero writes; the reasons are printed. |
+| 6    | Check FAIL: a read-only check (`oplog-window` or `images-coverage`) ran and a target it requires is not met. Zero writes; the reasons are printed. |
 
 For `purge-identity-documents`, exit 5 has distinct reasons:
 
@@ -221,6 +265,10 @@ or a write is classified as what the server receives.
   each a `find` with an empty filter, a timestamp-only projection, one sort,
   `limit: 1`, `singleBatch: true` and `maxTimeMS: 60000`. A wider projection,
   another sort, a filter or any other command there is refused in every phase.
+- On a listed database (`listed:<name>`, any other non-system database, used
+  only by `images-coverage`), exactly `listCollections {nameOnly: false,
+  authorizedCollections: false}`, matched byte for byte. Any other command
+  there, a `collMod` in the apply phase included, is refused.
 - Anything else is refused in every phase, before it reaches the driver.
 
 **G4** (`src/g4.ts`). Apply needs `newestScheduledPass()` to return a run no

@@ -775,10 +775,18 @@ test("the registry refuses duplicate ids and malformed steps", () => {
   assert.equal(registry.get("missing"), undefined);
 });
 
-test("the real registry lists exactly the four steps of #3042 and the oplog-window check of #3013", async () => {
+test("the real registry lists exactly the four steps of #3042, the oplog-window check of #3013 and the images-coverage check of #3012", async () => {
   const { registry } = await import("../src/steps/index.ts");
-  assert.deepEqual(registry.ids, ["images-off", "images-on", "oplog-retention", "oplog-window", "purge-identity-documents"]);
+  assert.deepEqual(registry.ids, [
+    "images-coverage",
+    "images-off",
+    "images-on",
+    "oplog-retention",
+    "oplog-window",
+    "purge-identity-documents",
+  ]);
   assert.equal((registry.get("oplog-window") as { kind?: unknown } | undefined)?.kind, "check");
+  assert.equal((registry.get("images-coverage") as { kind?: unknown } | undefined)?.kind, "check");
 });
 
 test("the registry refuses a check that could write or cannot judge", () => {
@@ -824,6 +832,15 @@ test("bin: --apply on the read-only oplog-window check exits 2 before connecting
   });
   assert.equal(status, EXIT.USAGE);
   assert.match(stderr, /Refusing to apply: oplog-window is a read-only check and has no apply/);
+  assertValueFree(stderr);
+});
+
+test("bin: --apply on images-coverage exits 2 before connecting", () => {
+  const { status, stderr } = spawnBin(["images-coverage", "--apply", "--operator", "kunanon", "--environment", "preview"], {
+    OPS_RUN_MONGO_URI: URI,
+  });
+  assert.equal(status, EXIT.USAGE);
+  assert.match(stderr, /Refusing to apply: images-coverage is a read-only check and has no apply/);
   assertValueFree(stderr);
 });
 

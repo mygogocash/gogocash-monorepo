@@ -9,7 +9,8 @@
  * a type this code has never seen is a reason to stop, not a reason to guess.
  */
 
-import type { Counts, Step, StepContext, VerifyResult } from "../types.ts";
+import { listCollectionsRead } from "../commands.ts";
+import type { Counts, DatabaseName, Step, StepContext, VerifyResult } from "../types.ts";
 
 export interface ImagesChange {
   /** `<db>.<collection>`. */
@@ -47,12 +48,19 @@ function compareNs(a: ImagesChange, b: ImagesChange): number {
   return 0;
 }
 
-async function listEligibleCollections(ctx: StepContext): Promise<CollectionState[]> {
-  const reply = await ctx.db.command("target", {
-    listCollections: 1,
-    nameOnly: false,
-    authorizedCollections: false,
-  });
+/**
+ * The regular collections of one database and whether each has pre- and
+ * post-images enabled, from one `listCollectionsRead()`. images-on and
+ * images-off read the target with the defaults; images-coverage reads each
+ * listed database, passing `listedDatabase(name)` and the bare name, which
+ * error text uses for `<db>.<collection>`.
+ */
+export async function listEligibleCollections(
+  ctx: StepContext,
+  database: DatabaseName = "target",
+  dbName: string = ctx.database,
+): Promise<CollectionState[]> {
+  const reply = await ctx.db.command(database, listCollectionsRead());
   const cursor = asRecord(reply.cursor);
   if (!cursor || !Array.isArray(cursor.firstBatch)) {
     throw new Error("listCollections returned no cursor; the images step halts.");
@@ -77,7 +85,7 @@ async function listEligibleCollections(ctx: StepContext): Promise<CollectionStat
     if (typeof type === "string" && SKIPPED_TYPES.has(type)) continue;
     if (type !== "collection") {
       throw new Error(
-        `Collection ${ctx.database}.${name} has unsupported type ${JSON.stringify(type ?? null)}; the images step halts.`,
+        `Collection ${dbName}.${name} has unsupported type ${JSON.stringify(type ?? null)}; the images step halts.`,
       );
     }
     const options = asRecord(entry?.options);

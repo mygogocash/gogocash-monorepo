@@ -12,7 +12,8 @@
  */
 import { MongoClient, type Db } from "mongodb";
 
-import type { DatabaseName, OpsConnection } from "./types.ts";
+import { listedDatabase } from "./commands.ts";
+import type { DatabaseName, ListedDatabase, OpsConnection } from "./types.ts";
 
 export interface Target {
   /** Lower-cased, de-duplicated and sorted. */
@@ -38,6 +39,8 @@ const DATABASE_NAME = /^[A-Za-z0-9_-]{1,63}$/;
 /** Server databases a Gate-2 step must never treat as the application target. */
 const SERVER_DATABASES = new Set(["admin", "local", "config"]);
 const APP_NAME_MAX_BYTES = 128;
+/** The prefix of a `ListedDatabase`, which `listedDatabase()` in commands.ts builds. */
+const LISTED_PREFIX = "listed:";
 
 export function parseTarget(uri: string | undefined): Target {
   const trimmed = uri?.trim() ?? "";
@@ -91,6 +94,19 @@ export function appNameFor(stepId: string, operator: string | null): string {
   return appName;
 }
 
+/**
+ * The database a `listed:<name>` handle selects, after `listedDatabase()`
+ * accepts the name, or null for any other handle. It throws for a listed
+ * name that is empty, unsafe or a server database (admin, local or config),
+ * so connectMongo never selects one; the error never quotes the name.
+ */
+export function listedDatabaseName(database: DatabaseName): string | null {
+  if (!database.startsWith(LISTED_PREFIX)) return null;
+  const name = database.slice(LISTED_PREFIX.length);
+  listedDatabase(name);
+  return name;
+}
+
 /** The real connector. Wired only in bin/ops-run.ts; tests inject a fake. */
 export async function connectMongo(target: Target, appName: string): Promise<OpsConnection> {
   const client = new MongoClient(target.uri, { appName, serverSelectionTimeoutMS: 15_000 });
@@ -104,14 +120,22 @@ export async function connectMongo(target: Target, appName: string): Promise<Ops
   }
   // An explicit map, so a database name never falls through to the target:
   // `local` and `config` carry only the guard's fixed oplog-window reads.
-  const databases: Record<DatabaseName, Db> = {
+  const databases: Record<Exclude<DatabaseName, ListedDatabase>, Db> = {
     target: client.db(target.database),
     admin: client.db("admin"),
     local: client.db("local"),
     config: client.db("config"),
   };
   return {
-    command: (database, doc) => databases[database].command(doc),
+    command: async (database, doc) => {
+      // `listed:<name>` selects that database only after listedDatabase()
+      // accepts the name, so it can never name admin, local or config, and a
+      // name it refuses rejects here instead of selecting any database.
+      const listed = listedDatabaseName(database);
+      if (listed !== null) return client.db(listed).command(doc);
+      if (!Object.hasOwn(databases, database)) throw new TargetError("ops-run has no database handle by that name");
+      return databases[database as keyof typeof databases].command(doc);
+    },
     close: () => client.close(),
   };
 }

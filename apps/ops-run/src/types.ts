@@ -10,11 +10,21 @@
 export type Environment = "preview" | "production";
 
 /**
+ * A non-system database by name, as `listDatabases` returned it, for the
+ * read-only `images-coverage` check. Build one with `listedDatabase()` in
+ * `commands.ts`, which validates the name; the guard allows exactly one
+ * command on it, `listCollectionsRead()`, and nothing else in any phase.
+ */
+export type ListedDatabase = `listed:${string}`;
+
+/**
  * `target` is the explicit database in OPS_RUN_MONGO_URI; `admin` is the admin
  * database. `local` and `config` are the server's own databases, where the
  * guard allows only the fixed, timestamp-only reads of the oplog-window check.
+ * `listed:<name>` is any other non-system database, read only by
+ * `images-coverage`.
  */
-export type DatabaseName = "target" | "admin" | "local" | "config";
+export type DatabaseName = "target" | "admin" | "local" | "config" | ListedDatabase;
 
 /** A raw MongoDB command document. Its first key is the command name. */
 export type CommandDocument = Record<string, unknown>;
