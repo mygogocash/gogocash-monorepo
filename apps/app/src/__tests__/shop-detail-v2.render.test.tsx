@@ -198,7 +198,10 @@ function setViewportWidth(width: number) {
   });
 }
 
-function renderShop(variant: "legacy" | "v2" = "v2") {
+function renderShop(
+  variant: "legacy" | "v2" = "v2",
+  props: { isXtra?: boolean; xtraShopId?: number } = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     createElement(
@@ -210,7 +213,7 @@ function renderShop(variant: "legacy" | "v2" = "v2") {
         createElement(
           CustomerShellContext.Provider,
           { value: variant },
-          createElement(CustomerShopDetailScreen, {}),
+          createElement(CustomerShopDetailScreen, props),
         ),
       ),
     ),
@@ -224,7 +227,6 @@ function mountMerchant(name: string, id: string, extra: Record<string, unknown> 
     offer_name: name,
     offer_id: 339,
     commissions: [{ Commission: "4%" }],
-    tracking_link: "https://merchant.example/general-tracked",
     ...extra,
   };
   merchantState.source = "backend";
@@ -500,7 +502,7 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
         discount: 10,
         discount_type: "cash",
         discount_currency: "THB",
-        destination_url: "https://tracking.example/exact?coupon=1",
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
       },
@@ -512,9 +514,11 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
     expect(screen.getByTestId("coupon-headline")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Get code now! Link-only deal" }));
 
+    // #3130 — a coupon never carries a partner URL; Use asks for a general
+    // member-tagged mint.
     expect(mocks.mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        deeplink: "https://tracking.example/exact?coupon=1",
+        deeplink: "",
         merchantId: 7339,
         offerId: 339,
       }),
@@ -531,7 +535,7 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
       discount: 10,
       discount_type: "cash",
       discount_currency: "THB",
-      destination_url: `https://tracking.example/summary?coupon=${index}`,
+      link_available: true,
       start_date: "2026-07-01",
       end_date: "2026-07-31",
     }),
@@ -877,5 +881,58 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
     fireEvent.click(toggle);
     expect(within(rates).getByText("Rate Cat F")).toBeTruthy();
     expect(within(rates).getByTestId("shop-detail-product-rate-toggle").textContent).toBe("View less");
+  });
+});
+
+/**
+ * #3130 — GET /offer/:id and the coupon read no longer carry the raw partner
+ * link. Every v2 click-out still mints a member-tagged link server-side.
+ */
+describe("shop detail v2 — no raw partner link (#3130)", () => {
+  it("Xtra Shop Now registers the click from xtraShopId alone and never mints", async () => {
+    mocks.registerXtraClick.mockResolvedValue(
+      "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+    );
+    mountMerchant("Xtra Merchant", "merchant-xtra");
+    renderShop("v2", { isXtra: true, xtraShopId: 2422275 });
+
+    fireEvent.click(shopNowButtons("Xtra Merchant")[0]);
+
+    expect(mocks.registerXtraClick).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 339, xtraShopId: 2422275 }),
+    );
+    expect(mocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+      ),
+    );
+  });
+
+  it("a coupon from an older API with destination_url still mints with deeplink \"\"", async () => {
+    mountMerchant("Legacy Coupon Merchant", "merchant-legacy-coupon", {
+      tracking_link: "https://invl.me/aff_m/legacy",
+    });
+    couponState.data = [
+      {
+        _id: "coupon-legacy",
+        name: "Legacy link deal",
+        code_enabled: false,
+        destination_url: "https://invl.me/aff_m/legacy?coupon=1",
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponState.status = "ready";
+    couponState.source = "backend";
+    renderShop();
+
+    fireEvent.click(screen.getByRole("button", { name: "Get code now! Legacy link deal" }));
+
+    expect(mocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: "", offerId: 339 }),
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(MINTED));
+    expect(navigate).not.toHaveBeenCalledWith(expect.stringContaining("invl.me/aff_m/legacy"));
   });
 });

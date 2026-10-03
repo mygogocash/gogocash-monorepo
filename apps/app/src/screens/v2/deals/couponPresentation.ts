@@ -113,7 +113,7 @@ export function matchesDealFilter(
     case "withCode":
       return hasVisibleCode(coupon);
     case "noCode":
-      return !coupon.codeEnabled && Boolean(coupon.destinationUrl);
+      return !coupon.codeEnabled && coupon.linkAvailable;
     case "noMinSpend":
       return !hasMinimumSpend(coupon);
     default:

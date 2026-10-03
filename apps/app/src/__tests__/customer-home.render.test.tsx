@@ -251,7 +251,6 @@ describe("CustomerHomeScreen > a maintenance refusal at the hero GoGoLink Shop N
     merchant_id: 103877,
     offer_id: 5031,
     offer_name: "Shopee",
-    tracking_link: "https://invl.me/aff_m?offer_id=5031",
   };
 
   beforeEach(() => {

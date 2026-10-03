@@ -143,7 +143,7 @@ export function DealTicketCard({
             <Text style={[styles.notice, { color: colors.muted }]}>
               {tc("Coupon code unavailable")}
             </Text>
-          ) : !coupon.destinationUrl ? (
+          ) : !coupon.linkAvailable ? (
             <Text style={[styles.notice, { color: colors.muted }]}>
               {tc("Coupon link unavailable")}
             </Text>
