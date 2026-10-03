@@ -86,11 +86,20 @@ export function ManualWithdrawMarkPaid({ withdraw, onMarkedPaid }: Props) {
         recipient,
       });
       onMarkedPaid?.();
-    } catch {
+    } catch (err) {
       // Money action: never surface the raw status/message — show a plain,
-      // actionable line and let the admin retry or escalate.
+      // actionable line and let the admin retry or escalate. A 403 is the one
+      // exception: retrying cannot fix it, and the API's permission copy is
+      // written for operators — with Accountant-only approval on (#3113) it
+      // names the role to ask for.
+      const { status, message } = (err ?? {}) as {
+        status?: unknown;
+        message?: unknown;
+      };
       setError(
-        "Couldn't mark this withdrawal as paid. Please try again, or contact an administrator if it keeps failing.",
+        status === 403 && typeof message === "string" && message.trim()
+          ? message
+          : "Couldn't mark this withdrawal as paid. Please try again, or contact an administrator if it keeps failing.",
       );
     } finally {
       setSubmitting(false);

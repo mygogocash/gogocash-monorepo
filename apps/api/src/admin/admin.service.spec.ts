@@ -2644,6 +2644,74 @@ describe('AdminService', () => {
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
+    // #3113 slice C, founder decision Q1 (2026-10-03): self-assigning the
+    // Accountant role is the owner's only emergency path to approve money, and
+    // it must leave an audit row naming the owner as both actor and target.
+    it('lets a superadmin self-assign the Accountant role and audits it in the same transaction', async () => {
+      const ownerId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({
+          _id: ownerId,
+          role: 'superadmin',
+          email: 'owner@gogocash.co',
+        }),
+      );
+      userAdminModel.countDocuments.mockReturnValue(makeQuery(2));
+      userAdminModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: ownerId,
+          role: 'accountant',
+          email: 'owner@gogocash.co',
+        }),
+      );
+
+      await service.update(
+        ownerId,
+        { role: 'accountant' },
+        { id: ownerId, label: 'owner@gogocash.co', role: 'superadmin' },
+      );
+
+      expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'superadmin' }),
+        { $set: { role: 'accountant' } },
+        { returnDocument: 'after', session },
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_type: 'admin',
+          actor_id: ownerId,
+          action: 'admin_role.changed',
+          entity_type: 'admin_user',
+          entity_id: ownerId,
+          metadata: expect.objectContaining({
+            email: 'owner@gogocash.co',
+            previous_role: 'superadmin',
+            role: 'accountant',
+          }),
+        }),
+        session,
+      );
+    });
+
+    it('refuses the Accountant self-assign when it would leave no superadmin, and writes nothing', async () => {
+      const ownerId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({ _id: ownerId, role: 'super_admin' }),
+      );
+      userAdminModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      await expect(
+        service.update(
+          ownerId,
+          { role: 'accountant' },
+          { id: ownerId, label: 'Owner' },
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(userAdminModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
     it('updates only an allowlisted role and records the authenticated actor after success', async () => {
       const targetId = new Types.ObjectId().toString();
       userAdminModel.findById.mockReturnValue(

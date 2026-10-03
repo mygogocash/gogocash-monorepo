@@ -16,6 +16,10 @@ export const USER_ADMIN_COLLECTION = 'useradmins';
  * - support   — viewer + customer-service actions (resend OTP, unlock OTP)
  * - approver  — support + approve/reject withdraws / refunds
  * - superadmin — everything (user management, fee changes, settings)
+ *
+ * `accountant` (#3113) is stored as its own id and ranks as `viewer` here: it
+ * reads like a viewer and approves money through `@MoneyApproval()` routes,
+ * which check `withdraw:approve` instead of rank.
  */
 export type AdminRole = 'viewer' | 'support' | 'approver' | 'superadmin';
 
@@ -37,6 +41,7 @@ const UI_ROLE_TO_API: Record<string, AdminRole> = {
   admin: 'approver',
   editor: 'support',
   viewer: 'viewer',
+  accountant: 'viewer',
 };
 
 function normalizeRole(role: string | undefined | null): AdminRole | undefined {
@@ -88,6 +93,7 @@ export class UserAdmin {
       'super_admin',
       'admin',
       'editor',
+      'accountant',
     ],
     required: false,
     default: 'viewer',

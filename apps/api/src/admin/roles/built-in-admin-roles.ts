@@ -2,9 +2,15 @@
  * Built-in admin role catalog. Keep in lockstep with apps/admin
  * `ROLE_PERMISSIONS` — GET /admin/roles is preferred over the UI static
  * matrix, so omitting a resource here strips that surface for every built-in.
+ *
+ * `withdraw:approve` belongs to the Accountant alone (#3113, founder decision
+ * Q1, 2026-10-03). Super Admin and Admin no longer list it; until
+ * `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1` their rank still approves (see
+ * money-approval.ts), so this catalog edit revokes nothing on its own.
  */
 
-export type BuiltInAdminRoleId = 'super_admin' | 'admin' | 'editor' | 'viewer';
+export type BuiltInAdminRoleId =
+  'super_admin' | 'admin' | 'accountant' | 'editor' | 'viewer';
 
 export type AdminRoleDef = {
   id: string;
@@ -62,7 +68,6 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
       ...allViewPermissions,
       ...allManagePermissions,
       'sponsor:view',
-      'withdraw:approve',
       'payments:refund',
       'partner:credentials',
       'legal:view',
@@ -81,12 +86,24 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
         (permission) => permission !== 'adminUsers:manage',
       ),
       'sponsor:view',
-      'withdraw:approve',
       'payments:refund',
       'partner:credentials',
       'legal:view',
       'notification:approve',
     ],
+  },
+  {
+    // Ranks as `viewer` for every `@Roles` floor (user-admin.schema.ts). The
+    // only routes it passes above that floor are the `@MoneyApproval()` ones,
+    // because it holds `withdraw:approve`; as a built-in it never takes the
+    // generic `@RequirePermission` path, so `withdraw:manage` here opens no
+    // other route.
+    id: 'accountant',
+    label: 'Accountant',
+    description:
+      'Approves withdrawals and money grants; read-only everywhere else.',
+    system: true,
+    permissions: [...allViewPermissions, 'withdraw:manage', 'withdraw:approve'],
   },
   {
     id: 'editor',
@@ -122,7 +139,7 @@ export function toUiRoleId(role: string | null | undefined): string {
   return API_ROLE_TO_UI[role] ?? role;
 }
 
-/** True for the four system tiers in either API or UI vocabulary. */
+/** True for the system tiers in either API or UI vocabulary. */
 export function isBuiltInAdminRole(role: string | null | undefined): boolean {
   const id = toUiRoleId(role);
   return BUILT_IN_ADMIN_ROLES.some((entry) => entry.id === id);

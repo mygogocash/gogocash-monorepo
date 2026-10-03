@@ -6,14 +6,23 @@ shared by client and server.
 
 ## Roles
 
-`super_admin` › `admin` › `editor` › `viewer` (see `src/lib/rbac/roles.ts`).
+`super_admin` › `admin` › `editor` › `viewer` (see `src/lib/rbac/roles.ts`), plus
+`accountant`, which sits outside the ladder.
 
-| Role          | Access                                                                            |
-| ------------- | --------------------------------------------------------------------------------- |
-| `super_admin` | Everything, including managing admin users & their roles (`adminUsers:manage`).   |
-| `admin`       | All view + all manage **except** managing admin users.                            |
-| `editor`      | View everything; manage content only (brands, banner, coupon, quest, conversion). |
-| `viewer`      | View only.                                                                        |
+| Role          | Access                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `super_admin` | Everything, including managing admin users & their roles (`adminUsers:manage`), except `withdraw:approve`.                              |
+| `admin`       | All view + all manage **except** managing admin users and `withdraw:approve`.                                                           |
+| `accountant`  | View everything (API rank: viewer) + `withdraw:approve`: approves withdrawals and money grants (#3113). Assigned only with Change role. |
+| `editor`      | View everything; manage content only (brands, banner, coupon, quest, conversion).                                                       |
+| `viewer`      | View only.                                                                                                                              |
+
+**Accountant-only approval (#3113, founder decision 2026-10-03).** Super Admin
+and Admin still approve by API rank until the API runs with
+`WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`; from then on only `withdraw:approve`
+holders pass the money-approval routes and everyone else gets a 403 that names
+the Accountant role. The admin cannot see that flag, so approve and mark-paid
+controls stay visible and rely on that 403 (see `knowledge/delivery/kill-switches.md`).
 
 ## Permissions (operator guide)
 
@@ -92,12 +101,12 @@ Full prose for each key is in `permissionCatalog.ts`. Grouped for operators:
 
 #### Money & payouts
 
-| Permission                                              | What it unlocks                                           |
-| ------------------------------------------------------- | --------------------------------------------------------- |
-| `withdraw:view` / `withdraw:manage`                     | Withdraw Management                                       |
-| `withdraw:approve`                                      | Approve/reject payouts (**critical**, partially enforced) |
-| `fee:view` / `fee:manage`                               | Fee structure                                             |
-| `payments:view` / `payments:manage` / `payments:refund` | Commerce payments (catalog_only / partial today)          |
+| Permission                                              | What it unlocks                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------- |
+| `withdraw:view` / `withdraw:manage`                     | Withdraw Management                                         |
+| `withdraw:approve`                                      | Approve payouts and money grants (**critical**; Accountant) |
+| `fee:view` / `fee:manage`                               | Fee structure                                               |
+| `payments:view` / `payments:manage` / `payments:refund` | Commerce payments (catalog_only / partial today)            |
 
 #### Commerce catalog
 

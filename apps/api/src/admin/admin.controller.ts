@@ -91,6 +91,8 @@ import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { RequirePermission } from './permissions.decorator';
+import { MoneyApproval, assertMoneyApprover } from './money-approval';
+import { isSettledWithdrawStatus } from 'src/withdraw/withdraw-status';
 import { requireAdminActor } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
@@ -821,12 +823,19 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('approver')
   @RequirePermission('withdraw:manage')
+  // #3113: the multipart body (and so the status) is parsed after guards run,
+  // so the Accountant-only check for approved/paid happens below, before the
+  // service writes anything. Other statuses keep today's rules.
+  @MoneyApproval('handler')
   @Patch('update-request-withdraw')
   async updateRequestWithdraw(
     @UploadedFile() file: Express.Multer.File,
     @Body() updateAdminDto: UpdateRequestWithdrawDto,
     @Req() req: Request,
   ) {
+    if (isSettledWithdrawStatus(updateAdminDto?.status)) {
+      assertMoneyApprover(req);
+    }
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
