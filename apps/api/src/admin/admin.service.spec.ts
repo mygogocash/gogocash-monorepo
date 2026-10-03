@@ -197,6 +197,9 @@ describe('AdminService', () => {
       findOneAndDelete: jest.fn().mockReturnValue(makeQuery(null)),
     };
     withdrawMethodModel = {
+      // A returned transfer flags the member's saved methods for that account
+      // (#3113); no saved method unless a test arranges one.
+      find: jest.fn().mockReturnValue(makeQuery([])),
       updateMany: jest
         .fn()
         .mockReturnValue(
@@ -2499,7 +2502,17 @@ describe('AdminService', () => {
         withdrawModel.findOneAndUpdate.mockReturnValue(
           makeQuery({ ...row, status: 'returned' }),
         );
-        return { ownerId, row };
+        // The member saved the returned account as a payout method.
+        const methodId = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            {
+              _id: methodId,
+              account_no: (row as { account_number?: unknown }).account_number,
+            },
+          ]),
+        );
+        return { ownerId, row, methodId };
       };
 
       const returnTransfer = (
@@ -2716,13 +2729,13 @@ describe('AdminService', () => {
 
       it('given the returned account is a saved payout method > then that method is flagged for the member to fix', async () => {
         const id = new Types.ObjectId().toString();
-        const { ownerId } = arrangeReturnable({ id });
+        const { ownerId, methodId } = arrangeReturnable({ id });
 
         await returnTransfer(id);
 
         expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
         expect(withdrawMethodModel.updateMany).toHaveBeenCalledWith(
-          { user_id: ownerId, account_no: '1234567890' },
+          { _id: { $in: [methodId] }, user_id: ownerId },
           {
             $set: {
               needs_update_at: expect.any(Date),
@@ -2730,6 +2743,67 @@ describe('AdminService', () => {
             },
           },
           { session },
+        );
+      });
+
+      // A legacy saved method can hold the number with the separators the
+      // member typed. It is the same account, so it is flagged too; another
+      // account is not.
+      it('given the saved method holds the returned number with separators > then it is flagged and an unrelated method is not', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({ id });
+        const sameAccount = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            { _id: sameAccount, account_no: '123-456 7890' },
+            { _id: new Types.ObjectId(), account_no: '9999999999' },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        const [findFilter] = withdrawMethodModel.find.mock.calls[0];
+        expect(findFilter).toEqual({ user_id: ownerId });
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        const [filter] = withdrawMethodModel.updateMany.mock.calls[0];
+        expect(filter).toEqual({
+          _id: { $in: [sameAccount] },
+          user_id: ownerId,
+        });
+      });
+
+      // A companion carries no correction ask and is returned only with its
+      // parent. Recording it alone would release the MyCashback half while
+      // the parent stays approved, so that money could be withdrawn twice.
+      it('given a MyCashback companion row > then returned is refused on it alone, nothing is written, and the uploaded evidence is deleted', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: {
+            parent_withdraw_id: new Types.ObjectId(),
+            coupon_id: new Types.ObjectId(),
+          },
+        });
+
+        await expect(returnTransfer(id)).rejects.toMatchObject({
+          status: 409,
+          message:
+            'Record the return on the main withdrawal; the MyCashback half comes back with it.',
+        });
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+        expect(
+          withdrawFeeCouponRedemptionModel.findOneAndDelete,
+        ).not.toHaveBeenCalled();
+        expect(
+          goGoPassBenefitRedemptionModel.findOneAndDelete,
+        ).not.toHaveBeenCalled();
+        expect(withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+        expect(telemetry.notifyWithdrawTransition).not.toHaveBeenCalled();
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          uploadedEvidence,
         );
       });
 
@@ -2895,6 +2969,33 @@ describe('AdminService', () => {
         });
 
         expect(telemetry.notifyWithdrawTransition).toHaveBeenCalledTimes(1);
+        // The released half never reached the bank, so it is not part of what
+        // came back: GGC 100 - fee 20, without the rejected 40.
+        expect(
+          telemetry.notifyWithdrawTransition.mock.calls[0][1],
+        ).toMatchObject({ amount_net: 80 });
+      });
+
+      it('given a MyCashback half that came back with the parent > then the notice amount includes it', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: { mycashback_companion_amount: 40 },
+          companions: [
+            {
+              amount_net: 40,
+              amount_total: 40,
+              status: 'approved',
+              mycashback_voided_at: null,
+            },
+          ],
+        });
+
+        await returnTransfer(id);
+
+        expect(
+          telemetry.notifyWithdrawTransition.mock.calls[0][1],
+        ).toMatchObject({ amount_net: 120 });
       });
     });
 

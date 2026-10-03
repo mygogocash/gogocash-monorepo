@@ -300,6 +300,12 @@ describe("withdraw modal > transfer returned", () => {
       "approved crypto",
       { status: "approved", slip_file: "s.png", method: "minipay_manual" },
     ],
+    // The MyCashback half comes back only with its main withdrawal; the API
+    // refuses it on its own.
+    [
+      "MyCashback half",
+      { status: "approved", slip_file: "s.png", parent_withdraw_id: "w_0" },
+    ],
   ])("does not offer it on a %s request", (_label, overrides) => {
     render(<Harness row={rowWith(overrides)} />);
 

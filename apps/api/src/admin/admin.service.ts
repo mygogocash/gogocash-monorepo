@@ -65,6 +65,10 @@ import {
 } from 'src/withdraw/withdraw-status';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
+  payoutAccountKey,
+  payoutMethodIdsForAccounts,
+} from 'src/withdraw/withdraw-returned';
+import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
@@ -813,6 +817,17 @@ export class AdminService {
           );
         }
 
+        // #3113: a MyCashback companion comes back only with its parent.
+        // Returned on its own it would release the MyCashback half while the
+        // parent stays approved and reserved, so that money could become
+        // withdrawable a second time. Refused before any write; the catch
+        // below deletes the uploaded evidence.
+        if (nextStatus === WITHDRAW_RETURNED && existing.parent_withdraw_id) {
+          throw new ConflictException(
+            'Record the return on the main withdrawal; the MyCashback half comes back with it.',
+          );
+        }
+
         previousStatus = String(existing.status).trim().toLowerCase();
         if (existing.withdraw_mode === 'manual' && nextStatus === 'approved') {
           throw new ConflictException(
@@ -882,10 +897,16 @@ export class AdminService {
             .session(session)
             .lean()
             .exec()) as DualPayoutCompanionRow[];
-          liveCompanionAmountTotal = liveCompanions.reduce(
-            (sum, row) => sum + (Number(row.amount_total) || 0),
-            0,
-          );
+          // A return brings back only the halves that move with the parent;
+          // a half already released never reached the bank, so it is not in
+          // the amount the member is told came back.
+          liveCompanionAmountTotal = liveCompanions
+            .filter(
+              (row) =>
+                nextStatus !== WITHDRAW_RETURNED ||
+                canonicalWithdrawStatus(row.status) === previousStatus,
+            )
+            .reduce((sum, row) => sum + (Number(row.amount_total) || 0), 0);
           const ready = evaluateDualPayoutSettlement({
             expectedCompanionAmount: existing.mycashback_companion_amount,
             companions: liveCompanions,
@@ -1205,31 +1226,42 @@ export class AdminService {
           );
         }
 
+        const returnedAccountKey = payoutAccountKey(existing.account_number);
         if (
           statusChanged &&
           nextStatus === WITHDRAW_RETURNED &&
           this.withdrawMethodModel &&
-          existing.account_number
+          returnedAccountKey
         ) {
           // The member must fix the account the bank refused before using it
-          // again: flag every saved method for it. Cleared by the member's
-          // correction (WithdrawService.correctPayoutDetails).
-          const flagged = await this.withdrawMethodModel
-            .updateMany(
-              {
-                user_id: existing.user_id,
-                account_no: existing.account_number,
-              },
-              {
-                $set: {
-                  needs_update_at: new Date(),
-                  needs_update_reason: 'transfer_returned',
+          // again: flag every saved method for it. Matched on the account
+          // digits, since a method can hold the number with the separators
+          // the member typed. Cleared by the member's correction
+          // (WithdrawService.correctPayoutDetails or the method editor).
+          const savedMethods = (await this.withdrawMethodModel
+            .find({ user_id: existing.user_id }, { account_no: 1 })
+            .session(session)
+            .lean()
+            .exec()) as Array<{ _id: Types.ObjectId; account_no?: unknown }>;
+          const methodIds = payoutMethodIdsForAccounts(
+            savedMethods,
+            new Set([returnedAccountKey]),
+          );
+          if (methodIds.length > 0) {
+            const flagged = await this.withdrawMethodModel
+              .updateMany(
+                { _id: { $in: methodIds }, user_id: existing.user_id },
+                {
+                  $set: {
+                    needs_update_at: new Date(),
+                    needs_update_reason: 'transfer_returned',
+                  },
                 },
-              },
-              { session },
-            )
-            .exec();
-          payoutMethodsFlagged = Number(flagged.modifiedCount ?? 0);
+                { session },
+              )
+              .exec();
+            payoutMethodsFlagged = Number(flagged.modifiedCount ?? 0);
+          }
         }
 
         if (slipChanged && slipFile) {

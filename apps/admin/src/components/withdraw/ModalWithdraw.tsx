@@ -180,9 +180,11 @@ const ModalWithdraw = ({
   ).trim();
   const returnFixedAt = (openModal as DataWithdrawsList)?.return_fixed_at;
   // Only a confirmed bank transfer can come back (the API refuses the rest).
+  // A MyCashback half is returned with its main withdrawal, never alone.
   const canRecordReturn =
     recordStatus === "approved" &&
-    (openModal as DataWithdrawsList)?.method === "bank_transfer";
+    (openModal as DataWithdrawsList)?.method === "bank_transfer" &&
+    !(openModal as DataWithdrawsList)?.parent_withdraw_id;
 
   const withdrawRow =
     typeof openModal === "object" && openModal
