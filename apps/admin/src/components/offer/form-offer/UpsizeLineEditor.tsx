@@ -1,6 +1,10 @@
 import Input from "../../form/input/InputField";
 import Switch from "../../form/switch/Switch";
-import { netCommissionFromRaw } from "@/lib/productTypeCommission";
+import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
+  netCommissionFromRaw,
+} from "@/lib/productTypeCommission";
 import {
   COMMISSION_MODE_TOGGLE_ACTIVE,
   COMMISSION_MODE_TOGGLE_INACTIVE,
@@ -296,8 +300,9 @@ export function UpsizeLineEditor({ model }: { model: OfferFormModel }) {
                           <div className="min-w-0 flex-1">
                             <Input
                               type="text"
-                              placeholder="Amount"
-                              ariaLabel={`Amount for ${row.name.trim()}`}
+                              placeholder={cashMemberAmountLabel(feePercent)}
+                              ariaLabel={`${cashMemberAmountLabel(feePercent)} for ${row.name.trim()}`}
+                              title={cashMemberAmountHint(feePercent)}
                               value={row.amount ?? ""}
                               onChange={(e) =>
                                 updateUpsizeDraft({

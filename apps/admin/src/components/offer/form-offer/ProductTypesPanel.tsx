@@ -1,6 +1,10 @@
 import Input from "../../form/input/InputField";
 import ProductTypeTable from "../ProductTypeTable";
-import { netCommissionFromRaw } from "@/lib/productTypeCommission";
+import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
+  netCommissionFromRaw,
+} from "@/lib/productTypeCommission";
 import {
   OFFER_FORM_SECTION_SCROLL_CLASS,
   COMMISSION_MODE_TOGGLE_ACTIVE,
@@ -221,9 +225,9 @@ export function ProductTypesPanel({ model }: { model: OfferFormModel }) {
                         <Input
                           id="offer-pt-draft-amount"
                           type="text"
-                          placeholder="Amount"
-                          ariaLabel="Amount"
-                          title="Amount"
+                          placeholder={cashMemberAmountLabel(feePercent)}
+                          ariaLabel={cashMemberAmountLabel(feePercent)}
+                          title={cashMemberAmountLabel(feePercent)}
                           value={productTypeDraft.amount}
                           onChange={(e) =>
                             setProductTypeDraft((d) => ({
@@ -259,6 +263,11 @@ export function ProductTypesPanel({ model }: { model: OfferFormModel }) {
                   )}
                 </div>
               </div>
+              {productTypeDraft.pay_in === "cash" ? (
+                <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                  {cashMemberAmountHint(feePercent)}
+                </p>
+              ) : null}
             </>
           ) : (
             <div>
