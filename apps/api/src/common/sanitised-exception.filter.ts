@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
+import { OFFER_DELETE_BLOCKED } from '../offer/offer-delete-guard';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import { solanaWithdrawErrorExtras } from './solana-withdraw-error-extras';
 import {
@@ -141,6 +142,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
   // `tracked_status` that alone rides with it. Nothing else passes.
   ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  // Programme delete refused because it has orders, taps or claims (#3112):
+  // the admin offers "Switch off" on this code. Only the code passes; the
+  // message names what the programme has.
+  OFFER_DELETE_BLOCKED,
   // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
   // branch on these codes. Each code also carries the validated extras its
   // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only
