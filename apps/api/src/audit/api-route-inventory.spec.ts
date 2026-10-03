@@ -640,6 +640,11 @@ describe('API route inventory', () => {
     //   total, +1 role_gated), `support` with brands:manage like DELETE
     //   /brand/{id}. Read only: it warns that a brand emptied by a grouping
     //   move can no longer be restored exactly by that grouping's Undo.
+    // 2026-10-04: #3130 slice C adds UntaggedOrdersAdminController (+1
+    //   controller) with GET /admin/untagged-orders/weekly (+1 path, +1
+    //   total, +1 role_gated) — `viewer`, HQ-only in the controller. Counts
+    //   of orders with no member tag per shop per Bangkok ISO week; no order
+    //   number, no member id. Read only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -649,12 +654,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 622,
-      controllers: 101,
-      paths: 538,
+      total: 623,
+      controllers: 102,
+      paths: 539,
       public: 96,
       authenticated: 136,
-      role_gated: 383,
+      role_gated: 384,
       partner_scoped: 1,
       internal: 6,
     });
@@ -697,6 +702,18 @@ describe('API route inventory', () => {
         roles: [role],
       });
     }
+  });
+
+  // #3130 slice C: the untagged-order weekly counts are a `viewer` read;
+  // the controller refuses anyone below head office.
+  it('classifies the untagged-orders weekly route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/untagged-orders/weekly'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #3123: the Solana allowlist writes (contract v0 §7.3) are `superadmin`

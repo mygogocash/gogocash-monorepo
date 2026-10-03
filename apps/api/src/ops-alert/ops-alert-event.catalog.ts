@@ -29,6 +29,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.conversion.untagged_orders',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -117,6 +118,11 @@ export interface OpsAlertVars {
   readonly unresolved?: string;
   /** The configured limit a count went past, e.g. the D8 coupons-per-day alert. */
   readonly threshold?: string;
+  /**
+   * #3130 — the Bangkok ISO week a weekly count covers, pre-formatted, e.g.
+   * `28-09-2026 to 04-10-2026`.
+   */
+  readonly week?: string;
   /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
@@ -908,6 +914,48 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // repeated on every row.
     tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3130 slice C. Raised by `UntaggedOrdersWeeklyService` when a shop has at
+   * least `UNTAGGED_ORDER_WEEKLY_THRESHOLD` (default 5) orders with no member
+   * tag in one Bangkok ISO week. One email per week per set of shops listed.
+   *
+   * Counts and shop names only: no order number, no member, no tag value. The
+   * member's own recovery path is the missing-order claim, matched by order
+   * number (#3108), so nothing here needs to identify an order.
+   */
+  'ops.conversion.untagged_orders': {
+    key: 'ops.conversion.untagged_orders',
+    label: 'Orders with no member tag over the weekly level (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const threshold = vars.threshold?.trim();
+      return count && threshold
+        ? `${count} shop(s) had ${threshold} or more orders with no member tag in one week`
+        : 'Shops reached the weekly alert level for orders with no member tag';
+    },
+    lines: () => [
+      'These orders reached the shop without a member tag, so the shop pays GoGoCash and no member gets the cashback.',
+      'A sudden rise usually means a shopping link is going out without the tag.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Week (Bangkok)', vars.week),
+      ...optionalRow(
+        'Alert level',
+        vars.threshold?.trim()
+          ? `${vars.threshold.trim()} untagged orders per shop per week`
+          : undefined,
+      ),
+    ],
+    tableHeader: ['Partner', 'Shop', 'Untagged orders', 'Week before'],
+    closingLines: () => [
+      'Check that every shopping link for these shops carries the member tag. A member who bought through one can still get their cashback with a missing-order claim.',
+    ],
+    cta: () => ({
+      label: 'Open untagged orders',
+      href: adminUrl('/conversion/untagged'),
+    }),
   },
   /**
    * The dead man's switch for the scheduler.
