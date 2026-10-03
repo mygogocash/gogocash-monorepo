@@ -102,12 +102,16 @@
       ]
     },
     "affiliate_mint_reservations": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:5a0a03811a5821379b950183f1db2b184cc39eb0ad7b0e392b841acb83fb760c"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:f004c8fbcc52a045737a31ba17c2ffe612d31df67b912cbcf1a7346833d95c0a"
         }
       ]
     },
@@ -222,22 +226,30 @@
       ]
     },
     "campaign_inbox_cursors": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:aa9f03e7b1b65ab002a01cb3c1823a3a76198100f65cc8ef03e881ea9d72e914"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:5f2d117664f5521d05e2ef8d87d87fbc16c4eded4e8e227d6333d45376c29ade"
         }
       ]
     },
     "campaign_inbox_items": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:bb2e6d3c70fa27abf157e6fa195c07bdca89f6bd717df43509d49dc6356c9061"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:82b9398a511b2b14e9f989c354980ab45f5f9c16f71a337ed8e4cd255405893f"
         }
       ]
     },
@@ -322,12 +334,16 @@
       ]
     },
     "commerce_orders": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:7355f870ea3290f563665b4c1ddbd1e1edac05e2d0252da2b7acb1dd69e3c420"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:563f01803e77dc4c4f930c8cb220eeb6ffaa80b8aa34259c896bf7fe7c921d79"
         }
       ]
     },
@@ -352,12 +368,16 @@
       ]
     },
     "conversions": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:fd9c67b6660fb68e7e3504d4d7d26118197ebb5b212f1fcebe9547f6bfab1bb3"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:f117cdb981e39ce511188330918ef645dd55ef27b8761b3d3f2130342bfd7c73"
         }
       ]
     },
@@ -412,12 +432,16 @@
       ]
     },
     "daily_checkins": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:c05958c4e976988a6907669548c479bfe02bd344e8f58f2560a9f1ca4667f293"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:d0285e4c5795e646d7ceb62f43069bf05cbb96126baf4691ccabd9dbedee2986"
         }
       ]
     },
@@ -432,12 +456,16 @@
       ]
     },
     "deeplinks": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:fa4d34af2e94162ce756449037fab2c4089799efb21932dcd3d67df532f9bac8"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:93a270beb04022d7d8f8478cbf03a215089ab72d952ca51ada677a50c5afc0ab"
         }
       ]
     },
@@ -482,12 +510,16 @@
       ]
     },
     "favoriteoffers": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:ed9573133761875ef38253d746bb033f9565cd804e19e743c5c1648bd3b321fd"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:8ba9b67031c82776e88672d89813ef46e438500ad12ee72894818484eae5668f"
         }
       ]
     },
@@ -552,22 +584,30 @@
       ]
     },
     "gogopass_billing_events": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:4b7c97db4d24822cb0b4ff1027f151c732c0d2cb4d5c5fd045f1baa101e63049"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:0d77fc5efafeceb0a5033388ebed4bd5180c984b90ad98eed4b6662e0e083f19"
         }
       ]
     },
     "gogopass_enrollment_permits": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:b40323863353909e825e1151bdb78574a4d0ac02c0f6727ca10ab8fe69800857"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:5ddbd1cbd01d8891a3173f703196745da8efab95c7890d7bf0b9581bdd8efa49"
         }
       ]
     },
@@ -592,12 +632,16 @@
       ]
     },
     "gogosense_activation_events": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:114c7b8921629bfa71fbdfd14f774b15355ed2911851eb4e40548a836f0eceed"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:edae4d432c02be9aa83019c9c03aae163f5600d290e96bfc508b93008e1c185c"
         }
       ]
     },
@@ -632,12 +676,16 @@
       ]
     },
     "gogosense_user_settings": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:8a46e110abfb4cc8cf0dd75a00013f762789c8061f6b5fd7844308db987b681d"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:b13bdc1f5f85cfecb758ac7434cc1c06af05afa61e7c9cce856e93c8ac1f29cb"
         }
       ]
     },
@@ -762,12 +810,16 @@
       ]
     },
     "memberships": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:41b82b46bd450501595a69c9b8dfcae084d2f72d0b00b8a9e4847b82dbe2265b"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:0899c6aebecfe3a6e5ff231698c381c77a1471316575c59c2e405f6302f44c1f"
         }
       ]
     },
@@ -792,12 +844,16 @@
       ]
     },
     "missionorders": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:dae0ec610002712c99324b14d6f959d97fff92c7bd2bb3b3452239f820e9d72c"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:d3669f19491f02d5aad0926f026c8850d25bf10c33806f276bd9f9777c6cb455"
         }
       ]
     },
@@ -932,32 +988,44 @@
       ]
     },
     "play_integrity_challenges": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:b8bddff47d41686f4c7f4520bf372169d38987bd302e17bd7c18026643a70885"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:59be8842c3bd43c27331ba1bf0b830f92de029e9a7d3cfbf91cfab123ffc147d"
         }
       ]
     },
     "play_integrity_verdicts": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:17da8a6e017198501afb683db1a067bcbd2819b2e57fe547bae53f7dabd65989"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:e5f3455f35f301ece108f909c87952fc4c0259a66fea178e6f6b5367d0536324"
         }
       ]
     },
     "points": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:8d8ec3a7c656b1809005a77acd0e66216c74dd879c4c45719448803d66198d09"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:804ab3e5b544a78eaaea7186cd51ee8f869811064134594125589600e7a75ac8"
         }
       ]
     },
@@ -1272,12 +1340,16 @@
       ]
     },
     "quest_task_progress": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:588e53b732d139ff77a0dc8238aaba081b157d205e070459865bd384589b4a2d"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:ad6ea894eb326c0f2f217f75a1d34d6b25173b717ebaad41e58f5177e3358b08"
         }
       ]
     },
@@ -1362,12 +1434,16 @@
       ]
     },
     "referralpayouts": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:fa767c0a5d3bb30a2001ad0805d12b7f3d9451c44b4e690f8646174048fddfcf"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:d87cb54606f241c600db8ac29c3bc77175863f6262637aed8c75e998e6cdb14d"
         }
       ]
     },
@@ -1492,12 +1568,16 @@
       ]
     },
     "socialrewards": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:769dfd6e54db509e81aaa2de4e1a8132f227a5f0b7398bf4036b933117822d9a"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:9f277ba506b5c3944f4e40c051ce81844c73e6c4836a516f919f0d4d233f6866"
         }
       ]
     },
@@ -1572,12 +1652,16 @@
       ]
     },
     "spend_categories": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:7b3e48b560d9a3ab4f5dc62bd741b1c86d1b549cd0dde0a3c101101686eca6d8"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:3bc2092f734b1f5a7fd74bffa59f1e09345e470cd902b9ab943854228a3a42ca"
         }
       ]
     },
@@ -1592,22 +1676,30 @@
       ]
     },
     "spend_txs": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:6011ba77cf3b22d1e4696e18de2f5ff614111d736679577d0eb905581ee79bdc"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:25ca1a6abbdac8a4015a5644bbe3e28e7481399b34045acf28facfc808c349ca"
         }
       ]
     },
     "spend_wallets": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:87df7c171e7bdcff6a6d529dbc7eba36337c59fd8ce77adb25a43994b75b0d53"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:e47fceac5bb60a66a78792c45653b8f24a5c6ab54b15a9b55cceefa628e021c9"
         }
       ]
     },
@@ -1682,22 +1774,30 @@
       ]
     },
     "support_messages": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:0b9a6f5949ecf2e5d8b91d6b510185f24e9d1c56f1231cf4ebb43369ff3341c2"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:11368f1007d43600ba900bb8bae0ec76b1fff3e7d863474753a2571622661e30"
         }
       ]
     },
     "support_threads": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:b6767b739ff860d8a4c9d3ef71db01bf440fef648598df10170cb5bd716962d0"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:73f4a92cae7559e18c77b48a63e09b930176ddf149b1f692fb1b4658c3c90698"
         }
       ]
     },
@@ -1712,22 +1812,30 @@
       ]
     },
     "terms_acceptances": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:d82872f4735ddfa091b339f3665dab45b682c87c73605e00125aa2fb4ea2b20b"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:afb2386ee25712a3e07ba6c37b1a6d2aa7e8124be4ac731ad5c2f180783aea57"
         }
       ]
     },
     "terms_decisions": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:8f524451aacf81c71232771ef4e58bc52946965e998e9347fd463f4f892a6e03"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:1a7ea2cc0cd4d5a9c4a904754556ce654004663628fc618f51304743c937d6f3"
         }
       ]
     },
@@ -1782,32 +1890,44 @@
       ]
     },
     "usermycashbacks": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:6e438675b1963cfca2acbef3f03b8c1a8026bf65f93d25f15f456b2db960bde7"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:2959cb6948128964754b8278a7d762e92f922b8d0f5c43c76f92ad8dec067ce6"
         }
       ]
     },
     "users": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:2ae65e85ed704d0595dccf65453d5277bc546cbe79bc525950737028e7c47871"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:d20d26666f64c20d01bef293c0df74315468ea095ba52c1c278de35013b6f5a9"
         }
       ]
     },
     "walletadjustments": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:e77ddef02b0c4a7d1b67745e6944e07db27961affc7c7822e3e21907000222d3"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:de4dd4a5581485db33cca94e9c0af6d8d49b31be1c24dfcd9159af75d08755b3"
         }
       ]
     },
@@ -1822,12 +1942,16 @@
       ]
     },
     "withdraw_fee_coupons": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:c6ae6303d65532428622be7f708d4005872c94599f9ec2bb098e6107ae84e9a1"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:d6cd74b8757b8eb5b8133325044dd195b073b413f3e0298a85646efea2074c21"
         }
       ]
     },
@@ -1842,17 +1966,21 @@
       ]
     },
     "withdrawmethods": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:bf9a8a2161d005c768219be63b5e9ccfdf213b376a3535b5cc3d07afbd5cb665"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:414f02a2aafe7209c483e4cb2b324e21bb4fbe0388e087b2830b22910b526cf0"
         }
       ]
     },
     "withdraws": {
-      "contract_version": 2,
+      "contract_version": 3,
       "transform_version": 0,
       "history": [
         {
@@ -1862,6 +1990,10 @@
         {
           "contract_version": 2,
           "fingerprint": "sha256:2ac6f839496a78e05d3031351242e4fa5c3db46cddf2a54166aa0d28018be971"
+        },
+        {
+          "contract_version": 3,
+          "fingerprint": "sha256:55776ea1a57c39382468194e61435b576818f0cdc96ae22db39b1b415a1f4ccd"
         }
       ]
     }

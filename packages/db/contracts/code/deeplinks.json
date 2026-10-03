@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -32,6 +32,16 @@
       "file": "apps/api/src/involve/schemas/deeplink.schema.ts",
       "symbol": "DeeplinkSchema",
       "kind": "createForClass"
+    },
+    {
+      "file": "apps/api/src/migration/parity/gather-for-user-raw.ts",
+      "symbol": "'deeplinks'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/read-only-source.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
     },
     {
       "file": "scripts/reconcile-affiliate-mint-reservations.cjs",

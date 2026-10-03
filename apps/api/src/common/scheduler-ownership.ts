@@ -18,6 +18,18 @@
  * `solana_sender` (contract v0 §9.6) is the env half of the Solana sender's
  * gates (§9 table), with `(invalid)` when either Solana switch holds a value
  * its exact-match gate does not name.
+ *
+ * The cutover tail (#3011, migration plan §9.3 and §9.4) follows it:
+ * - `watchdog` is the scheduler heartbeat watchdog and healthy digest, which
+ *   stop only on the literal `false`, so `FALSE` reads `on(invalid)`;
+ * - `maintenance` is the maintenance guard, which starts only on the literal
+ *   `1`, so `true` reads `off(invalid)`. The worker serves no requests, so
+ *   there it reports the switch, not a running guard;
+ * - `db_backend` is always `mongo`, because nothing reads `DB_BACKEND` yet;
+ *   any other value, `postgres` included, reads `mongo(invalid)` until the
+ *   flip wires it.
+ * The freeze's PASS reads the all-off line (§9.3); the flip reads
+ * `maintenance=` and `db_backend=` (§9.4 T+50).
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
@@ -25,6 +37,7 @@ import { isReferralBonusEnabled } from '../point/referral-bonus';
 import { referralReconcileMode } from '../user/referral-reconcile-gate';
 import { isReferralViewTrackingEnabled } from '../user/referral-view-id';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
+import { readMaintenanceMode } from './maintenance-mode';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
   isWithdrawalRequestsEnabled,
@@ -47,6 +60,16 @@ function isExactSwitchSpelling(raw: string | undefined): boolean {
   return (
     raw === undefined || raw.trim() === '' || raw === 'true' || raw === 'false'
   );
+}
+
+/** The maintenance guard's exact spellings: `1` turns it on, `0` is off. */
+function isMaintenanceSpelling(raw: string | undefined): boolean {
+  return raw === undefined || raw.trim() === '' || raw === '1' || raw === '0';
+}
+
+/** `mongo` is the only backend there is until the flip wires DB_BACKEND. */
+function isDbBackendSpelling(raw: string | undefined): boolean {
+  return raw === undefined || raw.trim() === '' || raw === 'mongo';
 }
 
 /**
@@ -164,6 +187,21 @@ export function describeSchedulerOwnership(
     isExactSwitchSpelling(env.SOLANA_WITHDRAW_SENDER_ENABLED)
       ? solanaSenderState
       : `${solanaSenderState}(invalid)`;
+  // The cutover tail. Each reads only the injected env and renders the state
+  // its gate resolves to, with `(invalid)` for a spelling the gate ignores.
+  const watchdogRaw = env.SCHEDULER_WATCHDOG_ENABLED;
+  const watchdogState = onOff(watchdogRaw !== 'false');
+  const watchdog = isExactSwitchSpelling(watchdogRaw)
+    ? watchdogState
+    : `${watchdogState}(invalid)`;
+  const maintenanceRaw = env.MAINTENANCE_MODE_ENABLED;
+  const maintenanceState = onOff(readMaintenanceMode(env).enabled);
+  const maintenance = isMaintenanceSpelling(maintenanceRaw)
+    ? maintenanceState
+    : `${maintenanceState}(invalid)`;
+  const dbBackend = isDbBackendSpelling(env.DB_BACKEND)
+    ? 'mongo'
+    : 'mongo(invalid)';
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -175,11 +213,14 @@ export function describeSchedulerOwnership(
     `withdrawal_settlements=${onOff(withdrawalSettlements)} ` +
     `person_profile_sync=${onOff(personProfileSync)} ` +
     `revenuecat_refresh=${onOff(revenueCatRefresh)} ` +
-    `tracking_liveness_probes=${onOff(isTrackingLivenessProbesEnabled(env.TRACKING_LIVENESS_PROBES_ENABLED))} ` +
+    `tracking_liveness_probes=${onOff(isTrackingLivenessProbesEnabled(env.TRACKING_LIVENESS_PROBES_ENABLED ?? ''))} ` +
     `referral_bonus=${referralBonus} ` +
     `referral_view_tracking=${referralViewTracking} ` +
     `referral_reconcile=${referralReconcile} ` +
     `purchase_payout_repair=${purchasePayoutRepair} ` +
-    `solana_sender=${solanaSender}`
+    `solana_sender=${solanaSender} ` +
+    `watchdog=${watchdog} ` +
+    `maintenance=${maintenance} ` +
+    `db_backend=${dbBackend}`
   );
 }
