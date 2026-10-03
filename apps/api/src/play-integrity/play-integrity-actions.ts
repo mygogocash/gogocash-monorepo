@@ -15,6 +15,9 @@ export const PLAY_INTEGRITY_ACTIONS = [
   'withdraw.method_create',
   'withdraw.method_update',
   'withdraw.payout_details',
+  // #2988 — the Solana USDC submit (contract v0 §7.1). Always used with
+  // tokenOptional: a dApp Store build can never be Play-recognised.
+  'withdraw.solana_submit',
 ] as const;
 
 export type PlayIntegrityActionName = (typeof PLAY_INTEGRITY_ACTIONS)[number];

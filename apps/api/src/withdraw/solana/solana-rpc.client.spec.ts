@@ -338,3 +338,112 @@ describe('createSolanaRpcClient', () => {
     });
   });
 });
+
+// #2988 — the challenge's chain reads (contract v0 §7.1 steps 5 and 6): raw
+// accounts at `confirmed`, decoded by the rail, never a best-effort parse.
+describe('createSolanaRpcClient getMultipleAccounts', () => {
+  const VAULT = 'GhFLZ5Fk7rRaz4ZyCyFz7bEqUfK3UrwLB2PoAYoC6gAF';
+  const OWNER = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+
+  it('asks for base64 at the given commitment and returns owner, lamports and bytes; null stays null', async () => {
+    const data = Buffer.from([1, 2, 3, 4]).toString('base64');
+    const { fetch, calls } = fakeFetch(
+      ok({
+        context: { slot: 42 },
+        value: [
+          {
+            data: [data, 'base64'],
+            executable: false,
+            lamports: 2039280,
+            owner: OWNER,
+            rentEpoch: 0,
+            space: 4,
+          },
+          null,
+        ],
+      }),
+    );
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, { fetch });
+
+    const accounts = await rpc.getMultipleAccounts(
+      [VAULT, PROGRAM],
+      'confirmed',
+    );
+
+    expect(JSON.parse(String(calls[0][1].body))).toMatchObject({
+      method: 'getMultipleAccounts',
+      params: [
+        [VAULT, PROGRAM],
+        { encoding: 'base64', commitment: 'confirmed' },
+      ],
+    });
+    expect(accounts).toHaveLength(2);
+    expect(accounts[0]).toEqual({
+      owner: OWNER,
+      executable: false,
+      lamports: 2039280n,
+      data: new Uint8Array([1, 2, 3, 4]),
+    });
+    expect(accounts[1]).toBeNull();
+  });
+
+  it.each([
+    [
+      'a value list of the wrong length',
+      { context: { slot: 1 }, value: [null] },
+    ],
+    ['a missing value list', { context: { slot: 1 } }],
+    [
+      'a non-base58 owner',
+      {
+        context: { slot: 1 },
+        value: [
+          {
+            data: ['AA==', 'base64'],
+            executable: false,
+            lamports: 1,
+            owner: 'not base58!',
+          },
+          null,
+        ],
+      },
+    ],
+    [
+      'unsafe lamports',
+      {
+        context: { slot: 1 },
+        value: [
+          {
+            data: ['AA==', 'base64'],
+            executable: false,
+            lamports: 2 ** 60,
+            owner: OWNER,
+          },
+          null,
+        ],
+      },
+    ],
+    [
+      'non-base64 data',
+      {
+        context: { slot: 1 },
+        value: [
+          {
+            data: ['%%%', 'base64'],
+            executable: false,
+            lamports: 1,
+            owner: OWNER,
+          },
+          null,
+        ],
+      },
+    ],
+  ])('rejects %s as malformed', async (_label, result) => {
+    const { fetch } = fakeFetch(ok(result));
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, { fetch });
+    const error = await rpcError(
+      rpc.getMultipleAccounts([VAULT, PROGRAM], 'confirmed'),
+    );
+    expect(error.kind).toBe('malformed');
+  });
+});

@@ -622,6 +622,12 @@ describe('API route inventory', () => {
     //   `superadmin` with no catalog permission (contract v0 §7.3). Who may
     //   withdraw USDC at all; every change is audited in the same
     //   transaction and alerted. Reachable while the rail is off.
+    // 2026-10-03: #2988 adds SolanaWithdrawController (+1 controller) at
+    //   /withdraw/solana with GET /config, POST /challenge, POST
+    //   /withdrawals and GET /withdrawals/{id} (+4 paths, +4 total, +4
+    //   authenticated): member routes, Firebase + terms + rate limit, Play
+    //   Integrity last on the submit (contract v0 §7.1). With the rail off
+    //   they answer "disabled".
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -631,11 +637,11 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 621,
-      controllers: 101,
-      paths: 537,
+      total: 625,
+      controllers: 102,
+      paths: 541,
       public: 96,
-      authenticated: 136,
+      authenticated: 140,
       role_gated: 382,
       partner_scoped: 1,
       internal: 6,
@@ -692,6 +698,32 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: ['AuthAdminGuard', 'RolesGuard'],
         roles: ['superadmin'],
+      });
+    }
+  });
+
+  // #2988: the Solana member routes (contract v0 §7.1) are member-only, with
+  // Play Integrity last on the submit.
+  it('classifies the Solana member routes', () => {
+    const member = [
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ];
+    for (const [method, path, guards] of [
+      ['GET', '/withdraw/solana/config', member],
+      ['POST', '/withdraw/solana/challenge', member],
+      [
+        'POST',
+        '/withdraw/solana/withdrawals',
+        [...member, 'PlayIntegrityGuard'],
+      ],
+      ['GET', '/withdraw/solana/withdrawals/{id}', member],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards,
+        roles: [],
       });
     }
   });

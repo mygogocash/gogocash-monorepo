@@ -32,7 +32,8 @@ export type PlayIntegrityAction =
   | "withdraw.bank_transfer"
   | "withdraw.method_create"
   | "withdraw.method_update"
-  | "withdraw.payout_details";
+  | "withdraw.payout_details"
+  | "withdraw.solana_submit";
 
 export type PlayIntegrityChallengeRequest = {
   action: PlayIntegrityAction;

@@ -29,6 +29,7 @@ function makeService(options?: {
   playIntegrity?: { gatherForUser: jest.Mock };
   dailyCheckin?: { gatherForUser: jest.Mock };
   campaignInbox?: { gatherForUser: jest.Mock };
+  withdrawRows?: Record<string, unknown>[];
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -84,7 +85,9 @@ function makeService(options?: {
   const withdrawMethodModel = makeFindLean([
     { account_no: '001', user_id: USER_ID },
   ]);
-  const withdrawModel = makeFindLean([{ amount: 5, user_id: USER_ID }]);
+  const withdrawModel = makeFindLean(
+    options?.withdrawRows ?? [{ amount: 5, user_id: USER_ID }],
+  );
   const favoriteOfferModel = makeFindLean([
     { offer_id: 'o1', user_id: USER_ID },
   ]);
@@ -725,6 +728,74 @@ describe('PdpaGatherService', () => {
         user_id: USER_ID,
       });
     });
+  });
+});
+
+/**
+ * #2988 — a Solana USDC withdrawal carries the member's own consent evidence,
+ * and also operational internals: the sender lease, hold and review reasons
+ * (contract v0 §7.1: "No hold or review reason is returned to the member"),
+ * staff release evidence and each attempt's fully signed wire bytes. The
+ * export keeps the former and drops the latter; other lanes' rows are
+ * unchanged.
+ */
+describe('PdpaGatherService > Solana USDC withdrawals', () => {
+  const SIGNATURE =
+    '5EMWeLtCM3Bofpf5DHDq3fKbgWPk2C4SZYFq6vCkPd4kYXWJWeePWvJyvJ3yfrC1tSEGMNcPDiRdUHD4RVYfg5Ru';
+  const bankRow = { amount: 5, user_id: USER_ID, method: 'bank_transfer' };
+  const solanaRow = {
+    _id: new Types.ObjectId(),
+    user_id: USER_ID,
+    method: 'solana_usdc',
+    withdraw_mode: 'solana_claim',
+    status: 'pending',
+    solana_recipient: 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4',
+    solana_amount_atomic: '2673002',
+    solana_claim_state: 'needs_review',
+    solana_consent_message: Buffer.from('consent bytes'),
+    solana_consent_signature: SIGNATURE,
+    solana_hold_reason: 'rpc_error',
+    solana_review_reason: 'attempts_exhausted',
+    solana_lease_owner: 'sender-instance-1',
+    solana_lease_until: new Date('2026-10-02T06:21:10.000Z'),
+    solana_attempts: [
+      {
+        n: 1,
+        signature: SIGNATURE,
+        wire_base64: 'AQID-signed-transaction',
+        outcome: 'broadcast',
+      },
+    ],
+  };
+
+  it('gatherForUser > given a Solana row > then the consent evidence stays and the internals are dropped', async () => {
+    const { service } = makeService({ withdrawRows: [bankRow, solanaRow] });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.withdrawals).toHaveLength(2);
+    expect(bundle.withdrawals[0]).toBe(bankRow);
+    const exported = bundle.withdrawals[1];
+    expect(exported).toMatchObject({
+      method: 'solana_usdc',
+      solana_recipient: 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4',
+      solana_amount_atomic: '2673002',
+      solana_claim_state: 'needs_review',
+      solana_consent_signature: SIGNATURE,
+      solana_attempts: [{ n: 1, signature: SIGNATURE, outcome: 'broadcast' }],
+    });
+    expect(exported.solana_consent_message).toEqual(
+      Buffer.from('consent bytes'),
+    );
+    for (const field of [
+      'solana_hold_reason',
+      'solana_review_reason',
+      'solana_lease_owner',
+      'solana_lease_until',
+    ]) {
+      expect(exported).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(exported)).not.toContain('AQID-signed-transaction');
   });
 });
 

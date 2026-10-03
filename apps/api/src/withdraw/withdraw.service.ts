@@ -147,6 +147,11 @@ import {
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
 import { WithdrawTelemetryService } from './withdraw-telemetry.service';
+import { assertNotSolanaWithdrawRow } from './solana/solana-legacy-refusal';
+import {
+  projectWithdrawRowForMember,
+  projectWithdrawRowsForMember,
+} from './solana/solana-withdraw-view';
 import { withdrawMethodDuplicateConflict } from './withdraw-method.service';
 import { QuestLeaderboardService } from 'src/point/quest-leaderboard.service';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -2220,7 +2225,9 @@ export class WithdrawService {
       totalsByStatusAndCurrency,
       data: groupedByStatus,
       fee,
-      withdrawList,
+      // #2988: a Solana row's consent bytes, signature, payout id and attempt
+      // wire bytes never leave in a list (contract v0 §7.1, §8.3).
+      withdrawList: projectWithdrawRowsForMember(withdrawList),
       withdrawMethods,
       withdrawSumByCurrency: {
         pending: withdrawSumByCurrencyPending,
@@ -2239,7 +2246,7 @@ export class WithdrawService {
     };
   }
   async detailWithdraw(id: string, requesterId?: string) {
-    return await this.withdrawModel
+    const row = await this.withdrawModel
       .findOne({
         _id: new Types.ObjectId(id),
         // When a requester id is supplied (customer route), constrain to their
@@ -2248,6 +2255,8 @@ export class WithdrawService {
       })
       .populate('user_id', 'email mobile')
       .lean();
+    // #2988: never a Solana row's consent or attempt internals (§7.1).
+    return projectWithdrawRowForMember(row);
   }
 
   /**
@@ -4251,6 +4260,8 @@ export class WithdrawService {
       }),
       access.countrySet,
     );
+    // Contract v0 §7.9: a Solana row is paid only by its onchain receipt.
+    assertNotSolanaWithdrawRow(before);
     if (before.withdraw_mode !== 'manual') {
       throw new HttpException(
         { message: 'Only manual withdrawals can be marked paid' },
@@ -4476,6 +4487,9 @@ export class WithdrawService {
       }),
       access.countrySet,
     );
+    // Contract v0 §7.9: explicit, before any write. The CAS filter below
+    // (`withdraw_mode: {$ne: 'manual'}`) would otherwise match a Solana row.
+    assertNotSolanaWithdrawRow(before);
     if (before.withdraw_mode === 'manual') {
       throw new HttpException(
         { message: 'Manual withdrawals must be completed with mark-paid.' },
@@ -5250,10 +5264,13 @@ export class WithdrawService {
     };
 
     return {
-      data: data.sort(
-        (a, b) =>
-          new Date((b as any).createdAt).getTime() -
-          new Date((a as any).createdAt).getTime(),
+      // #2988: never a Solana row's consent or attempt internals (§7.1).
+      data: projectWithdrawRowsForMember(
+        data.sort(
+          (a, b) =>
+            new Date((b as any).createdAt).getTime() -
+            new Date((a as any).createdAt).getTime(),
+        ),
       ),
       pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
       totalAmount,

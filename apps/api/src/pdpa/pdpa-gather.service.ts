@@ -20,6 +20,7 @@ import {
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { projectWithdrawRowForDataExport } from 'src/withdraw/solana/solana-withdraw-view';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
@@ -291,7 +292,11 @@ export class PdpaGatherService {
       profile,
       myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
       withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
-      withdrawals: withdrawals as unknown as Record<string, unknown>[],
+      // #2988: a Solana row keeps the member's consent evidence but never the
+      // hold or review reasons, the sender lease or attempt wire bytes.
+      withdrawals: (withdrawals as unknown as Record<string, unknown>[]).map(
+        (row) => projectWithdrawRowForDataExport(row),
+      ),
       favoriteOffers: favoriteOffers as unknown as Record<string, unknown>[],
       missionOrders: missionOrders.map((row) =>
         this.pickMissionOrder(row as unknown as Record<string, unknown>),

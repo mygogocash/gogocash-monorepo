@@ -101,6 +101,21 @@ import {
   readSolanaAdminRailContext,
 } from './solana/solana-admin-rail-context';
 import { SolanaAllowlistService } from './solana/solana-allowlist.service';
+import { SolanaWithdrawController } from './solana/solana-withdraw.controller';
+import {
+  SOLANA_SENDER_KICK,
+  SOLANA_WITHDRAW_RUNTIME,
+  SolanaWithdrawService,
+  type SolanaSenderKick,
+  type SolanaWithdrawRuntime,
+} from './solana/solana-withdraw.service';
+
+/** Until the sender (#2989) provides the in-process kick, it is a no-op. */
+const NO_SENDER_KICK: SolanaSenderKick = { kick: () => undefined };
+const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
+  now: () => Date.now(),
+  fxFetch: (url, init) => globalThis.fetch(url, init),
+};
 
 @Module({
   imports: [
@@ -173,8 +188,13 @@ import { SolanaAllowlistService } from './solana/solana-allowlist.service';
     ]),
   ],
   // #3123 — the Solana admin controller: the audited superadmin allowlist
-  // routes (contract v0 §7.3), reachable while the rail is off.
-  controllers: [WithdrawController, SolanaAdminController],
+  // routes (contract v0 §7.3), reachable while the rail is off. #2988 — the
+  // member routes (§7.1), which answer "disabled" while the rail is off.
+  controllers: [
+    WithdrawController,
+    SolanaAdminController,
+    SolanaWithdrawController,
+  ],
   providers: [
     WithdrawService,
     WithdrawTelemetryService,
@@ -187,6 +207,12 @@ import { SolanaAllowlistService } from './solana/solana-allowlist.service';
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
     SolanaAllowlistService,
+    SolanaWithdrawService,
+    {
+      provide: SOLANA_WITHDRAW_RUNTIME,
+      useValue: SOLANA_WITHDRAW_RUNTIME_DEFAULT,
+    },
+    { provide: SOLANA_SENDER_KICK, useValue: NO_SENDER_KICK },
     // Read per call: the cluster decides the allowlist mode (§7.6).
     {
       provide: SOLANA_ADMIN_RAIL_CONTEXT,

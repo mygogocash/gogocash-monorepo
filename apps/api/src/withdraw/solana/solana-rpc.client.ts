@@ -61,6 +61,29 @@ export interface SolanaRpc {
   ): Promise<readonly SolanaProgramAccount[]>;
 }
 
+/** One raw account (`encoding: 'base64'`), for the rail's own decoders. */
+export interface SolanaRawAccount {
+  readonly owner: string;
+  readonly executable: boolean;
+  readonly lamports: bigint;
+  readonly data: Uint8Array;
+}
+
+export type SolanaReadCommitment = 'confirmed' | 'finalized';
+
+/**
+ * #2988 — the challenge's chain reads (contract v0 §7.1 steps 5 and 6): the
+ * vault, its token account, the recipient and its ATA, in one call at
+ * `confirmed`. Kept apart from `SolanaRpc` so the config checks' fakes stay
+ * as they are.
+ */
+export interface SolanaAccountsRpc {
+  getMultipleAccounts(
+    addresses: readonly string[],
+    commitment: SolanaReadCommitment,
+  ): Promise<readonly (SolanaRawAccount | null)[]>;
+}
+
 export interface SolanaRpcClientOptions {
   readonly fetch?: typeof globalThis.fetch;
   readonly timeoutMs?: number;
@@ -86,7 +109,7 @@ const malformed = (what: string) =>
 export function createSolanaRpcClient(
   url: string,
   options: SolanaRpcClientOptions = {},
-): SolanaRpc {
+): SolanaRpc & SolanaAccountsRpc {
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? SOLANA_RPC_TIMEOUT_MS;
   let nextId = 1;
@@ -168,6 +191,39 @@ export function createSolanaRpcClient(
         owner: value.owner,
         parsed: parseAccountData(value.data),
       };
+    },
+
+    async getMultipleAccounts(addresses, commitment) {
+      const result = await call('getMultipleAccounts', [
+        addresses,
+        { encoding: 'base64', commitment },
+      ]);
+      if (
+        !isRecord(result) ||
+        !Array.isArray(result.value) ||
+        result.value.length !== addresses.length
+      ) {
+        throw malformed('account list');
+      }
+      return result.value.map((value: unknown) => {
+        if (value === null) return null;
+        if (
+          !isRecord(value) ||
+          typeof value.executable !== 'boolean' ||
+          !isStrictBase58(value.owner, 32) ||
+          typeof value.lamports !== 'number' ||
+          !Number.isSafeInteger(value.lamports) ||
+          value.lamports < 0
+        ) {
+          throw malformed('account');
+        }
+        return {
+          owner: value.owner,
+          executable: value.executable,
+          lamports: BigInt(value.lamports),
+          data: decodeBase64Data(value.data),
+        };
+      });
     },
 
     async getProgramAccounts(programId, filters) {

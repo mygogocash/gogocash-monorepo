@@ -10,6 +10,10 @@ import {
   SOLANA_RPC_FACTORY,
   SolanaRailStatusService,
 } from './solana-rail-status.service';
+import {
+  SOLANA_ACCOUNTS_RPC_FACTORY,
+  SolanaChallengeChainReader,
+} from './solana-challenge-chain';
 import { createSolanaRpcClient } from './solana-rpc.client';
 import {
   SolanaRailState,
@@ -22,8 +26,8 @@ import {
  *
  * Imported by WithdrawModule, so it loads in the web service and in the
  * worker (which boots the same AppModule). With no SOLANA_* variable it logs
- * its boot line and nothing else runs. No controller: member routes are A4
- * (#2988) and the audited resume route is #2991.
+ * its boot line and nothing else runs. No controller here: the member
+ * routes (#2988) live in WithdrawModule, which owns the ledger.
  */
 @Module({
   imports: [
@@ -36,9 +40,19 @@ import {
     SolanaHaltLatchService,
     SolanaRailStatusService,
     SolanaRailGate,
+    // #2988 — the challenge's chain reads and the watcher observation. The
+    // client is built on the first challenge, never while the rail is off.
+    SolanaChallengeChainReader,
     { provide: SOLANA_RPC_FACTORY, useValue: createSolanaRpcClient },
+    { provide: SOLANA_ACCOUNTS_RPC_FACTORY, useValue: createSolanaRpcClient },
     { provide: SOLANA_RAIL_ENV, useFactory: () => process.env },
   ],
-  exports: [SolanaRailGate, SolanaHaltLatchService, SolanaRailStatusService],
+  exports: [
+    SolanaRailGate,
+    SolanaHaltLatchService,
+    SolanaRailStatusService,
+    SolanaChallengeChainReader,
+    SOLANA_RAIL_ENV,
+  ],
 })
 export class SolanaRailModule {}
