@@ -9,8 +9,9 @@ import type {
  * B0 emulator capture (#2993, evidence/dappstore/b0-emulator-2026-10-03.md)
  * confirmed -1, -2, -3, -6, -7, -32603 (other number), EUNSPECIFIED,
  * ERROR_WALLET_NOT_FOUND, the association-cancel string and the 90 s
- * response timeout, and changed two rows: EUNSPECIFIED is a cancel, and -1
- * from sign_messages asks the member to connect again (signOnce, not here).
+ * response timeout, and changed two rows: EUNSPECIFIED is a reported cancel,
+ * and -1 from sign_messages asks the member to connect again (signOnce, not
+ * here).
  *
  * Classify on the raw `code` only, a number or an exact native string. Never
  * on `message`, and never on the library's named constants: MWA 2.3.0 names
@@ -158,11 +159,11 @@ export const MOBILE_WALLET_ERROR_TABLE: readonly MobileWalletErrorRow[] = [
   ),
   row(
     "EUNSPECIFIED",
-    "CancellationException: Back on the wallet's authorize or sign sheet, or the wallet process died (B0); not classifiable further without reading message",
+    "CancellationException: Back on the wallet's authorize or sign sheet, or the wallet process died (B0); reported: a wallet crash is indistinguishable from Back",
     "cancelled",
     "keep_token",
     "cancelled",
-    false,
+    true,
   ),
   row(
     "ERROR_SESSION_TIMEOUT",

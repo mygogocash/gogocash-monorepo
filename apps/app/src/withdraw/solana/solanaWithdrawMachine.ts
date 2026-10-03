@@ -261,7 +261,8 @@ const WALLET_ERROR_BY_COPY: Record<
   generic: "wallet_error",
 };
 
-const restartsSessionA = (error: SolanaWithdrawErrorKind) =>
+/** §10.3: wallet errors whose recovery is a fresh Session A ("Connect again"). */
+export const restartsSolanaSessionA = (error: SolanaWithdrawErrorKind) =>
   error === "address_changed" || error === "reconnect";
 
 function walletErrorKind(error: unknown): SolanaWithdrawErrorKind {
@@ -755,8 +756,8 @@ export function transitionSolanaWithdraw(
           // §10.3: an address change, or a wallet that refused its own token
           // at signing, restarts Session A; any other failure returns to
           // confirm, and the next attempt gets a new challenge.
-          recovery: restartsSessionA(error) ? "connect" : "new_challenge",
-          connection: restartsSessionA(error) ? null : state.connection,
+          recovery: restartsSolanaSessionA(error) ? "connect" : "new_challenge",
+          connection: restartsSolanaSessionA(error) ? null : state.connection,
         });
       }
       return state;
