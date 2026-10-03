@@ -1,0 +1,294 @@
+# migration-compare
+
+The exact nightly compare of the Mongo to PlanetScale Postgres migration
+(#3017): every document of the nightly Mongo archive, compared under the
+equivalence relation v1 with what Postgres held at the archive's T0. It is the
+Amendment A1 redesign of [zero-loss plan §7.4](../../docs/migration/zero-loss-plan.md#74-exact-nightly-compare):
+PlanetScale Postgres 17 has no branch at an LSN, so the compare reads Postgres
+at a **point in time** instead ([approved program A1.3](../../docs/migration/approved-program.md),
+rows 'LSN restore' and 'Compare key', and the 'Nightly compare redesign'
+paragraph of A1.4).
+
+**Status:** repository-only. No service, credential or real data exists. The
+PlanetScale provider is an interface whose every capability is UNVERIFIED (see
+[UNVERIFIED](#unverified)), and the CLI refuses it. Only synthetic data is
+used, in tests. What is not built yet is listed under [Not built](#not-built).
+
+## How a night works
+
+1. Take T0 from the archive's oplog section (`archiveMeta`, plan §6.1).
+2. **Choose the compare point** (`src/point/history.ts`, `src/point/select.ts`).
+   Three primary-key-ordered reads of `sync.checkpoint_history` (the #3020
+   bridge writes one row per applied group, in order) give the last group at
+   or before T0 and the next one. The target is the moment the next group's
+   transaction started, so every group up to T0 is committed and none after
+   it.
+3. **Open the point** (`src/point/provider.ts`): restore or import the point,
+   then refuse unless the restored `max(seq)` of `sync.checkpoint_history` is
+   the expected seq. A wrong restore point aborts the night instead of
+   producing false diffs.
+4. **Compare** every archive document of the bridge's database
+   (`--database`) with the matching rows, through `toMongo` and
+   `equivalentV1`, emitting value-free diffs (`src/compare/run-compare.ts`),
+   then **close** the point: the branch is deleted (PlanetScale) or the
+   snapshot transaction is rolled back (local).
+5. **Judge** the diff set against the signed canary manifest
+   (`src/canary/`), record the outcome, and only then, for COUNTING or FAIL,
+   ping the dead-man heartbeat (`src/night.ts`, `src/deadman.ts`).
+
+### Compare-point rules
+
+`selectComparePoint(history, t0, nowUs, policy)` is pure and uses bigint
+microseconds only. The first matching rule wins:
+
+| #   | Condition                                                               | Result                                       |
+| --- | ----------------------------------------------------------------------- | -------------------------------------------- |
+| 1   | No T0                                                                   | refuse `NO_T0`                               |
+| 2   | `seq` not strictly increasing, or a `group_max_cluster_time` decreasing | refuse `HISTORY_NOT_MONOTONIC`               |
+| 3   | No row at or before T0                                                  | refuse `BEFORE_HISTORY`                      |
+| 4   | No row after it                                                         | wait `BRIDGE_BEHIND` (no retry hint)         |
+| 5   | Otherwise the window is `[atOrBefore.committed_at, next.committed_at)`  | target = window end (the next group's start) |
+| 6   | Target at or before the window start                                    | refuse `WINDOW_EMPTY`                        |
+| 7   | Target older than 2 days (the default PITR window)                      | refuse `OUT_OF_RETENTION`                    |
+| 8   | Target younger than 5 minutes (the last 5 minutes cannot be restored)   | wait `TOO_RECENT`, retry delay rounded up    |
+
+`group_max_cluster_time` is `(t << 32) | i` (`oplogTsKey`), and `committed_at`
+is the bridge transaction's start time, read as exact microseconds with
+`(extract(epoch FROM committed_at) * 1000000)::bigint`. The bridge applies
+one group per transaction on one session, so group k commits before group
+k+1 starts: `commit_k <= start_k+1 < commit_k+1`. A restore to `start_k+1`
+therefore holds group k and not group k+1, as long as the restore includes a
+transaction committed at or before the target and excludes one committed
+after it (S4 confirms PlanetScale's semantics). A target any earlier could
+fall before `commit_k` when groups run back to back. The restored-seq guard
+still refuses any restore that lands on the wrong side.
+
+**Accepted deviation from the #3017 brief.** The brief fixed a
+`beforeMarginUs` policy field (default `1_000n`) and a target of
+`beforeUs - beforeMarginUs`. The code has no margin: `targetUs` equals
+`beforeUs`, the next group's `committed_at`, for the reason above (a 1 ms
+margin can land before `commit_k` and refuse a good night as
+`SEQ_MISMATCH`). The change fails closed either way, because the seq guard
+refuses a restore on the wrong side. Spike S4 must confirm whether a
+PlanetScale point-in-time restore to time T includes a transaction that
+committed exactly at T; if it does not, the target needs a margin after
+`commit_k`, not before `start_k+1`.
+
+### The dump window
+
+The archive is `mongodump --oplog`, so documents are fuzzy within the dump
+window; the archive's own oplog is laid over them (`src/compare/window.ts`).
+An oplog dump covers the whole instance, while the bridge mirrors one
+database, so only the `--database` database is compared
+(`src/compare/database.ts`): every other user database's documents are
+counted in `other_database_documents` and its window writes and commands are
+ignored. A `raw.docs` row of another database is still `extra-in-target`,
+because the bridge never writes one.
+
+- inserts, whole-document replacements and deletes are exact;
+- a retryable batched write (an insertMany with retryable writes on) is
+  logged as applyOps entries with `lsid`, `txnNumber`, a `prevOpTime` chain
+  and `multiOpType: 1`, and no `partialTxn` (probed on a throwaway 8.0.28
+  mongod: 500 documents of 16 KiB took 32 entries, each after the first
+  chained to the one before it). Each entry is a committed write on its own,
+  so it applies at once with no chain check, wherever the batch began;
+- a multi-entry transaction (probed on a throwaway 8.0.28 mongod: applyOps
+  entries with `partialTxn`, then one committing applyOps, chained by
+  `lsid`, `txnNumber` and `prevOpTime`) is staged and applied exactly at its
+  commit. A chain the window does not hold from its first entry is a broken
+  transaction and makes the run incomplete;
+- a `$v:2` delta update, a prepared transaction, or chunks with no commit by
+  T0 leave the document **unresolved**: it is never counted as checked or
+  equal, it is reported as one diff of kind `unresolved`, and the night is
+  VOID. A row that matches the dump proves nothing for such a document,
+  because a bridge that missed the update would leave exactly that row;
+- a drop, rename, convertToCapped, emptycapped or dropDatabase leaves its
+  namespace unresolved and the run incomplete. A rename counts for both its
+  source and its target, whatever database logged it. A broken transaction
+  counts whatever database its visible ops touch, because its unseen chunks
+  may have touched the compared one.
+
+Whether nightly archives carry enough in-window `$v:2` updates to stall the
+14-night exit is an open question (replay with `mongorestore --oplogReplay`
+or an exact `$v:2` applier would resolve them).
+
+### Canary manifest and verdict
+
+The manifest (`src/canary/manifest.ts`, format `gogocash-compare-canary/v1`)
+lists the diffs the night's planted canaries must produce, as JSON signed
+with a detached Ed25519 signature (base64 of the 64-byte signature over the
+exact bytes). The signature is checked before the bytes are parsed. Keys are
+exact: `format`, `night` (`YYYY-MM-DD`, the archive key's stamp date),
+`archive_key`, `created_at` (strict ISO UTC, strictly before the run
+started) and 1 to 1000 `entries` of `{ns, id, target, path, kind}`: `ns` is
+`<database>.sync_canary` for the `--database` the night compares; `id` is
+`objectId:<24 hex>` or `string:<hex of the UTF-8 bytes>`; `target` is `raw`
+(`sync_canary` has no code contract, so it is compared raw-only, and the CLI
+runs no typed check); `kind` is one the compare can produce there, so not
+`unresolved`, `numeric-value` (no normalized path is ever set) or
+`transform-error` (typed only); `path` is `''` exactly for
+`missing-in-target`, `extra-in-target` and `malformed`; no tuple repeats. An
+entry the compare could never produce is refused when the manifest loads,
+instead of voiding every night as a missed canary.
+
+The verdict (`src/canary/verdict.ts`) compares the exact-window diffs with
+the manifest as a set of `(target, ns, HMAC id, path, kind)` tuples, first
+match wins:
+
+| #   | Condition                                                                                                             | Verdict                                                      |
+| --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| 1   | The run is incomplete                                                                                                 | VOID `incomplete`                                            |
+| 2   | An exact diff the manifest does not plan, diffs truncated, or a raw.docs row v1-equal to the truth but not byte-exact | FAIL `unplanned-diff`, `diffs-truncated`, `raw-bytes-differ` |
+| 3   | No valid manifest                                                                                                     | VOID `manifest-invalid`                                      |
+| 4   | A planned canary not among the exact diffs                                                                            | VOID `missed-canary`                                         |
+| 5   | Any document the window left unresolved                                                                               | VOID `window-unresolved`                                     |
+| 6   | Otherwise: the diff set equals the manifest                                                                           | COUNTING                                                     |
+
+`raw-bytes-differ` enforces plan invariant I2: `applyDisposition(archive
+BSON) = raw.docs` byte for byte. Relation v1 treats every NaN as equal
+whatever its payload bits, so under the default options a NaN whose payload
+changed is the only row v1 calls equal while its bytes differ; only a writer
+that re-encodes documents produces one, and the raw zone must never do so.
+
+### Dead-man and fallback
+
+The outcome is recorded first; the dead-man (`COMPARE_DEADMAN_URL`, https
+only, one GET, 10 s timeout, no redirect) is pinged only after a recorded
+COUNTING or FAIL. A crash, a wait, a refusal or a VOID night never pings, so
+the heartbeat's own timeout pages. `COMPARE_FALLBACK_RECHECK=1` (with a
+`COMPARE_FALLBACK_LEDGER_ENTRY` ledger entry name) asks for the plan §7.4
+production recheck, a Gate-2 read that is not built: the CLI refuses it.
+
+### Providers
+
+| Provider                  | What `open` does                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `localSnapshotProvider`   | Imports a snapshot exported by another session (`pg_export_snapshot`, then `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` and `SET TRANSACTION SNAPSHOT`). The stand-in for a restore in tests and local runs; it ignores `targetUs`, and the seq guard catches a wrong snapshot. The id is validated before any connection, because the statement takes no bind parameter.                                                                        |
+| `planetScalePitrProvider` | Over a `PitrBranchApi` seam: restore a branch named `compare-<expectedSeq>-<targetUs>` to `targetUs`, wait until it is ready, set a fresh 32-byte random password for `verify_ro` (a restore resets role passwords), and connect. Any failure after the branch exists deletes it; `close()` always attempts the delete, and a failed delete is `BRANCH_DELETE_FAILED` naming the branch. The password is a `SecretText` that renders as `[redacted]`. |
+
+## Tests
+
+Two tiers, both synthetic:
+
+| Tier    | Command                                          | Runs                                                                                                                                                     | Where                                                                                                       |
+| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, manifest, verdict, night, CLI     | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
+| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
+
+The real-PG tier skips without `COMPARE_TEST_PG_URL` and fails when
+`COMPARE_REQUIRE_PG=1`, so the conformance workflow cannot pass by skipping.
+Each suite creates and drops its own `compare_<random>` database. To run it by
+hand with the workflow's pinned image:
+
+```bash
+docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 \
+  -p 127.0.0.1:55432:5432 \
+  postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+COMPARE_TEST_PG_URL=postgres://postgres@127.0.0.1:55432/postgres COMPARE_REQUIRE_PG=1 \
+  npm run test:pg -w @gogocash/migration-compare
+docker rm -f -v compare-pg
+```
+
+`test/support/sync-schema.sql` is a test-only copy of the #3020 DDL for
+`sync.checkpoint_history` and `raw.docs`; mirror any change the bridge makes.
+
+## Configuration
+
+Every value is read from the environment by name and never printed, logged or
+passed on a command line. A missing variable is reported by name only.
+
+| Variable                         | Purpose                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `COMPARE_PG_URL`                 | Required. The Postgres connection string the compare reads (sessions are read-only by default).            |
+| `COMPARE_CANARY_PUBLIC_KEY_FILE` | Required. An Ed25519 public key (SPKI PEM) that verifies the canary manifest's signature.                  |
+| `COMPARE_DEADMAN_URL`            | Optional, https only. Pinged only after a recorded COUNTING or FAIL; unset logs `deadman not configured`.  |
+| `COMPARE_FALLBACK_RECHECK`       | `1` asks for the plan §7.4 production recheck; unset, empty or `0` is off. Enabled is refused (not built). |
+| `COMPARE_FALLBACK_LEDGER_ENTRY`  | The `YYYY-MM-DD-kebab-case` ledger entry the fallback flag requires.                                       |
+| `COMPARE_TEST_PG_URL`            | Tests only: the disposable postgres:17 of the real-PG tier.                                                |
+| `COMPARE_REQUIRE_PG`             | Tests only: `1` makes a missing `COMPARE_TEST_PG_URL` a failure.                                           |
+
+## CLI
+
+Read the connection string with a hidden prompt (or load it from the managed
+secret store), never as an inline assignment, so it stays out of shell
+history and process listings:
+
+```bash
+read -rs COMPARE_PG_URL && export COMPARE_PG_URL
+export COMPARE_CANARY_PUBLIC_KEY_FILE=canary.pub.pem
+node apps/migration-compare/bin/migration-compare.ts night \
+  --archive <file.gz> --archive-key mongo/<env>-<YYYY-MM-DD>T<HHMMSS>Z.archive.gz \
+  --sha256-file <file> --manifest <manifest.json> --signature <manifest.sig> \
+  --out <outcome.json> --provider local --snapshot <pg_export_snapshot id> \
+  --database <the bridge's database>
+unset COMPARE_PG_URL
+```
+
+`--provider planetscale` is refused (exit 4, `provider-unverified`), and any
+`--*url*` flag or URL-shaped argument is refused without echo (exit 2). The
+outcome (`migration-compare-night/v1`: the verdict and its counts, the
+report, the expected seq and the target time) is written to `--out` through a
+synced temporary file and printed on stdout. Exit codes:
+
+| Code | Meaning                                                                                                                                                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | COUNTING: the diff set equals the canary manifest exactly; the night counts toward the exit.                                                                                                                                                            |
+| 1    | FAIL: a diff that no canary explains, a truncated diff list, or a raw.docs row that is v1-equal to the truth but not byte-exact.                                                                                                                        |
+| 2    | Usage or configuration error.                                                                                                                                                                                                                           |
+| 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                        |
+| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`. |
+| 70   | Crash: an unexpected error; only its name and code are printed. Nothing is recorded and the dead-man is not pinged.                                                                                                                                     |
+| 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                     |
+
+## Value-free output (plan §14.1)
+
+Output, errors and reports carry only namespaces, value-free paths, BSON
+types, counts, seq numbers, branch names and `hmac:<64 hex>` ids computed with
+a per-run key held in memory. Never a document value, an `_id`, a password or
+a connection string:
+
+- `SqlError` messages are `sql-error` or `sql-error <SQLSTATE>`; the driver's
+  message and DETAIL (which can quote row values) are dropped, not kept as a
+  cause. A connection string the driver cannot parse is a `SqlError` too.
+- Diff paths print only declared names in a contracted namespace and only
+  top-level names in a raw-only one; every other name is `<key:undeclared>`,
+  because a handle or referral code stored as a field name reads like schema.
+- `ManifestError` and `FallbackError` messages are their code alone.
+- `ComparePointError` messages are the code plus seq numbers or a branch name.
+  An error a PITR API client throws is replaced by the name of the failed
+  step, because it could echo its request.
+- A snapshot id that fails validation is never echoed.
+
+## UNVERIFIED
+
+Everything PlanetScale-related is UNVERIFIED, and `src/point/planetscale.ts`
+names no endpoint, URL, CLI flag, header or field:
+
+- restore time and the finest restore granularity, including whether a
+  restore can land between two bridge groups, and whether a restore to time
+  T includes a transaction that committed exactly at T (spike S4; see the
+  accepted deviation under [Compare-point rules](#compare-point-rules));
+- branch creation time (spike S5);
+- the compare token's scoping (the G3 checklist) and the token itself
+  (decision 11);
+- that the restored branch opens read-only for `verify_ro`.
+
+A `PitrBranchApi` implementation is written only after S4, S5 and the G3
+checklist confirm the real API.
+
+## Not built
+
+- The Dockerfile, the Railway service, its image provenance and the
+  dead-man heartbeat itself (wait on G7 and G2).
+- Who holds the canary signing key and signs nightly without a founder step,
+  who plants canaries through the bridge, and reverting them by re-derive.
+- The production fallback recheck (a Gate-2 production read); the flag is
+  parsed and refused.
+- A `PitrBranchApi` implementation (after S4, S5, the G3 checklist and
+  decision 11); the CLI refuses `--provider planetscale`.
+- Replaying in-window `$v:2` updates (they VOID the night today).
+- Reading typed rows back from the D1 tables (blocked by #3026); the CLI
+  reports `typed: not-checked`, and the typed check runs only through the
+  `TypedRowsReader` interface in tests.
+- Applying the disposition register before the compare (the key custody is
+  a decision); the CLI reports `disposition: none`.

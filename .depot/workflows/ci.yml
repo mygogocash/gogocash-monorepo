@@ -53,6 +53,7 @@ jobs:
       adminNative: ${{ steps.filter.outputs.adminNative }}
       opsRun: ${{ steps.filter.outputs.opsRun }}
       syncBridge: ${{ steps.filter.outputs.syncBridge }}
+      migrationCompare: ${{ steps.filter.outputs.migrationCompare }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -137,6 +138,10 @@ jobs:
             # conditions cover those.
             syncBridge:
               - 'apps/sync-bridge/**'
+            # The nightly compare (#3017). It imports packages/data-model by
+            # relative path, which the packages output already covers.
+            migrationCompare:
+              - 'apps/migration-compare/**'
             packages:
               - 'packages/**'
             mcp:
@@ -381,6 +386,22 @@ jobs:
       - run: npm run typecheck -w @gogocash/sync-bridge
       - run: npm run test -w @gogocash/sync-bridge
 
+  # The nightly compare (#3017): compare-point selection, the providers and
+  # the verdict logic. Unit tests only: they use PGlite and recording fakes.
+  # The real-Postgres tier needs a postgres:17 container and runs in
+  # migration-compare-conformance.yml, never in this lean workflow.
+  migration-compare:
+    name: migration-compare · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.migrationCompare == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/migration-compare
+      - run: npm run test -w @gogocash/migration-compare
+
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
   # and the issue DoD call out; keep them as a path-filtered gate so a
@@ -509,6 +530,7 @@ jobs:
         packages,
         ops-run,
         sync-bridge,
+        migration-compare,
         gototrack,
         knowledge,
         delivery,
@@ -532,6 +554,7 @@ jobs:
             "${{ needs.packages.result }}"
             "${{ needs.ops-run.result }}"
             "${{ needs.sync-bridge.result }}"
+            "${{ needs.migration-compare.result }}"
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"
