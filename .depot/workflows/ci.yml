@@ -259,6 +259,11 @@ jobs:
               - 'apps/admin/Dockerfile'
               - '.depot/workflows/docker-cache.yml'
               - '.depot/workflows/capture-probes.yml'
+              # #3022: install-closure.test.mjs reads the real lockfile and
+              # .npmrc, so a dependency bump that changes the privileged
+              # closure fails on its own PR.
+              - 'package-lock.json'
+              - '.npmrc'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'

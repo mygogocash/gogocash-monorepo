@@ -20,8 +20,11 @@
 #   fetched from the web: it is taken from Ubuntu's own postgresql-common
 #   package (apt-get download verifies it against the signed Ubuntu index),
 #   and its fingerprint must equal PGDG_KEY_FINGERPRINT before apt trusts it;
-# - npm installs only the loader's runtime closure, from the lockfile, with
-#   lifecycle scripts off.
+# - npm installs the three workspaces' non-dev packages from the lockfile,
+#   with lifecycle scripts off. That is about 40 packages, more than the
+#   loader's runtime closure, because npm keeps packages that other
+#   workspaces use at runtime (see scripts/migration/lib/install-closure.mjs);
+#   none of them is a compiler, test runner or PGlite.
 #
 # The base image declares EXPOSE 27017, which a child image cannot remove.
 # It is metadata only: mongod binds 127.0.0.1, and the Railway service has no

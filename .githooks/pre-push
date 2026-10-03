@@ -183,6 +183,9 @@ touched '^docker-bake\.hcl$' && MIGRATION_SCRIPTS=1
 touched '^docker-compose\.e2e\.yml$' && MIGRATION_SCRIPTS=1
 touched '^apps/admin/Dockerfile$' && MIGRATION_SCRIPTS=1
 touched '^\.depot/workflows/\(images\|docker-cache\|capture-probes\)\.yml$' && MIGRATION_SCRIPTS=1
+# #3022: install-closure.test.mjs reads the real lockfile and .npmrc
+# (legacy-peer-deps). ROOT_CONFIG above already covers package-lock.json.
+touched '^\.npmrc$' && MIGRATION_SCRIPTS=1
 
 # The D3 migration-loader (#3022). Its tests load the synthetic archive end
 # to end into PGlite and drive the psql adapter with a fake psql, so they are

@@ -1106,6 +1106,9 @@ test('the D0 census engine tests run in CI delivery and in pre-push (#3029)', ()
     'packages/db/**',
     'apps/api/scripts/money-field-inventory.ts',
     'apps/api/src/user/mycashback-link.ts',
+    // #3022: install-closure.test.mjs reads the real lockfile and .npmrc.
+    'package-lock.json',
+    '.npmrc',
   ]) {
     assert.match(
       deliveryFilter,
@@ -1124,6 +1127,7 @@ test('the D0 census engine tests run in CI delivery and in pre-push (#3029)', ()
     "touched '^apps/api/scripts/money-field-inventory\\.ts$' && MIGRATION_SCRIPTS=1",
     "touched '^apps/api/src/user/mycashback-link\\.ts$' && MIGRATION_SCRIPTS=1",
     'touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1',
+    "touched '^\\.npmrc$' && MIGRATION_SCRIPTS=1",
   ]) {
     assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
   }
@@ -1199,6 +1203,144 @@ const censusStepScript = (body, stepName) => {
     script.push(line.slice(10));
   }
   return script.join('\n');
+};
+const INSTALL_CLOSURE_CLI = 'node scripts/migration/install-closure.mjs';
+/** The arguments of the command that starts a step-script line, continuation lines joined. */
+const commandArgs = (script, command) => {
+  const lines = stripComments(script).split('\n');
+  const at = lines.findIndex((line) => line.trimStart().startsWith(`${command} `));
+  assert.notEqual(at, -1, `the step must run ${command}`);
+  const joined = [];
+  for (const line of lines.slice(at)) {
+    joined.push(line.replace(/\\\s*$/, ''));
+    if (!/\\\s*$/.test(line)) break;
+  }
+  return joined.join(' ').split(/\s+/).filter(Boolean).slice(command.split(' ').length);
+};
+/** The values of the --workspace flags in a command's arguments, in order. */
+const workspaceArgs = (args) => args.flatMap((arg, at) => (arg === '--workspace' ? [args[at + 1]] : []));
+// #3022: both dispatch-only install steps assert the installed tree with the
+// shared install-closure CLI, which derives the expected set from
+// package-lock.json for exactly the workspaces npm ci installed, instead of an
+// inline allowlist that misses what npm keeps under --omit=dev.
+const assertInstallClosureStep = (raw, stepName, workspaces) => {
+  const install = censusStepScript(raw, stepName);
+  const commands = stripComments(install);
+  assert.match(install, /^set -euo pipefail$/m, `${stepName} must stop on the first failure`);
+  assert.doesNotMatch(install, /include-workspace-root|--include=dev/);
+  const npmCi = commandArgs(install, 'npm ci');
+  assert.deepEqual(workspaceArgs(npmCi), workspaces, `${stepName}: npm ci must install exactly these workspaces`);
+
+  assert.equal(
+    commands.split(INSTALL_CLOSURE_CLI).length - 1,
+    1,
+    `${stepName} must run ${INSTALL_CLOSURE_CLI} exactly once`,
+  );
+  assert.ok(
+    commands.indexOf(INSTALL_CLOSURE_CLI) > commands.indexOf('npm ci '),
+    `${stepName} must assert the closure after npm ci`,
+  );
+  const check = commandArgs(install, INSTALL_CLOSURE_CLI);
+  assert.deepEqual(
+    workspaceArgs(check),
+    workspaceArgs(npmCi),
+    `${stepName}: the closure check must name npm ci's workspaces, in the same order`,
+  );
+  assert.deepEqual(
+    check,
+    workspaces.flatMap((name) => ['--workspace', name]),
+    `${stepName}: the closure check takes only --workspace <name> arguments`,
+  );
+
+  assert.doesNotMatch(install, /node --input-type=module/, `${stepName} must not carry an inline closure script`);
+  assert.doesNotMatch(install, / -e '/, `${stepName} must not carry an inline closure script`);
+  assert.doesNotMatch(
+    install,
+    /^\s*"[^"]+": "\d+\.\d+\.\d+[^"]*",?\s*$/m,
+    `${stepName} must not carry an inline version allowlist`,
+  );
+  assert.ok(exists(INSTALL_CLOSURE_CLI.split(' ')[1]), `${INSTALL_CLOSURE_CLI.split(' ')[1]} must exist`);
+
+  // The check blocks the job: nothing downgrades a failure to a warning or
+  // skips the step.
+  assert.doesNotMatch(
+    stripComments(raw),
+    /^\s*continue-on-error:/m,
+    'no step or job of a privileged workflow may downgrade a failure to advisory success',
+  );
+  const step = workflowSteps(raw).find((s) => s.name === stepName);
+  assert.doesNotMatch(stripComments(step.text), /^ {8}if:/m, `${stepName} must run unconditionally`);
+  assertRepositoryNpmStep(raw, stepName);
+};
+// #3022: which packages `npm ci --omit=dev` keeps is arborist's decision, and
+// the closure the CLI computes models one npm. The install therefore runs the
+// repository's packageManager npm, bootstrapped outside the checkout (the root
+// devEngines gate) right before the install, not whatever npm setup-node's
+// Node bundles. Run as written against a fake npm.
+const REPOSITORY_NPM_STEP = 'Use repository npm version';
+const assertRepositoryNpmStep = (raw, installStepName) => {
+  const steps = workflowSteps(raw);
+  const names = steps.map((s) => s.name);
+  assert.equal(names.filter((name) => name === REPOSITORY_NPM_STEP).length, 1, `one ${REPOSITORY_NPM_STEP} step`);
+  assert.equal(
+    names.indexOf(REPOSITORY_NPM_STEP) + 1,
+    names.indexOf(installStepName),
+    `${REPOSITORY_NPM_STEP} must run right before ${installStepName}`,
+  );
+  const step = steps.find((s) => s.name === REPOSITORY_NPM_STEP);
+  assert.doesNotMatch(
+    stripComments(step.text),
+    /^ {8}(?:if|env):/m,
+    `${REPOSITORY_NPM_STEP} runs unconditionally, with no env`,
+  );
+  const script = censusStepScript(raw, REPOSITORY_NPM_STEP);
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.ok(
+    script.includes(`npm install --global npm@${repositoryNpmVersion}`),
+    `${REPOSITORY_NPM_STEP} must install npm@${repositoryNpmVersion}, the packageManager pin`,
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'repository-npm-'));
+  try {
+    const bin = join(dir, 'bin');
+    const runnerTemp = join(dir, 'runner-temp');
+    const log = join(dir, 'npm.log');
+    mkdirSync(bin);
+    mkdirSync(runnerTemp);
+    writeFileSync(
+      join(bin, 'npm'),
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "$FAKE_NPM_VERSION"; exit 0; fi\n' +
+        'printf "%s|%s\\n" "$(basename "$(pwd -P)")" "$*" >> "$NPM_LOG"\n',
+    );
+    chmodSync(join(bin, 'npm'), 0o755);
+    const run = (version) => {
+      rmSync(log, { force: true });
+      return spawnSync('bash', ['-c', script], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          RUNNER_TEMP: runnerTemp,
+          NPM_LOG: log,
+          FAKE_NPM_VERSION: version,
+        },
+      });
+    };
+    const ok = run(repositoryNpmVersion);
+    assert.equal(ok.status, 0, `${ok.stdout}${ok.stderr}`);
+    assert.equal(
+      readFileSync(log, 'utf8'),
+      `runner-temp|install --global npm@${repositoryNpmVersion}\n`,
+      'npm is bootstrapped once, from RUNNER_TEMP, outside the checkout',
+    );
+    for (const other of ['11.19.1', `${repositoryNpmVersion}.1`, '']) {
+      const result = run(other);
+      assert.notEqual(result.status, 0, `npm ${other || '(none)'} must stop the job`);
+      assert.match(result.stdout, /^::error::/m);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 test('the migration census workflow is dispatch-only and waits on the G1, G2 and decision-1 ledger (#3029)', () => {
@@ -1286,6 +1428,7 @@ test('the census workflow runs the tripwires and the ledger gate at the pinned m
     ['Scan every branch for hidden code', manifest.scripts['check:hidden-code:branches']],
     ['Verify lane commit provenance', manifest.scripts['check:provenance']],
     ['Require the signed G1, G2 and decision-1 ledger entries', 'node scripts/check-migration-ledger.mjs'],
+    [REPOSITORY_NPM_STEP, `npm install --global npm@${repositoryNpmVersion}`],
     ['Install only the census dependency closure', 'npm ci --ignore-scripts'],
     ['Check the census arguments at the pinned SHA', 'node scripts/migration/census.mjs --check-args'],
     ['Fetch the archive and verify its checksum', 'aws s3 cp'],
@@ -1313,19 +1456,14 @@ test('the census workflow runs the tripwires and the ledger gate at the pinned m
     install,
     /npm ci --ignore-scripts --omit=dev --no-audit --no-fund \\\n\s+--workspace @gogocash\/data-model --workspace @gogocash\/db\n/,
   );
-  assert.doesNotMatch(install, /include-workspace-root/);
+  assert.doesNotMatch(install, /include-workspace-root|--include=dev/);
+  assertInstallClosureStep(raw, 'Install only the census dependency closure', ['@gogocash/data-model', '@gogocash/db']);
+  // The runtime needs: bson for the archive reader and walker, ajv for
+  // validateContract. The CLI derives the rest of the closure from the lockfile.
   const lock = JSON.parse(read('package-lock.json'));
-  const closure = {};
-  for (const name of ['bson', 'ajv', 'fast-deep-equal', 'fast-uri', 'json-schema-traverse', 'require-from-string']) {
-    closure[name] = lock.packages[`node_modules/${name}`].version;
-    assert.ok(
-      install.includes(`"${name}": "${closure[name]}"`),
-      `the install must pin ${name}@${closure[name]} from the lockfile`,
-    );
-  }
-  assert.equal(closure.bson, '7.3.1');
-  assert.deepEqual(lock.packages['packages/data-model'].dependencies, { bson: closure.bson });
-  assert.deepEqual(lock.packages['packages/db'].dependencies, { ajv: closure.ajv });
+  assert.equal(lock.packages['node_modules/bson'].version, '7.3.1');
+  assert.deepEqual(lock.packages['packages/data-model'].dependencies, { bson: '7.3.1' });
+  assert.deepEqual(lock.packages['packages/db'].dependencies, { ajv: lock.packages['node_modules/ajv'].version });
   assert.doesNotMatch(census, /\bcurl\b|\bwget\b/, 'the census downloads no tool');
 });
 
@@ -1693,6 +1831,7 @@ const REHEARSAL_STEPS = [
   ['Scan every branch for hidden code', 'node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/'],
   ['Verify lane commit provenance', 'node scripts/check-commit-provenance.mjs'],
   ['Require the signed G1, G2 and decision-6 ledger entries', 'node scripts/check-migration-ledger.mjs'],
+  ['Use repository npm version', `npm install --global npm@${repositoryNpmVersion}`],
   ['Install only the loader dependency closure', 'npm ci --ignore-scripts --omit=dev --no-audit --no-fund'],
   ['Check the loader arguments at the pinned SHA', `${LOADER_CLI} load --check-args`],
   ['Fetch the archive and verify its checksum', 'aws s3 cp'],
@@ -1984,10 +2123,12 @@ test('the rehearsal ledger gate needs a signed PASS entry for each of G1, G2 and
   }
 });
 
-test('the rehearsal installs only the loader closure, pinned to the lockfile', () => {
+test('the rehearsal installs only the loader closure and asserts it with the shared install-closure CLI', () => {
   // pg 8.22.0 (decision 17, this workspace only), bson for the archive reader
-  // and ajv for validateContract, with their own dependencies and nothing
-  // else: no root workspace, no devDependencies, no lifecycle scripts.
+  // and ajv for validateContract are the runtime needs: no root workspace and
+  // no lifecycle scripts. The CLI derives the exact installed set, including
+  // what npm keeps under --omit=dev, from package-lock.json, and denies PGlite,
+  // compilers and test runners.
   const raw = read(MIGRATION_REHEARSAL);
   const install = censusStepScript(raw, 'Install only the loader dependency closure');
   assert.match(
@@ -1995,31 +2136,18 @@ test('the rehearsal installs only the loader closure, pinned to the lockfile', (
     /npm ci --ignore-scripts --omit=dev --no-audit --no-fund \\\n\s+--workspace @gogocash\/migration-loader --workspace @gogocash\/data-model --workspace @gogocash\/db\n/,
   );
   assert.doesNotMatch(install, /include-workspace-root|--include=dev/);
-  const allowed = Object.fromEntries(
-    [...install.matchAll(/^\s+"([a-z0-9@/._-]+)": "([0-9][^"]*)",$/gm)].map((match) => [match[1], match[2]]),
-  );
-  assert.equal(allowed.pg, '8.22.0');
-  assert.equal(allowed.bson, '7.3.1');
+  assertInstallClosureStep(raw, 'Install only the loader dependency closure', [
+    '@gogocash/migration-loader',
+    '@gogocash/data-model',
+    '@gogocash/db',
+  ]);
 
-  // The allowed map is exactly the lockfile closure of the three workspaces'
-  // runtime dependencies (hoisted; optional dependencies included). A
-  // workspace link is not a package, as in the step's own check.
   const lock = JSON.parse(read('package-lock.json'));
-  const closure = {};
-  const visit = (name) => {
-    if (closure[name] !== undefined) return;
-    const entry = lock.packages[`node_modules/${name}`];
-    assert.ok(entry, `package-lock.json must resolve ${name}`);
-    if (entry.link) return;
-    closure[name] = entry.version;
-    for (const dep of Object.keys({ ...entry.dependencies, ...entry.optionalDependencies })) visit(dep);
-  };
-  for (const workspace of ['apps/migration-loader', 'packages/data-model', 'packages/db']) {
-    for (const dep of Object.keys(JSON.parse(read(`${workspace}/package.json`)).dependencies ?? {})) visit(dep);
-  }
-  assert.deepEqual(allowed, closure, 'the install must pin exactly the lockfile closure');
-  assert.equal(closure.ajv, lock.packages['node_modules/ajv'].version);
   assert.equal(JSON.parse(read('apps/migration-loader/package.json')).dependencies?.pg, '8.22.0');
+  assert.deepEqual(lock.packages['apps/migration-loader'].dependencies, { pg: '8.22.0' });
+  assert.equal(lock.packages['node_modules/pg'].version, '8.22.0');
+  assert.deepEqual(lock.packages['packages/data-model'].dependencies, { bson: '7.3.1' });
+  assert.deepEqual(lock.packages['packages/db'].dependencies, { ajv: lock.packages['node_modules/ajv'].version });
 });
 
 test('the rehearsal checks the exact loader arguments, with a per-run HMAC key, before the fetch', () => {

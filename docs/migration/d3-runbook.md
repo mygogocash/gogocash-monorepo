@@ -139,7 +139,35 @@ The job runs these steps in order, and the order is the control
    matches main's.
 3. Scan every branch for hidden code and verify lane commit provenance.
 4. Require the signed G1, G2 and decision-6 ledger entries.
-5. Install only the loader's dependency closure, with `--ignore-scripts`.
+5. Switch to the repository's `packageManager` npm (12.0.1), installed from
+   the runner's temporary directory outside the checkout and checked with
+   `npm --version`, because which packages `--omit=dev` keeps is npm's own
+   decision. Then install the loader workspaces
+   (`@gogocash/migration-loader`, `@gogocash/data-model` and
+   `@gogocash/db`) with `npm ci --ignore-scripts --omit=dev`, before any
+   archive is on disk, and run
+   `node scripts/migration/install-closure.mjs` with the same `--workspace`
+   names. That check derives the expected closure from
+   `package-lock.json`, using the root `.npmrc` setting
+   `legacy-peer-deps=true` and npm's `os`, `cpu` and `libc` rules, and
+   compares it with `node_modules/.package-lock.json` by path and version. It
+   fails on any extra, missing or version-drifted package, on any denied
+   package (`@electric-sql/pglite`, `typescript`, `vitest`, `vite`, `jest`,
+   `ts-node` and `tsx`), matched by folder name and by the real package name
+   that the lockfiles record for an npm alias, and on any installed package
+   that declares install scripts.
+
+   The closure is wider than what the loader needs at runtime, which is `pg`
+   (decision 17), `bson` and `ajv` with their dependencies. The rest are
+   packages that the workspaces' devDependencies reach and that other
+   workspaces use at runtime, so the lockfile does not mark them dev and
+   `--omit=dev` keeps them: `@types/pg`, which also brings `@types/node` and
+   `undici-types`, then `postcss`, `lightningcss` with its platform binary,
+   `tinyglobby`, `magic-string` and similar build tooling. The closure is 39
+   packages on darwin-arm64 and 40 on linux-x64. On linux-x64 npm installs
+   both `lightningcss-linux-x64-gnu` and `lightningcss-linux-x64-musl`,
+   because the lockfile records no `libc` for either.
+
 6. Check the loader arguments at the pinned SHA (`load --check-args`), with a
    per-run disposition HMAC key. This applies the archive-age rule before any
    fetch.

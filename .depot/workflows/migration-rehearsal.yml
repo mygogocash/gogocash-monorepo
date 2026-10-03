@@ -22,8 +22,11 @@ name: Migration Rehearsal
 #      npm configuration from the checkout loads before they pass;
 #   4. verify the ledger signatures and require the G1, G2 and decision-6
 #      entries, with node alone;
-#   5. install only the loader's dependency closure, --ignore-scripts and
-#      before any archive is on disk, then assert that closure;
+#   5. switch to the repository's packageManager npm (12.0.1), then install
+#      only the loader's dependency closure, --ignore-scripts and before any
+#      archive is on disk, and assert it with the shared install-closure CLI,
+#      which derives the exact set from package-lock.json and denies PGlite,
+#      compilers, test runners (also as npm aliases) and install scripts;
 #   6. check the exact load arguments with the pinned loader (--check-args),
 #      with a per-run HMAC key, so a bad invocation never fetches production
 #      bytes; this applies the archive rule (plan §3.1, #3027);
@@ -202,54 +205,43 @@ jobs:
             console.log(`ledger: signed PASS entries for ${required.join(", ")}`);
           '
 
+      # Which packages `npm ci --omit=dev` keeps is npm's own decision, and the
+      # install-closure check models one npm, so the install runs the
+      # repository's packageManager npm, not the npm bundled with Node. It is
+      # bootstrapped from RUNNER_TEMP, outside the checkout, because the root
+      # devEngines gate may reject the bundled npm (as in setup-node-monorepo
+      # and the loader image), and only after the tripwires and the ledger gate.
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
       - name: Install only the loader dependency closure
         run: |
           set -euo pipefail
           # pg for the loader's client (decision 17), bson for the archive
-          # reader, ajv for validateContract; nothing from the root workspace,
-          # no devDependencies (no PGlite, no compiler), no scripts.
+          # reader and ajv for validateContract are the runtime needs; nothing
+          # from the root workspace, no scripts. npm also installs packages
+          # that these workspaces' devDependencies reach (through vitest, vite
+          # and @types/pg) and that other workspaces use at runtime, so the
+          # lockfile does not mark them dev: postcss, lightningcss and its
+          # platform binaries, tinyglobby, @types/node and similar. The
+          # install-closure CLI derives that exact set from package-lock.json,
+          # the .npmrc legacy-peer-deps setting and npm's platform rules. It
+          # fails on any extra, missing or drifted package, on any denied
+          # package (@electric-sql/pglite, typescript, vitest, vite, jest,
+          # ts-node, tsx), matched by folder name and by the real name of an
+          # npm alias, and on any package with install scripts.
           npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
             --workspace @gogocash/migration-loader --workspace @gogocash/data-model --workspace @gogocash/db
-          node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            const allowed = {
-              "ajv": "8.20.0",
-              "bson": "7.3.1",
-              "fast-deep-equal": "3.1.3",
-              "fast-uri": "3.1.8",
-              "json-schema-traverse": "1.0.0",
-              "pg": "8.22.0",
-              "pg-cloudflare": "1.4.0",
-              "pg-connection-string": "2.14.0",
-              "pg-int8": "1.0.1",
-              "pg-pool": "3.14.0",
-              "pg-protocol": "1.15.0",
-              "pg-types": "2.2.0",
-              "pgpass": "1.0.5",
-              "postgres-array": "2.0.0",
-              "postgres-bytea": "1.0.1",
-              "postgres-date": "1.0.7",
-              "postgres-interval": "1.2.0",
-              "require-from-string": "2.0.2",
-              "split2": "4.2.0",
-              "xtend": "4.0.2",
-            };
-            const lock = JSON.parse(readFileSync("node_modules/.package-lock.json", "utf8"));
-            const seen = new Set();
-            const extra = [];
-            for (const [path, entry] of Object.entries(lock.packages ?? {})) {
-              if (!path.includes("node_modules/") || entry.link) continue;
-              const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
-              if (allowed[name] === entry.version) seen.add(name);
-              else extra.push(path);
-            }
-            const missing = Object.keys(allowed).filter((name) => !seen.has(name));
-            if (extra.length > 0 || missing.length > 0) {
-              console.error(`install closure mismatch: extra ${extra.join(", ") || "none"}; missing ${missing.join(", ") || "none"}`);
-              process.exit(1);
-            }
-            console.log(`install closure: ${[...seen].sort().join(", ")}`);
-          '
+          node scripts/migration/install-closure.mjs \
+            --workspace @gogocash/migration-loader --workspace @gogocash/data-model --workspace @gogocash/db
 
       # The same arguments as "Load the archive", checked by the pinned loader
       # before any production byte is fetched: the flags it accepts, the
