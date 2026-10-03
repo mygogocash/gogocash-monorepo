@@ -2224,6 +2224,8 @@ CREATE TRIGGER "sponsored_missions__presence" BEFORE INSERT OR UPDATE ON "catalo
 -- tracking_taps (apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts#TrackingTapSchema)
 CREATE TABLE "catalog"."tracking_taps" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "client_platform" text,
+  "client_version" text,
   "countries_ejson" json,
   "countries" jsonb,
   "countries_state" text CHECK ("countries_state" IN ('missing', 'null', 'empty', 'value')),
@@ -2264,6 +2266,8 @@ CREATE INDEX "tracking_taps__tracking_tap_retention_90d_v1" ON "catalog"."tracki
 
 CREATE FUNCTION "catalog"."tracking_taps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
+  IF NEW."client_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_platform'); END IF;
+  IF NEW."client_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_version'); END IF;
   IF NEW."failure_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'failure_code'); END IF;
   IF NEW."flow" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flow'); END IF;
   IF NEW."http_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'http_status'); END IF;

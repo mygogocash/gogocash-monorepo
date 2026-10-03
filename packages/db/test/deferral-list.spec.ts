@@ -251,7 +251,7 @@ describe("committed deferral-list.json", () => {
       .flatMap((tables) => Object.values(tables))
       .flatMap((recipes) => Object.values(recipes))
       .reduce((sum, entries) => sum + entries.length, 0);
-    expect(mapped).toBe(2373 + 181);
+    expect(mapped).toBe(2375 + 181);
     expect(total).toBe(mapped);
   });
 

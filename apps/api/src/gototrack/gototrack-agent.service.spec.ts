@@ -142,11 +142,44 @@ describe('GototrackAgentService activateCashback', () => {
       nextAction: 'open_tracked_link_before_checkout',
     });
 
-    expect(gototrackService.activate).toHaveBeenCalledWith(TEST_USER_ID, {
-      detectionEventId: '507f1f77bcf86cd799439012',
-      merchantId: 'merchant-shopee',
-      source: 'gototrack_agent',
-    });
+    expect(gototrackService.activate).toHaveBeenCalledWith(
+      TEST_USER_ID,
+      {
+        detectionEventId: '507f1f77bcf86cd799439012',
+        merchantId: 'merchant-shopee',
+        source: 'gototrack_agent',
+      },
+      undefined,
+    );
+  });
+
+  it('hands the caller build to the activation tap (#3096)', async () => {
+    const gototrackService = {
+      activate: jest.fn().mockResolvedValue({
+        activationEventId: 'activation-1',
+        deeplink: 'https://track.gogocash.co/shopee',
+      }),
+    };
+    const { service } = makeAgentService(gototrackService);
+    const client = { platform: 'android' as const, version: '1.0.10' };
+
+    await service.activateCashback(
+      TEST_USER_ID,
+      {
+        detectionEventId: '507f1f77bcf86cd799439012',
+        merchantId: 'merchant-shopee',
+        offerId: 101,
+        networkMerchantId: 201,
+        merchantName: 'Shopee',
+      },
+      client,
+    );
+
+    expect(gototrackService.activate).toHaveBeenCalledWith(
+      TEST_USER_ID,
+      expect.objectContaining({ source: 'gototrack_agent' }),
+      client,
+    );
   });
 });
 

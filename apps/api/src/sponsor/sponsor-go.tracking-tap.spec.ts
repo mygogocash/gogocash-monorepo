@@ -81,6 +81,26 @@ describe('SponsorGoService tracking taps (#2873)', () => {
     );
   });
 
+  it('records the app build on success and on failure (#3096)', async () => {
+    const client = { platform: 'android' as const, version: '1.0.10' };
+    const ok = build({});
+    await ok.service.redirectAuthenticated('code-1', USER, client);
+    expect(ok.taps.recordSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'sponsor_go', client }),
+    );
+
+    const failing = build({
+      mint: jest.fn().mockRejectedValue(new Error('partner down')),
+    });
+    await failing.service
+      .redirectAuthenticated('code-1', USER, client)
+      .catch(() => undefined);
+    expect(failing.taps.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'sponsor_go', client }),
+      expect.anything(),
+    );
+  });
+
   it('records a mint failure with the code the member received', async () => {
     const { service, taps, eventModel } = build({
       mint: jest.fn().mockRejectedValue(new Error('partner down')),
