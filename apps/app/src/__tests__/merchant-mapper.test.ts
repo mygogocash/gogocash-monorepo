@@ -1173,4 +1173,74 @@ describe("fixed-amount product-type rows (#3129)", () => {
     ]);
     expect(shop.cashback).toBe("USD 17.64");
   });
+
+  // #3129 review — pins today's order: with commission_store 0, a percent in
+  // partner commissions[0] heads before a product-type % row. Which rate should
+  // win is #3112; this change keeps the order as is.
+  it("given commission_store 0, partner '21%' first and a 14.7% Team row > then the partner % stays the headline", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...expressVpn,
+        commissions: [{ Commission: "21%" }, { Commission: "USD 9.10" }],
+        product_type: [
+          { name: "Team plans", pay_in: "cashback", commission_info: "14.7" },
+          ...expressVpn.product_type,
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.cashback).toBe("21%");
+  });
+
+  // #3129 review — shaped like the Lotus's TH (4760) product_type rows: 14 % rows,
+  // 8 of them feed range text missing the trailing "%" ("0.49% - 2.45"). Names
+  // and figures are illustrative. Every row stays in the list, as on origin/main.
+  it("mapProductTypeRows > given Lotus's-shaped feed range rows > keeps all 14 rows with a trailing %", () => {
+    const pct = (name: string, commission_info: string) => ({
+      name,
+      pay_in: "cashback",
+      commission_info,
+      minimum: "",
+    });
+    const viaMinimum = (name: string, minimum: string) => ({
+      name,
+      pay_in: "cashback",
+      commission_info: "",
+      minimum,
+    });
+    const lotusShaped = [
+      pct("Fresh food", "0.49% - 2.45"),
+      pct("Dry food", "0.98% - 1.47"),
+      pct("Beverages", "0.49% - 2.45"),
+      pct("Household", "0.98% - 1.47"),
+      pct("Health & beauty", "0.49% – 2.45"),
+      pct("Mom & baby", "0.98% - 1.47"),
+      viaMinimum("Pet care", "0.49% - 2.45"),
+      viaMinimum("Home appliances", "0.98% - 1.47"),
+      pct("Electronics", "0.49"),
+      pct("Mobile & gadgets", "0.98"),
+      pct("Fashion", "2.45%"),
+      pct("Stationery", "1.47"),
+      pct("Home & living", "1.96"),
+      pct("Sports & outdoor", "2.94"),
+    ];
+
+    expect(mapProductTypeRows(lotusShaped)).toEqual([
+      { name: "Fresh food", rate: "0.49% - 2.45%" },
+      { name: "Dry food", rate: "0.98% - 1.47%" },
+      { name: "Beverages", rate: "0.49% - 2.45%" },
+      { name: "Household", rate: "0.98% - 1.47%" },
+      { name: "Health & beauty", rate: "0.49% – 2.45%" },
+      { name: "Mom & baby", rate: "0.98% - 1.47%" },
+      { name: "Pet care", rate: "0.49% - 2.45%" },
+      { name: "Home appliances", rate: "0.98% - 1.47%" },
+      { name: "Electronics", rate: "0.49%" },
+      { name: "Mobile & gadgets", rate: "0.98%" },
+      { name: "Fashion", rate: "2.45%" },
+      { name: "Stationery", rate: "1.47%" },
+      { name: "Home & living", rate: "1.96%" },
+      { name: "Sports & outdoor", rate: "2.94%" },
+    ]);
+  });
 });

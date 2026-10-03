@@ -27,16 +27,23 @@ export function parsePercentNumber(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Feed percent range text, hyphen or en dash: "0.49% - 2.45" (digits only, no letters). */
+const PERCENT_RANGE = /^\d+(?:\.\d+)?\s*%?\s*[-\u2013]\s*\d+(?:\.\d+)?\s*%?$/;
+
 export function formatPercentValue(raw: unknown): string | null {
   const n = parsePercentNumber(raw);
   if (n != null) {
     return `${Number(n.toFixed(2))}%`;
   }
   // #3129 — non-numeric text keeps its own "%" or is not a percent at all;
-  // "%" is never appended to partner text such as "USD 9.10".
+  // "%" is never appended to partner text such as "USD 9.10". A feed percent
+  // range missing its trailing "%" ("0.49% - 2.45") still gets one.
   if (typeof raw === "string") {
     const trimmed = raw.trim();
-    return trimmed.endsWith("%") ? trimmed : null;
+    if (trimmed.endsWith("%")) return trimmed;
+    return trimmed.includes("%") && PERCENT_RANGE.test(trimmed)
+      ? `${trimmed}%`
+      : null;
   }
   return null;
 }
@@ -211,7 +218,11 @@ export function hasUsableCommissionStore(
   return true;
 }
 
-/** Catalog cards: always return a %-string (default `0%`). */
+/**
+ * Catalog cards: the headline as a %-string, or the highest fixed amount
+ * ("USD 17.64") when the rows hold amounts but no % (#3129). Never null:
+ * `0%` when nothing is known.
+ */
 export function formatCatalogCashback(offer: {
   commission_store?: unknown;
   product_type?: readonly ProductTypeCashbackRow[] | null;

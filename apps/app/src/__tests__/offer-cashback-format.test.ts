@@ -241,6 +241,42 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
     expect(formatPercentValue("4.2")).toBe("4.2%");
   });
 
+  // #3129 review — affiliate-feed range text such as "0.49% - 2.45" (Lotus's
+  // TH product_type rows) is a percent range missing its trailing "%". It keeps
+  // the origin/main output; only currency text stops getting a "%".
+  it("formatPercentValue > given a feed percent range missing its trailing % > then keeps it and appends %", () => {
+    expect(formatPercentValue("0.49% - 2.45")).toBe("0.49% - 2.45%");
+    expect(formatPercentValue("0.98% - 1.47")).toBe("0.98% - 1.47%");
+    expect(formatPercentValue(" 0.98% - 1.47 ")).toBe("0.98% - 1.47%");
+    expect(formatPercentValue("0.49%-2.45")).toBe("0.49%-2.45%");
+    expect(formatPercentValue("0.49% – 2.45")).toBe("0.49% – 2.45%");
+  });
+
+  it("formatPercentValue > given a complete percent range > then returns it as is", () => {
+    expect(formatPercentValue("0.49% - 2.45%")).toBe("0.49% - 2.45%");
+    expect(formatPercentValue("0.49% – 2.45%")).toBe("0.49% – 2.45%");
+  });
+
+  it("formatPercentValue > given currency or amount ranges > then still null, never a %", () => {
+    expect(formatPercentValue("USD 9.10")).toBeNull();
+    expect(formatPercentValue("USD 9.10 - 25.20")).toBeNull();
+    expect(formatPercentValue("THB 50% - 100")).toBeNull();
+    expect(formatPercentValue("")).toBeNull();
+  });
+
+  // #3129 review — pins today's headline order: with commission_store 0, a
+  // percent in partner commissions[0] heads before a product-type % row.
+  // Which rate should win is #3112; this change keeps the order as is.
+  it("formatMerchantCashback > given commission_store 0, partner '21%' first and a 14.7% Team row > then the partner % heads (order kept for #3112)", () => {
+    expect(
+      formatMerchantCashback({
+        commission_store: 0,
+        commissions: [{ Commission: "21%" }, { Commission: "USD 9.10" }],
+        product_type: [...teamRows, ...fixedRows],
+      }),
+    ).toBe("21%");
+  });
+
   it("summarizeCashbackRange > never mixes amounts into the % range", () => {
     expect(summarizeCashbackRange(["USD 6.37", "USD 17.64"])).toBeNull();
     expect(summarizeCashbackRange(["14.7%", "USD 17.64"])).toEqual({
