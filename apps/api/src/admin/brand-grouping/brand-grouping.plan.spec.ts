@@ -15,6 +15,7 @@ const KOL = new Types.ObjectId();
 const SG = new Types.ObjectId();
 const WORLD = new Types.ObjectId();
 const VN_ONLY = new Types.ObjectId();
+const MY_ONLY = new Types.ObjectId();
 const OTHER_BRAND = new Types.ObjectId();
 const SHOPEE = new Types.ObjectId();
 
@@ -75,6 +76,7 @@ describe('planBrandGrouping (#2875)', () => {
     const plan = planBrandGrouping(input());
 
     expect(plan.blockers).toEqual([]);
+    expect(plan.join_brand).toBeNull();
     expect(plan.changes.link_offer_ids).toEqual([String(CPS), String(KOL)]);
     expect(plan.brand).toMatchObject({
       _id: null,
@@ -230,6 +232,8 @@ describe('planBrandGrouping (#2875)', () => {
     expect(plan.blockers).toContain(
       'A brand called "Shopee" already exists. Join that brand instead of creating a second one.',
     );
+    // The admin can join it in one step, even when it has no links here yet.
+    expect(plan.join_brand).toEqual({ _id: String(SHOPEE), name: 'Shopee' });
   });
 
   it('given a new brand with one link > then apply is blocked', () => {
@@ -286,6 +290,39 @@ describe('planBrandGrouping (#2875)', () => {
         'Every chosen link is already in this brand.',
       ]);
       expect(plan.links[0].already_in_brand).toBe(true);
+    });
+
+    it('given a Thai-only brand and a Malaysian link > then the link joins from Malaysia and each country keeps its own main link', () => {
+      const my = offer({
+        _id: MY_ONLY,
+        offer_name: 'Shopee MY - CPS',
+        countries_iso: ['MY'],
+        commission_store: 2.5,
+      });
+      const plan = planBrandGrouping(
+        input({
+          country: 'MY',
+          offers: [my],
+          target: { kind: 'existing', brand, members: [member] },
+        }),
+      );
+
+      expect(plan.blockers).toEqual([]);
+      expect(plan.join_brand).toBeNull();
+      expect(plan.changes.link_offer_ids).toEqual([String(MY_ONLY)]);
+      expect(plan.markets).toEqual({ before: ['TH'], after: ['TH', 'MY'] });
+      expect(plan.main_links).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          offer_id: String(CPS),
+          customer_rate: 1.4,
+        }),
+        expect.objectContaining({
+          country: 'MY',
+          offer_id: String(MY_ONLY),
+          customer_rate: 2.5,
+        }),
+      ]);
     });
 
     it('given the brand is switched off > then apply is blocked', () => {
