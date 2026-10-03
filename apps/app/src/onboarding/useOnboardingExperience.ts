@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { isDappStoreBuild } from "@mobile/config/dappStorePayouts";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { useSessionAppChromeStatus } from "@mobile/navigation/appChrome";
@@ -95,7 +96,7 @@ export function useOnboardingExperience(): OnboardingExperienceState | null {
         ? []
         : kind === "welcome_v2"
           ? welcomeCards(buildWelcomeModel({ market, questsLive, brandCount }))
-          : legacyOnboardingCards(market),
+          : legacyOnboardingCards(market, { dappStore: isDappStoreBuild() }),
     [brandCount, kind, market, questsLive],
   );
   return kind === null ? null : { kind, cards };

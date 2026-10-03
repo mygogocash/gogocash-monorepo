@@ -23,6 +23,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { isDappStoreBuild } from "@mobile/config/dappStorePayouts";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webAccountSetupFlow } from "@mobile/design/webDesignParity";
@@ -63,6 +64,9 @@ export function CustomerAccountSetupScreen() {
   const registeredPhone = webAccountSetupFlow.registeredPhone;
   const hasRegisteredPhone = Boolean(registeredPhone.trim());
   const registeredPhoneTail = maskTail(registeredPhone);
+  // #2998: a Solana dApp Store build offers no crypto payout rail, so it has no
+  // Crypto Wallet shortcut either.
+  const dappStore = isDappStoreBuild();
 
   const [step, setStep] = useState<AccountSetupStep>("intro");
   const [form, setForm] = useState<AccountSetupFormState>({
@@ -230,6 +234,7 @@ export function CustomerAccountSetupScreen() {
                       maskedTail={registeredPhoneTail}
                       onChooseBank={() => router.push("/method/create")}
                       onChooseCrypto={() => router.push("/method/create")}
+                      showCryptoOption={!dappStore}
                       onNext={handleIntroNext}
                       onNotNow={() => router.replace("/")}
                       setChoice={setChoice}
@@ -356,6 +361,7 @@ function IntroStep({
   onNext,
   onNotNow,
   setChoice,
+  showCryptoOption,
   statusMessage,
 }: {
   choice: PromptPayChoice;
@@ -366,6 +372,7 @@ function IntroStep({
   onNext: () => void;
   onNotNow: () => void;
   setChoice: (choice: PromptPayChoice) => void;
+  showCryptoOption: boolean;
   statusMessage: string;
 }) {
   const styles = useThemedStyles(createAccountSetupScreenStyles);
@@ -426,11 +433,13 @@ function IntroStep({
           label={tc(webAccountSetupFlow.actions.bank)}
           onPress={onChooseBank}
         />
-        <AltMethodButton
-          icon={<CryptoIcon color="#00AA80" size={30} strokeWidth={2} />}
-          label={tc(webAccountSetupFlow.actions.crypto)}
-          onPress={onChooseCrypto}
-        />
+        {showCryptoOption ? (
+          <AltMethodButton
+            icon={<CryptoIcon color="#00AA80" size={30} strokeWidth={2} />}
+            label={tc(webAccountSetupFlow.actions.crypto)}
+            onPress={onChooseCrypto}
+          />
+        ) : null}
       </View>
     </View>
   );

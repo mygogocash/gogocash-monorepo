@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 
 import { trackClientEvent } from "@mobile/analytics/bus";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { isDappStoreBuild } from "@mobile/config/dappStorePayouts";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -20,6 +21,7 @@ import { OnboardingHowItWorksArt } from "@mobile/onboarding/v2/OnboardingHowItWo
 import {
   payoutRailsForMarket,
   payoutRailsLine,
+  presentedPayoutRails,
 } from "@mobile/onboarding/v2/welcomeModel";
 import { useTapGuard } from "@mobile/screens/v2/auth/useTapGuard";
 import { Text } from "@mobile/theme/AppText";
@@ -330,7 +332,12 @@ export function HowYouEarnSheet({
   // waits while this sheet is open instead of landing on top of it.
   useConsentPromptBlocker(visible);
   if (!visible) return null;
-  const railsLine = payoutRailsLine(payoutRailsForMarket(market));
+  // A dApp Store build names no crypto rail (#2998).
+  const railsLine = payoutRailsLine(
+    presentedPayoutRails(payoutRailsForMarket(market), {
+      dappStore: isDappStoreBuild(),
+    }),
+  );
   const title = tc(WELCOME_HOW_IT_WORKS_TITLE);
   return (
     <Modal

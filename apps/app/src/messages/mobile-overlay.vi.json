@@ -1938,5 +1938,10 @@
   "solanaWithdrawErrorNetworkUncertain": "Chúng tôi chưa thể xác nhận yêu cầu rút tiền. Hãy kiểm tra kết nối rồi nhấn Gửi lại. Bạn sẽ không bị trừ tiền hai lần.",
   "solanaWithdrawAboveMaximumBound": "Mức tối đa là {max} USDC. Hãy nhập số tiền nhỏ hơn.",
   "solanaWithdrawErrorFeeExceedsAmount": "Số tiền này không đủ để trả phí rút. Hãy nhập số tiền lớn hơn.",
-  "solanaWithdrawRetryIn": "Thử lại sau {seconds} giây"
+  "solanaWithdrawRetryIn": "Thử lại sau {seconds} giây",
+  "welcomeV2RailsBankPromptPay": "Rút về tài khoản ngân hàng hoặc PromptPay.",
+  "dappStoreCashbackSummaryWithdrawnHint": "Đã chuyển đến tài khoản nhận tiền của bạn.",
+  "dappStoreWithdrawUnavailableTitle": "Chưa thể rút tiền",
+  "dappStoreWithdrawUnavailableBodyMarket": "Phiên bản GoGoCash này chưa hỗ trợ rút tiền cho quốc gia của bạn ({market}).",
+  "dappStoreWithdrawUnavailableBody": "Phiên bản GoGoCash này chưa hỗ trợ rút tiền cho quốc gia của bạn."
 }

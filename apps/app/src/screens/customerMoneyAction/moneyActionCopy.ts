@@ -1,3 +1,10 @@
+import {
+  SEEDED_COUNTRIES,
+  countryByIso2,
+  parseIso2,
+  type CountryRecord,
+} from "@gogocash/contracts";
+
 /** Withdraw form copy (English source strings; the render sites wrap them in tc()). */
 export const withdrawCopy = {
   screenTitle: "Withdraw",
@@ -30,12 +37,35 @@ export const withdrawCopy = {
   gogocashAmountLabel: "GoGoCash amount",
   withdrawCta: "Withdraw",
   helpAria: "Explain total, pending, and withdrawn cashback",
+  // #2998: a market with no payout rail on this build (a crypto-only market on
+  // a Solana dApp Store build). Thai and Vietnamese are newly composed: FLAGGED
+  // for native review.
+  unavailableTitle: "Withdrawals unavailable",
+  unavailableBodyMarket:
+    "Withdrawals for your country ({market}) aren't available in this version of GoGoCash.",
+  unavailableBody:
+    "Withdrawals for your country aren't available in this version of GoGoCash.",
   helpLines: [
     "Total is your lifetime confirmed cashback.",
     "Pending cashback is still being validated by the store.",
     "Withdrawn is what you have already cashed out.",
   ],
 } as const;
+
+/**
+ * The member's market as the registry names it (English, a `tc()` key), for
+ * the withdrawals-unavailable state. An empty registry means "not loaded", so
+ * the compiled seeds answer; an unknown market gets null and the generic line.
+ */
+export function payoutUnavailableMarketName(
+  market: string | undefined,
+  countries: readonly CountryRecord[],
+): string | null {
+  const iso2 = parseIso2(market);
+  if (!iso2) return null;
+  const registry = countries.length > 0 ? countries : SEEDED_COUNTRIES;
+  return countryByIso2(iso2, registry)?.name ?? null;
+}
 
 export function formatThb(value: number): string {
   return value.toLocaleString("en-US", {

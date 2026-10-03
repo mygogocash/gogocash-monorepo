@@ -289,36 +289,36 @@ describe("backendIntegrationScope", () => {
   });
 
   it("resolvePayoutMethodTabs > backend > omits crypto payout tab", () => {
-    expect(resolvePayoutMethodTabs("backend")).toEqual(["promptpay", "bank"]);
+    expect(resolvePayoutMethodTabs("backend", { dappStore: false })).toEqual(["promptpay", "bank"]);
   });
 
   it("resolvePayoutMethodTabs > backend + MiniPay runtime > keeps crypto tab", () => {
     expect(
-      resolvePayoutMethodTabs("backend", { minipayRuntime: true }),
+      resolvePayoutMethodTabs("backend", { minipayRuntime: true, dappStore: false }),
     ).toEqual(["promptpay", "bank", "crypto"]);
   });
 
   it("resolvePayoutMethodTabs > backend + non-TH market > stablecoin is the ONLY rail (M1)", () => {
     // Stablecoin-only launch: Thai fiat tabs must not be offered to a VN/PH/LA
     // user — they would file THB withdrawals nobody can settle.
-    expect(resolvePayoutMethodTabs("backend", { market: "VN" })).toEqual([
+    expect(resolvePayoutMethodTabs("backend", { market: "VN", dappStore: false })).toEqual([
       "crypto",
     ]);
-    expect(resolvePayoutMethodTabs("fixtures", { market: "PH" })).toEqual([
+    expect(resolvePayoutMethodTabs("fixtures", { market: "PH", dappStore: false })).toEqual([
       "crypto",
     ]);
     for (const market of ["LA", "ID", "SG", "MY", "MM"] as const) {
-      expect(resolvePayoutMethodTabs("backend", { market })).toEqual([
+      expect(resolvePayoutMethodTabs("backend", { market, dappStore: false })).toEqual([
         "crypto",
       ]);
     }
     // TH keeps the historical MiniPay-runtime-only gate; an absent or
     // unknown market behaves like TH.
-    expect(resolvePayoutMethodTabs("backend", { market: "TH" })).toEqual([
+    expect(resolvePayoutMethodTabs("backend", { market: "TH", dappStore: false })).toEqual([
       "promptpay",
       "bank",
     ]);
-    expect(resolvePayoutMethodTabs("backend", { market: undefined })).toEqual([
+    expect(resolvePayoutMethodTabs("backend", { market: undefined, dappStore: false })).toEqual([
       "promptpay",
       "bank",
     ]);
@@ -344,23 +344,23 @@ describe("backendIntegrationScope", () => {
     ];
 
     expect(
-      resolvePayoutMethodTabs("backend", { market: "BR", countries: brazil }),
+      resolvePayoutMethodTabs("backend", { market: "BR", countries: brazil, dappStore: false }),
     ).toEqual(["promptpay", "bank"]);
 
     // Without the registry the same market collapses to crypto-only.
-    expect(resolvePayoutMethodTabs("backend", { market: "BR" })).toEqual([
+    expect(resolvePayoutMethodTabs("backend", { market: "BR", dappStore: false })).toEqual([
       "crypto",
     ]);
   });
 
   it("resolvePayoutMethodTabs > registry not loaded yet > Thailand keeps its fiat tabs", () => {
     expect(
-      resolvePayoutMethodTabs("backend", { market: "TH", countries: [] }),
+      resolvePayoutMethodTabs("backend", { market: "TH", countries: [], dappStore: false }),
     ).toEqual(["promptpay", "bank"]);
   });
 
   it("resolvePayoutMethodTabs > fixtures > keeps crypto tab", () => {
-    expect(resolvePayoutMethodTabs("fixtures")).toEqual([
+    expect(resolvePayoutMethodTabs("fixtures", { dappStore: false })).toEqual([
       "promptpay",
       "bank",
       "crypto",

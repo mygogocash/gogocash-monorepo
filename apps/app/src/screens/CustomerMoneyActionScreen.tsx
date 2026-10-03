@@ -48,6 +48,7 @@ import {
   type MobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { isDappStoreBuild } from "@mobile/config/dappStorePayouts";
 import { getMobileEnv } from "@mobile/config/env";
 import { isMiniPayRuntime } from "@mobile/auth/minipaySiwe";
 import {
@@ -146,7 +147,12 @@ import {
   PayoutMethodList,
 } from "@mobile/screens/customerMoneyAction/MoneyActionInfoSections";
 import { MoneyActionNotices } from "@mobile/screens/customerMoneyAction/MoneyActionNotices";
-import { formatThb, withdrawCopy } from "@mobile/screens/customerMoneyAction/moneyActionCopy";
+import {
+  formatThb,
+  payoutUnavailableMarketName,
+  withdrawCopy,
+} from "@mobile/screens/customerMoneyAction/moneyActionCopy";
+import { PayoutUnavailableState } from "@mobile/screens/customerMoneyAction/PayoutUnavailableState";
 import { createMoneyActionScreenStyles } from "@mobile/screens/customerMoneyAction/moneyActionStyles";
 import {
   BankPayoutForm,
@@ -379,15 +385,29 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // helpers which rails and which fee lane a market has, and both answer wrong
   // for a registry-only market when the registry is missing (#2185 Phase 1b).
   const { countries: registryCountries } = usePublicCountries();
+  // #2998: a Solana dApp Store build offers no crypto rail. Fixed per binary.
+  const dappStore = useMemo(() => isDappStoreBuild(), []);
   const payoutMethodTabs = useMemo(
     () =>
       resolvePayoutMethodTabs(env.accountDataSource, {
         minipayRuntime,
         market: sessionMarket,
         countries: registryCountries,
+        dappStore,
       }),
-    [env.accountDataSource, minipayRuntime, sessionMarket, registryCountries],
+    [
+      env.accountDataSource,
+      minipayRuntime,
+      sessionMarket,
+      registryCountries,
+      dappStore,
+    ],
   );
+  // No rail at all: a crypto-only market on a dApp Store build. Withdraw and
+  // Add Payout Method show PayoutUnavailableState instead of a form, which
+  // would otherwise fall back to the bank form below (or, for withdraw, the
+  // manual stablecoin form).
+  const payoutUnavailable = payoutMethodTabs.length === 0;
   // #1906: every pill must be driven by this list. Reading only the crypto
   // boolean made the stablecoin-only rule additive — it revealed the crypto tab
   // for VN/PH/LA but never hid the Thai fiat tabs, so a non-TH member could
@@ -1580,6 +1600,43 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // SubPage(showSubMenu) wrapper). Other money-action modes keep the standalone
   // phone-frame + keyboard-aware scroll.
   if (mode === "withdraw") {
+    if (payoutUnavailable) {
+      const unavailableBody = (
+        <View style={styles.sectionWrap}>
+          {isDesktop ? <WithdrawScreenTitle /> : null}
+          <PayoutUnavailableState
+            marketName={payoutUnavailableMarketName(
+              sessionMarket,
+              registryCountries,
+            )}
+          />
+        </View>
+      );
+
+      if (isDesktop) {
+        return (
+          <AccountPageShell
+            activeRouteId="wallet"
+            showProfileRail
+            showTitle={false}
+            title={tc(withdrawCopy.screenTitle)}
+          >
+            {unavailableBody}
+          </AccountPageShell>
+        );
+      }
+
+      return (
+        <ProfileSubPageFrame
+          activeRouteId="wallet"
+          onBackPress={goBackToOrigin}
+          title={tc(withdrawCopy.screenTitle)}
+        >
+          {unavailableBody}
+        </ProfileSubPageFrame>
+      );
+    }
+
     if (blockWithdrawForm) {
       const blockedBody = (
         <View style={styles.sectionWrap}>
@@ -1814,7 +1871,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       {mode === "method" ? <PayoutMethodList methods={methods} /> : null}
 
       {/* 2. CREATE PAYMENT METHOD */}
-      {mode === "methodCreate" ? (
+      {mode === "methodCreate" && payoutUnavailable ? (
+        <View style={styles.sectionWrap}>
+          <PayoutUnavailableState
+            marketName={payoutUnavailableMarketName(
+              sessionMarket,
+              registryCountries,
+            )}
+          />
+        </View>
+      ) : null}
+      {mode === "methodCreate" && !payoutUnavailable ? (
         <View style={styles.sectionWrap}>
           {/* Phone reads this name from the frame's back row; repeating it in the body
               would print the page title twice. Desktop has no back row (the persistent

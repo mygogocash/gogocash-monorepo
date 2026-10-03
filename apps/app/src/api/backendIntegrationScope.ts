@@ -213,7 +213,7 @@ export type PayoutMethodTab = (typeof PAYOUT_METHOD_TABS)[number];
 
 export function resolvePayoutMethodTabs(
   source: AccountDataSource,
-  options?: {
+  options: {
     minipayRuntime?: boolean;
     market?: string;
     /**
@@ -223,6 +223,11 @@ export function resolvePayoutMethodTabs(
      * (#2185 Phase 1b). An empty array means "not loaded", not "no rails".
      */
     countries?: readonly CountryRecord[];
+    /**
+     * `isDappStoreBuild()` (src/config/dappStorePayouts.ts). REQUIRED, like
+     * resolveSolanaWalletMode's channel, so no call site can forget it.
+     */
+    dappStore: boolean;
   },
 ): readonly PayoutMethodTab[] {
   // M1 (SEA expansion): non-TH markets are stablecoin-only at launch
@@ -242,6 +247,15 @@ export function resolvePayoutMethodTabs(
     options?.countries && options.countries.length > 0
       ? options.countries
       : undefined;
+  // #2998: the Solana dApp Store builds offer no EVM stablecoin rail on any
+  // market. A crypto-only market (VN/PH/LA) therefore gets no tab at all, and
+  // the screen shows its "not in this version" state instead of a form. Every
+  // other channel takes the unchanged path below.
+  if (options.dappStore) {
+    return isStablecoinOnlyMarket(options.market, registry)
+      ? []
+      : PAYOUT_METHOD_TABS.filter((tab) => tab !== "crypto");
+  }
   if (isStablecoinOnlyMarket(options?.market, registry)) {
     return PAYOUT_METHOD_TABS.filter((tab) => tab === "crypto");
   }

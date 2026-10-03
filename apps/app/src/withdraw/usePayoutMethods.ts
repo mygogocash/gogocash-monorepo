@@ -8,6 +8,7 @@ import {
 } from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { isDappStoreBuild } from "@mobile/config/dappStorePayouts";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   createWithdrawApi,
@@ -22,6 +23,7 @@ import {
   parseAccountNumberForApi,
   parsePayoutAccountForApi,
   resolveBankCode,
+  withoutCryptoPayoutMethods,
   type PayoutMethod,
   type PayoutMethodDraft,
 } from "@mobile/withdraw/payoutMethodModel";
@@ -87,9 +89,18 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
     staleTime: 60_000,
   });
 
-  const methods = useFixtures
+  const cachedMethods = useFixtures
     ? (query.data ?? buildFixturePayoutMethods())
     : (query.data ?? []);
+  // #2998: a dApp Store build lists no saved crypto wallet. Only the view is
+  // narrowed; saves below still merge into the full cached list.
+  const methods = useMemo(
+    () =>
+      withoutCryptoPayoutMethods(cachedMethods, {
+        dappStore: isDappStoreBuild(),
+      }),
+    [cachedMethods],
+  );
 
   const mutation = useMutation({
     mutationFn: async ({

@@ -14,6 +14,7 @@ import {
   WELCOME_GOLINK_DEMOS,
   payoutRailsForMarket,
   payoutRailsLine,
+  presentedPayoutRails,
   type OnboardingBrandLogoId,
   type WelcomeModel,
 } from "@mobile/onboarding/v2/welcomeModel";
@@ -218,11 +219,16 @@ const WELCOME_SCENES: Readonly<Record<WelcomeScene["id"], WelcomeScene>> = {
  * that were never payout rails. A market with no compiled rails gets no
  * payouts card rather than a guess. Everything else is as it was, including
  * the Thai GoGoLink demo.
+ *
+ * `dappStore` is required (`isDappStoreBuild()`): a Solana dApp Store build
+ * names no crypto rail (#2998), so Thailand's card shows bank and PromptPay
+ * and a crypto-only market (VN, PH, LA) gets no payouts card.
  */
 export function legacyOnboardingCards(
   market: string | null | undefined,
+  input: { dappStore: boolean },
 ): readonly OnboardingCard[] {
-  const rails = payoutRailsForMarket(market);
+  const rails = presentedPayoutRails(payoutRailsForMarket(market), input);
   const railsLine = payoutRailsLine(rails);
   const cards: OnboardingCard[] = [
     {

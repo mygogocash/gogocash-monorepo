@@ -113,7 +113,7 @@ function onPhone(width = 390, fontScale = 1) {
 }
 
 /** Today's story cards (the real Thai ones; the harness stubs their WebP). */
-const TH_STORY = legacyOnboardingCards("TH");
+const TH_STORY = legacyOnboardingCards("TH", { dappStore: false });
 /**
  * The v2 welcome's slides for Thailand. Production draws them with
  * WelcomeCarouselV2; this screen's welcome mode keeps the same pager

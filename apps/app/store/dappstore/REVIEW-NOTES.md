@@ -4,55 +4,38 @@ For the `production-dappstore` APK of `co.gogocash.app` (issue #2998). The
 reviewer notes go in the Portal's testing-instructions field. The release
 notes go in each locale's "What's new" field.
 
-## Blocker: the binary still has a crypto payout rail
+## Crypto payouts
 
 Issue #2998 asks us to tell reviewers "no crypto payouts in this version".
-The Solana USDC feature is off on this build. But a separate, older
-stablecoin rail (an EVM wallet address) is still in the code at the branch
-base (`main` at `b559689a4`, 2026-10-03), and nothing gates it on the dApp
-Store channels:
+The Solana USDC feature is off on this build (see the evidence table). The
+older stablecoin rail (an EVM wallet address) is still in the code for other
+builds, but the dApp Store channels never offer or mention it:
 
-- **Rails per market.** In `packages/contracts/src/country-registry.ts`,
-  Thailand's `payout_rails` are `bank`, `promptpay` and `crypto`. Vietnam, the
-  Philippines and Laos are `crypto` only.
+- **Gate.** `isDappStoreBuild()` in `src/config/dappStorePayouts.ts` wraps
+  `isDappStoreUpdateChannel()` (`production-dappstore`, `dappstore-devnet`).
+  The pure resolvers take its answer as a required `dappStore` input.
 - **Payout tabs.** `resolvePayoutMethodTabs()` in
-  `apps/app/src/api/backendIntegrationScope.ts` gives those crypto-only
-  markets a Crypto payout tab "on every platform". The tab takes an EVM
-  address (`src/withdraw/payoutMethodModel.ts`). Thai native builds hide it.
-- **First-run copy.** For Thailand, the first-run payouts card in
-  `legacyOnboardingCards()` (`src/onboarding/onboardingCards.ts`) shows
-  `PAYOUT_RAIL_LINES` from `src/onboarding/onboardingCopy.ts`: "Withdraw to a
-  bank account, PromptPay or a crypto wallet." Welcome v2 has the same line in
-  Thai: "ถอนเข้าบัญชีธนาคาร พร้อมเพย์ หรือกระเป๋าคริปโต".
-- **No channel gate.** `isDappStoreUpdateChannel()` is used only by the
-  feature flags, OTA, Play Integrity and API-base code, never by payout or
-  onboarding code.
-- **Not checked.** Whether a member can pick Vietnam, the Philippines or Laos
-  in production depends on the live country registry.
-
-**Decision needed before the build:**
-
-- **Recommended:** hide the crypto rail and its copy on dApp Store channels
-  (code change and a new APK).
-- **Or:** rewrite the reviewer notes to disclose the stablecoin rail once
-  counsel has answered.
-
-Until one of those is done, "no crypto payouts in this version" is untrue for
-this binary. So the block below carries a visible placeholder line instead of a
-crypto-payout statement, and `listing.test.mjs` fails if the block claims "no
-crypto" while this section is here. After the decision:
-
-1. Remove this section.
-2. Replace the placeholder line with the decided statement: Option A, "No
-   crypto payouts in this version." once the gated APK is built; Option B, the
-   disclosure counsel approves.
-
-The test then fails until the placeholder is gone.
+  `src/api/backendIntegrationScope.ts` never returns the Crypto tab on these
+  channels. Thailand keeps bank and PromptPay. Vietnam, the Philippines, Laos
+  and any other crypto-only market get no tab, and Withdraw and Add Payout
+  Method show "Withdrawals for your country (…) aren't available in this
+  version of GoGoCash." (`PayoutUnavailableState` in
+  `CustomerMoneyActionScreen.tsx`) instead of a form.
+- **Copy.** The first-run payouts card and the How-you-earn sheet use
+  `presentedPayoutRails()` (`src/onboarding/v2/welcomeModel.ts`), so Thailand
+  reads "Withdraw to a bank account or PromptPay." and shows no Crypto Wallet
+  rail. The wallet's "Total withdrawn" hint drops "crypto wallet"
+  (`payoutCopyForBuild()`).
+- **Other entry points.** The account-setup Crypto Wallet shortcut is hidden,
+  and saved crypto payout methods are not listed (`withoutCryptoPayoutMethods()`).
+- **Server.** The API stays the enforcement point; this is presentation only.
+- **Build.** Only an APK built from a commit that contains
+  `src/config/dappStorePayouts.ts` carries the gate. An older build still
+  shows the rail.
 
 ## Reviewer notes
 
-Don't paste this block while it still has the crypto-payout placeholder line
-(see the blocker above). Otherwise paste it as-is.
+Paste this block as-is.
 Type the reviewer e-mail and password into the Portal only, over the two
 credential placeholders. Never commit them, put them in an issue, or send them
 in chat.
@@ -69,7 +52,7 @@ Sign-in (reviewer account, e-mail and password):
 
 What to know about this build:
 - No in-app purchases. The GoGoPass subscription is switched off on this build, and Google Play Billing is not used.
-- <crypto-payout statement: pending the crypto-rail decision, see the blocker above>
+- No crypto payouts in this version: no crypto-wallet or stablecoin payout option appears in the app.
 - The code for a USDC withdrawal option is present in the APK but disabled on this build: no wallet-connect or USDC screen can appear. In Thailand, cashback is withdrawn to PromptPay or a Thai bank account.
 - No over-the-air updates on dApp Store channels. The app never checks for or downloads an OTA update; every change ships as a new APK version through the Publisher Portal.
 - Google Play Integrity is not called on this build.
@@ -88,6 +71,7 @@ Support: support@gogocash.co
 
 | Statement | Evidence in the repo |
 | --- | --- |
+| No crypto payouts | `isDappStoreBuild()` in `src/config/dappStorePayouts.ts` gates the Crypto payout tab (`resolvePayoutMethodTabs()`), the manual stablecoin withdraw form, the account-setup Crypto Wallet shortcut, saved crypto methods and every payout line that names a crypto wallet (see "Crypto payouts" above) |
 | No in-app purchases | `eas.json` `production-dappstore` pins `EXPO_PUBLIC_ENABLE_GOGOPASS=0`, and `isGoGoPassEnabled()` in `src/config/featureFlags.ts` is false on dApp Store channels |
 | USDC code present but off | `resolveSolanaWalletMode()` in `src/config/featureFlags.ts` hides it unless the channel is `dappstore-devnet` or a dev client. The profile also pins `EXPO_PUBLIC_ENABLE_SOLANA_WALLET=0` |
 | No OTA | `app.config.js` sets `updates.checkAutomatically: "NEVER"` for dApp Store profiles. `applyOtaUpdateIfAvailable()` returns `"skipped"` on those channels, and no EAS branch maps to them |
@@ -103,9 +87,9 @@ Support: support@gogocash.co
   in with it on the dApp Store APK itself: that sign-in has to work off Play.
 - **Account deletion.** Confirm it works on this exact build (#2998). Use a
   throwaway account, not the reviewer account.
-- **Withdrawal claim.** After the blocker above is resolved, check the
-  uploaded APK for each of these. If any appears, "No crypto payouts in this
-  version" is untrue and can't replace the placeholder:
+- **Withdrawal claim.** Check the uploaded APK for each of these. If any
+  appears, the APK predates the gate and "No crypto payouts in this version"
+  is untrue for it:
   - a wallet-connect entry;
   - a USDC entry;
   - a Crypto payout tab;

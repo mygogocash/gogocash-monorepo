@@ -58,6 +58,21 @@ export function inferPayoutMethodType(bankName: string): PayoutMethod["type"] {
   return "bank";
 }
 
+/**
+ * The saved methods a member may see. A Solana dApp Store build offers no
+ * crypto payout rail (#2998), so a saved crypto wallet is not listed there;
+ * everywhere else the list comes back untouched. `dappStore` is required
+ * (`isDappStoreBuild()`). Presentation only: the cache keeps every method.
+ */
+export function withoutCryptoPayoutMethods(
+  methods: readonly PayoutMethod[],
+  input: { dappStore: boolean },
+): readonly PayoutMethod[] {
+  return input.dappStore
+    ? methods.filter((method) => method.type !== "crypto")
+    : methods;
+}
+
 export function resolveBankCode(bankName: string): string {
   const normalized = bankName.trim().toLowerCase();
   if (normalized.includes("kasikorn")) {

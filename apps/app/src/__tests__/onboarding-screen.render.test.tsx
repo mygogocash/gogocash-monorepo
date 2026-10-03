@@ -13,7 +13,7 @@ import { legacyOnboardingCards } from "@mobile/onboarding/onboardingCards";
 import { OnboardingScreen } from "@mobile/onboarding/OnboardingScreen";
 import { ThemePreferenceOverride } from "@mobile/theme/ThemeProvider";
 
-const TH = legacyOnboardingCards("TH");
+const TH = legacyOnboardingCards("TH", { dappStore: false });
 
 /** react-native-web writes colours as `rgba(r, g, b, a)`; hex is accepted too. */
 function channels(color: string): [number, number, number] {
@@ -136,7 +136,7 @@ describe("OnboardingScreen", () => {
   });
 
   it("given Vietnam > then the payouts card names a crypto wallet only", () => {
-    render(<OnboardingScreen cards={legacyOnboardingCards("VN")} onFinish={vi.fn()} />);
+    render(<OnboardingScreen cards={legacyOnboardingCards("VN", { dappStore: false })} onFinish={vi.fn()} />);
     const payouts = screen.getByTestId("onboarding-card-payouts");
     expect(payouts.textContent).toContain("Withdraw to a crypto wallet.");
     expect(screen.getByTestId("onboarding-rail-crypto")).toBeTruthy();
@@ -147,7 +147,7 @@ describe("OnboardingScreen", () => {
   it("given one payout rail > then the title offers no choice; given several > then it does", () => {
     // "Get paid your way" promises options. A crypto-only market has one.
     const { unmount } = render(
-      <OnboardingScreen cards={legacyOnboardingCards("VN")} onFinish={vi.fn()} />,
+      <OnboardingScreen cards={legacyOnboardingCards("VN", { dappStore: false })} onFinish={vi.fn()} />,
     );
     const single = screen.getByTestId("onboarding-card-payouts");
     expect(single.textContent).toContain("Withdraw your cashback");
@@ -161,7 +161,7 @@ describe("OnboardingScreen", () => {
   });
 
   it("given a market with no payout rails > then the payouts card is left out rather than guessed", () => {
-    render(<OnboardingScreen cards={legacyOnboardingCards("US")} onFinish={vi.fn()} />);
+    render(<OnboardingScreen cards={legacyOnboardingCards("US", { dappStore: false })} onFinish={vi.fn()} />);
     expect(screen.queryByTestId("onboarding-card-payouts")).toBeNull();
     expect(screen.getByTestId("onboarding-dots").children).toHaveLength(2);
   });

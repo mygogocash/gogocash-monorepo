@@ -106,6 +106,20 @@ export function payoutRailsForMarket(
   return countries.find((country) => country.iso2 === code)?.payout_rails ?? [];
 }
 
+/**
+ * The rails this build may name. The Solana dApp Store builds offer no crypto
+ * payout rail (#2998), so there Thailand's card names bank and PromptPay, and
+ * a crypto-only market (VN, PH, LA) names none: no payouts card, no W2 line.
+ * `dappStore` is required (`isDappStoreBuild()`); elsewhere the registry's
+ * rails come back untouched.
+ */
+export function presentedPayoutRails(
+  rails: readonly CountryPayoutRail[],
+  input: { dappStore: boolean },
+): readonly CountryPayoutRail[] {
+  return input.dappStore ? rails.filter((rail) => rail !== "crypto") : rails;
+}
+
 /** The authored sentence for exactly this set of rails, in any order. */
 export function payoutRailsLine(
   rails: readonly CountryPayoutRail[],

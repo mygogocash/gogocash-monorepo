@@ -2006,5 +2006,10 @@
   "solanaWithdrawErrorNetworkUncertain": "We couldn't confirm your withdrawal. Check your connection, then tap Retry. You won't be charged twice.",
   "solanaWithdrawAboveMaximumBound": "The maximum is {max} USDC. Enter a smaller amount.",
   "solanaWithdrawErrorFeeExceedsAmount": "This amount doesn't cover the withdrawal fee. Enter a larger amount.",
-  "solanaWithdrawRetryIn": "Try again in {seconds}s"
+  "solanaWithdrawRetryIn": "Try again in {seconds}s",
+  "welcomeV2RailsBankPromptPay": "Withdraw to a bank account or PromptPay.",
+  "dappStoreCashbackSummaryWithdrawnHint": "Already sent to your payout account.",
+  "dappStoreWithdrawUnavailableTitle": "Withdrawals unavailable",
+  "dappStoreWithdrawUnavailableBodyMarket": "Withdrawals for your country ({market}) aren't available in this version of GoGoCash.",
+  "dappStoreWithdrawUnavailableBody": "Withdrawals for your country aren't available in this version of GoGoCash."
 }

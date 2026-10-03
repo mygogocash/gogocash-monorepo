@@ -62,6 +62,7 @@ import {
   resolveWalletHeroMoney,
   resolveWalletIdentity,
 } from "@mobile/account/walletIdentity";
+import { isDappStoreBuild, payoutCopyForBuild } from "@mobile/config/dappStorePayouts";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   mapCheckWithdrawToWalletMetrics,
@@ -1071,7 +1072,8 @@ function WalletMetricCard({
           </Text>
           {featured || !compact ? (
             <Text style={[styles.metricHint, featured ? styles.metricHintFeatured : null]}>
-              {tc(metric.hint)}
+              {/* #2998: no "crypto wallet" in the withdrawn hint on a dApp Store build. */}
+              {tc(payoutCopyForBuild(metric.hint, { dappStore: isDappStoreBuild() }))}
             </Text>
           ) : null}
         </View>

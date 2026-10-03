@@ -113,10 +113,11 @@ export const WELCOME_FREE_NOTE = {
 } as const;
 
 /**
- * One sentence per rail set the compiled registry actually has. A market
- * whose set is not listed gets no sentence rather than a wrong one
- * (`payoutRailsLine`), and welcomeModel.test.ts fails if a compiled payout
- * market is left without one.
+ * One sentence per rail set the compiled registry actually has, plus the set a
+ * Solana dApp Store build shows for Thailand (bank and PromptPay: no crypto
+ * rail there, `presentedPayoutRails`). A market whose set is not listed gets
+ * no sentence rather than a wrong one (`payoutRailsLine`), and
+ * welcomeModel.test.ts fails if a compiled payout market is left without one.
  */
 export const PAYOUT_RAIL_LINES: readonly {
   readonly rails: readonly CountryPayoutRail[];
@@ -127,6 +128,8 @@ export const PAYOUT_RAIL_LINES: readonly {
     line: "Withdraw to a bank account, PromptPay or a crypto wallet.",
   },
   { rails: ["crypto"], line: "Withdraw to a crypto wallet." },
+  // #2998: Thailand on a dApp Store build.
+  { rails: ["bank", "promptpay"], line: "Withdraw to a bank account or PromptPay." },
 ];
 
 /**

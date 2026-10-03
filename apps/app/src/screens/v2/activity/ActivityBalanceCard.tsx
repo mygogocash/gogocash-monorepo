@@ -9,6 +9,7 @@ import { SpringPressable } from "@mobile/components/SpringPressable";
 import { ShimmerBlock } from "@mobile/components/v2/ShimmerBlock";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
+import { isDappStoreBuild, payoutCopyForBuild } from "@mobile/config/dappStorePayouts";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -128,7 +129,8 @@ export function ActivityBalanceCard({
             {explained.map((metric) => (
               <Text key={metric.label} style={[styles.helpLine, { color: colors.ink }]}>
                 <Text style={styles.helpLineLabel}>{`${tc(metric.label)}: `}</Text>
-                {tc(metric.hint)}
+                {/* #2998: no "crypto wallet" in the withdrawn hint on a dApp Store build. */}
+                {tc(payoutCopyForBuild(metric.hint, { dappStore: isDappStoreBuild() }))}
               </Text>
             ))}
           </View>

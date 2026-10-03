@@ -14,12 +14,11 @@ Plan step B4, issue #2998 (epic #2974). Every step below is the founder's:
 - [ ] **G0 cleared.** #2975 gates every key.
 - [ ] **KYB under way.** The publisher KYB and publisher wallet (#2976) have
       started.
-- [ ] **Crypto payout rail resolved.** See the blocker in `REVIEW-NOTES.md`:
-      the crypto payout rail and the "crypto wallet" first-run copy are either
-      gated off on dApp Store channels or disclosed. Then remove the blocker
-      section from `REVIEW-NOTES.md` and replace the reviewer notes'
-      crypto-payout placeholder line with the decided statement
-      (`listing.test.mjs` enforces both).
+- [ ] **Crypto payout gate in the build.** The APK is built from a commit
+      that contains `src/config/dappStorePayouts.ts`, which hides the crypto
+      payout rail and its copy on dApp Store channels (see "Crypto payouts" in
+      `REVIEW-NOTES.md`). An older build makes the reviewer notes' "No crypto
+      payouts in this version" untrue.
 - [ ] **Screenshots refreshed.** All four screenshots fail the
       store-screenshots rate rule today: dated or expired campaign banners
       (1), a "0% up to 0%" row (2), 0% brand rates (3) and an expired Quest
@@ -99,8 +98,8 @@ Plan step B4, issue #2998 (epic #2974). Every step below is the founder's:
 5. [ ] **New Version.**
        - Upload the APK from step 3.
        - Paste the release notes (en-US, th) and the reviewer notes from
-         `REVIEW-NOTES.md`. Stop if the reviewer notes still have the
-         crypto-payout placeholder line (step 0).
+         `REVIEW-NOTES.md`. Stop if the APK predates the crypto payout gate
+         (step 0).
        - Type the reviewer e-mail and password only in the Portal field.
 6. [ ] **Sign the Release NFT.** Approve every signing request: the Arweave
        uploads and the Release NFT mint. A skipped request leaves assets

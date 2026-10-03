@@ -2006,5 +2006,10 @@
   "solanaWithdrawErrorNetworkUncertain": "เรายังยืนยันการถอนเงินของคุณไม่ได้ ตรวจสอบการเชื่อมต่อ แล้วแตะส่งอีกครั้ง คุณจะไม่ถูกหักเงินซ้ำ",
   "solanaWithdrawAboveMaximumBound": "สูงสุดคือ {max} USDC โปรดกรอกจำนวนที่น้อยลง",
   "solanaWithdrawErrorFeeExceedsAmount": "จำนวนเงินนี้ไม่พอสำหรับค่าธรรมเนียมการถอน โปรดกรอกจำนวนที่มากขึ้น",
-  "solanaWithdrawRetryIn": "ลองอีกครั้งได้ใน {seconds} วินาที"
+  "solanaWithdrawRetryIn": "ลองอีกครั้งได้ใน {seconds} วินาที",
+  "welcomeV2RailsBankPromptPay": "ถอนเข้าบัญชีธนาคารหรือพร้อมเพย์",
+  "dappStoreCashbackSummaryWithdrawnHint": "โอนไปยังบัญชีรับเงินของคุณแล้ว",
+  "dappStoreWithdrawUnavailableTitle": "ยังถอนเงินไม่ได้",
+  "dappStoreWithdrawUnavailableBodyMarket": "GoGoCash เวอร์ชันนี้ยังไม่รองรับการถอนเงินสำหรับประเทศของคุณ ({market})",
+  "dappStoreWithdrawUnavailableBody": "GoGoCash เวอร์ชันนี้ยังไม่รองรับการถอนเงินสำหรับประเทศของคุณ"
 }
