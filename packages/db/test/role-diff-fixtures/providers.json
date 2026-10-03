@@ -1,0 +1,27 @@
+{
+  "_comment": "Fixture allowlist for role-diff.spec.ts, in the shape of packages/db/roles/provider-roles.json. provider_internal_fixture is synthetic.",
+  "version": 1,
+  "target": "fixture",
+  "roles": [
+    { "name": "postgres", "source": "provider", "status": "UNVERIFIED", "use": "break-glass only" },
+    { "name": "provider_internal_fixture", "source": "provider", "status": "UNVERIFIED" },
+    { "name": "pg_monitor", "source": "postgresql", "status": "verified" },
+    { "name": "pg_read_all_settings", "source": "postgresql", "status": "verified" },
+    { "name": "pg_read_all_stats", "source": "postgresql", "status": "verified" },
+    { "name": "pg_signal_backend", "source": "postgresql", "status": "verified" },
+    { "name": "pg_stat_scan_tables", "source": "postgresql", "status": "verified" },
+    { "name": "pg_write_all_data", "source": "postgresql", "status": "verified" }
+  ],
+  "memberships": [
+    { "role": "pg_read_all_settings", "member": "pg_monitor", "source": "postgresql", "status": "verified" },
+    { "role": "pg_read_all_stats", "member": "pg_monitor", "source": "postgresql", "status": "verified" },
+    { "role": "pg_stat_scan_tables", "member": "pg_monitor", "source": "postgresql", "status": "verified" },
+    { "role": "pg_signal_backend", "member": "postgres", "source": "provider", "status": "UNVERIFIED" }
+  ],
+  "creator_admin_grants": {
+    "member": "postgres",
+    "source": "provider",
+    "status": "UNVERIFIED",
+    "applies_to": "every role the manifest creates"
+  }
+}
