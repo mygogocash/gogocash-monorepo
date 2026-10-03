@@ -13,6 +13,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import { solanaWithdrawErrorExtras } from './solana-withdraw-error-extras';
 import {
@@ -130,6 +131,9 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Maintenance window (#3040): installed apps read MAINTENANCE as "retry in
   // a few minutes" (#3041); without the code a 503 is a frozen shop.
   MAINTENANCE_ERROR_CODE,
+  // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
+  // 410 with this code for every body. Only the code passes.
+  ADD_CONVERSION_FROZEN,
   // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
   // branch on these codes. Each code also carries the validated extras its
   // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only
