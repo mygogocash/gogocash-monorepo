@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -25,6 +25,11 @@
     },
     {
       "file": "apps/api/scripts/audit-max-cap-zero-backpay.ts",
+      "symbol": "'offers'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/scripts/audit-member-rate-over-partner.ts",
       "symbol": "'offers'",
       "kind": "raw-collection"
     },

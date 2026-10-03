@@ -534,12 +534,16 @@
       ]
     },
     "feerates": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:bd80447983dd9f264b1f288ec600571ca0e7aaccf47e046c2d234bcefea08d82"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:1c3bafe16ce018002ff5b98b361defe5212e678697b6ca57c51792e85a548f7e"
         }
       ]
     },
@@ -908,12 +912,16 @@
       ]
     },
     "offers": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:5820ea53db208c5e2b63f015c1daa73638d60573ebe3b92a43ad636ca5ca8e68"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:33c8d76c6b9cdfcbda8fc24a038f5c194ed53185419dada5c89d5e93b4a3c6d0"
         }
       ]
     },
