@@ -781,6 +781,60 @@ test('the Solana keypair converter stays registered in the delivery suite', () =
   );
 });
 
+test('the disposition register lint stays registered in the delivery suite', () => {
+  // #3027: the lint is what stops a sensitive contract path from reaching the
+  // target Postgres without a register row (plan §3.1), so it must run in CI
+  // and pre-push, not only by hand. As above, registration is what can drift.
+  const manifest = JSON.parse(read('package.json'));
+  assert.match(
+    manifest.scripts['test:delivery-scripts'],
+    /(?:^|\s)scripts\/migration\/disposition-register\.test\.mjs(?:\s|$)/,
+  );
+});
+
+test('the disposition register lint runs on every push, not behind a path filter', () => {
+  // #3027 review: the delivery filters run the lint's tests on scripts/**, but
+  // the lint's inputs are the register doc, apps/api/src/** (the schemas) and
+  // packages/db/contracts/code/** (the contracts derived from them). A schema
+  // change that adds a sensitive path touches none of scripts/**, so the lint
+  // itself runs repo-wide, next to check:links, in CI and in pre-push.
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(
+    manifest.scripts['check:disposition-register'],
+    'node scripts/migration/disposition-register.mjs',
+    'package.json must expose check:disposition-register',
+  );
+  const repoWide = jobBlock(read(CI), 'repo-wide');
+  assert.doesNotMatch(repoWide, /^\s{4}if:/m, 'repo-wide must not be conditional');
+  assert.match(
+    repoWide,
+    /^\s+- run: npm run check:disposition-register\s*$/m,
+    'repo-wide must run the disposition register lint',
+  );
+  // A top-level `run` line: inside an `if` block it would be indented.
+  assert.match(
+    stripComments(read(PRE_PUSH)),
+    /^run 'repo · [^']+'\s+npm run check:disposition-register\s*$/m,
+    'pre-push must run the disposition register lint on every push',
+  );
+});
+
+test('a change to the register notice rows runs the app pin that checks them', () => {
+  // #3027: docs/migration/notice-section6.json lists the live notice rows a
+  // register basis may cite, and an app test pins it to the rendered notice.
+  // Editing only the JSON must still run that test, in CI and in pre-push.
+  assert.match(
+    read(CI),
+    /^\s+app:\n\s+- 'apps\/app\/\*\*'\n(?:\s+#.*\n)*\s+- 'docs\/migration\/notice-section6\.json'$/m,
+    'the CI app filter must include docs/migration/notice-section6.json',
+  );
+  assert.match(
+    stripComments(read(PRE_PUSH)),
+    /^\s+touched '\^docs\/migration\/notice-section6\\\.json\$' && APP=1$/m,
+    'pre-push must run the app tests for docs/migration/notice-section6.json',
+  );
+});
+
 test('the security rotation contract runs in a gate, not only by hand', () => {
   // Both of these existed and passed, but nothing invoked them: a repo-wide grep
   // for 'security-issue-1058' returned only the file itself. A regression that
