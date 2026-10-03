@@ -1314,6 +1314,8 @@ test('a ledger or register change runs the tests that read them (#3027)', () => 
   // archive-age.test.mjs reads the real ledger, and disposition-register's
   // parity tests read the committed register and export. Both suites run in
   // the delivery job, so a PR that touches only those documents must run it.
+  // The archive rule and census.mjs import the ledger checker's parser, so a
+  // change to the checker alone must run the migration scripts locally too.
   const ci = stripComments(read(CI));
   const deliveryFilter = ci.slice(
     ci.indexOf('\n            delivery:'),
@@ -1333,6 +1335,7 @@ test('a ledger or register change runs the tests that read them (#3027)', () => 
   const prePush = stripComments(read(PRE_PUSH));
   for (const pattern of [
     "touched '^docs/migration/ledger/' && MIGRATION_SCRIPTS=1",
+    "touched '^scripts/check-migration-ledger\\.mjs$' && MIGRATION_SCRIPTS=1",
     "touched '^packages/data-model/' && DELIVERY_SCRIPTS=1",
     "touched '^docs/migration/disposition-register\\.md$' && DELIVERY_SCRIPTS=1",
     "touched '^docs/migration/disposition-register\\.json$' && DELIVERY_SCRIPTS=1",

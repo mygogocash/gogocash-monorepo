@@ -131,8 +131,10 @@ touched '^packages/db/' && MIGRATION_SCRIPTS=1
 touched '^apps/api/scripts/money-field-inventory\.ts$' && MIGRATION_SCRIPTS=1
 touched '^apps/api/src/user/mycashback-link\.ts$' && MIGRATION_SCRIPTS=1
 touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1
-# #3027: the archive rule's test reads the real ledger.
+# #3027: the archive rule's test reads the real ledger, and the archive rule
+# and census.mjs import the ledger checker's front-matter parser.
 touched '^docs/migration/ledger/' && MIGRATION_SCRIPTS=1
+touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_SCRIPTS=1
 
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs

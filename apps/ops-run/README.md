@@ -319,3 +319,13 @@ out of `ci.yml`; their proof workflow comes with S9.
    manifest) and `scripts/check-migration-ledger.mjs` (imported for the ledger
    draft check) beside the workspace, and its entrypoint must start node with
    a cleared environment and no node flags.
+9. **`applied_at` on the purge entry (blocks the first purge).** The census
+   archive rule (#3027) reads an apply's time from the entry's `applied_at`
+   field and refuses every archive while a `purge-` or `backfill-` entry
+   lacks it, but this draft and the ledger template do not carry the field.
+   Before `purge-identity-documents` runs, the draft must print it, the
+   template must gain it, and the ledger checker must then require it, in
+   that order (see "Open decisions" in
+   [docs/migration/census.md](../../docs/migration/census.md)). Until then,
+   add `applied_at` (the time the apply finished, rounded up, in UTC) to the
+   entry by hand before it is signed.
