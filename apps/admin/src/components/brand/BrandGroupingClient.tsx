@@ -26,6 +26,8 @@ import { CARD_CLASS, CardDescription, CardTitle, Chip } from "./brandPageUi";
 
 const NEW_BRAND = "";
 
+type BrandRef = { _id: string; name: string };
+
 function newRequestId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return uuid;
@@ -69,7 +71,9 @@ export default function BrandGroupingClient() {
   const [country, setCountry] = useState<string>(tabs[0]?.code ?? "TH");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
-  const [target, setTarget] = useState<string>(NEW_BRAND);
+  // The brand to group into; null means a new brand.
+  const [chosen, setChosen] = useState<BrandRef | null>(null);
+  const target = chosen?._id ?? NEW_BRAND;
   const [brandName, setBrandName] = useState("");
   const [logoPick, setLogoPick] = useState<string | undefined>();
   const [coverPick, setCoverPick] = useState<string | undefined>();
@@ -87,6 +91,16 @@ export default function BrandGroupingClient() {
     queryFn: () =>
       apiClient.getBrandPages({
         country,
+        limit: 100,
+        ...(search.trim() ? { search: search.trim() } : {}),
+      }),
+    enabled: allowed,
+  });
+  // Brands from every market, so a link can join one with no links here yet.
+  const allBrands = useQuery({
+    queryKey: ["brand-grouping", "brands", search.trim()],
+    queryFn: () =>
+      apiClient.listBrands({
         limit: 100,
         ...(search.trim() ? { search: search.trim() } : {}),
       }),
@@ -114,6 +128,26 @@ export default function BrandGroupingClient() {
     (row) => row.kind === "programme" && !row.brand_id && row.offer_id,
   );
   const brands = rows.filter((row) => row.brand_id);
+  // "Group into": this market's brands, then brands from every market that
+  // match the search, then the chosen brand (a new search can hide it). "No
+  // links here yet" is said only when this market's list is complete, so a
+  // brand past its first page is never mislabelled.
+  const marketComplete = links.isSuccess && links.data.total <= rows.length;
+  const targets = new Map<string, { name: string; label: string }>(
+    brands.map((row) => [row.brand_id!, { name: row.name, label: row.name }]),
+  );
+  for (const brand of allBrands.data?.data ?? []) {
+    if (targets.has(brand._id)) continue;
+    targets.set(brand._id, {
+      name: brand.brand_name,
+      label: marketComplete
+        ? `${brand.brand_name} (no links in ${countryLabel(country)} yet)`
+        : brand.brand_name,
+    });
+  }
+  if (chosen && !targets.has(chosen._id)) {
+    targets.set(chosen._id, { name: chosen.name, label: chosen.name });
+  }
 
   const reset = () => {
     setPreview(null);
@@ -123,18 +157,21 @@ export default function BrandGroupingClient() {
   };
 
   const buildInput = (
-    picks: { logo?: string; cover?: string } = {},
-  ): BrandGroupingInput => ({
-    country,
-    offer_ids: picked,
-    ...(target ? { brand_id: target } : { brand_name: brandName.trim() }),
-    ...((picks.logo ?? logoPick)
-      ? { logo_offer_id: picks.logo ?? logoPick }
-      : {}),
-    ...((picks.cover ?? coverPick)
-      ? { cover_offer_id: picks.cover ?? coverPick }
-      : {}),
-  });
+    picks: { logo?: string; cover?: string; brandId?: string } = {},
+  ): BrandGroupingInput => {
+    const brandId = picks.brandId ?? target;
+    return {
+      country,
+      offer_ids: picked,
+      ...(brandId ? { brand_id: brandId } : { brand_name: brandName.trim() }),
+      ...((picks.logo ?? logoPick)
+        ? { logo_offer_id: picks.logo ?? logoPick }
+        : {}),
+      ...((picks.cover ?? coverPick)
+        ? { cover_offer_id: picks.cover ?? coverPick }
+        : {}),
+    };
+  };
 
   const runPreview = async (input: BrandGroupingInput) => {
     setBusy("preview");
@@ -159,6 +196,12 @@ export default function BrandGroupingClient() {
     void runPreview(
       buildInput(kind === "logo" ? { logo: offerId } : { cover: offerId }),
     );
+  };
+
+  // The new name is already a brand's: join that brand and preview again.
+  const joinBrand = (brand: BrandRef) => {
+    setChosen(brand);
+    void runPreview(buildInput({ brandId: brand._id }));
   };
 
   const apply = async () => {
@@ -242,7 +285,7 @@ export default function BrandGroupingClient() {
               onClick={() => {
                 setCountry(tab.code);
                 setPicked([]);
-                setTarget(NEW_BRAND);
+                setChosen(null);
                 reset();
               }}
             >
@@ -327,17 +370,27 @@ export default function BrandGroupingClient() {
               id="grouping-target"
               value={target}
               onChange={(e) => {
-                setTarget(e.target.value);
+                const id = e.target.value;
+                const name = targets.get(id)?.name ?? id;
+                setChosen(id === NEW_BRAND ? null : { _id: id, name });
                 reset();
               }}
             >
               <option value={NEW_BRAND}>A new brand</option>
-              {brands.map((row) => (
-                <option key={row.brand_id!} value={row.brand_id!}>
-                  {row.name}
+              {[...targets].map(([id, { label }]) => (
+                <option key={id} value={id}>
+                  {label}
                 </option>
               ))}
             </ControlSelect>
+            {allBrands.isError ? (
+              <p
+                role="alert"
+                className="text-head-sm-desc mt-2 text-red-700 dark:text-red-300"
+              >
+                Brands from other countries could not be loaded.
+              </p>
+            ) : null}
           </div>
           {target === NEW_BRAND ? (
             <div>
@@ -419,6 +472,7 @@ export default function BrandGroupingClient() {
           preview={preview}
           busy={busy}
           onPick={pickMedia}
+          onJoin={joinBrand}
           onApply={() => void apply()}
         />
       ) : null}
@@ -464,14 +518,17 @@ function PreviewCard({
   preview,
   busy,
   onPick,
+  onJoin,
   onApply,
 }: {
   preview: BrandGroupingPreview;
   busy: string | null;
   onPick: (kind: "logo" | "cover", offerId: string) => void;
+  onJoin: (brand: BrandRef) => void;
   onApply: () => void;
 }) {
   const blocked = preview.blockers.length > 0;
+  const join = preview.join_brand;
   return (
     <section className={CARD_CLASS} aria-labelledby="grouping-preview-title">
       <h4
@@ -511,6 +568,18 @@ function PreviewCard({
             <li key={b}>{b}</li>
           ))}
         </ul>
+      ) : null}
+      {join ? (
+        <div className="mt-2">
+          <ControlButton
+            size="S"
+            role="secondary"
+            disabled={busy !== null}
+            onClick={() => onJoin(join)}
+          >
+            Join {join.name} instead
+          </ControlButton>
+        </div>
       ) : null}
 
       <h5 className="text-head-sm mt-4 font-medium text-gray-800 dark:text-gray-300">
