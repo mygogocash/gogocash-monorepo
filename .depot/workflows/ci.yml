@@ -99,6 +99,7 @@ jobs:
               - 'apps/api/**'
               # Committed artifacts that api specs pin to the code (#3039).
               - 'docs/migration/inbound-manifest.json'
+              - 'docs/migration/freeze-manifest.json'
               - 'docs/migration/tx-sites.md'
               # The data-contract drift sweep reads raw .collection() names
               # from repo-root scripts too (#3044).

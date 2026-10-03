@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -37,6 +37,16 @@
       "file": "apps/api/src/involve/schemas/affiliate-mint-reservation.schema.ts",
       "symbol": "AffiliateMintReservationSchema",
       "kind": "createForClass"
+    },
+    {
+      "file": "apps/api/src/migration/parity/gather-for-user-raw.ts",
+      "symbol": "'affiliate_mint_reservations'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/read-only-source.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
     },
     {
       "file": "apps/api/src/ops-alert/stuck-mint-reservation-alert.service.ts",

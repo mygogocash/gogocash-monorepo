@@ -304,7 +304,14 @@ Verify on both services after deploy: `railway logs --service <svc> | grep sched
 (see Referral switches below), then `solana_sender=` (Solana payout contract v0 §9.6): `on` only
 on the cron owner with `SOLANA_WITHDRAW_ENABLED=true` (exact), `SOLANA_WITHDRAW_SENDER_ENABLED`
 not `false` and withdrawal settlements on; `(invalid)` when either Solana switch is not exactly
-`true` or `false`.
+`true` or `false`. The cutover tail follows (#3011): `watchdog=` (off only for the literal
+`SCHEDULER_WATCHDOG_ENABLED=false`; `on(invalid)` for any other set value), `maintenance=` (on only
+for `MAINTENANCE_MODE_ENABLED=1`; `off(invalid)` for anything but `1` or `0`) and `db_backend=`
+(always `mongo` until the flip wires `DB_BACKEND`; `mongo(invalid)` when it is set to anything
+else). The freeze manifest's T-0 settings (`docs/migration/freeze-manifest.json`) turn every key
+in its `boot_line_all_off` list off; the two referral money switches are left as they are. They
+also set `SOLANA_WITHDRAW_ENABLED=false`, which stops the Solana rail status timer: it runs outside
+the cron gate and writes halt causes, and its own `solana-withdraw rail=` boot line reports it.
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service

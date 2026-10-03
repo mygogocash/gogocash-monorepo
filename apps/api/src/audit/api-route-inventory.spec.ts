@@ -23,6 +23,11 @@ import {
   sweepInboundManifest,
   type InboundManifest,
 } from './inbound-manifest';
+import {
+  buildGetWriters,
+  sweepFreezeRoutes,
+  type FreezeManifest,
+} from './freeze-manifest';
 
 const REVISION = 'a'.repeat(40);
 
@@ -917,6 +922,31 @@ describe('API route inventory', () => {
         'stripe',
       ]),
     );
+  });
+
+  it('lists every GET route the maintenance guard does not allow, matching the committed freeze manifest (#3011)', () => {
+    // Regenerate with `npm run audit:freeze-manifest -w gogocash-api`. The
+    // source half is pinned in freeze-manifest.sweep.spec.ts without a boot.
+    const committed = JSON.parse(
+      readFileSync(
+        path.resolve(
+          __dirname,
+          '../../../../docs/migration/freeze-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as FreezeManifest;
+    expect(sweepFreezeRoutes(inventory, committed)).toEqual([]);
+    expect(buildGetWriters(inventory)).toEqual(committed.get_writers);
+    expect(
+      committed.get_writers.find(
+        (row) => row.key === 'GET /tasks/update-points/{id}',
+      )?.maintenance,
+    ).toBe('refuse');
+    expect(
+      committed.get_writers.find((row) => row.key === 'GET /involve/postback')
+        ?.maintenance,
+    ).toBe('exempt');
   });
 
   it('records what the maintenance guard does to each route (#3040)', () => {

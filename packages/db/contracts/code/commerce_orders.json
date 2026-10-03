@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -22,6 +22,16 @@
       "file": "apps/api/src/catalog/schemas/order.schema.ts",
       "symbol": "CommerceOrderSchema",
       "kind": "createForClass"
+    },
+    {
+      "file": "apps/api/src/migration/parity/gather-for-user-raw.ts",
+      "symbol": "'commerce_orders'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/read-only-source.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
     }
   ],
   "options": {
