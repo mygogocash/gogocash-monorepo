@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
-import { normalizePayoutDigits, SEEDED_COUNTRIES } from '@gogocash/contracts';
+import { SEEDED_COUNTRIES } from '@gogocash/contracts';
 import { User } from 'src/user/schemas/user.schema';
 import { CountriesService } from 'src/countries/countries.service';
 import { thaiBanks } from 'src/utils/helper';
@@ -24,6 +24,12 @@ import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { Withdraw } from './schemas/withdraw.schema';
 import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
 import { WITHDRAW_RETURNED } from './withdraw-status';
+import {
+  isSamePayoutAccount,
+  isUnfixedReturnedParent,
+  payoutAccountKey,
+  unfixedReturnedTransferFilter,
+} from './withdraw-returned';
 import { assertPayoutRailAllowedForMarket } from './withdraw-gate';
 
 const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
@@ -160,7 +166,9 @@ export class WithdrawMethodService {
    * Returned bank transfers (#3113) to the account this saved method held
    * before the edit, split into those the edit fixes (every flagged field
    * changes) and those it does not. Only a method the admin flagged is
-   * looked at; an ordinary edit reads no withdrawal.
+   * looked at; an ordinary edit reads no withdrawal. Parent rows only, matched
+   * on the account digits (`withdraw-returned.ts`): a MyCashback half is fixed
+   * with its parent, and a return to another account is not this method's.
    */
   private async returnedTransfersFixedBy(
     ownerFilter: Record<string, unknown>,
@@ -171,26 +179,22 @@ export class WithdrawMethodService {
     if (!this.withdrawModel) return none;
     const previous = (await this.withdrawMethodModel.findOne(ownerFilter)) as
       (Partial<WithdrawMethod> & { needs_update_at?: Date | null }) | null;
-    if (!previous?.needs_update_at || !previous.account_no) return none;
-    const previousNumber = String(previous.account_no);
-    const rows = await this.withdrawModel
-      .find(
-        mongoFilter({
-          user_id: requireObjectId(userId, 'user id'),
-          method: 'bank_transfer',
-          status: WITHDRAW_RETURNED,
-          return_fixed_at: null,
-          account_number: {
-            $in: [
-              ...new Set([
-                previousNumber,
-                normalizePayoutDigits(previousNumber),
-              ]),
-            ],
-          },
-        }),
-      )
-      .exec();
+    if (!previous?.needs_update_at || !payoutAccountKey(previous.account_no)) {
+      return none;
+    }
+    const rows = (
+      await this.withdrawModel
+        .find(
+          mongoFilter(
+            unfixedReturnedTransferFilter(requireObjectId(userId, 'user id')),
+          ),
+        )
+        .exec()
+    ).filter(
+      (row) =>
+        isUnfixedReturnedParent(row) &&
+        isSamePayoutAccount(row.account_number, previous.account_no),
+    );
     const next = {
       account_number: String(patch.account_no ?? previous.account_no ?? ''),
       account_name: String(patch.account_name ?? previous.account_name ?? ''),
@@ -314,12 +318,17 @@ export class WithdrawMethodService {
       // After the method write on purpose: if this write fails, the block on
       // the old account stays (fail closed) and the correction panel still
       // offers the fix. Conditional on the row still being an unfixed return.
+      // The MyCashback halves that came back with these parents are fixed in
+      // the same write.
       await this.withdrawModel.updateMany(
         mongoFilter({
-          _id: { $in: returnFix.fixedIds },
           user_id: requireObjectId(userId, 'user id'),
           status: WITHDRAW_RETURNED,
           return_fixed_at: null,
+          $or: [
+            { _id: { $in: returnFix.fixedIds } },
+            { parent_withdraw_id: { $in: returnFix.fixedIds } },
+          ],
         }),
         mongoSetUpdate({ return_fixed_at: new Date() }),
       );

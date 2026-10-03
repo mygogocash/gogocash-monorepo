@@ -83,12 +83,19 @@ import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
   WITHDRAW_RETURNED,
-  canonicalWithdrawStatus,
   isSettledWithdrawStatus,
   isUnsentReservedWithdrawStatus,
   reservedWithdrawStatusMongoMatch,
   settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
+import {
+  isSamePayoutAccount,
+  isUnfixedReturnedParent,
+  payoutAccountKey,
+  payoutMethodIdsForAccounts,
+  unfixedReturnedCompanionsFilter,
+  unfixedReturnedTransferFilter,
+} from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
@@ -4833,20 +4840,24 @@ export class WithdrawService {
 
         // #3113: the bank sent a transfer to this account back and the member
         // has not fixed it yet. Refused before anything is reserved, after the
-        // replay lookup so a retried earlier command still resolves.
-        const accountCandidates = [
-          ...new Set([accountNumber, normalizePayoutDigits(accountNumber)]),
-        ].filter(Boolean);
-        const returnedToAccount = await this.withdrawModel
-          .exists({
-            user_id: new Types.ObjectId(user._id),
-            method: 'bank_transfer',
-            status: WITHDRAW_RETURNED,
-            account_number: { $in: accountCandidates },
-            return_fixed_at: null,
+        // replay lookup so a retried earlier command still resolves. Compared
+        // on the account digits on BOTH sides: the stored snapshot keeps what
+        // the member typed, so '123-4-56789-0' and '1234567890' are one
+        // account. Read inside the serialized transaction, parent rows only.
+        const unfixedReturns = await this.withdrawModel
+          .find(unfixedReturnedTransferFilter(new Types.ObjectId(user._id)), {
+            account_number: 1,
+            parent_withdraw_id: 1,
+            return_fixed_at: 1,
+            status: 1,
           })
           .session(session)
           .exec();
+        const returnedToAccount = unfixedReturns.some(
+          (row) =>
+            isUnfixedReturnedParent(row) &&
+            isSamePayoutAccount(row.account_number, accountNumber),
+        );
         if (returnedToAccount) {
           throw new ConflictException({
             statusCode: 409,
@@ -5302,7 +5313,9 @@ export class WithdrawService {
    * Available, so the returned row keeps its status, amounts and the snapshot
    * of where the money went; the correction only marks the return fixed
    * (which lifts the createBankTransfer block on that account) and updates and
-   * unflags the saved payout method.
+   * unflags the saved payout method. Only returns to the account being
+   * corrected are fixed: the held rows' account, the named method's account,
+   * or, with neither, the single account the bank refused.
    */
   async correctPayoutDetails(
     userId: string | undefined,
@@ -5359,20 +5372,56 @@ export class WithdrawService {
           })
           .session(session)
           .exec();
-        const returnedRows = (
+        // #3113: the account this correction is for. A returned transfer is
+        // fixed only when it went to that account (compared on the digits);
+        // a return to any other account keeps its block, and its saved method
+        // keeps its number. The held rows name their account, and so does a
+        // saved method the member picked.
+        const targetAccounts = new Set<string>();
+        for (const row of rows) {
+          const key = payoutAccountKey(row.account_number);
+          if (key) targetAccounts.add(key);
+        }
+        if (methodId) {
+          const namedMethod = await this.withdrawMethodModel
+            .findOne(mongoFilter({ _id: methodId, user_id: ownerId }))
+            .session(session)
+            .exec();
+          if (!namedMethod) {
+            throw new NotFoundException('Withdraw method not found');
+          }
+          const key = payoutAccountKey(namedMethod.account_no);
+          if (key) targetAccounts.add(key);
+        }
+        // Parent rows only: a MyCashback half carries no ask of its own and
+        // is fixed with its parent below.
+        const unfixedReturns = (
           await this.withdrawModel
-            .find({
-              user_id: ownerId,
-              method: 'bank_transfer',
-              status: WITHDRAW_RETURNED,
-              return_fixed_at: null,
-            })
+            .find(unfixedReturnedTransferFilter(ownerId))
             .session(session)
             .exec()
-        ).filter(
-          (row) =>
-            canonicalWithdrawStatus(row.status) === WITHDRAW_RETURNED &&
-            row.return_fixed_at == null,
+        ).filter(isUnfixedReturnedParent);
+        if (targetAccounts.size === 0) {
+          // Only returned transfers and no method named: the account is the
+          // one the bank refused, when there is exactly one. With several,
+          // fixing them all would rewrite unrelated accounts to this number.
+          const returnedAccounts = new Set(
+            unfixedReturns
+              .map((row) => payoutAccountKey(row.account_number))
+              .filter(Boolean),
+          );
+          if (returnedAccounts.size > 1) {
+            throw new ConflictException({
+              statusCode: 409,
+              code: 'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
+              message:
+                'Transfers to more than one of your bank accounts came back. Update each account from your saved payout methods.',
+            });
+          }
+          for (const key of returnedAccounts) targetAccounts.add(key);
+        }
+        const returnedRows = unfixedReturns.filter((row) =>
+          targetAccounts.has(payoutAccountKey(row.account_number)),
         );
         if (!rows.length && !returnedRows.length) {
           throw new NotFoundException(
@@ -5401,7 +5450,8 @@ export class WithdrawService {
           }
         };
 
-        const previousAccountNumbers = new Set<string>();
+        // Account keys whose saved methods take the corrected identifiers.
+        const correctedAccounts = new Set<string>();
         const updatedIds: string[] = [];
         for (const row of rows) {
           const previousNumber = String(row.account_number ?? '');
@@ -5438,7 +5488,8 @@ export class WithdrawService {
             );
           }
           updatedIds.push(String(nextRow._id));
-          if (previousNumber) previousAccountNumbers.add(previousNumber);
+          const previousKey = payoutAccountKey(previousNumber);
+          if (previousKey) correctedAccounts.add(previousKey);
           if (Number(row.gogopass_fee_waiver ?? 0) > 0) {
             await this.recheckGoGoPassTrialWaiverOnCorrection({
               accountNumber,
@@ -5471,8 +5522,22 @@ export class WithdrawService {
             );
           }
           returnedFixedIds.push(String(fixed._id));
-          const returnedNumber = String(row.account_number ?? '');
-          if (returnedNumber) previousAccountNumbers.add(returnedNumber);
+          const returnedKey = payoutAccountKey(row.account_number);
+          if (returnedKey) correctedAccounts.add(returnedKey);
+        }
+        if (returnedRows.length > 0) {
+          // The MyCashback halves came back with these parents and carry no
+          // ask of their own, so they are fixed with them.
+          await this.withdrawModel.updateMany(
+            mongoFilter(
+              unfixedReturnedCompanionsFilter(
+                ownerId,
+                returnedRows.map((row) => row._id),
+              ),
+            ),
+            mongoSetUpdate({ return_fixed_at: new Date() }),
+            { session },
+          );
         }
 
         // Clears the returned-transfer flag (#3113) with the correction.
@@ -5507,22 +5572,31 @@ export class WithdrawService {
             throw new NotFoundException('Withdraw method not found');
           }
           methodUpdated = true;
-        } else if (previousAccountNumbers.size > 0) {
-          try {
-            const result = await this.withdrawMethodModel.updateMany(
-              mongoFilter({
-                user_id: ownerId,
-                account_no: { $in: [...previousAccountNumbers] },
-              }),
-              mongoSetUpdate(methodPatch),
-              { session },
-            );
-            methodUpdated = (result.modifiedCount ?? 0) > 0;
-          } catch (error) {
-            if (isMongoDuplicateKeyError(error)) {
-              throw withdrawMethodDuplicateConflict();
+        } else if (correctedAccounts.size > 0) {
+          // Saved methods are matched on the account digits, the same way
+          // the admin flagged them when the transfer came back.
+          const savedMethods = (await this.withdrawMethodModel
+            .find(mongoFilter({ user_id: ownerId }), { account_no: 1 })
+            .session(session)
+            .exec()) as Array<{ _id: Types.ObjectId; account_no?: unknown }>;
+          const methodIds = payoutMethodIdsForAccounts(
+            savedMethods,
+            correctedAccounts,
+          );
+          if (methodIds.length > 0) {
+            try {
+              const result = await this.withdrawMethodModel.updateMany(
+                mongoFilter({ _id: { $in: methodIds }, user_id: ownerId }),
+                mongoSetUpdate(methodPatch),
+                { session },
+              );
+              methodUpdated = (result.modifiedCount ?? 0) > 0;
+            } catch (error) {
+              if (isMongoDuplicateKeyError(error)) {
+                throw withdrawMethodDuplicateConflict();
+              }
+              throw error;
             }
-            throw error;
           }
         }
 
