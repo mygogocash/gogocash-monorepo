@@ -10,6 +10,7 @@ import type {
   BrandGroupingPreview,
   BrandGroupingRecord,
 } from "@/types/brandGrouping";
+import type { Paginated } from "@/types/adminModules";
 import {
   ApiError,
   Offer,
@@ -82,6 +83,22 @@ export class BrandsApi extends ShopLinksApi {
         body: JSON.stringify({ offer_id: offerId }),
       },
     );
+  }
+
+  /**
+   * Enabled brands from every market (`GET /brand` with no country), so a
+   * link can join a brand that has no links in its own market yet (#2875).
+   */
+  async listBrands(
+    query: { search?: string; limit?: number } = {},
+  ): Promise<Paginated<CanonicalBrand>> {
+    const params = new URLSearchParams();
+    if (query.search) params.append("search", query.search);
+    if (query.limit) params.append("limit", String(query.limit));
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.request<Paginated<CanonicalBrand>>(`/brand${suffix}`, {
+      method: "GET",
+    });
   }
 
   // Group links into a brand (#2875): preview, apply, undo. Superadmin only.
