@@ -529,6 +529,13 @@
       "reason": "The loop iterates the file's MIGRATION_TARGETS table."
     },
     {
+      "file": "scripts/migration/d4p-workload.mjs",
+      "argument": "collection",
+      "count": 1,
+      "names": "unbounded",
+      "reason": "The D4-P workload drives every collection in the committed code contracts, inside a d4p_workload_* database on a throwaway loopback replica set that the script verifies; the names are read from the contracts at run time."
+    },
+    {
       "file": "scripts/migration/g6-negative-probe.mjs",
       "argument": "collection",
       "count": 1,
