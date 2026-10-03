@@ -1046,8 +1046,12 @@
           "result"
         ],
         "enum": [
+          "client_platform",
           "flow",
           "result"
+        ],
+        "match": [
+          "client_version"
         ],
         "ref": [
           {"path":"user_id","column":"user_id_ejson","location":"fidelity","model":"User","target":"identity.users"}

@@ -14,6 +14,7 @@ import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AFFILIATE_TRACKING_RATE_LIMIT } from 'src/affiliate/affiliate.controller';
+import { readTapClient } from 'src/tracking-tap/tap-client';
 
 import { SponsorGoService } from './sponsor-go.service';
 
@@ -64,7 +65,11 @@ export class SponsorGoController {
       return;
     }
 
-    const result = await this.go.redirectAuthenticated(code, userId);
+    const result = await this.go.redirectAuthenticated(
+      code,
+      userId,
+      readTapClient(req),
+    );
     if (wantsJson(req)) {
       res.status(200).json({
         location: result.location,

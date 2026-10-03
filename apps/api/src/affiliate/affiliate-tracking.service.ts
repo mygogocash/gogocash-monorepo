@@ -15,6 +15,7 @@ import {
   TrackingTapContext,
   TrackingTapService,
 } from 'src/tracking-tap/tracking-tap.service';
+import type { TapClient } from 'src/tracking-tap/tap-client';
 
 import { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
@@ -168,6 +169,8 @@ export class AffiliateTrackingService {
     request: CreateTrackingLinkDto,
     userId: string,
     budgetMs: number,
+    /** #3096 — the app build from `readTapClient(req)`; tap row only. */
+    client?: TapClient,
   ): Promise<MintAttemptOutcome> {
     // #2873 — one tap row per attempt. A catalogue refusal is recorded here;
     // the mint's own outcome is recorded whenever it settles, including after
@@ -183,13 +186,14 @@ export class AffiliateTrackingService {
       offerId: request.offer_id,
       merchantId: request.merchant_id,
       startedAtMs,
+      client,
     };
     let target: ResolvedMintTarget;
     try {
       target = await this.resolveMintTarget(request);
     } catch (error) {
       this.recordTapFailure(tap, error);
-      return this.backupOrThrow(request, userId, error, backupDeadline);
+      return this.backupOrThrow(request, userId, error, backupDeadline, client);
     }
     const mint = this.mintWithResolvedTarget(target, userId);
     this.observeTap(tap, mint);
@@ -197,7 +201,13 @@ export class AffiliateTrackingService {
       try {
         return { status: 'ready', deeplink: await mint };
       } catch (error) {
-        return this.backupOrThrow(request, userId, error, backupDeadline);
+        return this.backupOrThrow(
+          request,
+          userId,
+          error,
+          backupDeadline,
+          client,
+        );
       }
     }
 
@@ -215,7 +225,13 @@ export class AffiliateTrackingService {
         // The primary failed while the member was still waiting. A pending
         // mint never reaches here, so a backup can never race a primary that
         // might still succeed.
-        return await this.backupOrThrow(request, userId, error, backupDeadline);
+        return await this.backupOrThrow(
+          request,
+          userId,
+          error,
+          backupDeadline,
+          client,
+        );
       }
       if (outcome.status === 'pending') {
         // We stop awaiting here, so a LATER failure has no request to surface
@@ -345,6 +361,7 @@ export class AffiliateTrackingService {
     userId: string,
     primaryError: unknown,
     deadline: number,
+    client?: TapClient,
   ): Promise<MintAttemptOutcome> {
     if (
       !isBackupPartnerEnabled() ||
@@ -365,6 +382,7 @@ export class AffiliateTrackingService {
       offerId: backup.offer_id,
       merchantId: backup.merchant_id,
       startedAtMs: Date.now(),
+      client,
     };
     let pollable = false;
     const attempt = (async () => {
