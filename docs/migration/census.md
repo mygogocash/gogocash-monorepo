@@ -124,24 +124,73 @@ mode 600 and never over an existing file:
 - `contracts/<db>.<collection>.json`, one live contract per namespace, each
   checked with `validateContract` before anything is written.
 
-`--check-args` checks the arguments and `--out` the same way, but creates,
-reads and writes nothing; the workflow uses it before it fetches an archive.
+`--check-args` checks the arguments, the archive rule below and `--out` the
+same way, but creates and writes nothing and reads only the ledger entries;
+the workflow uses it before it fetches an archive.
 
 Exit 0 means written with no blockers, 3 written with blockers (the fixture
 trips two on purpose), 1 a failure (the archive, the census or a contract
-check), 2 a usage error or a refused `--out`. The blockers are the seven
-counters in `census.json`'s `blockers` object: `malformed_documents`,
-`unexpected_nonempty_databases`, `namespaces_without_metadata`,
-`unknown_namespace_types`, `unique_checks_not_evaluated`,
-`unique_checks_with_parallel_arrays` and `type_index_checks_not_evaluated`.
+check), 2 a usage error, an archive the archive rule refuses or a refused
+`--out`. The blockers are the seven counters in `census.json`'s `blockers`
+object: `malformed_documents`, `unexpected_nonempty_databases`,
+`namespaces_without_metadata`, `unknown_namespace_types`,
+`unique_checks_not_evaluated`, `unique_checks_with_parallel_arrays` and
+`type_index_checks_not_evaluated`.
+
+## The archive rule
+
+Plan [§3.1](./zero-loss-plan.md#31-stage-d05-sensitive-field-disposition-gate-1--gate-2-before-full-snapshot-d2-d3-and-d4)
+allows only an archive newer than the last apply: an archive taken before a
+purge or backfill still holds what it removed. `--archive` therefore needs
+`--archive-key`, the archive's final R2 key,
+`mongo/<label>-<YYYY-MM-DDTHHMMSSZ>.archive.gz`. Before it checks `--out` or
+reads a byte, the census compares that key's stamp with the ledger in its
+own checkout (`docs/migration/ledger/entries`), through the shared guard
+`scripts/migration/lib/archive-age.mjs` that the loader will also use:
+
+- The archive's time is the key stamp, which `scripts/backup/mongo-r2-backup.sh`
+  takes before mongodump starts and keeps across a retry, so it never
+  postdates the data. R2 `LastModified` is the end of the upload and the
+  prelude carries no time, so neither is used. A `.incoming/` key is refused.
+- Every entry whose `step_id` starts with `purge-` or `backfill-` is an apply,
+  whatever its environment, its `result` (a FAIL may have changed part of the
+  data) and whether it is signed yet. A `step_id` that is not lowercase
+  kebab-case (`Purge-...`) cannot be classified and fails closed; the ledger
+  check refuses it too. So does an entry with a second `step_id` or
+  `applied_at` line, since only the first is read: the ledger check refuses
+  any repeated field.
+- An apply's time is its `applied_at` front-matter field: strict ISO 8601 UTC,
+  `YYYY-MM-DDTHH:MM:SSZ` with up to three fraction digits, no earlier than the
+  moment the apply **finished**. Round up, never down. `approved_at` comes
+  before the apply, so it cannot stand in.
+- The archive passes only when its stamp is strictly later than the latest
+  `applied_at`. An archive stamped in the same second as the apply is refused.
+
+| Code                                | Meaning                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ARCHIVE_KEY_INVALID`               | The key is not an exact final backup key with a real UTC time                                           |
+| `ARCHIVE_NOT_NEWER_THAN_LAST_APPLY` | Take a fresh archive after the last apply                                                               |
+| `LEDGER_APPLY_TIME_MISSING`         | An apply entry has no valid `applied_at`, so no archive can be shown newer                              |
+| `LEDGER_ENTRY_UNREADABLE`           | An entry has no front matter or no lowercase kebab-case `step_id`, or repeats `step_id` or `applied_at` |
+| `LEDGER_UNREADABLE`                 | The entries directory is missing, or it or an entry cannot be read                                      |
+
+Each prints `census: <code> ...` and exits 2 with nothing created or read.
+The message may name a step id, an entry's file name and UTC times; it never
+prints the key, a path or anything else an entry holds. There is no flag for
+the ledger's location, so a run cannot be pointed at an empty one, and
+`entries/.gitkeep` keeps the directory in every checkout, so a missing one
+fails closed.
 
 ## Run it on an archive (after the gates)
 
 Only the founder or Automation dispatches
 `.depot/workflows/migration-census.yml`, from `main`, with:
 
-- `archive_key`: the exact R2 key of a post-purge archive;
-- `main_sha`: the main commit to run from;
+- `archive_key`: the exact R2 key of a post-purge archive, stamped after the
+  `applied_at` of every purge and backfill in the ledger
+  ([the archive rule](#the-archive-rule));
+- `main_sha`: the main commit to run from, whose ledger must equal main's
+  (normally the tip of main);
 - `ledger_ack`: exactly `G1 G2 decision-1 ledgered`.
 
 ### Ledger entries the workflow requires
@@ -170,9 +219,11 @@ The workflow is dispatch-only and follows the
 this order:
 
 1. It checks the inputs, with no secret in reach.
-2. It checks out `main_sha` and proves that commit is on main. `setup-node`
-   runs with `package-manager-cache: false`, so no npm cache is restored or
-   saved.
+2. It checks out `main_sha` and proves that commit is on main and that its
+   `docs/migration/ledger` equals main's: an older ledger lacks the latest
+   purge or backfill, so the archive rule would pass a pre-purge archive.
+   `setup-node` runs with `package-manager-cache: false`, so no npm cache is
+   restored or saved.
 3. It runs the `check:hidden-code:branches` and `check:provenance` tripwires
    with node alone.
 4. It requires the signed G1, G2 and decision-1 ledger entries above, with
@@ -181,8 +232,10 @@ this order:
    four packages `ajv` needs) with `npm ci --ignore-scripts`, before any
    archive is on disk, and fails if anything else was installed.
 6. It runs the pinned `census.mjs --check-args` with exactly the arguments of
-   the census run (`--source` comes from `CENSUS_SOURCE`, `live`), so an
-   invocation the census would refuse never fetches production bytes.
+   the census run (`--source` comes from `CENSUS_SOURCE`, `live`, and
+   `--archive-key` from the `archive_key` input through `env`), so an
+   invocation the census would refuse, including an archive the archive rule
+   refuses, never fetches production bytes.
 7. It fetches the archive and its checksum. This is the only step that sees
    `MONGO_BACKUP_R2_*`.
 8. It reads the archive prelude's `server_version` and picks the mongod image
@@ -205,6 +258,29 @@ Plan §3 expects that commit; this runbook does not authorise it.
 
 ## Open decisions
 
+- **Blocker before the first purge or backfill: who writes `applied_at`.**
+  Neither the ledger template (`TEMPLATE.md` and the field table in
+  [ledger/README.md](./ledger/README.md)) nor the `ops-run` draft entry
+  records when an apply ran, and `check-migration-ledger.mjs` does not
+  require it, but the archive rule fails closed on an apply entry without
+  it. A purge entry written the documented way therefore fails its own
+  ledger PR (`scripts/migration/test/archive-age.test.mjs` reads the real
+  ledger) and stops every census with `LEDGER_APPLY_TIME_MISSING` until the
+  field is added and the entry is signed again. Before
+  `purge-identity-documents` or any `backfill-` step runs, in this order:
+  1. the `ops-run` draft prints `applied_at` (#3027 S5);
+  2. a ledger PR the founder merges adds it to `TEMPLATE.md` and the README
+     field table;
+  3. `check-migration-ledger.mjs` requires a strict UTC `applied_at` on
+     `purge-` and `backfill-` entries, so the checker and the archive rule
+     agree.
+
+  The checker cannot go first: `ops-run` checks its draft with
+  `validateEntry` and refuses an apply whose draft the checker would reject,
+  so requiring the field before the draft carries it would block every
+  purge. This is follow-up work outside #3027 S4 and S6, and it is listed
+  with the `ops-run` open decisions in
+  [apps/ops-run/README.md](../../apps/ops-run/README.md).
 - Custody of the per-run HMAC key, or a recompute path, so that `ops-run`
   can act on duplicate and orphan tickets.
 - The ledgered decision to commit live contracts with presence counts.

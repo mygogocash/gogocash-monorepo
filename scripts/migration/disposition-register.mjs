@@ -30,7 +30,8 @@
  *     names an approver and a ledger id that exists under the ledger's
  *     entries/, its counts, if any, are `name=N` pairs, its basis is no
  *     longer `counsel (#3034)`, and Counsel signs it where plan §3.1 says so.
- *   - No two rows are equal or overlap (a row covers every path below it).
+ *   - No two rows are equal or overlap (a row covers every path below it),
+ *     and no exclude-from-transform row names an array element (`*`).
  *   - A `code` row names a contract path or a prefix of one; a `legacy` row
  *     names a known collection and no code path; REQUIRED_LEGACY_ROWS exist.
  *   - Every contract path that a SENSITIVE_PATH_PATTERNS entry tags, and no
@@ -46,17 +47,53 @@
  * rule, the column and the path, and the path only when it is a well-formed
  * schema path (plan §14.1 allows namespaces and paths).
  *
+ * THE EXPORT. packages/data-model's applyDisposition (#3027 S4) cannot import
+ * this script or parse markdown, so it reads EXPORT_FILE, a committed JSON
+ * copy of each row's path, source, data class, decision and status, and of
+ * the patterns and exemptions below without their reasons (buildExport).
+ * Basis, approver, counts, ledger id and notes are never exported. After a
+ * clean lint the check parses the rendered export with that package's
+ * parseDispositionRegister, so this always-on check proves the transform can
+ * load it, and requires the committed file to equal it, so the two cannot
+ * drift; `--write-export` regenerates it, and only from a register that
+ * passes both.
+ *
  * USAGE.
  *   node scripts/migration/disposition-register.mjs
+ *   node scripts/migration/disposition-register.mjs --write-export
  *
- * Exit 0 clean, 1 a finding, 2 could not verify (unreadable input or a usage
+ * Exit 0 clean, 1 a finding (a stale or unparseable export included), 2
+ * could not verify (unreadable input, an unwritable export or a usage
  * error), so the check fails closed like check-migration-ledger.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The transform's own parser, run here by Node's type stripping, as census.mjs
+// runs the archive reader. It reads no files and imports nothing but the
+// raw-BSON walker and node:crypto.
+import {
+  DispositionRegisterError,
+  parseDispositionRegister,
+} from "../../packages/data-model/src/apply-disposition.ts";
+
 export const REGISTER_FILE = "docs/migration/disposition-register.md";
+/**
+ * The register as packages/data-model reads it: value-free JSON written by
+ * `--write-export` and kept equal to renderExport by the check.
+ */
+export const EXPORT_FILE = "docs/migration/disposition-register.json";
+const WRITE_EXPORT_COMMAND =
+  "node scripts/migration/disposition-register.mjs --write-export";
 export const CONTRACTS_DIR = "packages/db/contracts/code";
 export const LEDGER_ENTRIES_DIR = "docs/migration/ledger/entries";
 /**
@@ -273,9 +310,12 @@ export const SENSITIVE_PATH_PATTERNS = [
 /**
  * Tagged names that are not sensitive. Each entry lifts only the patterns it
  * lists, and only for the normalised `segments` (anywhere in any collection)
- * or the exact `paths` it names, so a sensitive child of an exempted segment
- * is still tagged. A segment entry must name a whole normalised segment: a
- * new `foo_lease_token` is tagged until someone adds it here with a reason.
+ * or the exact `paths` it names. A path entry lifts them for that field's
+ * segment below it too, since the transform walks into Mixed fields such as
+ * the outbox payloads. Either way a sensitive child of an exempted name is
+ * still tagged by its own segment. A segment entry must name a whole
+ * normalised segment: a new `foo_lease_token` is tagged until someone adds it
+ * here with a reason.
  */
 export const SENSITIVE_PATH_EXEMPTIONS = [
   {
@@ -578,8 +618,10 @@ export function normalizeSegment(segment) {
 /**
  * The sensitive patterns that tag `path`, after `exemptions`. A `segment`
  * pattern tags the path when any field segment matches it and no exemption
- * lifts that pattern for that segment or for the whole path; a `path` pattern
- * is lifted only by a path exemption.
+ * lifts that pattern for that segment: a segment exemption naming it, or a
+ * path exemption naming the path that ends at it, so the children of an
+ * exempted Mixed field are not tagged through it. A path exemption also lifts
+ * a `path` pattern, for its exact path only.
  */
 export function sensitivePatternsFor(
   path,
@@ -599,10 +641,15 @@ export function sensitivePatternsFor(
     }
     if (scope === "path") return pattern.test(normalizedPath);
     return normalized.some(
-      (segment) =>
+      (segment, index) =>
         pattern.test(segment) &&
         !exemptions.some(
-          (entry) => lifts(entry, id) && entry.segments?.includes(segment),
+          (entry) =>
+            lifts(entry, id) &&
+            (entry.segments?.includes(segment) ||
+              entry.paths?.includes(
+                [collection, ...segments.slice(0, index + 1)].join("."),
+              )),
         ),
     );
   });
@@ -803,7 +850,19 @@ export function lintRegister(
       );
     }
     checkRowValues(row, where, { ledgerIds, noticeRows }, findings);
-    if (where.path !== undefined) wellFormed.push(row);
+    if (where.path === undefined) continue;
+    wellFormed.push(row);
+    // The same rule as parseDispositionRegister in packages/data-model, so a
+    // register that lints clean always exports one the transform can load.
+    if (row.decision === "exclude-from-transform" && row.path.endsWith(".*")) {
+      findings.push(
+        finding(
+          "exclude-array-element",
+          { ...where, column: "decision" },
+          "an exclude-from-transform row cannot name an array element (*): dropping one element would leave a gap in the array's indexes, so exclude the whole array or choose another decision",
+        ),
+      );
+    }
   }
 
   const kept = [];
@@ -950,6 +1009,83 @@ function loadLedgerIds(dir) {
   );
 }
 
+/**
+ * The value-free export of a parsed register: each row's path, source, data
+ * class, decision and status in register order, and the sensitive patterns
+ * (regex source and flags) and exemptions, without their reasons. Basis,
+ * approver, counts, ledger id and notes are left out, so nothing a person
+ * types into a free-text cell reaches the export.
+ */
+export function buildExport(register) {
+  return {
+    version: 1,
+    register: REGISTER_FILE,
+    rows: register.rows.map(
+      ({ path, source, dataClass, decision, status }) => ({
+        path,
+        source,
+        dataClass,
+        decision,
+        status,
+      }),
+    ),
+    sensitive: {
+      patterns: SENSITIVE_PATH_PATTERNS.map(
+        ({ id, dataClass, scope, pattern }) => ({
+          id,
+          dataClass,
+          scope,
+          regex: pattern.source,
+          flags: pattern.flags,
+        }),
+      ),
+      exemptions: SENSITIVE_PATH_EXEMPTIONS.map(
+        ({ id, patterns, segments, paths }) => ({
+          id,
+          patterns: [...patterns],
+          ...(segments === undefined ? {} : { segments: [...segments] }),
+          ...(paths === undefined ? {} : { paths: [...paths] }),
+        }),
+      ),
+    },
+  };
+}
+
+/** buildExport as the committed file holds it: 2-space JSON and a newline. */
+export function renderExport(register) {
+  return `${JSON.stringify(buildExport(register), null, 2)}\n`;
+}
+
+/** The committed export's text, or null when there is none. */
+function readExport(root) {
+  try {
+    return readFileSync(join(root, EXPORT_FILE), "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw new InputError(`cannot read the export ${EXPORT_FILE}`);
+  }
+}
+
+/**
+ * Replaces the export in one rename, so a reader never sees half a file. The
+ * temporary file sits beside it, on the same filesystem, and is removed if
+ * anything fails.
+ */
+function writeExport(root, text) {
+  const target = join(root, EXPORT_FILE);
+  const temporary = join(
+    dirname(target),
+    `.disposition-register.json.${process.pid}.${Date.now()}.tmp`,
+  );
+  try {
+    writeFileSync(temporary, text, { flag: "wx" });
+    renameSync(temporary, target);
+  } catch {
+    rmSync(temporary, { force: true });
+    throw new InputError(`cannot write the export ${EXPORT_FILE}`);
+  }
+}
+
 export function formatFinding(item) {
   const where = [
     item.line === undefined ? null : `line ${item.line}`,
@@ -961,25 +1097,34 @@ export function formatFinding(item) {
   return `${TAG} ${where ? `${where}: ` : ""}${item.rule}: ${item.message}`;
 }
 
-const USAGE = `Usage: node scripts/migration/disposition-register.mjs
+const USAGE = `Usage: node scripts/migration/disposition-register.mjs [--write-export]
 
 Lints ${REGISTER_FILE} against ${CONTRACTS_DIR}/*.json,
 the ledger entries and the live privacy notice's §6 rows in
-${NOTICE_SECTION6_FILE}.
-Exit 0 clean, 1 a finding, 2 could not verify.
+${NOTICE_SECTION6_FILE}, then checks that ${EXPORT_FILE}
+matches the register. --write-export regenerates that file after a clean lint.
+Exit 0 clean, 1 a finding, an export the data-model parser refuses or a
+stale export, 2 could not verify.
 `;
 
+/**
+ * The CLI. `parseExport` replaces the data-model parser for tests, so one can
+ * prove a refused export stops the check.
+ */
 export async function main({
   argv = process.argv.slice(2),
   root = REPO_ROOT,
   out = (text) => process.stdout.write(`${text}\n`),
   err = (text) => process.stderr.write(`${text}\n`),
+  parseExport = parseDispositionRegister,
 } = {}) {
   if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
     out(USAGE.trimEnd());
     return 0;
   }
-  if (argv.length > 0) {
+  const writeExportRequested =
+    argv.length === 1 && argv[0] === "--write-export";
+  if (argv.length > 0 && !writeExportRequested) {
     err(`${TAG} unknown arguments (values not echoed)`);
     err(USAGE.trimEnd());
     return 2;
@@ -1021,6 +1166,39 @@ export async function main({
       for (const item of findings) err(formatFinding(item));
       err(
         `${TAG} ${findings.length} finding(s); every sensitive contract path needs one register row (plan §3.1)`,
+      );
+      return 1;
+    }
+    const expected = renderExport(register);
+    try {
+      parseExport(JSON.parse(expected));
+    } catch (error) {
+      if (!(error instanceof DispositionRegisterError)) throw error;
+      // The parser's message is a code and a list index, never input.
+      err(
+        formatFinding(
+          finding(
+            "export-unparseable",
+            {},
+            `packages/data-model's parseDispositionRegister refuses the export (${error.message}); the lint and the parser disagree, so fix whichever is wrong before regenerating ${EXPORT_FILE}`,
+          ),
+        ),
+      );
+      return 1;
+    }
+    if (writeExportRequested) {
+      writeExport(root, expected);
+      out(`${TAG} wrote ${EXPORT_FILE}`);
+    } else if (readExport(root) !== expected) {
+      // The file is never echoed: it could have been edited by hand.
+      err(
+        formatFinding(
+          finding(
+            "export-stale",
+            {},
+            `${EXPORT_FILE} is missing or does not match the register; regenerate it with: ${WRITE_EXPORT_COMMAND}`,
+          ),
+        ),
       );
       return 1;
     }

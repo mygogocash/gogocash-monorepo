@@ -21,8 +21,11 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  LEDGER_ENTRIES_DIR,
   NAMESPACE,
+  frontMatterFields,
   main,
+  repeatedFrontMatterKeys,
   validateEntry,
   verifyLedgerTree,
 } from "./check-migration-ledger.mjs";
@@ -143,6 +146,35 @@ test("validateEntry > every required field must be present", () => {
   );
 });
 
+test("validateEntry > step_id is a plain kebab-case id, as ops-run writes it", () => {
+  // The archive rule classifies applies by the step_id prefix `purge-` or
+  // `backfill-`, so a differently spelled apply must not pass the checker.
+  const withStepId = (stepId) =>
+    ENTRY.replace(/^step_id:.*$/m, `step_id: ${stepId}`);
+  for (const stepId of [
+    "Purge-identity-documents",
+    "PURGE-identity-documents",
+    "purge_identity_documents",
+    "purge-identity-documents.v2",
+    "purge--identity-documents",
+    "-purge-identity-documents",
+    '"purge identity documents"',
+  ]) {
+    assert.deepEqual(validateEntry(withStepId(stepId)), ["invalid step_id"], stepId);
+  }
+  for (const stepId of [
+    "g7-railway-spend-limit",
+    "purge-identity-documents",
+    "backfill-gototrack-detection-retention",
+    "decision-1-d0-timing",
+    '"purge-identity-documents"',
+  ]) {
+    assert.deepEqual(validateEntry(withStepId(stepId)), [], stepId);
+  }
+  // A missing step_id is reported once, as missing.
+  assert.deepEqual(validateEntry(withStepId("")), ["missing step_id"]);
+});
+
 test("validateEntry > entries never hold personal data or connection details", () => {
   for (const [value, rule] of [
     ["alice@example.test", "email"],
@@ -158,6 +190,159 @@ test("validateEntry > entries never hold personal data or connection details", (
   assert.deepEqual(
     validateEntry(ENTRY.replace("dashboard", `sha256:${"ab".repeat(32)}`)),
     [],
+  );
+});
+
+test("frontMatterFields > returns each field, trimmed and unquoted, on a null prototype", () => {
+  const fields = frontMatterFields(ENTRY);
+  assert.equal(Object.getPrototypeOf(fields), null);
+  assert.deepEqual(Object.keys(fields), [
+    "step_id",
+    "environment",
+    "plan_digest",
+    "operator",
+    "approver",
+    "approval_quote",
+    "approved_at",
+    "pre_counts",
+    "post_counts",
+    "run_id",
+    "result",
+  ]);
+  assert.equal(fields.step_id, "g7-railway-spend-limit");
+  assert.equal(
+    fields.approval_quote,
+    "Record the hard limit and raise it to twice the projection.",
+  );
+  assert.equal(fields.approved_at, "2026-10-01T09:00:00Z");
+  assert.equal(fields.result, "PASS");
+});
+
+test("frontMatterFields > trims spaces and tabs, strips one pair of quotes, keeps the first of a repeated key", () => {
+  const fields = frontMatterFields(
+    [
+      "---",
+      "applied_at:\t 2026-10-02T03:04:05Z \t",
+      'quoted: ""twice""',
+      'inner: a "b" c',
+      "empty:",
+      "result: PASS",
+      "result: FAIL",
+      "__proto__: x",
+      "Not_A_Key: y",
+      "---",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(fields.applied_at, "2026-10-02T03:04:05Z");
+  assert.equal(fields.quoted, '"twice"');
+  assert.equal(fields.inner, 'a "b" c');
+  assert.equal(fields.empty, "");
+  assert.equal(fields.result, "PASS");
+  assert.equal(Object.hasOwn(fields, "__proto__"), true);
+  assert.equal(Object.hasOwn(fields, "Not_A_Key"), false);
+});
+
+test("frontMatterFields > returns null without front matter", () => {
+  assert.equal(frontMatterFields("no front matter at all\n"), null);
+  assert.equal(frontMatterFields(""), null);
+  assert.equal(frontMatterFields("---\nstep_id: x\n"), null);
+});
+
+test("validateEntry > keeps its field-presence rule after the front-matter refactor", () => {
+  // A key counts when its line has any non-whitespace after the colon, as
+  // before frontMatterFields existed: an empty quoted value is present, a
+  // blank value is not, and a later blank line does not hide an earlier value.
+  const swap = (field, line) =>
+    ENTRY.replace(new RegExp(`^${field}:.*$`, "m"), line);
+  assert.deepEqual(
+    validateEntry(swap("approval_quote", 'approval_quote: ""')),
+    [],
+  );
+  assert.deepEqual(validateEntry(swap("run_id", "run_id:\t ")), [
+    "missing run_id",
+  ]);
+  assert.deepEqual(validateEntry(swap("run_id", "run_id:")), [
+    "missing run_id",
+  ]);
+  // The blank repeat is still refused, as a duplicate, never as missing.
+  assert.deepEqual(validateEntry(swap("result", "result: PASS\nresult:")), [
+    "duplicate result",
+  ]);
+  assert.deepEqual(validateEntry(swap("result", "result: PASS\r")), []);
+  assert.deepEqual(validateEntry(swap("result", "Result: PASS")), [
+    "missing result",
+  ]);
+});
+
+test("validateEntry > a repeated front-matter field is refused, so no reader picks a different line (#3027)", () => {
+  // frontMatterFields keeps the first line of a repeated key, and a YAML
+  // reader the last. The archive rule finds applies by step_id and bounds
+  // them by applied_at, and the census workflow gate reads result, so a
+  // second line of any of them could hide an apply, date it too early or
+  // turn a FAIL into a PASS. The entry's own ledger PR must fail instead.
+  const swap = (field, lines) =>
+    ENTRY.replace(new RegExp(`^${field}:.*$`, "m"), lines);
+  const withAppliedAt = (lines) =>
+    ENTRY.replace(/^approved_at:.*$/m, `$&\n${lines}`);
+  // (a) A non-apply step_id ahead of the apply's.
+  assert.deepEqual(
+    validateEntry(
+      swap("step_id", "step_id: images-off\nstep_id: purge-identity-documents"),
+    ),
+    ["duplicate step_id"],
+  );
+  // (b) An early applied_at ahead of the real one.
+  assert.deepEqual(
+    validateEntry(
+      withAppliedAt(
+        "applied_at: 2026-09-01T00:00:00Z\napplied_at: 2026-10-05T10:00:00Z",
+      ),
+    ),
+    ["duplicate applied_at"],
+  );
+  assert.deepEqual(validateEntry(swap("result", "result: PASS\nresult: FAIL")), [
+    "duplicate result",
+  ]);
+  // A key the ledger does not define is refused without being named.
+  assert.deepEqual(
+    validateEntry(swap("result", "result: PASS\nnote: a\nnote: b")),
+    ["duplicate front-matter field"],
+  );
+  // One line of each is clean.
+  assert.deepEqual(
+    validateEntry(withAppliedAt("applied_at: 2026-10-05T10:00:00Z")),
+    [],
+  );
+});
+
+test("repeatedFrontMatterKeys > lists each repeated key once, in first-line order", () => {
+  assert.deepEqual(repeatedFrontMatterKeys(ENTRY), []);
+  assert.deepEqual(
+    repeatedFrontMatterKeys(
+      [
+        "---",
+        "applied_at: 2026-09-01T00:00:00Z",
+        "step_id: images-off",
+        "applied_at: 2026-10-05T10:00:00Z",
+        "step_id: purge-identity-documents",
+        "applied_at:",
+        "Not_A_Key: y",
+        "Not_A_Key: y",
+        "---",
+        "",
+      ].join("\n"),
+    ),
+    ["applied_at", "step_id"],
+  );
+  assert.equal(repeatedFrontMatterKeys("no front matter at all\n"), null);
+});
+
+test("LEDGER_ENTRIES_DIR names this repository's entries directory", () => {
+  assert.equal(LEDGER_ENTRIES_DIR, "docs/migration/ledger/entries");
+  assert.equal(
+    join(repoLedger, "entries"),
+    fileURLToPath(new URL(`../${LEDGER_ENTRIES_DIR}`, import.meta.url)),
   );
 });
 

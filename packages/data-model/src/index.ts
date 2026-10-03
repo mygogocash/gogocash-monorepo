@@ -14,3 +14,21 @@ export type {
   EquivalenceOptionsV1,
   EquivalenceResultV1,
 } from "./equivalence";
+export {
+  applyDisposition,
+  DispositionError,
+  DispositionRegisterError,
+  parseDispositionRegister,
+  sensitivePatternIds,
+  UnregisteredFieldError,
+} from "./apply-disposition";
+export type {
+  ApplyDispositionOptions,
+  Decision,
+  DispositionErrorCode,
+  DispositionRegister,
+  DispositionRegisterErrorCode,
+  DispositionRow,
+  SensitiveExemption,
+  SensitivePattern,
+} from "./apply-disposition";

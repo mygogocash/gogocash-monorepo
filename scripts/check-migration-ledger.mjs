@@ -18,8 +18,9 @@
  *     namespace, and README.md names that key's fingerprint
  *     ("Fingerprint: SHA256:..."), or "Fingerprint: PENDING-FOUNDER" when
  *     there is no key yet.
- *   - Every entry has the required front-matter fields, no personal data or
- *     connection details, and a signature that verifies against that key.
+ *   - Every entry has the required front-matter fields, each on one line
+ *     only, a lowercase kebab-case step_id, no personal data or connection
+ *     details, and a signature that verifies against that key.
  *
  * Output names a path and a rule, never a value. Exit 0 clean, 1 a violation,
  * 2 could not verify (ssh-keygen missing while entries need it), so the check
@@ -44,6 +45,16 @@ import { fileURLToPath } from "node:url";
 
 export const NAMESPACE = "gogocash-migration-ledger";
 
+/** The entries directory, relative to the repository root. */
+export const LEDGER_ENTRIES_DIR = "docs/migration/ledger/entries";
+
+/**
+ * A step id as ops-run writes it: lowercase kebab-case. The archive rule
+ * (scripts/migration/lib/archive-age.mjs) finds applies by the `purge-` and
+ * `backfill-` prefixes, so an id spelled any other way could hide one.
+ */
+export const STEP_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 const REQUIRED_FIELDS = [
   "step_id",
   "environment",
@@ -57,6 +68,9 @@ const REQUIRED_FIELDS = [
   "run_id",
   "result",
 ];
+// Fields a duplicate rule may name. Any other repeated key is reported
+// without its name, since a key the ledger does not define may hold anything.
+const NAMED_FIELDS = new Set([...REQUIRED_FIELDS, "applied_at"]);
 
 // Raw evidence belongs in the private evidence bucket, never in git.
 const VALUE_RULES = [
@@ -81,21 +95,88 @@ const FIXED_FILES = new Set([
 const ENTRY = /^entries\/[^/]+\.md$/;
 const SIGNATURE = /^entries\/[^/]+\.md\.sig$/;
 
+const FRONT_MATTER = /^---\n([\s\S]*?)\n---\n/;
+// The `s` flag lets a value hold a stray carriage return, so such a line
+// still parses, as it did before this parser was shared.
+const FIELD_LINE = /^([a-z_]+):[ \t]*(.*?)[ \t]*$/s;
+
+/** [key, value trimmed of spaces and tabs] per field line, or null. */
+function frontMatterPairs(text) {
+  const match = FRONT_MATTER.exec(text);
+  if (match === null) return null;
+  return match[1].split("\n").flatMap((line) => {
+    const field = FIELD_LINE.exec(line);
+    return field === null ? [] : [[field[1], field[2]]];
+  });
+}
+
+/**
+ * The front matter as `key -> value`, or null when there is none. Values are
+ * trimmed and lose one pair of surrounding double quotes. A repeated key
+ * keeps its first value, as the census workflow's ledger gate reads it;
+ * validateEntry refuses the repeat (repeatedFrontMatterKeys). The object has
+ * no prototype, so a `__proto__` key is an ordinary field.
+ */
+export function frontMatterFields(text) {
+  const pairs = frontMatterPairs(text);
+  if (pairs === null) return null;
+  const fields = Object.create(null);
+  for (const [key, value] of pairs) {
+    if (Object.hasOwn(fields, key)) continue;
+    const quoted =
+      value.length >= 2 && value.startsWith('"') && value.endsWith('"');
+    fields[key] = quoted ? value.slice(1, -1) : value;
+  }
+  return fields;
+}
+
+/**
+ * The keys that appear on more than one front-matter line, each once, in the
+ * order of their first line, or null when there is no front matter. A blank
+ * repeat counts: readers disagree on which line wins (frontMatterFields and
+ * the census workflow gate keep the first, a YAML parser the last), so the
+ * archive rule refuses an entry that repeats step_id or applied_at, and
+ * validateEntry refuses any repeat.
+ */
+export function repeatedFrontMatterKeys(text) {
+  const pairs = frontMatterPairs(text);
+  if (pairs === null) return null;
+  const seen = new Set();
+  const repeated = new Set();
+  for (const [key] of pairs) {
+    if (seen.has(key)) repeated.add(key);
+    seen.add(key);
+  }
+  return [...repeated];
+}
+
 /** Rules an entry breaks, by name only. */
 export function validateEntry(text) {
   const violations = [];
-  const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  if (match === null) {
+  const pairs = frontMatterPairs(text);
+  if (pairs === null) {
     violations.push("missing front matter");
   } else {
+    // A field counts when any line of it has a value before quotes are
+    // stripped, so `approval_quote: ""` is present and `run_id:` is not.
     const keys = new Set(
-      match[1]
-        .split("\n")
-        .map((line) => /^([a-z_]+):\s*\S/.exec(line)?.[1])
-        .filter(Boolean),
+      pairs.filter(([, value]) => /\S/.test(value)).map(([key]) => key),
     );
     for (const field of REQUIRED_FIELDS) {
       if (!keys.has(field)) violations.push(`missing ${field}`);
+    }
+    // Checked as frontMatterFields reads it: the first step_id line, unquoted.
+    if (
+      keys.has("step_id") &&
+      !STEP_ID_PATTERN.test(frontMatterFields(text).step_id)
+    ) {
+      violations.push("invalid step_id");
+    }
+    for (const key of repeatedFrontMatterKeys(text)) {
+      const rule = NAMED_FIELDS.has(key)
+        ? `duplicate ${key}`
+        : "duplicate front-matter field";
+      if (!violations.includes(rule)) violations.push(rule);
     }
   }
   for (const [rule, pattern] of VALUE_RULES) {

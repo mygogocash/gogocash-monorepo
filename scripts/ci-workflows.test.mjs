@@ -1043,6 +1043,10 @@ test('the census workflow runs the tripwires and the ledger gate at the pinned m
   const order = [
     ['Guard the dispatch inputs', '"$LEDGER_ACK" != "$LEDGER_ACK_PHRASE"'],
     ['Prove the pinned SHA is on main', 'git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main'],
+    [
+      'Prove the ledger at the pinned SHA matches main',
+      'git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger',
+    ],
     ['Scan every branch for hidden code', manifest.scripts['check:hidden-code:branches']],
     ['Verify lane commit provenance', manifest.scripts['check:provenance']],
     ['Require the signed G1, G2 and decision-1 ledger entries', 'node scripts/check-migration-ledger.mjs'],
@@ -1190,8 +1194,9 @@ test('the census ledger gate needs a signed PASS entry for each of G1, G2 and de
 
 test('the census workflow checks its exact census arguments with the pinned census.mjs before the fetch', () => {
   // A dispatch whose census invocation the pinned census.mjs would refuse (a
-  // bad --source, an --out it will not write) stops before production bytes
-  // are fetched. Both steps must pass the same arguments.
+  // bad --source, an --out it will not write, an archive not newer than the
+  // last ledgered apply) stops before production bytes are fetched. Both
+  // steps must pass the same arguments.
   const raw = read(MIGRATION_CENSUS);
   const argsOf = (stepName) => {
     const script = censusStepScript(raw, stepName);
@@ -1211,6 +1216,8 @@ test('the census workflow checks its exact census arguments with the pinned cens
   assert.deepEqual(run, [
     '--archive',
     '"$CENSUS_WORK_DIR/backup.archive.gz"',
+    '--archive-key',
+    '"$ARCHIVE_KEY"',
     '--expect-db',
     '"$CENSUS_EXPECT_DB"',
     '--source',
@@ -1219,6 +1226,18 @@ test('the census workflow checks its exact census arguments with the pinned cens
     '"$CENSUS_OUT_DIR"',
   ]);
   assert.match(stripComments(raw), /^ {2}CENSUS_SOURCE: live$/m);
+  // The archive rule (#3027 S6) reads the key's stamp, so both steps take the
+  // guarded input through env, never interpolated into the script, and hold
+  // no secret: a stale archive is refused before the fetch step runs.
+  for (const stepName of ['Check the census arguments at the pinned SHA', 'Run the census']) {
+    const step = workflowSteps(raw).find((s) => s.name === stepName);
+    assert.match(
+      step.text,
+      /^ {8}env:\n(?: {10}.*\n)*? {10}ARCHIVE_KEY: \$\{\{ inputs\.archive_key \}\}\n/m,
+      `${stepName} must take ARCHIVE_KEY from inputs.archive_key in env`,
+    );
+    assert.doesNotMatch(step.text, /secrets\./, `${stepName} must not see a secret`);
+  }
   assert.match(censusStepScript(raw, 'Check the census arguments at the pinned SHA'), /^set -euo pipefail$/m);
   const names = workflowSteps(raw).map((step) => step.name);
   assert.ok(
@@ -1226,6 +1245,103 @@ test('the census workflow checks its exact census arguments with the pinned cens
       names.indexOf('Fetch the archive and verify its checksum'),
     'the argument check must run before the fetch',
   );
+});
+
+test('the census workflow refuses a pinned SHA whose ledger is behind main (#3027)', () => {
+  // The archive rule and the G1/G2 gate read the ledger of the checkout. An
+  // older main SHA holds fewer applies, so a pre-purge archive would pass the
+  // archive rule there: the run must use main's ledger, whatever SHA it pins.
+  const raw = read(MIGRATION_CENSUS);
+  const name = 'Prove the ledger at the pinned SHA matches main';
+  const step = workflowSteps(raw).find((s) => s.name === name);
+  assert.ok(step, `missing census step: ${name}`);
+  assert.match(step.text, /^ {8}env:\n(?: {10}.*\n)*? {10}MAIN_SHA: \$\{\{ inputs\.main_sha \}\}\n/m);
+  const script = censusStepScript(raw, name);
+  assert.match(script, /^set -euo pipefail$/m);
+
+  const root = mkdtempSync(join(tmpdir(), 'census-ledger-drift-'));
+  // No global or system git config: no hooks, signing or templates leak in.
+  const gitEnv = {
+    PATH: process.env.PATH ?? '',
+    HOME: root,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  };
+  const git = (...args) => {
+    const result = spawnSync(
+      'git',
+      ['-c', 'user.name=ci', '-c', 'user.email=ci@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+      { cwd: root, encoding: 'utf8', env: gitEnv },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (file, text) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+    git('add', '--', file);
+    git('commit', '-q', '-m', file);
+    return git('rev-parse', 'HEAD');
+  };
+  try {
+    git('init', '-q');
+    const gates = commit('docs/migration/ledger/entries/.gitkeep', '');
+    const purge = commit('docs/migration/ledger/entries/2026-12-02-purge-identity-documents.md', 'entry\n');
+    const later = commit('README.md', 'later\n');
+    git('update-ref', 'refs/remotes/origin/main', later);
+    const run = (sha) =>
+      spawnSync('bash', ['-c', script], { cwd: root, encoding: 'utf8', env: { ...gitEnv, MAIN_SHA: sha } });
+
+    let result = run(gates);
+    assert.equal(result.status, 1, 'a SHA from before the purge entry must fail');
+    assert.match(result.stdout, /^::error::/m);
+    for (const sha of [purge, later]) {
+      result = run(sha);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    // An entry edited on main after the pinned SHA fails too.
+    const edited = commit('docs/migration/ledger/entries/2026-12-02-purge-identity-documents.md', 'entry, signed\n');
+    git('update-ref', 'refs/remotes/origin/main', edited);
+    assert.equal(run(later).status, 1, 'a ledger edited after the pinned SHA must fail');
+    // A SHA git cannot resolve fails closed.
+    assert.notEqual(run('0'.repeat(40)).status, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a ledger or register change runs the tests that read them (#3027)', () => {
+  // archive-age.test.mjs reads the real ledger, and disposition-register's
+  // parity tests read the committed register and export. Both suites run in
+  // the delivery job, so a PR that touches only those documents must run it.
+  // The archive rule and census.mjs import the ledger checker's parser, so a
+  // change to the checker alone must run the migration scripts locally too.
+  const ci = stripComments(read(CI));
+  const deliveryFilter = ci.slice(
+    ci.indexOf('\n            delivery:'),
+    ci.indexOf('\n            workflows:', ci.indexOf('\n            delivery:')),
+  );
+  for (const path of [
+    'docs/migration/ledger/**',
+    'docs/migration/disposition-register.md',
+    'docs/migration/disposition-register.json',
+  ]) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
+      `${path} must trigger the delivery job`,
+    );
+  }
+  const prePush = stripComments(read(PRE_PUSH));
+  for (const pattern of [
+    "touched '^docs/migration/ledger/' && MIGRATION_SCRIPTS=1",
+    "touched '^scripts/check-migration-ledger\\.mjs$' && MIGRATION_SCRIPTS=1",
+    "touched '^packages/data-model/' && DELIVERY_SCRIPTS=1",
+    "touched '^docs/migration/disposition-register\\.md$' && DELIVERY_SCRIPTS=1",
+    "touched '^docs/migration/disposition-register\\.json$' && DELIVERY_SCRIPTS=1",
+  ]) {
+    assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
 });
 
 test('the census workflow restores and saves no package-manager cache', () => {

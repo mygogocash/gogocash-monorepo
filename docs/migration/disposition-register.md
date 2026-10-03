@@ -86,16 +86,39 @@ one, a `legacy` row names none, and the `users.id_card` and `users.passport`
 rows exist; and that every contract path its sensitive patterns tag is
 covered by a row.
 
+The transform cannot read this page, so the lint also keeps
+[disposition-register.json](./disposition-register.json) in step with it.
+That file is the value-free export `applyDisposition` in `packages/data-model`
+applies to each document: every row's path, source, data class, decision and
+status, in table order, and the sensitive patterns and exemptions without
+their reasons. Basis, approver, counts, ledger id and notes are never
+exported. After a clean lint the check first parses the export it would
+write with `packages/data-model`'s own parser, and exits 1 with
+`export-unparseable` if the two disagree. It then compares the committed file
+with the table and exits 1 with `export-stale` when it is missing or differs,
+naming the file but never its content. Regenerate it in the same change as any edit
+to this table, the patterns or the exemptions:
+
+```bash
+node scripts/migration/disposition-register.mjs --write-export
+```
+
+It lints first and writes the file only when the lint is clean, replacing it
+in one rename. Never edit the file by hand.
+
 The patterns, each with its reason, are `SENSITIVE_PATH_PATTERNS` in
 [disposition-register.mjs](../../scripts/migration/disposition-register.mjs).
 They match broad substrings of each field name after lowercasing it and
 removing `_` and `-`, so `buyer_token`, `buyerToken` and a new
 `provider_api_key` are all tagged. Names they tag that are not sensitive, such
 as lease and attempt fencing tokens and payload digests, are listed in
-`SENSITIVE_PATH_EXEMPTIONS`, each with its reason. When a contract gains a
-path they tag, add a row here or an exemption there in the same change; a path
-you cannot classify gets the most protective proposed decision and a note,
-never silence.
+`SENSITIVE_PATH_EXEMPTIONS`, each with its reason. An exemption for a path,
+such as `analytics_outbox.payload`, also covers that field's name in the
+fields below it, which `applyDisposition` walks into, while a sensitive child
+such as `payload.access_token` is still tagged by its own name. When a
+contract gains a path they tag, add a row here or an exemption there in the
+same change; a path you cannot classify gets the most protective proposed
+decision and a note, never silence.
 
 ## Open questions
 
