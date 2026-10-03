@@ -420,10 +420,10 @@ describe("onboarding copy", () => {
      * change to this table.
      */
     const official: Record<string, { source: string; sha256: string }> = {
-      klook: { source: "klook_travel/default-shop-card/logo.png", sha256: "6806a9a485f2beaefd4ef5e13dcfe0d13ea7385f17a3ad966dbadee69994422c" },
-      lazada: { source: "lazada/default-shop-card/logo.png", sha256: "7cb9fd3877e34711373adb18f9d29b5ee7108e00ffbadb4aa3a0d14845537f35" },
-      shopee: { source: "shopee_th/shop-page-banner/logo.png", sha256: "926407c280226b215a583b724c0275fb8730ee949e3418468a86ebf65e196b62" },
-      nike: { source: "nike/shop-page-banner/logo.png", sha256: "b0e6cfb7f276ee69247fa6c627f252238e445dac081db3bcaee9a23e72e67000" },
+      klook: { source: "klook_travel/default-shop-card/logo.png", sha256: "40a0b915daab8fb089dc85c744c5242f008eb56813b88c021da4740ad58d2ecd" },
+      lazada: { source: "lazada/default-shop-card/logo.png", sha256: "9725de5ff5d778775d97c38e10877c4691104989887f8cef52ef7e3a26afdc5a" },
+      shopee: { source: "shopee_th/shop-page-banner/logo.png", sha256: "87ec6b721363567dc8fa4e22f74229cedf3cb430eb72d9797f892fc297f6b448" },
+      nike: { source: "nike/shop-page-banner/logo.png", sha256: "8321c298a74337fa5c6dfcb0401ad059d2eacf033638387a151028ccab321b64" },
       agoda: { source: "agoda/shop-page-banner/logo.png", sha256: "1d9aeace1075763b4a3bae336f76538bfd410ed375c729414e6244e300449c70" },
       ktc: { source: "ktc_credit_card_th/logo-circle/logo.png", sha256: "4f5000ce525baa806b9355fa3086e55cbc3656a77f4046d71e6556a0b118ba0f" },
     };
