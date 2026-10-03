@@ -64,6 +64,7 @@ export type XtraImportProgramme = ProgrammeForShop & {
   disabled?: unknown;
   status?: unknown;
   partner_availability?: unknown;
+  cashback_allowed?: unknown;
 };
 
 const XTRA_IMPORT_SKIP_REASONS = [
@@ -264,7 +265,9 @@ export function planXtraImport(input: {
     if (state !== 'live') {
       skipAs(
         'programme_not_live',
-        `The programme is ${state.replace(/_/g, ' ')}.`,
+        state === 'cashback_not_allowed'
+          ? 'The partner does not allow cashback on this programme.'
+          : `The programme is ${state.replace(/_/g, ' ')}.`,
       );
       continue;
     }
