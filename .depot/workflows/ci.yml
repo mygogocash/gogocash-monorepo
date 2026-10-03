@@ -136,8 +136,11 @@ jobs:
             # The D4 sync bridge (#3020). It imports packages/data-model and
             # packages/db by relative path; the job's `packages` and `root`
             # conditions cover those.
+            # Its tests pin its copy of the migration-compare Postgres URL
+            # rules (#3024).
             syncBridge:
               - 'apps/sync-bridge/**'
+              - 'apps/migration-compare/src/sql/pg-url.ts'
             # The nightly compare (#3017). It imports packages/data-model by
             # relative path, which the packages output already covers, and
             # pins its test copy of the bridge's sync schema.

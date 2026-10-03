@@ -1,20 +1,29 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
 import { inspect } from "node:util";
+
+import pg from "pg";
 
 import { ConfigError, parseArchiveMeta, parseConfig, type ConfigErrorCode } from "../src/config.ts";
 
 // Sentinels: none of these may ever appear in an error, a printed config or
-// an inspected config. The user names are sentinels too.
+// an inspected config. The user names and the parameter value are sentinels
+// too.
 const PASSWORD = "Sentinel-Pa55word";
 const MONGO_USER = "sentinel_mongo_user";
 const MONGO_HOST = "sentinel-mongo-host.internal";
 const PG_USER = "sentinel_pg_user";
 const PG_HOST = "sentinel-pg-host.internal";
-const SENTINELS = [PASSWORD, MONGO_USER, MONGO_HOST, PG_USER, PG_HOST];
+const VALUE = "sentinel_param_value";
+const SENTINELS = [PASSWORD, MONGO_USER, MONGO_HOST, PG_USER, PG_HOST, VALUE];
 
 const MONGO_URI = `mongodb://${MONGO_USER}:${PASSWORD}@${MONGO_HOST}:27017/gogocash?replicaSet=rs0&authSource=admin`;
-const PG_URL = `postgresql://${PG_USER}:${PASSWORD}@${PG_HOST}:5432/gogocash?sslmode=verify-full`;
+const PG_BASE = `postgresql://${PG_USER}:${PASSWORD}@${PG_HOST}:5432/gogocash`;
+const PG_URL = `${PG_BASE}?sslmode=verify-full`;
+const PG_SSLMODE_MESSAGE = "SYNC_BRIDGE_PG_URL must set sslmode=verify-full, so the server certificate and host name are verified";
 const ENV = { SYNC_BRIDGE_MONGO_URI: MONGO_URI, SYNC_BRIDGE_PG_URL: PG_URL };
 
 function refusal(fn: () => unknown): ConfigError {
@@ -138,6 +147,193 @@ test("a missing or unreadable Postgres URL is refused without echoing it", () =>
   ]) {
     assert.equal(configCode(["run"], pgWith(url)), "PG_URL_INVALID");
   }
+});
+
+/** The refusal of a Postgres URL, checked value-free; `extra` adds to the environment. */
+function pgRefusal(url: string, extra: Record<string, string | undefined> = {}): ConfigError {
+  const error = refusal(() => parseConfig(["run"], { ...pgWith(url), ...extra }));
+  assertValueFree(error);
+  assert.ok(error.message.includes("SYNC_BRIDGE_PG_URL"), "the message names the variable");
+  return error;
+}
+
+test("a Postgres parameter name is compared as written: a percent- or plus-encoded name is PG_URL_INVALID", () => {
+  // node-postgres does not always decode a name: when the URL needs
+  // re-encoding first (see the next test) it reads ssl%6Dode literally, finds
+  // no sslmode and connects without TLS. The bridge therefore never decodes a
+  // name.
+  for (const query of [
+    "?ssl%6Dode=verify-full",
+    "?ssl%6dode=verify-full",
+    "?%73slmode=verify-full",
+    "?sslmod%65=verify-full",
+    "?ssl+mode=verify-full",
+    "?sslmode=verify-full&ssl%6Dode=disable",
+    "?sslmode=verify-full&sslrootcert%3D=%2Fca.pem",
+    "?sslmode=verify-full&ssl%72ootcert=%2Fca.pem",
+  ]) {
+    const error = pgRefusal(`${PG_BASE}${query}`);
+    assert.equal(error.code, "PG_URL_INVALID", `query of ${query.length} characters`);
+    assert.match(error.message, /written unencoded/, `query of ${query.length} characters`);
+  }
+});
+
+test("a Postgres URL node-postgres would re-encode before parsing is PG_URL_INVALID", () => {
+  // pg-connection-string 2.14.0 runs encodeURI over a string with a space or
+  // a malformed percent escape, which changes how it reads every escape; the
+  // URL parser also drops tabs and newlines. The bridge refuses all of these
+  // so that it and the driver always read the same string.
+  const at = `@${PG_HOST}:5432/gogocash`;
+  for (const url of [
+    // The reported bypasses: each one reached the driver without TLS.
+    `postgresql://${PG_USER}:p q${at}?ssl%6Dode=verify-full`,
+    `postgresql://${PG_USER}:p%zz${at}?ssl%6Dode=verify-full`,
+    // The same triggers with a plain sslmode.
+    `postgresql://${PG_USER}:p q${at}?sslmode=verify-full`,
+    `postgresql://${PG_USER}:p%zz${at}?sslmode=verify-full`,
+    `postgresql://${PG_USER}:p%4${at}?sslmode=verify-full`,
+    `postgresql://${PG_USER}:p%${at}?sslmode=verify-full`,
+    `${PG_URL}&sslrootcert=%2Fca.pem%`,
+    `${PG_URL}&sslrootcert=%2Fca.pem%a`,
+    `${PG_URL}&sslrootcert=%2Fca%2.pem`,
+    // Control characters the URL parser would drop or keep.
+    `postgresql://${PG_USER}:p\tq${at}?sslmode=verify-full`,
+    `${PG_BASE}?ssl\nmode=verify-full`,
+    `${PG_BASE}?sslmode=verify-\rfull`,
+    `postgresql://${PG_USER}:p\u0000q${at}?sslmode=verify-full`,
+    `postgresql://${PG_USER}:p\u007fq${at}?sslmode=verify-full`,
+  ]) {
+    const error = pgRefusal(url);
+    assert.equal(error.code, "PG_URL_INVALID", `URL of ${url.length} characters`);
+    assert.match(error.message, /percent-encode/, `URL of ${url.length} characters`);
+  }
+});
+
+test("sslmode is compared as written: an encoded verify-full is PG_URL_SSLMODE", () => {
+  for (const query of [
+    "?sslmode=verify%2Dfull",
+    "?sslmode=%76erify-full",
+    "?sslmode=verify-ful%6C",
+    // Values node-postgres decodes to verify-full plus a trailing space.
+    "?sslmode=verify-full%20",
+    "?sslmode=verify-full+",
+    "?sslmode",
+    `?sslmode=${VALUE}`,
+    // sslmode is checked before any file parameter.
+    "?sslrootcert=system",
+  ]) {
+    const error = pgRefusal(`${PG_BASE}${query}`);
+    assert.equal(error.code, "PG_URL_SSLMODE", `query of ${query.length} characters`);
+    assert.equal(error.message, PG_SSLMODE_MESSAGE);
+  }
+});
+
+test("sslrootcert, sslcert and sslkey must be absolute paths: system and relative paths are PG_URL_INVALID", () => {
+  // node-postgres opens the named file relative to the working directory;
+  // sslrootcert=system means the system trust store only to libpq (psql).
+  for (const query of [
+    "sslrootcert=system",
+    "sslrootcert=ca.pem",
+    "sslrootcert=.%2Fca.pem",
+    "sslrootcert=..%2Fca.pem",
+    "sslrootcert=~%2Fca.pem",
+    "sslrootcert=",
+    "sslrootcert",
+    `sslrootcert=${VALUE}`,
+    "sslcert=client.pem",
+    "sslkey=client.key",
+  ]) {
+    for (const url of [`${PG_URL}&${query}`, `${PG_BASE}?${query}&sslmode=verify-full`]) {
+      const error = pgRefusal(url);
+      assert.equal(error.code, "PG_URL_INVALID", `URL of ${url.length} characters`);
+      assert.match(error.message, /relative to the working directory/);
+      assert.match(error.message, /sslrootcert=system works only with libpq/);
+    }
+  }
+});
+
+test("NODE_TLS_REJECT_UNAUTHORIZED=0 is PG_TLS_VERIFY_DISABLED: it would turn off certificate checks", () => {
+  // With sslmode=verify-full node-postgres passes no rejectUnauthorized to
+  // tls.connect, so Node's process-wide default decides, and this variable
+  // set to 0 makes that default false.
+  const error = pgRefusal(PG_URL, { NODE_TLS_REJECT_UNAUTHORIZED: "0" });
+  assert.equal(error.code, "PG_TLS_VERIFY_DISABLED");
+  assert.ok(error.message.includes("NODE_TLS_REJECT_UNAUTHORIZED"), "the message names the TLS variable");
+  assert.ok(error.message.includes("SYNC_BRIDGE_PG_URL"), "the message names the URL variable");
+  for (const value of [undefined, "", "1"]) {
+    assert.equal(parseConfig(["run"], { ...ENV, NODE_TLS_REJECT_UNAUTHORIZED: value }).pg.url, PG_URL);
+  }
+  // argv is still read first, and the Mongo URI before the Postgres URL.
+  assert.equal(configCode(["serve"], { ...ENV, NODE_TLS_REJECT_UNAUTHORIZED: "0" }), "USAGE");
+  assert.equal(configCode(["run"], { SYNC_BRIDGE_PG_URL: PG_URL, NODE_TLS_REJECT_UNAUTHORIZED: "0" }), "MONGO_URI_MISSING");
+});
+
+test("a verified Postgres URL with absolute file parameters or a well-formed escape still parses, trimmed", () => {
+  const expected = parseConfig(["run"], ENV).pg.fingerprint;
+  for (const url of [
+    PG_URL,
+    `${PG_URL}&sslrootcert=/etc/ssl/ca.pem`,
+    `${PG_BASE}?sslrootcert=/etc/ssl/ca.pem&sslmode=verify-full`,
+    `${PG_URL}&sslrootcert=%2Fetc%2Fssl%2Fca.pem&sslcert=%2Fc.pem&sslkey=%2Fk.pem&sslnegotiation=direct`,
+    // A percent-encoded password is fine: the escapes are well formed.
+    `postgresql://${PG_USER}:p%20w%25d@${PG_HOST}:5432/gogocash?sslmode=verify-full`,
+  ]) {
+    for (const raw of [url, `  ${url}\n`]) {
+      const config = parseConfig(["run"], pgWith(raw));
+      assert.equal(config.pg.url, url);
+      assert.equal(config.pg.fingerprint, expected);
+      assert.deepEqual(Object.keys(config.pg), ["fingerprint"]);
+    }
+  }
+});
+
+let certDir: string;
+before(() => {
+  certDir = mkdtempSync(join(tmpdir(), "sync-bridge-pg-url-"));
+  for (const file of ["ca.pem", "client.pem", "client.key"]) writeFileSync(join(certDir, file), "not a real certificate\n");
+});
+after(() => rmSync(certDir, { recursive: true, force: true }));
+
+test("every Postgres URL the config accepts reaches node-postgres with TLS on and verification left on", () => {
+  // Builds the driver's Client from the URL the way the pool does, without
+  // connecting. A URL the config accepts must never reach the driver as
+  // plaintext.
+  const ca = encodeURIComponent(join(certDir, "ca.pem"));
+  const cert = join(certDir, "client.pem");
+  const key = encodeURIComponent(join(certDir, "client.key"));
+  const at = `@${PG_HOST}:5432/gogocash`;
+  const corpus = [
+    PG_URL,
+    `${PG_URL}&sslrootcert=${ca}`,
+    `${PG_BASE}?sslrootcert=${ca}&sslmode=verify-full&sslcert=${cert}&sslkey=${key}`,
+    `${PG_URL}&sslnegotiation=direct`,
+    `postgresql://${PG_USER}:p%20w%25d${at}?sslmode=verify-full`,
+    `${PG_BASE}?ssl%6Dode=verify-full`,
+    `postgresql://${PG_USER}:p q${at}?ssl%6Dode=verify-full`,
+    `postgresql://${PG_USER}:p%zz${at}?ssl%6Dode=verify-full`,
+    `postgresql://${PG_USER}:p%zz${at}?sslmode=verify-full&sslrootcert=${ca}`,
+    `${PG_BASE}?sslmode=verify%2Dfull`,
+    `postgresql://${PG_USER}:p\tq${at}?sslmode=verify-full`,
+    `${PG_URL}&sslrootcert=system`,
+    `${PG_URL}&sslrootcert=ca.pem`,
+  ];
+  let accepted = 0;
+  for (const url of corpus) {
+    let ok = false;
+    try {
+      parseConfig(["run"], pgWith(url));
+      ok = true;
+    } catch (error) {
+      assert.ok(error instanceof ConfigError);
+    }
+    if (!ok) continue;
+    accepted += 1;
+    const client = new pg.Client({ connectionString: url });
+    const ssl: unknown = client.ssl;
+    assert.ok(typeof ssl === "object" && ssl !== null, `URL of ${url.length} characters reached the driver without TLS`);
+    assert.notEqual((ssl as { rejectUnauthorized?: unknown }).rejectUnauthorized, false);
+  }
+  assert.equal(accepted, 5, "the five well-formed URLs are accepted");
 });
 
 test("the bridge never starts at now: any --start is refused", () => {

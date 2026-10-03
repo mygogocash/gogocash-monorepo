@@ -51,7 +51,7 @@ its stored resume token or the archive-derived start (plan §7.3).
 | Variable                | Meaning                                                                                                                                                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SYNC_BRIDGE_MONGO_URI` | The MongoDB connection string, from the environment only. It must name the application database (`/<db>`); `admin`, `local` and `config` are refused, and so is a URI with no database, because the driver's default (`test`) is a real database name on preview. |
-| `SYNC_BRIDGE_PG_URL`    | The Postgres connection string, from the environment only: `postgres://` or `postgresql://`, one host, an explicit database, and `sslmode=verify-full` exactly once. Other query parameters are refused except `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, because node-postgres would let `host`, `port`, `user` or `database` in the query override the URL. |
+| `SYNC_BRIDGE_PG_URL`    | The Postgres connection string, from the environment only: `postgres://` or `postgresql://`, one host, an explicit database, and `sslmode=verify-full` exactly once, written as is. Other query parameters are refused except `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, because node-postgres would let `host`, `port`, `user` or `database` in the query override the URL; each name must be written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused (`PG_TLS_VERIFY_DISABLED`) because it turns off certificate checks. Any refusal exits 2 before any connection, value not echoed. These are the same rules as `COMPARE_PG_URL` in `apps/migration-compare` (`src/sql/pg-url.ts`), kept as a separate copy in `src/config.ts`. |
 
 A connection string passed as an argument is refused, unechoed. The MongoDB
 client connects with appName `sync-bridge`, and the Postgres pool with
@@ -70,8 +70,8 @@ client connects with appName `sync-bridge`, and the Postgres pool with
 
 Configuration refusal codes (exit 2): `MONGO_URI_MISSING`, `MONGO_URI_INVALID`,
 `MONGO_URI_NO_DATABASE`, `MONGO_URI_SERVER_DATABASE`, `PG_URL_MISSING`,
-`PG_URL_INVALID`, `PG_URL_SSLMODE`, `START_NOW_REFUSED`, `ARCHIVE_META_INVALID`,
-`ARCHIVE_OPLOG_EMPTY` and `USAGE`.
+`PG_URL_INVALID`, `PG_URL_SSLMODE`, `PG_TLS_VERIFY_DISABLED`, `START_NOW_REFUSED`,
+`ARCHIVE_META_INVALID`, `ARCHIVE_OPLOG_EMPTY` and `USAGE`.
 
 The halt code stored by `markHalted` is the error's `code` when it is a
 `HaltError` or `CaptureError` with a string code, the server's `codeName` for a
