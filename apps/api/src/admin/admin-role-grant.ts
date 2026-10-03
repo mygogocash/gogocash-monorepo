@@ -19,8 +19,9 @@ import {
  * - Every other role follows rank: an actor grants only roles at or below its
  *   own (Admin may invite Admin, Editor, Viewer; never above).
  *
- * Fails CLOSED. An actor with no role ranks as viewer (`roleHasAccess`), and a
- * target role with no rank (unknown or custom id) is refused.
+ * Fails CLOSED. An actor with no role, a blank or unranked role, or the
+ * Accountant role grants nothing; a target that is not a string, or a role
+ * with no rank (unknown or custom id), is refused.
  *
  * Callers pass the database-authoritative role that AuthAdminGuard puts on
  * `req.user` (via `requireAdminActor`), never a value from the request body.
@@ -37,17 +38,25 @@ export const ROLE_GRANT_FORBIDDEN_MESSAGE =
 
 export function canGrantAdminRole(
   actorRole: string | undefined | null,
-  targetRole: string,
+  targetRole: unknown,
 ): boolean {
+  if (typeof actorRole !== 'string' || typeof targetRole !== 'string') {
+    return false;
+  }
+  const actor = actorRole.trim();
+  // `roleHasAccess` ranks a missing or unknown role as viewer; a grant needs a
+  // real ranked role, and the Accountant (viewer rank) gives no roles at all.
+  if (actor !== actorRole || actor === ACCOUNTANT_ROLE_ID) return false;
+  if (!roleHasAccess(actor, 'viewer')) return false;
   if (SUPERADMIN_GRANTED_ROLES.has(targetRole)) {
     return roleHasAccess(actorRole, 'superadmin');
   }
-  return roleHasAccess(actorRole, targetRole as AdminRole);
+  return roleHasAccess(actor, targetRole as AdminRole);
 }
 
 export function assertCanGrantAdminRole(
   actorRole: string | undefined | null,
-  targetRole: string,
+  targetRole: unknown,
 ): void {
   if (!canGrantAdminRole(actorRole, targetRole)) {
     throw new ForbiddenException(ROLE_GRANT_FORBIDDEN_MESSAGE);
