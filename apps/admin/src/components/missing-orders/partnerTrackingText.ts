@@ -61,6 +61,41 @@ export function tapCountText(tracking: MissingOrderPartnerTracking): string {
   return programmes > 1 ? `${tapText} · ${programmes} programmes` : tapText;
 }
 
+/**
+ * #3096 — "2 failed taps · last 17/09/2026 21:40". Null when the API sent no
+ * failed-tap count (not read), so the row is hidden rather than showing 0.
+ */
+export function failedTapText(
+  tracking: MissingOrderPartnerTracking,
+): string | null {
+  const failed = tracking.failedTapCount;
+  if (failed == null) return null;
+  if (failed === 0) return "0";
+  const head = `${failed} failed tap${failed === 1 ? "" : "s"}`;
+  return tracking.lastFailedTapAt
+    ? `${head} · last ${formatDateTime(tracking.lastFailedTapAt, { seconds: false })}`
+    : head;
+}
+
+/** `OFFER_NOT_AVAILABLE` -> "Offer not available", `HTTP_502` -> "HTTP 502". */
+function plainFailureReason(code: string): string {
+  const http = /^HTTP_(\d{3})$/.exec(code);
+  if (http) return `HTTP ${http[1]}`;
+  const words = code
+    .trim()
+    .replace(/[_\s]+/g, " ")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The failure codes in plain words (the same wording as the ops email). */
+export function failureReasonText(
+  codes: readonly string[] | undefined,
+): string | null {
+  const reasons = (codes ?? []).map(plainFailureReason).filter(Boolean);
+  return reasons.length > 0 ? reasons.join(", ") : null;
+}
+
 /** The partner's own id for the programme, e.g. "Involve offer 5031". */
 export function partnerOfferLabel(
   tracking: MissingOrderPartnerTracking,

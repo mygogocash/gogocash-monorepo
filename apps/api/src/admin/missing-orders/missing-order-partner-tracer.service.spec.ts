@@ -30,7 +30,7 @@ const LAZADA = {
 
 function chain(result: unknown) {
   const query: Record<string, jest.Mock> = {};
-  for (const method of ['select', 'lean']) {
+  for (const method of ['select', 'sort', 'limit', 'maxTimeMS', 'lean']) {
     query[method] = jest.fn().mockReturnValue(query);
   }
   query.exec = jest.fn().mockResolvedValue(result);
@@ -42,6 +42,7 @@ function makeTracer({
   offers = [SHOPEE_CPS, SHOPEE_KOL, LAZADA] as Record<string, unknown>[],
   deeplinks = [] as Record<string, unknown>[],
   activations = [] as Record<string, unknown>[],
+  failedTaps = [] as Record<string, unknown>[],
 } = {}) {
   const offerModel = {
     findById: jest.fn().mockReturnValue(chain(claimOffer)),
@@ -51,12 +52,22 @@ function makeTracer({
   const activationModel = {
     find: jest.fn().mockReturnValue(chain(activations)),
   };
+  const trackingTapModel = {
+    find: jest.fn().mockReturnValue(chain(failedTaps)),
+  };
   const tracer = new MissingOrderPartnerTracer(
     offerModel as never,
     deeplinkModel as never,
     activationModel as never,
+    trackingTapModel as never,
   );
-  return { tracer, offerModel, deeplinkModel, activationModel };
+  return {
+    tracer,
+    offerModel,
+    deeplinkModel,
+    activationModel,
+    trackingTapModel,
+  };
 }
 
 const CLAIM = {
@@ -188,7 +199,7 @@ describe('MissingOrderPartnerTracer.traceClaim', () => {
   });
 
   it('given a claim without a purchase date > then skips the tap lookup and uses the picked programme', async () => {
-    const { tracer, deeplinkModel } = makeTracer();
+    const { tracer, deeplinkModel, trackingTapModel } = makeTracer();
 
     const result = await tracer.traceClaim({ ...CLAIM, purchase_date: null });
 
@@ -198,6 +209,7 @@ describe('MissingOrderPartnerTracer.traceClaim', () => {
       programme: 'Shopee TH - CPS',
     });
     expect(deeplinkModel.find).not.toHaveBeenCalled();
+    expect(trackingTapModel.find).not.toHaveBeenCalled();
   });
 
   it('given no tap before the purchase > then fills partner and programme from the programme the customer picked', async () => {
@@ -234,5 +246,186 @@ describe('MissingOrderPartnerTracer.traceClaim', () => {
       programme: 'Shopee',
       providerOfferId: 5031,
     });
+  });
+});
+
+/** #3096 — a customer whose Shop Now failed is not a customer who never tapped. */
+describe('MissingOrderPartnerTracer.traceClaim failed taps', () => {
+  const failedTap = (overrides: Record<string, unknown> = {}) => ({
+    partner: 'involve',
+    offer_id: 5031,
+    failure_code: 'OFFER_NOT_AVAILABLE',
+    occurred_at: new Date('2026-09-17T14:40:00.000Z'),
+    ...overrides,
+  });
+
+  it('given only a failed Shopee tap the day before the purchase > then found stays false and the claim carries the failed count, time and code', async () => {
+    const { tracer, trackingTapModel } = makeTracer({
+      failedTaps: [failedTap()],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(trackingTapModel.find).toHaveBeenCalledWith({
+      user_id: USER_ID,
+      result: 'failure',
+      occurred_at: {
+        $gte: new Date('2026-08-18T17:00:00.000Z'),
+        $lt: new Date('2026-09-18T17:00:00.000Z'),
+      },
+    });
+    expect(result).toMatchObject({
+      found: false,
+      partnerFrom: 'customer_pick',
+      lastTapAt: null,
+      tapCount: 0,
+      failedTapCount: 1,
+      lastFailedTapAt: '2026-09-17T14:40:00.000Z',
+      failureCodes: ['OFFER_NOT_AVAILABLE'],
+    });
+  });
+
+  it('given failed taps on another shop, outside the window or with no offer > then none of them count', async () => {
+    const { tracer } = makeTracer({
+      failedTaps: [
+        failedTap({ offer_id: 800 }),
+        failedTap({ occurred_at: new Date('2026-06-01T02:00:00.000Z') }),
+        failedTap({ occurred_at: new Date('2026-09-20T02:00:00.000Z') }),
+        failedTap({
+          offer_id: undefined,
+          failure_code: 'MINT_IDENTITY_INVALID',
+        }),
+      ],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result).toMatchObject({
+      found: false,
+      failedTapCount: 0,
+      lastFailedTapAt: null,
+      failureCodes: [],
+    });
+  });
+
+  it('given repeated codes and a code that is not a plain token > then lists each code once, newest first, at most three, and never error text', async () => {
+    const { tracer } = makeTracer({
+      failedTaps: [
+        failedTap({
+          failure_code: 'PROVIDER_UNAVAILABLE',
+          occurred_at: new Date('2026-09-10T01:00:00.000Z'),
+        }),
+        failedTap({
+          failure_code: 'HTTP_502',
+          occurred_at: new Date('2026-09-11T01:00:00.000Z'),
+        }),
+        failedTap({
+          failure_code: 'OFFER_NOT_AVAILABLE',
+          occurred_at: new Date('2026-09-12T01:00:00.000Z'),
+        }),
+        failedTap({
+          failure_code: 'PROVIDER_RATE_LIMITED',
+          occurred_at: new Date('2026-09-13T01:00:00.000Z'),
+        }),
+        failedTap({
+          failure_code: 'OFFER_NOT_AVAILABLE',
+          occurred_at: new Date('2026-09-14T01:00:00.000Z'),
+        }),
+        failedTap({
+          failure_code: 'Request failed for https://shopee.co.th/product/1',
+          occurred_at: new Date('2026-09-15T01:00:00.000Z'),
+        }),
+      ],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result.failedTapCount).toBe(6);
+    expect(result.lastFailedTapAt).toBe('2026-09-15T01:00:00.000Z');
+    expect(result.failureCodes).toEqual([
+      'OFFER_NOT_AVAILABLE',
+      'PROVIDER_RATE_LIMITED',
+      'HTTP_502',
+    ]);
+    expect(JSON.stringify(result)).not.toContain('shopee.co.th');
+  });
+
+  it('given a Shopee tap and a later failed Shopee tap > then found and the last tap still come from the successful tap only', async () => {
+    const { tracer } = makeTracer({
+      deeplinks: [
+        {
+          source: 'involve',
+          offer_id: 5031,
+          click_date: [new Date('2026-09-18T07:03:00.000Z')],
+        },
+      ],
+      failedTaps: [
+        failedTap({ occurred_at: new Date('2026-09-18T09:00:00.000Z') }),
+      ],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result).toMatchObject({
+      found: true,
+      partnerFrom: 'last_tap',
+      lastTapAt: '2026-09-18T07:03:00.000Z',
+      tapCount: 1,
+      failedTapCount: 1,
+      lastFailedTapAt: '2026-09-18T09:00:00.000Z',
+    });
+  });
+
+  it('given a failed manual-shop tap > then matches it through the manual offer', async () => {
+    const manual = {
+      _id: new Types.ObjectId(),
+      offer_id: 900001,
+      source: 'manual',
+      provider_offer_id: 5031,
+      offer_name: 'Shopee TH - CPS',
+      offer_name_display: 'Shopee',
+    };
+    const { tracer } = makeTracer({
+      offers: [manual],
+      failedTaps: [
+        failedTap({
+          partner: 'manual',
+          offer_id: 900001,
+          failure_code: 'OFFER_MANUAL_NO_PROVIDER',
+        }),
+      ],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result).toMatchObject({
+      found: false,
+      failedTapCount: 1,
+      failureCodes: ['OFFER_MANUAL_NO_PROVIDER'],
+    });
+  });
+
+  it('given the failed-tap read fails > then the claim still traces and leaves the failed fields out rather than claiming zero', async () => {
+    const { tracer, trackingTapModel } = makeTracer({
+      deeplinks: [
+        {
+          source: 'involve',
+          offer_id: 5031,
+          click_date: [new Date('2026-09-18T07:03:00.000Z')],
+        },
+      ],
+    });
+    const broken = chain([]);
+    broken.exec = jest
+      .fn()
+      .mockRejectedValue(new Error('operation exceeded time limit'));
+    trackingTapModel.find.mockReturnValue(broken);
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result).toMatchObject({ found: true, tapCount: 1 });
+    expect(result.failedTapCount).toBeUndefined();
+    expect(result.lastFailedTapAt).toBeUndefined();
+    expect(result.failureCodes).toBeUndefined();
   });
 });

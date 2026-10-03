@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { MissingOrderPartnerTracking } from '@gogocash/contracts';
 import { Model, Types } from 'mongoose';
@@ -8,12 +8,15 @@ import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 import {
   claimTapWindow,
   fillFromCustomerPick,
   resolvePartnerTracking,
   shopKey,
+  summariseFailedTaps,
+  type ClaimFailedTap,
   type ClaimTap,
   type TapOffer,
 } from './missing-order-partner-tracking';
@@ -49,6 +52,21 @@ interface ActivationRow {
   createdAt?: Date;
 }
 
+interface FailedTapRow {
+  partner?: string;
+  offer_id?: number;
+  failure_code?: string;
+  occurred_at?: Date;
+}
+
+/**
+ * #3096 — bounds on the failed-tap read, one per claim on the list. It rides
+ * the `{user_id, offer_id, occurred_at}` member index; the cap keeps a member
+ * with a burst of failures from slowing the whole list.
+ */
+const FAILED_TAP_READ_LIMIT = 200;
+const FAILED_TAP_READ_MAX_TIME_MS = 2_000;
+
 const OFFER_FIELDS =
   '_id offer_id source offer_name offer_name_display provider_offer_id affiliate_network_id brand_id tracking_period_mode tracking_mode tracking_days validation_terms';
 
@@ -59,14 +77,22 @@ const OFFER_FIELDS =
  * tracking window, on any programme of the same shop. With no tap, the
  * programme the customer picked in the claim form names the partner instead,
  * so admin always has what the partner's claim tool asks for.
+ *
+ * #3096 — also counts the customer's FAILED Shop Now taps on the same shop in
+ * the same window (`tracking_taps`), so admin can tell a customer whose link
+ * failed from one who never tapped. Failed taps never make `found` true.
  */
 @Injectable()
 export class MissingOrderPartnerTracer {
+  private readonly logger = new Logger(MissingOrderPartnerTracer.name);
+
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
     @InjectModel(GototrackActivationEvent.name)
     private readonly activationModel: Model<GototrackActivationEvent>,
+    @InjectModel(TrackingTap.name)
+    private readonly trackingTapModel: Model<TrackingTap>,
   ) {}
 
   async traceClaim(claimInput: unknown): Promise<MissingOrderPartnerTracking> {
@@ -100,7 +126,7 @@ export class MissingOrderPartnerTracer {
     const inWindow = (at: Date | undefined): at is Date =>
       at instanceof Date && at >= window.from && at < window.to;
 
-    const [deeplinks, activations] = await Promise.all([
+    const [deeplinks, activations, failedRows] = await Promise.all([
       this.deeplinkModel
         .find({
           user_id: userId,
@@ -122,6 +148,7 @@ export class MissingOrderPartnerTracer {
         .select('offer_id catalog_offer_id catalog_offer_source createdAt')
         .lean()
         .exec() as Promise<ActivationRow[]>,
+      this.readFailedTaps(userId, window),
     ]);
 
     const rawTaps: Array<{ source: string; offerId: number; at: Date }> = [];
@@ -147,11 +174,40 @@ export class MissingOrderPartnerTracer {
         at: row.createdAt,
       });
     }
-    if (rawTaps.length === 0) return resolvePartnerTracking([]);
+    const rawFailed: Array<{
+      source: string;
+      offerId: number;
+      at: Date;
+      code: string | null;
+    }> = [];
+    for (const row of failedRows ?? []) {
+      if (!Number.isFinite(row.offer_id) || !inWindow(row.occurred_at)) {
+        continue;
+      }
+      rawFailed.push({
+        source: tapPartnerSource(row.partner),
+        offerId: Number(row.offer_id),
+        at: row.occurred_at,
+        code: typeof row.failure_code === 'string' ? row.failure_code : null,
+      });
+    }
+    // An unreadable failed-tap record leaves the fields out: "not known",
+    // never a zero admin would read as "the customer did not try".
+    const withFailed = (
+      tracking: MissingOrderPartnerTracking,
+      failed: readonly ClaimFailedTap[],
+    ): MissingOrderPartnerTracking =>
+      failedRows === null
+        ? tracking
+        : { ...tracking, ...summariseFailedTaps(failed) };
+    if (rawTaps.length === 0 && rawFailed.length === 0) {
+      return withFailed(resolvePartnerTracking([]), []);
+    }
 
+    const offerIds = [...rawTaps, ...rawFailed].map((tap) => tap.offerId);
     const offers = (await this.offerModel
       .find({
-        offer_id: { $in: [...new Set(rawTaps.map((tap) => tap.offerId))] },
+        offer_id: { $in: [...new Set(offerIds)] },
       })
       .select(OFFER_FIELDS)
       .lean()
@@ -180,7 +236,44 @@ export class MissingOrderPartnerTracer {
       const offer = offerFor(tap.source, tap.offerId);
       if (offer && sameShop(offer)) taps.push({ at: tap.at, offer });
     }
-    return resolvePartnerTracking(taps);
+    const failed: ClaimFailedTap[] = [];
+    for (const tap of rawFailed) {
+      const offer = offerFor(tap.source, tap.offerId);
+      if (offer && sameShop(offer)) failed.push({ at: tap.at, code: tap.code });
+    }
+    return withFailed(resolvePartnerTracking(taps), failed);
+  }
+
+  /**
+   * The member's failed taps in the window, newest first. Reads codes and
+   * times only (the record holds no link or error text). Null when the read
+   * fails, so a slow `tracking_taps` never blocks the claim list.
+   */
+  private async readFailedTaps(
+    userId: Types.ObjectId,
+    window: { from: Date; to: Date },
+  ): Promise<FailedTapRow[] | null> {
+    try {
+      return (await this.trackingTapModel
+        .find({
+          user_id: userId,
+          result: 'failure',
+          occurred_at: { $gte: window.from, $lt: window.to },
+        })
+        .select('partner offer_id failure_code occurred_at')
+        .sort({ occurred_at: -1 })
+        .limit(FAILED_TAP_READ_LIMIT)
+        .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
+        .lean()
+        .exec()) as FailedTapRow[];
+    } catch (error) {
+      this.logger.warn(
+        `Claim trace skipped failed taps: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      return null;
+    }
   }
 }
 
@@ -198,6 +291,12 @@ function snapshotAsOffer(
     offer_id: snapshot.provider_offer_id,
     offer_name: snapshot.name,
   };
+}
+
+/** Tap rows name the partner as the offer `source` (`involve_asia` is Involve). */
+function tapPartnerSource(partner: string | undefined): string {
+  const source = partner?.trim().toLowerCase() ?? '';
+  return source === 'involve_asia' ? 'involve' : source;
 }
 
 /** Deeplink rows predating `source`, and Xtra click rows, are Involve taps. */

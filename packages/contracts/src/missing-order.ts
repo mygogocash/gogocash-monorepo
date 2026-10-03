@@ -68,6 +68,16 @@ export interface MissingOrderPartnerTracking {
   tapCount: number;
   /** One entry per programme tapped, oldest latest-tap first. */
   programmeTaps: MissingOrderPartnerTap[];
+  /**
+   * #3096 — Shop Now taps on this shop, inside the same window, whose
+   * tracking link failed. They never count toward `found`, `lastTapAt` or
+   * `tapCount`. Absent when the failed taps could not be read, so absent is
+   * "not known", never zero.
+   */
+  failedTapCount?: number;
+  lastFailedTapAt?: string | null;
+  /** Distinct machine codes, newest first, at most 3. Never error text. */
+  failureCodes?: string[];
 }
 
 /**
