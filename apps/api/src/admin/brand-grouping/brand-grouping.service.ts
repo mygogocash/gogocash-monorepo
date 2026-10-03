@@ -360,6 +360,25 @@ export class BrandGroupingService {
           );
         }
 
+        if (!isNew) {
+          // The brand must still exist once the links point at it: an Undo
+          // (or a delete) may remove it after the preview (#3112). Writing
+          // the brand, not just reading it, makes a racing delete conflict
+          // with this transaction. Without transactions it runs after the
+          // link writes, so a delete in between is still caught, and Undo
+          // looks again after its delete for the other order.
+          const res = await this.brandModel.updateOne(
+            { _id: brandId },
+            { $set: { updatedAt: new Date() } },
+            options,
+          );
+          if (res.matchedCount !== 1) {
+            throw new ConflictException(
+              `${preview.brand.name} was removed while you were grouping. Preview again.`,
+            );
+          }
+        }
+
         const [created] = await this.groupingModel.create([record], options);
         compensate(() => this.groupingModel.deleteOne({ _id: created._id }));
         const groupingId = String(created._id);
@@ -498,12 +517,29 @@ export class BrandGroupingService {
               .lean();
             if (brand) {
               await this.brandModel.deleteOne({ _id: brandId }, options);
-              brandRemoved = true;
-              compensate(() =>
-                this.brandModel.collection.insertOne(
+              // Without transactions an Apply can add a link between the
+              // count and the delete; look again and put the brand back
+              // exactly as it was, so no link points at a removed brand.
+              const joined = await this.offerModel
+                .countDocuments({ brand_id: brandId })
+                .session(session ?? null)
+                .exec();
+              if (joined > 0) {
+                await this.brandModel.collection.insertOne(
                   brand as unknown as Record<string, unknown>,
-                ),
-              );
+                  options,
+                );
+                notes.push(
+                  'A link was added to the brand while it was being undone, so the brand was kept.',
+                );
+              } else {
+                brandRemoved = true;
+                compensate(() =>
+                  this.brandModel.collection.insertOne(
+                    brand as unknown as Record<string, unknown>,
+                  ),
+                );
+              }
             }
           }
         } else if (grouping.brand_before) {

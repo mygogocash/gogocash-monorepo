@@ -348,6 +348,10 @@ export const ADMIN_GEO_WORLDWIDE_COVER_REFUSED =
  * (a worldwide link counts everywhere). The cover and every other brand-wide
  * setting of a worldwide brand stay with HQ and region leads. A brand the
  * admin may fully change keeps both.
+ *
+ * "Sold in one of its countries" means one of the brand's links works there.
+ * `default_country` is only a routing fallback for customers with no
+ * dedicated link, so it never grants logo rights on its own (#3112).
  */
 export function brandMediaEditRights(input: {
   isGlobal?: boolean;
@@ -361,8 +365,7 @@ export function brandMediaEditRights(input: {
     input.isGlobal === true &&
     !isHqCountrySet(countrySet) &&
     countrySet.length > 0 &&
-    (countrySetIncludes(countrySet, input.defaultCountry) ||
-      tokensIntersectCountrySet(input.variantTokens, countrySet));
+    tokensIntersectCountrySet(input.variantTokens, countrySet);
   return { logo: soldInTheirCountry, cover: false };
 }
 

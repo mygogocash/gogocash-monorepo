@@ -424,6 +424,69 @@ describe('BrandGroupingService (#2875)', () => {
       });
       expect(record.brand_after.banner).toBe(`${MEDIA}/banners/shopee-cps.jpg`);
     });
+
+    describe('the brand being joined is removed meanwhile (#3112)', () => {
+      // A brand with its own logo and cover, so joining it changes no media
+      // and the media write cannot be what notices the brand is gone.
+      const brand = {
+        _id: SHOPEE,
+        brand_name: 'Shopee',
+        brand_slug: 'shopee',
+        logo: `${MEDIA}/brands/shopee.png`,
+        banner: `${MEDIA}/brand-banners/shopee.webp`,
+      };
+      const JOIN = {
+        country: 'TH',
+        offer_ids: [String(KOL)],
+        brand_id: String(SHOPEE),
+        request_id: 'req-join-0002',
+      };
+
+      beforeEach(() => {
+        brandModel.findById.mockReturnValue(q(brand));
+        offerModel.find.mockImplementation((filter: { brand_id?: unknown }) =>
+          q(
+            filter?.brand_id
+              ? [{ ...OFFERS[0], brand_id: SHOPEE }]
+              : [OFFERS[1]],
+          ),
+        );
+      });
+
+      it('given a concurrent Undo removed the brand after the preview > then Apply is refused inside the unit and nothing is recorded', async () => {
+        brandModel.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+        await expect(service.apply(JOIN, HQ_ACCESS, ACTOR)).rejects.toThrow(
+          'Shopee was removed while you were grouping. Preview again.',
+        );
+        expect(brandModel.updateOne).toHaveBeenCalledWith(
+          { _id: SHOPEE },
+          { $set: { updatedAt: expect.any(Date) } },
+          { session: 'session-1' },
+        );
+        expect(groupingModel.create).not.toHaveBeenCalled();
+        expect(activity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('given no transactions yet > then the brand is checked after the links move, and the links go back if it is gone', async () => {
+        useLegacyWrites();
+        brandModel.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+        await expect(service.apply(JOIN, HQ_ACCESS, ACTOR)).rejects.toThrow(
+          'Shopee was removed while you were grouping. Preview again.',
+        );
+        // Checked after the link write: a delete that lands between the two
+        // is still caught, and Undo's own recount covers the other order.
+        expect(offerModel.updateOne.mock.invocationCallOrder[0]).toBeLessThan(
+          brandModel.updateOne.mock.invocationCallOrder[0],
+        );
+        expect(offerModel.updateOne).toHaveBeenLastCalledWith(
+          { _id: KOL, brand_id: SHOPEE },
+          { $unset: { brand_id: 1 } },
+        );
+        expect(groupingModel.create).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('undo', () => {
@@ -529,6 +592,29 @@ describe('BrandGroupingService (#2875)', () => {
         media_restored: false,
         notes: [
           'The brand still has 1 link added after grouping, so it was kept.',
+        ],
+      });
+    });
+
+    it('given no transactions yet and an Apply adds a link while the brand is being removed > then the brand is put back and kept (#3112)', async () => {
+      useLegacyWrites();
+      // No links before the delete; the racing Apply's link is there after.
+      offerModel.countDocuments
+        .mockReturnValueOnce(q(0))
+        .mockReturnValueOnce(q(1));
+
+      await service.undo(String(GROUPING), HQ_ACCESS, ACTOR);
+
+      expect(brandModel.deleteOne.mock.calls[0][0]).toEqual({ _id: SHOPEE });
+      expect(brandModel.collection.insertOne).toHaveBeenCalledWith(
+        { _id: SHOPEE, brand_name: 'Shopee', brand_slug: 'shopee' },
+        undefined,
+      );
+      const update = groupingModel.findOneAndUpdate.mock.calls[0][1];
+      expect(update.$set.undo_result).toMatchObject({
+        brand_removed: false,
+        notes: [
+          'A link was added to the brand while it was being undone, so the brand was kept.',
         ],
       });
     });

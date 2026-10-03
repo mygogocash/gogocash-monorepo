@@ -242,6 +242,23 @@ describe('BrandService', () => {
         ).rejects.toThrow('This record is outside your assigned markets.');
         expect(policyMediaWrite.execute).not.toHaveBeenCalled();
       });
+
+      it('given the worldwide brand only defaults to TH and its links are MY-only > then even the logo is refused (#3112)', async () => {
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'Malaysia', countries_iso: ['MY'] }]),
+        );
+
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            { logo: [{ originalname: 'logo.webp' } as never] },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow('This record is outside your assigned markets.');
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
     });
   });
 
