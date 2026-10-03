@@ -78,7 +78,9 @@ function expectNoCanary(...outputs: string[]) {
   }
 }
 
-describe("roundtrip CLI (spawned)", () => {
+// Each case spawns Node, which loads the CLI through type stripping; under
+// machine load that alone can pass vitest's 5 s default.
+describe("roundtrip CLI (spawned)", { timeout: 60_000 }, () => {
   it("exits 2 on a usage error, with nothing on stdout", () => {
     for (const args of [
       [],

@@ -663,30 +663,36 @@ describe("seeded property run", () => {
   const SEED = 0x66696465; // "fide"
   const CASES = 3000;
 
-  it(`round-trips ${CASES} generated documents byte-exact (seed ${SEED})`, () => {
-    const generate = generator(SEED);
-    let ejson = 0;
-    let bson = 0;
-    for (let i = 0; i < CASES; i += 1) {
-      const { bytes, regular } = generate();
-      const el = only(bytes);
-      const cell = expectValueRoundTrip(bytes);
-      if (cell.ejson !== null) ejson += 1;
-      else bson += 1;
-      if (regular && !hasDuplicateNames(bytes, el.valueStart)) {
-        expect(cell.ejson, `case ${i} of seed ${SEED}`).not.toBeNull();
+  // Like the property specs: thousands of seeded cases outrun vitest's 5 s
+  // default under machine load, so the run carries its own timeout.
+  it(
+    `round-trips ${CASES} generated documents byte-exact (seed ${SEED})`,
+    () => {
+      const generate = generator(SEED);
+      let ejson = 0;
+      let bson = 0;
+      for (let i = 0; i < CASES; i += 1) {
+        const { bytes, regular } = generate();
+        const el = only(bytes);
+        const cell = expectValueRoundTrip(bytes);
+        if (cell.ejson !== null) ejson += 1;
+        else bson += 1;
+        if (regular && !hasDuplicateNames(bytes, el.valueStart)) {
+          expect(cell.ejson, `case ${i} of seed ${SEED}`).not.toBeNull();
+        }
+        const inner = walkDocument(bytes, el.valueStart);
+        const list = encodeElementsFidelity(bytes, inner);
+        expect(
+          concat(...decodeElementsFidelity(list)),
+          `case ${i} of seed ${SEED}`,
+        ).toEqual(
+          concat(...inner.map((e) => bytes.slice(e.nameStart - 1, e.valueEnd))),
+        );
       }
-      const inner = walkDocument(bytes, el.valueStart);
-      const list = encodeElementsFidelity(bytes, inner);
-      expect(
-        concat(...decodeElementsFidelity(list)),
-        `case ${i} of seed ${SEED}`,
-      ).toEqual(
-        concat(...inner.map((e) => bytes.slice(e.nameStart - 1, e.valueEnd))),
-      );
-    }
-    // Not vacuous: both encodings were exercised.
-    expect(ejson).toBeGreaterThan(CASES / 4);
-    expect(bson).toBeGreaterThan(CASES / 20);
-  });
+      // Not vacuous: both encodings were exercised.
+      expect(ejson).toBeGreaterThan(CASES / 4);
+      expect(bson).toBeGreaterThan(CASES / 20);
+    },
+    Math.max(60_000, CASES * 5),
+  );
 });
