@@ -24,6 +24,17 @@ create complete EN and TH drafts in Legal Management, verify their SHA-256
 receipts, publish them, and capture any required reacceptance receipt before
 turning on GoGoPass.
 
+## Solana wallet withdrawal candidate (#3005)
+
+- `privacy-notice-solana-wallet-addendum.bilingual.md` contains the proposed
+  clauses for Solana USDC withdrawals: the wallet address and signed consent
+  we store, the public-blockchain permanence clause, the RPC provider role,
+  retention then anonymisation, and the limits on rights for on-chain data.
+  It must be live before the mainnet pilot (#3006). Founder/counsel must
+  confirm the legal bases, retention, cross-border wording, the
+  anonymisation test for on-chain-linkable ids, and Thai/English equivalence.
+  Its masking clause waits on the #3005 engineering items.
+
 ## Cookies Notice publication candidate (#1877)
 
 - `cookie-notice.bilingual.md` is a standalone, publish-ready bilingual Cookies
