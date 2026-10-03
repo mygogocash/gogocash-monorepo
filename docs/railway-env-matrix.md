@@ -397,6 +397,87 @@ legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 > ⚠️ `INVOLVE_SECRET_OLD` no longer exists. Its only consumer was a legacy conversion cron whose
 > entry point had been commented out, and #1707 removed the whole chain. Do not set it on any stack.
 
+### Solana payout rail on preview (devnet, contract v0 §7.10)
+
+Every §7.10 name reaches `gogocash-api-preview` through `scripts/railway-apply-secrets.sh`
+(`API_KEYS`; the two signing keys are `API_CRON_OWNER_KEYS`, preview only, because the preview
+API is its own CRON owner). Nothing is typed by hand:
+
+- the non-secret settings come from the committed `deployments/devnet.json` of
+  `mygogocash/gogocash-public` through `scripts/solana-preview-env.mjs`, which writes every name
+  the API reads, validated with the rules of `apps/api/src/withdraw/solana/solana-rail-config.ts`;
+- the two keypairs come from `scripts/solana-keypair-to-env.mjs`;
+- `SOLANA_RPC_URL` is a secret (a provider URL carries its key) and is set by stdin, never in a
+  file, an argument or chat.
+
+Before you start:
+
+- The devnet deployment is recorded: gogocash-public `docs/RUNBOOK-DEVNET.md` steps 1 to 6, with
+  `deployments/devnet.json` merged.
+- The API build running on preview pins that program id for devnet (§7.7). Until the v0.1 pin
+  ships, `apps/api/src/withdraw/solana/solana-cluster-pins.ts` still pins the v0 placeholder and
+  the boot line reads `config=incomplete(1)` for `SOLANA_PROGRAM_ID`.
+- Choose the four thresholds that have no default: `--fee-floor-minor` and `--ata-fee-minor`
+  (THB satang: one receipt's rent plus fees, and one token account's rent, at the current SOL/THB,
+  §6.5), `--vault-low-atomic` (USDC atomic units, §9.3) and `--fee-payer-min-lamports` (§9.1).
+  The limits and FX names are written with the contract defaults unless you pass an override
+  (`--max-payout-atomic`, `--fx-spread-bps`, ...; `--help` lists them).
+- Blank lines in the values file are skipped, never cleared. If the service already has a
+  Solana switch set, check it first; these values are not secret:
+  `railway variable list --project 9b10473a-2831-4115-a69d-091e41f0511f --service gogocash-api-preview --environment preview --kv | grep '^SOLANA_WITHDRAW_[A-Z_]*ENABLED='`
+
+From the monorepo root (`.env.railway.preview` is git-ignored by `.env.*`; every script writes
+it at mode 0600 and prints names, public keys and the path only):
+
+```sh
+# 1. Keys: in gogocash-public, `npm run keygen` (RUNBOOK-DEVNET.md step 1) wrote
+#    ~/.config/gogocash/devnet/api-claim-authority.json and api-fee-payer.json.
+# 2. The two keypairs into a new values file with the preview lane marker.
+node scripts/solana-keypair-to-env.mjs --name SOLANA_CLAIM_AUTHORITY_KEYPAIR \
+  --in ~/.config/gogocash/devnet/api-claim-authority.json \
+  --out .env.railway.preview --lane preview
+node scripts/solana-keypair-to-env.mjs --name SOLANA_FEE_PAYER_KEYPAIR \
+  --in ~/.config/gogocash/devnet/api-fee-payer.json \
+  --out .env.railway.preview --append
+# 3. The non-secret settings, appended. The pubkeys are the ones keygen printed; the claim
+#    authority must be the usdc vault's in the record.
+node scripts/solana-preview-env.mjs \
+  --deployment ../gogocash-public/deployments/devnet.json \
+  --claim-authority-pubkey <API_CLAIM_PUBKEY> --fee-payer-pubkey <API_FEE_PAYER_PUBKEY> \
+  --fee-floor-minor <SATANG> --ata-fee-minor <SATANG> \
+  --vault-low-atomic <ATOMIC> --fee-payer-min-lamports <LAMPORTS> \
+  --out .env.railway.preview --append
+# 4. Read the plan, then apply it (the apply redeploys the API service).
+ENV_FILE=.env.railway.preview RAILWAY_ENVIRONMENT=preview ./scripts/railway-apply-secrets.sh --dry-run
+ENV_FILE=.env.railway.preview RAILWAY_ENVIRONMENT=preview ./scripts/railway-apply-secrets.sh
+# 5. SOLANA_RPC_URL from a hidden prompt, by stdin (redeploys the service).
+read -rs SOLANA_RPC_URL_INPUT && printf '%s' "$SOLANA_RPC_URL_INPUT" \
+  | railway variable set --project 9b10473a-2831-4115-a69d-091e41f0511f \
+      --service gogocash-api-preview --environment preview --stdin SOLANA_RPC_URL
+unset SOLANA_RPC_URL_INPUT
+# 6. Delete the local copies (RUNBOOK-DEVNET.md step 8): Railway is now their only store.
+rm .env.railway.preview
+```
+
+Check the boot line before going further:
+`railway logs --project 9b10473a-2831-4115-a69d-091e41f0511f --service gogocash-api-preview --environment preview --lines 2000 | grep solana-withdraw`
+must read
+`rail=off cluster=devnet env_guard=ok config=complete signer=present sender=off`. With the rail off
+nothing reads the chain, so `complete` covers the settings only; the RPC checks (genesis,
+executable program, upgrade authority and deploy slot, one claim key per vault) run once it is on.
+
+7. Last, and on purpose (the founder's call): turn the rail on. The vault must also be unpaused
+   (RUNBOOK-DEVNET.md step 7).
+
+   ```sh
+   railway variable set --project 9b10473a-2831-4115-a69d-091e41f0511f \
+     --service gogocash-api-preview --environment preview SOLANA_WITHDRAW_ENABLED=true
+   ```
+
+   The boot line then reads `rail=on` and `config=complete` once the RPC checks pass. Rollback:
+   `SOLANA_WITHDRAW_ENABLED=false` stops challenges, submits and the sender while the reconciler
+   and watcher keep observing; `SOLANA_WITHDRAW_REQUESTS_ENABLED=false` stops intake only (§7.5).
+
 ## gogocash-admin
 
 > RUNTIME GUARD (#1707, 2026-08-15): do NOT provision `RESEND_API_KEY` or

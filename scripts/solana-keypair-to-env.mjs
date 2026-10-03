@@ -39,6 +39,9 @@
  * Refusals never quote --in or --out. The secret is never printed and never
  * accepted on the command line.
  *
+ * scripts/solana-preview-env.mjs (the non-secret settings) imports the
+ * exported output-file helpers, so both files follow the same rules.
+ *
  * Usage:
  *   node scripts/solana-keypair-to-env.mjs --name SOLANA_CLAIM_AUTHORITY_KEYPAIR \
  *     --in ~/.config/gogocash/devnet/claim-authority.json \
@@ -66,7 +69,7 @@ const KEYPAIR_NAMES = [
 const JSON_PUNCTUATION = /[[\]{},]/;
 const ENCODED_KEY =
   /^(?=[^a-z]*[a-z])(?=[^A-Z]*[A-Z])[A-Za-z0-9+=_-]{40,}$|^[0-9A-Fa-f]{64,}$/;
-const LANE_MARKER = "GOGOCASH_RAILWAY_LANE";
+export const LANE_MARKER = "GOGOCASH_RAILWAY_LANE";
 const PRODUCTION_REFUSAL =
   "contract §9 keeps the signing keys on the CRON owner, which in production is gogocash-worker, and railway-apply-secrets.sh has no service contract for it.";
 const BASE58_ALPHABET =
@@ -92,7 +95,7 @@ NAME is SOLANA_CLAIM_AUTHORITY_KEYPAIR or SOLANA_FEE_PAYER_KEYPAIR.
 `;
 
 /** A refusal whose message is safe to print: it never quotes key material. */
-class RefusalError extends Error {}
+export class RefusalError extends Error {}
 
 /** @param {string} value */
 function looksLikeKeyText(value) {
@@ -108,7 +111,7 @@ function looksLikeKeyText(value) {
  *
  * @param {string} raw
  */
-function envValue(raw) {
+export function envValue(raw) {
   const value = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
   const quote = value[0];
   if ((quote === '"' || quote === "'") && value.length >= 2) {
@@ -272,7 +275,7 @@ function parseArgs(argv) {
 }
 
 /** Refuses a path git could pick up: inside a worktree and not ignored. */
-function assertNotTrackable(outPath) {
+export function assertNotTrackable(outPath) {
   const dir = path.dirname(outPath);
   const env = { ...process.env, LC_ALL: "C" };
   for (const name of GIT_LOCATION_VARIABLES) delete env[name];
@@ -308,7 +311,7 @@ function assertNotTrackable(outPath) {
   throw new RefusalError("git check-ignore failed for the output path.");
 }
 
-function readExisting(outPath) {
+export function readExisting(outPath) {
   const stat = fs.lstatSync(outPath, { throwIfNoEntry: false });
   if (!stat) {
     throw new RefusalError(
@@ -363,7 +366,7 @@ function appendPlan(existing, name) {
 }
 
 /** Temp file in the target directory, then rename (or link, which never clobbers). */
-function writeAtomically(outPath, content, replace) {
+export function writeAtomically(outPath, content, replace) {
   const temp = path.join(
     path.dirname(outPath),
     `.${path.basename(outPath)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
