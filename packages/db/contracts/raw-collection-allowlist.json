@@ -529,6 +529,13 @@
       "reason": "The loop iterates the file's MIGRATION_TARGETS table."
     },
     {
+      "file": "scripts/migration/g6-negative-probe.mjs",
+      "argument": "collection",
+      "count": 1,
+      "names": "unbounded",
+      "reason": "The G6 negative probe attempts writes on every collection that a role in its input role plan names on the plan database, plus its own g6_negative_probe collection; the plan is a run-time input, so code cannot bound the set."
+    },
+    {
       "file": "scripts/mongo-compare.mjs",
       "argument": "name",
       "count": 1,
