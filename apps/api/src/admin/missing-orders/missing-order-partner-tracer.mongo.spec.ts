@@ -10,6 +10,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   TRACKING_TAP_COLLECTION,
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TRACKING_TAP_TTL_INDEX,
   TrackingTap,
   TrackingTapSchema,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
@@ -32,15 +33,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * because the query's `user_id` equality implies that filter; and the tracer
  * turns a failed read into "failed taps not known", never an error. This
  * proves against a real planner that the tracer's own query is accepted,
- * counts the member's same-shop failure and is planned on that index.
+ * counts the member's same-shop failure and is planned on that index. The
+ * read of when the tap log starts (its oldest row) is planned on the TTL
+ * index, and a log that reaches back past the window gives an exact count.
  */
 describeLocalMongo(
   'MissingOrderPartnerTracer failed taps (local Mongo)',
   () => {
     const databaseName = `gogocash_claim_failed_taps_${process.pid}_${Date.now()}`;
     let connection: Connection;
-    let tracer: MissingOrderPartnerTracer;
+    let makeTracer: () => MissingOrderPartnerTracer;
     const tapFinds: Record<string, unknown>[] = [];
+    const isMemberRead = (command: Record<string, unknown>) =>
+      Boolean((command.filter as { user_id?: unknown } | undefined)?.user_id);
 
     const member = new Types.ObjectId();
     const shopeeId = new Types.ObjectId();
@@ -49,6 +54,8 @@ describeLocalMongo(
       Math.floor((Date.now() - 2 * DAY_MS) / DAY_MS) * DAY_MS,
     );
     const failedAt = new Date(purchaseDay.getTime() - DAY_MS + 3_600_000);
+    // Older than the 30-day window, inside the 90-day retention.
+    const logStart = new Date(purchaseDay.getTime() - 60 * DAY_MS);
 
     beforeAll(async () => {
       connection = await mongoose
@@ -109,6 +116,13 @@ describeLocalMongo(
         // alternative for the planner.
         tap({ offer_id: 800, failure_code: 'HTTP_502' }),
         tap({ result: 'success', failure_code: undefined }),
+        // The log's oldest row: another member's tap, before the window.
+        tap({
+          user_id: new Types.ObjectId(),
+          occurred_at: logStart,
+          result: 'success',
+          failure_code: undefined,
+        }),
         ...Array.from({ length: 300 }, (_, index) =>
           tap({
             user_id: new Types.ObjectId(),
@@ -117,12 +131,13 @@ describeLocalMongo(
         ),
       ]);
 
-      tracer = new MissingOrderPartnerTracer(
-        offerModel as never,
-        deeplinkModel as never,
-        activationModel as never,
-        trackingTapModel as never,
-      );
+      makeTracer = () =>
+        new MissingOrderPartnerTracer(
+          offerModel as never,
+          deeplinkModel as never,
+          activationModel as never,
+          trackingTapModel as never,
+        );
     });
 
     afterAll(async () => {
@@ -134,7 +149,7 @@ describeLocalMongo(
     it('given the hinted read > then Mongo accepts it, counts only the member’s same-shop failure and plans it on the member index', async () => {
       tapFinds.length = 0;
 
-      const result = await tracer.traceClaim({
+      const result = await makeTracer().traceClaim({
         user_id: member,
         offer_id: shopeeId,
         purchase_date: purchaseDay,
@@ -148,8 +163,9 @@ describeLocalMongo(
       });
       expect(result).not.toHaveProperty('failedTapCountCapped');
 
-      expect(tapFinds).toHaveLength(1);
-      const command = tapFinds[0];
+      const memberReads = tapFinds.filter(isMemberRead);
+      expect(memberReads).toHaveLength(1);
+      const command = memberReads[0];
       expect(command.hint).toBe(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX);
       // The equality that implies the index's `user_id: { $exists: true }`.
       expect(command.filter).toMatchObject({ user_id: member });
@@ -170,6 +186,44 @@ describeLocalMongo(
           TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
         ),
       ).toBe(true);
+    });
+
+    it('given a fresh process > then it reads when the tap log starts once, on the TTL index', async () => {
+      tapFinds.length = 0;
+      const tracer = makeTracer();
+      const claim = {
+        user_id: member,
+        offer_id: shopeeId,
+        purchase_date: purchaseDay,
+      };
+
+      await tracer.traceClaim(claim);
+      await tracer.traceClaim(claim);
+
+      const startReads = tapFinds.filter((command) => !isMemberRead(command));
+      expect(startReads).toHaveLength(1);
+      const command = startReads[0];
+      expect(command.hint).toBe(TRACKING_TAP_TTL_INDEX);
+      // The driver may send the sort as a Map.
+      const sort =
+        command.sort instanceof Map
+          ? Object.fromEntries(command.sort)
+          : command.sort;
+      expect(sort).toEqual({ occurred_at: 1 });
+      const explain = await connection.db!.command({
+        explain: {
+          find: TRACKING_TAP_COLLECTION,
+          filter: command.filter,
+          projection: command.projection,
+          sort: command.sort,
+          limit: command.limit,
+          hint: command.hint,
+        },
+        verbosity: 'executionStats',
+      });
+      expect(selectedPlanUsesNamedIxscan(explain, TRACKING_TAP_TTL_INDEX)).toBe(
+        true,
+      );
     });
   },
 );

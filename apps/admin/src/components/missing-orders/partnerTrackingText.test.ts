@@ -213,7 +213,7 @@ describe("failedTapText", () => {
     );
   });
 
-  it("given a read that hit its cap > then marks every count as a lower bound", () => {
+  it("given a lower-bound count > then marks it with a plus", () => {
     const capped = { ...FOUND, failedTapCountCapped: true };
     expect(
       failedTapText({ ...capped, failedTapCount: 2, lastFailedTapAt }),
@@ -225,14 +225,18 @@ describe("failedTapText", () => {
     ).toBe(
       `1+ failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
     );
+  });
+
+  it("given a lower bound of zero > then says nothing, as not known", () => {
     expect(
       failedTapText({
-        ...capped,
+        ...FOUND,
         failedTapCount: 0,
+        failedTapCountCapped: true,
         lastFailedTapAt: null,
         failureCodes: [],
       }),
-    ).toBe("0+");
+    ).toBeNull();
   });
 });
 

@@ -62,8 +62,9 @@ export function tapCountText(tracking: MissingOrderPartnerTracking): string {
 }
 
 /**
- * #3096 — "2 failed Shopee taps". A count from a failed-tap read that hit its
- * cap is a lower bound and reads "2+ failed Shopee taps".
+ * #3096 — "2 failed Shopee taps". A lower-bound count (the read hit its cap,
+ * or the tap log does not reach back to the window's start) reads "2+ failed
+ * Shopee taps".
  */
 export function failedTapCountText(
   tracking: MissingOrderPartnerTracking,
@@ -76,15 +77,16 @@ export function failedTapCountText(
 }
 
 /**
- * #3096 — "2 failed taps · last 17/09/2026 21:40". Null when the API sent no
- * failed-tap count (not read), so the row is hidden rather than showing 0.
+ * #3096 — "2 failed taps · last 17/09/2026 21:40". Null when the failed taps
+ * are not known (no count sent, or a lower bound of zero), so the row is
+ * hidden rather than showing 0.
  */
 export function failedTapText(
   tracking: MissingOrderPartnerTracking,
 ): string | null {
   const failed = tracking.failedTapCount;
   if (failed == null) return null;
-  if (failed === 0) return tracking.failedTapCountCapped ? "0+" : "0";
+  if (failed === 0) return tracking.failedTapCountCapped ? null : "0";
   const head = failedTapCountText(tracking);
   return tracking.lastFailedTapAt
     ? `${head} · last ${formatDateTime(tracking.lastFailedTapAt, { seconds: false })}`

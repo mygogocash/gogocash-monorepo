@@ -10,6 +10,8 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
 import {
   TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TRACKING_TAP_RETENTION_SECONDS,
+  TRACKING_TAP_TTL_INDEX,
   TrackingTap,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 
@@ -76,6 +78,8 @@ interface FailedTapRow {
  */
 const FAILED_TAP_READ_LIMIT = 200;
 const FAILED_TAP_READ_MAX_TIME_MS = 2_000;
+/** One unreadable-tap-log warning a minute, like TrackingTapService. */
+const FAILED_TAP_WARN_INTERVAL_MS = 60_000;
 
 const OFFER_FIELDS =
   '_id offer_id source offer_name offer_name_display provider_offer_id affiliate_network_id brand_id tracking_period_mode tracking_mode tracking_days validation_terms';
@@ -94,7 +98,9 @@ const OFFER_FIELDS =
  * failed tap counts only when its offer resolves: rows with no `offer_id`
  * (the tap failed before an offer was known) and rows whose offer is gone or
  * whose partner no longer matches the offer's source are left out, because
- * nothing ties them to the claimed shop.
+ * nothing ties them to the claimed shop. When the tap log cannot cover the
+ * whole window (it keeps 90 days and starts when tap recording did), a found
+ * failure is reported as a lower bound and no failure as "not known".
  */
 @Injectable()
 export class MissingOrderPartnerTracer {
@@ -108,6 +114,11 @@ export class MissingOrderPartnerTracer {
     @InjectModel(TrackingTap.name)
     private readonly trackingTapModel: Model<TrackingTap>,
   ) {}
+
+  /** When this environment's tap log starts; see tapLogStart. */
+  private tapLogStartRead: Promise<Date | null> | null = null;
+  private failedTapReadErrorsSinceWarn = 0;
+  private lastFailedTapWarnAt = 0;
 
   async traceClaim(claimInput: unknown): Promise<MissingOrderPartnerTracking> {
     const claim = (claimInput ?? {}) as ClaimRow;
@@ -140,7 +151,7 @@ export class MissingOrderPartnerTracer {
     const inWindow = (at: Date | undefined): at is Date =>
       at instanceof Date && at >= window.from && at < window.to;
 
-    const [deeplinks, activations, failedRows] = await Promise.all([
+    const [deeplinks, activations, failedRows, logStart] = await Promise.all([
       this.deeplinkModel
         .find({
           user_id: userId,
@@ -163,6 +174,7 @@ export class MissingOrderPartnerTracer {
         .lean()
         .exec() as Promise<ActivationRow[]>,
       this.readFailedTaps(userId, window),
+      this.tapLogStart(),
     ]);
 
     const rawTaps: Array<{ source: string; offerId: number; at: Date }> = [];
@@ -205,22 +217,32 @@ export class MissingOrderPartnerTracer {
         code: typeof row.failure_code === 'string' ? row.failure_code : null,
       });
     }
-    // An unreadable failed-tap record leaves the fields out: "not known",
-    // never a zero admin would read as "the customer did not try". A read
-    // that filled the cap may have missed older same-shop failures.
+    // The count is a lower bound when the read filled its cap (older
+    // same-shop failures may be unread) or when the tap log does not reach
+    // back to the window's start: rows expire after the retention period, and
+    // none exist from before tap recording started.
+    const retentionFloor = Date.now() - TRACKING_TAP_RETENTION_SECONDS * 1000;
+    const logCoversWindow =
+      logStart !== null &&
+      window.from.getTime() >= Math.max(retentionFloor, logStart.getTime());
+    const lowerBound =
+      failedRows !== null &&
+      (failedRows.length >= FAILED_TAP_READ_LIMIT || !logCoversWindow);
+    // An unreadable failed-tap record, or a lower bound of zero, leaves the
+    // fields out: "not known", never a zero admin would read as "the customer
+    // did not try".
     const withFailed = (
       tracking: MissingOrderPartnerTracking,
       failed: readonly ClaimFailedTap[],
-    ): MissingOrderPartnerTracking =>
-      failedRows === null
-        ? tracking
-        : {
-            ...tracking,
-            ...summariseFailedTaps(failed),
-            ...(failedRows.length >= FAILED_TAP_READ_LIMIT
-              ? { failedTapCountCapped: true }
-              : {}),
-          };
+    ): MissingOrderPartnerTracking => {
+      if (failedRows === null) return tracking;
+      if (lowerBound && failed.length === 0) return tracking;
+      return {
+        ...tracking,
+        ...summariseFailedTaps(failed),
+        ...(lowerBound ? { failedTapCountCapped: true } : {}),
+      };
+    };
     if (rawTaps.length === 0 && rawFailed.length === 0) {
       return withFailed(resolvePartnerTracking([]), []);
     }
@@ -289,13 +311,63 @@ export class MissingOrderPartnerTracer {
         .lean()
         .exec()) as FailedTapRow[];
     } catch (error) {
-      this.logger.warn(
-        `Claim trace skipped failed taps: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
+      this.noteFailedTapReadError(error);
       return null;
     }
+  }
+
+  /**
+   * The oldest moment this environment's tap log can answer for: its oldest
+   * row. It is the data, not a release date, because tap recording (#2873,
+   * #2925) reaches each environment on a different day, and no tap is
+   * recorded before the code that records it, so the oldest row is never
+   * earlier than the real start. Rows past the retention period are expired
+   * by the TTL; the caller takes the later of the two.
+   *
+   * Read once per process (concurrent traces share the read): the start only
+   * moves forward through expiry, which the retention floor already covers.
+   * Null when the log is empty or unreadable, and then read again next time.
+   */
+  private tapLogStart(): Promise<Date | null> {
+    this.tapLogStartRead ??= this.readTapLogStart().then((start) => {
+      if (start === null) this.tapLogStartRead = null;
+      return start;
+    });
+    return this.tapLogStartRead;
+  }
+
+  private async readTapLogStart(): Promise<Date | null> {
+    try {
+      const oldest = (await this.trackingTapModel
+        .findOne({})
+        .sort({ occurred_at: 1 })
+        .select('occurred_at')
+        .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
+        .hint(TRACKING_TAP_TTL_INDEX)
+        .lean()
+        .exec()) as Pick<FailedTapRow, 'occurred_at'> | null;
+      return oldest?.occurred_at instanceof Date ? oldest.occurred_at : null;
+    } catch (error) {
+      this.noteFailedTapReadError(error);
+      return null;
+    }
+  }
+
+  /**
+   * One warning a minute at most, with how many reads failed since the last
+   * one: a slow `tracking_taps` fails one read per claim on the list.
+   */
+  private noteFailedTapReadError(error: unknown): void {
+    this.failedTapReadErrorsSinceWarn += 1;
+    const now = Date.now();
+    if (now - this.lastFailedTapWarnAt < FAILED_TAP_WARN_INTERVAL_MS) return;
+    this.logger.warn(
+      `Claim trace could not read failed taps ${this.failedTapReadErrorsSinceWarn} time(s) since the last warning: ${
+        error instanceof Error ? error.message : 'unknown error'
+      }`,
+    );
+    this.failedTapReadErrorsSinceWarn = 0;
+    this.lastFailedTapWarnAt = now;
   }
 }
 

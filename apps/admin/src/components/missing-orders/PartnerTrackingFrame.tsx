@@ -105,7 +105,7 @@ function TrackingFacts({
           </dd>
           {tracking.failedTapCountCapped ? (
             <dd className={CAPTION_CLASS}>
-              At least this many: older failed taps were not all read
+              At least this many: some older failed taps may not be counted
             </dd>
           ) : null}
           {failedReasons ? (

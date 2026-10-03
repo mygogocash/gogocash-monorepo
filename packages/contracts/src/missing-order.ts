@@ -71,16 +71,20 @@ export interface MissingOrderPartnerTracking {
   /**
    * #3096 — Shop Now taps on this shop, inside the same window, whose
    * tracking link failed. They never count toward `found`, `lastTapAt` or
-   * `tapCount`. Absent when the failed taps could not be read, so absent is
-   * "not known", never zero. A failed tap with no resolvable offer (no offer
-   * id on the record, or an offer that is gone) cannot be tied to this shop
-   * and is not counted.
+   * `tapCount`. Absent when the failed taps are not known: the read failed,
+   * or the count would be a lower bound of zero (see `failedTapCountCapped`).
+   * So absent is "not known", never zero. A failed tap with no resolvable
+   * offer (no offer id on the record, or an offer that is gone) cannot be
+   * tied to this shop and is not counted.
    */
   failedTapCount?: number;
   /**
-   * True when the member's failed-tap read hit its cap (the newest 200 failed
-   * taps on any shop), so `failedTapCount` is a lower bound: older failures on
-   * this shop may exist. Absent when the count is exact.
+   * True when `failedTapCount` is a lower bound, so older failures on this
+   * shop may exist: the member's failed-tap read hit its cap (the newest 200
+   * failed taps on any shop), or the tap log does not reach back to the
+   * window's start (rows expire after 90 days, and none exist from before tap
+   * recording started). Only sent with a count above zero; absent when the
+   * count is exact.
    */
   failedTapCountCapped?: boolean;
   lastFailedTapAt?: string | null;
