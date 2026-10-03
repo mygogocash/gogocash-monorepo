@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { jsxOpenTagEnd } from "../test-support/jsxSource";
+
 /*
  * Nothing on the three GoGoSpend tabs answered a finger.
  *
@@ -46,43 +48,6 @@ const SCREENS = {
 const STYLE_FILES: Partial<Record<string, string>> = {
   "src/screens/CustomerSpendScreen.tsx": "src/spend/spendStyles.ts",
 };
-
-/*
- * `summaryBody` and `viewAll` on the overview stay static, deliberately
- * (Task i1). `spend-uiux-round.test.ts` locates that Pressable by the exact
- * literal `style={styles.summaryBody}` / `style={styles.viewAll}` text to
- * slice out its body and prove the card's structure — the frames, the chart
- * and the category list are all inside it, and the month dropdown and the
- * All/in/out filters are not. That file sits outside this guard's file list,
- * and the array/function form every other control here takes would make its
- * two `indexOf` calls miss, silently handing it an empty slice instead of a
- * red test. These two names are the only exemption; every other Pressable on
- * every screen still has to answer.
- */
-const STATIC_EXEMPT: Partial<Record<string, readonly string[]>> = {
-  "src/screens/CustomerSpendScreen.tsx": ["styles.summaryBody", "styles.viewAll"],
-};
-
-/**
- * The index of the `>` that actually closes a JSX opening tag.
- *
- * A naive `indexOf(">")` breaks the moment a prop comes before `style` and
- * itself holds an arrow function — `onPress={() => ...}` puts a `>` (from
- * `=>`) at brace-depth 1, and that is earlier in the string than the tag's
- * real close. Tracking `{`/`}` balance and only accepting a `>` at depth 0
- * skips every such prop correctly, including a template literal's `${...}`,
- * because its braces balance too.
- */
-function jsxOpenTagEnd(afterTagName: string): number {
-  let depth = 0;
-  for (let i = 0; i < afterTagName.length; i += 1) {
-    const char = afterTagName[i];
-    if (char === "{") depth += 1;
-    else if (char === "}") depth -= 1;
-    else if (char === ">" && depth === 0) return i;
-  }
-  return afterTagName.length;
-}
 
 describe.each(Object.entries(SCREENS))(
   "GoGoSpend %s > a control says whether it will answer",
@@ -128,14 +93,8 @@ describe.each(Object.entries(SCREENS))(
       // A guard over zero Pressables would pass vacuously. Every screen keeps
       // several plain (non-animated) ones, so this floor can never be zero.
       expect(pressables.length).toBeGreaterThan(0);
-      const exempt = STATIC_EXEMPT[file] ?? [];
       for (const pressable of pressables) {
         const head = pressable.slice(0, jsxOpenTagEnd(pressable));
-        // See STATIC_EXEMPT above: exactly two overview controls, pinned
-        // static by a guard this file's list does not cover.
-        if (exempt.some((style) => head.includes(`style={${style}}`))) {
-          continue;
-        }
         expect(head, head.trim()).toContain("style={({ pressed })");
       }
       // And none of the survivors belongs to one.
