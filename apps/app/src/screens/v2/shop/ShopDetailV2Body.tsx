@@ -44,6 +44,8 @@ export type ShopDetailV2BodyProps = {
   readonly coupons: readonly ShopCoupon[];
   readonly couponStatus: CustomerAccountResourceStatus;
   readonly onRetryCoupons: () => void;
+  /** The controller's handleBack: the header's back button (owner 2026-10-03). */
+  readonly onBack: () => void;
   /** The controller's handleShopNow — the only Shop Now on the page calls it. */
   readonly onShopNow: () => void;
   /** The controller's handleUseCoupon (login-then-mint / coupon mint unchanged). */
@@ -90,6 +92,7 @@ export function ShopDetailV2Body({
   insets,
   isAuthed,
   isXtra = false,
+  onBack,
   onRetryCoupons,
   onShopNow,
   onUseCoupon,
@@ -235,6 +238,7 @@ export function ShopDetailV2Body({
         brand={shop.brand}
         logoText={shop.logoText}
         logoUri={shop.logoUri}
+        onBack={onBack}
         reducedMotion={reducedMotion}
         scrollY={scrollY}
         shopId={shop.id}
