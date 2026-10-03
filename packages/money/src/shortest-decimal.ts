@@ -14,7 +14,7 @@
  * caller keeps the sign in a `<field>_neg_zero` column or registers a waiver.
  * NaN and the infinities have no decimal text at all.
  */
-import { bitsToF64, classifyF64, type F64Kind } from "./float64";
+import { bitsToF64, classifyF64, type F64Kind } from "./float64.ts";
 
 export interface ShortestDecimal {
   kind: F64Kind;

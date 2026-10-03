@@ -20,7 +20,8 @@
     "test": "vitest run --exclude 'test/rs0/**'",
     "test:rs0": "vitest run test/rs0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "archive:meta": "node bin/archive-meta.ts"
+    "archive:meta": "node bin/archive-meta.ts",
+    "test:roundtrip": "node bin/roundtrip.ts"
   },
   "dependencies": {
     "bson": "7.3.1"

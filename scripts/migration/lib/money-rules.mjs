@@ -69,13 +69,10 @@ import {
   stringContentOf,
 } from "./walker.mjs";
 
-// @gogocash/money is written for bundler resolution: its files import each
-// other without an extension ("./float64"), which Node's ESM resolver
-// refuses, and its package.json declares no module type, so Node warns on
-// every load. Until the package adopts `.ts` specifiers, these hooks add the
-// extension and the module format, and only for files inside
-// packages/money/src (and the type-less money inventory). Nothing else
-// resolves or loads differently.
+// @gogocash/money now declares "type": "module" and imports with `.ts`
+// specifiers (#3025), so Node loads it directly. These hooks remain for the
+// type-less money inventory, and they are a no-op for packages/money/src.
+// Nothing else resolves or loads differently.
 const MONEY_SOURCE = new URL("../../../packages/money/src/", import.meta.url)
   .href;
 const INVENTORY_SOURCE = new URL(
