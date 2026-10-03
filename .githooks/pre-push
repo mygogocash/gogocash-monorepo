@@ -247,6 +247,9 @@ touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
 touched '^depot\.json$' && CI_WORKFLOWS=1
 touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
 touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
+# #3192: the docker-cache PR package list is derived from these manifests.
+touched '^apps/\(api\|admin\|app\)/package\.json$' && CI_WORKFLOWS=1
+touched '^packages/[^/]*/package\.json$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'

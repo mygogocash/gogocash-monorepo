@@ -5,6 +5,20 @@ name: DevSecOps
 on:
   pull_request:
     branches: [main]
+  # The preview and production lane pushes stay on (#3192). Promotion evidence
+  # does not need them: promote-status, release-readiness and promote.yml read
+  # checks by exact SHA, every promote is fast-forward only, and ci.yml already
+  # runs on main only, so the scanner results on a lane push duplicate the main
+  # run for the same SHA. The provenance job is the reason they stay. The lane
+  # mode of check-commit-provenance.mjs evaluatePush (tip verified and on main)
+  # runs only on a preview or production push, and it is the only push-time
+  # check of a lane tip (#2785) that does not depend on which paths changed.
+  # Without these triggers that check is lost: images.yml's lane-equality guard
+  # runs only when image paths change, release-readiness and promote.yml fail
+  # closed only at the next promote, and the weekly scheduled audit
+  # (evaluateLanes) is the backstop. The scanners cannot be skipped on lane
+  # pushes either: devsecops-gate would go red, or, if relaxed, the lane run's
+  # green check would supersede a red main-run result for the same SHA.
   push:
     branches: [main, preview, production]
   schedule:
