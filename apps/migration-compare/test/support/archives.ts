@@ -254,8 +254,9 @@ export const batchedWriteEntry = (
   i: number,
   ops: readonly OpSpec[],
   txn: TxnLink,
+  multiOpType = 1,
 ): Uint8Array =>
-  txnEntry(t, i, doc(applyOpsArray(ops)), txn, [int32("multiOpType", 1)]);
+  txnEntry(t, i, doc(applyOpsArray(ops)), txn, [int32("multiOpType", multiOpType)]);
 
 /**
  * A batched-write entry that also carries partialTxn in `o`. 8.0.28 never

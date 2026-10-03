@@ -210,6 +210,17 @@ test("a retryable batched write whose earlier entries are before the window is s
   assert.equal(idx.brokenTransactions, 0);
 });
 
+test("only multiOpType 1 marks a batched write: the same chain with multiOpType 0 is a broken transaction", () => {
+  // 0 is the legacy multi-op type, which 8.0.28 does not write for a
+  // retryable batch. Any value but 1 keeps the entry on the transaction
+  // path, so a chain of them fails closed instead of applying as a batch.
+  const idx = index([
+    batchedWriteEntry(100, 1, [insertOp(NS, user(39))], link(4, 5n, null), 0),
+    batchedWriteEntry(100, 2, [insertOp(NS, user(40))], link(4, 5n, { t: 100, i: 1 }), 0),
+  ]);
+  assert.ok(idx.brokenTransactions > 0);
+});
+
 test("a multiOpType:1 entry that also carries partialTxn is still staged as a transaction", () => {
   // Never written by 8.0.28; the transaction markers win, so such an entry
   // can only make the window stricter.

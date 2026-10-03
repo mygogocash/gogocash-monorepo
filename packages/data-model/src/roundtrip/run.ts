@@ -176,7 +176,6 @@ export class RoundtripInputError extends Error {
   }
 }
 
-
 /**
  * A TransformError's code and path. It is matched by name so a transform
  * built against another copy of the class still reports its code.
