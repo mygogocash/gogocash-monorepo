@@ -1,0 +1,233 @@
+{
+  "baselineVersion": 2,
+  "target": {
+    "host": "fixture.invalid",
+    "database": "synthetic",
+    "databaseSource": "uri"
+  },
+  "traitLegend": {
+    "unique-on-optional-field": "unique-on-optional-field (needs NULLS decision)",
+    "multikey": "multikey (array) — needs child table / GIN, no plain UNIQUE",
+    "partial": "partial (translate the filter to a partial-index WHERE clause)",
+    "ttl": "ttl (Postgres has no TTL => scheduled purge job)",
+    "collation-accent-and-case-insensitive": "collation-accent-and-case-insensitive (ICU nondeterministic und-u-ks-level1 or unaccent)",
+    "collation-case-insensitive": "collation (case-insensitive => lower()/citext)",
+    "collation": "collation (case-sensitive ICU => explicit Postgres collation)",
+    "no-direct-equivalent": "text/2dsphere/2d/hashed/wildcard/unique multikey (no direct equivalent)"
+  },
+  "summary": {
+    "collectionCount": 2,
+    "indexedCollectionCount": 1,
+    "skippedCollectionCount": 1,
+    "indexCount": 9,
+    "traitCounts": {
+      "unique-on-optional-field": 2,
+      "multikey": 1,
+      "partial": 1,
+      "ttl": 0,
+      "collation-accent-and-case-insensitive": 0,
+      "collation-case-insensitive": 1,
+      "collation": 0,
+      "no-direct-equivalent": 1
+    },
+    "multikeyProbe": {
+      "mode": "probed",
+      "maxTimeMS": 5000,
+      "probeCount": 7,
+      "arrayPathCount": 1,
+      "timedOutCount": 0,
+      "unknownIndexCount": 0
+    }
+  },
+  "collections": [
+    {
+      "name": "parity_orders",
+      "type": "collection",
+      "estimatedDocumentCount": 12345,
+      "indexes": [
+        {
+          "name": "_id_",
+          "key": [["_id", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "amount_minor_1",
+          "key": [["amount_minor", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "email_ci",
+          "key": [["email", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": {
+            "locale": "en",
+            "strength": 2,
+            "alternate": "non-ignorable",
+            "backwards": false,
+            "caseFirst": "off",
+            "caseLevel": false,
+            "maxVariable": "punct",
+            "normalization": false,
+            "numericOrdering": false
+          },
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["collation-case-insensitive"],
+          "meta": { "v": 2, "collationVersion": "57.1" }
+        },
+        {
+          "name": "status_open",
+          "key": [["status", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": { "status": { "$in": ["open", "held"] } },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["partial"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "tags_1",
+          "key": [["tags", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": true,
+          "multikeyFields": ["tags"],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["multikey"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "title_text",
+          "key": [
+            ["_fts", "text"],
+            ["_ftsx", 1]
+          ],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {
+            "default_language": "english",
+            "language_override": "language",
+            "textIndexVersion": 3,
+            "weights": { "title": 1 }
+          },
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["no-direct-equivalent"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "uniq_email",
+          "key": [["email", 1]],
+          "unique": true,
+          "sparse": true,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "sparse",
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "uniq_title",
+          "key": [["title", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "single-null",
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["unique-on-optional-field"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "user_id_1_createdAt_-1",
+          "key": [
+            ["user_id", 1],
+            ["createdAt", -1]
+          ],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": "unknown",
+          "multikeyFields": [],
+          "multikeyUnknownFields": ["user_id"],
+          "pgTraits": [],
+          "meta": { "v": 2, "collationVersion": null }
+        }
+      ],
+      "skipped": null
+    },
+    {
+      "name": "parity_view",
+      "type": "view",
+      "estimatedDocumentCount": null,
+      "indexes": null,
+      "skipped": "view"
+    }
+  ]
+}

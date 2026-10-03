@@ -15,6 +15,9 @@ in git. This page covers the code side, which is in git:
 - `packages/db/ddl/domains.json`: which Postgres schema each collection goes in.
 - `packages/db/ddl/draft/<schema>.sql` and `deferred-constraints.md`: the D1
   draft DDL generated from the contracts, and what it leaves out.
+- `packages/db/ddl/draft/sync.sql`, `write-rules.sql` and
+  `deferral-list.json`: the money conversion anomalies register, the
+  append-only triggers and the §4.1 flip recipes (#3026, below).
 
 Nothing here reads a database. The contracts hold types, constraints the app
 enforces, code-declared indexes and dispositions, never a value, and no line
@@ -44,7 +47,8 @@ the same checks as specs:
   contract edited by hand.
 - `packages/db/test/draft-ddl.spec.ts` validates every contract against
   `contracts/contract.schema.json`, checks the draft is exactly what
-  `generate:ddl` writes, and applies all of it to PostgreSQL 17 (PGlite).
+  `generate:ddl` writes, and applies all of it to PostgreSQL 17 (PGlite): the
+  schema files, then `sync.sql`, then `write-rules.sql`.
 
 ## Failure codes
 
@@ -58,6 +62,9 @@ the same checks as specs:
 | `MONEY_PATH_UNDECLARED`                                           | `apps/api/scripts/money-field-inventory.ts` names a path no schema declares. Fix the inventory or the schema.                                                  |
 | `CONTRACT_HAND_EDITED` / `VERSION_NOT_SEQUENTIAL`                 | A committed contract or fingerprint entry was edited by hand. Regenerate with `--bump`; never edit these files.                                                |
 | `DOMAIN_UNMAPPED <collection>`                                    | The collection's module has no Postgres schema in `domains.json`. Add the module (or a collection override).                                                   |
+| `LINK_OWNER_SOURCE_MISSING`                                       | `users` is missing, is outside `identity` or lacks `mycashback_linked_ids`. Fix the contract or domain; never drop the link owner silently.                    |
+| `WRITE_RULE_TARGET_MISSING` / `WRITE_RULE_COLUMN_MISSING`         | `terms_decisions` or `pdpa-consent` has no table, or `pdpa-consent.method` is not one string column. Revisit the append-only rule.                             |
+| `DEFERRAL_UNMAPPED`                                               | A constraint kind with no §4.1 recipe, or a constrained path with no column. Add the recipe in `src/ddl/deferral.ts`.                                          |
 
 ## Decisions recorded in the generator
 
@@ -123,6 +130,105 @@ draft follows plan §4 and §4.1, with these choices:
   `money_core`; `money_core` rather than `money` to avoid the Postgres `money`
   type). Every mapping listed in `domains.json` `_guesses` is a draft for
   review in #3026.
+
+## Write rules, money tables and the §4.1 deferral list (#3026)
+
+`generate:ddl` writes three more files, and `--check` covers them. Apply the
+schema files first, then `sync.sql`, then `write-rules.sql`. The index-parity
+check and catalog lints that run over the applied draft, with their waiver
+policy and the #3033 baseline procedure, are in
+[d1-index-parity.md](./d1-index-parity.md).
+
+- **Partial filters.** `{'<f>.0': {$exists: true}}` becomes
+  `"<f>_state" = 'value'` only when `f` is an array-only column (declared
+  `array`, nothing else); any other `.0` form or dotted path is
+  `nested-filter`. A `$type` beside a comparison narrows the literal check on a
+  tagged column, so `{$type: 'string', $gt: ''}` on a multi-typed path is
+  `__t IN (2) AND col > ''`. It never narrows the value column's storage: a
+  tagged column is numeric only when every type it holds is numeric, and text
+  otherwise (a money string's `<f>_text` included), so a number or boolean
+  literal on a text-backed column stays `filter-type-mismatch` whatever the
+  `$type`. `$ne` stays unsupported: its one use is
+  `mycashbackclaimotps.uniq_live_mycashback_claim_contact`, and `$ne` is not
+  among the operators MongoDB documents for partial indexes, so whether that
+  index exists live is a #3033 question (not verified here).
+  `test/partial-filter.spec.ts` runs every committed filter (63) through the
+  emitter's column resolution, not through `emitIndex`, whose earlier
+  `[unique-not-live]` and `[multikey]` returns hide translation: 56 translate,
+  and the 7 that do not are pinned (3 `type-on-mixed`, 1 `$ne`, 3 nested
+  paths), as are the operators and path shapes in use.
+- **Column layout.** `emitContract` returns `layout`: for every declared path,
+  parent or child table, its table, Mongo path, `_null_present` name (the last
+  segment; `*` for a scalar array element), presence-bearing column, kind,
+  `__t` tag, `<f>_state`, fidelity column and every physical column. It holds
+  names only.
+- **Presence trigger (§4.2, allowed by §4.1).** Every table, child tables
+  included, gets a BEFORE INSERT OR UPDATE trigger, named
+  `<table>__presence` through the emitter's allocator (63 bytes at most), that
+  removes a field's Mongo name from `_null_present` once its column holds a
+  value: the value column, or `<f>_text` for a money string. A suffixed column
+  (`userid__2`) clears its own Mongo name (`userid`). Fields whose presence is
+  in `<f>_state` (Mixed, objects, arrays) are not listed, and `_id` never is.
+  The 13 raw-only tables have no declared field yet, so their trigger is a
+  no-op until live contracts add paths; every table carries one so the rule
+  has no gaps. It is emitted in `EmitResult.triggers`, after the table's SQL.
+- **Append-only (`write-rules.sql`)** replaces the `terms_decisions` and
+  `pdpa-consent` pre-hooks: BEFORE UPDATE OR DELETE raises SQLSTATE 42501.
+  An exemption is holding, at run time, the privileges of a role that exists
+  (`pg_roles` plus `pg_has_role(current_user, …, 'USAGE')`): the role itself
+  after `SET ROLE`, or a member that inherits from it. A missing role exempts
+  no one, and neither does an ADMIN OPTION-only grant, which PostgreSQL 16 and
+  later give a CREATEROLE role for every role it creates. Defaults: `bridge_rw`
+  is exempt; holders of `erasure_orchestrator` may DELETE a `pdpa-consent` row
+  whose `method` is `ACCOUNT_LINK` (#2292), and nothing else. A row trigger
+  cannot see the Mongo hook's `userId`-scoped filter or its
+  `allowAccountLinkPurge` option; the role is the gate. Every generated
+  function, the presence triggers' included, pins `search_path` to
+  `pg_catalog`, so a caller cannot shadow `pg_roles` on its own path to fake
+  an exemption, or `array_remove` to run its own code as the bridge. REVOKE
+  UPDATE, DELETE is emitted only for role names passed in, so the draft has
+  none until the roles are named. The Mongoose timestamps plugin's
+  `updatedAt`-only `$set` is an open question, so the pdpa UPDATE allow-list
+  is a parameter that defaults to empty.
+- **Immutable props.** `immutablePropTrigger(columns, mode)` takes a required
+  `'reject'` (raise) or `'preserve'` (keep OLD, as Mongoose silently does)
+  mode and exempts holders of `bridge_rw`. Until the mode is decided nothing is
+  emitted; the 325 immutable props are recipes in the deferral list.
+- **`identity.mycashback_link_owner`** is plan §4's table, with the plan's
+  ObjectId-reference hex CHECK on `user_id` too. It is appended to
+  `identity.sql` only when `users` resolves to `identity` and declares
+  `mycashback_linked_ids`, and it is registered against relation conflicts.
+- **`sync.money_conversion_anomalies`** (`sync.sql`): `collection`, `_id`
+  (`text COLLATE "C"`, no hex check, because an `_id` may hold several types),
+  `path`, `f8_bits` (the IEEE 754 bit pattern as a signed bigint),
+  `shortest_decimal` (text, so `-0` and `NaN` survive), `proposed_minor
+numeric(78,0)` and `residue_class` in `packages/money/src/scale.ts`'s three
+  classes (NULL for NaN and the infinities), keyed on `(collection, _id,
+path)`. A spec fails if the classes drift from `scale.ts`. `sync` stays a
+  reserved schema name in `domains.json`.
+- **`money_core.usermycashbacks__balance`** is the plan's
+  `money.usermycashback_balances`, already emitted as a child table; it keeps
+  the emitter's `<table>__<field>` name and the `money_core` schema.
+- **`deferral-list.json`** is the §4.1 list: `schemas -> table -> recipe ->
+entries`, one entry per `[constraint]` and `[unique-not-live]` line in
+  `deferred-constraints.md` (2554 today), smaller than that file and
+  value-free. A string entry is a column named like its Mongo path; an object
+  names the path, and `location: "fidelity"` means the value lives in a json or
+  jsonb column (610 entries), so the recipe applies once #3026 gives the path
+  a typed column. `location: "state"` marks an array kept in a child table,
+  whose column is the parent's `<f>_state`: a missing array is `'missing'`
+  there, never NULL, so the recipe's `state_steps` apply instead (one entry
+  today, `legacyrewardmanifests.recipients`), and a kind with no state recipe
+  fails closed. Recipes: `required` (CHECK NOT VALID, VALIDATE, SET NOT NULL,
+  DROP, only when the census and every owning writer guarantee presence; on
+  `<f>_state` the CHECK is `IN ('empty', 'value')` and stays, because
+  Mongoose's `required` accepts an empty array); `enum`, `min`, `max`, `match` (CHECK NOT VALID, then VALIDATE,
+  values from code at the flip); `ref` (FK NOT VALID, VALIDATE only with 0
+  orphans, never CASCADE or SET NULL; the target is the table whose contract
+  declares `<Model>Schema`, else null, as for `Publisher`); `default-null` (the
+  encoder writes it, no DEFAULT); `immutable` (the trigger above, mode
+  pending); `ttl`; and `unique-not-live` (enforce once live-confirmed).
+  `test/deferral-list.spec.ts` maps every line to exactly one entry.
 
 ## Code-vs-live index diff (after #3033)
 

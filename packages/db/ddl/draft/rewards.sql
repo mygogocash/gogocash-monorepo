@@ -19,6 +19,13 @@ CREATE TABLE "rewards"."conversion_merchant_order_claims" (
   PRIMARY KEY (id__t, id)
 );
 
+CREATE FUNCTION "rewards"."conversion_merchant_order_claims__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "conversion_merchant_order_claims__presence" BEFORE INSERT OR UPDATE ON "rewards"."conversion_merchant_order_claims" FOR EACH ROW EXECUTE FUNCTION "rewards"."conversion_merchant_order_claims__presence"();
+
 -- daily_checkins (apps/api/src/daily-checkin/schemas/daily-checkin.schema.ts#DailyCheckinSchema)
 CREATE TABLE "rewards"."daily_checkins" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -51,6 +58,23 @@ CREATE TABLE "rewards"."daily_checkins" (
 );
 
 CREATE INDEX "daily_checkins__daily_checkin_user_created" ON "rewards"."daily_checkins" ("user_id", "createdAt" DESC);
+
+CREATE FUNCTION "rewards"."daily_checkins__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."cycle_day" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cycle_day'); END IF;
+  IF NEW."cycle_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cycle_id'); END IF;
+  IF NEW."day_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'day_key'); END IF;
+  IF NEW."next_day_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'next_day_key'); END IF;
+  IF NEW."point_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'point_idempotency_key'); END IF;
+  IF NEW."points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'points'); END IF;
+  IF NEW."schedule_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schedule_version'); END IF;
+  IF NEW."streak_length" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'streak_length'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "daily_checkins__presence" BEFORE INSERT OR UPDATE ON "rewards"."daily_checkins" FOR EACH ROW EXECUTE FUNCTION "rewards"."daily_checkins__presence"();
 
 -- legacyrewardmanifests (apps/api/src/tasks/schemas/legacy-reward-manifest.schema.ts#LegacyRewardManifestSchema)
 CREATE TABLE "rewards"."legacyrewardmanifests" (
@@ -100,6 +124,41 @@ CREATE TABLE "rewards"."legacyrewardmanifests__recipients" (
   PRIMARY KEY (parent_id, ordinal)
 );
 
+CREATE FUNCTION "rewards"."legacyrewardmanifests__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."manifest_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'manifest_hash'); END IF;
+  IF NEW."manifest_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'manifest_key'); END IF;
+  IF NEW."no_recipient_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'no_recipient_reason'); END IF;
+  IF NEW."quest_config_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_config_checksum'); END IF;
+  IF NEW."reconciliation_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reconciliation_version'); END IF;
+  IF NEW."resolution_evidence_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolution_evidence_checksum'); END IF;
+  IF NEW."review_reference" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'review_reference'); END IF;
+  IF NEW."reviewed_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reviewed_by'); END IF;
+  IF NEW."reward_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_type'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "legacyrewardmanifests__presence" BEFORE INSERT OR UPDATE ON "rewards"."legacyrewardmanifests" FOR EACH ROW EXECUTE FUNCTION "rewards"."legacyrewardmanifests__presence"();
+
+CREATE FUNCTION "rewards"."legacyrewardmanifests__recipients__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."excluded" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'excluded'); END IF;
+  IF NEW."exclusion_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'exclusion_reason'); END IF;
+  IF NEW."payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payout_key'); END IF;
+  IF NEW."rank" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rank'); END IF;
+  IF NEW."user_id_ejson" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "legacyrewardmanifests__recipients__presence" BEFORE INSERT OR UPDATE ON "rewards"."legacyrewardmanifests__recipients" FOR EACH ROW EXECUTE FUNCTION "rewards"."legacyrewardmanifests__recipients__presence"();
+
 -- legacyrewardresolutioncommands (apps/api/src/tasks/schemas/legacy-reward-resolution-command.schema.ts#LegacyRewardResolutionCommandSchema)
 CREATE TABLE "rewards"."legacyrewardresolutioncommands" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -129,6 +188,24 @@ CREATE TABLE "rewards"."legacyrewardresolutioncommands" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "rewards"."legacyrewardresolutioncommands__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."command_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'command_key'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."evidence_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'evidence_checksum'); END IF;
+  IF NEW."plan_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'plan_checksum'); END IF;
+  IF NEW."quest_config_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_config_checksum'); END IF;
+  IF NEW."quest_snapshot_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_snapshot_checksum'); END IF;
+  IF NEW."reconciliation_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reconciliation_version'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "legacyrewardresolutioncommands__presence" BEFORE INSERT OR UPDATE ON "rewards"."legacyrewardresolutioncommands" FOR EACH ROW EXECUTE FUNCTION "rewards"."legacyrewardresolutioncommands__presence"();
 
 -- partner_apps (apps/api/src/partner/schemas/partner-app.schema.ts#PartnerAppSchema)
 CREATE TABLE "rewards"."partner_apps" (
@@ -168,6 +245,23 @@ CREATE TABLE "rewards"."partner_apps" (
 
 CREATE INDEX "partner_apps__status_1_partner_key_1" ON "rewards"."partner_apps" ("status", "partner_key");
 
+CREATE FUNCTION "rewards"."partner_apps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."auth_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'auth_mode'); END IF;
+  IF NEW."config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'config_revision'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."daily_point_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'daily_point_cap'); END IF;
+  IF NEW."deeplink_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deeplink_key'); END IF;
+  IF NEW."display_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'display_name'); END IF;
+  IF NEW."partner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_key'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_apps__presence" BEFORE INSERT OR UPDATE ON "rewards"."partner_apps" FOR EACH ROW EXECUTE FUNCTION "rewards"."partner_apps__presence"();
+
 -- partner_chain_claims (apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema)
 CREATE TABLE "rewards"."partner_chain_claims" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -198,6 +292,25 @@ CREATE TABLE "rewards"."partner_chain_claims" (
 
 CREATE INDEX "partner_chain_claims__partner_chain_claim_partner_recent" ON "rewards"."partner_chain_claims" ("partner_key", "createdAt" DESC);
 
+CREATE FUNCTION "rewards"."partner_chain_claims__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."amount_minor_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount_minor'); END IF;
+  IF NEW."chain_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_id'); END IF;
+  IF NEW."confirmations" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confirmations'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_id'); END IF;
+  IF NEW."log_index" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'log_index'); END IF;
+  IF NEW."partner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_key'); END IF;
+  IF NEW."recipient" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recipient'); END IF;
+  IF NEW."token_address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'token_address'); END IF;
+  IF NEW."tx_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tx_hash'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_chain_claims__presence" BEFORE INSERT OR UPDATE ON "rewards"."partner_chain_claims" FOR EACH ROW EXECUTE FUNCTION "rewards"."partner_chain_claims__presence"();
+
 -- partner_circuit_breaker_events (apps/api/src/partner/schemas/partner-circuit-breaker-event.schema.ts#PartnerCircuitBreakerEventSchema)
 CREATE TABLE "rewards"."partner_circuit_breaker_events" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -225,6 +338,22 @@ CREATE INDEX "partner_circuit_breaker_events__partner_key_1_action_k_15485baf" O
 
 CREATE INDEX "partner_circuit_breaker_events__partner_key_1_created_at_-1" ON "rewards"."partner_circuit_breaker_events" ("partner_key", "created_at" DESC);
 
+CREATE FUNCTION "rewards"."partner_circuit_breaker_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action_key'); END IF;
+  IF NEW."attempted_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempted_points'); END IF;
+  IF NEW."cap_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cap_points'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  IF NEW."day_utc" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'day_utc'); END IF;
+  IF NEW."detail" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'detail'); END IF;
+  IF NEW."partner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_key'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_circuit_breaker_events__presence" BEFORE INSERT OR UPDATE ON "rewards"."partner_circuit_breaker_events" FOR EACH ROW EXECUTE FUNCTION "rewards"."partner_circuit_breaker_events__presence"();
+
 -- partner_credentials (apps/api/src/partner/schemas/partner-credential.schema.ts#PartnerCredentialSchema)
 CREATE TABLE "rewards"."partner_credentials" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -248,6 +377,23 @@ CREATE TABLE "rewards"."partner_credentials" (
 );
 
 CREATE INDEX "partner_credentials__partner_key_1_env_1_status_1" ON "rewards"."partner_credentials" ("partner_key", "env", "status");
+
+CREATE FUNCTION "rewards"."partner_credentials__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  IF NEW."credential_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'credential_id'); END IF;
+  IF NEW."env" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'env'); END IF;
+  IF NEW."hmac_secret_encrypted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'hmac_secret_encrypted'); END IF;
+  IF NEW."last_used_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_used_at'); END IF;
+  IF NEW."partner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_key'); END IF;
+  IF NEW."secret_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'secret_hash'); END IF;
+  IF NEW."secret_salt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'secret_salt'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_credentials__presence" BEFORE INSERT OR UPDATE ON "rewards"."partner_credentials" FOR EACH ROW EXECUTE FUNCTION "rewards"."partner_credentials__presence"();
 
 -- partner_event_receipts (apps/api/src/partner/schemas/partner-event-receipt.schema.ts#PartnerEventReceiptSchema)
 CREATE TABLE "rewards"."partner_event_receipts" (
@@ -291,6 +437,32 @@ CREATE INDEX "partner_event_receipts__partner_event_identity_scan" ON "rewards".
 
 CREATE INDEX "partner_event_receipts__partner_event_partner_env_recent" ON "rewards"."partner_event_receipts" ("partner_key", "credential_env", "createdAt" DESC);
 
+CREATE FUNCTION "rewards"."partner_event_receipts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action_key'); END IF;
+  IF NEW."amount_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount_minor'); END IF;
+  IF NEW."chain_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_id'); END IF;
+  IF NEW."config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'config_revision'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."credential_env" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'credential_env'); END IF;
+  IF NEW."event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_id'); END IF;
+  IF NEW."external_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'external_user_id'); END IF;
+  IF NEW."identity_provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'identity_provider'); END IF;
+  IF NEW."log_index" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'log_index'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'outcome'); END IF;
+  IF NEW."partner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_key'); END IF;
+  IF NEW."quarantine_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quarantine_reason'); END IF;
+  IF NEW."rejection_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_code'); END IF;
+  IF NEW."rejection_message" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_message'); END IF;
+  IF NEW."tx_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tx_hash'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "partner_event_receipts__presence" BEFORE INSERT OR UPDATE ON "rewards"."partner_event_receipts" FOR EACH ROW EXECUTE FUNCTION "rewards"."partner_event_receipts__presence"();
+
 -- points (apps/api/src/point/schemas/point.schema.ts#PointSchema)
 CREATE TABLE "rewards"."points" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -323,6 +495,21 @@ CREATE INDEX "points__point_action_type_created_at_v1" ON "rewards"."points" ("a
 
 CREATE INDEX "points__point_user_type_v1" ON "rewards"."points" ("user_id", "type");
 
+CREATE FUNCTION "rewards"."points__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action'); END IF;
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."point" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'point'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "points__presence" BEFORE INSERT OR UPDATE ON "rewards"."points" FOR EACH ROW EXECUTE FUNCTION "rewards"."points__presence"();
+
 -- quest_account_transitions (apps/api/src/quest-task-engine/schemas/quest-account-transition.schema.ts#QuestAccountTransitionSchema)
 CREATE TABLE "rewards"."quest_account_transitions" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -351,6 +538,21 @@ CREATE TABLE "rewards"."quest_account_transitions" (
 );
 
 CREATE INDEX "quest_account_transitions__idx_quest_account_transitio_ee1ea8ea" ON "rewards"."quest_account_transitions" ("occurred_at");
+
+CREATE FUNCTION "rewards"."quest_account_transitions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."registration_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'registration_source'); END IF;
+  IF NEW."transition_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'transition_id'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'version'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_account_transitions__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_account_transitions" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_account_transitions__presence"();
 
 -- quest_conversion_quarantine (apps/api/src/quest-task-engine/schemas/quest-conversion-quarantine.schema.ts#QuestConversionQuarantineSchema)
 CREATE TABLE "rewards"."quest_conversion_quarantine" (
@@ -384,6 +586,27 @@ CREATE TABLE "rewards"."quest_conversion_quarantine" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "rewards"."quest_conversion_quarantine__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."ambiguity_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ambiguity_key'); END IF;
+  IF NEW."authoritative_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authoritative_source'); END IF;
+  IF NEW."authoritative_verified_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'authoritative_verified_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."observed_high_water_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'observed_high_water_version'); END IF;
+  IF NEW."provider_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_account'); END IF;
+  IF NEW."provider_conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_conversion_id'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."resolution_transition_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolution_transition_id'); END IF;
+  IF NEW."resolved_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolved_at'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_quarantine__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_quarantine" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_quarantine__presence"();
 
 -- quest_conversion_score_events (apps/api/src/quest-provisional-score/schemas/quest-conversion-score-event.schema.ts#QuestConversionScoreEventSchema)
 CREATE TABLE "rewards"."quest_conversion_score_events" (
@@ -430,6 +653,38 @@ CREATE TABLE "rewards"."quest_conversion_score_events" (
 
 CREATE INDEX "quest_conversion_score_events__quest_score_event_user_timeline" ON "rewards"."quest_conversion_score_events" ("quest_id", "projection_version", "user_id", "observed_at");
 
+CREATE FUNCTION "rewards"."quest_conversion_score_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."canonical_provider_identity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'canonical_provider_identity'); END IF;
+  IF NEW."classification" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'classification'); END IF;
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delta" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delta'); END IF;
+  IF NEW."epoch" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'epoch'); END IF;
+  IF NEW."event_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_key'); END IF;
+  IF NEW."event_kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_kind'); END IF;
+  IF NEW."frozen_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'frozen_score'); END IF;
+  IF NEW."fx_as_of" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_as_of'); END IF;
+  IF NEW."fx_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_currency'); END IF;
+  IF NEW."fx_rate_to_thb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_rate_to_thb'); END IF;
+  IF NEW."fx_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_source'); END IF;
+  IF NEW."observed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'observed_at'); END IF;
+  IF NEW."projection_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'projection_version'); END IF;
+  IF NEW."quest_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_id'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."replay_generation" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'replay_generation'); END IF;
+  IF NEW."score_conversion_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'score_conversion_at'); END IF;
+  IF NEW."score_input_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'score_input_hash'); END IF;
+  IF NEW."source_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_payload_hash'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_score_events__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_score_events" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_score_events__presence"();
+
 -- quest_conversion_score_operations (raw-only: no model, disposition unknown)
 CREATE TABLE "rewards"."quest_conversion_score_operations" (
   id__t smallint NOT NULL,
@@ -443,6 +698,13 @@ CREATE TABLE "rewards"."quest_conversion_score_operations" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "rewards"."quest_conversion_score_operations__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_score_operations__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_score_operations" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_score_operations__presence"();
 
 -- quest_conversion_score_operator_cursors (raw-only: no model, disposition unknown)
 CREATE TABLE "rewards"."quest_conversion_score_operator_cursors" (
@@ -458,6 +720,13 @@ CREATE TABLE "rewards"."quest_conversion_score_operator_cursors" (
   PRIMARY KEY (id__t, id)
 );
 
+CREATE FUNCTION "rewards"."quest_conversion_score_operator_cursors__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_score_operator_cursors__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_score_operator_cursors" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_score_operator_cursors__presence"();
+
 -- quest_conversion_score_operator_preimages (raw-only: no model, disposition unknown)
 CREATE TABLE "rewards"."quest_conversion_score_operator_preimages" (
   id__t smallint NOT NULL,
@@ -472,6 +741,13 @@ CREATE TABLE "rewards"."quest_conversion_score_operator_preimages" (
   PRIMARY KEY (id__t, id)
 );
 
+CREATE FUNCTION "rewards"."quest_conversion_score_operator_preimages__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_score_operator_preimages__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_score_operator_preimages" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_score_operator_preimages__presence"();
+
 -- quest_conversion_score_operator_rollbacks (raw-only: no model, disposition unknown)
 CREATE TABLE "rewards"."quest_conversion_score_operator_rollbacks" (
   id__t smallint NOT NULL,
@@ -485,6 +761,13 @@ CREATE TABLE "rewards"."quest_conversion_score_operator_rollbacks" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "rewards"."quest_conversion_score_operator_rollbacks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_score_operator_rollbacks__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_score_operator_rollbacks" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_score_operator_rollbacks__presence"();
 
 -- quest_conversion_score_states (apps/api/src/quest-provisional-score/schemas/quest-conversion-score-state.schema.ts#QuestConversionScoreStateSchema)
 CREATE TABLE "rewards"."quest_conversion_score_states" (
@@ -530,6 +813,37 @@ CREATE TABLE "rewards"."quest_conversion_score_states" (
 
 CREATE INDEX "quest_conversion_score_states__quest_score_state_active_user" ON "rewards"."quest_conversion_score_states" ("quest_id", "projection_version", "user_id", "score_active");
 
+CREATE FUNCTION "rewards"."quest_conversion_score_states__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."canonical_provider_identity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'canonical_provider_identity'); END IF;
+  IF NEW."classification" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'classification'); END IF;
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."epoch" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'epoch'); END IF;
+  IF NEW."frozen_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'frozen_score'); END IF;
+  IF NEW."fx_as_of" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_as_of'); END IF;
+  IF NEW."fx_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_currency'); END IF;
+  IF NEW."fx_rate_to_thb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_rate_to_thb'); END IF;
+  IF NEW."fx_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_source'); END IF;
+  IF NEW."last_observed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_observed_at'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."projection_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'projection_version'); END IF;
+  IF NEW."quest_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_id'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."score_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'score_active'); END IF;
+  IF NEW."score_conversion_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'score_conversion_at'); END IF;
+  IF NEW."score_input_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'score_input_hash'); END IF;
+  IF NEW."source_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_payload_hash'); END IF;
+  IF NEW."source_transition_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_transition_version'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_score_states__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_score_states" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_score_states__presence"();
+
 -- quest_conversion_transitions (apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema)
 CREATE TABLE "rewards"."quest_conversion_transitions" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -568,6 +882,29 @@ CREATE TABLE "rewards"."quest_conversion_transitions" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "rewards"."quest_conversion_transitions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_type'); END IF;
+  IF NEW."from_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'from_status'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."ordering_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ordering_key'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."provider_account" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_account'); END IF;
+  IF NEW."provider_conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_conversion_id'); END IF;
+  IF NEW."quarantine_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quarantine_reason'); END IF;
+  IF NEW."quarantined" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quarantined'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."to_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'to_status'); END IF;
+  IF NEW."transition_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'transition_id'); END IF;
+  IF NEW."transition_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'transition_version'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_conversion_transitions__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_conversion_transitions" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_conversion_transitions__presence"();
+
 -- quest_event_ingestions (apps/api/src/quest-task-engine/schemas/quest-event-ingestion.schema.ts#QuestEventIngestionSchema)
 CREATE TABLE "rewards"."quest_event_ingestions" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -590,6 +927,21 @@ CREATE TABLE "rewards"."quest_event_ingestions" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "rewards"."quest_event_ingestions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."error_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error_code'); END IF;
+  IF NEW."source_event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_event_id'); END IF;
+  IF NEW."source_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_type'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_event_ingestions__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_event_ingestions" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_event_ingestions__presence"();
 
 -- quest_media_cleanup (apps/api/src/point/schemas/quest-media-cleanup.schema.ts#QuestMediaCleanupSchema)
 CREATE TABLE "rewards"."quest_media_cleanup" (
@@ -635,6 +987,28 @@ CREATE INDEX "quest_media_cleanup__lease_expires_at_1" ON "rewards"."quest_media
 CREATE INDEX "quest_media_cleanup__quest_id_1" ON "rewards"."quest_media_cleanup" ("quest_id");
 
 CREATE INDEX "quest_media_cleanup__worker_token_1" ON "rewards"."quest_media_cleanup" ("worker_token");
+
+CREATE FUNCTION "rewards"."quest_media_cleanup__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."cleanup_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cleanup_key'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delete_confirm_after" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delete_confirm_after'); END IF;
+  IF NEW."deleted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deleted_at'); END IF;
+  IF NEW."initial_delete_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'initial_delete_completed_at'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."replacement_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'replacement_revision'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."worker_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'worker_token'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_media_cleanup__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_media_cleanup" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_media_cleanup__presence"();
 
 -- quest_media_write_commands (apps/api/src/point/schemas/quest-media-write-command.schema.ts#QuestMediaWriteCommandSchema)
 CREATE TABLE "rewards"."quest_media_write_commands" (
@@ -690,6 +1064,32 @@ CREATE INDEX "quest_media_write_commands__replacement_cleanup_completed_at_1" ON
 
 CREATE INDEX "quest_media_write_commands__status_1" ON "rewards"."quest_media_write_commands" ("status");
 
+CREATE FUNCTION "rewards"."quest_media_write_commands__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempt_token'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."committed_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'committed_revision'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."economic_change" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'economic_change'); END IF;
+  IF NEW."expected_config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expected_config_revision'); END IF;
+  IF NEW."expected_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expected_revision'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."qa_cleanup_nonce_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'qa_cleanup_nonce_hash'); END IF;
+  IF NEW."qa_cleanup_objects_deleted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'qa_cleanup_objects_deleted_at'); END IF;
+  IF NEW."qa_marker" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'qa_marker'); END IF;
+  IF NEW."replacement_cleanup_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'replacement_cleanup_completed_at'); END IF;
+  IF NEW."request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'request_key'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."task_v2_economic_change" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_v2_economic_change'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_media_write_commands__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_media_write_commands" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_media_write_commands__presence"();
+
 -- quest_outbox (apps/api/src/quest-task-engine/schemas/quest-outbox.schema.ts#QuestOutboxSchema)
 CREATE TABLE "rewards"."quest_outbox" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -725,6 +1125,29 @@ CREATE TABLE "rewards"."quest_outbox" (
 
 CREATE INDEX "quest_outbox__quest_outbox_dispatch" ON "rewards"."quest_outbox" ("status", "available_at", "lease_expires_at", "createdAt");
 
+CREATE FUNCTION "rewards"."quest_outbox__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."aggregate_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'aggregate_id'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_type'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."source_event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_event_id'); END IF;
+  IF NEW."source_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_type'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."transition_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'transition_version'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_outbox__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_outbox" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_outbox__presence"();
+
 -- quest_provisional_score_jobs (apps/api/src/quest-provisional-score/schemas/quest-provisional-score-job.schema.ts#QuestProvisionalScoreJobSchema)
 CREATE TABLE "rewards"."quest_provisional_score_jobs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -758,6 +1181,30 @@ CREATE TABLE "rewards"."quest_provisional_score_jobs" (
 
 CREATE INDEX "quest_provisional_score_jobs__quest_provisional_score__1e757cc8" ON "rewards"."quest_provisional_score_jobs" ("status", "available_at", "lease_expires_at", "createdAt");
 
+CREATE FUNCTION "rewards"."quest_provisional_score_jobs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."available_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'available_at'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."job_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'job_key'); END IF;
+  IF NEW."last_error_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error_code'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."lease_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_token'); END IF;
+  IF NEW."observed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'observed_at'); END IF;
+  IF NEW."quest_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_id'); END IF;
+  IF NEW."source_authoritative" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_authoritative'); END IF;
+  IF NEW."source_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_payload_hash'); END IF;
+  IF NEW."source_transition_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_transition_version'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_provisional_score_jobs__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_provisional_score_jobs" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_provisional_score_jobs__presence"();
+
 -- quest_provisional_score_leases (apps/api/src/quest-provisional-score/schemas/quest-provisional-score-lease.schema.ts#QuestProvisionalScoreLeaseSchema)
 CREATE TABLE "rewards"."quest_provisional_score_leases" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -786,6 +1233,28 @@ CREATE TABLE "rewards"."quest_provisional_score_leases" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "rewards"."quest_provisional_score_leases__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."backoff_attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'backoff_attempts'); END IF;
+  IF NEW."backoff_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'backoff_until'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."last_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_completed_at'); END IF;
+  IF NEW."last_completed_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_completed_id'); END IF;
+  IF NEW."last_error_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error_code'); END IF;
+  IF NEW."last_reconciliation_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_reconciliation_at'); END IF;
+  IF NEW."lease_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_key'); END IF;
+  IF NEW."owner_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_token'); END IF;
+  IF NEW."point_scan_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'point_scan_completed_at'); END IF;
+  IF NEW."reconciliation_cursor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reconciliation_cursor_id'); END IF;
+  IF NEW."reconciliation_high_water_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reconciliation_high_water_id'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_provisional_score_leases__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_provisional_score_leases" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_provisional_score_leases__presence"();
+
 -- quest_source_config_fence (apps/api/src/quest-task-engine/schemas/quest-source-config-fence.schema.ts#QuestSourceConfigFenceSchema)
 CREATE TABLE "rewards"."quest_source_config_fence" (
   id text COLLATE "C" PRIMARY KEY,
@@ -803,6 +1272,18 @@ CREATE TABLE "rewards"."quest_source_config_fence" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "rewards"."quest_source_config_fence__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."fence_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fence_key'); END IF;
+  IF NEW."revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_source_config_fence__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_source_config_fence" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_source_config_fence__presence"();
 
 -- quest_task_activities (apps/api/src/point/schemas/quest-task-activity.schema.ts#QuestTaskActivitySchema)
 CREATE TABLE "rewards"."quest_task_activities" (
@@ -841,6 +1322,28 @@ CREATE INDEX "quest_task_activities__quest_id_1" ON "rewards"."quest_task_activi
 CREATE INDEX "quest_task_activities__quest_id_1_event_type_1_occurre_20e420c5" ON "rewards"."quest_task_activities" ("quest_id", "event_type", "occurred_at" DESC, "actor_key");
 
 CREATE INDEX "quest_task_activities__quest_id_1_event_type_1_task_ke_71f30e92" ON "rewards"."quest_task_activities" ("quest_id", "event_type", "task_key", "occurred_at" DESC);
+
+CREATE FUNCTION "rewards"."quest_task_activities__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."actor_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_key'); END IF;
+  IF NEW."actor_kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_kind'); END IF;
+  IF NEW."config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'config_revision'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  IF NEW."day_bucket" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'day_bucket'); END IF;
+  IF NEW."dedupe_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dedupe_key'); END IF;
+  IF NEW."event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_type'); END IF;
+  IF NEW."last_occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_occurred_at'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."occurrences" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurrences'); END IF;
+  IF NEW."surface" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'surface'); END IF;
+  IF NEW."task_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_key'); END IF;
+  IF NEW."task_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_type'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_task_activities__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_task_activities" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_task_activities__presence"();
 
 -- quest_task_contributions (apps/api/src/quest-task-engine/schemas/quest-contribution.schema.ts#QuestContributionSchema)
 CREATE TABLE "rewards"."quest_task_contributions" (
@@ -881,6 +1384,29 @@ CREATE TABLE "rewards"."quest_task_contributions" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "rewards"."quest_task_contributions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delta_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delta_value'); END IF;
+  IF NEW."fx_as_of" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_as_of'); END IF;
+  IF NEW."fx_rate_to_thb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_rate_to_thb'); END IF;
+  IF NEW."fx_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fx_source'); END IF;
+  IF NEW."normalized_thb_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'normalized_thb_minor'); END IF;
+  IF NEW."original_amount_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_amount_minor'); END IF;
+  IF NEW."original_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_currency'); END IF;
+  IF NEW."progress_scope_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'progress_scope_key'); END IF;
+  IF NEW."source_aggregate_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_aggregate_id'); END IF;
+  IF NEW."source_event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_event_id'); END IF;
+  IF NEW."source_transition_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_transition_version'); END IF;
+  IF NEW."source_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_type'); END IF;
+  IF NEW."task_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_key'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_task_contributions__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_task_contributions" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_task_contributions__presence"();
+
 -- quest_task_conversion_state (apps/api/src/quest-task-engine/schemas/quest-conversion-state.schema.ts#QuestConversionStateSchema)
 CREATE TABLE "rewards"."quest_task_conversion_state" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -910,6 +1436,25 @@ CREATE TABLE "rewards"."quest_task_conversion_state" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "rewards"."quest_task_conversion_state__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."active_thb_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active_thb_minor'); END IF;
+  IF NEW."active_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active_value'); END IF;
+  IF NEW."conversion_identity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_identity'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."ever_audience_qualified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ever_audience_qualified'); END IF;
+  IF NEW."high_water_event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'high_water_event_id'); END IF;
+  IF NEW."high_water_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'high_water_version'); END IF;
+  IF NEW."progress_scope_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'progress_scope_key'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."task_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_key'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_task_conversion_state__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_task_conversion_state" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_task_conversion_state__presence"();
 
 -- quest_task_progress (apps/api/src/quest-task-engine/schemas/quest-task-progress.schema.ts#QuestTaskProgressSchema)
 CREATE TABLE "rewards"."quest_task_progress" (
@@ -960,6 +1505,31 @@ CREATE INDEX "quest_task_progress__quest_progress_customer_read" ON "rewards"."q
 
 CREATE INDEX "quest_task_progress__quest_progress_scope_lookup" ON "rewards"."quest_task_progress" ("progress_scope_key");
 
+CREATE FUNCTION "rewards"."quest_task_progress__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."active_award" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active_award'); END IF;
+  IF NEW."active_awarded_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active_awarded_points'); END IF;
+  IF NEW."active_gogopass_bonus_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active_gogopass_bonus_points'); END IF;
+  IF NEW."award_epoch" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'award_epoch'); END IF;
+  IF NEW."cap_reached" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cap_reached'); END IF;
+  IF NEW."cap_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cap_reason'); END IF;
+  IF NEW."compensated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'compensated_at'); END IF;
+  IF NEW."completed" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed'); END IF;
+  IF NEW."completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed_at'); END IF;
+  IF NEW."config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'config_revision'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."current_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'current_value'); END IF;
+  IF NEW."progress_scope_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'progress_scope_key'); END IF;
+  IF NEW."target_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'target_value'); END IF;
+  IF NEW."task_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_key'); END IF;
+  IF NEW."task_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_task_progress__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_task_progress" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_task_progress__presence"();
+
 -- quest_user_score_projections (apps/api/src/quest-provisional-score/schemas/quest-user-score-projection.schema.ts#QuestUserScoreProjectionSchema)
 CREATE TABLE "rewards"."quest_user_score_projections" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -998,6 +1568,28 @@ CREATE TABLE "rewards"."quest_user_score_projections" (
 );
 
 CREATE INDEX "quest_user_score_projections__quest_user_score_rank" ON "rewards"."quest_user_score_projections" ("quest_id", "projection_version", "score" DESC, "user_id");
+
+CREATE FUNCTION "rewards"."quest_user_score_projections__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."conversion_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_points'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."merchant_bonus_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_bonus_points'); END IF;
+  IF NEW."point_source_high_water" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'point_source_high_water'); END IF;
+  IF NEW."projected_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'projected_at'); END IF;
+  IF NEW."projection_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'projection_version'); END IF;
+  IF NEW."quest_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_id'); END IF;
+  IF NEW."referral_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_points'); END IF;
+  IF NEW."score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'score'); END IF;
+  IF NEW."social_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'social_points'); END IF;
+  IF NEW."source_high_water" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_high_water'); END IF;
+  IF NEW."threshold_bonus_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'threshold_bonus_points'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quest_user_score_projections__presence" BEFORE INSERT OR UPDATE ON "rewards"."quest_user_score_projections" FOR EACH ROW EXECUTE FUNCTION "rewards"."quest_user_score_projections__presence"();
 
 -- quests (apps/api/src/point/schemas/quest.schema.ts#QuestSchema)
 CREATE TABLE "rewards"."quests" (
@@ -1150,6 +1742,106 @@ CREATE INDEX "quests__publication_status_1_start_date_1_end_date_1" ON "rewards"
 
 CREATE INDEX "quests__qa_marker_1" ON "rewards"."quests" ("qa_marker");
 
+CREATE FUNCTION "rewards"."quests__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."banner_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banner_en'); END IF;
+  IF NEW."banner_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banner_th'); END IF;
+  IF NEW."campaign_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'campaign_revision'); END IF;
+  IF NEW."card_banner_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'card_banner_en'); END IF;
+  IF NEW."card_banner_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'card_banner_th'); END IF;
+  IF NEW."config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'config_revision'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."description_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description_en'); END IF;
+  IF NEW."description_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description_th'); END IF;
+  IF NEW."end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date'); END IF;
+  IF NEW."facebook_page" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'facebook_page'); END IF;
+  IF NEW."facebook_post" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'facebook_post'); END IF;
+  IF NEW."legacy_payout_config_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_config_checksum'); END IF;
+  IF NEW."legacy_payout_reconciled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_reconciled_at'); END IF;
+  IF NEW."legacy_payout_reconciliation_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_reconciliation_status'); END IF;
+  IF NEW."legacy_payout_reconciliation_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_reconciliation_version'); END IF;
+  IF NEW."legacy_payout_resolution_command_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_resolution_command_key'); END IF;
+  IF NEW."legacy_payout_resolution_plan_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_resolution_plan_checksum'); END IF;
+  IF NEW."legacy_payout_resolution_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_resolution_started_at'); END IF;
+  IF NEW."legacy_rank_payout_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_rank_payout_completed_at'); END IF;
+  IF NEW."legacy_special_point_completed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_special_point_completed_at'); END IF;
+  IF NEW."line" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'line'); END IF;
+  IF NEW."media_attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'media_attempt_token'); END IF;
+  IF NEW."media_command_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'media_command_key'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."publication_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'publication_status'); END IF;
+  IF NEW."publish_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'publish_payload_hash'); END IF;
+  IF NEW."publish_request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'publish_request_key'); END IF;
+  IF NEW."published_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'published_at'); END IF;
+  IF NEW."published_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'published_by'); END IF;
+  IF NEW."qa_marker" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'qa_marker'); END IF;
+  IF NEW."quest_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_type'); END IF;
+  IF NEW."revision_created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_created_by'); END IF;
+  IF NEW."revision_number" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_number'); END IF;
+  IF NEW."revision_of" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_of'); END IF;
+  IF NEW."revision_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_payload_hash'); END IF;
+  IF NEW."revision_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_reason'); END IF;
+  IF NEW."revision_request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_request_key'); END IF;
+  IF NEW."revision_source_campaign_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_source_campaign_revision'); END IF;
+  IF NEW."revision_source_config_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision_source_config_revision'); END IF;
+  IF NEW."reward_distribution_delay_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_distribution_delay_days'); END IF;
+  IF NEW."reward_distribution_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_distribution_mode'); END IF;
+  IF NEW."reward_distribution_scheduled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_distribution_scheduled_at'); END IF;
+  IF NEW."reward_model" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_model'); END IF;
+  IF NEW."reward_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_status'); END IF;
+  IF NEW."start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."sub_banner_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sub_banner_en'); END IF;
+  IF NEW."sub_banner_right_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sub_banner_right_en'); END IF;
+  IF NEW."sub_banner_right_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sub_banner_right_th'); END IF;
+  IF NEW."sub_banner_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sub_banner_th'); END IF;
+  IF NEW."task_v2_state_frozen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_v2_state_frozen_at'); END IF;
+  IF NEW."task_v2_state_frozen_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_v2_state_frozen_reason'); END IF;
+  IF NEW."task_v2_state_frozen_revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_v2_state_frozen_revision'); END IF;
+  IF NEW."timezone" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'timezone'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quests__presence" BEFORE INSERT OR UPDATE ON "rewards"."quests" FOR EACH ROW EXECUTE FUNCTION "rewards"."quests__presence"();
+
+CREATE FUNCTION "rewards"."quests__rewards__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."rank" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rank'); END IF;
+  IF NEW."reward" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quests__rewards__presence" BEFORE INSERT OR UPDATE ON "rewards"."quests__rewards" FOR EACH ROW EXECUTE FUNCTION "rewards"."quests__rewards__presence"();
+
+CREATE FUNCTION "rewards"."quests__tasks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."action_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action_key'); END IF;
+  IF NEW."completion_rule" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completion_rule'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."extra_point" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'extra_point'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."notes" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'notes'); END IF;
+  IF NEW."offer" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."partner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_key'); END IF;
+  IF NEW."points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'points'); END IF;
+  IF NEW."sort_order" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sort_order'); END IF;
+  IF NEW."source_offer_remediation_required" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_offer_remediation_required'); END IF;
+  IF NEW."spend_scope" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'spend_scope'); END IF;
+  IF NEW."target_thb_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'target_thb_minor'); END IF;
+  IF NEW."task_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_key'); END IF;
+  IF NEW."task_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'task_type'); END IF;
+  IF NEW."wording" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wording'); END IF;
+  IF NEW."wording_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wording_en'); END IF;
+  IF NEW."wording_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wording_th'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "quests__tasks__presence" BEFORE INSERT OR UPDATE ON "rewards"."quests__tasks" FOR EACH ROW EXECUTE FUNCTION "rewards"."quests__tasks__presence"();
+
 -- rewarded_ad_permits (apps/api/src/ads/schemas/rewarded-ad-permit.schema.ts#RewardedAdPermitSchema)
 CREATE TABLE "rewards"."rewarded_ad_permits" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1179,6 +1871,24 @@ CREATE TABLE "rewards"."rewarded_ad_permits" (
 
 CREATE INDEX "rewarded_ad_permits__user_id_1_day_key_1_status_1" ON "rewards"."rewarded_ad_permits" ("user_id", "day_key", "status");
 
+CREATE FUNCTION "rewards"."rewarded_ad_permits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."boost_points" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'boost_points'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."day_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'day_key'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."permit_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'permit_id'); END IF;
+  IF NEW."placement_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'placement_id'); END IF;
+  IF NEW."point_idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'point_idempotency_key'); END IF;
+  IF NEW."ssv_transaction_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ssv_transaction_id'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "rewarded_ad_permits__presence" BEFORE INSERT OR UPDATE ON "rewards"."rewarded_ad_permits" FOR EACH ROW EXECUTE FUNCTION "rewards"."rewarded_ad_permits__presence"();
+
 -- socialrewards (apps/api/src/point/schemas/social-reward.schema.ts#SocialRewardSchema)
 CREATE TABLE "rewards"."socialrewards" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1203,3 +1913,17 @@ CREATE TABLE "rewards"."socialrewards" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "rewards"."socialrewards__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."legacy_payout_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_payout_key'); END IF;
+  IF NEW."reward_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reward_status'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "socialrewards__presence" BEFORE INSERT OR UPDATE ON "rewards"."socialrewards" FOR EACH ROW EXECUTE FUNCTION "rewards"."socialrewards__presence"();

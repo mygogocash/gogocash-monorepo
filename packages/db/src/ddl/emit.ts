@@ -16,12 +16,40 @@ import {
   presenceTest,
   translatePartialFilter,
   UnsupportedFilterError,
+  type ColumnKind,
   type FilterColumn,
 } from "./partial-filter.ts";
+import { presenceTrigger } from "./triggers.ts";
 
 export interface EmitOptions {
   /** The Postgres schema (domain) the table belongs to. */
   readonly schema: string;
+}
+
+/**
+ * Where one Mongo path lives, value-free: the table (parent or child), the
+ * name _null_present records for it, and its columns, all unquoted.
+ */
+export interface ColumnLayout {
+  readonly table: string;
+  /** Dotted contract segments; "*" is an array element. */
+  readonly mongoPath: string;
+  /** The last segment: the name the row's _null_present lists. */
+  readonly presenceName: string;
+  /**
+   * The presence-bearing column: the value or <f>_text, whose NULL means no
+   * value, or for an array kept in a child table its <f>_state, where
+   * 'missing' (not NULL) means absent.
+   */
+  readonly column: string;
+  readonly kind: ColumnKind;
+  readonly typeTag: string | null;
+  /** Set when presence lives in <f>_state rather than in _null_present. */
+  readonly state: string | null;
+  /** The json fidelity column holding the source value, when there is one. */
+  readonly fidelity: string | null;
+  /** Every column the path occupies, in table order. */
+  readonly columns: readonly string[];
 }
 
 export interface EmitResult {
@@ -30,7 +58,15 @@ export interface EmitResult {
   readonly deferred: string[];
   /** Every relation the SQL creates (table, child tables, indexes), in order. */
   readonly relations: string[];
+  /** Every declared path's columns, parent table first, then child tables. */
+  readonly layout: ColumnLayout[];
+  /** The §4.2 presence trigger of every table in `sql`, applied after it. */
+  readonly triggers: string;
+  /** Code-declared uniques deferred as [unique-not-live], by index name. */
+  readonly uniqueNotLive: string[];
 }
+
+type FieldLayout = Omit<ColumnLayout, "table">;
 
 const OBJECT_ID_CHECK = (column: string) =>
   `CHECK (${column} ~ '^[0-9a-f]{24}$')`;
@@ -241,14 +277,20 @@ function idKey(id: Field | undefined): IdKey {
 
 interface Built {
   readonly columns: string[];
-  readonly childTables: { readonly field: string; readonly body: string[] }[];
+  readonly childTables: {
+    readonly field: string;
+    readonly body: string[];
+    readonly layout: FieldLayout[];
+  }[];
   readonly byField: Map<string, Column>;
   readonly deferred: string[];
+  readonly layout: FieldLayout[];
 }
 
 function childTableBody(field: Field): {
   body: string[];
   deferred: string[];
+  layout: FieldLayout[];
 } {
   const deferred: string[] = [];
   const leaves = new Map<string, { path?: ContractPath; deeper: boolean }>();
@@ -269,6 +311,16 @@ function childTableBody(field: Field): {
     );
   }
   const columns: { name: string; sql: (column: string) => string }[] = [];
+  /** Each leaf's columns, as positions in `columns`, until names are allocated. */
+  const leafColumns: {
+    mongoPath: string;
+    presenceName: string;
+    kind: ColumnKind;
+    column: number;
+    typeTag: number | null;
+    fidelity: boolean;
+    all: number[];
+  }[] = [];
   const addLeaf = (
     name: string,
     path: ContractPath | undefined,
@@ -276,6 +328,25 @@ function childTableBody(field: Field): {
   ) => {
     const types = valueTypes(path);
     const money = isMoney(path);
+    const first = columns.length;
+    const record = (
+      kind: ColumnKind,
+      column: number,
+      typeTag: number | null,
+      fidelity = false,
+    ) =>
+      leafColumns.push({
+        mongoPath:
+          name === "value" && leaves.size === 0
+            ? `${field.name}.*`
+            : `${field.name}.*.${name}`,
+        presenceName: name === "value" && leaves.size === 0 ? "*" : name,
+        kind,
+        column,
+        typeTag,
+        fidelity,
+        all: columns.map((_, position) => position).slice(first),
+      });
     if (!deeper && path !== undefined && isMoneyText(path)) {
       if (types.length > 1)
         columns.push({ name: `${name}__t`, sql: () => "smallint" });
@@ -284,6 +355,12 @@ function childTableBody(field: Field): {
       deferred.push(
         moneyText(dotted(path), quoteIdent(`${name}_text`), quoteIdent(name)),
       );
+      const tagged = types.length > 1;
+      record(
+        tagged ? "tagged" : "scalar",
+        first + (tagged ? 1 : 0),
+        tagged ? first : null,
+      );
       return;
     }
     if (deeper || types.some((type) => SCALAR[type] === undefined)) {
@@ -291,6 +368,7 @@ function childTableBody(field: Field): {
       // fidelity here and #3026 picks its numeric column.
       if (money) deferred.push(moneyMixed(dotted(path!)));
       columns.push({ name: `${name}_ejson`, sql: () => "json" });
+      record("structured", first, null, true);
     } else if (types.length > 1 || path?.type_tag === true) {
       columns.push({ name: `${name}__t`, sql: () => "smallint" });
       columns.push({
@@ -300,11 +378,13 @@ function childTableBody(field: Field): {
             ? "numeric"
             : "text",
       });
+      record("tagged", first + 1, first);
     } else {
       columns.push({
         name,
         sql: (column) => scalarSql(types[0], money, column),
       });
+      record("scalar", first, null);
     }
   };
   // A scalar element is the value itself; an element with leaves is a
@@ -318,18 +398,29 @@ function childTableBody(field: Field): {
   }
   const take = nameAllocator();
   for (const reserved of CHILD_RESERVED) take(reserved);
+  const names = columns.map(({ name }) => take(name));
   const body = [
     '  parent_id text COLLATE "C" NOT NULL',
     "  ordinal integer NOT NULL",
-    ...columns.map(({ name, sql }) => {
-      const column = quoteIdent(take(name));
+    ...columns.map(({ sql }, position) => {
+      const column = quoteIdent(names[position]!);
       return `  ${column} ${sql(column)}`;
     }),
     "  _null_present text[] NOT NULL DEFAULT '{}'",
     "  _extra_ejson json",
     "  PRIMARY KEY (parent_id, ordinal)",
   ];
-  return { body, deferred };
+  const layout = leafColumns.map((leaf) => ({
+    mongoPath: leaf.mongoPath,
+    presenceName: leaf.presenceName,
+    column: names[leaf.column]!,
+    kind: leaf.kind,
+    typeTag: leaf.typeTag === null ? null : names[leaf.typeTag]!,
+    state: null,
+    fidelity: leaf.fidelity ? names[leaf.column]! : null,
+    columns: leaf.all.map((position) => names[position]!),
+  }));
+  return { body, deferred, layout };
 }
 
 function buildFields(
@@ -343,17 +434,40 @@ function buildFields(
     childTables: [],
     byField: new Map(),
     deferred: [],
+    layout: [],
   };
+  const lay = (
+    field: Field,
+    entry: Omit<FieldLayout, "mongoPath" | "presenceName">,
+  ) =>
+    out.layout.push({
+      mongoPath: field.name,
+      presenceName: field.name,
+      ...entry,
+    });
 
   for (const field of fields) {
     const shape = shapeOf(field);
     const types = valueTypes(field.path);
     if (shape.kind === "money-array") {
-      const state = quoteIdent(take(`${field.name}_state`));
+      const stateName = take(`${field.name}_state`);
+      const state = quoteIdent(stateName);
       out.columns.push(`${state} text ${STATE_CHECK(state)}`);
       const child = childTableBody(field);
-      out.childTables.push({ field: field.name, body: child.body });
+      out.childTables.push({
+        field: field.name,
+        body: child.body,
+        layout: child.layout,
+      });
       out.deferred.push(...child.deferred);
+      lay(field, {
+        column: stateName,
+        kind: "array",
+        typeTag: null,
+        state: stateName,
+        fidelity: null,
+        columns: [stateName],
+      });
       out.byField.set(field.name, {
         filter: {
           column: state,
@@ -369,9 +483,13 @@ function buildFields(
       continue;
     }
     if (shape.kind === "structured") {
-      const ejson = quoteIdent(take(`${field.name}_ejson`));
-      const value = quoteIdent(take(field.name));
-      const state = quoteIdent(take(`${field.name}_state`));
+      const ejsonName = take(`${field.name}_ejson`);
+      const valueName = take(field.name);
+      const stateName = take(`${field.name}_state`);
+      const physical = [ejsonName, valueName, stateName];
+      const ejson = quoteIdent(ejsonName);
+      const value = quoteIdent(valueName);
+      const state = quoteIdent(stateName);
       out.columns.push(`${ejson} json`, `${value} jsonb`);
       out.columns.push(`${state} text ${STATE_CHECK(state)}`);
       if (isMoney(field.path)) out.deferred.push(moneyMixed(field.name));
@@ -387,7 +505,9 @@ function buildFields(
           );
           continue;
         }
-        const copy = quoteIdent(take(path.segments.join("__")));
+        const copyName = take(path.segments.join("__"));
+        physical.push(copyName);
+        const copy = quoteIdent(copyName);
         out.columns.push(`${copy} numeric`);
         out.deferred.push(
           `[money-subdocument] money ${dotted(path)}: copied to ${copy} numeric; which column is authoritative is decided in #3026`,
@@ -415,13 +535,31 @@ function buildFields(
         shape,
         wideKey: true,
       });
+      lay(field, {
+        column: valueName,
+        kind: shape.array ? "array" : "structured",
+        typeTag: null,
+        state: stateName,
+        fidelity: ejsonName,
+        columns: physical,
+      });
       continue;
     }
     if (field.path !== undefined && isMoneyText(field.path)) {
-      const tag =
-        types.length > 1 ? quoteIdent(take(`${field.name}__t`)) : null;
-      const text = quoteIdent(take(`${field.name}_text`));
-      const value = quoteIdent(take(field.name));
+      const tagName = types.length > 1 ? take(`${field.name}__t`) : null;
+      const textName = take(`${field.name}_text`);
+      const valueName = take(field.name);
+      const tag = tagName === null ? null : quoteIdent(tagName);
+      const text = quoteIdent(textName);
+      const value = quoteIdent(valueName);
+      lay(field, {
+        column: textName,
+        kind: tag === null ? "scalar" : "tagged",
+        typeTag: tagName,
+        state: null,
+        fidelity: null,
+        columns: [...(tagName === null ? [] : [tagName]), textName, valueName],
+      });
       if (tag !== null) out.columns.push(`${tag} smallint`);
       out.columns.push(`${text} text`, `${value} ${moneyNumeric(field.path)}`);
       out.deferred.push(moneyText(field.name, text, value));
@@ -439,8 +577,18 @@ function buildFields(
       continue;
     }
     if (shape.kind === "tagged") {
-      const tag = quoteIdent(take(`${field.name}__t`));
-      const value = quoteIdent(take(field.name));
+      const tagName = take(`${field.name}__t`);
+      const valueName = take(field.name);
+      const tag = quoteIdent(tagName);
+      const value = quoteIdent(valueName);
+      lay(field, {
+        column: valueName,
+        kind: "tagged",
+        typeTag: tagName,
+        state: null,
+        fidelity: null,
+        columns: [tagName, valueName],
+      });
       out.columns.push(`${tag} smallint`);
       out.columns.push(`${value} ${shape.numeric ? "numeric" : "text"}`);
       out.byField.set(field.name, {
@@ -456,7 +604,16 @@ function buildFields(
       });
       continue;
     }
-    const value = quoteIdent(take(field.name));
+    const valueName = take(field.name);
+    const value = quoteIdent(valueName);
+    lay(field, {
+      column: valueName,
+      kind: "scalar",
+      typeTag: null,
+      state: null,
+      fidelity: null,
+      columns: [valueName],
+    });
     const money = field.path?.money !== null && field.path?.money !== undefined;
     out.columns.push(`${value} ${scalarSql(shape.type, money, value)}`);
     out.byField.set(field.name, {
@@ -493,12 +650,14 @@ interface IndexContext {
   readonly relation: (name: string) => string;
 }
 
-function columnFor(context: IndexContext, field: string): Column | undefined {
+type ColumnContext = Pick<IndexContext, "columns" | "id">;
+
+function columnFor(context: ColumnContext, field: string): Column | undefined {
   if (field === "_id") return context.id.filter ?? undefined;
   return context.columns.get(field);
 }
 
-function filterColumnFor(context: IndexContext) {
+function filterColumnFor(context: ColumnContext) {
   return (field: string): FilterColumn => {
     if (field.includes(".")) {
       throw new UnsupportedFilterError(
@@ -522,7 +681,7 @@ function filterColumnFor(context: IndexContext) {
 function emitIndex(
   index: ContractIndex,
   context: IndexContext,
-): { sql?: string; deferred: string[] } {
+): { sql?: string; deferred: string[]; uniqueNotLive?: true } {
   const deferred: string[] = [];
   const defer = (line: string) => ({ deferred: [...deferred, line] });
   const label = `index ${index.name}`;
@@ -609,9 +768,12 @@ function emitIndex(
 
   if (index.unique) {
     if (index.source !== "live") {
-      return defer(
-        `[unique-not-live] unique ${index.name}: not live-confirmed, so not enforced while Mongo owns the table (§4.1)`,
-      );
+      return {
+        ...defer(
+          `[unique-not-live] unique ${index.name}: not live-confirmed, so not enforced while Mongo owns the table (§4.1)`,
+        ),
+        uniqueNotLive: true,
+      };
     }
     if (keyColumns.some((column) => column.shape.kind === "structured")) {
       return defer(
@@ -723,28 +885,12 @@ function dedupeIndexes(indexes: readonly ContractIndex[]): {
   return { kept, conflicts };
 }
 
-export function emitContract(
-  contract: Contract,
-  options: EmitOptions,
-): EmitResult {
-  const collection = contract.namespace.collection;
-  if (contract.collection_disposition === "exclude-ephemeral") {
-    return {
-      sql: "",
-      deferred: [
-        `[exclude-ephemeral] collection ${collection}: excluded, no table (plan §3)`,
-      ],
-      relations: [],
-    };
-  }
-  const relation = nameAllocator();
-  const relations: string[] = [];
-  const allocate = (name: string) => {
-    const allocated = relation(name);
-    relations.push(allocated);
-    return allocated;
-  };
-  const table = allocate(collection);
+/** The table's columns, named in one table-wide pass (shared by every caller). */
+function prepare(contract: Contract): {
+  readonly id: IdKey;
+  readonly ttl: boolean;
+  readonly built: Built;
+} {
   const fields = fieldsOf(contract);
   const id = idKey(fields.find((field) => field.name === "_id"));
   const ttl = contract.indexes.some(
@@ -759,6 +905,51 @@ export function emitContract(
     fields.filter((field) => field.name !== "_id"),
     reserved,
   );
+  return { id, ttl, built };
+}
+
+/**
+ * Translates one partialFilterExpression against the contract's own columns,
+ * exactly as the emitter resolves them, without the index rules that may defer
+ * the index first. Throws UnsupportedFilterError for anything not exact.
+ */
+export function translateIndexFilter(
+  contract: Contract,
+  filter: Record<string, unknown>,
+): string {
+  const { id, built } = prepare(contract);
+  return translatePartialFilter(
+    filter,
+    filterColumnFor({ columns: built.byField, id }),
+  );
+}
+
+export function emitContract(
+  contract: Contract,
+  options: EmitOptions,
+): EmitResult {
+  const collection = contract.namespace.collection;
+  if (contract.collection_disposition === "exclude-ephemeral") {
+    return {
+      sql: "",
+      deferred: [
+        `[exclude-ephemeral] collection ${collection}: excluded, no table (plan §3)`,
+      ],
+      relations: [],
+      layout: [],
+      triggers: "",
+      uniqueNotLive: [],
+    };
+  }
+  const relation = nameAllocator();
+  const relations: string[] = [];
+  const allocate = (name: string) => {
+    const allocated = relation(name);
+    relations.push(allocated);
+    return allocated;
+  };
+  const table = allocate(collection);
+  const { id, ttl, built } = prepare(contract);
 
   const deferred: string[] = [];
   if (contract.collection_disposition === "unknown") {
@@ -806,8 +997,25 @@ export function emitContract(
       ");",
     ].join("\n"),
   ];
+  const layout: ColumnLayout[] = [
+    {
+      table,
+      mongoPath: "_id",
+      presenceName: "_id",
+      column: "id",
+      kind: id.primaryKey === null ? "scalar" : "tagged",
+      typeTag: id.primaryKey === null ? null : "id__t",
+      state: null,
+      fidelity: null,
+      columns: id.primaryKey === null ? ["id"] : ["id__t", "id"],
+    },
+    ...built.layout.map((entry) => ({ table, ...entry })),
+  ];
+  const tables = [table];
   for (const child of built.childTables) {
     const name = allocate(`${table}__${child.field}`);
+    tables.push(name);
+    layout.push(...child.layout.map((entry) => ({ table: name, ...entry })));
     statements.push(
       [`CREATE TABLE ${target(name)} (`, child.body.join(",\n"), ");"].join(
         "\n",
@@ -824,13 +1032,33 @@ export function emitContract(
   };
   const { kept, conflicts } = dedupeIndexes(contract.indexes);
   deferred.push(...conflicts);
+  const uniqueNotLive: string[] = [];
   for (const index of kept) {
     if (index.name === "_id_") continue;
     if (index.expireAfterSeconds !== undefined)
       deferred.push(ttlLine(index, context));
     const result = emitIndex(index, context);
     if (result.sql) statements.push(result.sql);
+    if (result.uniqueNotLive) uniqueNotLive.push(index.name);
     deferred.push(...result.deferred);
   }
-  return { sql: `${statements.join("\n\n")}\n`, deferred, relations };
+  // Named last, so every table and index keeps the name it had before the
+  // triggers existed; functions are not relations, so they stay out of
+  // `relations`.
+  const triggers = tables.map((name) =>
+    presenceTrigger({
+      schema: options.schema,
+      table: name,
+      name: relation(`${name}__presence`),
+      layout,
+    }),
+  );
+  return {
+    sql: `${statements.join("\n\n")}\n`,
+    deferred,
+    relations,
+    layout,
+    triggers: `${triggers.join("\n\n")}\n`,
+    uniqueNotLive,
+  };
 }

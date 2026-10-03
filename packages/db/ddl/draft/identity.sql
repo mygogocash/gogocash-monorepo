@@ -56,6 +56,24 @@ CREATE INDEX "admin_activity_events__occurred_at_1" ON "identity"."admin_activit
 
 CREATE INDEX "admin_activity_events__ttl_admin_activity_read_event" ON "identity"."admin_activity_events" ("expire_at") WHERE ("expire_at" IS NOT NULL OR 'expire_at' = ANY(_null_present));
 
+CREATE FUNCTION "identity"."admin_activity_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."access_kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'access_kind'); END IF;
+  IF NEW."action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action'); END IF;
+  IF NEW."actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_id'); END IF;
+  IF NEW."actor_label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_label'); END IF;
+  IF NEW."actor_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_type'); END IF;
+  IF NEW."entity_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'entity_id'); END IF;
+  IF NEW."entity_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'entity_type'); END IF;
+  IF NEW."expire_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expire_at'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."summary" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'summary'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_activity_events__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_activity_events" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_activity_events__presence"();
+
 -- admin_invite_states (apps/api/src/admin/schemas/admin-invite-state.schema.ts#AdminInviteStateSchema)
 CREATE TABLE "identity"."admin_invite_states" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -75,6 +93,20 @@ CREATE TABLE "identity"."admin_invite_states" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "identity"."admin_invite_states__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."activeTokenHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'activeTokenHash'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."leaseExpiresAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'leaseExpiresAt'); END IF;
+  IF NEW."leaseOwner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'leaseOwner'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_invite_states__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_invite_states" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_invite_states__presence"();
+
 -- admin_notification_reads (apps/api/src/admin/notifications/schemas/admin-notification-read.schema.ts#AdminNotificationReadSchema)
 CREATE TABLE "identity"."admin_notification_reads" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -92,6 +124,19 @@ CREATE TABLE "identity"."admin_notification_reads" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "identity"."admin_notification_reads__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."item_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'item_key'); END IF;
+  IF NEW."read_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'read_at'); END IF;
+  IF NEW."read_by_admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'read_by_admin_id'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_notification_reads__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_notification_reads" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_notification_reads__presence"();
 
 -- admin_refresh_chains (apps/api/src/admin/session/schemas/admin-refresh-chain.schema.ts#AdminRefreshChainSchema)
 CREATE TABLE "identity"."admin_refresh_chains" (
@@ -122,6 +167,22 @@ CREATE INDEX "admin_refresh_chains__admin_id_1" ON "identity"."admin_refresh_cha
 
 CREATE INDEX "admin_refresh_chains__expires_at_1" ON "identity"."admin_refresh_chains" ("expires_at");
 
+CREATE FUNCTION "identity"."admin_refresh_chains__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."chain_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'chain_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."current_jti" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'current_jti'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."revoked_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revoked_at'); END IF;
+  IF NEW."session_channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'session_channel'); END IF;
+  IF NEW."session_generation" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'session_generation'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_refresh_chains__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_refresh_chains" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_refresh_chains__presence"();
+
 -- admin_regions (apps/api/src/admin/scope/admin-region.schema.ts#AdminRegionSchema)
 CREATE TABLE "identity"."admin_regions" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -141,6 +202,18 @@ CREATE TABLE "identity"."admin_regions" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "identity"."admin_regions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'label'); END IF;
+  IF NEW."slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slug'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_regions__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_regions" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_regions__presence"();
 
 -- admin_roles (apps/api/src/admin/roles/admin-role.schema.ts#AdminRoleRecordSchema)
 CREATE TABLE "identity"."admin_roles" (
@@ -164,6 +237,20 @@ CREATE TABLE "identity"."admin_roles" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "identity"."admin_roles__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'label'); END IF;
+  IF NEW."roleId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'roleId'); END IF;
+  IF NEW."system" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'system'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_roles__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_roles" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_roles__presence"();
+
 -- admin_security_locks (raw-only: no model, disposition unknown)
 CREATE TABLE "identity"."admin_security_locks" (
   id__t smallint NOT NULL,
@@ -177,6 +264,13 @@ CREATE TABLE "identity"."admin_security_locks" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "identity"."admin_security_locks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_security_locks__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_security_locks" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_security_locks__presence"();
 
 -- admintokens (apps/api/src/admin/schemas/admin-token.schema.ts#AdminTokenSchema)
 CREATE TABLE "identity"."admintokens" (
@@ -214,6 +308,23 @@ CREATE INDEX "admintokens__email_1" ON "identity"."admintokens" ("email");
 
 CREATE INDEX "admintokens__expiresAt_1" ON "identity"."admintokens" ("expiresAt");
 
+CREATE FUNCTION "identity"."admintokens__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."expiresAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expiresAt'); END IF;
+  IF NEW."purpose" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purpose'); END IF;
+  IF NEW."role" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'role'); END IF;
+  IF NEW."sessionVersion" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sessionVersion'); END IF;
+  IF NEW."tokenHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tokenHash'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."usedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'usedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admintokens__presence" BEFORE INSERT OR UPDATE ON "identity"."admintokens" FOR EACH ROW EXECUTE FUNCTION "identity"."admintokens__presence"();
+
 -- data-export-request (apps/api/src/pdpa/schemas/data-export-request.schema.ts#DataExportRequestSchema)
 CREATE TABLE "identity"."data-export-request" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -243,6 +354,20 @@ CREATE INDEX "data-export-request__userId_1" ON "identity"."data-export-request"
 
 CREATE INDEX "data-export-request__userId_1_requestedAt_-1" ON "identity"."data-export-request" ("userId", "requestedAt" DESC);
 
+CREATE FUNCTION "identity"."data-export-request__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delivery" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delivery'); END IF;
+  IF NEW."requestedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'requestedAt'); END IF;
+  IF NEW."sizeBytes" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sizeBytes'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "data-export-request__presence" BEFORE INSERT OR UPDATE ON "identity"."data-export-request" FOR EACH ROW EXECUTE FUNCTION "identity"."data-export-request__presence"();
+
 -- emailotpverifications (apps/api/src/auth/schemas/email-otp.schema.ts#EmailOtpVerificationSchema)
 CREATE TABLE "identity"."emailotpverifications" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -269,6 +394,23 @@ CREATE TABLE "identity"."emailotpverifications" (
 );
 
 CREATE INDEX "emailotpverifications__expiresAt_1" ON "identity"."emailotpverifications" ("expiresAt");
+
+CREATE FUNCTION "identity"."emailotpverifications__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."expiresAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expiresAt'); END IF;
+  IF NEW."failedTotal" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'failedTotal'); END IF;
+  IF NEW."lockedUntil" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lockedUntil'); END IF;
+  IF NEW."otpHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'otpHash'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."verified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verified'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "emailotpverifications__presence" BEFORE INSERT OR UPDATE ON "identity"."emailotpverifications" FOR EACH ROW EXECUTE FUNCTION "identity"."emailotpverifications__presence"();
 
 -- gogopass_billing_events (apps/api/src/customer-billing/schemas/gogopass-billing-ledger.schema.ts#GoGoPassBillingEventSchema)
 CREATE TABLE "identity"."gogopass_billing_events" (
@@ -313,6 +455,36 @@ CREATE INDEX "gogopass_billing_events__gogopass_billing_app_user" ON "identity".
 
 CREATE INDEX "gogopass_billing_events__gogopass_billing_reconciliation" ON "identity"."gogopass_billing_events" ("event_type", "expires_at", id);
 
+CREATE FUNCTION "identity"."gogopass_billing_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."app_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'app_user_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."environment" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'environment'); END IF;
+  IF NEW."event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_id'); END IF;
+  IF NEW."event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_type'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."is_family_share" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_family_share'); END IF;
+  IF NEW."new_product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'new_product_id'); END IF;
+  IF NEW."observed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'observed_at'); END IF;
+  IF NEW."original_transaction_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_transaction_id'); END IF;
+  IF NEW."period_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'period_type'); END IF;
+  IF NEW."price_minor" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'price_minor'); END IF;
+  IF NEW."product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'product_id'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."provider_event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_event_type'); END IF;
+  IF NEW."purchased_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purchased_at'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."received_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'received_at'); END IF;
+  IF NEW."store" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'store'); END IF;
+  IF NEW."store_transaction_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'store_transaction_id'); END IF;
+  IF NEW."verification" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verification'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogopass_billing_events__presence" BEFORE INSERT OR UPDATE ON "identity"."gogopass_billing_events" FOR EACH ROW EXECUTE FUNCTION "identity"."gogopass_billing_events__presence"();
+
 -- gogopass_enrollment_permits (apps/api/src/customer-billing/schemas/gogopass-enrollment-permit.schema.ts#GoGoPassEnrollmentPermitSchema)
 CREATE TABLE "identity"."gogopass_enrollment_permits" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -350,6 +522,26 @@ CREATE INDEX "gogopass_enrollment_permits__gogopass_permit_status_expiry" ON "id
 
 CREATE INDEX "gogopass_enrollment_permits__gogopass_purchase_started_7b704892" ON "identity"."gogopass_enrollment_permits" ("status", "purchase_started_at", id);
 
+CREATE FUNCTION "identity"."gogopass_enrollment_permits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."activated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'activated_at'); END IF;
+  IF NEW."app_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'app_user_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."last_provider_inactive_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_provider_inactive_at'); END IF;
+  IF NEW."last_provider_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_provider_status'); END IF;
+  IF NEW."provider_inactive_observations" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_inactive_observations'); END IF;
+  IF NEW."purchase_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purchase_started_at'); END IF;
+  IF NEW."reservation_attempt_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reservation_attempt_id'); END IF;
+  IF NEW."reserved_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reserved_until'); END IF;
+  IF NEW."slot" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slot'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogopass_enrollment_permits__presence" BEFORE INSERT OR UPDATE ON "identity"."gogopass_enrollment_permits" FOR EACH ROW EXECUTE FUNCTION "identity"."gogopass_enrollment_permits__presence"();
+
 -- gogopass_purchase_attempts (raw-only: no model, disposition unknown)
 CREATE TABLE "identity"."gogopass_purchase_attempts" (
   id__t smallint NOT NULL,
@@ -364,6 +556,13 @@ CREATE TABLE "identity"."gogopass_purchase_attempts" (
   PRIMARY KEY (id__t, id)
 );
 
+CREATE FUNCTION "identity"."gogopass_purchase_attempts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogopass_purchase_attempts__presence" BEFORE INSERT OR UPDATE ON "identity"."gogopass_purchase_attempts" FOR EACH ROW EXECUTE FUNCTION "identity"."gogopass_purchase_attempts__presence"();
+
 -- gogopass_trial_waiver_claims (raw-only: no model, disposition unknown)
 CREATE TABLE "identity"."gogopass_trial_waiver_claims" (
   id__t smallint NOT NULL,
@@ -377,6 +576,13 @@ CREATE TABLE "identity"."gogopass_trial_waiver_claims" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "identity"."gogopass_trial_waiver_claims__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogopass_trial_waiver_claims__presence" BEFORE INSERT OR UPDATE ON "identity"."gogopass_trial_waiver_claims" FOR EACH ROW EXECUTE FUNCTION "identity"."gogopass_trial_waiver_claims__presence"();
 
 -- memberships (apps/api/src/admin/membership/schemas/membership.schema.ts#MembershipSchema)
 CREATE TABLE "identity"."memberships" (
@@ -423,6 +629,41 @@ CREATE TABLE "identity"."memberships" (
 
 CREATE INDEX "memberships__gogopass_revenuecat_refresh" ON "identity"."memberships" ("source", "provider_environment", "provider_entitlement_id", "provider_product_id", "last_verified_at", id) WHERE "source" = 'revenuecat' AND "provider_app_user_id" IS NOT NULL;
 
+CREATE FUNCTION "identity"."memberships__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."benefits_terminated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'benefits_terminated_at'); END IF;
+  IF NEW."cancellation_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancellation_reason'); END IF;
+  IF NEW."cancelled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancelled_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date'); END IF;
+  IF NEW."last_verified_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_verified_at'); END IF;
+  IF NEW."original_purchase_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_purchase_at'); END IF;
+  IF NEW."provider_app_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_app_user_id'); END IF;
+  IF NEW."provider_entitlement_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_entitlement_id'); END IF;
+  IF NEW."provider_environment" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_environment'); END IF;
+  IF NEW."provider_management_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_management_url'); END IF;
+  IF NEW."provider_observed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_observed_at'); END IF;
+  IF NEW."provider_pending_change_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_pending_change_at'); END IF;
+  IF NEW."provider_pending_product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_pending_product_id'); END IF;
+  IF NEW."provider_period_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_period_type'); END IF;
+  IF NEW."provider_product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_product_id'); END IF;
+  IF NEW."provider_snapshot_sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_snapshot_sha256'); END IF;
+  IF NEW."provider_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_status'); END IF;
+  IF NEW."provider_store" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_store'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."tier_assignment_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tier_assignment_started_at'); END IF;
+  IF NEW."tier_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tier_id'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  IF NEW."will_renew" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'will_renew'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "memberships__presence" BEFORE INSERT OR UPDATE ON "identity"."memberships" FOR EACH ROW EXECUTE FUNCTION "identity"."memberships__presence"();
+
 -- membershiptiers (apps/api/src/admin/membership/schemas/membership-tier.schema.ts#MembershipTierSchema)
 CREATE TABLE "identity"."membershiptiers" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -450,6 +691,22 @@ CREATE TABLE "identity"."membershiptiers" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "identity"."membershiptiers__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."cashback_bonus_percent" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cashback_bonus_percent'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."is_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_active'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."price" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'price'); END IF;
+  IF NEW."sort_order" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sort_order'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "membershiptiers__presence" BEFORE INSERT OR UPDATE ON "identity"."membershiptiers" FOR EACH ROW EXECUTE FUNCTION "identity"."membershiptiers__presence"();
+
 -- mobileauthhandoffs (apps/api/src/auth/schemas/mobile-auth-handoff.schema.ts#MobileAuthHandoffSchema)
 CREATE TABLE "identity"."mobileauthhandoffs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -476,6 +733,20 @@ CREATE TABLE "identity"."mobileauthhandoffs" (
 CREATE INDEX "mobileauthhandoffs__createdAt_1" ON "identity"."mobileauthhandoffs" ("createdAt");
 
 CREATE INDEX "mobileauthhandoffs__state_hash_1" ON "identity"."mobileauthhandoffs" ("state_hash");
+
+CREATE FUNCTION "identity"."mobileauthhandoffs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."code_challenge" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code_challenge'); END IF;
+  IF NEW."code_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code_hash'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."state_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'state_hash'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "mobileauthhandoffs__presence" BEFORE INSERT OR UPDATE ON "identity"."mobileauthhandoffs" FOR EACH ROW EXECUTE FUNCTION "identity"."mobileauthhandoffs__presence"();
 
 -- mycashbackclaimotps (apps/api/src/user/schemas/mycashback-claim-otp.schema.ts#MyCashbackClaimOtpSchema)
 CREATE TABLE "identity"."mycashbackclaimotps" (
@@ -512,6 +783,24 @@ CREATE TABLE "identity"."mycashbackclaimotps" (
 
 CREATE INDEX "mycashbackclaimotps__userId_1" ON "identity"."mycashbackclaimotps" ("userId");
 
+CREATE FUNCTION "identity"."mycashbackclaimotps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."channel" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'channel'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."deliveryEmail" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deliveryEmail'); END IF;
+  IF NEW."expiresAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expiresAt'); END IF;
+  IF NEW."otpHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'otpHash'); END IF;
+  IF NEW."target" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'target'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."verified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verified'); END IF;
+  IF NEW."verifiedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verifiedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "mycashbackclaimotps__presence" BEFORE INSERT OR UPDATE ON "identity"."mycashbackclaimotps" FOR EACH ROW EXECUTE FUNCTION "identity"."mycashbackclaimotps__presence"();
+
 -- pdpa-consent (apps/api/src/pdpa/schemas/pdpa-consent.schema.ts#PdpaConsentSchema)
 CREATE TABLE "identity"."pdpa-consent" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -546,6 +835,20 @@ CREATE INDEX "pdpa-consent__userId_1" ON "identity"."pdpa-consent" ("userId");
 
 CREATE INDEX "pdpa-consent__userId_1_method_1_createdAt_-1" ON "identity"."pdpa-consent" ("userId", "method", "createdAt" DESC);
 
+CREATE FUNCTION "identity"."pdpa-consent__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."consentId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consentId'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."locale" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'locale'); END IF;
+  IF NEW."method" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'method'); END IF;
+  IF NEW."policyVersion" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'policyVersion'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "pdpa-consent__presence" BEFORE INSERT OR UPDATE ON "identity"."pdpa-consent" FOR EACH ROW EXECUTE FUNCTION "identity"."pdpa-consent__presence"();
+
 -- play_integrity_challenges (apps/api/src/play-integrity/schemas/play-integrity-challenge.schema.ts#PlayIntegrityChallengeSchema)
 CREATE TABLE "identity"."play_integrity_challenges" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -574,6 +877,22 @@ CREATE TABLE "identity"."play_integrity_challenges" (
 CREATE INDEX "play_integrity_challenges__play_integrity_challenge_user" ON "identity"."play_integrity_challenges" ("user_id");
 
 CREATE INDEX "play_integrity_challenges__ttl_play_integrity_challeng_c3984050" ON "identity"."play_integrity_challenges" ("expires_at");
+
+CREATE FUNCTION "identity"."play_integrity_challenges__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action'); END IF;
+  IF NEW."consumed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consumed_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."nonce_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'nonce_hash'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "play_integrity_challenges__presence" BEFORE INSERT OR UPDATE ON "identity"."play_integrity_challenges" FOR EACH ROW EXECUTE FUNCTION "identity"."play_integrity_challenges__presence"();
 
 -- play_integrity_verdicts (apps/api/src/play-integrity/schemas/play-integrity-verdict.schema.ts#PlayIntegrityVerdictSchema)
 CREATE TABLE "identity"."play_integrity_verdicts" (
@@ -618,6 +937,25 @@ CREATE INDEX "play_integrity_verdicts__play_integrity_verdict_user_created" ON "
 
 CREATE INDEX "play_integrity_verdicts__ttl_play_integrity_verdict_expires_at" ON "identity"."play_integrity_verdicts" ("expires_at");
 
+CREATE FUNCTION "identity"."play_integrity_verdicts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'action'); END IF;
+  IF NEW."blocked" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'blocked'); END IF;
+  IF NEW."client_error_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'client_error_code'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."decode_ms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'decode_ms'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mode'); END IF;
+  IF NEW."outcome" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'outcome'); END IF;
+  IF NEW."remediation" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'remediation'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "play_integrity_verdicts__presence" BEFORE INSERT OR UPDATE ON "identity"."play_integrity_verdicts" FOR EACH ROW EXECUTE FUNCTION "identity"."play_integrity_verdicts__presence"();
+
 -- product_access (apps/api/src/product-access/schemas/product-access.schema.ts#ProductAccessSchema)
 CREATE TABLE "identity"."product_access" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -635,6 +973,19 @@ CREATE TABLE "identity"."product_access" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "identity"."product_access__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mode'); END IF;
+  IF NEW."product" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'product'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "product_access__presence" BEFORE INSERT OR UPDATE ON "identity"."product_access" FOR EACH ROW EXECUTE FUNCTION "identity"."product_access__presence"();
 
 -- product_access_grants (apps/api/src/product-access/schemas/product-access-grant.schema.ts#ProductAccessGrantSchema)
 CREATE TABLE "identity"."product_access_grants" (
@@ -656,6 +1007,19 @@ CREATE TABLE "identity"."product_access_grants" (
 
 CREATE INDEX "product_access_grants__user_id_1" ON "identity"."product_access_grants" ("user_id");
 
+CREATE FUNCTION "identity"."product_access_grants__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."granted_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'granted_by'); END IF;
+  IF NEW."product" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'product'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "product_access_grants__presence" BEFORE INSERT OR UPDATE ON "identity"."product_access_grants" FOR EACH ROW EXECUTE FUNCTION "identity"."product_access_grants__presence"();
+
 -- rate_limit_hits (raw-only: no model, disposition unknown)
 CREATE TABLE "identity"."rate_limit_hits" (
   id__t smallint NOT NULL,
@@ -669,6 +1033,13 @@ CREATE TABLE "identity"."rate_limit_hits" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "identity"."rate_limit_hits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "rate_limit_hits__presence" BEFORE INSERT OR UPDATE ON "identity"."rate_limit_hits" FOR EACH ROW EXECUTE FUNCTION "identity"."rate_limit_hits__presence"();
 
 -- revenuecat_webhook_inbox (apps/api/src/customer-billing/schemas/revenuecat-webhook-inbox.schema.ts#RevenueCatWebhookInboxSchema)
 CREATE TABLE "identity"."revenuecat_webhook_inbox" (
@@ -694,6 +1065,25 @@ CREATE TABLE "identity"."revenuecat_webhook_inbox" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "identity"."revenuecat_webhook_inbox__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."body_sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'body_sha256'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_id'); END IF;
+  IF NEW."event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_type'); END IF;
+  IF NEW."failure_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'failure_code'); END IF;
+  IF NEW."processed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'processed_at'); END IF;
+  IF NEW."processing_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'processing_expires_at'); END IF;
+  IF NEW."processing_lease_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'processing_lease_id'); END IF;
+  IF NEW."processing_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'processing_started_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "revenuecat_webhook_inbox__presence" BEFORE INSERT OR UPDATE ON "identity"."revenuecat_webhook_inbox" FOR EACH ROW EXECUTE FUNCTION "identity"."revenuecat_webhook_inbox__presence"();
+
 -- siwenonces (apps/api/src/auth/schemas/siwe-nonce.schema.ts#SiweNonceSchema)
 CREATE TABLE "identity"."siwenonces" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -715,6 +1105,18 @@ CREATE TABLE "identity"."siwenonces" (
 CREATE INDEX "siwenonces__address_1" ON "identity"."siwenonces" ("address");
 
 CREATE INDEX "siwenonces__createdAt_1" ON "identity"."siwenonces" ("createdAt");
+
+CREATE FUNCTION "identity"."siwenonces__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'address'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."nonce" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'nonce'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "siwenonces__presence" BEFORE INSERT OR UPDATE ON "identity"."siwenonces" FOR EACH ROW EXECUTE FUNCTION "identity"."siwenonces__presence"();
 
 -- subscriptionplans (apps/api/src/admin/subscriptions/schemas/subscription-plan.schema.ts#SubscriptionPlanSchema)
 CREATE TABLE "identity"."subscriptionplans" (
@@ -742,6 +1144,23 @@ CREATE TABLE "identity"."subscriptionplans" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "identity"."subscriptionplans__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."billing_cycle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'billing_cycle'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."is_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_active'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."price" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'price'); END IF;
+  IF NEW."trial_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'trial_days'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "subscriptionplans__presence" BEFORE INSERT OR UPDATE ON "identity"."subscriptionplans" FOR EACH ROW EXECUTE FUNCTION "identity"."subscriptionplans__presence"();
 
 -- subscriptions (apps/api/src/admin/subscriptions/schemas/subscription.schema.ts#SubscriptionSchema)
 CREATE TABLE "identity"."subscriptions" (
@@ -771,6 +1190,21 @@ CREATE TABLE "identity"."subscriptions" (
 
 CREATE INDEX "subscriptions__user_id_1" ON "identity"."subscriptions" ("user_id");
 
+CREATE FUNCTION "identity"."subscriptions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."cancelled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancelled_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."current_period_end" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'current_period_end'); END IF;
+  IF NEW."current_period_start" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'current_period_start'); END IF;
+  IF NEW."paused_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'paused_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "subscriptions__presence" BEFORE INSERT OR UPDATE ON "identity"."subscriptions" FOR EACH ROW EXECUTE FUNCTION "identity"."subscriptions__presence"();
+
 -- telegramauthreplays (apps/api/src/auth/schemas/telegram-auth-replay.schema.ts#TelegramAuthReplaySchema)
 CREATE TABLE "identity"."telegramauthreplays" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -790,6 +1224,18 @@ CREATE TABLE "identity"."telegramauthreplays" (
 );
 
 CREATE INDEX "telegramauthreplays__ttl_telegram_auth_replay" ON "identity"."telegramauthreplays" ("expires_at");
+
+CREATE FUNCTION "identity"."telegramauthreplays__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."signature_digest" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'signature_digest'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "telegramauthreplays__presence" BEFORE INSERT OR UPDATE ON "identity"."telegramauthreplays" FOR EACH ROW EXECUTE FUNCTION "identity"."telegramauthreplays__presence"();
 
 -- terms_acceptances (apps/api/src/legal-documents/schemas/terms-acceptance.schema.ts#TermsAcceptanceSchema)
 CREATE TABLE "identity"."terms_acceptances" (
@@ -812,6 +1258,18 @@ CREATE TABLE "identity"."terms_acceptances" (
 );
 
 CREATE INDEX "terms_acceptances__user_id_1" ON "identity"."terms_acceptances" ("user_id");
+
+CREATE FUNCTION "identity"."terms_acceptances__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."accepted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'accepted_at'); END IF;
+  IF NEW."content_sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'content_sha256'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'version'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "terms_acceptances__presence" BEFORE INSERT OR UPDATE ON "identity"."terms_acceptances" FOR EACH ROW EXECUTE FUNCTION "identity"."terms_acceptances__presence"();
 
 -- terms_decisions (apps/api/src/legal-documents/schemas/terms-decision.schema.ts#TermsDecisionSchema)
 CREATE TABLE "identity"."terms_decisions" (
@@ -838,6 +1296,18 @@ CREATE INDEX "terms_decisions__terms_decision_revision_summary" ON "identity"."t
 CREATE INDEX "terms_decisions__terms_decision_user_timeline" ON "identity"."terms_decisions" ("user_id", "decided_at" DESC);
 
 CREATE INDEX "terms_decisions__user_id_1" ON "identity"."terms_decisions" ("user_id");
+
+CREATE FUNCTION "identity"."terms_decisions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."content_sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'content_sha256'); END IF;
+  IF NEW."decided_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'decided_at'); END IF;
+  IF NEW."decision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'decision'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'version'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "terms_decisions__presence" BEFORE INSERT OR UPDATE ON "identity"."terms_decisions" FOR EACH ROW EXECUTE FUNCTION "identity"."terms_decisions__presence"();
 
 -- user_identities (apps/api/src/user/schemas/user-identity.schema.ts#UserIdentitySchema)
 CREATE TABLE "identity"."user_identities" (
@@ -868,6 +1338,22 @@ CREATE TABLE "identity"."user_identities" (
 
 CREATE INDEX "user_identities__user_identity_user_id" ON "identity"."user_identities" ("user_id");
 
+CREATE FUNCTION "identity"."user_identities__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."external_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'external_user_id'); END IF;
+  IF NEW."linked_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'linked_at'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."released" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'released'); END IF;
+  IF NEW."released_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'released_at'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."verified_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verified_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "user_identities__presence" BEFORE INSERT OR UPDATE ON "identity"."user_identities" FOR EACH ROW EXECUTE FUNCTION "identity"."user_identities__presence"();
+
 -- useradmins (apps/api/src/admin/user-admin/schemas/user-admin.schema.ts#UserAdminSchema)
 CREATE TABLE "identity"."useradmins" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -891,6 +1377,21 @@ CREATE TABLE "identity"."useradmins" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "identity"."useradmins__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."password" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'password'); END IF;
+  IF NEW."role" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'role'); END IF;
+  IF NEW."session_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'session_version'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."username" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'username'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "useradmins__presence" BEFORE INSERT OR UPDATE ON "identity"."useradmins" FOR EACH ROW EXECUTE FUNCTION "identity"."useradmins__presence"();
 
 -- users (apps/api/src/user/schemas/user.schema.ts#UserSchema)
 CREATE TABLE "identity"."users" (
@@ -977,4 +1478,72 @@ CREATE TABLE "identity"."users" (
   _image_source text,
   _migrated_at timestamptz(3),
   _row_hash bytea
+);
+
+CREATE FUNCTION "identity"."users__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'address'); END IF;
+  IF NEW."age_attested_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'age_attested_at'); END IF;
+  IF NEW."anonymized_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'anonymized_at'); END IF;
+  IF NEW."avatar_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'avatar_url'); END IF;
+  IF NEW."birthdate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'birthdate'); END IF;
+  IF NEW."city" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'city'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."credit_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'credit_score'); END IF;
+  IF NEW."credit_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'credit_tier'); END IF;
+  IF NEW."deletion_requested_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deletion_requested_at'); END IF;
+  IF NEW."deletion_scheduled_for" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deletion_scheduled_for'); END IF;
+  IF NEW."disabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'disabled'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."email_mcb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email_mcb'); END IF;
+  IF NEW."email_verified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email_verified'); END IF;
+  IF NEW."firebase_uid_pending_delete" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'firebase_uid_pending_delete'); END IF;
+  IF NEW."gender" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gender'); END IF;
+  IF NEW."id_crossmint" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_crossmint'); END IF;
+  IF NEW."id_facebook" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_facebook'); END IF;
+  IF NEW."id_firebase" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_firebase'); END IF;
+  IF NEW."id_google" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_google'); END IF;
+  IF NEW."id_line" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_line'); END IF;
+  IF NEW."id_password" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_password'); END IF;
+  IF NEW."id_telegram" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_telegram'); END IF;
+  IF NEW."id_twitter" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_twitter'); END IF;
+  IF NEW."legal_address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legal_address'); END IF;
+  IF NEW."locale" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'locale'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."membership_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'membership_tier'); END IF;
+  IF NEW."mobile" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mobile'); END IF;
+  IF NEW."mycashback_link_released_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_link_released_at'); END IF;
+  IF NEW."mycashback_linked_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_linked_at'); END IF;
+  IF NEW."mycashback_linked_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_linked_by'); END IF;
+  IF NEW."privilege" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'privilege'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."quest_task_award_lock_seq" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_task_award_lock_seq'); END IF;
+  IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
+  IF NEW."referral_window_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_window_days'); END IF;
+  IF NEW."referred_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referred_by'); END IF;
+  IF NEW."revenuecat_app_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revenuecat_app_user_id'); END IF;
+  IF NEW."session_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'session_version'); END IF;
+  IF NEW."state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'state'); END IF;
+  IF NEW."terms_accepted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_accepted_at'); END IF;
+  IF NEW."terms_content_sha256_accepted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_content_sha256_accepted'); END IF;
+  IF NEW."terms_version_accepted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_version_accepted'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."username" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'username'); END IF;
+  IF NEW."verified_phone_e164" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verified_phone_e164'); END IF;
+  IF NEW."wallet_frozen" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet_frozen'); END IF;
+  IF NEW."wallet_frozen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet_frozen_at'); END IF;
+  IF NEW."wallet_frozen_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet_frozen_by'); END IF;
+  IF NEW."withdraw_lock_seq" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdraw_lock_seq'); END IF;
+  IF NEW."zip" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'zip'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "users__presence" BEFORE INSERT OR UPDATE ON "identity"."users" FOR EACH ROW EXECUTE FUNCTION "identity"."users__presence"();
+
+-- mycashback_link_owner (plan §4): each user's distinct valid mycashback_linked_ids, the only §4.1 exception
+CREATE TABLE "identity"."mycashback_link_owner" (
+  mycashback_id text COLLATE "C" PRIMARY KEY CHECK (mycashback_id ~ '^[0-9a-f]{24}$'),
+  user_id text COLLATE "C" NOT NULL CHECK (user_id ~ '^[0-9a-f]{24}$')
 );

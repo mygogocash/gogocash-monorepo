@@ -38,6 +38,25 @@ CREATE TABLE "content"."categories" (
 
 CREATE INDEX "categories__lifecycle_status_1" ON "content"."categories" ("lifecycle_status");
 
+CREATE FUNCTION "content"."categories__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."banner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banner'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."icon_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'icon_key'); END IF;
+  IF NEW."image" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image'); END IF;
+  IF NEW."lifecycle_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lifecycle_status'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."name_normalized" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name_normalized'); END IF;
+  IF NEW."purge_after" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purge_after'); END IF;
+  IF NEW."retired_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retired_at'); END IF;
+  IF NEW."revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "categories__presence" BEFORE INSERT OR UPDATE ON "content"."categories" FOR EACH ROW EXECUTE FUNCTION "content"."categories__presence"();
+
 -- discoversections (apps/api/src/admin/discover/schemas/discover-section.schema.ts#DiscoverSectionSchema)
 CREATE TABLE "content"."discoversections" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -61,6 +80,20 @@ CREATE TABLE "content"."discoversections" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "content"."discoversections__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."is_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_active'); END IF;
+  IF NEW."sort_order" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sort_order'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "discoversections__presence" BEFORE INSERT OR UPDATE ON "content"."discoversections" FOR EACH ROW EXECUTE FUNCTION "content"."discoversections__presence"();
+
 -- featuredsearchterms (apps/api/src/admin/search/schemas/featured-term.schema.ts#FeaturedSearchTermSchema)
 CREATE TABLE "content"."featuredsearchterms" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -79,6 +112,19 @@ CREATE TABLE "content"."featuredsearchterms" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "content"."featuredsearchterms__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."is_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_active'); END IF;
+  IF NEW."sort_order" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sort_order'); END IF;
+  IF NEW."term" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'term'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "featuredsearchterms__presence" BEFORE INSERT OR UPDATE ON "content"."featuredsearchterms" FOR EACH ROW EXECUTE FUNCTION "content"."featuredsearchterms__presence"();
 
 -- legal_document_revisions (apps/api/src/legal-documents/schemas/legal-document-revision.schema.ts#LegalDocumentRevisionSchema)
 CREATE TABLE "content"."legal_document_revisions" (
@@ -123,6 +169,34 @@ CREATE INDEX "legal_document_revisions__slug_1_publication_status_1__b71083ad" O
 
 CREATE INDEX "legal_document_revisions__type_1_publication_status_1__1a10f077" ON "content"."legal_document_revisions" ("type", "publication_status", "effective_at" DESC, id DESC);
 
+CREATE FUNCTION "content"."legal_document_revisions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."cancellation_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancellation_reason'); END IF;
+  IF NEW."cancelled_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancelled_at'); END IF;
+  IF NEW."cancelled_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cancelled_by'); END IF;
+  IF NEW."content_sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'content_sha256'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."effective_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'effective_at'); END IF;
+  IF NEW."markdown" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'markdown'); END IF;
+  IF NEW."publication_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'publication_status'); END IF;
+  IF NEW."publish_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'publish_payload_hash'); END IF;
+  IF NEW."publish_request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'publish_request_key'); END IF;
+  IF NEW."published_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'published_at'); END IF;
+  IF NEW."published_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'published_by'); END IF;
+  IF NEW."revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision'); END IF;
+  IF NEW."slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slug'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  IF NEW."version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'version'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "legal_document_revisions__presence" BEFORE INSERT OR UPDATE ON "content"."legal_document_revisions" FOR EACH ROW EXECUTE FUNCTION "content"."legal_document_revisions__presence"();
+
 -- legal_documents (apps/api/src/legal-documents/schemas/legal-document.schema.ts#LegalDocumentSchema)
 CREATE TABLE "content"."legal_documents" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -146,6 +220,23 @@ CREATE TABLE "content"."legal_documents" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "content"."legal_documents__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."archived_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'archived_at'); END IF;
+  IF NEW."archived_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'archived_by'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision'); END IF;
+  IF NEW."singleton_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'singleton_key'); END IF;
+  IF NEW."slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slug'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "legal_documents__presence" BEFORE INSERT OR UPDATE ON "content"."legal_documents" FOR EACH ROW EXECUTE FUNCTION "content"."legal_documents__presence"();
+
 -- media_original_archive (apps/api/src/media/schemas/media-original-archive.schema.ts#MediaOriginalArchiveSchema)
 CREATE TABLE "content"."media_original_archive" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -167,6 +258,23 @@ CREATE TABLE "content"."media_original_archive" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "content"."media_original_archive__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."content_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'content_type'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."drive_file_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'drive_file_id'); END IF;
+  IF NEW."drive_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'drive_url'); END IF;
+  IF NEW."folder" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'folder'); END IF;
+  IF NEW."object_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'object_key'); END IF;
+  IF NEW."served_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'served_url'); END IF;
+  IF NEW."sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sha256'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "media_original_archive__presence" BEFORE INSERT OR UPDATE ON "content"."media_original_archive" FOR EACH ROW EXECUTE FUNCTION "content"."media_original_archive__presence"();
 
 -- policies (apps/api/src/policy/schemas/policy.schema.ts#PolicySchema)
 CREATE TABLE "content"."policies" (
@@ -191,6 +299,16 @@ CREATE TABLE "content"."policies" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "content"."policies__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policies__presence" BEFORE INSERT OR UPDATE ON "content"."policies" FOR EACH ROW EXECUTE FUNCTION "content"."policies__presence"();
 
 -- policy_category_sources (apps/api/src/policy/schemas/policy-category-source.schema.ts#PolicyCategorySourceSchema)
 CREATE TABLE "content"."policy_category_sources" (
@@ -222,6 +340,24 @@ CREATE TABLE "content"."policy_category_sources" (
 CREATE INDEX "policy_category_sources__policy_category_source_category_id_v2" ON "content"."policy_category_sources" ("category_id");
 
 CREATE INDEX "policy_category_sources__tombstoned_1" ON "content"."policy_category_sources" ("tombstoned");
+
+CREATE FUNCTION "content"."policy_category_sources__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."purged_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purged_at'); END IF;
+  IF NEW."request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'request_key'); END IF;
+  IF NEW."retired_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retired_at'); END IF;
+  IF NEW."revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."source_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_key'); END IF;
+  IF NEW."tombstoned" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tombstoned'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policy_category_sources__presence" BEFORE INSERT OR UPDATE ON "content"."policy_category_sources" FOR EACH ROW EXECUTE FUNCTION "content"."policy_category_sources__presence"();
 
 -- policy_integrity_states (apps/api/src/policy/schemas/policy-integrity-state.schema.ts#PolicyIntegrityStateSchema)
 CREATE TABLE "content"."policy_integrity_states" (
@@ -259,6 +395,24 @@ CREATE INDEX "policy_integrity_states__migration_attempt_token_1" ON "content"."
 CREATE INDEX "policy_integrity_states__migration_lease_expires_at_1" ON "content"."policy_integrity_states" ("migration_lease_expires_at");
 
 CREATE INDEX "policy_integrity_states__status_1" ON "content"."policy_integrity_states" ("status");
+
+CREATE FUNCTION "content"."policy_integrity_states__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."applied_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'applied_at'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'key'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."migration_attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'migration_attempt_token'); END IF;
+  IF NEW."migration_lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'migration_lease_expires_at'); END IF;
+  IF NEW."migration_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'migration_version'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."write_epoch" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'write_epoch'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policy_integrity_states__presence" BEFORE INSERT OR UPDATE ON "content"."policy_integrity_states" FOR EACH ROW EXECUTE FUNCTION "content"."policy_integrity_states__presence"();
 
 -- policy_lifecycle_commands (apps/api/src/policy/schemas/policy-lifecycle-command.schema.ts#PolicyLifecycleCommandSchema)
 CREATE TABLE "content"."policy_lifecycle_commands" (
@@ -308,6 +462,27 @@ CREATE INDEX "policy_lifecycle_commands__operation_1" ON "content"."policy_lifec
 
 CREATE INDEX "policy_lifecycle_commands__status_1" ON "content"."policy_lifecycle_commands" ("status");
 
+CREATE FUNCTION "content"."policy_lifecycle_commands__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempt_token'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."compensation_claimed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'compensation_claimed_at'); END IF;
+  IF NEW."compensation_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'compensation_token'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."operation" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'operation'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'request_key'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."upload_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upload_state'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policy_lifecycle_commands__presence" BEFORE INSERT OR UPDATE ON "content"."policy_lifecycle_commands" FOR EACH ROW EXECUTE FUNCTION "content"."policy_lifecycle_commands__presence"();
+
 -- policy_media_asset_registry (apps/api/src/policy/schemas/policy-media-asset-registry.schema.ts#PolicyMediaAssetRegistrySchema)
 CREATE TABLE "content"."policy_media_asset_registry" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -344,6 +519,35 @@ CREATE TABLE "content"."policy_media_asset_registry" (
 );
 
 CREATE INDEX "policy_media_asset_registry__policy_media_asset_regist_141db74e" ON "content"."policy_media_asset_registry" ("state", "delete_lease_expires_at");
+
+CREATE FUNCTION "content"."policy_media_asset_registry__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."bucket" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bucket'); END IF;
+  IF NEW."content_sha256" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'content_sha256'); END IF;
+  IF NEW."content_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'content_type'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."delete_lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delete_lease_expires_at'); END IF;
+  IF NEW."delete_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'delete_token'); END IF;
+  IF NEW."deleted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deleted_at'); END IF;
+  IF NEW."deleting_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deleting_at'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."last_failure_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_failure_at'); END IF;
+  IF NEW."object_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'object_key'); END IF;
+  IF NEW."original_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'original_name'); END IF;
+  IF NEW."owner_attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_attempt_token'); END IF;
+  IF NEW."owner_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_key'); END IF;
+  IF NEW."ownership" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ownership'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."revision" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revision'); END IF;
+  IF NEW."state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'state'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'url'); END IF;
+  IF NEW."url_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'url_hash'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policy_media_asset_registry__presence" BEFORE INSERT OR UPDATE ON "content"."policy_media_asset_registry" FOR EACH ROW EXECUTE FUNCTION "content"."policy_media_asset_registry__presence"();
 
 -- policy_media_cleanup (apps/api/src/policy/schemas/policy-media-cleanup.schema.ts#PolicyMediaCleanupSchema)
 CREATE TABLE "content"."policy_media_cleanup" (
@@ -398,6 +602,28 @@ CREATE INDEX "policy_media_cleanup__request_key_1" ON "content"."policy_media_cl
 
 CREATE INDEX "policy_media_cleanup__worker_token_1" ON "content"."policy_media_cleanup" ("worker_token");
 
+CREATE FUNCTION "content"."policy_media_cleanup__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempt_token'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."deleted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deleted_at'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."owner_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_type'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."reconciliation_required" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reconciliation_required'); END IF;
+  IF NEW."request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'request_key'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."worker_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'worker_token'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policy_media_cleanup__presence" BEFORE INSERT OR UPDATE ON "content"."policy_media_cleanup" FOR EACH ROW EXECUTE FUNCTION "content"."policy_media_cleanup__presence"();
+
 -- policy_media_write_commands (apps/api/src/policy/schemas/policy-media-write-command.schema.ts#PolicyMediaWriteCommandSchema)
 CREATE TABLE "content"."policy_media_write_commands" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -443,6 +669,26 @@ CREATE INDEX "policy_media_write_commands__owner_id_1" ON "content"."policy_medi
 
 CREATE INDEX "policy_media_write_commands__status_1" ON "content"."policy_media_write_commands" ("status");
 
+CREATE FUNCTION "content"."policy_media_write_commands__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempt_token'); END IF;
+  IF NEW."attempts" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempts'); END IF;
+  IF NEW."compensation_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'compensation_token'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."last_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'last_error'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."operation" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'operation'); END IF;
+  IF NEW."owner_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_type'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."request_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'request_key'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "policy_media_write_commands__presence" BEFORE INSERT OR UPDATE ON "content"."policy_media_write_commands" FOR EACH ROW EXECUTE FUNCTION "content"."policy_media_write_commands__presence"();
+
 -- searchblacklists (apps/api/src/admin/search/schemas/blacklist.schema.ts#SearchBlacklistSchema)
 CREATE TABLE "content"."searchblacklists" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -459,6 +705,18 @@ CREATE TABLE "content"."searchblacklists" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "content"."searchblacklists__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."term" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'term'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "searchblacklists__presence" BEFORE INSERT OR UPDATE ON "content"."searchblacklists" FOR EACH ROW EXECUTE FUNCTION "content"."searchblacklists__presence"();
 
 -- searchboostrules (apps/api/src/admin/search/schemas/boost-rule.schema.ts#SearchBoostRuleSchema)
 CREATE TABLE "content"."searchboostrules" (
@@ -485,3 +743,19 @@ CREATE TABLE "content"."searchboostrules" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "content"."searchboostrules__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."boost_weight" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'boost_weight'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."is_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_active'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."treatment" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'treatment'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."weight" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'weight'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "searchboostrules__presence" BEFORE INSERT OR UPDATE ON "content"."searchboostrules" FOR EACH ROW EXECUTE FUNCTION "content"."searchboostrules__presence"();

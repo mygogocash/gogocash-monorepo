@@ -50,6 +50,35 @@ CREATE INDEX "affiliate_mint_reservations__affiliate_mint_reservatio_1fcd50f7" O
 
 CREATE INDEX "affiliate_mint_reservations__affiliate_mint_reservatio_ccfb6019" ON "catalog"."affiliate_mint_reservations" ("status", "lease_expires_at", "ops_alerted_at");
 
+CREATE FUNCTION "catalog"."affiliate_mint_reservations__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."attempt_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attempt_token'); END IF;
+  IF NEW."committed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'committed_at'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  IF NEW."destination_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_hash'); END IF;
+  IF NEW."destination_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_url'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."failure_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'failure_code'); END IF;
+  IF NEW."lease_expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lease_expires_at'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."ops_alerted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ops_alerted_at'); END IF;
+  IF NEW."owner_token" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'owner_token'); END IF;
+  IF NEW."pre_mint_failed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'pre_mint_failed_at'); END IF;
+  IF NEW."provider_rejected_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_rejected_at'); END IF;
+  IF NEW."provider_started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_started_at'); END IF;
+  IF NEW."provider_status_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_status_code'); END IF;
+  IF NEW."provider_succeeded_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_succeeded_at'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."tracked_deeplink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracked_deeplink'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "affiliate_mint_reservations__presence" BEFORE INSERT OR UPDATE ON "catalog"."affiliate_mint_reservations" FOR EACH ROW EXECUTE FUNCTION "catalog"."affiliate_mint_reservations__presence"();
+
 -- affiliate_product_imports (apps/api/src/brand/schemas/affiliate-product-import.schema.ts#AffiliateProductImportSchema)
 CREATE TABLE "catalog"."affiliate_product_imports" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -88,6 +117,33 @@ CREATE INDEX "affiliate_product_imports__brand_id_1" ON "catalog"."affiliate_pro
 CREATE INDEX "affiliate_product_imports__brand_id_1_status_1_updatedAt_-1" ON "catalog"."affiliate_product_imports" ("brand_id", "status", "updatedAt" DESC);
 
 CREATE INDEX "affiliate_product_imports__integration_id_1" ON "catalog"."affiliate_product_imports" ("integration_id");
+
+CREATE FUNCTION "catalog"."affiliate_product_imports__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."approved_catalog_product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'approved_catalog_product_id'); END IF;
+  IF NEW."brand_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."destination_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_url'); END IF;
+  IF NEW."external_product_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'external_product_id'); END IF;
+  IF NEW."integration_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'integration_id'); END IF;
+  IF NEW."partner_availability" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_availability'); END IF;
+  IF NEW."partner_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_currency'); END IF;
+  IF NEW."partner_description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_description'); END IF;
+  IF NEW."partner_last_sync_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_last_sync_state'); END IF;
+  IF NEW."partner_last_synced_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_last_synced_at'); END IF;
+  IF NEW."partner_payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_payload_hash'); END IF;
+  IF NEW."partner_price_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_price_amount'); END IF;
+  IF NEW."partner_title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_title'); END IF;
+  IF NEW."rejection_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_reason'); END IF;
+  IF NEW."reviewed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reviewed_at'); END IF;
+  IF NEW."reviewed_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reviewed_by'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "affiliate_product_imports__presence" BEFORE INSERT OR UPDATE ON "catalog"."affiliate_product_imports" FOR EACH ROW EXECUTE FUNCTION "catalog"."affiliate_product_imports__presence"();
 
 -- attribution_events (apps/api/src/sponsor/schemas/attribution-event.schema.ts#AttributionEventSchema)
 CREATE TABLE "catalog"."attribution_events" (
@@ -135,6 +191,30 @@ CREATE INDEX "attribution_events__attribution_click_id_1" ON "catalog"."attribut
 
 CREATE INDEX "attribution_events__attribution_user_mission_occurred" ON "catalog"."attribution_events" ("user_id_internal", "mission_id", "occurred_at" DESC);
 
+CREATE FUNCTION "catalog"."attribution_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."billable" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'billable'); END IF;
+  IF NEW."billable_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'billable_reason'); END IF;
+  IF NEW."click_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'click_id'); END IF;
+  IF NEW."conversion_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'conversion_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."gmv_satang" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gmv_satang'); END IF;
+  IF NEW."idempotency_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'idempotency_key'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."quest_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_id'); END IF;
+  IF NEW."received_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'received_at'); END IF;
+  IF NEW."sandbox" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sandbox'); END IF;
+  IF NEW."signature_valid" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'signature_valid'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id_internal" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id_internal'); END IF;
+  IF NEW."user_ref" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_ref'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "attribution_events__presence" BEFORE INSERT OR UPDATE ON "catalog"."attribution_events" FOR EACH ROW EXECUTE FUNCTION "catalog"."attribution_events__presence"();
+
 -- brand_catalog_migrations (raw-only: no model, disposition unknown)
 CREATE TABLE "catalog"."brand_catalog_migrations" (
   id__t smallint NOT NULL,
@@ -148,6 +228,13 @@ CREATE TABLE "catalog"."brand_catalog_migrations" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "catalog"."brand_catalog_migrations__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "brand_catalog_migrations__presence" BEFORE INSERT OR UPDATE ON "catalog"."brand_catalog_migrations" FOR EACH ROW EXECUTE FUNCTION "catalog"."brand_catalog_migrations__presence"();
 
 -- brand_groupings (apps/api/src/admin/brand-grouping/brand-grouping.schema.ts#BrandGroupingSchema)
 CREATE TABLE "catalog"."brand_groupings" (
@@ -194,6 +281,24 @@ CREATE INDEX "brand_groupings__brand_id_1_applied_at_-1" ON "catalog"."brand_gro
 
 CREATE INDEX "brand_groupings__country_1_applied_at_-1" ON "catalog"."brand_groupings" ("country", "applied_at" DESC);
 
+CREATE FUNCTION "catalog"."brand_groupings__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."applied_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'applied_at'); END IF;
+  IF NEW."brand_created" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_created'); END IF;
+  IF NEW."brand_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_id'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."payload_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payload_hash'); END IF;
+  IF NEW."request_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'request_id'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."undone_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'undone_at'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "brand_groupings__presence" BEFORE INSERT OR UPDATE ON "catalog"."brand_groupings" FOR EACH ROW EXECUTE FUNCTION "catalog"."brand_groupings__presence"();
+
 -- brand_routes (apps/api/src/brand/schemas/brand-route.schema.ts#BrandRouteSchema)
 CREATE TABLE "catalog"."brand_routes" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -220,6 +325,21 @@ CREATE INDEX "brand_routes__brand_id_1" ON "catalog"."brand_routes" ("brand_id")
 CREATE INDEX "brand_routes__brand_route_resolver_priority" ON "catalog"."brand_routes" ("brand_id", "country", "enabled", "priority", "createdAt");
 
 CREATE INDEX "brand_routes__integration_id_1" ON "catalog"."brand_routes" ("integration_id");
+
+CREATE FUNCTION "catalog"."brand_routes__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."brand_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_id'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."integration_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'integration_id'); END IF;
+  IF NEW."priority" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'priority'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "brand_routes__presence" BEFORE INSERT OR UPDATE ON "catalog"."brand_routes" FOR EACH ROW EXECUTE FUNCTION "catalog"."brand_routes__presence"();
 
 -- brands (apps/api/src/brand/schemas/brand.schema.ts#BrandSchema)
 CREATE TABLE "catalog"."brands" (
@@ -275,6 +395,34 @@ CREATE INDEX "brands__is_global_1" ON "catalog"."brands" ("is_global");
 
 CREATE INDEX "brands__shop_status_1_shop_visible_1" ON "catalog"."brands" ("shop_status", "shop_visible");
 
+CREATE FUNCTION "catalog"."brands__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."banner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banner'); END IF;
+  IF NEW."brand_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_name'); END IF;
+  IF NEW."brand_slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_slug'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."default_country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'default_country'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."disabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'disabled'); END IF;
+  IF NEW."fulfillment_owner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'fulfillment_owner'); END IF;
+  IF NEW."is_global" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_global'); END IF;
+  IF NEW."logo" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo'); END IF;
+  IF NEW."logo_circle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo_circle'); END IF;
+  IF NEW."return_policy" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'return_policy'); END IF;
+  IF NEW."route_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'route_mode'); END IF;
+  IF NEW."shipping_policy" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shipping_policy'); END IF;
+  IF NEW."shop_slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_slug'); END IF;
+  IF NEW."shop_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_status'); END IF;
+  IF NEW."shop_visible" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_visible'); END IF;
+  IF NEW."support_email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'support_email'); END IF;
+  IF NEW."support_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'support_url'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "brands__presence" BEFORE INSERT OR UPDATE ON "catalog"."brands" FOR EACH ROW EXECUTE FUNCTION "catalog"."brands__presence"();
+
 -- catalog_banners (apps/api/src/catalog/schemas/catalog-banner.schema.ts#CatalogBannerSchema)
 CREATE TABLE "catalog"."catalog_banners" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -323,6 +471,31 @@ CREATE INDEX "catalog_banners__starts_at_1" ON "catalog"."catalog_banners" ("sta
 CREATE INDEX "catalog_banners__status_1" ON "catalog"."catalog_banners" ("status");
 
 CREATE INDEX "catalog_banners__status_1_starts_at_1_ends_at_1" ON "catalog"."catalog_banners" ("status", "starts_at", "ends_at");
+
+CREATE FUNCTION "catalog"."catalog_banners__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."cta_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cta_type'); END IF;
+  IF NEW."cta_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cta_value'); END IF;
+  IF NEW."device" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'device'); END IF;
+  IF NEW."ends_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ends_at'); END IF;
+  IF NEW."image_alt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_alt'); END IF;
+  IF NEW."image_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_url'); END IF;
+  IF NEW."locale" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'locale'); END IF;
+  IF NEW."placement" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'placement'); END IF;
+  IF NEW."priority" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'priority'); END IF;
+  IF NEW."starts_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'starts_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."subtitle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'subtitle'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "catalog_banners__presence" BEFORE INSERT OR UPDATE ON "catalog"."catalog_banners" FOR EACH ROW EXECUTE FUNCTION "catalog"."catalog_banners__presence"();
 
 -- catalog_products (apps/api/src/catalog/schemas/catalog-product.schema.ts#CatalogProductSchema)
 CREATE TABLE "catalog"."catalog_products" (
@@ -408,6 +581,51 @@ CREATE INDEX "catalog_products__status_1" ON "catalog"."catalog_products" ("stat
 
 CREATE INDEX "catalog_products__status_1_scheduled_start_at_1_schedu_7eddb979" ON "catalog"."catalog_products" ("status", "scheduled_start_at", "scheduled_end_at");
 
+CREATE FUNCTION "catalog"."catalog_products__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."brand_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_id'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."default_sku" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'default_sku'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."inventory_quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inventory_quantity'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."price_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'price_amount'); END IF;
+  IF NEW."published_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'published_at'); END IF;
+  IF NEW."reserved_quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reserved_quantity'); END IF;
+  IF NEW."scheduled_end_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'scheduled_end_at'); END IF;
+  IF NEW."scheduled_start_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'scheduled_start_at'); END IF;
+  IF NEW."seo_description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'seo_description'); END IF;
+  IF NEW."seo_title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'seo_title'); END IF;
+  IF NEW."shop_slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_slug'); END IF;
+  IF NEW."slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slug'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "catalog_products__presence" BEFORE INSERT OR UPDATE ON "catalog"."catalog_products" FOR EACH ROW EXECUTE FUNCTION "catalog"."catalog_products__presence"();
+
+CREATE FUNCTION "catalog"."catalog_products__variants__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active'); END IF;
+  IF NEW."attributes_ejson" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attributes'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."image_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'image_url'); END IF;
+  IF NEW."inventory_quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'inventory_quantity'); END IF;
+  IF NEW."price_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'price_amount'); END IF;
+  IF NEW."reserved_quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reserved_quantity'); END IF;
+  IF NEW."sku" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sku'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "catalog_products__variants__presence" BEFORE INSERT OR UPDATE ON "catalog"."catalog_products__variants" FOR EACH ROW EXECUTE FUNCTION "catalog"."catalog_products__variants__presence"();
+
 -- coupon_activities (apps/api/src/offer/schemas/coupon-activity.schema.ts#CouponActivitySchema)
 CREATE TABLE "catalog"."coupon_activities" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -441,6 +659,24 @@ CREATE INDEX "coupon_activities__coupon_id_1_event_type_1_occurred_at_-1" ON "ca
 CREATE INDEX "coupon_activities__event_type_1" ON "catalog"."coupon_activities" ("event_type");
 
 CREATE INDEX "coupon_activities__occurred_at_1" ON "catalog"."coupon_activities" ("occurred_at");
+
+CREATE FUNCTION "catalog"."coupon_activities__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."created_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_at'); END IF;
+  IF NEW."dedupe_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dedupe_key'); END IF;
+  IF NEW."event_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'event_type'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."recorded_by_admin_email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recorded_by_admin_email'); END IF;
+  IF NEW."recorded_by_admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recorded_by_admin_id'); END IF;
+  IF NEW."reference_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reference_id'); END IF;
+  IF NEW."updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_at'); END IF;
+  IF NEW."user_email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_email'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "coupon_activities__presence" BEFORE INSERT OR UPDATE ON "catalog"."coupon_activities" FOR EACH ROW EXECUTE FUNCTION "catalog"."coupon_activities__presence"();
 
 -- coupons (apps/api/src/offer/schemas/coupon.schema.ts#CouponSchema)
 CREATE TABLE "catalog"."coupons" (
@@ -494,6 +730,44 @@ CREATE TABLE "catalog"."coupons" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "catalog"."coupons__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."archived_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'archived_at'); END IF;
+  IF NEW."archived_by_admin_email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'archived_by_admin_email'); END IF;
+  IF NEW."archived_by_admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'archived_by_admin_id'); END IF;
+  IF NEW."code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code'); END IF;
+  IF NEW."code_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code_enabled'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."disabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'disabled'); END IF;
+  IF NEW."discount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount'); END IF;
+  IF NEW."discount_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_currency'); END IF;
+  IF NEW."discount_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'discount_type'); END IF;
+  IF NEW."eligibility" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'eligibility'); END IF;
+  IF NEW."end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_date'); END IF;
+  IF NEW."end_time" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'end_time'); END IF;
+  IF NEW."link" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'link'); END IF;
+  IF NEW."max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap'); END IF;
+  IF NEW."max_cap_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap_currency'); END IF;
+  IF NEW."max_cap_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap_enabled'); END IF;
+  IF NEW."min_spend_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'min_spend'); END IF;
+  IF NEW."min_spend_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'min_spend_currency'); END IF;
+  IF NEW."name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'name'); END IF;
+  IF NEW."one_time_use_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'one_time_use_enabled'); END IF;
+  IF NEW."quantity" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity'); END IF;
+  IF NEW."quantity_used" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quantity_used'); END IF;
+  IF NEW."start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_date'); END IF;
+  IF NEW."start_time" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'start_time'); END IF;
+  IF NEW."terms_and_conditions" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_and_conditions'); END IF;
+  IF NEW."unlimited_amount_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'unlimited_amount_enabled'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."usage_per_user" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'usage_per_user'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "coupons__presence" BEFORE INSERT OR UPDATE ON "catalog"."coupons" FOR EACH ROW EXECUTE FUNCTION "catalog"."coupons__presence"();
+
 -- deeplinks (apps/api/src/involve/schemas/deeplink.schema.ts#DeeplinkSchema)
 CREATE TABLE "catalog"."deeplinks" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -525,6 +799,22 @@ CREATE TABLE "catalog"."deeplinks" (
 
 CREATE INDEX "deeplinks__deeplink_owner_offer_merchant_v1" ON "catalog"."deeplinks" ("user_id", "offer_id", "merchant_id");
 
+CREATE FUNCTION "catalog"."deeplinks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."deeplink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deeplink'); END IF;
+  IF NEW."destination_hash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_hash'); END IF;
+  IF NEW."destination_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_url'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "deeplinks__presence" BEFORE INSERT OR UPDATE ON "catalog"."deeplinks" FOR EACH ROW EXECUTE FUNCTION "catalog"."deeplinks__presence"();
+
 -- environment_sentinels (raw-only: no model, disposition unknown)
 CREATE TABLE "catalog"."environment_sentinels" (
   id__t smallint NOT NULL,
@@ -538,6 +828,13 @@ CREATE TABLE "catalog"."environment_sentinels" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "catalog"."environment_sentinels__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "environment_sentinels__presence" BEFORE INSERT OR UPDATE ON "catalog"."environment_sentinels" FOR EACH ROW EXECUTE FUNCTION "catalog"."environment_sentinels__presence"();
 
 -- favoriteoffers (apps/api/src/offer/schemas/favorite-offer.schema.ts#FavoriteOfferSchema)
 CREATE TABLE "catalog"."favoriteoffers" (
@@ -561,6 +858,16 @@ CREATE TABLE "catalog"."favoriteoffers" (
 );
 
 CREATE INDEX "favoriteoffers__favorite_offer_user_offer_v1" ON "catalog"."favoriteoffers" ("user_id", "offer_id");
+
+CREATE FUNCTION "catalog"."favoriteoffers__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "favoriteoffers__presence" BEFORE INSERT OR UPDATE ON "catalog"."favoriteoffers" FOR EACH ROW EXECUTE FUNCTION "catalog"."favoriteoffers__presence"();
 
 -- flash_sale_campaigns (apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts#FlashSaleCampaignRecordSchema)
 CREATE TABLE "catalog"."flash_sale_campaigns" (
@@ -593,6 +900,24 @@ CREATE TABLE "catalog"."flash_sale_campaigns" (
 
 CREATE INDEX "flash_sale_campaigns__flash_sale_market_window" ON "catalog"."flash_sale_campaigns" ("market", "enabled", "starts_at", "ends_at");
 
+CREATE FUNCTION "catalog"."flash_sale_campaigns__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."ends_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ends_at'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."starts_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'starts_at'); END IF;
+  IF NEW."subtitle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'subtitle'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "flash_sale_campaigns__presence" BEFORE INSERT OR UPDATE ON "catalog"."flash_sale_campaigns" FOR EACH ROW EXECUTE FUNCTION "catalog"."flash_sale_campaigns__presence"();
+
 -- flash_sale_market_locks (apps/api/src/flash-sale/schemas/flash-sale-market-lock.schema.ts#FlashSaleMarketLockSchema)
 CREATE TABLE "catalog"."flash_sale_market_locks" (
   id text COLLATE "C" PRIMARY KEY,
@@ -606,6 +931,14 @@ CREATE TABLE "catalog"."flash_sale_market_locks" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "catalog"."flash_sale_market_locks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."rev" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rev'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "flash_sale_market_locks__presence" BEFORE INSERT OR UPDATE ON "catalog"."flash_sale_market_locks" FOR EACH ROW EXECUTE FUNCTION "catalog"."flash_sale_market_locks__presence"();
 
 -- gogosense_activation_events (apps/api/src/gototrack/schemas/gototrack-activation-event.schema.ts#GototrackActivationEventSchema)
 CREATE TABLE "catalog"."gogosense_activation_events" (
@@ -661,6 +994,34 @@ CREATE INDEX "gogosense_activation_events__user_id_1" ON "catalog"."gogosense_ac
 
 CREATE INDEX "gogosense_activation_events__user_id_1_createdAt_-1" ON "catalog"."gogosense_activation_events" ("user_id", "createdAt" DESC);
 
+CREATE FUNCTION "catalog"."gogosense_activation_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."catalog_currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_currency'); END IF;
+  IF NEW."catalog_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_max_cap'); END IF;
+  IF NEW."catalog_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_offer_id'); END IF;
+  IF NEW."catalog_offer_source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_offer_source'); END IF;
+  IF NEW."catalog_policy_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'catalog_policy_version'); END IF;
+  IF NEW."confirm_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confirm_days'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."deeplink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deeplink'); END IF;
+  IF NEW."detection_event_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'detection_event_id'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."network_merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'network_merchant_id'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."provider_merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_merchant_id'); END IF;
+  IF NEW."provider_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_offer_id'); END IF;
+  IF NEW."retention_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'retention_days'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."tracking_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_days'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogosense_activation_events__presence" BEFORE INSERT OR UPDATE ON "catalog"."gogosense_activation_events" FOR EACH ROW EXECUTE FUNCTION "catalog"."gogosense_activation_events__presence"();
+
 -- gogosense_detection_events (apps/api/src/gototrack/schemas/gototrack-detection-event.schema.ts#GototrackDetectionEventSchema)
 CREATE TABLE "catalog"."gogosense_detection_events" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -709,6 +1070,35 @@ CREATE INDEX "gogosense_detection_events__user_id_1_merchant_id_1" ON "catalog".
 
 CREATE INDEX "gogosense_detection_events__user_id_1_observed_at_-1" ON "catalog"."gogosense_detection_events" ("user_id", "observed_at" DESC);
 
+CREATE FUNCTION "catalog"."gogosense_detection_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."app_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'app_version'); END IF;
+  IF NEW."brand_slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_slug'); END IF;
+  IF NEW."cashback_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cashback_rate'); END IF;
+  IF NEW."confidence_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confidence_score'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."detection_method" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'detection_method'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."matched" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'matched'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."merchant_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_name'); END IF;
+  IF NEW."network_merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'network_merchant_id'); END IF;
+  IF NEW."notification_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'notification_text'); END IF;
+  IF NEW."observed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'observed_at'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."package_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'package_name'); END IF;
+  IF NEW."platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'platform'); END IF;
+  IF NEW."recommended_action" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'recommended_action'); END IF;
+  IF NEW."screenshot_job_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'screenshot_job_id'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'url'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogosense_detection_events__presence" BEFORE INSERT OR UPDATE ON "catalog"."gogosense_detection_events" FOR EACH ROW EXECUTE FUNCTION "catalog"."gogosense_detection_events__presence"();
+
 -- gogosense_merchants (apps/api/src/gototrack/schemas/gototrack-merchant.schema.ts#GototrackMerchantSchema)
 CREATE TABLE "catalog"."gogosense_merchants" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -754,6 +1144,28 @@ CREATE INDEX "gogosense_merchants__domains_1" ON "catalog"."gogosense_merchants"
 
 CREATE INDEX "gogosense_merchants__enabled_1" ON "catalog"."gogosense_merchants" ("enabled");
 
+CREATE FUNCTION "catalog"."gogosense_merchants__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."affiliate_network" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'affiliate_network'); END IF;
+  IF NEW."brand_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_id'); END IF;
+  IF NEW."brand_slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_slug'); END IF;
+  IF NEW."cashback_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cashback_rate'); END IF;
+  IF NEW."confidence_threshold" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confidence_threshold'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."merchant_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_name'); END IF;
+  IF NEW."network_merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'network_merchant_id'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."supply_blocker" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'supply_blocker'); END IF;
+  IF NEW."supply_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'supply_status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogosense_merchants__presence" BEFORE INSERT OR UPDATE ON "catalog"."gogosense_merchants" FOR EACH ROW EXECUTE FUNCTION "catalog"."gogosense_merchants__presence"();
+
 -- gogosense_screenshot_jobs (apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts#GototrackScreenshotJobSchema)
 CREATE TABLE "catalog"."gogosense_screenshot_jobs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -786,6 +1198,23 @@ CREATE INDEX "gogosense_screenshot_jobs__user_id_1_createdAt_-1" ON "catalog"."g
 
 CREATE INDEX "gogosense_screenshot_jobs__user_id_1_expires_at_1" ON "catalog"."gogosense_screenshot_jobs" ("user_id", "expires_at");
 
+CREATE FUNCTION "catalog"."gogosense_screenshot_jobs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."confidence_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confidence_score'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."expires_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'expires_at'); END IF;
+  IF NEW."extracted_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'extracted_text'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."upload_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upload_url'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogosense_screenshot_jobs__presence" BEFORE INSERT OR UPDATE ON "catalog"."gogosense_screenshot_jobs" FOR EACH ROW EXECUTE FUNCTION "catalog"."gogosense_screenshot_jobs__presence"();
+
 -- gogosense_user_settings (apps/api/src/gototrack/schemas/gototrack-user-settings.schema.ts#GototrackUserSettingsSchema)
 CREATE TABLE "catalog"."gogosense_user_settings" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -806,6 +1235,22 @@ CREATE TABLE "catalog"."gogosense_user_settings" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "catalog"."gogosense_user_settings__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."background_prompts_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'background_prompts_enabled'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."notification_listener_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'notification_listener_enabled'); END IF;
+  IF NEW."screenshot_recovery_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'screenshot_recovery_enabled'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."usage_stats_enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'usage_stats_enabled'); END IF;
+  IF NEW."user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'user_id'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "gogosense_user_settings__presence" BEFORE INSERT OR UPDATE ON "catalog"."gogosense_user_settings" FOR EACH ROW EXECUTE FUNCTION "catalog"."gogosense_user_settings__presence"();
 
 -- involve_campaigns (apps/api/src/involve-xtra/schemas/involve-campaign.schema.ts#InvolveCampaignSchema)
 CREATE TABLE "catalog"."involve_campaigns" (
@@ -849,6 +1294,35 @@ CREATE INDEX "involve_campaigns__active_1_dateEnd_1" ON "catalog"."involve_campa
 CREATE INDEX "involve_campaigns__categoryKey_1_active_1" ON "catalog"."involve_campaigns" ("categoryKey", "active");
 
 CREATE INDEX "involve_campaigns__source_1_country_1_active_1" ON "catalog"."involve_campaigns" ("source", "country", "active");
+
+CREATE FUNCTION "catalog"."involve_campaigns__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active'); END IF;
+  IF NEW."bannerImageUrl" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bannerImageUrl'); END IF;
+  IF NEW."campaignBannerId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'campaignBannerId'); END IF;
+  IF NEW."campaignName" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'campaignName'); END IF;
+  IF NEW."categoryKey" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'categoryKey'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."dateEnd" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dateEnd'); END IF;
+  IF NEW."dateStart" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dateStart'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."merchantId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchantId'); END IF;
+  IF NEW."offerId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offerId'); END IF;
+  IF NEW."offerIdNumeric" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offerIdNumeric'); END IF;
+  IF NEW."offerName" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offerName'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."sourceHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sourceHash'); END IF;
+  IF NEW."syncedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'syncedAt'); END IF;
+  IF NEW."trackingLink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'trackingLink'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."voucherCode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'voucherCode'); END IF;
+  IF NEW."withBanner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withBanner'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "involve_campaigns__presence" BEFORE INSERT OR UPDATE ON "catalog"."involve_campaigns" FOR EACH ROW EXECUTE FUNCTION "catalog"."involve_campaigns__presence"();
 
 -- involve_shops (apps/api/src/involve-xtra/schemas/involve-shop.schema.ts#InvolveShopSchema)
 CREATE TABLE "catalog"."involve_shops" (
@@ -895,6 +1369,35 @@ CREATE INDEX "involve_shops__marketplace_1_country_1_active_1" ON "catalog"."inv
 
 CREATE INDEX "involve_shops__offerId_1_active_1" ON "catalog"."involve_shops" ("offerId", "active");
 
+CREATE FUNCTION "catalog"."involve_shops__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'active'); END IF;
+  IF NEW."cashbackRate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cashbackRate'); END IF;
+  IF NEW."categoryKey" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'categoryKey'); END IF;
+  IF NEW."commissionRateRaw" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'commissionRateRaw'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."marketplace" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'marketplace'); END IF;
+  IF NEW."offerId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offerId'); END IF;
+  IF NEW."parentOfferName" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'parentOfferName'); END IF;
+  IF NEW."periodEnd" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'periodEnd'); END IF;
+  IF NEW."periodStart" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'periodStart'); END IF;
+  IF NEW."shopId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shopId'); END IF;
+  IF NEW."shopImage" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shopImage'); END IF;
+  IF NEW."shopLink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shopLink'); END IF;
+  IF NEW."shopName" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shopName'); END IF;
+  IF NEW."shopType" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shopType'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."sourceHash" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sourceHash'); END IF;
+  IF NEW."syncedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'syncedAt'); END IF;
+  IF NEW."trackingLink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'trackingLink'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "involve_shops__presence" BEFORE INSERT OR UPDATE ON "catalog"."involve_shops" FOR EACH ROW EXECUTE FUNCTION "catalog"."involve_shops__presence"();
+
 -- involve_tracking_liveness_runs (apps/api/src/involve/schemas/involve-tracking-liveness-run.schema.ts#InvolveTrackingLivenessRunSchema)
 CREATE TABLE "catalog"."involve_tracking_liveness_runs" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -932,6 +1435,27 @@ CREATE TABLE "catalog"."involve_tracking_liveness_runs" (
 
 CREATE INDEX "involve_tracking_liveness_runs__involve_tracking_liven_baa11145" ON "catalog"."involve_tracking_liveness_runs" ("finished_at") WHERE ("finished_at" IS NOT NULL OR 'finished_at' = ANY(_null_present));
 
+CREATE FUNCTION "catalog"."involve_tracking_liveness_runs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."actor_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_id'); END IF;
+  IF NEW."actor_label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_label'); END IF;
+  IF NEW."actor_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'actor_type'); END IF;
+  IF NEW."completed" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'completed'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."error_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'error_code'); END IF;
+  IF NEW."finished_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'finished_at'); END IF;
+  IF NEW."kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'kind'); END IF;
+  IF NEW."progressed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'progressed_at'); END IF;
+  IF NEW."started_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'started_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."total" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'total'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "involve_tracking_liveness_runs__presence" BEFORE INSERT OR UPDATE ON "catalog"."involve_tracking_liveness_runs" FOR EACH ROW EXECUTE FUNCTION "catalog"."involve_tracking_liveness_runs__presence"();
+
 -- missingorders (raw-only: no model, disposition unknown)
 CREATE TABLE "catalog"."missingorders" (
   id__t smallint NOT NULL,
@@ -945,6 +1469,13 @@ CREATE TABLE "catalog"."missingorders" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE FUNCTION "catalog"."missingorders__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "missingorders__presence" BEFORE INSERT OR UPDATE ON "catalog"."missingorders" FOR EACH ROW EXECUTE FUNCTION "catalog"."missingorders__presence"();
 
 -- missionorders (apps/api/src/offer/schemas/missing-order.schema.ts#MissionOrderSchema)
 CREATE TABLE "catalog"."missionorders" (
@@ -1013,6 +1544,43 @@ CREATE TABLE "catalog"."missionorders" (
 );
 
 CREATE INDEX "missionorders__status_1" ON "catalog"."missionorders" ("status");
+
+CREATE FUNCTION "catalog"."missionorders__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."amount_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount'); END IF;
+  IF NEW."assigned_to" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'assigned_to'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."dedupe_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dedupe_key'); END IF;
+  IF NEW."legacy_collection" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_collection'); END IF;
+  IF NEW."legacy_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legacy_id'); END IF;
+  IF NEW."migrated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'migrated_at'); END IF;
+  IF NEW."migration_checksum" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'migration_checksum'); END IF;
+  IF NEW."note" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'note'); END IF;
+  IF NEW."orderId" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'orderId'); END IF;
+  IF NEW."order_amount" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'order_amount'); END IF;
+  IF NEW."order_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'order_id'); END IF;
+  IF NEW."partner_submitted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_submitted_at'); END IF;
+  IF NEW."partner_submitted_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_submitted_by'); END IF;
+  IF NEW."partner_submitted_by_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_submitted_by_name'); END IF;
+  IF NEW."partner_submitted_to" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_submitted_to'); END IF;
+  IF NEW."purchaseDate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purchaseDate'); END IF;
+  IF NEW."purchase_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'purchase_date'); END IF;
+  IF NEW."rejection_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_reason'); END IF;
+  IF NEW."remarks" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'remarks'); END IF;
+  IF NEW."resolution_note" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolution_note'); END IF;
+  IF NEW."resolved_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'resolved_at'); END IF;
+  IF NEW."schema_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'schema_version'); END IF;
+  IF NEW."seed_marker" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'seed_marker'); END IF;
+  IF NEW."seed_record_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'seed_record_key'); END IF;
+  IF NEW."source_updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source_updated_at'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "missionorders__presence" BEFORE INSERT OR UPDATE ON "catalog"."missionorders" FOR EACH ROW EXECUTE FUNCTION "catalog"."missionorders__presence"();
 
 -- offers (apps/api/src/offer/schemas/offer.schema.ts#OfferSchema)
 CREATE TABLE "catalog"."offers" (
@@ -1210,6 +1778,115 @@ CREATE INDEX "offers__status_1_ops_alerted_at_1" ON "catalog"."offers" ("status"
 
 CREATE INDEX "offers__tracking_hop_class_probed" ON "catalog"."offers" ("tracking_hop_class", "tracking_hop_probed_at" DESC);
 
+CREATE FUNCTION "catalog"."offers__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."affiliate_network_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'affiliate_network_id'); END IF;
+  IF NEW."all_product_types" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'all_product_types'); END IF;
+  IF NEW."allows_deep_linking" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'allows_deep_linking'); END IF;
+  IF NEW."app_deeplink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'app_deeplink'); END IF;
+  IF NEW."banner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banner'); END IF;
+  IF NEW."banner_mobile" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'banner_mobile'); END IF;
+  IF NEW."brand_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'brand_id'); END IF;
+  IF NEW."cashback_allowed" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cashback_allowed'); END IF;
+  IF NEW."categories" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'categories'); END IF;
+  IF NEW."categories_normalized" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'categories_normalized'); END IF;
+  IF NEW."commission_store" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'commission_store'); END IF;
+  IF NEW."commission_tracking" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'commission_tracking'); END IF;
+  IF NEW."confirm_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confirm_days'); END IF;
+  IF NEW."confirm_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confirm_mode'); END IF;
+  IF NEW."confirm_subtitle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'confirm_subtitle'); END IF;
+  IF NEW."consecutive_mint_failures" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'consecutive_mint_failures'); END IF;
+  IF NEW."countries" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'countries'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."custom_terms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'custom_terms'); END IF;
+  IF NEW."datetime_created" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'datetime_created'); END IF;
+  IF NEW."datetime_updated" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'datetime_updated'); END IF;
+  IF NEW."deeplink_store_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deeplink_store_id'); END IF;
+  IF NEW."default_country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'default_country'); END IF;
+  IF NEW."description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description'); END IF;
+  IF NEW."directory_page" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'directory_page'); END IF;
+  IF NEW."disabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'disabled'); END IF;
+  IF NEW."extra_point" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'extra_point'); END IF;
+  IF NEW."extra_store" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'extra_store'); END IF;
+  IF NEW."extra_store_sort" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'extra_store_sort'); END IF;
+  IF NEW."flow_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flow_type'); END IF;
+  IF NEW."is_global" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_global'); END IF;
+  IF NEW."is_platform" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_platform'); END IF;
+  IF NEW."is_require_approval" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_require_approval'); END IF;
+  IF NEW."logo" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo'); END IF;
+  IF NEW."logo_circle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo_circle'); END IF;
+  IF NEW."logo_desktop" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo_desktop'); END IF;
+  IF NEW."logo_mobile" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo_mobile'); END IF;
+  IF NEW."lookup_value" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'lookup_value'); END IF;
+  IF NEW."manual_policy_reserved_by_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'manual_policy_reserved_by_offer_id'); END IF;
+  IF NEW."marketplace_store_offer" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'marketplace_store_offer'); END IF;
+  IF NEW."max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_cap'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."mint_circuit_last_failure_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mint_circuit_last_failure_at'); END IF;
+  IF NEW."mint_circuit_updated_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mint_circuit_updated_at'); END IF;
+  IF NEW."note_to_user" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'note_to_user'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."offer_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_name'); END IF;
+  IF NEW."offer_name_display" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_name_display'); END IF;
+  IF NEW."ops_alerted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ops_alerted_at'); END IF;
+  IF NEW."partner_availability" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_availability'); END IF;
+  IF NEW."partner_description" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_description'); END IF;
+  IF NEW."partner_display_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_display_name'); END IF;
+  IF NEW."partner_last_sync_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_last_sync_error'); END IF;
+  IF NEW."partner_last_sync_state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_last_sync_state'); END IF;
+  IF NEW."partner_last_synced_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_last_synced_at'); END IF;
+  IF NEW."payment_terms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'payment_terms'); END IF;
+  IF NEW."policy_category_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'policy_category_id'); END IF;
+  IF NEW."preview_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'preview_url'); END IF;
+  IF NEW."provider_external_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_external_id'); END IF;
+  IF NEW."provider_merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_merchant_id'); END IF;
+  IF NEW."provider_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider_offer_id'); END IF;
+  IF NEW."rejection_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_reason'); END IF;
+  IF NEW."reviewed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reviewed_at'); END IF;
+  IF NEW."reviewed_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reviewed_by'); END IF;
+  IF NEW."shop_now_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_now_url'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."sync_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sync_mode'); END IF;
+  IF NEW."tracking_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_days'); END IF;
+  IF NEW."tracking_hop_class" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_class'); END IF;
+  IF NEW."tracking_hop_error" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_error'); END IF;
+  IF NEW."tracking_hop_host" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_host'); END IF;
+  IF NEW."tracking_hop_probed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_probed_at'); END IF;
+  IF NEW."tracking_hop_remap_next_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_remap_next_offer_id'); END IF;
+  IF NEW."tracking_hop_remap_previous_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_remap_previous_offer_id'); END IF;
+  IF NEW."tracking_hop_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_hop_status'); END IF;
+  IF NEW."tracking_link" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_link'); END IF;
+  IF NEW."tracking_liveness_applied_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_liveness_applied_at'); END IF;
+  IF NEW."tracking_liveness_applied_by_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_liveness_applied_by_id'); END IF;
+  IF NEW."tracking_liveness_applied_by_label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_liveness_applied_by_label'); END IF;
+  IF NEW."tracking_liveness_applied_by_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_liveness_applied_by_type'); END IF;
+  IF NEW."tracking_liveness_skip_auto_hide" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_liveness_skip_auto_hide'); END IF;
+  IF NEW."tracking_liveness_unhide_override_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_liveness_unhide_override_reason'); END IF;
+  IF NEW."tracking_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_mode'); END IF;
+  IF NEW."tracking_period_mode" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_period_mode'); END IF;
+  IF NEW."tracking_relink_from_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_relink_from_offer_id'); END IF;
+  IF NEW."tracking_relink_to_offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_relink_to_offer_id'); END IF;
+  IF NEW."tracking_relinked_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_relinked_at'); END IF;
+  IF NEW."tracking_subtitle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_subtitle'); END IF;
+  IF NEW."tracking_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tracking_type'); END IF;
+  IF NEW."type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'type'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."upsize_all_product_types" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_all_product_types'); END IF;
+  IF NEW."upsize_end_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_end_date'); END IF;
+  IF NEW."upsize_end_time" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_end_time'); END IF;
+  IF NEW."upsize_max_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_max_cap'); END IF;
+  IF NEW."upsize_special_commission" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_special_commission'); END IF;
+  IF NEW."upsize_start_date" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_start_date'); END IF;
+  IF NEW."upsize_start_time" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upsize_start_time'); END IF;
+  IF NEW."validation_terms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'validation_terms'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "offers__presence" BEFORE INSERT OR UPDATE ON "catalog"."offers" FOR EACH ROW EXECUTE FUNCTION "catalog"."offers__presence"();
+
 -- shop_links (apps/api/src/admin/shop-links/schemas/shop-link.schema.ts#ShopLinkSchema)
 CREATE TABLE "catalog"."shop_links" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1248,6 +1925,33 @@ CREATE INDEX "shop_links__marketplace_1_country_1_enabled_1" ON "catalog"."shop_
 
 CREATE INDEX "shop_links__offer_id_1" ON "catalog"."shop_links" ("offer_id");
 
+CREATE FUNCTION "catalog"."shop_links__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."admin_edited_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_edited_at'); END IF;
+  IF NEW."cashback_rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cashback_rate'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."imported_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'imported_at'); END IF;
+  IF NEW."involve_shop_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'involve_shop_id'); END IF;
+  IF NEW."logo_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'logo_url'); END IF;
+  IF NEW."marketplace" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'marketplace'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."shop_key" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_key'); END IF;
+  IF NEW."shop_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_name'); END IF;
+  IF NEW."shop_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_url'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  IF NEW."xtra_valid_from" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'xtra_valid_from'); END IF;
+  IF NEW."xtra_valid_until" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'xtra_valid_until'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "shop_links__presence" BEFORE INSERT OR UPDATE ON "catalog"."shop_links" FOR EACH ROW EXECUTE FUNCTION "catalog"."shop_links__presence"();
+
 -- sponsor_accounts (apps/api/src/sponsor/schemas/sponsor-account.schema.ts#SponsorAccountSchema)
 CREATE TABLE "catalog"."sponsor_accounts" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1272,6 +1976,26 @@ CREATE TABLE "catalog"."sponsor_accounts" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "catalog"."sponsor_accounts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."billing_email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'billing_email'); END IF;
+  IF NEW."billing_phone" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'billing_phone'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."dpa_accepted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'dpa_accepted_at'); END IF;
+  IF NEW."legal_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legal_name'); END IF;
+  IF NEW."legal_name_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legal_name_th'); END IF;
+  IF NEW."merchant_catalog_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_catalog_id'); END IF;
+  IF NEW."partner_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner_type'); END IF;
+  IF NEW."saas_app_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'saas_app_id'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."tax_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'tax_id'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "sponsor_accounts__presence" BEFORE INSERT OR UPDATE ON "catalog"."sponsor_accounts" FOR EACH ROW EXECUTE FUNCTION "catalog"."sponsor_accounts__presence"();
 
 -- sponsor_campaigns (apps/api/src/sponsor/schemas/sponsor-campaign.schema.ts#SponsorCampaignSchema)
 CREATE TABLE "catalog"."sponsor_campaigns" (
@@ -1317,6 +2041,34 @@ CREATE TABLE "catalog"."sponsor_campaigns" (
   _row_hash bytea
 );
 
+CREATE FUNCTION "catalog"."sponsor_campaigns__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."activated_definition" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'activated_definition'); END IF;
+  IF NEW."attr_window_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'attr_window_days'); END IF;
+  IF NEW."cpa_percent_bps" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cpa_percent_bps'); END IF;
+  IF NEW."cpa_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cpa_type'); END IF;
+  IF NEW."cpa_value_satang" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cpa_value_satang'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."deeplink" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deeplink'); END IF;
+  IF NEW."margin_worksheet_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'margin_worksheet_url'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."month" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'month'); END IF;
+  IF NEW."multiplier_cap" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'multiplier_cap'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."paid_converted_kicker_satang" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'paid_converted_kicker_satang'); END IF;
+  IF NEW."quest_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_id'); END IF;
+  IF NEW."sku" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sku'); END IF;
+  IF NEW."slot_exception_unpaid_live" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slot_exception_unpaid_live'); END IF;
+  IF NEW."slot_fee_satang" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slot_fee_satang'); END IF;
+  IF NEW."source" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'source'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "sponsor_campaigns__presence" BEFORE INSERT OR UPDATE ON "catalog"."sponsor_campaigns" FOR EACH ROW EXECUTE FUNCTION "catalog"."sponsor_campaigns__presence"();
+
 -- sponsor_invoices (apps/api/src/sponsor/schemas/sponsor-invoice.schema.ts#SponsorInvoiceSchema)
 CREATE TABLE "catalog"."sponsor_invoices" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1353,6 +2105,30 @@ CREATE TABLE "catalog"."sponsor_invoices" (
 
 CREATE INDEX "sponsor_invoices__sponsor_invoice_campaign_kind" ON "catalog"."sponsor_invoices" ("campaign_id", "kind");
 
+CREATE FUNCTION "catalog"."sponsor_invoices__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."amount_satang" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'amount_satang'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."csv_brand_path" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'csv_brand_path'); END IF;
+  IF NEW."csv_internal_path" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'csv_internal_path'); END IF;
+  IF NEW."currency" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'currency'); END IF;
+  IF NEW."due_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'due_at'); END IF;
+  IF NEW."entity_legal_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'entity_legal_name'); END IF;
+  IF NEW."entity_reg" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'entity_reg'); END IF;
+  IF NEW."kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'kind'); END IF;
+  IF NEW."prepared_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'prepared_by'); END IF;
+  IF NEW."promptpay_ref" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'promptpay_ref'); END IF;
+  IF NEW."signed_off_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'signed_off_at'); END IF;
+  IF NEW."signed_off_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'signed_off_by'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."vat_satang" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'vat_satang'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "sponsor_invoices__presence" BEFORE INSERT OR UPDATE ON "catalog"."sponsor_invoices" FOR EACH ROW EXECUTE FUNCTION "catalog"."sponsor_invoices__presence"();
+
 -- sponsor_links (apps/api/src/sponsor/schemas/sponsor-link.schema.ts#SponsorLinkSchema)
 CREATE TABLE "catalog"."sponsor_links" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -1377,6 +2153,20 @@ CREATE TABLE "catalog"."sponsor_links" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "catalog"."sponsor_links__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."affiliate_network" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'affiliate_network'); END IF;
+  IF NEW."code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'code'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."destination_kind" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_kind'); END IF;
+  IF NEW."is_active" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_active'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "sponsor_links__presence" BEFORE INSERT OR UPDATE ON "catalog"."sponsor_links" FOR EACH ROW EXECUTE FUNCTION "catalog"."sponsor_links__presence"();
 
 -- sponsored_missions (apps/api/src/sponsor/schemas/sponsored-mission.schema.ts#SponsoredMissionSchema)
 CREATE TABLE "catalog"."sponsored_missions" (
@@ -1408,6 +2198,28 @@ CREATE TABLE "catalog"."sponsored_missions" (
   _migrated_at timestamptz(3),
   _row_hash bytea
 );
+
+CREATE FUNCTION "catalog"."sponsored_missions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."creative_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'creative_url'); END IF;
+  IF NEW."cta_label_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'cta_label_th'); END IF;
+  IF NEW."description_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'description_th'); END IF;
+  IF NEW."destination_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'destination_url'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."multiplier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'multiplier'); END IF;
+  IF NEW."placement" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'placement'); END IF;
+  IF NEW."saas_app_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'saas_app_id'); END IF;
+  IF NEW."sponsored_badge_required" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'sponsored_badge_required'); END IF;
+  IF NEW."status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'status'); END IF;
+  IF NEW."title_en" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title_en'); END IF;
+  IF NEW."title_th" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title_th'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "sponsored_missions__presence" BEFORE INSERT OR UPDATE ON "catalog"."sponsored_missions" FOR EACH ROW EXECUTE FUNCTION "catalog"."sponsored_missions__presence"();
 
 -- tracking_taps (apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts#TrackingTapSchema)
 CREATE TABLE "catalog"."tracking_taps" (
@@ -1449,3 +2261,21 @@ CREATE INDEX "tracking_taps__tracking_tap_member_offer_time_v1" ON "catalog"."tr
 CREATE INDEX "tracking_taps__tracking_tap_result_time_v1" ON "catalog"."tracking_taps" ("result", "occurred_at");
 
 CREATE INDEX "tracking_taps__tracking_tap_retention_90d_v1" ON "catalog"."tracking_taps" ("occurred_at");
+
+CREATE FUNCTION "catalog"."tracking_taps__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."failure_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'failure_code'); END IF;
+  IF NEW."flow" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'flow'); END IF;
+  IF NEW."http_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'http_status'); END IF;
+  IF NEW."latency_ms" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'latency_ms'); END IF;
+  IF NEW."merchant_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'merchant_id'); END IF;
+  IF NEW."occurred_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'occurred_at'); END IF;
+  IF NEW."offer_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'offer_id'); END IF;
+  IF NEW."partner" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'partner'); END IF;
+  IF NEW."result" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'result'); END IF;
+  IF NEW."shop_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'shop_id'); END IF;
+  IF NEW."upstream_status" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'upstream_status'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "tracking_taps__presence" BEFORE INSERT OR UPDATE ON "catalog"."tracking_taps" FOR EACH ROW EXECUTE FUNCTION "catalog"."tracking_taps__presence"();

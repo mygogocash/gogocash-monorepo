@@ -58,12 +58,20 @@ describe("committed D1 draft", () => {
     expect(result.code).toBe(0);
   });
 
-  it("applies in full to PostgreSQL 17", async () => {
+  it("applies in full to PostgreSQL 17: the schema files, then sync.sql, then write-rules.sql", async () => {
+    const after = ["sync.sql", "write-rules.sql"];
     const files = readdirSync(DRAFT)
-      .filter((name) => name.endsWith(".sql"))
+      .filter((name) => name.endsWith(".sql") && !after.includes(name))
       .sort();
     expect(files.length).toBe(8);
-    for (const file of files) {
+    const ordered = [...files, ...after];
+    expect(
+      readdirSync(DRAFT)
+        .filter((name) => name.endsWith(".sql"))
+        .sort(),
+    ).toEqual([...ordered].sort());
+    expect(ordered).toHaveLength(10);
+    for (const file of ordered) {
       await db.exec(readFileSync(join(DRAFT, file), "utf8"));
     }
     const tables = await db.query<{ n: number }>(
@@ -110,24 +118,53 @@ describe("generate:ddl CLI", () => {
   const DOMAINS = {
     version: 1,
     schemas: { identity: "W4", rewards: "W6" },
-    modules: { user: "identity", "quest-provisional-score": "rewards" },
+    modules: {
+      user: "identity",
+      "quest-provisional-score": "rewards",
+      "legal-documents": "identity",
+      pdpa: "identity",
+    },
     collections: {},
   };
+  // users carries the link owner's source path (plan §4), and the two
+  // pre-hook collections carry the write rules (§4.2); without them the
+  // generator fails closed.
   const users = () =>
-    contract("users", [OBJECT_ID, path(["email"], ["string"])], [], {
-      code_refs: [
-        {
-          file: "apps/api/src/user/schemas/user.schema.ts",
-          symbol: "UserSchema",
-          kind: "createForClass",
-        },
+    contract(
+      "users",
+      [
+        OBJECT_ID,
+        path(["email"], ["string"]),
+        path(["mycashback_linked_ids"], ["array"]),
+        path(["mycashback_linked_ids", "*"], ["mixed"]),
       ],
-    });
+      [],
+      {
+        code_refs: [
+          {
+            file: "apps/api/src/user/schemas/user.schema.ts",
+            symbol: "UserSchema",
+            kind: "createForClass",
+          },
+        ],
+      },
+    );
+  const writeRuleSources = (ws: {
+    write: (name: string, value: unknown) => void;
+  }) => {
+    for (const name of ["terms_decisions", "pdpa-consent"]) {
+      ws.write(
+        name,
+        JSON.parse(readFileSync(join(CONTRACTS, `${name}.json`), "utf8")),
+      );
+    }
+  };
 
   it("writes one file per schema plus the deferred list, then --check is clean until an input changes", () => {
     const ws = workspace(DOMAINS);
     try {
       ws.write("users", users());
+      writeRuleSources(ws);
       ws.write(
         "quest_conversion_score_operations",
         rawOnly(
@@ -137,9 +174,12 @@ describe("generate:ddl CLI", () => {
       );
       expect(run(ws.args()).code).toBe(0);
       expect(readdirSync(join(ws.dir, "draft")).sort()).toEqual([
+        "deferral-list.json",
         "deferred-constraints.md",
         "identity.sql",
         "rewards.sql",
+        "sync.sql",
+        "write-rules.sql",
       ]);
       expect(run(ws.args("--check")).code).toBe(0);
 
@@ -200,6 +240,7 @@ describe("generate:ddl CLI", () => {
     });
     try {
       ws.write("users", users());
+      writeRuleSources(ws);
       expect(run(ws.args()).code).toBe(0);
       const deferred = readFileSync(
         join(ws.dir, "draft", "deferred-constraints.md"),
@@ -218,6 +259,7 @@ describe("generate:ddl CLI", () => {
     });
     try {
       stale.write("users", users());
+      writeRuleSources(stale);
       const result = run(stale.args());
       expect(result.code).toBe(2);
       expect(result.err[0]).toMatch(
