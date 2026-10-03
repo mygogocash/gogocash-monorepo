@@ -220,10 +220,15 @@ export class SolanaReconcilerService implements SolanaReceiptFinalizeHook {
   ): Promise<void> {
     const reads = await this.readChain(bound, context, null);
 
+    // The full sender gate runs once per tick. The brakes and the latch are
+    // read again before every rebroadcast, so a latch recorded by an earlier
+    // row of this tick (receipt mismatch, foreign receipt, a landed bug), or
+    // by another loop, stops the rebroadcasts after it (§7.5, §7.8).
     let senderGate: Promise<SolanaLoopGateResult> | null = null;
     const rebroadcastAllowed = async () => {
       senderGate ??= this.gate.sender(now);
-      return (await senderGate).open;
+      if (!(await senderGate).open) return false;
+      return this.gate.senderSwitchesOpen() && !(await this.latch.isHalted());
     };
 
     for (const [index, { row, receipt }] of bound.entries()) {

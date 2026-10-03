@@ -415,7 +415,13 @@ describe('SolanaReconcilerService (contract v0 §9.2)', () => {
       });
 
       it.each<
-        [string, Partial<RailHarnessOptions> & { env?: Record<string, string> }]
+        [
+          string,
+          Partial<RailHarnessOptions> & {
+            env?: Record<string, string>;
+            unset?: readonly string[];
+          },
+        ]
       >([
         [
           'the sender brake',
@@ -425,18 +431,62 @@ describe('SolanaReconcilerService (contract v0 §9.2)', () => {
           'the settlement switch',
           { env: { WITHDRAWAL_SETTLEMENTS_ENABLED: 'false' } },
         ],
+        [
+          'the master withdrawals switch',
+          { env: { WITHDRAWALS_ENABLED: 'false' } },
+        ],
+        [
+          'SOLANA_WITHDRAW_ENABLED unset',
+          { unset: ['SOLANA_WITHDRAW_ENABLED'] },
+        ],
+        ['a set halt latch', { halted: true }],
         ['a stale watcher heartbeat', { watcherFresh: false }],
       ])('is not rebroadcast under %s', async (_label, closed) => {
         const h = harness();
         await submitted(h);
         Object.assign(h.env, closed.env ?? {});
+        for (const key of closed.unset ?? []) delete h.env[key];
+        if (closed.halted) h.latch.isHalted.mockResolvedValue(true);
         if (closed.watcherFresh === false) {
           h.watcher.isWatcherHeartbeatFresh.mockResolvedValue(false);
         }
 
-        await h.reconciler.tick();
+        await expect(h.reconciler.tick()).resolves.toBe('ran');
 
         expect(h.chain.sent).toHaveLength(1);
+      });
+
+      it('stops rebroadcasting once an earlier row of the same tick sets the latch (§7.5, §7.8)', async () => {
+        const h = harness();
+        const first = await h.seed();
+        const mismatched = await h.seed();
+        const last = await h.seed();
+        await h.sender.tick();
+        expect(h.chain.sent).toHaveLength(3);
+        const stored = h.ledger.get(mismatched._id);
+        finalizedSuccess(h, stored.solana_attempts![0].signature);
+        h.chain.finalized.set(
+          stored.solana_receipt_address!,
+          await receiptAccount(stored, { recipient: testKey('thief').address }),
+        );
+        h.latch.recordCause.mockImplementation(async () => {
+          h.latch.isHalted.mockResolvedValue(true);
+          return { recorded: true, first: true };
+        });
+
+        await expect(h.reconciler.tick()).resolves.toBe('ran');
+
+        expect(h.ledger.get(mismatched._id).solana_review_reason).toBe(
+          'receipt_mismatch',
+        );
+        // Only the row read before the latch was set is rebroadcast.
+        expect(h.chain.sent.slice(3)).toEqual([
+          {
+            wire: h.ledger.get(first._id).solana_attempts![0].wire_base64,
+            skipPreflight: true,
+          },
+        ]);
+        expect(h.ledger.get(last._id).solana_claim_state).toBe('submitted');
       });
     });
   });
