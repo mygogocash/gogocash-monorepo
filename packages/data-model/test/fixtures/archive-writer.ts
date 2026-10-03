@@ -8,7 +8,18 @@ import { gzipSync } from "node:zlib";
 
 import { BSON, Int32, Long } from "bson";
 
-import { concat, doc, int32, sub, timestamp, str } from "./raw-bson-writer.ts";
+import {
+  arr,
+  binary,
+  bool,
+  concat,
+  doc,
+  int32,
+  int64,
+  sub,
+  timestamp,
+  str,
+} from "./raw-bson-writer.ts";
 
 export const MAGIC = 0x8199e26d;
 
@@ -110,15 +121,49 @@ export function oplogEntry(
   );
 }
 
-/** One entry of a multi-entry transaction: an applyOps command, partialTxn set. */
-export function partialTxnEntry(t: number, i: number): Uint8Array {
+/**
+ * An applyOps command entry of a session, in the field order a throwaway
+ * 8.0.28 mongod writes (probed for apps/migration-compare; see its
+ * test/support/archives.ts): lsid and txnNumber before op, `o` holding the
+ * applyOps array and `body`, then ts, t and prevOpTime. The reader does not
+ * follow the prevOpTime chain, so every entry here points at Timestamp(0, 0),
+ * as the first entry of a transaction does.
+ */
+function sessionEntry(t: number, i: number, ...body: Uint8Array[]): Uint8Array {
+  const op = (index: string) =>
+    sub(
+      index,
+      str("op", "i"),
+      str("ns", "app.users"),
+      sub("o", int32("_id", i)),
+    );
   return doc(
-    timestamp("ts", (BigInt(t) << 32n) | BigInt(i)),
+    sub(
+      "lsid",
+      binary("id", 4, new Uint8Array(16).fill(0x11)),
+      binary("uid", 0, new Uint8Array(32).fill(0x22)),
+    ),
+    int64("txnNumber", 1n),
     str("op", "c"),
     str("ns", "admin.$cmd"),
-    sub("o", sub("applyOps"), int32("partialTxn", 1)),
-    int32("partialTxn", 1),
+    sub("o", arr("applyOps", op), ...body),
+    timestamp("ts", (BigInt(t) << 32n) | BigInt(i)),
+    int64("t", 1n),
+    sub("prevOpTime", timestamp("ts", 0n), int64("t", -1n)),
   );
+}
+
+/**
+ * One chunk of a multi-entry transaction: `partialTxn: true` inside `o` and
+ * nowhere else, as 8.0.28 writes it.
+ */
+export function partialTxnEntry(t: number, i: number): Uint8Array {
+  return sessionEntry(t, i, bool("partialTxn", 1));
+}
+
+/** The entry that commits a multi-entry transaction: applyOps, no partialTxn. */
+export function commitTxnEntry(t: number, i: number): Uint8Array {
+  return sessionEntry(t, i);
 }
 
 /** A user document padded with a binary field to exactly `total` bytes. */

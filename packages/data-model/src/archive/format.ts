@@ -13,8 +13,10 @@
 //   terminator   int32 -1 (0xffffffff) where a document length would be
 //
 // With --gzip the whole stream is gzipped. With --oplog the oplog entries are
-// the namespace db "" / collection "oplog" (UNVERIFIED until the rs0 tier runs
-// against a real mongodump; see test/rs0).
+// the namespace db "" / collection "oplog". Both are UNVERIFIED until the
+// first run of .depot/workflows/archive-reader-rs0.yml, the rs0 tier against
+// a real mongodump; docs/migration/archive-reader.md keeps the status of each
+// format assumption.
 
 export const ARCHIVE_MAGIC = 0x8199e26d;
 export const TERMINATOR = -1;

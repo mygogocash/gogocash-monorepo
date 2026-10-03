@@ -48,7 +48,10 @@ export type ArchiveEvent =
       readonly crcPresent: boolean;
     };
 
-/** mongodump writes the --oplog entries as this namespace (UNVERIFIED, rs0 tier). */
+/**
+ * mongodump writes the --oplog entries as this namespace (UNVERIFIED until the
+ * rs0 tier runs; see docs/migration/archive-reader.md).
+ */
 export const OPLOG_DB = "";
 export const OPLOG_COLLECTION = "oplog";
 
@@ -116,7 +119,8 @@ export async function* readArchive(
   yield { kind: "prelude", prelude };
 
   // Views carry metadata only and get no body. Every other namespace must
-  // close with an EOF header (UNVERIFIED for empty collections, rs0 tier).
+  // close with an EOF header (UNVERIFIED for empty collections until the rs0
+  // tier runs; see docs/migration/archive-reader.md).
   const open = new Set(
     prelude.namespaces
       .filter((ns) => ns.type !== "view")
@@ -132,6 +136,12 @@ export async function* readArchive(
     const db = text(doc, "db", header.offset);
     const collection = text(doc, "collection", header.offset);
     const ns = key(db, collection);
+    // No database is named "", so a db "" namespace is mongodump's oplog
+    // section. Under any other collection name it would be read as user
+    // documents and the oplog as empty, which plan §6.1 treats as the
+    // empty-oplog T0 fallback: refuse it, with the code and offset only.
+    if (db === OPLOG_DB && collection !== OPLOG_COLLECTION)
+      throw new ArchiveError("bad-header", header.offset);
     if (closed.has(ns))
       throw new ArchiveError("data-after-eof", header.offset, ns);
 

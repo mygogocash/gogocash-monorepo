@@ -149,6 +149,7 @@ const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
+const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
@@ -809,6 +810,213 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
     read(DEPOT_WORKFLOWS_README),
     /^\| `sync-bridge-conformance\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
     'the workflows README must list the conformance workflow, its trigger and that it has no secrets',
+  );
+});
+
+test('the archive reader rs0 tier runs in its own lean, secret-free Depot workflow (#3046)', () => {
+  // The mongodump archive reader's real-dump tier needs a replica set and the
+  // database tools, which ci.yml may never run, so it gets its own workflow,
+  // built like sync-bridge-conformance.yml. It gates PRs that touch the
+  // workspace and can be dispatched; it has no schedule. The data is
+  // synthetic, but nothing may leave as an artifact. The only token it sees is
+  // the automatic read-only workflow token, and only in the provenance step.
+  const w = stripComments(read(ARCHIVE_READER_RS0));
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the archive reader rs0 workflow triggers on a PR and on dispatch only',
+  );
+  const paths = [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]);
+  for (const required of ['packages/data-model/**', ARCHIVE_READER_RS0, 'package-lock.json', E2E_COMPOSE]) {
+    assert.ok(paths.includes(required), `the archive reader rs0 workflow must run on a PR touching ${required}`);
+  }
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the archive reader rs0 workflow has no schedule and no push trigger');
+
+  // Every permissions block, top-level or job-level, is exactly contents: read.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(
+    permissionBlocks.some((block) => block.indent === 0),
+    'the archive reader rs0 workflow declares top-level permissions',
+  );
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'the archive reader rs0 workflow must not receive a secret');
+
+  // One job, sized and bounded like the other conformance workflows.
+  const job = jobBlock(w, 'rs0');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*20\s*$/m);
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['rs0'],
+    'the archive reader rs0 workflow has exactly one job',
+  );
+
+  // Only the two pinned actions run. Checkout keeps no token, and setup-node
+  // restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    uses.map((ref) => ref.split('@')[0]).sort(),
+    ['actions/checkout', 'actions/setup-node'],
+    'the archive reader rs0 workflow uses actions/checkout and actions/setup-node only',
+  );
+  for (const ref of uses) {
+    assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/, `${ref} must be pinned by SHA`);
+  }
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const stepsUsing = (action) =>
+    steps.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(stepsUsing('checkout').length, 1);
+  for (const step of stepsUsing('checkout')) {
+    assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+    assert.equal(step.match(/persist-credentials:/g).length, 1, 'persist-credentials must be set exactly once');
+  }
+  assert.equal(stepsUsing('setup-node').length, 1);
+  for (const step of stepsUsing('setup-node')) {
+    assert.doesNotMatch(step, /^\s+cache(?:-dependency-path)?:/m, 'setup-node must not restore a cache');
+    assert.match(
+      step,
+      /^\s+package-manager-cache:\s*false\s*$/m,
+      'the pinned setup-node caches by default for a packageManager field; turn it off',
+    );
+    assert.match(step, /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  }
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-4\b/);
+
+  // The automatic token reaches exactly one place: the provenance step's env,
+  // which runs node alone (a no-op on a PR, a lane audit on dispatch).
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  const provenance = steps.filter((step) => step.includes('node scripts/check-commit-provenance.mjs'));
+  assert.equal(provenance.length, 1, 'one step runs the lane provenance audit');
+  assert.match(provenance[0], /^name: Verify lane commit provenance\s*$/m);
+  assert.match(provenance[0], /^\s+env:\s*$/m, 'the provenance step passes its inputs through env');
+  assert.match(provenance[0], /^\s+GH_TOKEN:\s*\$\{\{ github\.token \}\}\s*$/m, 'the token goes to the provenance env');
+  assert.match(provenance[0], /^\s+PROVENANCE_EVENT:\s*\$\{\{ github\.event_name \}\}\s*$/m);
+  assert.match(provenance[0], /^\s+run:\s*node scripts\/check-commit-provenance\.mjs\s*$/m);
+
+  // Every Mongo image is the docker-compose.e2e.yml pin, and that pin is the
+  // digest the rs0 tier was written against. Changing either means changing
+  // this constant in the same review.
+  const MONGO_IMAGE = 'mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd';
+  const mongoImages = [...w.matchAll(/\bmongo:[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(mongoImages.length > 0, 'the archive reader rs0 workflow must name its Mongo image');
+  const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
+  assert.equal(e2ePin, MONGO_IMAGE, 'the docker-compose.e2e.yml pin is the image the rs0 tier was written against');
+  for (const image of mongoImages) {
+    assert.equal(image, e2ePin, `${image} must be the docker-compose.e2e.yml pin`);
+    assert.equal(image, MONGO_IMAGE, `${image} must be the pinned mongo:8.0.28 digest`);
+  }
+
+  // mongod listens on the runner's loopback only, as a single-member replica
+  // set named rs0, in a container whose name the cleanup filter matches.
+  const publishes = [...w.matchAll(/(?:^|\s)(?:-p|--publish)[ =](\S+)/g)].map((match) => match[1]);
+  assert.equal(publishes.length, 1, 'exactly one published port');
+  for (const publish of publishes) {
+    assert.match(publish, /^127\.0\.0\.1:\d+:\d+$/, `${publish} must bind 127.0.0.1 only`);
+  }
+  assert.match(w, /docker run -d --name archive-rs0-mongo [^\n]*mongo:[^\s"']+[^\n]*--replSet rs0/);
+
+  // Hidden code is scanned first, then the lane provenance, then the npm pin,
+  // the install (with no lifecycle scripts) and only then the container.
+  const scan = w.indexOf('node scripts/check-hidden-code.mjs');
+  const provenanceAt = w.indexOf('node scripts/check-commit-provenance.mjs');
+  const npmPin = w.indexOf('npm install --global npm@12.0.1');
+  const install = w.indexOf('npm ci --ignore-scripts');
+  const container = w.indexOf('docker run -d');
+  assert.ok(scan > 0, 'the archive reader rs0 workflow must scan for hidden code');
+  assert.ok(provenanceAt > scan, 'the hidden-code scan precedes the provenance audit');
+  assert.ok(npmPin > provenanceAt, 'the provenance audit precedes the npm pin');
+  assert.ok(install > npmPin, 'the npm pin precedes npm ci');
+  assert.ok(container > install, 'the container starts after the install');
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
+
+  // The pinned image must carry the database tools: the tier shells mongodump
+  // inside the container, so a missing binary fails here, loudly, first.
+  const toolsCheck = steps.findIndex((step) => step.includes('docker exec archive-rs0-mongo mongodump --version'));
+  const tierAt = steps.findIndex((step) => step.includes('npm run test:rs0 -w @gogocash/data-model'));
+  assert.ok(toolsCheck !== -1, 'a step must prove mongodump is in the pinned image');
+  assert.ok(tierAt !== -1, 'the archive reader rs0 workflow must run the data-model rs0 tier');
+  assert.ok(toolsCheck < tierAt, 'the database tools check runs before the tier');
+  assert.match(steps[toolsCheck], /::error::/, 'a missing mongodump must fail with an error annotation');
+  assert.match(steps[toolsCheck], /exit 1/);
+  assert.match(steps[toolsCheck], />> "\$GITHUB_STEP_SUMMARY"/, 'the tools version goes to the step summary');
+
+  // The tier runs against the container, and it cannot pass by skipping.
+  const tier = steps[tierAt];
+  assert.match(tier, /DATA_MODEL_TEST_MONGO_URI: "mongodb:\/\/127\.0\.0\.1:27017\/\?replicaSet=rs0&directConnection=true"/);
+  assert.match(tier, /DATA_MODEL_TEST_MONGO_INITIATE: "1"/);
+  assert.match(tier, /DATA_MODEL_TEST_MONGODUMP_CONTAINER: "archive-rs0-mongo"/);
+  assert.match(tier, /DATA_MODEL_REQUIRE_RS0: "1"/);
+  assert.match(tier, /DATA_MODEL_RS0_REPORT="\$RUNNER_TEMP\/archive-rs0\.json"/);
+  // Nor can it pass by being made advisory: no step may continue on error,
+  // and the tier command is the last line of its step, so nothing after it
+  // (`|| true`, `; exit 0`) can swallow its exit code.
+  assert.doesNotMatch(w, /continue-on-error/, 'no step of the archive reader rs0 workflow may be advisory');
+  // An `if:` on the tier step (for example `if: false`) would skip it while
+  // the job still reports success.
+  assert.doesNotMatch(tier, /^\s+if:/m, 'the archive reader rs0 tier step must not be conditional');
+  const tierLines = tier.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+  assert.equal(
+    tierLines.filter((line) => line.includes('test:rs0')).length,
+    1,
+    'the tier step runs the data-model rs0 tier exactly once',
+  );
+  assert.equal(
+    tierLines.at(-1),
+    'npm run test:rs0 -w @gogocash/data-model',
+    'the tier command ends its step, with nothing after it that could swallow its exit code',
+  );
+
+  // The value-free observations reach the step summary whatever happened.
+  const observations = steps.filter((step) => /^name: Observations \(value-free\)\s*$/m.test(step));
+  assert.equal(observations.length, 1, 'one step writes the observations to the step summary');
+  assert.match(observations[0], /^\s+if:\s*always\(\)\s*$/m);
+  assert.match(observations[0], /\$RUNNER_TEMP\/archive-rs0\.json/);
+  assert.ok(steps.indexOf(observations[0]) > tierAt, 'the observations step follows the tier');
+
+  // The container and its anonymous volumes go, whatever happened before.
+  const cleanup = steps.filter((step) => step.includes('docker rm -f -v'));
+  assert.equal(cleanup.length, 1, 'one cleanup step removes the container');
+  assert.match(cleanup[0], /^\s+if:\s*always\(\)\s*$/m, 'the cleanup step must run under if: always()');
+  assert.match(cleanup[0], /--filter "name=\^archive-rs0-"/);
+  assert.ok(steps.indexOf(cleanup[0]) === steps.length - 1, 'the cleanup step runs last');
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/,
+      `a workflow expression may only feed env, a name or a group: ${line.trim()}`,
+    );
+  }
+
+  // ci.yml stays lean, and pre-push never needs a replica set.
+  for (const file of [CI, PRE_PUSH]) {
+    assert.ok(!read(file).includes('test:rs0 -w @gogocash/data-model'), `${file} must not run the data-model rs0 tier`);
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `archive-reader-rs0\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
+    'the workflows README must list the archive reader rs0 workflow, its trigger and that it has no secrets',
   );
 });
 
