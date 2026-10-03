@@ -358,9 +358,10 @@ export const SENSITIVE_PATH_EXEMPTIONS = [
     paths: [
       "solana_withdraw_challenges.vault_token_account",
       "withdraws.solana_vault_token_account",
+      "solana_rail_state.vault_token_balance_atomic",
     ],
     reason:
-      "The USDC token account of GoGoCash's Solana payout vault: a company-owned public on-chain address, not personal data and not a credential; the member's recipient token account is a payout wallet.",
+      "The USDC token account of GoGoCash's Solana payout vault, and the watcher's last observed balance of it: a company-owned public on-chain address and an amount, not personal data and not a credential; the member's recipient token account is a payout wallet.",
   },
   {
     id: "transfer-reference",

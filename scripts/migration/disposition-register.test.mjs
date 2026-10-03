@@ -227,6 +227,7 @@ const SOLANA_MEMBER_WALLET_PATHS = [
 const SOLANA_EXEMPT_PATHS = [
   "solana_withdraw_challenges.vault_token_account",
   "withdraws.solana_vault_token_account",
+  "solana_rail_state.vault_token_balance_atomic",
   "solana_withdraw_challenges.fx_raw",
   "withdraws.solana_fx_raw",
 ];
