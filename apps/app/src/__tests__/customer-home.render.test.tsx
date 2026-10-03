@@ -36,6 +36,19 @@ const liveMember = vi.hoisted(() => ({
   // resolution is what calls POST /golink/preview.
   guest: false,
   resolutionOpened: false,
+  // The guest's session read has settled (native reads it asynchronously).
+  authReady: true,
+}));
+
+// #2587 — a guest's valid paste stopped at the sign-in gate is counted in the
+// paste funnel as `sign_in_required`.
+const { trackGoLinkPasteResolved } = vi.hoisted(() => ({
+  trackGoLinkPasteResolved: vi.fn(),
+}));
+
+vi.mock("@mobile/analytics/events", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/events")>()),
+  trackGoLinkPasteResolved,
 }));
 
 vi.mock("@mobile/lib/clipboard", async (importOriginal) => {
@@ -103,7 +116,7 @@ vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
     ...actual,
     useAuthGuardSession: () =>
       liveMember.guest
-        ? { isAuthed: false, ready: true }
+        ? { isAuthed: false, ready: liveMember.authReady }
         : liveMember.offer
           ? { isAuthed: true, ready: true }
           : actual.useAuthGuardSession(),
@@ -293,12 +306,15 @@ describe("CustomerHomeScreen > a guest paste on the hero GoGoLink banner asks fo
   beforeEach(() => {
     liveMember.guest = true;
     liveMember.resolutionOpened = false;
+    liveMember.authReady = true;
+    trackGoLinkPasteResolved.mockClear();
     push = vi.spyOn(router, "push");
   });
 
   afterEach(() => {
     cleanup();
     liveMember.guest = false;
+    liveMember.authReady = true;
     push.mockRestore();
   });
 
@@ -313,6 +329,24 @@ describe("CustomerHomeScreen > a guest paste on the hero GoGoLink banner asks fo
     expect(screen.getByText("Sign in to check this link for cashback.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Shop Now" })).toBeNull();
     expect(liveMember.resolutionOpened).toBe(false);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "sign_in_required" });
+  });
+
+  // On native `isAuthed` is false until the async session read settles; only
+  // a settled read redirects, so a member pasting in that moment resolves.
+  it("given the session read has not settled > when a valid link is pasted on the hero banner > then it resolves instead of redirecting", async () => {
+    liveMember.authReady = false;
+    setViewportWidth(1280);
+    renderHome();
+
+    const banner = screen.getByTestId("desktop-golink-banner");
+    fireEvent.click(within(banner).getAllByRole("button", { name: "Paste and Go" })[0]);
+
+    await waitFor(() => expect(liveMember.resolutionOpened).toBe(true));
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText("Sign in to check this link for cashback.")).toBeNull();
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
   });
 });
 

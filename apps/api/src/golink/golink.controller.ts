@@ -8,12 +8,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsUrl, Matches } from 'class-validator';
-import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import type { GoLinkOpenGraphPreview } from 'src/golink/golink-preview.util';
-import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 import { GolinkPreviewService } from './golink-preview.service';
 import {
   GolinkResolveService,
@@ -56,12 +55,16 @@ export class GolinkController {
 
   /**
    * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in.
-   * Member guards in the house order (auth, Terms, then the rate limit). The
-   * Terms access is `essential` because resolving a paste writes nothing; the
-   * mint it leads to stays `current_required` on InvolveController.
+   * Enforced only while GOLINK_PREVIEW_REQUIRE_SIGNIN is the literal `1`:
+   * GoLinkPreviewSignInGuard then runs the house member guards in the house
+   * order (FirebaseAuthGuard, then TermsAcceptanceGuard), before the rate
+   * limit. Unset, the route stays public exactly as before, because installed
+   * native builds send no token until the app update is adopted. The Terms
+   * access is `essential` because resolving a paste writes nothing; the mint
+   * it leads to stays `current_required` on InvolveController.
    */
   @Post('preview')
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @UseGuards(GoLinkPreviewSignInGuard, RateLimitGuard)
   @TermsAccess('essential')
   @RateLimit({ windowMs: 60_000, max: 30 })
   @ApiBearerAuth()
@@ -71,7 +74,11 @@ export class GolinkController {
     description:
       'Open Graph preview for a marketplace URL; with `resolve: true`, also the server brand/offer decision',
   })
-  @ApiResponse({ status: 401, description: 'Sign-in required' })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Sign-in required (only while GOLINK_PREVIEW_REQUIRE_SIGNIN=1)',
+  })
   async preview(
     @Body() body: GolinkPreviewDto,
   ): Promise<GolinkPreviewResponse> {

@@ -97,6 +97,8 @@ const liveMember = vi.hoisted(() => ({
    */
   guest: false,
   resolutionOpened: false,
+  // The guest's session read has settled (native reads it asynchronously).
+  authReady: true,
 }));
 
 vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
@@ -144,7 +146,7 @@ vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
     ...actual,
     useAuthGuardSession: () =>
       liveMember.guest
-        ? { isAuthed: false, ready: true }
+        ? { isAuthed: false, ready: liveMember.authReady }
         : liveMember.offer
           ? { isAuthed: true, ready: true }
           : actual.useAuthGuardSession(),
@@ -349,11 +351,13 @@ describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", 
   beforeEach(() => {
     liveMember.guest = true;
     liveMember.resolutionOpened = false;
+    liveMember.authReady = true;
   });
 
   afterEach(() => {
     cleanup();
     liveMember.guest = false;
+    liveMember.authReady = true;
   });
 
   async function expectSignInInsteadOfResolution() {
@@ -363,6 +367,9 @@ describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", 
     expect(screen.queryByTestId("golink-v2-result")).toBeNull();
     expect(screen.queryAllByLabelText("GoGoLink link preview")).toHaveLength(0);
     expect(liveMember.resolutionOpened).toBe(false);
+    // The funnel counts a valid paste stopped at the gate as its own status.
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "sign_in_required" });
   }
 
   it("given the v2 sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
@@ -379,6 +386,22 @@ describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", 
     fireEvent.click(screen.getAllByRole("button", { name: "Paste and Go" })[0]);
 
     await expectSignInInsteadOfResolution();
+  });
+
+  /*
+   * On native `isAuthed` is false until the async session read settles. A
+   * member who pastes in that moment must not be sent to sign-in, so only a
+   * settled read redirects; before it, the paste resolves as it does today.
+   */
+  it("given the session read has not settled > when a valid link is pasted > then it resolves instead of redirecting", async () => {
+    liveMember.authReady = false;
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await waitFor(() => expect(liveMember.resolutionOpened).toBe(true));
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
   });
 
   it("given a guest > when the clipboard holds a brand name > then the local error answers in place", async () => {

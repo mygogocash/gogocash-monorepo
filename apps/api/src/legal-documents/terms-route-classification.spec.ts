@@ -17,6 +17,7 @@ import { QuestTaskProgressController } from 'src/quest-task-engine/quest-task-pr
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
 import { PlayIntegrityController } from 'src/play-integrity/play-integrity.controller';
 import { GolinkController } from 'src/golink/golink.controller';
+import { GoLinkPreviewSignInGuard } from 'src/golink/golink-preview-sign-in.guard';
 import { LegalDocumentController } from './legal-document.controller';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
 import { TERMS_ACCESS_KEY } from './terms-access.decorator';
@@ -38,9 +39,19 @@ const CUSTOMER_CONTROLLERS = [
   UserRatingController,
   LegalDocumentController,
   PlayIntegrityController,
-  // #2587 — GoGoLink paste-to-resolve is member-only since 2026-10-03.
+  // #2587 — GoGoLink paste-to-resolve requires a member while
+  // GOLINK_PREVIEW_REQUIRE_SIGNIN=1 (founder decision 2026-10-03).
   GolinkController,
 ];
+
+/**
+ * Guards that run FirebaseAuthGuard and then TermsAcceptanceGuard themselves,
+ * behind a runtime flag, instead of being attached next to them. The Terms
+ * order is inside the guard (pinned by its own spec), so the sweep checks
+ * only that the route still declares a Terms classification: the day the flag
+ * is on, TermsAcceptanceGuard throws 500 for a route without one.
+ */
+const DELEGATING_MEMBER_GUARDS: readonly unknown[] = [GoLinkPreviewSignInGuard];
 
 describe('authenticated customer Terms route inventory', () => {
   it.each(CUSTOMER_CONTROLLERS)(
@@ -57,16 +68,21 @@ describe('authenticated customer Terms route inventory', () => {
         const classGuards = (Reflect.getMetadata(GUARDS_METADATA, controller) ??
           []) as unknown[];
         const guards = [...classGuards, ...methodGuards];
-        if (!guards.includes(FirebaseAuthGuard)) continue;
+        const delegating = guards.some((guard) =>
+          DELEGATING_MEMBER_GUARDS.includes(guard),
+        );
+        if (!guards.includes(FirebaseAuthGuard) && !delegating) continue;
 
-        expect({ controller: controller.name, methodName, guards }).toEqual(
-          expect.objectContaining({
-            guards: expect.arrayContaining([TermsAcceptanceGuard]),
-          }),
-        );
-        expect(guards.indexOf(TermsAcceptanceGuard)).toBeGreaterThan(
-          guards.indexOf(FirebaseAuthGuard),
-        );
+        if (!delegating) {
+          expect({ controller: controller.name, methodName, guards }).toEqual(
+            expect.objectContaining({
+              guards: expect.arrayContaining([TermsAcceptanceGuard]),
+            }),
+          );
+          expect(guards.indexOf(TermsAcceptanceGuard)).toBeGreaterThan(
+            guards.indexOf(FirebaseAuthGuard),
+          );
+        }
         const classification =
           Reflect.getMetadata(TERMS_ACCESS_KEY, handler) ??
           Reflect.getMetadata(TERMS_ACCESS_KEY, controller);
@@ -74,6 +90,16 @@ describe('authenticated customer Terms route inventory', () => {
       }
     },
   );
+
+  // #2587 — the sweep above must actually see the flag-conditional route, not
+  // skip it for lacking a directly attached FirebaseAuthGuard.
+  it('classifies the flag-conditional GoGoLink preview as essential', () => {
+    const handler = GolinkController.prototype.preview;
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toContain(
+      GoLinkPreviewSignInGuard,
+    );
+    expect(Reflect.getMetadata(TERMS_ACCESS_KEY, handler)).toBe('essential');
+  });
 
   // #2511 — client reminder fail-open must not weaken money-path Terms
   // enforcement. Attribution mint and billing stay current_required.
