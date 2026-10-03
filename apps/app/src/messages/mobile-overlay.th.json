@@ -34,6 +34,7 @@
   "authConsentRequiredPrompt": "กรุณายอมรับเงื่อนไขที่จำเป็นเพื่อดำเนินการต่อ",
   "authConsentRowHint": "จำเป็นสำหรับการเข้าสู่ระบบ",
   "goLinkSoonBadge": "เร็วๆ นี้",
+  "goLinkSignInToCheckLink": "เข้าสู่ระบบเพื่อตรวจสอบเงินคืนของลิงก์นี้",
   "mobileCouponMinimumSpend": "ยอดซื้อขั้นต่ำ",
   "mobileCouponValidFrom": "ใช้ได้ตั้งแต่",
   "mobileCouponValidUntil": "ใช้ได้ถึง",

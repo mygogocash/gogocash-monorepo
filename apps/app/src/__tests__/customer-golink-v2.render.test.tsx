@@ -90,6 +90,15 @@ vi.mock("expo-router", async () => {
 const liveMember = vi.hoisted(() => ({
   offer: null as GoLinkOfferLike | null,
   openGoLinkTracked: vi.fn(),
+  /*
+   * #2587 — a live (backend-mode) GUEST. Inert while false. The resolution
+   * hook is faked so the test can see whether the screen ever opened it: an
+   * opened resolution is what calls POST /golink/preview.
+   */
+  guest: false,
+  resolutionOpened: false,
+  // The guest's session read has settled (native reads it asynchronously).
+  authReady: true,
 }));
 
 vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
@@ -98,8 +107,22 @@ vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
   return {
     ...actual,
     openGoLinkTracked: liveMember.openGoLinkTracked,
-    useGoLinkResolution: (open: boolean, href: string) =>
-      liveMember.offer
+    useGoLinkResolution: (open: boolean, href: string) => {
+      if (liveMember.guest) {
+        if (open && href) liveMember.resolutionOpened = true;
+        return {
+          live: true,
+          match: { offer: null, status: "loading" as const },
+          productPreview: {
+            description: null,
+            imageUrl: null,
+            price: null,
+            resolvedUrl: null,
+            title: null,
+          },
+        };
+      }
+      return liveMember.offer
         ? {
             live: true,
             match: { offer: liveMember.offer, status: "matched" as const },
@@ -111,7 +134,8 @@ vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
               title: null,
             },
           }
-        : actual.useGoLinkResolution(open, href),
+        : actual.useGoLinkResolution(open, href);
+    },
   };
 });
 
@@ -121,7 +145,11 @@ vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
   return {
     ...actual,
     useAuthGuardSession: () =>
-      liveMember.offer ? { isAuthed: true, ready: true } : actual.useAuthGuardSession(),
+      liveMember.guest
+        ? { isAuthed: false, ready: liveMember.authReady }
+        : liveMember.offer
+          ? { isAuthed: true, ready: true }
+          : actual.useAuthGuardSession(),
   };
 });
 
@@ -306,6 +334,83 @@ describe("CustomerGoLinkScreen v2 > result, guide and exit through the shared ov
 
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith("/"));
     expect(routerMock.replace).toHaveBeenCalledTimes(1);
+  });
+});
+
+/*
+ * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in. A
+ * live guest's valid paste goes to sign-in, returning to GoGoLink, and the
+ * resolution (which calls POST /golink/preview) never opens. Local checks
+ * that need no API still answer the guest in place. Members are covered by
+ * the #3041 describe below: their paste still opens the result.
+ */
+describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", () => {
+  const SIGN_IN_ROUTE = "/login?callbackUrl=%2Fgolink";
+  const SIGN_IN_PROMPT = "Sign in to check this link for cashback.";
+
+  beforeEach(() => {
+    liveMember.guest = true;
+    liveMember.resolutionOpened = false;
+    liveMember.authReady = true;
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.guest = false;
+    liveMember.authReady = true;
+  });
+
+  async function expectSignInInsteadOfResolution() {
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith(SIGN_IN_ROUTE));
+    expect(routerMock.push).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SIGN_IN_PROMPT)).toBeTruthy();
+    expect(screen.queryByTestId("golink-v2-result")).toBeNull();
+    expect(screen.queryAllByLabelText("GoGoLink link preview")).toHaveLength(0);
+    expect(liveMember.resolutionOpened).toBe(false);
+    // The funnel counts a valid paste stopped at the gate as its own status.
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "sign_in_required" });
+  }
+
+  it("given the v2 sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await expectSignInInsteadOfResolution();
+  });
+
+  it("given the legacy sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    clipboardState.text = SHOPEE_LINK;
+    renderScreen(null);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Paste and Go" })[0]);
+
+    await expectSignInInsteadOfResolution();
+  });
+
+  /*
+   * On native `isAuthed` is false until the async session read settles. A
+   * member who pastes in that moment must not be sent to sign-in, so only a
+   * settled read redirects; before it, the paste resolves as it does today.
+   */
+  it("given the session read has not settled > when a valid link is pasted > then it resolves instead of redirecting", async () => {
+    liveMember.authReady = false;
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await waitFor(() => expect(liveMember.resolutionOpened).toBe(true));
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
+  });
+
+  it("given a guest > when the clipboard holds a brand name > then the local error answers in place", async () => {
+    renderScreen("v2");
+    await pasteAndGo("agoda");
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.brandNameError)).toBeTruthy());
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(liveMember.resolutionOpened).toBe(false);
   });
 });
 

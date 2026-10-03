@@ -45,6 +45,10 @@ service container they announce that service's name.
 railway variables --set 'NODE_ENV=production' --service gogocash-api
 # GoGoCompare (#2122). Fail-closed. Unset/0 404s POST /compare/rank.
 # railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
+# GoGoLink paste-to-resolve sign-in (#2587). Fail-closed: only 1 makes
+# POST /golink/preview member-only. Leave unset until the app release that
+# sends the member token is adopted; unset is the rollback (read per request).
+# railway variables --set 'GOLINK_PREVIEW_REQUIRE_SIGNIN=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.

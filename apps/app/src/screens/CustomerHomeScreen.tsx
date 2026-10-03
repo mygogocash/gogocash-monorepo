@@ -37,6 +37,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { liveHomeLayoutModuleIds } from "@gogocash/contracts";
+import { trackGoLinkPasteResolved } from "@mobile/analytics/events";
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useToast } from "@mobile/hooks/useToast";
@@ -55,6 +56,10 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import {
+  GOLINK_SIGN_IN_PROMPT,
+  goLinkPasteSignInRoute,
+} from "@mobile/features/goLinkSignInGate";
 import { getMobileEnv } from "@mobile/config/env";
 import { HOME_GOLINK_COVERED_BY_DEFAULT } from "@mobile/features/homePrimaryCta";
 import {
@@ -213,7 +218,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   // The home hero card renders the same result dialog as the /golink screen —
   // it MUST carry the live resolution wiring too (regression: unwired, it fell
   // back to the fixtures demo product in backend mode).
-  const { isAuthed } = useAuthGuardSession();
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
   const shellVariant = useCustomerShellVariant();
   // v2 Home engagement (plan 2026-09-27-v2-engagement). The client flags are a
   // build-time ceiling; each surface also answers its own server kill switch.
@@ -429,6 +434,28 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   const handleSearchPopoverExited = useCallback(() => {
     setSearchPopoverMounted(false);
   }, []);
+  // #2587 — founder decision 2026-10-03: resolving a link requires sign-in.
+  // The hero banner validated the paste; a guest goes to sign-in, returning to
+  // GoGoLink, instead of opening a result whose preview the API would refuse.
+  // Only a settled session read counts as a guest; the funnel records the stop
+  // as `sign_in_required`.
+  const handleGoLinkResultHref = useCallback(
+    (href: string) => {
+      const signInRoute = goLinkPasteSignInRoute({
+        isAuthed,
+        live: liveGoLink,
+        ready: authReady,
+      });
+      if (signInRoute) {
+        trackGoLinkPasteResolved({ status: "sign_in_required" });
+        showToast(tc(GOLINK_SIGN_IN_PROMPT), { durationMs: motion.duration.toastLong });
+        router.push(signInRoute as never);
+        return;
+      }
+      setDesktopGoLinkResultHref(href);
+    },
+    [authReady, isAuthed, liveGoLink, router, showToast, tc],
+  );
   const handleDesktopGoLinkShopNow = useCallback(() => {
     const pastedUrl = desktopGoLinkResultHref;
     const offer = goLinkMatch.offer;
@@ -596,7 +623,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
       <DesktopGoLinkBanner
         comingSoon={goLinkMode === "comingSoon"}
         onOpenGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
-        onResultHref={setDesktopGoLinkResultHref}
+        onResultHref={handleGoLinkResultHref}
       />
     ) : null;
   // #497 — the explore bar belongs between the banners and Top Brands on
@@ -803,7 +830,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
               greetingName={mobileTabletGreetingName}
               homeLayout={homeLayout}
               isGoLinkCovered={mobileTabletGoLinkCovered}
-              onGoLinkResultHref={setDesktopGoLinkResultHref}
+              onGoLinkResultHref={handleGoLinkResultHref}
               onOpenGoLinkGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
               onOpenSearchPopover={openMobileSearch}
             />}
