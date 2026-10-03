@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
@@ -172,11 +173,15 @@ export default function BrandFirstCreateForm() {
       void queryClient.invalidateQueries({
         queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       });
-      toast.success(
-        integrationMode === "none"
-          ? `Brand "${name}" created.`
-          : `Brand "${name}" and its affiliate integration are ready.`,
-      );
+      // A pasted URL saves a `source: 'manual'` row, which the API 404s and
+      // never mints (#2156). This toast and the paste-URL note must not call
+      // it ready (#2885).
+      const savedMessage = {
+        none: `Brand "${name}" created.`,
+        manual: `Brand "${name}" saved with a pasted tracking URL. Customers cannot shop it until a partner campaign is attached.`,
+        managed: `Brand "${name}" and its affiliate integration are ready.`,
+      }[integrationMode];
+      toast.success(savedMessage);
       router.push("/brands");
     } catch (error) {
       toast.error(getApiErrorMessage(error, "Could not create Brand."));
@@ -447,6 +452,25 @@ export default function BrandFirstCreateForm() {
                   ) : null}
                 </label>
               )}
+
+              {integrationMode === "manual" ? (
+                <p
+                  role="note"
+                  className="text-head-sm rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600"
+                >
+                  <strong className="font-semibold">
+                    Customers cannot shop or earn cashback here.
+                  </strong>{" "}
+                  A pasted link has no partner tracking, so the app keeps this
+                  shop page unavailable. To launch an Involve-approved brand,
+                  choose Attach discovered campaign, or use New Brand → Import
+                  one brand from Involve on the{" "}
+                  <Link href="/brands" className="underline underline-offset-2">
+                    Brands list
+                  </Link>
+                  .
+                </p>
+              ) : null}
 
               <label className="block max-w-xs text-sm font-medium text-gray-700 dark:text-gray-300">
                 Country route priority
