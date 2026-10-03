@@ -3,6 +3,7 @@ import { isMerchantOfferResponse } from "../api/merchantTypes";
 import {
   buildTrackingPeriodSteps,
   mapMerchantOfferToShopDetail,
+  mapProductTypeRows,
   resolveActiveShopCashback,
   resolveActiveShopMaxCap,
 } from "../api/merchantMapper";
@@ -1050,5 +1051,126 @@ describe("mapMerchantOfferToShopDetail", () => {
         Date.parse("2026-07-15T12:00:00"),
       ),
     ).toBe(500);
+  });
+});
+
+// #3129 — founder decision (2026-10-03), option A: fixed-amount rows show as
+// plain amounts in the existing rate list; the headline is the highest % row
+// if any, otherwise the highest amount.
+describe("fixed-amount product-type rows (#3129)", () => {
+  const cashRow = (name: string, amount: unknown, currency: unknown = "USD") => ({
+    name,
+    pay_in: "cash",
+    commission_info: "",
+    minimum: "",
+    amount,
+    currency,
+  });
+  // Express VPN 4819 after the slice-0 admin fix.
+  const expressVpn = {
+    ...liveOffer,
+    offer_name: "Express VPN",
+    currency: "USD",
+    all_product_types: false,
+    commission_store: 0,
+    commissions: [
+      { Commission: "USD 9.10" },
+      { Commission: "USD 25.20" },
+      { Commission: "21%" },
+    ],
+    product_type: [
+      cashRow("1-month plan", 6.37),
+      cashRow("6-month plan", 17.64),
+      cashRow("12-month plan", 17.64),
+    ],
+  };
+
+  it("mapProductTypeRows > keeps fixed-amount rows in admin order as plain amounts", () => {
+    expect(
+      mapProductTypeRows([
+        { name: "Team plans", pay_in: "cashback", commission_info: "14.7" },
+        cashRow("1-month plan", 6.37),
+        cashRow("6-month plan", 17.64),
+      ]),
+    ).toEqual([
+      { name: "Team plans", rate: "14.7%" },
+      { name: "1-month plan", rate: "USD 6.37" },
+      { name: "6-month plan", rate: "USD 17.64" },
+    ]);
+  });
+
+  it("mapProductTypeRows > cuts amounts to 2 decimals, never rounds up", () => {
+    expect(mapProductTypeRows([cashRow("1-month plan", 9.109)])).toEqual([
+      { name: "1-month plan", rate: "USD 9.10" },
+    ]);
+  });
+
+  it("mapProductTypeRows > skips a fixed-amount row without an amount or currency", () => {
+    expect(
+      mapProductTypeRows([
+        cashRow("No amount", null),
+        cashRow("Zero", 0),
+        cashRow("No currency", 6.37, ""),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("given fixed-amount-only rows > then the list shows amounts and the headline is the highest amount", () => {
+    const shop = mapMerchantOfferToShopDetail(expressVpn, fixtureShop);
+
+    expect(shop.cashback).toBe("USD 17.64");
+    expect(shop.productRates).toEqual([
+      { name: "1-month plan", rate: "USD 6.37" },
+      { name: "6-month plan", rate: "USD 17.64" },
+      { name: "12-month plan", rate: "USD 17.64" },
+    ]);
+    expect(shop.allProductTypes).toBe(false);
+    // No % row means no % range: the "no range" sentinel the screens hide.
+    expect(shop.rateSummary).toEqual({ from: "0%", upTo: "0%" });
+    expect(JSON.stringify(shop.productRates)).not.toMatch(/USD [\d.]+%/);
+  });
+
+  it("given Team % rows plus fixed amounts > then the % row heads and the range uses only % rows", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...expressVpn,
+        product_type: [
+          { name: "Team plans", pay_in: "cashback", commission_info: "14.7" },
+          ...expressVpn.product_type,
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.cashback).toBe("14.7%");
+    expect(shop.productRates).toEqual([
+      { name: "Team plans", rate: "14.7%" },
+      { name: "1-month plan", rate: "USD 6.37" },
+      { name: "6-month plan", rate: "USD 17.64" },
+      { name: "12-month plan", rate: "USD 17.64" },
+    ]);
+    expect(shop.rateSummary).toEqual({ from: "14.7%", upTo: "14.7%" });
+  });
+
+  it("upsize highlight > given a fixed-amount upsize on a fixed-amount shop > then the hero is the highest amount, never '—'", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...expressVpn,
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [cashRow("1-month plan", 8)],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([
+      { name: "1-month plan", previousRate: "USD 6.37", rate: "USD 8" },
+    ]);
+    expect(shop.productRates).toEqual([
+      { name: "6-month plan", rate: "USD 17.64" },
+      { name: "12-month plan", rate: "USD 17.64" },
+    ]);
+    expect(shop.cashback).toBe("USD 17.64");
   });
 });

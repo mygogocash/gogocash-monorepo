@@ -10,6 +10,10 @@ export type ProductTypeCashbackRow = {
   name?: unknown;
   /** Affiliate-feed key mirrored onto product_type rows (#516). */
   minimum?: unknown;
+  /** Fixed-amount rows (`pay_in: "cash"`): the amount as saved in admin (#3129). */
+  amount?: unknown;
+  /** Fixed-amount rows: the ISO 4217 code saved with the amount (#3129). */
+  currency?: unknown;
 };
 
 export function parsePercentNumber(raw: unknown): number | null {
@@ -28,12 +32,95 @@ export function formatPercentValue(raw: unknown): string | null {
   if (n != null) {
     return `${Number(n.toFixed(2))}%`;
   }
+  // #3129 — non-numeric text keeps its own "%" or is not a percent at all;
+  // "%" is never appended to partner text such as "USD 9.10".
   if (typeof raw === "string") {
     const trimmed = raw.trim();
-    if (!trimmed) return null;
-    return trimmed.endsWith("%") ? trimmed : `${trimmed}%`;
+    return trimmed.endsWith("%") ? trimmed : null;
   }
   return null;
+}
+
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+const FIXED_AMOUNT_RATE = /^([A-Z]{3}) (\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?)$/;
+
+/** Cuts to 2 decimals (never rounds up); the scaled toFixed absorbs float noise (6.37 × 100). */
+function cutToCents(value: number): number {
+  return Math.trunc(Number((value * 100).toFixed(6))) / 100;
+}
+
+/**
+ * #3129 — a fixed-amount row as a plain amount: "USD 6.37", "THB 50",
+ * "VND 150,000". Cut to 2 decimals, never rounded up, so the figure never
+ * exceeds what the row pays. Null without a positive amount or an ISO code.
+ */
+export function formatFixedAmount(
+  amount: unknown,
+  currency: unknown,
+): string | null {
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  if (!CURRENCY_CODE.test(code)) return null;
+  const raw =
+    typeof amount === "number"
+      ? amount
+      : typeof amount === "string" && amount.trim()
+        ? Number(amount.trim())
+        : Number.NaN;
+  if (!Number.isFinite(raw)) return null;
+  const value = cutToCents(raw);
+  if (!(value > 0)) return null;
+  const [whole, cents] = value
+    .toFixed(Number.isInteger(value) ? 0 : 2)
+    .split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${code} ${cents ? `${grouped}.${cents}` : grouped}`;
+}
+
+function parseFixedAmount(
+  rate: unknown,
+): { currency: string; value: number } | null {
+  if (typeof rate !== "string") return null;
+  const match = FIXED_AMOUNT_RATE.exec(rate.trim());
+  if (!match) return null;
+  return { currency: match[1], value: Number(match[2].replace(/,/g, "")) };
+}
+
+/** True for a formatFixedAmount string ("USD 17.64"); a percent never is. */
+export function isFixedAmountRate(rate: unknown): boolean {
+  return parseFixedAmount(rate) != null;
+}
+
+/**
+ * #3129 headline rule (founder decision, 2026-10-03): the highest percent
+ * among the rates if any, otherwise the highest fixed amount. Amounts are
+ * compared only within the first amount's currency — never across currencies.
+ */
+export function highestCashbackRate(
+  rates: readonly (string | null | undefined)[],
+): string | null {
+  let maxPercent: number | null = null;
+  let topAmount: { currency: string; value: number; rate: string } | null =
+    null;
+  for (const rate of rates) {
+    if (rate == null) continue;
+    const percent = parsePercentNumber(rate);
+    if (percent != null) {
+      if (maxPercent == null || percent > maxPercent) maxPercent = percent;
+      continue;
+    }
+    const amount = parseFixedAmount(rate);
+    if (!amount) continue;
+    if (topAmount == null) {
+      topAmount = { ...amount, rate: rate.trim() };
+    } else if (
+      amount.currency === topAmount.currency &&
+      amount.value > topAmount.value
+    ) {
+      topAmount = { ...amount, rate: rate.trim() };
+    }
+  }
+  if (maxPercent != null) return formatPercentValue(maxPercent);
+  return topAmount?.rate ?? null;
 }
 
 /** Min/max user-facing cashback among already-formatted rate strings. */
@@ -68,6 +155,39 @@ export function highestProductTypeCashback(
   return max == null ? null : formatPercentValue(max);
 }
 
+/** #3129 — formatted fixed-amount rows (skips taglines and unusable amounts). */
+function fixedAmountRates(
+  productType: readonly ProductTypeCashbackRow[] | null | undefined,
+): string[] {
+  if (!Array.isArray(productType)) return [];
+  const rates: string[] = [];
+  for (const row of productType) {
+    if (!row || typeof row !== "object") continue;
+    if (row.is_tagline === true || row.pay_in !== "cash") continue;
+    const rate = formatFixedAmount(row.amount, row.currency);
+    if (rate) rates.push(rate);
+  }
+  return rates;
+}
+
+/** #3129 — product-type headline: the highest % row, otherwise the highest amount. */
+function productTypeHeadline(
+  productType: readonly ProductTypeCashbackRow[] | null | undefined,
+): string | null {
+  return (
+    highestProductTypeCashback(productType) ??
+    highestCashbackRate(fixedAmountRates(productType))
+  );
+}
+
+/** Partner `Commission` text as a percent: its own "%" or a bare number, else null (#3129). */
+function partnerPercent(commission: string | undefined): string | null {
+  const trimmed = commission?.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("%")) return trimmed;
+  return Number.isFinite(Number(trimmed)) ? `${trimmed}%` : null;
+}
+
 /**
  * True when `commission_store` is usable as the headline.
  * `0` / `"0"` / `"0%"` alone are treated as "no headline" when product-type
@@ -96,7 +216,7 @@ export function formatCatalogCashback(offer: {
   commission_store?: unknown;
   product_type?: readonly ProductTypeCashbackRow[] | null;
 }): string {
-  const fromRows = highestProductTypeCashback(offer.product_type);
+  const fromRows = productTypeHeadline(offer.product_type);
   if (hasUsableCommissionStore(offer.commission_store, fromRows)) {
     return formatPercentValue(offer.commission_store) ?? "0%";
   }
@@ -104,21 +224,21 @@ export function formatCatalogCashback(offer: {
 }
 
 /**
- * Shop detail: prefer commission_store, then partner commissions[0], then
- * product-type rows. Returns null when nothing is available (caller shows "—").
+ * Shop detail: prefer commission_store, then a percent partner commissions[0],
+ * then product-type rows (% first, then fixed amounts). Partner text that is
+ * not a percent ("USD 9.10") is skipped, never suffixed with "%" (#3129).
+ * Returns null when nothing is available (caller shows "—").
  */
 export function formatMerchantCashback(offer: {
   commission_store?: unknown;
   product_type?: readonly ProductTypeCashbackRow[] | null;
   commissions?: Array<{ Commission?: string } | null> | null;
 }): string | null {
-  const fromRows = highestProductTypeCashback(offer.product_type);
+  const fromRows = productTypeHeadline(offer.product_type);
   if (hasUsableCommissionStore(offer.commission_store, fromRows)) {
     return formatPercentValue(offer.commission_store);
   }
-  const commission = offer.commissions?.[0]?.Commission?.trim();
-  if (commission) {
-    return commission.includes("%") ? commission : `${commission}%`;
-  }
+  const commission = partnerPercent(offer.commissions?.[0]?.Commission);
+  if (commission) return commission;
   return fromRows ?? formatPercentValue(offer.commission_store);
 }
