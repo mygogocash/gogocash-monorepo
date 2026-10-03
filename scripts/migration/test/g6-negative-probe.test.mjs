@@ -15,6 +15,7 @@ import {
   probeVerdict,
   runProbes,
 } from "../g6-negative-probe.mjs";
+import { opsRunGrants } from "../lib/g6-ops-grants.mjs";
 import { buildRolePlan } from "../lib/g6-roles.mjs";
 
 const DB = "gogocash";
@@ -138,6 +139,40 @@ test("a plan whose digest does not match its content is refused", () => {
   }
   // The same edit with a fresh digest is a different plan, with a different digest.
   assert.notEqual(sealed(edited).digest, PLAN.digest);
+});
+
+test("ops-run grants: gogocash_ops_rw loses only the update targets on its manifest collections", () => {
+  // The probe needs no change for the ops-run grants: its universe is every
+  // collection a role in the plan names, so the grants join it on their own.
+  const writerMap = JSON.parse(
+    readFileSync(new URL("./fixtures/g6-writer-map.synthetic.json", import.meta.url), "utf8"),
+  );
+  const plan = buildRolePlan(writerMap, { database: DB, opsGrants: opsRunGrants() });
+  const targets = probeTargets(plan, "gogocash_ops_rw");
+  for (const collection of ["users", "gogosense_detection_events"]) {
+    assert.ok(!targets.some((t) => t.collection === collection && t.op === "update"), `${collection} update`);
+    assert.ok(targets.some((t) => t.collection === collection && t.op === "delete"), `${collection} delete`);
+  }
+  assert.deepEqual(
+    targets.filter(({ op }) => op === "insert"),
+    [{ collection: PROBE_COLLECTION, op: "insert" }],
+  );
+  assert.deepEqual(pairs(targets), [
+    "g6_negative_probe:delete",
+    "g6_negative_probe:insert",
+    "g6_negative_probe:update",
+    "gogosense_detection_events:delete",
+    "offers:delete",
+    "offers:update",
+    "rate_limit_hits:delete",
+    "rate_limit_hits:update",
+    "sync_barrier:delete",
+    "sync_barrier:update",
+    "users:delete",
+  ]);
+  // Without the grants, the same role is refused the update on users too.
+  const bare = probeTargets(buildRolePlan(writerMap, { database: DB }), "gogocash_ops_rw");
+  assert.ok(bare.some((t) => t.collection === "users" && t.op === "update"));
 });
 
 test("targets are sorted by collection, then operation", () => {
