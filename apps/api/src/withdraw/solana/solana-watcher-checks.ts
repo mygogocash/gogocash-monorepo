@@ -1,3 +1,5 @@
+import { formatUsdc } from '@gogocash/solana-cashback';
+
 import { encodeBase58 } from './solana-base58';
 
 /**
@@ -153,4 +155,24 @@ export function formatSolanaLamports(lamports: bigint): string {
     .padStart(9, '0')
     .replace(/0+$/, '');
   return fraction ? `${whole}.${fraction}` : `${whole}`;
+}
+
+/**
+ * The figures of an `ops.solana.vault_low` or `ops.solana.fee_payer_low`
+ * email (§9.1 step 2, §9.3 step 7). The watcher and the sender's holds
+ * (`SolanaRailAlerts.balanceLow`) raise them under one daily occurrence id,
+ * so whichever raises first must carry the same rows. A balance that could
+ * not be read is left out rather than shown as zero.
+ */
+export function solanaBalanceAlertFigures(
+  kind: 'vault_low' | 'fee_payer_low',
+  balance: bigint | null,
+  threshold: bigint,
+): { amount?: string; currency?: string; threshold: string } {
+  const format = kind === 'vault_low' ? formatUsdc : formatSolanaLamports;
+  const currency = kind === 'vault_low' ? 'USDC' : 'SOL';
+  return {
+    ...(balance === null ? {} : { amount: format(balance), currency }),
+    threshold: `${format(threshold)} ${currency}`,
+  };
 }

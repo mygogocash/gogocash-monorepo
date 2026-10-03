@@ -4,7 +4,6 @@ import {
   decodeVault,
   evaluateReceiptAccount,
   findClassicAta,
-  formatUsdc,
   payoutIdFromHex,
   TOKEN_PROGRAM_ADDRESS,
   type Cluster,
@@ -49,7 +48,7 @@ import {
   checkSolanaConservation,
   decodeSplTokenAccount,
   diffSolanaVaultConfig,
-  formatSolanaLamports,
+  solanaBalanceAlertFigures,
   type SolanaVaultConfigValues,
   type SolanaVaultCounters,
 } from './solana-watcher-checks';
@@ -616,8 +615,9 @@ export class SolanaWatcherService {
 
   /**
    * §9.3 step 7. One alert per condition per network per UTC day, under the
-   * same occurrence id as the sender's `vault_low` / `fee_payer_low` holds
-   * (`SolanaRailAlerts.balanceLow`), so the two raisers share one email.
+   * same occurrence id and the same figures as the sender's `vault_low` /
+   * `fee_payer_low` holds (`SolanaRailAlerts.balanceLow`), so the two
+   * raisers share one email and either one carries the balance and limit.
    */
   private async balanceAlerts(
     ctx: TickContext,
@@ -630,9 +630,11 @@ export class SolanaWatcherService {
         'ops.solana.vault_low',
         `vault_low:${target.cluster}:${day}`,
         {
-          amount: formatUsdc(observation.vaultTokenBalanceAtomic),
-          currency: 'USDC',
-          threshold: `${formatUsdc(target.vaultLowAtomic)} USDC`,
+          ...solanaBalanceAlertFigures(
+            'vault_low',
+            observation.vaultTokenBalanceAtomic,
+            target.vaultLowAtomic,
+          ),
           cluster: target.cluster,
           occurredAt: now.toISOString(),
         },
@@ -643,9 +645,11 @@ export class SolanaWatcherService {
         'ops.solana.fee_payer_low',
         `fee_payer_low:${target.cluster}:${day}`,
         {
-          amount: formatSolanaLamports(observation.feePayerLamports),
-          currency: 'SOL',
-          threshold: `${formatSolanaLamports(target.feePayerMinLamports)} SOL`,
+          ...solanaBalanceAlertFigures(
+            'fee_payer_low',
+            observation.feePayerLamports,
+            target.feePayerMinLamports,
+          ),
           cluster: target.cluster,
           occurredAt: now.toISOString(),
         },

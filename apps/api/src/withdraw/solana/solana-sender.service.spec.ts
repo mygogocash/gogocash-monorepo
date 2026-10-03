@@ -426,8 +426,14 @@ describe('SolanaSenderService (contract v0 §9.1)', () => {
       await h.sender.tick();
 
       expect(h.ledger.get(row._id).solana_hold_reason).toBe('vault_low');
+      // The observed balance and the configured limit, as the watcher sends them.
       expect(h.alerts.balanceLow).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'vault_low', cluster: 'devnet' }),
+        expect.objectContaining({
+          kind: 'vault_low',
+          cluster: 'devnet',
+          balance: 1n,
+          threshold: 1_000_000n,
+        }),
       );
     });
 
@@ -443,7 +449,11 @@ describe('SolanaSenderService (contract v0 §9.1)', () => {
 
       expect(h.ledger.get(row._id).solana_hold_reason).toBe('fee_payer_low');
       expect(h.alerts.balanceLow).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'fee_payer_low' }),
+        expect.objectContaining({
+          kind: 'fee_payer_low',
+          balance: 10_000_000n,
+          threshold: 10_000_000n,
+        }),
       );
     });
 

@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 
 import type { SolanaReviewReason } from './solana-claim-state';
+import { solanaBalanceAlertFigures } from './solana-watcher-checks';
 
 /**
  * The sender's and reconciler's ops alerts (contract v0 §9.1 to §9.3), sent
@@ -41,12 +42,19 @@ export class SolanaRailAlerts {
 
   /**
    * At most one per cluster per UTC day: every held row re-raises it, and
-   * the watcher's balance check (#2990) uses the same occurrence id.
+   * the watcher's balance check (#2990) uses the same occurrence id. Both
+   * send the observed balance and the configured limit in the same format
+   * (`solanaBalanceAlertFigures`), so the day's one email always says how
+   * much is left, whichever loop raised it first.
    */
   balanceLow(input: {
     readonly kind: 'vault_low' | 'fee_payer_low';
     readonly withdrawalId: string;
     readonly cluster: string;
+    /** Atomic USDC for `vault_low`, lamports for `fee_payer_low`; null if unreadable. */
+    readonly balance: bigint | null;
+    /** `SOLANA_WITHDRAW_VAULT_LOW_ATOMIC` or `SOLANA_WITHDRAW_FEE_PAYER_MIN_LAMPORTS`. */
+    readonly threshold: bigint;
     readonly at: Date;
   }): void {
     this.send(`ops.solana.${input.kind}`, {
@@ -54,6 +62,11 @@ export class SolanaRailAlerts {
         .toISOString()
         .slice(0, 10)}`,
       vars: {
+        ...solanaBalanceAlertFigures(
+          input.kind,
+          input.balance,
+          input.threshold,
+        ),
         cluster: input.cluster,
         reference: input.withdrawalId,
         occurredAt: input.at.toISOString(),

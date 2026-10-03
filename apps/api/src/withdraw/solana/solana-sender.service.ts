@@ -406,16 +406,21 @@ export class SolanaSenderService implements SolanaSenderKick {
         kind: 'vault_low',
         withdrawalId,
         cluster: context.cluster,
+        balance: vaultBalance,
+        threshold: config.vaultLowAtomic!,
         at: now,
       });
       return 'continue';
     }
-    if ((feePayer?.lamports ?? 0n) <= config.feePayerMinLamports!) {
+    const feePayerLamports = feePayer?.lamports ?? 0n;
+    if (feePayerLamports <= config.feePayerMinLamports!) {
       await hold('fee_payer_low');
       this.alerts.balanceLow({
         kind: 'fee_payer_low',
         withdrawalId,
         cluster: context.cluster,
+        balance: feePayerLamports,
+        threshold: config.feePayerMinLamports!,
         at: now,
       });
       return 'continue';
