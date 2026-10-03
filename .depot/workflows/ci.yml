@@ -216,6 +216,10 @@ jobs:
               - 'docs/migration/ledger/**'
               - 'docs/migration/disposition-register.md'
               - 'docs/migration/disposition-register.json'
+              # #3012: the D4 runbook's pin test reads the runbook and the
+              # migration index, so an edit to either alone must run it.
+              - 'docs/migration/d4-production-runbook.md'
+              - 'docs/migration/README.md'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'

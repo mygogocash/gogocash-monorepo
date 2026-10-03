@@ -1526,6 +1526,32 @@ test('a ledger or register change runs the tests that read them (#3027)', () => 
   }
 });
 
+test('a change to the D4 runbook or the migration index runs the test that reads them (#3012)', () => {
+  // d4-production-runbook.test.mjs reads docs/migration/d4-production-runbook.md
+  // and docs/migration/README.md. It runs in the migration scripts suite, which
+  // the delivery job and the pre-push MIGRATION_SCRIPTS gate run, so a PR that
+  // edits only those documents must run it there.
+  const ci = stripComments(read(CI));
+  const deliveryFilter = ci.slice(
+    ci.indexOf('\n            delivery:'),
+    ci.indexOf('\n            workflows:', ci.indexOf('\n            delivery:')),
+  );
+  for (const path of ['docs/migration/d4-production-runbook.md', 'docs/migration/README.md']) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
+      `${path} must trigger the delivery job`,
+    );
+  }
+  const prePush = stripComments(read(PRE_PUSH));
+  for (const pattern of [
+    "touched '^docs/migration/d4-production-runbook\\.md$' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/README\\.md$' && MIGRATION_SCRIPTS=1",
+  ]) {
+    assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
+});
+
 test('the census workflow restores and saves no package-manager cache', () => {
   const raw = read(MIGRATION_CENSUS);
   const setup = workflowSteps(raw).find((step) => step.name === 'Set up Node');

@@ -149,6 +149,9 @@ touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1
 # and census.mjs import the ledger checker's front-matter parser.
 touched '^docs/migration/ledger/' && MIGRATION_SCRIPTS=1
 touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_SCRIPTS=1
+# #3012: the D4 runbook's pin test reads the runbook and the migration index.
+touched '^docs/migration/d4-production-runbook\.md$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/README\.md$' && MIGRATION_SCRIPTS=1
 
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs

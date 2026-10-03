@@ -109,8 +109,10 @@ export async function openRs0(prefix: string): Promise<Rs0> {
     close: () => connection.close(),
   });
 
+  // Mirrors connectMongo: `listed:<name>` is the database `<name>`.
   const plain: OpsDb = {
-    command: (name, doc) => (name === "target" ? db : client.db(name)).command(doc),
+    command: (name, doc) =>
+      (name === "target" ? db : client.db(name.startsWith("listed:") ? name.slice("listed:".length) : name)).command(doc),
   };
 
   return {
