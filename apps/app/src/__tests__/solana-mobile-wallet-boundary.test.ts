@@ -343,6 +343,7 @@ describe("§10.7 lint: the wallet object is never kept, logged or serialized", (
     expect(moduleFiles.sort()).toEqual([
       "mobileWallet.android.ts",
       "mobileWallet.errors.ts",
+      "mobileWallet.handBack.ts",
       "mobileWallet.ios.ts",
       "mobileWallet.nativeFactory.ts",
       "mobileWallet.tokenStore.ts",

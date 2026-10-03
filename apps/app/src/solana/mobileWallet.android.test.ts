@@ -236,6 +236,7 @@ function setup(
     buildCluster?: "devnet" | "mainnet" | null;
     challengeTimeoutMs?: number;
     loadSdk?: () => Promise<MobileWalletSdk>;
+    waitForWalletHandBack?: () => Promise<void>;
   } = {},
 ) {
   const fake = createFakeSdk(scripts);
@@ -276,6 +277,8 @@ function setup(
     isEnabled: () => options.enabled ?? true,
     report,
     challengeTimeoutMs: options.challengeTimeoutMs ?? 15_000,
+    waitForWalletHandBack:
+      options.waitForWalletHandBack ?? (async () => undefined),
   });
   const storedEntry = () => {
     const raw = values.get(TOKEN_KEY);
@@ -439,6 +442,66 @@ describe("Android MWA client: Session A (connect)", () => {
     expect(fake.sessions).toHaveLength(2);
     expect(fake.sessions[1]?.rpc[0]?.params).not.toHaveProperty("auth_token");
     expect(storedEntry()).toMatchObject({ auth_token: "token-B" });
+  });
+
+  // B0 device capture (#2993): MWA 2.3.0 keeps one associationResultCallback.
+  // The first wallet activity's late RESULT_CANCELED rejected a back-to-back
+  // retry as "Local association cancelled by user". The fresh Session A must
+  // wait until the wallet has handed control back to the app.
+  it("-1 with a cached token: starts the fresh Session A only after the wallet hands control back", async () => {
+    let releaseHandBack: () => void = () => undefined;
+    const waitForWalletHandBack = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseHandBack = resolve;
+        }),
+    );
+    const { client, fake } = setup(
+      [
+        { authorize: [{ error: rawJsonRpc(-1) }] },
+        { authorize: [{ result: authorization({ auth_token: "token-B" }) }] },
+      ],
+      { stored: {}, waitForWalletHandBack },
+    );
+    const pending = client.connect(CTX);
+    await vi.waitFor(() => expect(waitForWalletHandBack).toHaveBeenCalledTimes(1));
+    expect(fake.sessions).toHaveLength(1);
+    releaseHandBack();
+    const connection = await pending;
+    expect(connection.authToken).toBe("token-B");
+    expect(fake.sessions).toHaveLength(2);
+  });
+
+  it("-1 with a cached token: a failing hand-back wait still runs the fresh Session A", async () => {
+    const { client, fake } = setup(
+      [
+        { authorize: [{ error: rawJsonRpc(-1) }] },
+        { authorize: [{ result: authorization({ auth_token: "token-B" }) }] },
+      ],
+      {
+        stored: {},
+        waitForWalletHandBack: async () => {
+          throw new Error("AppState unavailable");
+        },
+      },
+    );
+    const connection = await client.connect(CTX);
+    expect(connection.authToken).toBe("token-B");
+    expect(fake.sessions).toHaveLength(2);
+  });
+
+  it("waits for the hand-back only before the automatic fresh Session A", async () => {
+    const waitForWalletHandBack = vi.fn(async () => undefined);
+    const ok = setup([{ authorize: [{ result: authorization() }] }], {
+      stored: {},
+      waitForWalletHandBack,
+    });
+    await ok.client.connect(CTX);
+    const declined = setup([{ authorize: [{ error: rawJsonRpc(-1) }] }], {
+      waitForWalletHandBack,
+    });
+    await rejection(declined.client.connect(CTX));
+    expect(waitForWalletHandBack).not.toHaveBeenCalled();
   });
 
   it("-1 without a cached token: declined, token cleared, no retry", async () => {

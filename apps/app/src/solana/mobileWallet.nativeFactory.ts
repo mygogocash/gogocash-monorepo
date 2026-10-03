@@ -80,6 +80,15 @@ export type NativeMobileWalletClientOptions = {
   report: (error: MobileWalletError) => void;
   /** §10.4: POST challenge inside the fallback session. Default 15 s. */
   challengeTimeoutMs?: number;
+  /**
+   * Resolves once the wallet activity of the session that just ended has
+   * handed control back to the app. MWA 2.3.0 keeps a single association
+   * result callback, so that activity's late RESULT_CANCELED otherwise
+   * rejects a back-to-back session as "Local association cancelled by user"
+   * (B0 device capture, #2993). Awaited only before the automatic fresh
+   * Session A of §10.6 (a); best effort, a rejection is ignored.
+   */
+  waitForWalletHandBack?: () => Promise<void>;
 };
 
 export const MOBILE_WALLET_IDENTITY_ICON = "android-chrome-192x192.png";
@@ -488,6 +497,11 @@ export function createNativeMobileWalletClient(
           if (authToken && !retriedWithoutToken) {
             retriedWithoutToken = true;
             authToken = undefined;
+            try {
+              await options.waitForWalletHandBack?.();
+            } catch {
+              // Best effort: at worst the retry meets the stale result.
+            }
             continue;
           }
         }

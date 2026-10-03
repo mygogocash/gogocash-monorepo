@@ -1,4 +1,8 @@
+import { AppState } from "react-native";
+
 import { getSolanaWalletMode } from "@mobile/config/featureFlags";
+
+import { createWalletHandBackWaiter } from "./mobileWallet.handBack";
 
 import {
   createNativeMobileWalletClient,
@@ -71,6 +75,7 @@ export function createMobileWalletPlatformClient(
     buildCluster: readBuildCluster(),
     isEnabled: () => getSolanaWalletMode() === "enabled",
     report: reportMobileWalletError,
+    waitForWalletHandBack: createWalletHandBackWaiter(AppState),
     ...overrides,
   });
 }
