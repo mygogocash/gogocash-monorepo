@@ -800,12 +800,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setBankIsDefault(editMethod.isDefault);
   }, [editMethod]);
 
-  // D9 — withdraw funnel start once the wallet balance is known (never while gated).
+  // D9 — withdraw funnel start once the wallet balance is known (never while
+  // gated, nor when no payout rail exists and no form is shown).
   useEffect(() => {
     if (
       mode !== "withdraw" ||
       withdrawStartedRef.current ||
       blockWithdrawForm ||
+      payoutUnavailable ||
       displayBalance === null
     ) {
       return;
@@ -815,7 +817,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       balance: displayBalance,
       entryPoint: "withdraw",
     });
-  }, [mode, displayBalance, blockWithdrawForm]);
+  }, [mode, displayBalance, blockWithdrawForm, payoutUnavailable]);
 
   const handleSaveMethod = () => {
     const errs: string[] = [];

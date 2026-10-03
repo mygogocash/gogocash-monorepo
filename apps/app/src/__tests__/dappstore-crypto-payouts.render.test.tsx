@@ -20,12 +20,18 @@ const h = vi.hoisted(() => ({
     access_token: "private-backend-jwt",
     market: undefined as string | undefined,
   },
+  trackWithdrawStarted: vi.fn(),
 }));
 
 vi.mock("@mobile/config/distributionChannel", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@mobile/config/distributionChannel")>();
   return { ...actual, readNativeUpdateChannel: () => h.channel };
+});
+
+vi.mock("@mobile/analytics/events", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/analytics/events")>();
+  return { ...actual, trackWithdrawStarted: h.trackWithdrawStarted };
 });
 
 vi.mock("expo-localization", () => ({
@@ -143,6 +149,7 @@ beforeEach(() => {
   h.channel = undefined;
   h.catalogCountry = "TH";
   h.session.market = undefined;
+  h.trackWithdrawStarted.mockClear();
   globalThis.localStorage.clear();
 });
 
@@ -203,6 +210,8 @@ describe("Withdraw on a dApp Store build", () => {
     expect(screen.queryByPlaceholderText("0.00")).toBeNull();
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
     expect(bodyText()).not.toMatch(CRYPTO_TEXT);
+    // No form to start, so the D9 funnel must not open (withdraw_started).
+    expect(h.trackWithdrawStarted).not.toHaveBeenCalled();
   });
 
   it("given Thailand > then the bank-transfer form is unchanged", async () => {
@@ -213,6 +222,11 @@ describe("Withdraw on a dApp Store build", () => {
     expect(screen.getByPlaceholderText("0.00")).toBeTruthy();
     expect(screen.queryByPlaceholderText(MINIPAY_ADDRESS)).toBeNull();
     expect(bodyText()).not.toMatch(/Withdrawals unavailable/);
+    expect(h.trackWithdrawStarted).toHaveBeenCalledTimes(1);
+    expect(h.trackWithdrawStarted).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ entryPoint: "withdraw" }),
+    );
   });
 
   it("given Vietnam off the dApp Store channels > then the manual stablecoin form is unchanged", async () => {

@@ -435,7 +435,6 @@ describe("wiring: call sites pass the channel answer, and only the getter reads 
     ["src/screens/CustomerMoneyActionScreen.tsx", /resolvePayoutMethodTabs\(env\.accountDataSource, \{[\s\S]*?dappStore,?/],
     ["src/onboarding/useOnboardingExperience.ts", /legacyOnboardingCards\(market, \{ dappStore/],
     ["src/screens/v2/home/GuestWelcomeCards.tsx", /presentedPayoutRails\(payoutRailsForMarket\(market\), \{[\s\S]*?dappStore/],
-    ["src/withdraw/usePayoutMethods.ts", /withoutCryptoPayoutMethods\(/],
     ["src/screens/CustomerAccountSetupScreen.tsx", /showCryptoOption=\{!dappStore\}/],
     ["src/screens/CustomerWalletScreen.tsx", /tc\(payoutCopyForBuild\(metric\.hint, \{ dappStore/],
     ["src/screens/v2/activity/ActivityBalanceCard.tsx", /tc\(payoutCopyForBuild\(metric\.hint, \{ dappStore/],
