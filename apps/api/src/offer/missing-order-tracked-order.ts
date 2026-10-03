@@ -32,15 +32,15 @@ export const TRACKED_ORDER_FIELDS = [
  * Shorter order numbers are too likely to equal some unrelated short value
  * (a quantity, a programme code), so they never block a claim.
  */
-export const MIN_TRACKED_ORDER_NUMBER_LENGTH = 6;
+const MIN_TRACKED_ORDER_NUMBER_LENGTH = 6;
 /** Bounds the regex built from member input; real order numbers are far shorter. */
-export const MAX_TRACKED_ORDER_NUMBER_LENGTH = 64;
+const MAX_TRACKED_ORDER_NUMBER_LENGTH = 64;
 
 /**
  * Order numbers one regex carries when many are looked up at once (admin
  * partner stats). At most 64 characters each, so a pattern stays a few KB.
  */
-export const TRACKED_ORDER_NUMBERS_PER_PATTERN = 50;
+const TRACKED_ORDER_NUMBERS_PER_PATTERN = 50;
 
 export type TrackedOrderField = (typeof TRACKED_ORDER_FIELDS)[number];
 
