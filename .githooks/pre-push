@@ -184,6 +184,8 @@ touched '^scripts/security-issue-1058' && SECURITY=1
 touched '^scripts/image-asset-magic-bytes\.test\.mjs$' && SECURITY=1
 touched '^scripts/image-size-reachability\.test\.mjs$' && SECURITY=1
 touched '^scripts/node-forge-reachability\.test\.mjs$' && SECURITY=1
+touched '^scripts/braces-reachability\.test\.mjs$' && SECURITY=1
+touched '^scripts/http-cache-semantics-reachability\.test\.mjs$' && SECURITY=1
 touched '^scripts/dependabot-dos-sep2026\.test\.mjs$' && SECURITY=1
 touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
 touched '^docs/secret-rotation-539\.md$' && SECURITY=1
@@ -325,6 +327,16 @@ run 'repo · dependency hygiene' npm run test:dependency-hygiene
 # SECURITY=1 trigger covers a lockfile change, so gating this on touched paths
 # would let a dependency bump retire the analysis silently.
 run 'repo · DoS acceptance' npm run test:dos-acceptance
+
+# Repo-wide for the same reason. The Trivy waiver and image-removal proofs
+# (node-forge, image-size, braces, http-cache-semantics) are re-derived from
+# package-lock.json, the root package.json, apps/api/Dockerfile and
+# .trivyignore.yaml. The SECURITY=1 triggers above fire only when a suite's own
+# file changes, so a lockfile bump that adds a consumer, or a Dockerfile edit
+# that drops the build-stage removal, would otherwise pass this hook. The suites
+# need no dependencies and finish in under a second. test:security still runs
+# them alongside the rest of the security contract when SECURITY=1.
+run 'repo · waiver reachability' npm run test:reachability
 
 # Repo-wide too: the float8::numeric ban's targets (migration SQL, the
 # sync-bridge and scripts/migration) sit outside every path filter above.

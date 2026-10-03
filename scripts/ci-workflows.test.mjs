@@ -1286,6 +1286,8 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     'scripts/gitleaks-baseline.test.mjs',
     'scripts/image-size-reachability.test.mjs',
     'scripts/node-forge-reachability.test.mjs',
+    'scripts/braces-reachability.test.mjs',
+    'scripts/http-cache-semantics-reachability.test.mjs',
     'scripts/dependabot-dos-sep2026.test.mjs',
   ]) {
     assert.match(securityScript, new RegExp(file.replaceAll('.', '\\.')), `test:security must run ${file}`);
@@ -1300,6 +1302,8 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     String.raw`\^scripts/gitleaks-baseline`,
     String.raw`\^scripts/image-size-reachability`,
     String.raw`\^scripts/node-forge-reachability`,
+    String.raw`\^scripts/braces-reachability`,
+    String.raw`\^scripts/http-cache-semantics-reachability`,
     String.raw`\^scripts/dependabot-dos-sep2026`,
     String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
     String.raw`\^docs/secret-rotation-539\\\.md\$`,
@@ -2312,9 +2316,19 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * no fixed release, and 1.4.0 is the latest. The exact-version acceptance is
  * bounded to Expo developer and build tooling and expires 2026-10-16; its
  * reachability is re-derived by scripts/node-forge-reachability.test.mjs.
+ *
+ * 2026-10-03: CVE-2026-93687 (braces <= 3.0.3, stack overflow on a deeply
+ * nested pattern) has no fixed release, and 3.0.3 is the latest. braces is in
+ * the gogocash-api image only through the root devDependency repomix and
+ * receives glob patterns from developer configuration, never request data. The
+ * exact-version acceptance expires 2026-10-17; its reachability is re-derived
+ * by scripts/braces-reachability.test.mjs. The sibling http-cache-semantics
+ * finding (CVE-2026-93748) is not waived: the API build stage deletes its
+ * dev-only chain, pinned by scripts/http-cache-semantics-reachability.test.mjs.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
@@ -2475,6 +2489,8 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
     const assetGuard = block.indexOf('scripts/image-asset-magic-bytes.test.mjs');
     const reachability = block.indexOf('scripts/image-size-reachability.test.mjs');
     const forgeReachability = block.indexOf('scripts/node-forge-reachability.test.mjs');
+    const bracesReachability = block.indexOf('scripts/braces-reachability.test.mjs');
+    const hcsReachability = block.indexOf('scripts/http-cache-semantics-reachability.test.mjs');
     const boundaryIndex = block.indexOf(boundary);
     assert.ok(workflowContract >= 0, `${label} must validate the exact Trivy exception contract`);
     assert.ok(assetGuard >= 0, `${label} must reject dangerous image magic bytes`);
@@ -2485,6 +2501,10 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
     assert.ok(reachability < boundaryIndex, `${label} must re-derive image-size reachability before ${boundary}`);
     assert.ok(forgeReachability >= 0, `${label} must re-derive node-forge waiver reachability`);
     assert.ok(forgeReachability < boundaryIndex, `${label} must re-derive node-forge reachability before ${boundary}`);
+    assert.ok(bracesReachability >= 0, `${label} must re-derive braces waiver reachability`);
+    assert.ok(bracesReachability < boundaryIndex, `${label} must re-derive braces reachability before ${boundary}`);
+    assert.ok(hcsReachability >= 0, `${label} must re-derive the http-cache-semantics image removal`);
+    assert.ok(hcsReachability < boundaryIndex, `${label} must re-derive the http-cache-semantics removal before ${boundary}`);
   }
 
   const dockerCache = read(DOCKER_CACHE);
@@ -2510,6 +2530,32 @@ test('waiver and asset-guard changes always trigger their local and CI contracts
   assert.match(prePush, /touched '\^\\\.trivyignore\\\.yaml\$' && CI_WORKFLOWS=1/);
   assert.match(prePush, /touched '\^scripts\/image-asset-magic-bytes\\\.test\\\.mjs\$' && SECURITY=1/);
   assert.match(prePush, /touched '\^scripts\/image-size-reachability\\\.test\\\.mjs\$' && SECURITY=1/);
+  assert.match(prePush, /touched '\^scripts\/braces-reachability\\\.test\\\.mjs\$' && SECURITY=1/);
+  assert.match(prePush, /touched '\^scripts\/http-cache-semantics-reachability\\\.test\\\.mjs\$' && SECURITY=1/);
+  // The reachability suites read package-lock.json, package.json,
+  // apps/api/Dockerfile and .trivyignore.yaml, and no SECURITY=1 trigger covers
+  // those inputs. Pin that pre-push runs them on every push, as a top-level
+  // lane after the conditional security block closes.
+  const reachabilityScript = JSON.parse(read('package.json')).scripts['test:reachability'];
+  assert.ok(reachabilityScript, 'package.json must expose a test:reachability script');
+  for (const file of [
+    'scripts/node-forge-reachability.test.mjs',
+    'scripts/image-size-reachability.test.mjs',
+    'scripts/braces-reachability.test.mjs',
+    'scripts/http-cache-semantics-reachability.test.mjs',
+  ]) {
+    assert.match(reachabilityScript, new RegExp(file.replaceAll('.', '\\.')), `test:reachability must run ${file}`);
+  }
+  const prePushCode = stripComments(prePush);
+  const securityBlock = prePushCode.indexOf('if [ "$SECURITY" = 1 ]');
+  const securityBlockEnd = prePushCode.indexOf('\nfi\n', securityBlock);
+  const reachabilityLane = prePushCode.search(/^run 'repo · [^']+'\s+npm run test:reachability\s*$/m);
+  assert.ok(securityBlock >= 0 && securityBlockEnd > securityBlock, 'pre-push must keep the closed security block');
+  assert.ok(reachabilityLane >= 0, 'pre-push must run the waiver reachability suites on every push');
+  assert.ok(
+    reachabilityLane > securityBlockEnd,
+    'waiver reachability must run unconditionally: SECURITY=1 never fires on the lockfile, Dockerfile or waiver file it checks',
+  );
   assert.match(
     dockerCache,
     /paths:[\s\S]*?scripts\/image-asset-magic-bytes\.test\.mjs/,

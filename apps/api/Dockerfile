@@ -41,9 +41,25 @@ COPY apps/api ./apps/api
 # note above `COPY --from=build /app/apps/api/src` below. Runs AFTER the build so
 # `dist` is untouched: swc still compiles all 735 files, specs included, exactly
 # as before.
+#
+# The build is also the last step that needs @swc/cli, so its `swcx` binary
+# downloader goes here too. That chain (@xhmikosr/bin-wrapper ->
+# @xhmikosr/downloader -> got -> cacheable-request) is the only consumer of
+# http-cache-semantics, which has no fix for CVE-2026-93748; Trivy failed the
+# image on it. The `swc` bin never loads the chain and nothing in the runtime
+# runs it. Delete it in this stage, never the runtime one, for the same
+# whiteout reason as the spec prune. @swc/core stays: register-swc-runtime.cjs
+# needs it. scripts/http-cache-semantics-reachability.test.mjs pins this list
+# and proves no surviving package resolves into it.
 RUN npm run build -w gogocash-api \
  && find /app/apps/api/src -name '*.spec.ts' -delete \
- && find /app/apps/api/dist -name '*.spec.*' -delete
+ && find /app/apps/api/dist -name '*.spec.*' -delete \
+ && rm -rf /app/node_modules/@swc/cli /app/node_modules/@xhmikosr \
+           /app/node_modules/got /app/node_modules/cacheable-request \
+           /app/node_modules/http-cache-semantics \
+           /app/node_modules/@types/http-cache-semantics \
+           /app/node_modules/.bin/swc /app/node_modules/.bin/swcx \
+           /app/node_modules/.bin/spack
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
