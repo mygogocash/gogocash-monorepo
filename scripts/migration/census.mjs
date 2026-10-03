@@ -71,7 +71,6 @@ import {
   closeSync,
   constants,
   createReadStream,
-  existsSync,
   fchmodSync,
   fstatSync,
   linkSync,
@@ -79,7 +78,6 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
-  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -107,6 +105,7 @@ import { dateCensusScan, idCensusScan } from "./lib/id-date-census.mjs";
 import { keyCensusScan } from "./lib/key-census.mjs";
 import { moneyRulesScan } from "./lib/money-rules.mjs";
 import { namespacesScan } from "./lib/namespaces.mjs";
+import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
 import { referencesScan } from "./lib/references.mjs";
 import {
   ValueFreeError,
@@ -219,81 +218,9 @@ function parseArgs(argv) {
   return args;
 }
 
-// Containment, by filesystem identity (the idea of
-// apps/api/scripts/diff-index-baseline.ts): device and inode of every
-// existing ancestor, so a symlink, a case variant on a case-insensitive
-// volume or a macOS firmlink cannot reach the repository by another spelling.
-
-/** The real path of `path`, resolving its nearest existing ancestor. */
-function realPathOf(path) {
-  const absolute = resolve(path);
-  const missing = [];
-  let existing = absolute;
-  while (!existsSync(existing)) {
-    const parent = dirname(existing);
-    if (parent === existing) break;
-    missing.unshift(basename(existing));
-    existing = parent;
-  }
-  return join(realpathSync.native(existing), ...missing);
-}
-
-function identityOf(path) {
-  try {
-    const stat = statSync(path);
-    return `${stat.dev}:${stat.ino}`;
-  } catch {
-    return null;
-  }
-}
-
-function insideAny(path, roots) {
-  let current = resolve(path);
-  for (;;) {
-    const identity = identityOf(current);
-    if (identity !== null && roots.has(identity)) return true;
-    const parent = dirname(current);
-    if (parent === current) return false;
-    current = parent;
-  }
-}
-
-function readTrimmed(path) {
-  try {
-    return readFileSync(path, "utf8").trim();
-  } catch {
-    return null;
-  }
-}
-
-/** This checkout, the main checkout and every worktree of the repository. */
-function repositoryRoots(repoRoot) {
-  const roots = new Set([repoRoot]);
-  const dotGit = join(repoRoot, ".git");
-  let commonDir = null;
-  if (existsSync(dotGit) && statSync(dotGit).isDirectory()) {
-    commonDir = dotGit;
-  } else {
-    const pointer = /^gitdir:\s*(.+)$/m.exec(readTrimmed(dotGit) ?? "");
-    if (pointer !== null) {
-      const gitDir = resolve(repoRoot, pointer[1].trim());
-      const common = readTrimmed(join(gitDir, "commondir"));
-      commonDir = common === null ? gitDir : resolve(gitDir, common);
-    }
-  }
-  if (commonDir === null || !existsSync(commonDir)) return [...roots];
-  if (basename(commonDir) === ".git") roots.add(realPathOf(dirname(commonDir)));
-  const worktrees = join(commonDir, "worktrees");
-  if (existsSync(worktrees)) {
-    for (const entry of readdirSync(worktrees)) {
-      const gitFile = readTrimmed(join(worktrees, entry, "gitdir"));
-      if (gitFile !== null) {
-        roots.add(realPathOf(dirname(resolve(join(worktrees, entry), gitFile))));
-      }
-    }
-  }
-  return [...roots];
-}
+// Containment, by filesystem identity: realPathOf, insideAny and
+// repositoryRootIdentities live in lib/out-path.mjs, shared with
+// synthetic-preview-seed.mjs.
 
 // The --out directory. Containment is decided once on the path as given,
 // before anything is created, and again on the real path of the directory
@@ -487,7 +414,7 @@ export async function main(argv, deps = {}) {
   }
 
   const repoRoot = realPathOf(deps.repoRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
-  const roots = new Set(repositoryRoots(repoRoot).map(identityOf).filter((id) => id !== null));
+  const roots = repositoryRootIdentities(repoRoot);
 
   try {
     if (args.archive !== null) {
