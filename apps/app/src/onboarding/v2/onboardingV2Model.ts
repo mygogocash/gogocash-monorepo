@@ -439,7 +439,101 @@ export const WELCOME_SCENE = {
   maxWidth: 400,
   /** Logo tile edge as a fraction of the scene width. */
   logoTile: 0.18,
+  /** A bubble's mark edge as a fraction of its disc's diameter. */
+  bubbleMark: 0.62,
 } as const;
+
+export type WelcomeSceneId = "cashback" | "brands" | "rewards";
+
+/** A size in one unit: an image's pixels, or a box's dp. */
+export type WelcomeSize = { readonly width: number; readonly height: number };
+
+/** A rectangle in the unit of the box it was laid out in. */
+export type WelcomeRect = WelcomeSize & { readonly x: number; readonly y: number };
+
+/**
+ * An empty white disc painted into a scene's art for the app to fill. Centre
+ * as fractions of the image's width and height, diameter as a fraction of its
+ * width, so the numbers survive a re-export of the same framing at another
+ * resolution.
+ */
+export type WelcomeSceneBubble = {
+  readonly x: number;
+  readonly y: number;
+  readonly diameter: number;
+};
+
+export type WelcomeSceneArtSpec = {
+  /** The art's intrinsic pixel size, for the contain fit. */
+  readonly size: WelcomeSize;
+  /** Largest first, so the first badge gets the most room. */
+  readonly bubbles: readonly WelcomeSceneBubble[];
+};
+
+/*
+ * What the app needs to know about each scene's art, measured from the files
+ * in assets/welcome. The cashback art's three bubbles above the mascot are
+ * left empty for the app to fill (centre and diameter in image pixels, over
+ * the image size); the white disc behind the parcel is part of the parcel.
+ * Replacing the art means measuring again.
+ */
+export const WELCOME_SCENE_ART: Readonly<
+  Record<WelcomeSceneId, WelcomeSceneArtSpec>
+> = {
+  cashback: {
+    size: { width: 900, height: 596 },
+    bubbles: [
+      { x: 111 / 900, y: 106 / 596, diameter: 78 / 900 },
+      { x: 297 / 900, y: 126 / 596, diameter: 68 / 900 },
+      { x: 190.5 / 900, y: 72.5 / 596, diameter: 57 / 900 },
+    ],
+  },
+  brands: { size: { width: 900, height: 596 }, bubbles: [] },
+  rewards: { size: { width: 900, height: 596 }, bubbles: [] },
+};
+
+/**
+ * Where `contentFit="contain"` draws an image inside a box: scaled by the
+ * smaller ratio so all of it shows, centred on the other axis. An empty box
+ * or image draws nothing.
+ */
+export function containFitRect(box: WelcomeSize, image: WelcomeSize): WelcomeRect {
+  if (
+    !(box.width > 0 && box.height > 0 && image.width > 0 && image.height > 0)
+  ) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const scale = Math.min(box.width / image.width, box.height / image.height);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  return {
+    x: (box.width - width) / 2,
+    y: (box.height - height) / 2,
+    width,
+    height,
+  };
+}
+
+/**
+ * The square each bubble's mark is drawn in, in the coordinates of the box the
+ * art is contain-fitted into: the disc's centre and diameter mapped through
+ * the fit, the mark centred on it at `WELCOME_SCENE.bubbleMark` of the disc.
+ */
+export function welcomeSceneBubbleSquares(
+  box: WelcomeSize,
+  art: WelcomeSceneArtSpec,
+): readonly WelcomeRect[] {
+  const fit = containFitRect(box, art.size);
+  return art.bubbles.map((bubble) => {
+    const edge = bubble.diameter * fit.width * WELCOME_SCENE.bubbleMark;
+    return {
+      x: fit.x + bubble.x * fit.width - edge / 2,
+      y: fit.y + bubble.y * fit.height - edge / 2,
+      width: edge,
+      height: edge,
+    };
+  });
+}
 
 export function welcomeSceneSize(
   columnWidth: number,

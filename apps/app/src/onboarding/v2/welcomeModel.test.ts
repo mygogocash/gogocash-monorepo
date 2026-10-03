@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { WELCOME_SCENE_ART } from "@mobile/onboarding/v2/onboardingV2Model";
 import {
   ONBOARDING_BRAND_LOGO_IDS,
   WELCOME_GOLINK_DEMOS,
@@ -30,6 +31,12 @@ import {
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (rel: string) => readFileSync(resolve(appRoot, rel), "utf8");
+
+const NEUTRAL_HOOK_BADGES = [
+  { kind: "icon", id: "storefront" },
+  { kind: "icon", id: "cart" },
+  { kind: "icon", id: "ticket" },
+];
 
 const TH_RAILS_LINE = "Withdraw to a bank account, PromptPay or a crypto wallet.";
 const CRYPTO_RAILS_LINE = "Withdraw to a crypto wallet.";
@@ -151,10 +158,37 @@ describe("buildWelcomeModel", () => {
       market: undefined,
       slides: ["hook", "brands_wall", "rewards"],
       logoIds: [],
+      hookBadges: NEUTRAL_HOOK_BADGES,
       brandCountFloor: null,
       questsLive: false,
     });
   });
+
+  /*
+   * The cashback slide's art has three empty white bubbles above the mascot
+   * (owner report: they "seem lost"). The app fills them, largest first:
+   * partner marks only where the market's authored logo set has them.
+   */
+  it("given Thailand > then the cashback bubbles carry Shopee, Lazada and Klook, one per disc, largest first", () => {
+    const badges = buildWelcomeModel(th).hookBadges;
+    expect(badges).toEqual([
+      { kind: "brand", id: "shopee" },
+      { kind: "brand", id: "lazada" },
+      { kind: "brand", id: "klook" },
+    ]);
+    expect(badges).toHaveLength(WELCOME_SCENE_ART.cashback.bubbles.length);
+    for (const badge of badges) expect(WELCOME_LOGO_SETS.TH).toContain(badge.id);
+  });
+
+  it.each(["VN", "PH", "LA", "US", "SEA", undefined])(
+    "given %s, which has no authored logo set > then the bubbles get neutral icons and no brand mark",
+    (market) => {
+      const badges = buildWelcomeModel({ ...th, market }).hookBadges;
+      expect(badges).toEqual(NEUTRAL_HOOK_BADGES);
+      expect(badges).toHaveLength(WELCOME_SCENE_ART.cashback.bubbles.length);
+      expect(badges.filter((badge) => badge.kind === "brand")).toEqual([]);
+    },
+  );
 
   it("only authors logos that are bundled with the app", () => {
     // onboardingCards.ts require()s the WebP marks, which the node suite
