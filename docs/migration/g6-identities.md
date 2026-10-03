@@ -1,0 +1,227 @@
+# G6 runbook: fenceable MongoDB identities
+
+Gate G6 ([zero-loss plan §2.1](./zero-loss-plan.md#21-gates)) replaces the
+shared principal with one MongoDB identity per consumer, each holding a
+least-privilege role, so that a freeze, a Route-B rehearsal or a fence can stop
+one consumer's writes and prove it. The gate's evidence is three things: 7 days
+of [G0-b-style census](./g0b-auth-census.md) showing only these identities, a
+names-only `usersInfo`/`rolesInfo` census with no `root`, `readWrite` or
+`readWriteAnyDatabase` on any consumer, and a negative write probe per
+principal that gets code 13 (Unauthorized). Issue #3015.
+
+The agent builds and tests the tools on synthetic data only. **It never runs any
+of them against preview or production**, and it never creates, rotates or reads
+a database user or credential. Every step against a real server below is the
+founder's.
+
+## The three tools
+
+All three are dependency-free apart from the `mongodb` driver the probe uses,
+print names and counts only, and never echo an argument, a connection string or
+a server error message.
+
+| Tool                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/migration/g6-roles.mjs`                   | Generates the role plan (`g6-roles/v1`) from a writer map, or a mongosh script that applies it: `createRole` for a role the server lacks, `updateRole` (which replaces the privileges) for one it holds, so a second run changes nothing. Role definitions only: no login identity, no credential, nothing deleted. Prints the role count, collection count and the plan digest on stderr.           |
+| `scripts/migration/mongo-auth-census.mjs --grants` | Reduces the raw `usersInfo` and `rolesInfo` replies to a `mongo-grants-census/v1` document: user and auth database, role bindings, effective roles and each custom role's resources and actions. User ids, mechanisms and credentials are dropped on read; a reply that carries credentials is refused (exit 4). `--grants-summary` prints the counts, the verdict and the SHA-256 of a grants file. |
+| `scripts/migration/g6-negative-probe.mjs`          | Attempts, as one principal, every write its role must not make, and passes only when each is refused with code 13. Exit 0 PASS, 1 FAIL or INCONCLUSIVE (or a connection failure), 2 usage, 3 no `G6_PROBE_URI`, 4 refused, or an invalid plan or one whose digest does not match its content.                                                                                                        |
+
+```sh
+# The plan for review, and the script that applies it.
+node scripts/migration/g6-roles.mjs --database <db> > g6-plan.json
+node scripts/migration/g6-roles.mjs --database <db> --format mongosh > g6-roles.js
+
+# The grants census: pipe one JSON document {"usersInfo": <reply>, "rolesInfo": <reply>}
+# straight from the export into stdin (step 5 below); the raw replies are never saved.
+<mongosh usersInfo and rolesInfo export> \
+  | node scripts/migration/mongo-auth-census.mjs --grants --exempt <break-glass user>@admin > g6-grants.json
+node scripts/migration/mongo-auth-census.mjs --grants-summary g6-grants.json
+
+# The negative probe for one principal; the URI comes from the environment only.
+node scripts/migration/g6-negative-probe.mjs --plan g6-plan.json --role <role>
+```
+
+`--writer-map <file>` swaps the default interim map for a `g6-writer-map/v1`
+file. `--database` must be the real application database name: the mongosh
+script refuses a server whose `listDatabases` does not list it, and changes
+nothing.
+
+### What the probe attempts
+
+From the plan and one role, `probeTargets` takes every collection any role in
+the plan names on the plan database, plus `g6_negative_probe`, and attempts:
+
+- `update` on each collection where the role lacks `update`;
+- `delete` on each collection where the role lacks `remove`;
+- `insert` on `g6_negative_probe` only.
+
+A database-wide privilege counts as holding the action on every collection.
+Every attempt is a no-op even if the server allowed it: update and delete match
+a freshly generated ObjectId with no upsert, and the only insert is a
+`{ g6_probe: true }` marker in `g6_negative_probe`, which no application reads.
+The probe never inserts into application data. It refuses (exit 4) a
+connection with no authenticated user, more than one, or one that does not hold
+the probed role, so a PASS always tests the role it names. It also recomputes
+the plan digest and refuses (exit 4) a plan whose digest does not match its
+content, so a stale or hand-edited plan cannot drop probe targets. It prints
+`principal=<user>@<db>` (a name shaped like an email, a host or an address
+prints as `(redacted)`, the grants census rule), one counts line
+`role=<r> plan=<digest> targets=<n> denied=<n> allowed=<n> errors=<n> verdict=<V>`,
+and a `collection op outcome code` row for each attempt that was not denied. If
+a FAIL run left a marker, drop `g6_negative_probe` as the break-glass
+administrator afterwards.
+
+## Roles and plan §2.1 G6
+
+The generator emits the roles of G6 step 1. Every role is defined in `admin`,
+inherits no role, and holds privileges on single collections of one database,
+with three fixed exceptions: `listCollections` on the database for the
+application roles, the change stream of `bridge_cdc` on the database, and
+`find` on `local.oplog.rs` for `bridge_cdc`. No role reaches the cluster or
+`anyResource`.
+
+| Role                 | Consumer in the writer map | Privileges                                                                                    |
+| -------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `gogocash_api_rw`    | `api`                      | `WRITER_ACTIONS` on each collection it writes, `find` and `listIndexes` on each it only reads |
+| `gogocash_worker_rw` | `worker`                   | The same for the worker                                                                       |
+| `gogocash_ops_rw`    | `ops`                      | `find`, `insert`, `remove`, `update` on each collection it writes; used only through ops-run  |
+| `bridge_cdc`         | (fixed)                    | `find` and `changeStream` on the database, `find` on `local.oplog.rs`                         |
+| `bridge_reverse`     | `bridge_reverse`           | DML on flipped collections only; empty until a wave flips                                     |
+| `ops_barrier`        | (fixed)                    | `insert` on `sync_barrier` only                                                               |
+| `ext_mcb_writer`     | `ext_mcb`                  | Emitted only if G0 finds an external writer                                                   |
+
+The backup user keeps its built-in `backup` role; the grants census allows
+`backup`, `clusterMonitor` and `read` and flags every built-in that writes,
+restores or administers users.
+
+### The interim, code-derived map
+
+Until the D0 writer map (#3029) attributes each collection's writes to a
+consumer, the default map gives every committed code contract in
+`packages/db/contracts/code` the writers `api` and `worker`: both services boot
+the same `AppModule`, so both reach every collection. `gogocash_api_rw` and
+`gogocash_worker_rw` are therefore identical for now. They split once D0
+attributes the writes and G0-b shows which principal connects from which
+appName; regenerate the plan then, and whenever a deploy adds a collection
+(G6 step 5).
+
+### Why the application roles hold DDL actions
+
+`WRITER_ACTIONS` is `createCollection`, `createIndex`, `dropIndex`, `find`,
+`insert`, `listIndexes`, `remove` and `update`, not plain DML, because the
+application creates and changes its own collections and indexes at runtime:
+Mongoose's default `autoCreate` and `autoIndex` create each model's collection
+and indexes when the service boots (a few schemas turn `autoIndex` off), the boot index
+migrations call `dropIndex` (for example in `offer.service.ts` and
+`involve.service.ts`), and the daily check-in calls `createCollection` before
+its first write.
+
+`rate_limit_hits` shows why the map must be complete. The shared rate-limit
+store (`apps/api/src/auth/mongo-rate-limit.store.ts`) lets every MongoDB error
+propagate on purpose, so that an unbounded in-memory fallback never replaces
+it. A role without `insert` or `update` on `rate_limit_hits` therefore fails
+closed: every rate-limited route returns a 500, the failure mode #2083 saw on
+consent, register, refresh and tracking-link. A refused TTL `createIndex` is
+only logged as a warning, which leaves the collection without expiry, so the
+role needs that action too.
+
+## Founder-only steps
+
+None of these is run by the agent. Do them on preview first and keep the
+production run for after the preview proof, as plan
+[§7.6](./zero-loss-plan.md#76-d4-p-preview-first-run-before-any-production-collmod-or-oplog-gate-2)
+orders: a preview copy of the role split comes before D4-P.
+
+1. **Break-glass administrator first.** Create a founder-held administrator
+   with a generated password before anything else changes, store it in the
+   password manager, and confirm it can log in. It is the one principal the
+   grants census exempts (`--exempt <user>@admin`).
+2. **Apply the roles.** Generate the plan and the mongosh script for the real
+   database name, review the plan and record its digest, then run the script as
+   the break-glass administrator. Run it a second time: every role must report
+   `updated`.
+3. **Per-consumer users at the #2785 rotation.** Create one user per consumer
+   holding its role, during the #2785 credential rotation rather than as a
+   separate change. Generate each password on the founder's machine and enter
+   it through Railway's secret variable input, never a chat, an issue, a
+   commit or a command argument. Give every consumer a distinct appName
+   (slice 1, already merged).
+4. **Drop the shared principal.** After every consumer runs on its own user and
+   the G0-b census shows no traffic on the shared principal, revoke or drop it
+   (G6 step 3). The session caveat is in the private risk register.
+5. **The grants census to the evidence bucket.** Pipe the replies of
+   `{usersInfo: {forAllDBs: true}}` and
+   `{rolesInfo: 1, showPrivileges: true, showBuiltinRoles: true}`, both run on
+   `admin`, as one JSON document `{"usersInfo": <reply>, "rolesInfo": <reply>}`
+   straight into `--grants` without saving them. Plain JSON and relaxed or
+   canonical Extended JSON (mongosh `--json=relaxed` or `--json=canonical`)
+   all give the same grants file. Upload the grants file to the private
+   evidence bucket, and record only the `--grants-summary`
+   counts and SHA-256 in the [ledger](./ledger/README.md). The verdict must be
+   PASS with the break-glass administrator as the only exempt principal.
+6. **Probe every principal.** Run the probe once per consumer principal with
+   the plan whose digest you recorded. Set the URI through a hidden prompt and
+   unset it afterwards:
+
+   ```sh
+   printf 'G6_PROBE_URI: '; read -rs G6_PROBE_URI; echo; export G6_PROBE_URI
+   node scripts/migration/g6-negative-probe.mjs --plan g6-plan.json --role gogocash_api_rw
+   unset G6_PROBE_URI
+   ```
+
+   Record the counts line in the ledger; every principal must be PASS, and its
+   `plan=` digest must be the one recorded in step 2. A FAIL names the
+   collection and operation the role must lose before G6 passes.
+
+Ledger entries follow [TEMPLATE.md](./ledger/TEMPLATE.md), one per step and
+environment, with counts and digests only: the plan digest, users and custom
+roles, violations and exempt violations, the grants SHA-256, and each probe's
+targets, denied, allowed and errors.
+
+## Local proof
+
+The auth-enabled replica-set suite proves the generator, the census and the
+probe end to end on a throwaway mongod started with `--auth` and a keyFile on
+the loopback interface. It needs a local mongod 8.0.28 binary and never runs in
+CI:
+
+```sh
+G6_MONGOD_BIN=<path to mongod 8.0.28> G6_REQUIRE_MONGO=1 npm run test:g6-rs0
+```
+
+It applies the synthetic plan twice (the second run is all `updated` and leaves
+`rolesInfo` unchanged), creates one user per role, and requires code 13 for
+every probe target of every role, while the writes inside each map succeed and
+an insert into an unmapped collection is refused; the probe's counts line names
+the plan digest. It reduces the live `usersInfo` and `rolesInfo` replies with
+the grants census (PASS with the break-glass administrator exempt,
+`forbidden-role:root` without it, and no credential, mechanism or generated
+password in the output), gets the same census from the same replies exported as
+relaxed and canonical Extended JSON, and checks that a `readWrite` user is
+caught by both tools. Without `G6_MONGOD_BIN` every test is
+skipped; with `G6_REQUIRE_MONGO=1` and no binary, every test fails. The
+throwaway passwords and keyFile stay in the test process, and the data
+directory is removed afterwards. The pure unit tests run in CI through
+`npm run test:migration-scripts`.
+
+## UNVERIFIED
+
+- **The production database name.** Read it from the server with
+  `listDatabases` before generating the plan; the preview database is the
+  driver default `test`.
+- **mongosh inside the Railway MongoDB container.** Whether its mongosh has
+  the `--json` option, and which credential source it should use there, are not
+  verified. The census reads plain, relaxed and canonical Extended JSON alike
+  (proven with the driver's own Extended JSON serializer, not with mongosh), so
+  the export format is not the open question.
+- **Whether a password rotation cuts open sessions.** Not verified; until it
+  is, restart each consumer after its user changes and confirm the old
+  principal stops appearing in the G0-b census.
+- **The proxy question.** [RECOVERY.md](../RECOVERY.md) (line 44) says the
+  production MongoDB has no TCP proxy and is reached from inside its container
+  only, while G6 step 4 leaves the operator access path to the private risk
+  register. Where the probe and the census run against production depends on
+  that answer.
+- **The cluster-level actions `gogocash_ops_rw` needs for ops-run.** The
+  generated role holds collection DML only; the cluster actions of the G5 and
+  images steps are left to the ops-run role step (#3042 S6).
