@@ -6,8 +6,9 @@
 // default is a string) and bytea to a plain Uint8Array (the default is a
 // Buffer). Every failure is rethrown as a SqlError carrying the SQLSTATE
 // only; the driver's message, DETAIL and the connection string never leave
-// this file. The connection string is read from the environment by name and
-// is never printed, logged or passed on a command line.
+// this file. The caller supplies the connection string (the CLI reads
+// COMPARE_PG_URL through the verify-full guard in pg-url.ts); it is never
+// printed, logged or passed on a command line.
 
 import pg from "pg";
 
@@ -19,16 +20,6 @@ const BYTEA = 17;
 /** How long a connection attempt may take before it fails. */
 const CONNECT_TIMEOUT_MS = 10_000;
 const APPLICATION_NAME = "migration-compare";
-
-/**
- * The value of `env[name]`. A missing or empty variable throws an Error that
- * names the variable and nothing else.
- */
-export function connectionStringFromEnv(env: Readonly<Record<string, string | undefined>>, name: string): string {
-  const value = env[name];
-  if (value === undefined || value === "") throw new Error(`${name} is not set`);
-  return value;
-}
 
 function clientTypes(): pg.CustomTypesConfig {
   const bytea = pg.types.getTypeParser(BYTEA, "text");

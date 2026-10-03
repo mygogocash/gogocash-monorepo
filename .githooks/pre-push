@@ -125,6 +125,8 @@ touched "$ROOT_CONFIG" && OPS_RUN=1
 # float classifier and shortest-decimal codec), and extends packages/tsconfig.
 SYNC_BRIDGE=0
 touched '^apps/sync-bridge/' && SYNC_BRIDGE=1
+# Its tests pin its copy of the migration-compare Postgres URL rules (#3024).
+touched '^apps/migration-compare/src/sql/pg-url\.ts$' && SYNC_BRIDGE=1
 touched '^packages/data-model/' && SYNC_BRIDGE=1
 touched '^packages/db/' && SYNC_BRIDGE=1
 touched '^packages/money/' && SYNC_BRIDGE=1

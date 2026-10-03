@@ -159,9 +159,13 @@ test("usage and config refusals exit 2 before connecting", async () => {
     [["run"], { SYNC_BRIDGE_PG_URL: ENV.SYNC_BRIDGE_PG_URL }, "MONGO_URI_MISSING"],
     [["run"], { ...ENV, SYNC_BRIDGE_MONGO_URI: `mongodb://u:${PASSWORD}@${HOST}/admin` }, "MONGO_URI_SERVER_DATABASE"],
     [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `postgresql://u:${PASSWORD}@${HOST}/gogocash?sslmode=require` }, "PG_URL_SSLMODE"],
+    // A space in the password made node-postgres read ssl%6Dode literally and connect without TLS.
+    [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `postgresql://bridge_rw:p q${PASSWORD}@${HOST}:5432/gogocash?ssl%6Dode=verify-full` }, "PG_URL_INVALID"],
+    [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `${ENV.SYNC_BRIDGE_PG_URL}&sslrootcert=system` }, "PG_URL_INVALID"],
+    [["run"], { ...ENV, NODE_TLS_REJECT_UNAUTHORIZED: "0" }, "PG_TLS_VERIFY_DISABLED"],
   ] as const) {
     const fake = new Fake({ state: streaming(TOKEN) });
-    assert.equal(await main(argv, fake.deps({ env })), EXIT.USAGE, JSON.stringify(argv));
+    assert.equal(await main(argv, fake.deps({ env })), EXIT.USAGE, `${JSON.stringify(argv)} -> ${code}`);
     assert.equal(fake.connects.length, 0);
     assert.match(fake.stderr, new RegExp(`\\b${code}\\b`));
     assertValueFree(fake);

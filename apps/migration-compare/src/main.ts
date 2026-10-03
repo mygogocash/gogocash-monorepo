@@ -10,8 +10,10 @@
 // Connection strings and secrets come only from the environment, read by
 // name and never printed: COMPARE_PG_URL, COMPARE_CANARY_PUBLIC_KEY_FILE,
 // COMPARE_DEADMAN_URL, COMPARE_FALLBACK_RECHECK and
-// COMPARE_FALLBACK_LEDGER_ENTRY. A --*url* flag or any URL-shaped argument is
-// refused without echo. `--provider planetscale` is refused because every
+// COMPARE_FALLBACK_LEDGER_ENTRY. COMPARE_PG_URL must set sslmode=verify-full
+// (G3, #3024); any other URL is refused with exit 2 before any connection,
+// without echo (src/sql/pg-url.ts). A --*url* flag or any URL-shaped argument
+// is refused without echo. `--provider planetscale` is refused because every
 // PlanetScale capability is UNVERIFIED (S4, S5, G3, decision 11), and an
 // enabled fallback flag is refused because the production recheck is not
 // built. Output is value-free: the outcome JSON (names, counts, seq numbers),
@@ -38,7 +40,8 @@ import { runNight, type NightDeps, type NightOutcome } from "./night.ts";
 import { readHistoryWindow } from "./point/history.ts";
 import { localSnapshotProvider } from "./point/local-snapshot.ts";
 import type { ComparePointProvider } from "./point/provider.ts";
-import { connectPg, connectionStringFromEnv } from "./sql/pg.ts";
+import { connectPg } from "./sql/pg.ts";
+import { PgUrlError, verifiedPgUrlFromEnv } from "./sql/pg-url.ts";
 
 export const EXIT = {
   COUNTING: 0,
@@ -229,11 +232,14 @@ export async function main(
     return usage(`COMPARE_FALLBACK_RECHECK: ${error.code}`);
   }
 
+  // Before the canary key and any connection: a URL that does not verify the
+  // server certificate and host name never reaches the driver.
   let pgUrl: string;
   try {
-    pgUrl = connectionStringFromEnv(env, "COMPARE_PG_URL");
-  } catch {
-    return usage("COMPARE_PG_URL is not set");
+    pgUrl = verifiedPgUrlFromEnv(env, "COMPARE_PG_URL");
+  } catch (error) {
+    if (!(error instanceof PgUrlError)) throw error;
+    return usage(error.message);
   }
 
   const keyFile = env.COMPARE_CANARY_PUBLIC_KEY_FILE;
