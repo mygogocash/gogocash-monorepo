@@ -1,4 +1,5 @@
 import { deriveCatalogTint } from "@mobile/api/catalogMapper";
+import { isFixedAmountRate } from "@mobile/api/offerCashbackFormat";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { mixHex } from "@mobile/theme/serviceColors";
 
@@ -79,9 +80,10 @@ export function resolveListRate(cashback: unknown): string | null {
   return value !== null && value > 0 ? rate : null;
 }
 
+/** A shown percent for sorting and min-rate filters; a fixed amount is not one (#3129). */
 function comparableRate(store: Pick<ShopListStore, "cashback">): number | null {
   const rate = resolveListRate(store.cashback);
-  return rate === null ? null : parseRatePercent(rate);
+  return rate === null || isFixedAmountRate(rate) ? null : parseRatePercent(rate);
 }
 
 /* ------------------------------------------------------------------- sort */

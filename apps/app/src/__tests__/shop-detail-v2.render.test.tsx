@@ -804,6 +804,27 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
       expect(rates.textContent).not.toMatch(/starting from|0%/);
     });
 
+    // #3129 — founder decision (2026-10-03), option A.
+    it("a fixed-amount shop lists plain amounts, heads with the highest one, and draws no % summary", () => {
+      mountMerchant("Express VPN", "merchant-fixed-amount", {
+        currency: "USD",
+        commission_store: 0,
+        commissions: [{ Commission: "USD 9.10" }],
+        all_product_types: false,
+        product_type: [
+          { name: "1-month plan", pay_in: "cash", amount: 6.37, currency: "USD" },
+          { name: "6-month plan", pay_in: "cash", amount: 17.64, currency: "USD" },
+        ],
+      });
+      renderShop();
+      const rates = screen.getByTestId("shop-detail-v2-rates");
+      expect(within(rates).getByText("USD 6.37")).toBeTruthy();
+      expect(within(rates).getByText("USD 17.64")).toBeTruthy();
+      expect(within(rates).queryByTestId("shop-detail-v2-rate-summary")).toBeNull();
+      expect(rates.textContent).not.toMatch(/%/);
+      expect(screen.getByTestId("shop-detail-v2-identity").textContent).toContain("USD 17.64");
+    });
+
     it("a real rate keeps the rates card summary", () => {
       mountMerchant("Summary Rate Merchant", "merchant-summary-rate");
       renderShop();

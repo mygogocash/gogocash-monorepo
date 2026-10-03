@@ -63,6 +63,12 @@ describe("resolveListRate (product truth: no invented or zero rates)", () => {
     },
   );
 
+  // #3129 — fixed-amount shops headline with a plain amount.
+  it("keeps a fixed amount (#3129) and still hides a zero one", () => {
+    expect(resolveListRate("USD 17.64")).toBe("USD 17.64");
+    expect(resolveListRate("USD 0")).toBeNull();
+  });
+
   it("returns null for non-strings", () => {
     expect(resolveListRate(undefined)).toBeNull();
     expect(resolveListRate(null)).toBeNull();
@@ -122,6 +128,25 @@ describe("sortShops", () => {
     ]);
   });
 
+  // #3129 — an amount is not a percent: it never sorts between percent rows.
+  it("sorts a fixed-amount row with the rateless rows, in both directions", () => {
+    const mixed = [
+      store({ brand: "VPN", cashback: "USD 17.64" }),
+      store({ brand: "A", cashback: "3%" }),
+      store({ brand: "C", cashback: "18%" }),
+    ];
+    expect(sortShops(mixed, "cashback_desc").map((s) => s.brand)).toEqual([
+      "C",
+      "A",
+      "VPN",
+    ]);
+    expect(sortShops(mixed, "cashback_asc").map((s) => s.brand)).toEqual([
+      "A",
+      "C",
+      "VPN",
+    ]);
+  });
+
   it("never mutates its input", () => {
     const before = stores.map((s) => s.brand);
     sortShops(stores, "cashback_desc");
@@ -161,6 +186,8 @@ describe("filter predicates", () => {
     expect(matchesMinRate(store({ brand: "A", cashback: "5%" }), 5)).toBe(true);
     expect(matchesMinRate(store({ brand: "A", cashback: "4.9%" }), 5)).toBe(false);
     expect(matchesMinRate(store({ brand: "A", cashback: "0%" }), 0)).toBe(false);
+    // #3129 — a fixed amount is not a percent floor match.
+    expect(matchesMinRate(store({ brand: "A", cashback: "USD 17.64" }), 5)).toBe(false);
   });
 
   it("filterShops ANDs every active filter and keeps order", () => {
