@@ -67,6 +67,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
   payoutAccountKey,
   payoutMethodIdsForAccounts,
+  withdrawRowAccount,
 } from 'src/withdraw/withdraw-returned';
 import {
   bankTransferPayoutAmount,
@@ -1226,27 +1227,34 @@ export class AdminService {
           );
         }
 
-        const returnedAccountKey = payoutAccountKey(existing.account_number);
         if (
           statusChanged &&
           nextStatus === WITHDRAW_RETURNED &&
           this.withdrawMethodModel &&
-          returnedAccountKey
+          payoutAccountKey(existing.account_number)
         ) {
           // The member must fix the account the bank refused before using it
-          // again: flag every saved method for it. Matched on the account
-          // digits, since a method can hold the number with the separators
-          // the member typed. Cleared by the member's correction
-          // (WithdrawService.correctPayoutDetails or the method editor).
+          // again: flag every saved method for it. Matched as one account by
+          // `isSamePayoutAccount`: the digits, since a method can hold the
+          // number with the separators the member typed, and a PromptPay
+          // phone with or without its leading 0. Cleared by the member's
+          // correction (WithdrawService.correctPayoutDetails or the method
+          // editor).
           const savedMethods = (await this.withdrawMethodModel
-            .find({ user_id: existing.user_id }, { account_no: 1 })
+            .find(
+              { user_id: existing.user_id },
+              { account_no: 1, bank_name: 1 },
+            )
             .session(session)
             .lean()
-            .exec()) as Array<{ _id: Types.ObjectId; account_no?: unknown }>;
-          const methodIds = payoutMethodIdsForAccounts(
-            savedMethods,
-            new Set([returnedAccountKey]),
-          );
+            .exec()) as Array<{
+            _id: Types.ObjectId;
+            account_no?: unknown;
+            bank_name?: unknown;
+          }>;
+          const methodIds = payoutMethodIdsForAccounts(savedMethods, [
+            withdrawRowAccount(existing),
+          ]);
           if (methodIds.length > 0) {
             const flagged = await this.withdrawMethodModel
               .updateMany(

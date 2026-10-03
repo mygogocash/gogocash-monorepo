@@ -29,6 +29,7 @@ import {
   isUnfixedReturnedParent,
   payoutAccountKey,
   unfixedReturnedTransferFilter,
+  withdrawRowAccount,
 } from './withdraw-returned';
 import { assertPayoutRailAllowedForMarket } from './withdraw-gate';
 
@@ -167,8 +168,9 @@ export class WithdrawMethodService {
    * before the edit, split into those the edit fixes (every flagged field
    * changes) and those it does not. Only a method the admin flagged is
    * looked at; an ordinary edit reads no withdrawal. Parent rows only, matched
-   * on the account digits (`withdraw-returned.ts`): a MyCashback half is fixed
-   * with its parent, and a return to another account is not this method's.
+   * as one account by `isSamePayoutAccount` (the digits; a PromptPay phone with
+   * or without its leading 0): a MyCashback half is fixed with its parent, and
+   * a return to another account is not this method's.
    */
   private async returnedTransfersFixedBy(
     ownerFilter: Record<string, unknown>,
@@ -193,7 +195,10 @@ export class WithdrawMethodService {
     ).filter(
       (row) =>
         isUnfixedReturnedParent(row) &&
-        isSamePayoutAccount(row.account_number, previous.account_no),
+        isSamePayoutAccount(withdrawRowAccount(row), {
+          accountNumber: previous.account_no,
+          bankName: previous.bank_name,
+        }),
     );
     const next = {
       account_number: String(patch.account_no ?? previous.account_no ?? ''),

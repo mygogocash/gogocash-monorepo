@@ -2804,6 +2804,65 @@ describe('AdminService', () => {
         );
       });
 
+      // PromptPay phone ids: the app saves the 9-digit code a member types
+      // ('812345678') and a withdrawal can carry the 10-digit mobile. Same
+      // phone, so the saved method is flagged. Bank accounts stay digits-only.
+      it('given a returned PromptPay phone and the method saved as the 9-digit code > then the method is flagged; a bank account with those digits is not', async () => {
+        const id = new Types.ObjectId().toString();
+        const { ownerId } = arrangeReturnable({
+          id,
+          row: { account_number: '0812345678', bank_name: 'PromptPay (Phone)' },
+        });
+        const promptPayMethod = new Types.ObjectId();
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            {
+              _id: promptPayMethod,
+              account_no: '812345678',
+              bank_name: 'PromptPay (Phone)',
+            },
+            {
+              _id: new Types.ObjectId(),
+              account_no: '0812345679',
+              bank_name: 'PromptPay (Phone)',
+            },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        expect(withdrawMethodModel.updateMany).toHaveBeenCalledTimes(1);
+        const [filter] = withdrawMethodModel.updateMany.mock.calls[0];
+        expect(filter).toEqual({
+          _id: { $in: [promptPayMethod] },
+          user_id: ownerId,
+        });
+      });
+
+      it('given a returned bank account > then a saved bank account missing only a leading 0 is a different account', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeReturnable({
+          id,
+          row: { account_number: '0812345678', bank_name: 'KBANK' },
+        });
+        withdrawMethodModel.find.mockReturnValue(
+          makeQuery([
+            {
+              _id: new Types.ObjectId(),
+              account_no: '812345678',
+              bank_name: 'KBANK',
+            },
+          ]),
+        );
+
+        await returnTransfer(id);
+
+        const methodFlagged = withdrawMethodModel.updateMany.mock.calls.some(
+          ([filter]: [Record<string, unknown>]) => '_id' in (filter ?? {}),
+        );
+        expect(methodFlagged).toBe(false);
+      });
+
       // A companion carries no correction ask and is returned only with its
       // parent. Recording it alone would release the MyCashback half while
       // the parent stays approved, so that money could be withdrawn twice.

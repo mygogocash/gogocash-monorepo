@@ -5,7 +5,7 @@
  * names which snapshot fields are wrong. The member then submits replacement
  * identifiers. Amounts stay frozen; staff never type the customer's number.
  */
-import { payoutAccountKey } from './withdraw-returned';
+import { isPayoutAccountNumberChanged } from './withdraw-returned';
 
 export const PAYOUT_CORRECTION_FIELDS = [
   'account_number',
@@ -59,9 +59,10 @@ export type PayoutIdentifiers = Record<PayoutCorrectionField, string>;
  * True when `next` changes every field the row flagged (the account number
  * when none is named). One rule for the correction endpoint and the
  * payout-method editor (#3113), so a returned transfer is "fixed" the same way
- * on both. The account number is compared on its digits (`payoutAccountKey`,
- * the key the returned-transfer block uses): re-entering the same number with
- * dashes, dots or full-width digits is not a fix.
+ * on both. The account number is compared by the rule the returned-transfer
+ * block uses (`isSamePayoutAccount`): re-entering the same number with dashes,
+ * dots, full-width or Thai digits is not a fix, and neither is a PromptPay
+ * phone re-entered with or without its leading 0.
  */
 export function payoutCorrectionSatisfiedBy(
   row: Partial<Record<PayoutCorrectionField, unknown>> & {
@@ -76,7 +77,10 @@ export function payoutCorrectionSatisfiedBy(
     const before = String(row[field] ?? '').trim();
     const after = String(next[field] ?? '').trim();
     return field === 'account_number'
-      ? payoutAccountKey(after) !== payoutAccountKey(before)
+      ? isPayoutAccountNumberChanged(
+          { accountNumber: before, bankName: row.bank_name },
+          { accountNumber: after, bankName: next.bank_name },
+        )
       : after !== before;
   });
 }

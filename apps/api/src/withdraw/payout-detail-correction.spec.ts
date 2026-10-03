@@ -77,6 +77,14 @@ describe('payoutCorrectionSatisfiedBy', () => {
       'full-width digits',
       '\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF10\uFF11',
     ],
+    [
+      'Thai digits',
+      '\u0E50\u0E50\u0E50\u0E50\u0E50\u0E50\u0E50\u0E50\u0E50\u0E51',
+    ],
+    [
+      'Arabic-Indic digits',
+      '\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0661',
+    ],
   ])(
     'payoutCorrectionSatisfiedBy > given the stored number written with %s and the same digits re-entered > then it is not a change',
     (_label, stored) => {
@@ -88,6 +96,41 @@ describe('payoutCorrectionSatisfiedBy', () => {
       ).toBe(false);
     },
   );
+
+  // PromptPay phone ids: the app saves the 9-digit code ('812345678'), so the
+  // 10-digit mobile re-entered is the same phone and cannot lift the block.
+  // A bank account keeps comparing digits only.
+  it('payoutCorrectionSatisfiedBy > given a PromptPay phone re-entered with or without the leading 0 > then it is not a change', () => {
+    const promptPay = {
+      ...row,
+      account_number: '812345678',
+      bank_name: 'PromptPay (Phone)',
+    };
+    expect(
+      payoutCorrectionSatisfiedBy(
+        promptPay,
+        next({ account_number: '0812345678', bank_name: 'PromptPay (Phone)' }),
+      ),
+    ).toBe(false);
+    expect(
+      payoutCorrectionSatisfiedBy(
+        { ...promptPay, account_number: '0812345678' },
+        next({ account_number: '812345678', bank_name: 'PromptPay (Phone)' }),
+      ),
+    ).toBe(false);
+    expect(
+      payoutCorrectionSatisfiedBy(
+        promptPay,
+        next({ account_number: '0812345679', bank_name: 'PromptPay (Phone)' }),
+      ),
+    ).toBe(true);
+    expect(
+      payoutCorrectionSatisfiedBy(
+        { ...row, account_number: '812345678' },
+        next({ account_number: '0812345678' }),
+      ),
+    ).toBe(true);
+  });
 
   it('payoutCorrectionSatisfiedBy > given several named fields > then every one must change', () => {
     const flagged = {
