@@ -30,12 +30,7 @@
 // CHECK (id ~ '^[0-9a-f]{24}$'). It is not a relation failure (#3025 open
 // question 1 decides it), so it is reported beside the failures, not in them.
 
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import type { Contract } from "../../../db/src/contract.ts";
-import { validateContract } from "../../../db/src/validate-contract.ts";
 import { archiveSource, readArchive } from "../archive/index.ts";
 import { validateDocument } from "../bson-walk.ts";
 import { equivalentV1, RELATION_V1 } from "../equivalence.ts";
@@ -50,17 +45,18 @@ import { toPg } from "../transform/to-pg.ts";
 import { keyPassesCheck } from "../transform/to-pg.ts";
 import { documentIds } from "./hmac-id.ts";
 import {
-  declaredNamesOf,
-  reportPath,
-  type DeclaredNames,
-} from "./report-path.ts";
+  CODE_CONTRACTS,
+  loadCodeContracts,
+  resolveNamespace,
+  type NamespaceModelKind,
+} from "./namespaces.ts";
+import { reportPath, type DeclaredNames } from "./report-path.ts";
 
 const SYSTEM_DATABASES: ReadonlySet<string> = new Set([
   "admin",
   "config",
   "local",
 ]);
-const CODE_CONTRACTS = new URL("../../../db/contracts/code/", import.meta.url);
 const DEFAULT_SAMPLE_CAP = 100;
 /** Diffs kept per sampled failure; `diff_count` is the total. */
 const DIFF_CAP = 20;
@@ -126,7 +122,7 @@ export interface RoundtripFailure {
   readonly diff_count: number;
 }
 
-export type RoundtripModelKind = "contract" | "raw-only" | "excluded";
+export type RoundtripModelKind = NamespaceModelKind;
 
 export interface RoundtripNamespaceReport {
   readonly ns: string;
@@ -180,35 +176,6 @@ export class RoundtripInputError extends Error {
   }
 }
 
-function loadContracts(dir: string | URL): Map<string, Contract> {
-  const path = dir instanceof URL ? fileURLToPath(dir) : dir;
-  let names: string[];
-  try {
-    names = readdirSync(path)
-      .filter((name) => name.endsWith(".json"))
-      .sort();
-  } catch {
-    throw new RoundtripInputError("contracts-unreadable");
-  }
-  const contracts = new Map<string, Contract>();
-  for (const name of names) {
-    let candidate: unknown;
-    try {
-      candidate = JSON.parse(readFileSync(join(path, name), "utf8"));
-    } catch {
-      throw new RoundtripInputError("contract-unreadable", name);
-    }
-    const checked = validateContract(candidate);
-    if (!checked.ok) throw new RoundtripInputError("contract-invalid", name);
-    const collection = checked.contract.namespace.collection;
-    if (contracts.has(collection)) {
-      throw new RoundtripInputError("contract-duplicate", name);
-    }
-    contracts.set(collection, checked.contract);
-  }
-  return contracts;
-}
-
 /**
  * A TransformError's code and path. It is matched by name so a transform
  * built against another copy of the class still reports its code.
@@ -249,7 +216,10 @@ export async function runRoundtrip<Model, Row>(
     Model,
     Row
   >;
-  const contracts = loadContracts(options.contractsDir ?? CODE_CONTRACTS);
+  const contracts = loadCodeContracts(
+    options.contractsDir ?? CODE_CONTRACTS,
+    (code, file) => new RoundtripInputError(code, file),
+  );
   const idOf = documentIds();
 
   const namespaces = new Map<string, NamespaceState>();
@@ -272,22 +242,16 @@ export async function runRoundtrip<Model, Row>(
     const ns = `${db}.${collection}`;
     let state = namespaces.get(ns);
     if (state === undefined) {
-      const found = contracts.get(collection);
-      const contract =
-        found !== undefined &&
-        (found.namespace.db === null || found.namespace.db === db)
-          ? found
-          : null;
+      const { kind, contract, declared } = resolveNamespace(
+        contracts,
+        db,
+        collection,
+      );
       state = {
         ns,
-        kind:
-          contract === null
-            ? "raw-only"
-            : contract.collection_disposition === "exclude-ephemeral"
-              ? "excluded"
-              : "contract",
+        kind,
         namespace: { db, collection, contract },
-        declared: contract === null ? null : declaredNamesOf(contract),
+        declared,
         documents: 0,
         failures: 0,
         keyCheckRejects: 0,

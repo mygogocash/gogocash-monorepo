@@ -196,6 +196,30 @@
         "src/**/*.ts"
       ]
     },
+    "apps/migration-compare": {
+      "entry": [
+        "bin/migration-compare.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
+    "packages/gototrack-mcp": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/admin-mcp": {
+      "entry": [
+        "src/worker.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/contracts": {
       "project": [
         "src/**/*.ts"

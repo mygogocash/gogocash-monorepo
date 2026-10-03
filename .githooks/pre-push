@@ -131,6 +131,22 @@ touched '^packages/money/' && SYNC_BRIDGE=1
 touched '^packages/tsconfig/' && SYNC_BRIDGE=1
 touched "$ROOT_CONFIG" && SYNC_BRIDGE=1
 
+# The nightly compare (#3017). Its unit tests run on PGlite and recording
+# fakes; the real-Postgres tier (test:pg) needs a postgres:17 and runs in
+# migration-compare-conformance.yml or by hand (apps/migration-compare/README.md).
+# It imports packages/data-model and packages/db by relative path,
+# packages/money through data-model's transforms, and extends
+# packages/tsconfig, so a change to any of them re-runs it too.
+MIGRATION_COMPARE=0
+touched '^apps/migration-compare/' && MIGRATION_COMPARE=1
+# Its tests pin their copy of the bridge's sync schema.
+touched '^apps/sync-bridge/src/state/sync-schema\.sql$' && MIGRATION_COMPARE=1
+touched '^packages/data-model/' && MIGRATION_COMPARE=1
+touched '^packages/db/' && MIGRATION_COMPARE=1
+touched '^packages/money/' && MIGRATION_COMPARE=1
+touched '^packages/tsconfig/' && MIGRATION_COMPARE=1
+touched "$ROOT_CONFIG" && MIGRATION_COMPARE=1
+
 # The D0 census engine (#3029). Its tests run over a synthetic archive and
 # import, by relative path, the raw-BSON walker and archive reader
 # (packages/data-model), the float classifier (packages/money),
@@ -320,6 +336,11 @@ fi
 if [ "$SYNC_BRIDGE" = 1 ]; then
   run 'sync · sync-bridge typecheck' npm run typecheck -w @gogocash/sync-bridge
   run 'sync · sync-bridge tests'     npm run test -w @gogocash/sync-bridge
+fi
+
+if [ "$MIGRATION_COMPARE" = 1 ]; then
+  run 'mig  · migration-compare typecheck' npm run typecheck -w @gogocash/migration-compare
+  run 'mig  · migration-compare tests'     npm run test -w @gogocash/migration-compare
 fi
 
 if [ "$MIGRATION_SCRIPTS" = 1 ]; then

@@ -187,6 +187,7 @@ test("selects SQL anywhere and code only under the migration workspaces", () => 
     "packages/db/src/encoder.ts",
     "packages/data-model/src/transform.ts",
     "apps/sync-bridge/src/apply.mjs",
+    "apps/migration-compare/src/point/history.ts",
     "scripts/migration/backfill.mjs",
   ]) {
     assert.equal(isMigrationSqlTarget(path), true, path);

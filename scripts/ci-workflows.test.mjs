@@ -2064,6 +2064,160 @@ test('pg is allowed only in migration workspaces (decision 17)', () => {
   assert.deepEqual(bridge.dependencies, { mongodb: '7.5.0', pg: '8.22.0' });
 });
 
+test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', () => {
+  // The nightly compare's unit tier must run on every change to it or to the
+  // packages it imports by relative path. A mistyped filter output yields a
+  // permanently skipped job, and ci-gate's `if: always()` reads skipped as
+  // green, so the output, the filter, the job and the gate are pinned together.
+  const ci = stripComments(read(CI));
+  assert.match(ci, /migrationCompare: \$\{\{ steps\.filter\.outputs\.migrationCompare \}\}/);
+  const filter = /^\s{12}migrationCompare:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(filter, 'ci.yml must define a migrationCompare path filter');
+  assert.match(filter[1], /- 'apps\/migration-compare\/\*\*'/);
+  // Its tests pin their copy of the bridge's sync schema, so that file re-runs them.
+  assert.match(filter[1], /- 'apps\/sync-bridge\/src\/state\/sync-schema\.sql'/);
+
+  const job = jobBlock(ci, 'migration-compare');
+  assert.match(job, /name: migration-compare · typecheck \+ tests/);
+  assert.match(
+    job,
+    /if: needs\.changes\.outputs\.migrationCompare == 'true' \|\| needs\.changes\.outputs\.packages == 'true' \|\| needs\.changes\.outputs\.root == 'true'/,
+  );
+  assert.match(job, /runs-on: depot-ubuntu-24\.04-4\b/);
+  assert.match(job, /timeout-minutes: 10\b/);
+  assert.match(job, /uses: \.\/\.depot\/actions\/setup-node-monorepo/);
+  assert.match(job, /npm run typecheck -w @gogocash\/migration-compare/);
+  assert.match(job, /npm run test -w @gogocash\/migration-compare/);
+  // The real-Postgres tier needs a container; ci.yml stays lean.
+  assert.doesNotMatch(ci, /test:pg/, 'ci.yml must never run a test:pg tier');
+  const gate = jobBlock(read(CI), 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('migration-compare'), 'ci-gate must require the migration-compare job');
+  assert.ok(
+    gateResultReferences(gate).includes('migration-compare'),
+    'ci-gate must inspect the migration-compare job result',
+  );
+
+  // pre-push runs `set -eu`, so MIGRATION_COMPARE must be initialised before any use.
+  const hook = stripComments(read(PRE_PUSH));
+  assert.match(hook, /^MIGRATION_COMPARE=0$/m);
+  assert.match(hook, /^touched '\^apps\/sync-bridge\/src\/state\/sync-schema\\\.sql\$' && MIGRATION_COMPARE=1$/m);
+  for (const trigger of ["'\\^apps\\/migration-compare\\/'", "'\\^packages\\/data-model\\/'", "'\\^packages\\/db\\/'", "'\\^packages\\/money\\/'", "'\\^packages\\/tsconfig\\/'", '"\\$ROOT_CONFIG"']) {
+    assert.match(hook, new RegExp(`touched ${trigger} && MIGRATION_COMPARE=1`), `pre-push must set MIGRATION_COMPARE for ${trigger}`);
+  }
+  assert.match(hook, /if \[ "\$MIGRATION_COMPARE" = 1 \]; then\n(?:.*\n){0,2}.*npm run typecheck -w @gogocash\/migration-compare/);
+  assert.match(hook, /npm run test -w @gogocash\/migration-compare/);
+  assert.doesNotMatch(hook, /test:pg/, 'pre-push must not run a test:pg tier');
+
+  // knip treats the binary as an entry, so an unwired export still fails dead-code.
+  const knip = JSON.parse(read('knip.json'));
+  const workspace = knip.workspaces['apps/migration-compare'];
+  assert.deepEqual(workspace?.entry, ['bin/migration-compare.ts', 'test/**/*.test.ts']);
+  assert.deepEqual(workspace?.project, ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts']);
+
+  // Decision 17: pg 8.22.0 pinned exactly, and the compare never connects to
+  // Mongo, so it has no mongodb dependency at all.
+  const manifest = JSON.parse(read('apps/migration-compare/package.json'));
+  assert.equal(manifest.name, '@gogocash/migration-compare');
+  assert.equal(manifest.private, true);
+  assert.equal(manifest.dependencies?.pg, '8.22.0');
+  for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    assert.equal(manifest[section]?.mongodb, undefined, `migration-compare must not depend on mongodb (${section})`);
+  }
+  assert.equal(manifest.scripts.test, 'node --test test/*.test.ts');
+  assert.equal(manifest.scripts['test:pg'], 'node --test --test-concurrency=1 test/pg/*.pg.test.ts');
+});
+
+test('the migration-compare postgres:17 tier runs in its own lean, secret-free workflow (#3017)', () => {
+  const MIGRATION_COMPARE_CONFORMANCE = '.depot/workflows/migration-compare-conformance.yml';
+  const w = stripComments(read(MIGRATION_COMPARE_CONFORMANCE));
+
+  // A PR touching the workspace, this workflow or the lockfile, and dispatch;
+  // no schedule and no push trigger.
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+  );
+  const paths = [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]);
+  assert.deepEqual(paths, ['apps/migration-compare/**', MIGRATION_COMPARE_CONFORMANCE, 'package-lock.json']);
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m);
+
+  // Every permissions block is exactly contents: read, and no secret is read.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(permissionBlocks.some((block) => block.indent === 0), 'top-level permissions are declared');
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'the conformance tier must not receive a secret');
+  assert.doesNotMatch(w, /github\.token/);
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+
+  // Only the two SHA-pinned actions; checkout keeps no token; setup-node restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const ref of uses) assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+  assert.match(w, /^\s+persist-credentials:\s*false\s*$/m);
+  assert.match(w, /^\s+package-manager-cache:\s*false\s*$/m);
+  assert.doesNotMatch(w, /^\s+cache(?:-dependency-path)?:/m);
+
+  // Order: hidden-code scan, then npm 12.0.1, then npm ci without lifecycle scripts.
+  const scan = w.indexOf('node scripts/check-hidden-code.mjs');
+  const npmPin = w.indexOf('npm install --global npm@12.0.1');
+  const install = w.indexOf('npm ci --ignore-scripts --include=dev');
+  assert.ok(scan > 0, 'the workflow must scan for hidden code');
+  assert.ok(npmPin > scan, 'the npm pin must follow the hidden-code scan');
+  assert.ok(install > npmPin, 'npm ci must follow the npm pin');
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
+
+  // The digest-pinned postgres:17 on loopback, waited on with pg_isready.
+  const run = w.indexOf(
+    'docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 -p 127.0.0.1:55432:5432 postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f',
+  );
+  assert.ok(run > install, 'Postgres starts after the install, from the pinned digest');
+  // Every image reference (not the postgres:// test URL) is tag@sha256.
+  const images = [...w.matchAll(/\bpostgres:(?!\/\/)[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(images.length > 0, 'the workflow must name its Postgres image');
+  for (const image of images) assert.match(image, /^postgres:17@sha256:[0-9a-f]{64}$/, `${image} must be pinned by digest`);
+  const ready = w.indexOf('docker exec compare-pg pg_isready');
+  assert.ok(ready > run, 'the tier waits on pg_isready inside the container');
+
+  // The tier itself, required so it cannot pass by skipping.
+  const tier = w.indexOf('npm run test:pg -w @gogocash/migration-compare');
+  assert.ok(tier > ready);
+  assert.match(w, /COMPARE_TEST_PG_URL: "postgres:\/\/postgres@127\.0\.0\.1:55432\/postgres"/);
+  assert.match(w, /COMPARE_REQUIRE_PG: "1"/);
+
+  // The container and its volumes are removed even when a step failed.
+  const cleanup = jobBlock(w, 'conformance').split(/^ {6}- /m).find((step) => step.includes('docker rm -f -v compare-pg'));
+  assert.ok(cleanup, 'the container must be removed with docker rm -f -v');
+  assert.match(cleanup, /^\s+if: always\(\)\s*$/m);
+  assert.ok(w.indexOf('docker rm -f -v compare-pg') > tier);
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `expression outside env/name/group: ${line.trim()}`);
+  }
+
+  // Listed in the workflow README with no secrets.
+  const readme = read(DEPOT_WORKFLOWS_README);
+  const row = readme.split('\n').find((line) => line.startsWith('| `migration-compare-conformance.yml` |'));
+  assert.ok(row, '.depot/workflows/README.md must list the conformance workflow');
+  assert.match(row, /\| none \|$/);
+});
+
 test('the float8::numeric migration-SQL ban runs in a gate (#3047)', () => {
   // No migration SQL is tracked yet, so a ban that nothing runs would stay
   // green until the first lossy cast shipped. Repo-wide, not path-filtered:
