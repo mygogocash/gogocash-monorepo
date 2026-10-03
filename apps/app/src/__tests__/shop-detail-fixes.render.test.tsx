@@ -262,8 +262,9 @@ describe("shop detail category terms language", () => {
 });
 
 describe("shop detail coupon click-out resumed after login", () => {
-  it("carries the coupon destination into affiliate_link_opened (host/kind), like a direct coupon tap", async () => {
-    const destination = "https://tracking.example/deal?coupon=1";
+  // #3130 — the coupon no longer carries a partner URL, so there is no
+  // destination host to report; the resumed click-out is a general member mint.
+  it("resumes the coupon as a general member mint and reports affiliate_link_opened without a partner destination", async () => {
     vi.spyOn(window.location, "assign").mockImplementation(() => {});
     mocks.mintUserTrackingLink.mockResolvedValue("https://attributed.example/coupon-link");
     mocks.auth.isAuthed = false;
@@ -274,7 +275,7 @@ describe("shop detail coupon click-out resumed after login", () => {
         _id: "coupon-link-only",
         name: "Link-only deal",
         code_enabled: false,
-        destination_url: destination,
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2099-07-31",
       },
@@ -292,8 +293,9 @@ describe("shop detail coupon click-out resumed after login", () => {
     renderShop("v2");
 
     await waitFor(() => expect(analyticsSpy.opened).toHaveBeenCalledTimes(1));
-    expect(analyticsSpy.opened.mock.calls[0][1]).toEqual(
-      expect.objectContaining({ destinationUrl: destination }),
+    expect(mocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: "" }),
     );
+    expect(analyticsSpy.opened.mock.calls[0][1]).not.toHaveProperty("destinationUrl");
   });
 });

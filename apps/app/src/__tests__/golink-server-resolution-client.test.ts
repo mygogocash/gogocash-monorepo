@@ -149,7 +149,9 @@ describe("parseGoLinkServerDecision", () => {
     );
   });
 
-  it("keeps an Xtra offer's shop identity and tracking link", () => {
+  // #3130 — the click-out needs only the shop identity; the server loads the
+  // shop link itself. An older API still sends `tracking_link`; drop it.
+  it("keeps an Xtra offer's shop identity and never its raw tracking link", () => {
     const decision = parseGoLinkServerDecision({
       ...DECISION,
       reason: "xtra_shop_match",
@@ -165,9 +167,10 @@ describe("parseGoLinkServerDecision", () => {
       expect.objectContaining({
         isXtra: true,
         xtraShopId: 12700335,
-        tracking_link: "https://invol.co/aff_x",
         commission_store: 71.47,
       }),
     );
+    expect(decision?.offer).not.toHaveProperty("tracking_link");
+    expect(JSON.stringify(decision)).not.toContain("invol.co");
   });
 });

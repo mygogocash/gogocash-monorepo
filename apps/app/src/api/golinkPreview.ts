@@ -203,7 +203,6 @@ function parseServerOffer(value: unknown): GoLinkOfferLike | null {
     offer_name: stringField(raw.offer_name),
     offer_name_display: stringField(raw.offer_name_display),
     lookup_value: stringField(raw.lookup_value),
-    tracking_link: stringField(raw.tracking_link),
     commission_store: numberField(raw.commission_store) ?? stringField(raw.commission_store),
     logo: stringField(raw.logo),
     logo_circle: stringField(raw.logo_circle),
