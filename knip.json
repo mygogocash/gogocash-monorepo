@@ -207,6 +207,19 @@
         "test/**/*.ts"
       ]
     },
+    "apps/migration-loader": {
+      "entry": [
+        "bin/migration-loader.ts",
+        "bench/*.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts",
+        "bench/**/*.ts"
+      ]
+    },
     "packages/gototrack-mcp": {
       "project": [
         "src/**/*.ts"

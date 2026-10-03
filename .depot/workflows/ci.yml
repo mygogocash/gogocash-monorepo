@@ -54,6 +54,7 @@ jobs:
       opsRun: ${{ steps.filter.outputs.opsRun }}
       syncBridge: ${{ steps.filter.outputs.syncBridge }}
       migrationCompare: ${{ steps.filter.outputs.migrationCompare }}
+      migrationLoader: ${{ steps.filter.outputs.migrationLoader }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -147,6 +148,21 @@ jobs:
             migrationCompare:
               - 'apps/migration-compare/**'
               - 'apps/sync-bridge/src/state/sync-schema.sql'
+            # The D3 migration-loader (#3022). It imports packages/data-model
+            # (and, through it, packages/money) and packages/db by relative
+            # path, reads the disposition register, the ledger and the archive
+            # rule, and its tests load the synthetic archive fixtures.
+            migrationLoader:
+              - 'apps/migration-loader/**'
+              - 'packages/data-model/**'
+              - 'packages/money/**'
+              - 'packages/db/**'
+              - 'packages/tsconfig/**'
+              - 'docs/migration/disposition-register.json'
+              - 'docs/migration/ledger/**'
+              - 'scripts/migration/lib/archive-age.mjs'
+              - 'scripts/migration/test/fixtures/**'
+              - 'scripts/check-migration-ledger.mjs'
             packages:
               - 'packages/**'
             mcp:
@@ -235,6 +251,14 @@ jobs:
               - 'apps/ops-run/src/**'
               - 'apps/ops-run/manifests/**'
               - 'docs/migration/g6-identities.md'
+              # The loader image contract (#3022) runs in test:migration-scripts
+              # and reads the loader's Dockerfile, entrypoint and railway.json,
+              # the bake file, and the pins it must equal.
+              - 'apps/migration-loader/**'
+              - 'docker-compose.e2e.yml'
+              - 'apps/admin/Dockerfile'
+              - '.depot/workflows/docker-cache.yml'
+              - '.depot/workflows/capture-probes.yml'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
@@ -248,6 +272,11 @@ jobs:
               - 'apps/admin/package.json'
               - 'apps/app/package.json'
               - 'packages/*/package.json'
+              # ci-workflows.test.mjs also reads these for the migration-loader
+              # (#3022): the runbook's ledger step ids, the pg pin and knip.
+              - 'docs/migration/d3-runbook.md'
+              - 'apps/migration-loader/package.json'
+              - 'knip.json'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
@@ -418,6 +447,22 @@ jobs:
       - run: npm run typecheck -w @gogocash/migration-compare
       - run: npm run test -w @gogocash/migration-compare
 
+  # The D3 migration-loader (#3022) writes every migrated row, so its tests
+  # gate every change to it or to what it imports. They run the loader end to
+  # end on the synthetic archive against PGlite and drive the psql adapter
+  # with a fake psql: no database service, no docker and no secret here.
+  migration-loader:
+    name: migration-loader · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.migrationLoader == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/migration-loader
+      - run: npm run test -w @gogocash/migration-loader
+
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
   # and the issue DoD call out; keep them as a path-filtered gate so a
@@ -547,6 +592,7 @@ jobs:
         ops-run,
         sync-bridge,
         migration-compare,
+        migration-loader,
         gototrack,
         knowledge,
         delivery,
@@ -571,6 +617,7 @@ jobs:
             "${{ needs.ops-run.result }}"
             "${{ needs.sync-bridge.result }}"
             "${{ needs.migration-compare.result }}"
+            "${{ needs.migration-loader.result }}"
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"

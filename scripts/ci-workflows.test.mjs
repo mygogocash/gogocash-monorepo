@@ -156,6 +156,7 @@ const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
 // digest that postgres:17.11 (and the floating postgres:17) resolved to in the
 // registry on 2026-10-03.
 const PG17_IMAGE = 'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
+const MIGRATION_REHEARSAL = '.depot/workflows/migration-rehearsal.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -189,6 +190,7 @@ const ACTIVE_DEPOT = [
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
+  MIGRATION_REHEARSAL,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -1669,6 +1671,720 @@ test('the census workflow summary and artifact are value-free', () => {
   assert.match(counts, /--out "\$CENSUS_OUT_DIR"/);
   assert.match(census, /retention-days: 7/);
   assert.match(census, /path: \/tmp\/census-out\//);
+});
+
+// The D3 rehearsal workflow (#3022) follows the census template: it loads a
+// restored production archive into an ephemeral postgres 17, so every gate
+// the census runs before its fetch runs here too, in the same order.
+const REHEARSAL_LEDGER_STEP_IDS = ['g1-processor-transfer-update', 'g2-branch-protection', 'decision-6-relation-v1'];
+const REHEARSAL_POSTGRES_IMAGE =
+  'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
+const LOADER_CLI = 'node apps/migration-loader/bin/migration-loader.ts';
+// [step name, a marker its run block must contain (null for a uses: step)].
+const REHEARSAL_STEPS = [
+  ['Guard the dispatch inputs', '"$LEDGER_ACK" != "$LEDGER_ACK_PHRASE"'],
+  ['Check out the pinned main SHA', null],
+  ['Set up Node', null],
+  ['Prove the pinned SHA is on main', 'git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main'],
+  [
+    'Prove the ledger at the pinned SHA matches main',
+    'git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger',
+  ],
+  ['Scan every branch for hidden code', 'node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/'],
+  ['Verify lane commit provenance', 'node scripts/check-commit-provenance.mjs'],
+  ['Require the signed G1, G2 and decision-6 ledger entries', 'node scripts/check-migration-ledger.mjs'],
+  ['Install only the loader dependency closure', 'npm ci --ignore-scripts --omit=dev --no-audit --no-fund'],
+  ['Check the loader arguments at the pinned SHA', `${LOADER_CLI} load --check-args`],
+  ['Fetch the archive and verify its checksum', 'aws s3 cp'],
+  ['Start postgres 17 with no network', 'docker run -d --network none'],
+  ['Load the archive', `${LOADER_CLI} load`],
+  ['Verify the load', `${LOADER_CLI} verify`],
+  ['Write the rehearsal record', `${LOADER_CLI} runbook`],
+  ['Upload the value-free reports', null],
+  ['Fail when the load or the verify failed', 'exit 1'],
+  ['Remove the containers and shred the archive', 'docker rm -f -v'],
+];
+/** The arguments of the loader CLI call in a step, continuation lines joined. */
+const loaderArgs = (raw, stepName) => {
+  const script = censusStepScript(raw, stepName);
+  const at = script.indexOf(LOADER_CLI);
+  assert.notEqual(at, -1, `${stepName} must run the loader CLI`);
+  const lines = [];
+  for (const line of script.slice(at).split('\n')) {
+    lines.push(line.replace(/\\\s*$/, ''));
+    if (!/\\\s*$/.test(line)) break;
+  }
+  return lines.join(' ').split(/\s+/).filter(Boolean).slice(LOADER_CLI.split(' ').length);
+};
+
+test('the migration rehearsal workflow is dispatch-only and waits on the G1, G2 and decision-6 ledger (#3022)', () => {
+  // Rehearsals 1 and 2 load a restored production archive. The workflow is
+  // written and pinned now but never dispatched before G1 (#3031), G2 (#2785)
+  // and decision 6 (#3036) are ledgered: no schedule, push or PR trigger may
+  // reach it, and the dispatcher must type the acknowledgement.
+  const raw = read(MIGRATION_REHEARSAL);
+  const source = stripComments(raw);
+  const on = /^on:\n((?: {2,}.*\n|\n)+)/m.exec(source);
+  assert.ok(on, 'the rehearsal workflow must declare its triggers');
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
+    ['workflow_dispatch'],
+    'workflow_dispatch must be the only trigger',
+  );
+  // `rehearsal` labels the record (1 or 2, the only rehearsals this workflow
+  // runs); it is a choice, so no free text reaches a script from it.
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {6}([a-z_]+):$/gm)].map((match) => match[1]),
+    ['archive_key', 'main_sha', 'ledger_ack', 'rehearsal'],
+    'exactly the four dispatch inputs',
+  );
+  assert.match(
+    on[1],
+    /^ {6}rehearsal:\n(?: {8}.*\n)*? {8}type: choice\n {8}options:\n {10}- "1"\n {10}- "2"\n/m,
+    'rehearsal is a choice of 1 or 2',
+  );
+  for (const input of ['archive_key', 'main_sha', 'ledger_ack', 'rehearsal']) {
+    assert.match(
+      on[1],
+      new RegExp(`^ {6}${input}:\\n(?: {8}.*\\n)*? {8}required: true\\n`, 'm'),
+      `${input} must be a required input`,
+    );
+  }
+  assert.match(source, /^ {2}LEDGER_ACK_PHRASE: G1 G2 decision-6 ledgered$/m);
+  assert.match(
+    source,
+    /^ {2}LEDGER_STEP_IDS: g1-processor-transfer-update g2-branch-protection decision-6-relation-v1$/m,
+  );
+  assert.match(source, /^ {2}BACKUP_LABEL: railway$/m);
+  assert.match(source, /^ {2}LOADER_EXPECT_DB: gogocash$/m);
+  assert.match(source, /^ {2}FREEZE_WINDOW_MINUTES: 30$/m);
+  assert.match(source, /^permissions:\n {2}contents: read\n(?!\s{2}\S)/m);
+  assert.doesNotMatch(source, /:\s*write\b/, 'the rehearsal needs no write permission');
+  assert.match(source, /concurrency:\s*\n\s*group: migration-rehearsal\s*\n\s*cancel-in-progress: false/);
+  assert.match(source, /^ {4}timeout-minutes: \d+$/m);
+  assert.match(source, /^ {4}runs-on: depot-ubuntu-24\.04(?:-\d+)?$/m);
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `migration-rehearsal\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `MONGO_BACKUP_R2_\*` \|$/m,
+    'the workflows README must list the rehearsal workflow, its trigger and its secrets',
+  );
+
+  const steps = workflowSteps(raw);
+  assert.ok(
+    raw.split('\n').every((line) => !/^ {6}- (?!name: )/.test(line)),
+    'every rehearsal step must be named, so the step contracts below can find it',
+  );
+  // Inputs reach scripts through env only: a ${{ inputs.* }} inside run is
+  // script injection.
+  for (const step of steps) {
+    if (!step.text.includes('        run: |')) continue;
+    const run = step.text.slice(step.text.indexOf('        run: |'));
+    assert.doesNotMatch(run, /\$\{\{\s*(?:inputs|github\.event)\./, `${step.name} interpolates an input`);
+  }
+
+  // The guard, run as written: only main, the exact phrase, a 40-hex SHA and
+  // an exact archive key get through.
+  const guard = censusStepScript(raw, 'Guard the dispatch inputs');
+  const good = {
+    GITHUB_REF: 'refs/heads/main',
+    LEDGER_ACK: 'G1 G2 decision-6 ledgered',
+    LEDGER_ACK_PHRASE: 'G1 G2 decision-6 ledgered',
+    MAIN_SHA: 'a'.repeat(40),
+    ARCHIVE_KEY: 'mongo/railway-2026-10-01T044029Z.archive.gz',
+    BACKUP_LABEL: 'railway',
+    REHEARSAL: '1',
+  };
+  const runGuard = (env) =>
+    spawnSync('bash', ['-c', guard], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...good, ...env } });
+  assert.equal(runGuard({}).status, 0, runGuard({}).stdout);
+  for (const bad of [
+    { GITHUB_REF: 'refs/heads/feature' },
+    { LEDGER_ACK: 'G1 G2 decision-1 ledgered' },
+    { LEDGER_ACK: '' },
+    { MAIN_SHA: 'a'.repeat(39) },
+    { MAIN_SHA: 'A'.repeat(40) },
+    { ARCHIVE_KEY: 'mongo/railway-2026-10-01T044029Z.archive.gz; touch x' },
+    { ARCHIVE_KEY: 'mongo/other-2026-10-01T044029Z.archive.gz' },
+    { ARCHIVE_KEY: '../mongo/railway-2026-10-01T044029Z.archive.gz' },
+    { REHEARSAL: '3' },
+    { REHEARSAL: '' },
+    { REHEARSAL: '1; touch x' },
+  ]) {
+    const result = runGuard(bad);
+    assert.equal(result.status, 1, `the guard must refuse ${JSON.stringify(bad)}`);
+    assert.match(result.stdout, /^::error::/m);
+  }
+});
+
+test('the D3 runbook documents the rehearsal ledger step ids (#3022)', () => {
+  const runbook = read('docs/migration/d3-runbook.md');
+  for (const id of REHEARSAL_LEDGER_STEP_IDS) {
+    assert.ok(runbook.includes(`\`${id}\``), `docs/migration/d3-runbook.md must document the ${id} ledger step id`);
+  }
+});
+
+test('rehearsal 3 runs an image whose baked ledger is main\'s, since the archive rule reads that copy (#3022)', () => {
+  // The image copies docs/migration/ledger at build time (loader-image.test.mjs
+  // pins the COPY) and the loader's archive rule reads that copy, so an apply
+  // ledgered after the build is invisible to it. The workflow proves its
+  // checkout's ledger is main's; the rehearsal-3 runbook must require the
+  // same of the image.
+  const runbook = read('docs/migration/d3-runbook.md');
+  const start = runbook.indexOf('\n## Rehearsal 3');
+  assert.notEqual(start, -1, 'the runbook must have a Rehearsal 3 section');
+  // Prose wraps, so any run of whitespace stands for one space.
+  const section = runbook.slice(start, runbook.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ');
+  const required = "built from a main SHA whose `docs/migration/ledger` equals main's";
+  assert.ok(section.includes(required), `the Rehearsal 3 section must require an image ${required}`);
+  assert.ok(section.includes('image digest and its source SHA'), 'the record names the image digest and its source SHA');
+  assert.ok(section.indexOf(required) < section.indexOf('**Run the loader**'), 'the image check comes before the loader runs');
+});
+
+test('the rehearsal runs its steps in the census order: tripwires and the ledger gate before an --ignore-scripts install, arguments before the fetch', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const source = stripComments(raw);
+  const manifest = JSON.parse(read('package.json'));
+  assert.deepEqual(
+    workflowSteps(raw).map((step) => step.name),
+    REHEARSAL_STEPS.map(([name]) => name),
+    'the rehearsal steps, in this exact order',
+  );
+  for (const [name, marker] of REHEARSAL_STEPS) {
+    if (marker !== null) assert.ok(censusStepScript(raw, name).includes(marker), `${name} must run ${marker}`);
+  }
+  // The tripwires run with node alone, exactly as package.json defines them,
+  // so no npm configuration from the checkout loads before they pass.
+  assert.equal(manifest.scripts['check:hidden-code:branches'], REHEARSAL_STEPS[5][1]);
+  assert.equal(manifest.scripts['check:provenance'], REHEARSAL_STEPS[6][1]);
+  assert.match(source, /PROVENANCE_EVENT: workflow_dispatch/);
+
+  const checkout = workflowSteps(raw).find((step) => step.name === 'Check out the pinned main SHA');
+  assert.match(checkout.text, /^ {8}uses: actions\/checkout@[0-9a-f]{40} # v[0-9.]+$/m);
+  assert.match(checkout.text, /^ {10}ref: \$\{\{ inputs\.main_sha \}\}$/m);
+  assert.match(checkout.text, /^ {10}fetch-depth: 0$/m);
+  assert.match(checkout.text, /^ {10}persist-credentials: false$/m);
+  const setup = workflowSteps(raw).find((step) => step.name === 'Set up Node');
+  assert.match(
+    setup.text,
+    /^ {8}uses: actions\/setup-node@[0-9a-f]{40} # v[0-9.]+\n {8}with:\n(?: {10}.*\n)*? {10}package-manager-cache: false\n/m,
+  );
+  assert.match(setup.text, /^ {10}node-version: "26\.5\.1"$/m);
+  assert.doesNotMatch(source, /^\s+cache:/m, 'no setup-node cache input');
+  assert.doesNotMatch(raw, /actions\/cache@/, 'no cache action');
+  for (const name of ['Prove the pinned SHA is on main', 'Prove the ledger at the pinned SHA matches main']) {
+    const step = workflowSteps(raw).find((s) => s.name === name);
+    assert.match(step.text, /^ {8}env:\n(?: {10}.*\n)*? {10}MAIN_SHA: \$\{\{ inputs\.main_sha \}\}\n/m);
+    assert.match(censusStepScript(raw, name), /^set -euo pipefail$/m);
+  }
+  assert.doesNotMatch(source, /\bcurl\b|\bwget\b/, 'the rehearsal downloads no tool');
+});
+
+test('the rehearsal gives MONGO_BACKUP_R2_* to the fetch step only, and names no production database secret', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const steps = workflowSteps(raw);
+  const withSecrets = steps.filter((step) => /\bsecrets\./.test(stripComments(step.text)));
+  assert.deepEqual(withSecrets.map((step) => step.name), ['Fetch the archive and verify its checksum']);
+  for (const name of stripComments(withSecrets[0].text).matchAll(/secrets\.([A-Z0-9_]+)/g)) {
+    assert.match(name[1], /^MONGO_BACKUP_R2_/, `the fetch step may read only MONGO_BACKUP_R2_*, saw ${name[1]}`);
+  }
+  assert.doesNotMatch(raw.slice(0, raw.indexOf('\n    steps:')), /secrets\./, 'no workflow- or job-level secret');
+  assert.match(withSecrets[0].text, /grep -Eq '\^\[0-9a-f\]\{64\}\$'/);
+  assert.match(withSecrets[0].text, /sha256sum/);
+  for (const banned of [/gogocash-prod/i, /PLANETSCALE/i, /\bNEON_/, /DATABASE_URL/, /PGPASSWORD/, /railway\.app/]) {
+    assert.doesNotMatch(raw, banned, `the rehearsal must not reference ${banned}`);
+  }
+});
+
+test('the rehearsal ledger gate needs a signed PASS entry for each of G1, G2 and decision 6, and fails closed', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const script = censusStepScript(raw, 'Require the signed G1, G2 and decision-6 ledger entries');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.match(script, /^node scripts\/check-migration-ledger\.mjs$/m);
+  const ids = /^ {2}LEDGER_STEP_IDS: (.+)$/m.exec(stripComments(raw))?.[1].trim() ?? '';
+  assert.deepEqual(ids.split(' '), REHEARSAL_LEDGER_STEP_IDS);
+
+  const root = mkdtempSync(join(tmpdir(), 'rehearsal-ledger-gate-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    writeFileSync(
+      join(root, 'scripts', 'check-migration-ledger.mjs'),
+      'process.exit(Number(process.env.LEDGER_CHECK_EXIT ?? 0));\n',
+    );
+    const entries = join(root, 'docs', 'migration', 'ledger', 'entries');
+    const gate = (files, env = {}) => {
+      rmSync(entries, { recursive: true, force: true });
+      mkdirSync(entries, { recursive: true });
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(entries, name), text);
+      return spawnSync('bash', ['-c', script], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', LEDGER_STEP_IDS: ids, ...env },
+      });
+    };
+    const entry = (stepId, result) =>
+      [
+        '---',
+        `step_id: ${stepId}`,
+        'environment: production',
+        'plan_digest: none',
+        'operator: founder',
+        'approver: founder',
+        'approval_quote: "approved"',
+        'approved_at: 2026-12-01T00:00:00Z',
+        'pre_counts: none',
+        'post_counts: none',
+        'run_id: dashboard',
+        `result: ${result}`,
+        '---',
+        '',
+        'Recorded.',
+        '',
+      ].join('\n');
+    const ledger = (stepIds, { unsigned = [], results = {} } = {}) => {
+      const files = {};
+      for (const id of stepIds) {
+        files[`2026-12-01-${id}.md`] = entry(id, results[id] ?? 'PASS');
+        if (!unsigned.includes(id)) files[`2026-12-01-${id}.md.sig`] = 'signature\n';
+      }
+      return files;
+    };
+
+    let result = gate(ledger(REHEARSAL_LEDGER_STEP_IDS));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^ledger: signed PASS entries for /m);
+
+    result = gate({});
+    assert.equal(result.status, 1, 'an empty ledger must fail closed');
+    assert.match(result.stderr, new RegExp(`step id\\(s\\): ${REHEARSAL_LEDGER_STEP_IDS.join(', ')}$`, 'm'));
+
+    // The census's decision-1 entry is not decision 6.
+    result = gate(ledger([...REHEARSAL_LEDGER_STEP_IDS.slice(0, 2), 'decision-1-d0-timing']));
+    assert.equal(result.status, 1, 'decision 1 does not stand in for decision 6');
+
+    for (const id of REHEARSAL_LEDGER_STEP_IDS) {
+      result = gate(ledger(REHEARSAL_LEDGER_STEP_IDS.filter((other) => other !== id)));
+      assert.equal(result.status, 1, `${id} missing`);
+      assert.match(result.stderr, new RegExp(`step id\\(s\\): ${escapeRegExp(id)}$`, 'm'));
+      result = gate(ledger(REHEARSAL_LEDGER_STEP_IDS, { unsigned: [id] }));
+      assert.equal(result.status, 1, `${id} unsigned`);
+      result = gate(ledger(REHEARSAL_LEDGER_STEP_IDS, { results: { [id]: 'FAIL' } }));
+      assert.equal(result.status, 1, `${id} FAIL`);
+    }
+
+    // A failed or unverifiable signature check stops the step first.
+    for (const code of ['1', '2']) {
+      result = gate(ledger(REHEARSAL_LEDGER_STEP_IDS), { LEDGER_CHECK_EXIT: code });
+      assert.equal(result.status, Number(code), `checker exit ${code}`);
+      assert.doesNotMatch(result.stdout, /ledger: signed PASS/);
+    }
+    result = gate(ledger(REHEARSAL_LEDGER_STEP_IDS), { LEDGER_STEP_IDS: '' });
+    assert.equal(result.status, 1, 'no configured step ids must fail closed');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the rehearsal installs only the loader closure, pinned to the lockfile', () => {
+  // pg 8.22.0 (decision 17, this workspace only), bson for the archive reader
+  // and ajv for validateContract, with their own dependencies and nothing
+  // else: no root workspace, no devDependencies, no lifecycle scripts.
+  const raw = read(MIGRATION_REHEARSAL);
+  const install = censusStepScript(raw, 'Install only the loader dependency closure');
+  assert.match(
+    install,
+    /npm ci --ignore-scripts --omit=dev --no-audit --no-fund \\\n\s+--workspace @gogocash\/migration-loader --workspace @gogocash\/data-model --workspace @gogocash\/db\n/,
+  );
+  assert.doesNotMatch(install, /include-workspace-root|--include=dev/);
+  const allowed = Object.fromEntries(
+    [...install.matchAll(/^\s+"([a-z0-9@/._-]+)": "([0-9][^"]*)",$/gm)].map((match) => [match[1], match[2]]),
+  );
+  assert.equal(allowed.pg, '8.22.0');
+  assert.equal(allowed.bson, '7.3.1');
+
+  // The allowed map is exactly the lockfile closure of the three workspaces'
+  // runtime dependencies (hoisted; optional dependencies included). A
+  // workspace link is not a package, as in the step's own check.
+  const lock = JSON.parse(read('package-lock.json'));
+  const closure = {};
+  const visit = (name) => {
+    if (closure[name] !== undefined) return;
+    const entry = lock.packages[`node_modules/${name}`];
+    assert.ok(entry, `package-lock.json must resolve ${name}`);
+    if (entry.link) return;
+    closure[name] = entry.version;
+    for (const dep of Object.keys({ ...entry.dependencies, ...entry.optionalDependencies })) visit(dep);
+  };
+  for (const workspace of ['apps/migration-loader', 'packages/data-model', 'packages/db']) {
+    for (const dep of Object.keys(JSON.parse(read(`${workspace}/package.json`)).dependencies ?? {})) visit(dep);
+  }
+  assert.deepEqual(allowed, closure, 'the install must pin exactly the lockfile closure');
+  assert.equal(closure.ajv, lock.packages['node_modules/ajv'].version);
+  assert.equal(JSON.parse(read('apps/migration-loader/package.json')).dependencies?.pg, '8.22.0');
+});
+
+test('the rehearsal checks the exact loader arguments, with a per-run HMAC key, before the fetch', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const checked = loaderArgs(raw, 'Check the loader arguments at the pinned SHA');
+  const load = loaderArgs(raw, 'Load the archive');
+  assert.deepEqual(checked.slice(0, 2), ['load', '--check-args']);
+  assert.deepEqual([checked[0], ...checked.slice(2)], load, 'the check must pass exactly the arguments of the load');
+  assert.deepEqual(load, [
+    'load',
+    '--archive',
+    '"$ARCHIVE_PATH"',
+    '--archive-key',
+    '"$ARCHIVE_KEY"',
+    '--expect-db',
+    '"$LOADER_EXPECT_DB"',
+    '--target',
+    'psql',
+    '--psql',
+    '"$RUNNER_TEMP/psql"',
+    '--hmac-key-file',
+    '"$RUNNER_TEMP/hmac.key"',
+    '--out',
+    '"$LOAD_OUT"',
+  ]);
+  const check = censusStepScript(raw, 'Check the loader arguments at the pinned SHA');
+  assert.match(check, /^set -euo pipefail$/m);
+  assert.match(check, /^umask 077$/m);
+  assert.match(check, /^openssl rand -hex 32 > "\$RUNNER_TEMP\/hmac\.key"$/m);
+  assert.ok(check.indexOf('umask 077') < check.indexOf('openssl rand'), 'the key file is private from creation');
+  assert.ok(check.indexOf('openssl rand') < check.indexOf(LOADER_CLI), 'the key exists before the check reads it');
+  for (const stepName of [
+    'Check the loader arguments at the pinned SHA',
+    'Load the archive',
+    'Verify the load',
+    'Write the rehearsal record',
+  ]) {
+    const step = workflowSteps(raw).find((s) => s.name === stepName);
+    assert.match(
+      step.text,
+      /^ {8}env:\n(?: {10}.*\n)*? {10}ARCHIVE_KEY: \$\{\{ inputs\.archive_key \}\}\n/m,
+      `${stepName} must take ARCHIVE_KEY from inputs.archive_key in env`,
+    );
+    assert.doesNotMatch(step.text, /secrets\./, `${stepName} must not see a secret`);
+  }
+  // The key is created by the check, read by the load and the verify, and
+  // shredded by the cleanup; no step prints it or copies it anywhere. It is
+  // the disposition key for hmac register rows, so the verify must use the
+  // load's key to dispose the archive exactly as the load did. The report
+  // ids use a separate fresh key in each command and never join.
+  assert.deepEqual(
+    workflowSteps(raw)
+      .filter((step) => step.text.includes('hmac.key'))
+      .map((step) => step.name),
+    [
+      'Check the loader arguments at the pinned SHA',
+      'Load the archive',
+      'Verify the load',
+      'Remove the containers and shred the archive',
+    ],
+  );
+  assert.equal((check.match(/hmac\.key/g) ?? []).length, 2, 'the check writes the key once and passes it once');
+  assert.doesNotMatch(raw, /\b(?:cat|echo|printf|cp|mv|tee)\b[^\n]*hmac\.key/);
+});
+
+test('the rehearsal postgres 17 is digest-pinned, C.UTF-8 and has no network', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const start = censusStepScript(raw, 'Start postgres 17 with no network');
+  assert.match(start, /^set -euo pipefail$/m);
+  assert.ok(start.includes('docker run -d --network none'), 'no network from the start');
+  assert.ok(start.includes(REHEARSAL_POSTGRES_IMAGE), 'the sync-bridge postgres 17.11 digest');
+  assert.ok(
+    start.includes(`-e POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8'`),
+    'initdb with the builtin C.UTF-8 locale',
+  );
+  assert.match(start, /-v "\$RUNNER_TEMP\/pgsock:\/var\/run\/postgresql"/);
+  assert.doesNotMatch(start, /--publish|\s-p\s+\d|--network(?!\s+none)\s|network connect/, 'no port and no network');
+  assert.doesNotMatch(start, /POSTGRES_PASSWORD/, 'no password: the socket is the only way in');
+  // The locale is asserted on the running server, not just requested.
+  assert.match(start, /datlocprovider/);
+  assert.match(start, /C\.UTF-8/);
+  // psql runs inside the container; the loader's pg client uses the socket.
+  assert.match(start, /docker exec -i /);
+  assert.match(start, /\$RUNNER_TEMP\/psql/);
+  assert.match(start, /PGHOST=%s\\n' "\$RUNNER_TEMP\/pgsock"|PGHOST=\$RUNNER_TEMP\/pgsock/);
+  assert.match(start, /PG_CONTAINER_NAME=/);
+  for (const image of raw.matchAll(/\bpostgres:[0-9][^\s"']*/g)) {
+    assert.equal(image[0], REHEARSAL_POSTGRES_IMAGE, 'every postgres image is the pinned digest');
+  }
+});
+
+test('the rehearsal verifies the load, writes a value-free record and always cleans up', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const verify = loaderArgs(raw, 'Verify the load');
+  assert.equal(verify[0], 'verify');
+  const pairs = (args) => {
+    const out = {};
+    for (let i = 1; i < args.length; i += 2) out[args[i]] = args[i + 1];
+    return out;
+  };
+  // verify takes the load's common flags (a psql target needs the archive
+  // key) plus the load report, and re-reads the same archive with the same
+  // per-run disposition HMAC key, so it disposes the archive exactly as the
+  // load did.
+  const load = pairs(loaderArgs(raw, 'Load the archive'));
+  const { '--out': loadOut, ...common } = load;
+  assert.equal(loadOut, '"$LOAD_OUT"');
+  assert.deepEqual(pairs(verify), {
+    ...common,
+    '--load-report': '"$LOAD_OUT/load-report.json"',
+    '--out': '"$VERIFY_OUT"',
+  });
+  const record = loaderArgs(raw, 'Write the rehearsal record');
+  assert.equal(record[0], 'runbook');
+  // runbook writes one markdown file, named by --out.
+  assert.deepEqual(Object.keys(pairs(record)).sort(), [
+    '--archive-key',
+    '--freeze-window-minutes',
+    '--load-report',
+    '--out',
+    '--rehearsal',
+    '--target-kind',
+    '--verify-report',
+  ]);
+  assert.equal(pairs(record)['--load-report'], '"$LOAD_OUT/load-report.json"');
+  assert.equal(pairs(record)['--verify-report'], '"$VERIFY_OUT/verify-report.json"');
+  assert.equal(pairs(record)['--archive-key'], '"$ARCHIVE_KEY"');
+  assert.equal(pairs(record)['--out'], '"$RECORD_OUT"');
+  assert.match(stripComments(raw), /^ {2}RECORD_OUT: \/tmp\/rehearsal-out\/[a-z-]+\.md$/m);
+  assert.equal(pairs(record)['--rehearsal'], '"$REHEARSAL"');
+  const recordStep = workflowSteps(raw).find((step) => step.name === 'Write the rehearsal record');
+  assert.match(recordStep.text, /^ {8}env:\n(?: {10}.*\n)*? {10}REHEARSAL: \$\{\{ inputs\.rehearsal \}\}\n/m);
+  assert.equal(pairs(record)['--target-kind'], 'ephemeral-postgres-17');
+  assert.equal(pairs(record)['--freeze-window-minutes'], '"$FREEZE_WINDOW_MINUTES"');
+
+  const upload = workflowSteps(raw).find((step) => step.name === 'Upload the value-free reports');
+  assert.match(
+    upload.text,
+    /^ {8}uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1$/m,
+  );
+  assert.match(upload.text, /^ {10}retention-days: 7$/m);
+  assert.match(upload.text, /^ {10}if-no-files-found: error$/m);
+  const path = /^ {10}path: (\S+)$/m.exec(upload.text)?.[1];
+  assert.ok(path, 'the upload names one directory');
+  assert.doesNotMatch(path, /rehearsal\/|archive|hmac|pgsock|RUNNER_TEMP/, 'only the report directory is uploaded');
+
+  const cleanup = workflowSteps(raw).find((step) => step.name === 'Remove the containers and shred the archive');
+  assert.match(cleanup.text, /^ {8}if: \$\{\{ always\(\) \}\}$/m);
+  const script = censusStepScript(raw, 'Remove the containers and shred the archive');
+  assert.match(script, /docker rm -f -v "\$PG_CONTAINER_NAME"/);
+  assert.match(script, /shred -u/);
+  assert.match(script, /hmac\.key/, 'the per-run HMAC key is shredded too');
+  assert.match(script, /rm -rf "\$REHEARSAL_WORK_DIR"/);
+});
+
+// The rehearsal's step scripts, run as written against a stub loader in a
+// temporary root: the stub refuses an --out whose parent is missing, as the
+// loader's guard does (OUT_PARENT_MISSING), and exits with STUB_EXIT.
+const REHEARSAL_STUB_LOADER = `import { existsSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
+const args = process.argv.slice(2);
+const flag = (name) => args[args.indexOf(name) + 1];
+let parent = null;
+try {
+  parent = statSync(dirname(flag('--out')));
+} catch {}
+if (parent === null || !parent.isDirectory()) {
+  console.error(args[0] + ': OUT_PARENT_MISSING');
+  process.exit(2);
+}
+if (args.includes('--hmac-key-file') && !existsSync(flag('--hmac-key-file'))) {
+  console.error(args[0] + ': hmac-key-unreadable');
+  process.exit(2);
+}
+console.log(args[0] + ': parent mode ' + (parent.mode & 0o777).toString(8));
+process.exit(Number(process.env.STUB_EXIT ?? 0));
+`;
+
+/** The workflow env's /tmp paths, keyed by name. */
+const rehearsalTmpEnv = (raw) =>
+  Object.fromEntries(
+    [...stripComments(raw).matchAll(/^ {2}([A-Z_]+): (\/tmp\/\S+)$/gm)].map((match) => [match[1], match[2].trim()]),
+  );
+
+/** A temporary root with the stub loader, and a runner for a rehearsal step script inside it. */
+function rehearsalStepSandbox(raw) {
+  const root = mkdtempSync(join(tmpdir(), 'rehearsal-steps-'));
+  mkdirSync(join(root, 'apps', 'migration-loader', 'bin'), { recursive: true });
+  writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
+  writeFileSync(join(root, 'apps', 'migration-loader', 'bin', 'migration-loader.ts'), REHEARSAL_STUB_LOADER);
+  mkdirSync(join(root, 'tmp'));
+  mkdirSync(join(root, 'runner'));
+  const env = { PATH: process.env.PATH ?? '', RUNNER_TEMP: join(root, 'runner'), GITHUB_OUTPUT: join(root, 'output') };
+  for (const [name, value] of Object.entries(rehearsalTmpEnv(raw))) env[name] = join(root, value);
+  env.ARCHIVE_KEY = 'mongo/railway-2026-10-01T044029Z.archive.gz';
+  env.LOADER_EXPECT_DB = 'gogocash';
+  const run = (stepName, extra = {}) => {
+    writeFileSync(env.GITHUB_OUTPUT, '');
+    const result = spawnSync('bash', ['-c', censusStepScript(raw, stepName)], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...env, ...extra },
+    });
+    return { ...result, output: readFileSync(env.GITHUB_OUTPUT, 'utf8') };
+  };
+  return { root, env, run };
+}
+
+test('the rehearsal creates its private report directory before the argument check, so every --out has its parent', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const paths = rehearsalTmpEnv(raw);
+  assert.ok(paths.REHEARSAL_OUT_DIR, 'REHEARSAL_OUT_DIR is a /tmp path');
+  for (const name of ['LOAD_OUT', 'VERIFY_OUT', 'RECORD_OUT']) {
+    assert.equal(dirname(paths[name]), paths.REHEARSAL_OUT_DIR, `${name} sits directly in REHEARSAL_OUT_DIR`);
+  }
+  const check = censusStepScript(raw, 'Check the loader arguments at the pinned SHA');
+  assert.match(check, /^mkdir -p "\$REHEARSAL_OUT_DIR"$/m);
+  assert.ok(check.indexOf('umask 077') < check.indexOf('mkdir -p "$REHEARSAL_OUT_DIR"'), 'the directory is private from creation');
+  assert.ok(check.indexOf('mkdir -p "$REHEARSAL_OUT_DIR"') < check.indexOf(LOADER_CLI), 'it exists before the check');
+
+  const sandbox = rehearsalStepSandbox(raw);
+  try {
+    const result = sandbox.run('Check the loader arguments at the pinned SHA');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^load: parent mode 700$/m);
+  } finally {
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
+});
+
+test('a failed load or verify keeps its value-free reports: exit codes are step outputs, the upload still runs and a last step fails the job', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const step = (name) => workflowSteps(raw).find((s) => s.name === name).text;
+  assert.match(step('Load the archive'), /^ {8}id: load$/m);
+  assert.match(step('Verify the load'), /^ {8}id: verify$/m);
+  assert.match(step('Verify the load'), /^ {8}if: \$\{\{ steps\.load\.outputs\.exit_code == '0' \}\}$/m);
+  assert.match(
+    step('Write the rehearsal record'),
+    /^ {8}if: \$\{\{ steps\.verify\.outputs\.exit_code == '0' \|\| steps\.verify\.outputs\.exit_code == '1' \}\}$/m,
+  );
+  // The census uploads on its findings exit; the rehearsal uploads whenever
+  // the load wrote its report, PASS or FAIL, even after a later step failed.
+  assert.match(
+    step('Upload the value-free reports'),
+    /^ {8}if: \$\{\{ always\(\) && \(steps\.load\.outputs\.exit_code == '0' \|\| steps\.load\.outputs\.exit_code == '1'\) \}\}$/m,
+  );
+  assert.match(
+    step('Fail when the load or the verify failed'),
+    /^ {8}if: \$\{\{ steps\.load\.outputs\.exit_code == '1' \|\| steps\.verify\.outputs\.exit_code == '1' \}\}$/m,
+  );
+  assert.match(censusStepScript(raw, 'Fail when the load or the verify failed'), /^exit 1$/m);
+
+  // The load and verify scripts, run as written: exit 0 or 1 (a report was
+  // written) is recorded and the step passes; anything else stops the job.
+  const sandbox = rehearsalStepSandbox(raw);
+  try {
+    assert.equal(sandbox.run('Check the loader arguments at the pinned SHA').status, 0);
+    for (const name of ['Load the archive', 'Verify the load']) {
+      for (const [stubExit, stepStatus] of [
+        ['0', 0],
+        ['1', 0],
+        ['2', 2],
+      ]) {
+        const result = sandbox.run(name, { STUB_EXIT: stubExit });
+        assert.equal(result.status, stepStatus, `${name} with loader exit ${stubExit}: ${result.stderr}`);
+        assert.equal(result.output, `exit_code=${stubExit}\n`, `${name} records loader exit ${stubExit}`);
+      }
+    }
+  } finally {
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
+});
+
+test('the loader spool, which holds disposed rows in plaintext, lives under the work directory the cleanup shreds', () => {
+  const raw = read(MIGRATION_REHEARSAL);
+  const workDir = rehearsalTmpEnv(raw).REHEARSAL_WORK_DIR;
+  assert.equal(workDir, '/tmp/rehearsal');
+  for (const name of ['Load the archive', 'Verify the load']) {
+    const step = workflowSteps(raw).find((s) => s.name === name);
+    assert.match(step.text, new RegExp(`^ {8}env:\\n(?: {10}.*\\n)*? {10}TMPDIR: ${escapeRegExp(workDir)}\\n`, 'm'), `${name} spools under ${workDir}`);
+  }
+  assert.match(censusStepScript(raw, 'Fetch the archive and verify its checksum'), /^mkdir -p "\$REHEARSAL_WORK_DIR"$/m);
+  const cleanup = censusStepScript(raw, 'Remove the containers and shred the archive');
+  assert.match(cleanup, /^ {2}find "\$REHEARSAL_WORK_DIR" -type f -exec shred -u \{\} \+$/m);
+});
+
+test('ci.yml, pre-push and knip gate the migration-loader workspace (#3022)', () => {
+  // A mistyped filter output yields a permanently skipped job, and ci-gate's
+  // `if: always()` reads skipped as green, so the output, the filter, the job
+  // and the gate are pinned together, as for ops-run.
+  const ci = stripComments(read(CI));
+  assert.match(ci, /migrationLoader: \$\{\{ steps\.filter\.outputs\.migrationLoader \}\}/);
+  const filter = /^\s{12}migrationLoader:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(filter, 'ci.yml must define a migrationLoader path filter');
+  for (const path of [
+    'apps/migration-loader/**',
+    'packages/data-model/**',
+    'packages/db/**',
+    'docs/migration/disposition-register.json',
+    'docs/migration/ledger/**',
+    'scripts/migration/lib/archive-age.mjs',
+    'scripts/migration/test/fixtures/**',
+    'scripts/check-migration-ledger.mjs',
+  ]) {
+    assert.match(filter[1], new RegExp(`^\\s+- '${escapeRegExp(path)}'$`, 'm'), `${path} must trigger the loader job`);
+  }
+  const job = jobBlock(ci, 'migration-loader');
+  assert.match(job, /name: migration-loader · typecheck \+ tests/);
+  assert.match(job, /if: needs\.changes\.outputs\.migrationLoader == 'true' \|\| needs\.changes\.outputs\.root == 'true'/);
+  assert.match(job, /- run: npm run typecheck -w @gogocash\/migration-loader/);
+  assert.match(job, /- run: npm run test -w @gogocash\/migration-loader/);
+  assert.doesNotMatch(job, /test:rs0|docker|secrets\./, 'the loader job is unit-only and secret-free');
+  const gate = jobBlock(read(CI), 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('migration-loader'), 'ci-gate must require the migration-loader job');
+  assert.ok(gateResultReferences(gate).includes('migration-loader'), 'ci-gate must inspect the migration-loader result');
+  // loader-image.test.mjs runs in the delivery job (test:migration-scripts).
+  const deliveryFilter = ci.slice(
+    ci.indexOf('\n            delivery:'),
+    ci.indexOf('\n            workflows:', ci.indexOf('\n            delivery:')),
+  );
+  for (const path of ['apps/migration-loader/**', 'docker-bake.hcl']) {
+    assert.match(deliveryFilter, new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'), `${path} must trigger delivery`);
+  }
+
+  // This file reads the D3 runbook, the loader manifest and knip.json, so a
+  // change to any of them must re-run it in CI and in pre-push.
+  const workflowsFilter = ci.slice(
+    ci.indexOf('\n            workflows:'),
+    ci.indexOf('\n\n', ci.indexOf('\n            workflows:')),
+  );
+  for (const path of ['docs/migration/d3-runbook.md', 'apps/migration-loader/package.json', 'knip.json']) {
+    assert.match(workflowsFilter, new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'), `${path} must trigger the workflows job`);
+  }
+
+  // pre-push runs `set -eu`, so MIGRATION_LOADER must be initialised first.
+  const hook = stripComments(read(PRE_PUSH));
+  assert.match(hook, /^MIGRATION_LOADER=0$/m);
+  for (const pattern of [
+    "touched '^apps/migration-loader/' && MIGRATION_LOADER=1",
+    "touched '^packages/data-model/' && MIGRATION_LOADER=1",
+    "touched '^packages/db/' && MIGRATION_LOADER=1",
+    "touched '^docs/migration/disposition-register\\.json$' && MIGRATION_LOADER=1",
+    "touched '^scripts/migration/lib/archive-age\\.mjs$' && MIGRATION_LOADER=1",
+    'touched "$ROOT_CONFIG" && MIGRATION_LOADER=1',
+    "touched '^apps/migration-loader/' && MIGRATION_SCRIPTS=1",
+    "touched '^docker-bake\\.hcl$' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/d3-runbook\\.md$' && CI_WORKFLOWS=1",
+    "touched '^apps/migration-loader/package\\.json$' && CI_WORKFLOWS=1",
+    "touched '^knip\\.json$' && CI_WORKFLOWS=1",
+  ]) {
+    assert.match(hook, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
+  const block = hook.slice(hook.indexOf('if [ "$MIGRATION_LOADER" = 1 ]; then'));
+  assert.ok(block.startsWith('if [ "$MIGRATION_LOADER" = 1 ]; then'), 'pre-push must gate on MIGRATION_LOADER');
+  const body = block.slice(0, block.indexOf('\nfi'));
+  assert.match(body, /run 'loader · typecheck' +npm run typecheck -w @gogocash\/migration-loader/);
+  assert.match(body, /run 'loader · tests' +npm run test -w @gogocash\/migration-loader/);
+
+  // knip treats the binary, the bench and the tests as entries, so an unwired
+  // export still fails dead-code.
+  const knip = JSON.parse(read('knip.json'));
+  assert.deepEqual(knip.workspaces['apps/migration-loader'], {
+    entry: ['bin/migration-loader.ts', 'bench/*.ts', 'test/**/*.test.ts'],
+    project: ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts', 'bench/**/*.ts'],
+  });
 });
 
 test('the security rotation contract runs in a gate, not only by hand', () => {

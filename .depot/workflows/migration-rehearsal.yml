@@ -1,0 +1,484 @@
+name: Migration Rehearsal
+
+# D3 backfill rehearsals 1 and 2 (#3022, zero-loss plan §6): load one Railway
+# mongodump archive into an ephemeral, networkless postgres 17 with the
+# migration-loader, verify the load (per-table counts and a full v1 round
+# trip) and write the rehearsal record with T_etl and T_verify. Counts, names,
+# timings and per-run HMAC ids only, never a document value (plan §14.1).
+#
+# DISPATCH-ONLY, AND NOT YET. Do not dispatch this before the G1 (#3031), G2
+# (#2785) and decision-6 (#3036) ledger entries exist. Two factors stop it
+# until then: the job requires signed PASS ledger entries with the step ids in
+# LEDGER_STEP_IDS at the pinned main SHA, and the required ledger_ack input
+# makes the dispatcher state that they exist. It reads a restored production
+# archive, so it never runs on a schedule, a push or a PR. Rehearsal 3 runs on
+# a founder-created rehearsal branch, not here (docs/migration/d3-runbook.md).
+#
+# Order is the control (plan §2.3), as in migration-census.yml:
+#   1. guard the inputs, with no secret in reach;
+#   2. check out the pinned main SHA, prove it is on main and that its ledger
+#      is main's, so the gates below never read an older ledger;
+#   3. run the hidden-code and provenance tripwires with node alone, so no
+#      npm configuration from the checkout loads before they pass;
+#   4. verify the ledger signatures and require the G1, G2 and decision-6
+#      entries, with node alone;
+#   5. install only the loader's dependency closure, --ignore-scripts and
+#      before any archive is on disk, then assert that closure;
+#   6. check the exact load arguments with the pinned loader (--check-args),
+#      with a per-run HMAC key, so a bad invocation never fetches production
+#      bytes; this applies the archive rule (plan §3.1, #3027);
+#   7. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
+#   8. start postgres 17 (builtin C.UTF-8) with no network at all: psql runs
+#      inside its container and the loader's client uses its unix socket;
+#   9. load, verify, write the record, upload the value-free reports (also
+#      for a FAIL load or verify, which then fails the job in its own step);
+#  10. always remove the container with its volumes and shred the archive and
+#      the HMAC key.
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_key:
+        description: Exact R2 key of a post-purge archive, e.g. mongo/railway-2026-10-01T044029Z.archive.gz
+        required: true
+        type: string
+      main_sha:
+        description: Full 40-hex SHA of the main commit to run the rehearsal from
+        required: true
+        type: string
+      ledger_ack:
+        description: Type exactly "G1 G2 decision-6 ledgered" once those three ledger entries exist
+        required: true
+        type: string
+      rehearsal:
+        description: Which rehearsal this run records (rehearsal 3 runs on a founder-created branch, not here)
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-rehearsal
+  cancel-in-progress: false
+
+env:
+  AWS_DEFAULT_REGION: auto
+  BACKUP_LABEL: railway
+  LOADER_EXPECT_DB: gogocash
+  LEDGER_ACK_PHRASE: G1 G2 decision-6 ledgered
+  # The ledger step ids of G1, G2 and decision 6 (docs/migration/d3-runbook.md).
+  LEDGER_STEP_IDS: g1-processor-transfer-update g2-branch-protection decision-6-relation-v1
+  # Plan §6 step 4: T_etl + T_verify must fit in a third of this window.
+  FREEZE_WINDOW_MINUTES: 30
+  REHEARSAL_WORK_DIR: /tmp/rehearsal
+  ARCHIVE_PATH: /tmp/rehearsal/backup.archive.gz
+  REHEARSAL_OUT_DIR: /tmp/rehearsal-out
+  LOAD_OUT: /tmp/rehearsal-out/load
+  VERIFY_OUT: /tmp/rehearsal-out/verify
+  RECORD_OUT: /tmp/rehearsal-out/rehearsal-record.md
+
+jobs:
+  rehearsal:
+    name: D3 rehearsal of one archive (counts and timings only)
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 120
+    steps:
+      - name: Guard the dispatch inputs
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          MAIN_SHA: ${{ inputs.main_sha }}
+          LEDGER_ACK: ${{ inputs.ledger_ack }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch the rehearsal from main, so the workflow that runs is main's"
+            exit 1
+          fi
+          if [ "$LEDGER_ACK" != "$LEDGER_ACK_PHRASE" ]; then
+            echo "::error::ledger_ack must read exactly: $LEDGER_ACK_PHRASE (the rehearsal waits for G1, G2 and decision 6)"
+            exit 1
+          fi
+          if ! printf '%s' "$MAIN_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::main_sha must be a full 40-hex commit SHA"
+            exit 1
+          fi
+          if ! printf '%s' "$ARCHIVE_KEY" | grep -Eq "^mongo/${BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.archive\\.gz$"; then
+            echo "::error::archive_key must be an exact mongo/${BACKUP_LABEL}-<UTC timestamp>.archive.gz key"
+            exit 1
+          fi
+          if ! printf '%s' "$REHEARSAL" | grep -Eqx '[12]'; then
+            echo "::error::rehearsal must be 1 or 2"
+            exit 1
+          fi
+
+      - name: Check out the pinned main SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.main_sha }}
+          # Every branch, for the hidden-code scan of each remote ref.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # No npm cache is restored from or saved for a job that holds a
+          # production archive.
+          package-manager-cache: false
+
+      - name: Prove the pinned SHA is on main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$MAIN_SHA" ]; then
+            echo "::error::The checkout is not the pinned SHA"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main; then
+            echo "::error::The pinned SHA is not on main"
+            exit 1
+          fi
+
+      # The G1/G2/decision-6 gate and the archive rule (#3027) read the ledger
+      # of this checkout, which must therefore be main's (see the census).
+      - name: Prove the ledger at the pinned SHA matches main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger; then
+            echo "::error::The ledger changed on main after the pinned SHA; pin a main SHA that has every ledger entry"
+            exit 1
+          fi
+
+      # The package.json scripts check:hidden-code:branches and
+      # check:provenance, run with node directly.
+      - name: Scan every branch for hidden code
+        run: |
+          node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/
+
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: workflow_dispatch
+        run: |
+          node scripts/check-commit-provenance.mjs
+
+      # check-migration-ledger exits 0 only when every entry carries a detached
+      # signature that verifies against the founder's registered key. The
+      # script after it then requires a signed PASS entry for each id in
+      # LEDGER_STEP_IDS, so an empty ledger fails closed too.
+      - name: Require the signed G1, G2 and decision-6 ledger entries
+        run: |
+          set -euo pipefail
+          node scripts/check-migration-ledger.mjs
+          node --input-type=module -e '
+            import { existsSync, readFileSync, readdirSync } from "node:fs";
+            const dir = "docs/migration/ledger/entries";
+            const required = (process.env.LEDGER_STEP_IDS ?? "").split(" ").filter(Boolean);
+            if (required.length === 0) {
+              console.error("::error::LEDGER_STEP_IDS is empty");
+              process.exit(1);
+            }
+            const passed = new Set();
+            for (const name of readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+              if (!existsSync(`${dir}/${name}.sig`)) continue;
+              const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(`${dir}/${name}`, "utf8"))?.[1] ?? "";
+              const field = (key) => new RegExp(`^${key}:[ \\t]*(\\S+)[ \\t]*$`, "m").exec(front)?.[1];
+              if (field("result") === "PASS") passed.add(field("step_id"));
+            }
+            const missing = required.filter((id) => !passed.has(id));
+            if (missing.length > 0) {
+              console.error(`::error::No signed PASS ledger entry for step id(s): ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`ledger: signed PASS entries for ${required.join(", ")}`);
+          '
+
+      - name: Install only the loader dependency closure
+        run: |
+          set -euo pipefail
+          # pg for the loader's client (decision 17), bson for the archive
+          # reader, ajv for validateContract; nothing from the root workspace,
+          # no devDependencies (no PGlite, no compiler), no scripts.
+          npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
+            --workspace @gogocash/migration-loader --workspace @gogocash/data-model --workspace @gogocash/db
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const allowed = {
+              "ajv": "8.20.0",
+              "bson": "7.3.1",
+              "fast-deep-equal": "3.1.3",
+              "fast-uri": "3.1.8",
+              "json-schema-traverse": "1.0.0",
+              "pg": "8.22.0",
+              "pg-cloudflare": "1.4.0",
+              "pg-connection-string": "2.14.0",
+              "pg-int8": "1.0.1",
+              "pg-pool": "3.14.0",
+              "pg-protocol": "1.15.0",
+              "pg-types": "2.2.0",
+              "pgpass": "1.0.5",
+              "postgres-array": "2.0.0",
+              "postgres-bytea": "1.0.1",
+              "postgres-date": "1.0.7",
+              "postgres-interval": "1.2.0",
+              "require-from-string": "2.0.2",
+              "split2": "4.2.0",
+              "xtend": "4.0.2",
+            };
+            const lock = JSON.parse(readFileSync("node_modules/.package-lock.json", "utf8"));
+            const seen = new Set();
+            const extra = [];
+            for (const [path, entry] of Object.entries(lock.packages ?? {})) {
+              if (!path.includes("node_modules/") || entry.link) continue;
+              const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+              if (allowed[name] === entry.version) seen.add(name);
+              else extra.push(path);
+            }
+            const missing = Object.keys(allowed).filter((name) => !seen.has(name));
+            if (extra.length > 0 || missing.length > 0) {
+              console.error(`install closure mismatch: extra ${extra.join(", ") || "none"}; missing ${missing.join(", ") || "none"}`);
+              process.exit(1);
+            }
+            console.log(`install closure: ${[...seen].sort().join(", ")}`);
+          '
+
+      # The same arguments as "Load the archive", checked by the pinned loader
+      # before any production byte is fetched: the flags it accepts, the
+      # archive rule (the archive_key's stamp must be later than every
+      # ledgered purge or backfill), --out (a new or empty directory, whose
+      # parent this step creates mode 0700) and the HMAC key file. The key is
+      # random per run, created private, never printed, and shredded at the
+      # end. It is the disposition key for hmac register rows; the ids in the
+      # reports come from a fresh key in each command, so they cannot be
+      # joined across commands or runs.
+      - name: Check the loader arguments at the pinned SHA
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # --out must be new or empty and its parent must exist; LOAD_OUT,
+          # VERIFY_OUT and RECORD_OUT sit in this private directory.
+          mkdir -p "$REHEARSAL_OUT_DIR"
+          openssl rand -hex 32 > "$RUNNER_TEMP/hmac.key"
+          node apps/migration-loader/bin/migration-loader.ts load --check-args \
+            --archive "$ARCHIVE_PATH" \
+            --archive-key "$ARCHIVE_KEY" \
+            --expect-db "$LOADER_EXPECT_DB" \
+            --target psql \
+            --psql "$RUNNER_TEMP/psql" \
+            --hmac-key-file "$RUNNER_TEMP/hmac.key" \
+            --out "$LOAD_OUT"
+
+      - name: Fetch the archive and verify its checksum
+        id: fetch
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          for name in R2_ACCOUNT_ID AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required read-only R2 secret: $name"
+              exit 1
+            fi
+          done
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          umask 077
+          mkdir -p "$REHEARSAL_WORK_DIR"
+          aws s3 cp "s3://${R2_BUCKET}/${ARCHIVE_KEY}" "$ARCHIVE_PATH" \
+            --endpoint-url "$endpoint" --only-show-errors
+          aws s3 cp "s3://${R2_BUCKET}/${ARCHIVE_KEY}.sha256" "$ARCHIVE_PATH.sha256" \
+            --endpoint-url "$endpoint" --only-show-errors
+          actual="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+          expected="$(tr -d '[:space:]' < "$ARCHIVE_PATH.sha256")"
+          if ! printf '%s' "$expected" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::Archive checksum sidecar is malformed"
+            exit 1
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Downloaded archive SHA-256 does not match the producer sidecar"
+            exit 1
+          fi
+          echo "archive_sha=$actual" >> "$GITHUB_OUTPUT"
+          echo "archive_bytes=$(wc -c < "$ARCHIVE_PATH" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      # postgres 17.11 by digest (the sync-bridge pin), initialised with the
+      # builtin C.UTF-8 locale. --network none: the container has loopback
+      # only and no port is published. psql runs inside it through a wrapper,
+      # and the loader's pg client reaches it through the bind-mounted unix
+      # socket directory, so trust authentication reaches nothing else.
+      - name: Start postgres 17 with no network
+        run: |
+          set -euo pipefail
+          container="gogocash-rehearsal-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'PG_CONTAINER_NAME=%s\n' "$container" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/pgsock"
+          docker run -d --network none \
+            --name "$container" \
+            -v "$RUNNER_TEMP/pgsock:/var/run/postgresql" \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -e POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8' \
+            postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f >/dev/null
+          # The image's init phase runs a temporary server on the same socket;
+          # ready means PID 1 is the final postgres and it accepts connections.
+          ready=0
+          for _ in $(seq 1 60); do
+            if [ "$(docker exec "$container" cat /proc/1/comm 2>/dev/null)" = "postgres" ] &&
+              docker exec --user postgres "$container" pg_isready -q -h /var/run/postgresql; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::The rehearsal postgres did not become ready"
+            exit 1
+          fi
+          umask 077
+          {
+            echo '#!/bin/sh'
+            echo "exec docker exec -i --user postgres -e PGHOST=/var/run/postgresql -e PGUSER -e PGDATABASE -e PGCLIENTENCODING \"$container\" psql \"\$@\""
+          } > "$RUNNER_TEMP/psql"
+          chmod 700 "$RUNNER_TEMP/psql"
+          {
+            printf 'PGHOST=%s\n' "$RUNNER_TEMP/pgsock"
+            printf 'PGUSER=%s\n' postgres
+            printf 'PGDATABASE=%s\n' postgres
+          } >> "$GITHUB_ENV"
+          locale="$(PGHOST=/var/run/postgresql PGUSER=postgres PGDATABASE=postgres "$RUNNER_TEMP/psql" -X -A -t \
+            -c "SELECT datlocprovider || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
+          if [ "$locale" != "b|C.UTF-8|UTF8" ]; then
+            echo "::error::The rehearsal postgres is not builtin C.UTF-8 / UTF8"
+            exit 1
+          fi
+          echo "postgres 17 ready: builtin C.UTF-8, UTF8, no network"
+
+      # Exit 0 (PASS) and 1 (FAIL) both write the value-free load report, so
+      # the step records the exit code and passes; the upload then keeps the
+      # report and "Fail when the load or the verify failed" fails the job.
+      # Any other exit wrote no report and stops the job here. TMPDIR puts the
+      # loader's spool, which holds disposed rows in plaintext, under the work
+      # directory that the cleanup shreds.
+      - name: Load the archive
+        id: load
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          TMPDIR: /tmp/rehearsal
+        run: |
+          set -euo pipefail
+          set +e
+          node apps/migration-loader/bin/migration-loader.ts load \
+            --archive "$ARCHIVE_PATH" \
+            --archive-key "$ARCHIVE_KEY" \
+            --expect-db "$LOADER_EXPECT_DB" \
+            --target psql \
+            --psql "$RUNNER_TEMP/psql" \
+            --hmac-key-file "$RUNNER_TEMP/hmac.key" \
+            --out "$LOAD_OUT"
+          load_exit=$?
+          set -e
+          echo "exit_code=$load_exit" >> "$GITHUB_OUTPUT"
+          if [ "$load_exit" -ne 0 ] && [ "$load_exit" -ne 1 ]; then
+            echo "::error::The load stopped without a report (exit $load_exit)"
+            exit "$load_exit"
+          fi
+
+      # The load's own arguments plus the load report, and only after a
+      # PASS load. The shared --hmac-key-file is the disposition key for hmac
+      # register rows, so the verify disposes the archive exactly as the load
+      # did. The HMAC ids in each report come from a fresh key per command, so
+      # the verify ids cannot be joined with the load report's.
+      - name: Verify the load
+        id: verify
+        if: ${{ steps.load.outputs.exit_code == '0' }}
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          TMPDIR: /tmp/rehearsal
+        run: |
+          set -euo pipefail
+          set +e
+          node apps/migration-loader/bin/migration-loader.ts verify \
+            --archive "$ARCHIVE_PATH" \
+            --archive-key "$ARCHIVE_KEY" \
+            --expect-db "$LOADER_EXPECT_DB" \
+            --target psql \
+            --psql "$RUNNER_TEMP/psql" \
+            --hmac-key-file "$RUNNER_TEMP/hmac.key" \
+            --load-report "$LOAD_OUT/load-report.json" \
+            --out "$VERIFY_OUT"
+          verify_exit=$?
+          set -e
+          echo "exit_code=$verify_exit" >> "$GITHUB_OUTPUT"
+          if [ "$verify_exit" -ne 0 ] && [ "$verify_exit" -ne 1 ]; then
+            echo "::error::The verify stopped without a report (exit $verify_exit)"
+            exit "$verify_exit"
+          fi
+
+      # The record needs both reports, PASS or FAIL.
+      - name: Write the rehearsal record
+        if: ${{ steps.verify.outputs.exit_code == '0' || steps.verify.outputs.exit_code == '1' }}
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          set -euo pipefail
+          node apps/migration-loader/bin/migration-loader.ts runbook \
+            --load-report "$LOAD_OUT/load-report.json" \
+            --verify-report "$VERIFY_OUT/verify-report.json" \
+            --rehearsal "$REHEARSAL" \
+            --target-kind ephemeral-postgres-17 \
+            --freeze-window-minutes "$FREEZE_WINDOW_MINUTES" \
+            --archive-key "$ARCHIVE_KEY" \
+            --out "$RECORD_OUT"
+
+      # Whenever the load wrote its report, PASS or FAIL, and even after a
+      # later step failed: a failed rehearsal's first-failure code, table,
+      # SQLSTATE, constraint list and verify sample are the evidence it needs,
+      # and the cleanup below deletes the directory.
+      - name: Upload the value-free reports
+        if: ${{ always() && (steps.load.outputs.exit_code == '0' || steps.load.outputs.exit_code == '1') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migration-rehearsal-${{ github.run_id }}
+          path: /tmp/rehearsal-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Fail when the load or the verify failed
+        if: ${{ steps.load.outputs.exit_code == '1' || steps.verify.outputs.exit_code == '1' }}
+        env:
+          LOAD_EXIT: ${{ steps.load.outputs.exit_code }}
+          VERIFY_EXIT: ${{ steps.verify.outputs.exit_code }}
+        run: |
+          echo "::error::The rehearsal failed: load exit ${LOAD_EXIT}, verify exit ${VERIFY_EXIT:-not run} (see the uploaded reports)"
+          exit 1
+
+      - name: Remove the containers and shred the archive
+        if: ${{ always() }}
+        run: |
+          if [ -n "${PG_CONTAINER_NAME:-}" ]; then
+            docker rm -f -v "$PG_CONTAINER_NAME" >/dev/null 2>&1 || true
+          fi
+          if [ -f "$RUNNER_TEMP/hmac.key" ]; then
+            shred -u "$RUNNER_TEMP/hmac.key"
+          fi
+          rm -f "$RUNNER_TEMP/psql"
+          sudo rm -rf "$RUNNER_TEMP/pgsock"
+          if [ -d "$REHEARSAL_WORK_DIR" ]; then
+            find "$REHEARSAL_WORK_DIR" -type f -exec shred -u {} +
+            rm -rf "$REHEARSAL_WORK_DIR"
+          fi
+          rm -rf "$REHEARSAL_OUT_DIR"

@@ -1,0 +1,180 @@
+// `migration-loader verify` (#3022): the D3 verify suite over a loaded
+// target, then <out>/verify-report.json. Exit 0 when every check that ran
+// passed, 1 when one failed (the report says which) or the verify could not
+// finish, 2 for a refused invocation or input: nothing read, nothing
+// connected, nothing written.
+//
+// It takes the load command's flags, with the same values the load used
+// (the archive, --expect-db, the register, the HMAC key file and --scope
+// decide what the load wrote), plus --load-report <file>. The order is the
+// load command's: arguments, the archive rule and --out, the inputs and the
+// load report, then for --check-args a one-line OK and nothing else.
+
+import { randomBytes } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import {
+  archiveStream,
+  openPort,
+  parseCommonArgs,
+  prepareOut,
+  preflight,
+  UsageError,
+  writeOutput,
+  type ArgsDeps,
+} from "./args.ts";
+import { InputError, loadInputs } from "./inputs.ts";
+import { EXIT, type Io } from "./io.ts";
+import type { LoadReport } from "./load.ts";
+import { asPortError } from "./ports/types.ts";
+import { verifyLoad, type VerifyReport } from "./verify.ts";
+
+export const REPORT_FILE = "verify-report.json";
+const LOAD_REPORT_FLAG = "--load-report";
+
+const USAGE =
+  "usage: migration-loader verify --archive <path|-> --expect-db <db> --target pglite|psql " +
+  "--load-report <file> --out <dir> [--archive-key <key>] [--pglite-dir <dir>] [--psql <binary>] " +
+  "[--register <file>] [--register-status signed|any] [--hmac-key-file <file>] " +
+  "[--scope all|present] [--check-args]";
+
+export interface VerifyCommandDeps extends ArgsDeps {
+  /** Where the spool's private directory is made; default the OS temp directory. */
+  readonly spoolDir?: string;
+}
+
+/** The load report, checked for the fields verify reads. */
+function readLoadReport(path: string): LoadReport {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new UsageError("load-report-unreadable", LOAD_REPORT_FLAG);
+  }
+  const report = parsed as Partial<LoadReport> | null;
+  const valid =
+    typeof report === "object" &&
+    report !== null &&
+    report.version === 1 &&
+    report.relation === "v1" &&
+    Array.isArray(report.namespaces) &&
+    report.namespaces.every(
+      (entry) =>
+        typeof entry?.ns === "string" &&
+        typeof entry.kind === "string" &&
+        Number.isSafeInteger(entry.archive_documents),
+    );
+  if (!valid) throw new UsageError("load-report-invalid", LOAD_REPORT_FLAG);
+  return report as LoadReport;
+}
+
+function summary(report: VerifyReport): string {
+  const result = (id: string) => report.checks.find((check) => check.id === id)?.result ?? "missing";
+  const skipped = report.checks.filter((check) => check.result === "SKIPPED").length;
+  return (
+    `verify: ${report.result} (I1 ${result("I1")}, I2 ${result("I2")}, I7 ${result("I7")}; ` +
+    `${skipped} SKIPPED; ${report.documents} documents, ${report.checked} checked) ` +
+    `in ${Math.round(report.timings.t_verify_ms)} ms`
+  );
+}
+
+export async function run(
+  argv: readonly string[],
+  io: Io,
+  deps: VerifyCommandDeps = {},
+): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseCommonArgs(argv, [LOAD_REPORT_FLAG]);
+    if (parsed.rest[LOAD_REPORT_FLAG] === undefined) {
+      throw new UsageError("flag-required", LOAD_REPORT_FLAG);
+    }
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    io.err(`verify: ${error.message}`);
+    io.err(USAGE);
+    return EXIT.USAGE;
+  }
+  const { common } = parsed;
+  try {
+    preflight(common, deps);
+    const inputs = loadInputs({
+      registerStatus: common.registerStatus,
+      ...(common.register === null ? {} : { registerFile: common.register }),
+      ...(common.hmacKeyFile === null ? {} : { hmacKeyFile: common.hmacKeyFile }),
+    });
+    const loadReport = readLoadReport(parsed.rest[LOAD_REPORT_FLAG]!);
+    if (common.checkArgs) {
+      io.out("verify: arguments ok");
+      return EXIT.PASS;
+    }
+    if (common.archive !== "-") {
+      let isFile = false;
+      try {
+        isFile = statSync(common.archive).isFile();
+      } catch {
+        isFile = false;
+      }
+      if (!isFile) throw new UsageError("archive-missing", "--archive");
+    }
+    const out = prepareOut(common.out, deps);
+    const port = await openPort(common);
+    let report: VerifyReport;
+    try {
+      report = await verifyLoad({
+        archive: archiveStream(common.archive),
+        port,
+        contracts: inputs.contracts,
+        domains: inputs.domains,
+        register: inputs.register,
+        ...(inputs.hmacKey === undefined ? {} : { hmacKey: inputs.hmacKey }),
+        expectDb: common.expectDb,
+        spoolDir: deps.spoolDir ?? tmpdir(),
+        // A fresh key per run: the report's HMAC ids join nothing outside it.
+        runKey: new Uint8Array(randomBytes(32)),
+        loadReport,
+        scope: common.scope,
+      });
+    } finally {
+      await port.close();
+    }
+    const path = writeOutput(out, REPORT_FILE, `${JSON.stringify(report, null, 2)}\n`, deps);
+    io.out(summary(report));
+    io.out(`verify: wrote ${path}`);
+    return report.result === "PASS" ? EXIT.PASS : EXIT.FAIL;
+  } catch (error) {
+    if (
+      error instanceof UsageError ||
+      error instanceof InputError ||
+      (error instanceof Error && (error.name === "OutRefusal" || error.name === "ArchiveAgeError"))
+    ) {
+      io.err(`verify: ${error.message}`);
+      return EXIT.USAGE;
+    }
+    const port = asPortError(error);
+    if (port !== null) {
+      // The code and SQLSTATE only: a port's message is not echoed.
+      io.err(`verify: ${port.code}${port.sqlstate === null ? "" : ` (SQLSTATE ${port.sqlstate})`}`);
+      return port.code === "connection-env" ? EXIT.USAGE : EXIT.FAIL;
+    }
+    if (
+      error instanceof Error &&
+      ["VerifyError", "ReadRowsError", "CatalogError", "KeyError", "ArchiveError", "TargetPlanError"].includes(
+        error.name,
+      )
+    ) {
+      // These messages hold a code and schema names (a table, a column), never a value.
+      const code = (error as { code?: unknown }).code;
+      io.err(`verify: ${error.name} ${typeof code === "string" ? code : "unknown"}`);
+      return EXIT.FAIL;
+    }
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === "string" && /^E[A-Z]+$/.test(code)) {
+      io.err(`verify: cannot read or write (${code})`);
+      return EXIT.FAIL;
+    }
+    io.err("verify: unexpected failure");
+    return EXIT.FAIL;
+  }
+}

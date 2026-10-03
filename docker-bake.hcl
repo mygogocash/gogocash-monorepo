@@ -136,6 +136,18 @@ target "backup" {
   tags       = ["gogocash-mongo-backup-depot"]
 }
 
+# --- migration-loader (#3022): a static contract, in no group ---
+# Only an explicit `depot bake migration-loader` builds it, into the Depot
+# Registry tag below; it has no GHCR tag and is never published or deployed
+# from here. scripts/migration/test/loader-image.test.mjs pins this block.
+
+target "migration-loader" {
+  context    = "."
+  dockerfile = "apps/migration-loader/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-migration-loader-depot"]
+}
+
 # --- preview deploy (GHCR) ---
 
 target "api-preview" {
