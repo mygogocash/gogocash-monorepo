@@ -3246,6 +3246,110 @@ describe('the approved referral rules behind REFERRAL_V2_ENABLED (#2586)', () =>
         String(reversed._id),
       ]);
     });
+
+    /*
+     * Founder decision of 2026-10-03: yes to re-earn. After a reversal, a later
+     * approved purchase inside the friend's own window pays the purchased half
+     * again under the next award epoch, with at most one active half per
+     * friend. These two pin the existing epoch:N behaviour either way.
+     */
+    const legOf = (key: string) => key.replace(/^.*:referee:[0-9a-f]{24}/, '');
+    const netOf = (engine: ReturnType<typeof memoryEngine>) =>
+      engine
+        .ledger()
+        .reduce(
+          (sum, row) => sum + (row.type === 'add' ? row.point : -row.point),
+          0,
+        );
+    const activePurchasedRows = (engine: ReturnType<typeof memoryEngine>) =>
+      engine.progress.rows.filter(
+        (row) =>
+          String(row.progress_scope_key).endsWith(':stage:purchased') &&
+          row.active_award === true,
+      );
+
+    it('given the purchase is reversed and a later approved purchase lands inside the window > pays the purchased half again under epoch:1, never two active', async () => {
+      const friend = friendOf({ phone: true });
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-1'));
+      await engine.apply(
+        purchaseOutbox(friend._id, 'C-1', {
+          eventType: 'reversed',
+          version: 2,
+        }),
+      );
+      const later = purchaseOutbox(
+        friend._id,
+        'C-2',
+        undefined,
+        new Date('2026-07-20T00:00:00.000Z'),
+      );
+      await engine.apply(later);
+      // Replaying C-2, and a third purchase while C-2's half is active, add
+      // nothing: one active purchased half per friend.
+      await engine.apply(later);
+      await engine.apply(
+        purchaseOutbox(
+          friend._id,
+          'C-3',
+          undefined,
+          new Date('2026-07-21T00:00:00.000Z'),
+        ),
+      );
+
+      expect(
+        adds(engine).map((row) => [row.point, legOf(row.idempotency_key)]),
+      ).toEqual([
+        [50, ':epoch:0'],
+        [50, ':stage:purchased:epoch:0'],
+        [50, ':stage:purchased:epoch:1'],
+      ]);
+      const removes = engine.ledger().filter((row) => row.type === 'remove');
+      expect(
+        removes.map((row) => [row.point, legOf(row.idempotency_key)]),
+      ).toEqual([[50, ':stage:purchased:epoch:0:compensation']]);
+      expect(netOf(engine)).toBe(100);
+      expect(activePurchasedRows(engine)).toHaveLength(1);
+    });
+
+    it('given the purchase is reversed and a later approved purchase lands outside the window > pays nothing more', async () => {
+      // Joined 10 Jul with a 3-day window: C-1 on 12 Jul counts, C-2 on
+      // 14 Jul does not.
+      const friend = { ...friendOf({ phone: true }), referral_window_days: 3 };
+      const engine = memoryEngine(splitQuest(), [friend], {
+        v2StartLine: line,
+      });
+
+      await engine.apply(signUpOutbox(friend._id, inviter));
+      await engine.apply(purchaseOutbox(friend._id, 'C-1'));
+      await engine.apply(
+        purchaseOutbox(friend._id, 'C-1', {
+          eventType: 'reversed',
+          version: 2,
+        }),
+      );
+      await engine.apply(
+        purchaseOutbox(
+          friend._id,
+          'C-2',
+          undefined,
+          new Date('2026-07-14T00:00:00.000Z'),
+        ),
+      );
+
+      expect(
+        adds(engine).map((row) => [row.point, legOf(row.idempotency_key)]),
+      ).toEqual([
+        [50, ':epoch:0'],
+        [50, ':stage:purchased:epoch:0'],
+      ]);
+      expect(netOf(engine)).toBe(50);
+      expect(activePurchasedRows(engine)).toHaveLength(0);
+    });
   });
 
   describe('rule 6 — the per-inviter cap and its lock', () => {
