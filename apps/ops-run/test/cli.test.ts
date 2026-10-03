@@ -141,6 +141,9 @@ interface RunOptions {
   steps?: RegisteredStep[];
   env?: Record<string, string | undefined>;
   g4?: DrillEvidenceSource;
+  /** A clock for runs that wait; NOW otherwise. */
+  now?: () => Date;
+  pendingDeletionWait?: Deps["pendingDeletionWait"];
 }
 
 async function run(argv: string[], options: RunOptions = {}) {
@@ -153,15 +156,40 @@ async function run(argv: string[], options: RunOptions = {}) {
       return fake.connection();
     },
     g4: options.g4 ?? passAgo(2 * DAY),
-    now: () => NOW,
+    now: options.now ?? (() => NOW),
     env: options.env ?? { OPS_RUN_MONGO_URI: URI },
     steps: createRegistry(options.steps ?? [fakeImagesStep()]),
     stdout: { write: (chunk: string) => (stdout += chunk) },
     stderr: { write: (chunk: string) => (stderr += chunk) },
     stdin: Readable.from([]),
+    ...(options.pendingDeletionWait ? { pendingDeletionWait: options.pendingDeletionWait } : {}),
   };
   const code = await main(argv, deps);
   return { code, stdout, stderr, fake };
+}
+
+/** A clock that only moves when the run sleeps, and the wait that sleeps on it. */
+function fakeClock(timeoutMs = 60_000, intervalMs = 5_000) {
+  let at = NOW.getTime();
+  const slept: number[] = [];
+  return {
+    slept,
+    now: () => new Date(at),
+    wait: {
+      timeoutMs,
+      intervalMs,
+      async sleep(ms: number) {
+        slept.push(ms);
+        at += ms;
+      },
+    },
+  };
+}
+
+/** A pendingDeletions that answers `counts` in turn, then repeats the last. */
+function answering(counts: number[]): () => Promise<number> {
+  let index = 0;
+  return async () => counts[Math.min(index++, counts.length - 1)]!;
 }
 
 function digestOf(stdout: string): string {
@@ -247,6 +275,33 @@ test("parseArgs: a dump key or operator the ledger checker would reject is refus
       (error: unknown) => error instanceof UsageError && /ledger/.test(error.message) && !/railway|0123456789abcdef/.test(error.message),
       JSON.stringify(argv),
     );
+  }
+});
+
+test("parseArgs: a dump key with an empty, '.' or '..' segment is refused, so it can never be written as a directory", () => {
+  for (const key of ["a/./b", "a/../b", "a/", "a//b", "a/.", "a/..", "mongodump/preview/../x"]) {
+    assert.throws(
+      () => parseArgs(["s", "--pre-apply-dump", key]),
+      (error: unknown) => error instanceof UsageError && /--pre-apply-dump/.test(error.message) && /segment/.test(error.message) && !error.message.includes(key),
+      key,
+    );
+  }
+  for (const key of ["mongodump/preview/run-1", "a/.hidden/b", "a/..x", "a.b/c_d-e"]) {
+    assert.equal(parseArgs(["s", "--pre-apply-dump", key]).preApplyDump, key);
+  }
+});
+
+test("main: a dump key with a '.' or '..' segment exits 2 on a dry-run and an apply, and never connects", async () => {
+  const step = fakeImagesStep({ id: "fake-purge", requiresPreApplyDump: true });
+  for (const argv of [
+    ["fake-purge", ...DRY, "--pre-apply-dump", "mongodump/preview/./x"],
+    ["fake-purge", ...APPLY, "--confirm-plan-digest", "0123456789abcdef", "--pre-apply-dump", "mongodump/../x"],
+  ]) {
+    const { code, stdout, stderr, fake } = await run(argv, { steps: [step] });
+    assert.equal(code, EXIT.USAGE, stderr);
+    assert.equal(stdout, "", "no plan and no 'To apply this plan' line");
+    assert.equal(fake.connects.length, 0);
+    assert.deepEqual(fake.sent, []);
   }
 });
 
@@ -735,6 +790,123 @@ test("a verify failure after apply exits 5", async () => {
   assert.doesNotMatch(stdout, /^result: PASS$/m, "no PASS ledger draft after a failed verify");
 });
 
+test("a verify failure after apply prints applied_at for the FAIL ledger entry", async () => {
+  const fake = new FakeMongo({ offers: false });
+  const step = fakeImagesStep({ verify: async () => ({ ok: false, reasons: ["gogocash.offers still disabled"] }) });
+  const fresh = digestOf((await run(["fake-images", ...DRY], { fake, steps: [step] })).stdout);
+  const { code, stderr } = await run(["fake-images", ...APPLY, "--confirm-plan-digest", fresh], { fake, steps: [step] });
+  assert.equal(code, EXIT.VERIFY_FAILED);
+  assert.match(stderr, /^ops-run: applied_at: 2026-10-02T12:00:00Z \(record it in this run's FAIL ledger entry; the archive rule reads it\)\.$/m);
+});
+
+test("an apply that fails after a write exits 1 and prints applied_at; one that fails before any write prints none", async () => {
+  const fake = new FakeMongo({ offers: false, users: false });
+  const afterWrite = fakeImagesStep({
+    async apply(ctx) {
+      await ctx.db.command("target", { collMod: "offers", changeStreamPreAndPostImages: { enabled: true } });
+      throw Object.assign(new Error("synthetic server text"), { name: "MongoServerError", codeName: "Interrupted" });
+    },
+  });
+  const fresh = digestOf((await run(["fake-images", ...DRY], { fake, steps: [afterWrite] })).stdout);
+  const failed = await run(["fake-images", ...APPLY, "--confirm-plan-digest", fresh], { fake, steps: [afterWrite] });
+  assert.equal(failed.code, EXIT.UNEXPECTED);
+  assert.match(failed.stderr, /^ops-run: apply failed after 1 write commands: MongoServerError \(Interrupted\)\./m);
+  assert.match(failed.stderr, /^ops-run: applied_at: 2026-10-02T12:00:00Z \(record it in this run's FAIL ledger entry; the archive rule reads it\)\.$/m);
+  assert.doesNotMatch(failed.stderr, /synthetic server text/);
+
+  const clean = new FakeMongo({ offers: false });
+  const beforeWrite = fakeImagesStep({
+    async apply() {
+      throw new RangeError("before any write");
+    },
+  });
+  const digest = digestOf((await run(["fake-images", ...DRY], { fake: clean, steps: [beforeWrite] })).stdout);
+  const refused = await run(["fake-images", ...APPLY, "--confirm-plan-digest", digest], { fake: clean, steps: [beforeWrite] });
+  assert.equal(refused.code, EXIT.UNEXPECTED);
+  assert.match(refused.stderr, /apply failed after 0 write commands: RangeError/);
+  assert.doesNotMatch(refused.stderr, /applied_at/, "nothing was written, so there is no apply time to record");
+  assert.deepEqual(clean.writes(), []);
+});
+
+test("a step whose apply arms deletions takes applied_at only after pendingDeletions reads zero, and says how long it waited", async () => {
+  const fake = new FakeMongo({ offers: false });
+  const step = fakeImagesStep({ pendingDeletions: answering([3, 1, 0]) });
+  const fresh = digestOf((await run(["fake-images", ...DRY], { fake, steps: [step] })).stdout);
+  const clock = fakeClock(60_000, 5_000);
+  const { code, stdout, stderr } = await run(["fake-images", ...APPLY, "--confirm-plan-digest", fresh], {
+    fake,
+    steps: [step],
+    now: clock.now,
+    pendingDeletionWait: clock.wait,
+  });
+  assert.equal(code, EXIT.OK, stderr);
+  assert.deepEqual(clock.slept, [5_000, 5_000], "two pauses between three reads");
+  assert.match(stdout, /^pending deletions: 3 documents are past their deadline; waiting up to 60 s for the server to delete them before taking applied_at\.$/m);
+  assert.match(stdout, /^pending deletions: none left after 10 s\.$/m);
+  const draft = stdout.slice(stdout.indexOf("---\nstep_id:"));
+  assert.deepEqual(ledgerCheck.validateEntry(draft), []);
+  assert.match(draft, /^applied_at: 2026-10-02T12:00:10Z$/m, "after the deletions, not when verify finished");
+  assert.match(draft, /^post_counts: \{"collections_to_enable":0,"documents_awaiting_deletion":0\}$/m);
+});
+
+test("deletions still pending at the bound withhold applied_at and exit 5, with no PASS draft", async () => {
+  const fake = new FakeMongo({ offers: false });
+  const step = fakeImagesStep({ pendingDeletions: answering([2]) });
+  const fresh = digestOf((await run(["fake-images", ...DRY], { fake, steps: [step] })).stdout);
+  const clock = fakeClock(12_000, 5_000);
+  const { code, stdout, stderr } = await run(["fake-images", ...APPLY, "--confirm-plan-digest", fresh], {
+    fake,
+    steps: [step],
+    now: clock.now,
+    pendingDeletionWait: clock.wait,
+  });
+  assert.equal(code, EXIT.VERIFY_FAILED);
+  assert.deepEqual(clock.slept, [5_000, 5_000, 2_000], "the last pause stops at the bound");
+  assert.match(stderr, /^ops-run: pending deletions FAILED after apply: 2 documents past their deadline still await deletion after 12 s\.$/m);
+  assert.match(stderr, /^ops-run: the target was changed; record this run in the ledger as FAIL\.$/m);
+  assert.match(stderr, /^ops-run: applied_at withheld: 2 documents past their deadline still await deletion after 12 s/m);
+  assert.doesNotMatch(stdout + stderr, /^(?:ops-run: )?applied_at: /m, "no applied_at at all");
+  assert.doesNotMatch(stdout, /^result: PASS$/m);
+});
+
+test("a verify failure of a step that arms deletions waits for them before printing applied_at", async () => {
+  const fake = new FakeMongo({ offers: false });
+  const step = fakeImagesStep({
+    pendingDeletions: answering([2, 0]),
+    verify: async () => ({ ok: false, reasons: ["gogocash.offers still disabled"] }),
+  });
+  const fresh = digestOf((await run(["fake-images", ...DRY], { fake, steps: [step] })).stdout);
+  const clock = fakeClock(60_000, 5_000);
+  const { code, stderr } = await run(["fake-images", ...APPLY, "--confirm-plan-digest", fresh], {
+    fake,
+    steps: [step],
+    now: clock.now,
+    pendingDeletionWait: clock.wait,
+  });
+  assert.equal(code, EXIT.VERIFY_FAILED);
+  assert.match(stderr, /^ops-run: applied_at: 2026-10-02T12:00:05Z /m);
+});
+
+test("a pendingDeletions that throws or answers a malformed count exits 1 and withholds applied_at", async () => {
+  for (const pendingDeletions of [
+    async () => {
+      throw Object.assign(new Error("synthetic server text"), { name: "MongoServerError", codeName: "HostUnreachable" });
+    },
+    async () => -1,
+    async () => 1.5,
+  ]) {
+    const fake = new FakeMongo({ offers: false });
+    const step = fakeImagesStep({ pendingDeletions });
+    const fresh = digestOf((await run(["fake-images", ...DRY], { fake, steps: [step] })).stdout);
+    const { code, stdout, stderr } = await run(["fake-images", ...APPLY, "--confirm-plan-digest", fresh], { fake, steps: [step] });
+    assert.equal(code, EXIT.UNEXPECTED, stderr);
+    assert.match(stderr, /^ops-run: pending deletions failed after 1 write commands: /m);
+    assert.match(stderr, /^ops-run: applied_at withheld: reading the pending deletions failed/m);
+    assert.doesNotMatch(stdout, /^result: PASS$/m);
+    assert.doesNotMatch(stderr, /synthetic server text/);
+  }
+});
+
 test("a step that throws exits 1 with its error name only", async () => {
   const step = fakeImagesStep({
     async plan() {
@@ -769,15 +941,17 @@ test("the registry refuses duplicate ids and malformed steps", () => {
   assert.throws(() => createRegistry([fakeImagesStep({ version: 1.5 })]), /version/);
   assert.throws(() => createRegistry([{ ...fakeImagesStep(), verify: undefined } as unknown as Step]), /verify/);
   assert.throws(() => createRegistry([{ ...fakeImagesStep(), appliedCounts: 5 } as unknown as Step]), /appliedCounts/);
+  assert.throws(() => createRegistry([{ ...fakeImagesStep(), pendingDeletions: 5 } as unknown as Step]), /pendingDeletions/);
   const registry = createRegistry([fakeImagesStep({ id: "b-step" }), fakeImagesStep({ id: "a-step" })]);
   assert.deepEqual(registry.ids, ["a-step", "b-step"]);
   assert.equal(registry.get("a-step")?.id, "a-step");
   assert.equal(registry.get("missing"), undefined);
 });
 
-test("the real registry lists exactly the four steps of #3042, the oplog-window check of #3013 and the images-coverage check of #3012", async () => {
+test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013 and the images-coverage check of #3012", async () => {
   const { registry } = await import("../src/steps/index.ts");
   assert.deepEqual(registry.ids, [
+    "backfill-gototrack-detection-retention",
     "images-coverage",
     "images-off",
     "images-on",
@@ -796,6 +970,7 @@ test("the registry refuses a check that could write or cannot judge", () => {
     ["verify", { ...fakeCheck(), verify: async () => ({ ok: true, reasons: [] }) }],
     ["appliedCounts", { ...fakeCheck(), appliedCounts: () => ({}) }],
     ["requiresPreApplyDump", { ...fakeCheck(), requiresPreApplyDump: true }],
+    ["pendingDeletions", { ...fakeCheck(), pendingDeletions: async () => 0 }],
     ["evaluate", { ...fakeCheck(), evaluate: undefined }],
     ["counts", { ...fakeCheck(), counts: undefined }],
   ];

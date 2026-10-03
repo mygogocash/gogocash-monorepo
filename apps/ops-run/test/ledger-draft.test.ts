@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatCounts, ledgerDraftProblems, renderLedgerDraft, type LedgerDraftInput } from "../src/ledger-draft.ts";
+import { formatAppliedAt, formatCounts, ledgerDraftProblems, renderLedgerDraft, type LedgerDraftInput } from "../src/ledger-draft.ts";
 import { ledgerValueViolations } from "../src/ledger-rules.ts";
 import type { Counts } from "../src/types.ts";
 
@@ -20,8 +20,10 @@ const BASE: LedgerDraftInput = {
   preCounts: { collections_to_enable: 3 },
   postCounts: { collections_to_enable: 0 },
   runId: "drill-run-41",
+  appliedAt: "2026-10-02T12:00:01Z",
   imageSha: "local",
   preApplyDump: null,
+  preApplyDumpDeleteBy: null,
   result: "PASS",
 };
 
@@ -37,11 +39,13 @@ function frontMatter(text: string): Map<string, string> {
 }
 
 test("a draft for every step passes the #3043 ledger validator", () => {
-  for (const stepId of ["images-on", "images-off", "oplog-retention", "purge-identity-documents"]) {
+  for (const stepId of ["images-on", "images-off", "oplog-retention", "purge-identity-documents", "backfill-gototrack-detection-retention"]) {
+    const dumps = stepId === "purge-identity-documents" || stepId === "backfill-gototrack-detection-retention";
     const draft = renderLedgerDraft({
       ...BASE,
       stepId,
-      preApplyDump: stepId === "purge-identity-documents" ? "mongodump/preview/2026-10-02T03-00Z.archive.gz" : null,
+      preApplyDump: dumps ? "mongodump/preview/2026-10-02T03-00Z.archive.gz" : null,
+      preApplyDumpDeleteBy: dumps ? "2026-11-01" : null,
     });
     assert.deepEqual(ledgerCheck.validateEntry(draft), [], stepId);
   }
@@ -60,6 +64,7 @@ test("ops-run fills the run fields and leaves the founder fields as placeholders
     "pre_counts",
     "post_counts",
     "run_id",
+    "applied_at",
     "result",
   ]);
   assert.equal(fields.get("step_id"), "images-on");
@@ -69,6 +74,7 @@ test("ops-run fills the run fields and leaves the founder fields as placeholders
   assert.equal(fields.get("pre_counts"), '{"collections_to_enable":3}');
   assert.equal(fields.get("post_counts"), '{"collections_to_enable":0}');
   assert.equal(fields.get("run_id"), "drill-run-41");
+  assert.equal(fields.get("applied_at"), "2026-10-02T12:00:01Z");
   assert.equal(fields.get("result"), "PASS");
   for (const founderField of ["approver", "approval_quote", "approved_at"]) {
     assert.match(fields.get(founderField) ?? "", /<founder fills/, `${founderField} is the founder's to fill`);
@@ -128,4 +134,38 @@ test("the value probe reports only the checker's value rules, so clean values pa
   assert.deepEqual(ledgerDraftProblems(BASE), []);
   assert.deepEqual(ledgerDraftProblems({ ...BASE, runId: "0123456789abcdef01234567" }), ["scripts/check-migration-ledger.mjs: 24-hex id"]);
   assert.deepEqual(ledgerDraftProblems({ ...BASE, planDigest: "nothex" }), ["plan_digest: wrong shape"]);
+});
+
+test("the body names the last day the dump may exist when ops-run took the dump", () => {
+  const body = (input: Partial<LedgerDraftInput>) =>
+    renderLedgerDraft({ ...BASE, preApplyDump: "mongodump/preview/x", ...input }).replace(/^---\n[\s\S]*?\n---\n/, "");
+  // The last day the dump may exist, so "by the end of", never "after", which would allow one day more.
+  assert.match(
+    body({ preApplyDumpDeleteBy: "2026-11-01" }),
+    /The pre-apply dump is evidence key mongodump\/preview\/x, to be deleted by the end of 2026-11-01 \(UTC\)\.\n$/,
+  );
+  // A step that only binds a key, without taking the dump, keeps the key-only sentence.
+  assert.match(body({ preApplyDumpDeleteBy: null }), /The pre-apply dump is evidence key mongodump\/preview\/x\.\n$/);
+});
+
+test("applied_at and the deletion date must have their exact shapes", () => {
+  for (const appliedAt of ["2026-10-02T12:00:01.000Z", "2026-10-02 12:00:01Z", "2026-10-02T12:00:01+07:00", "now", ""]) {
+    assert.throws(() => renderLedgerDraft({ ...BASE, appliedAt }), TypeError, appliedAt);
+    assert.deepEqual(ledgerDraftProblems({ ...BASE, appliedAt }), ["applied_at: wrong shape"], appliedAt);
+  }
+  for (const preApplyDumpDeleteBy of ["2026-11-1", "2026-11-01T00:00:00Z", "soon"]) {
+    assert.throws(
+      () => renderLedgerDraft({ ...BASE, preApplyDump: "mongodump/preview/x", preApplyDumpDeleteBy }),
+      TypeError,
+      preApplyDumpDeleteBy,
+    );
+  }
+  // A deletion date without a dump key has nothing to date.
+  assert.throws(() => renderLedgerDraft({ ...BASE, preApplyDump: null, preApplyDumpDeleteBy: "2026-11-01" }), TypeError);
+});
+
+test("formatAppliedAt rounds up to the whole second in UTC", () => {
+  assert.equal(formatAppliedAt(new Date("2026-10-02T12:00:00.000Z")), "2026-10-02T12:00:00Z");
+  assert.equal(formatAppliedAt(new Date("2026-10-02T12:00:00.001Z")), "2026-10-02T12:00:01Z");
+  assert.equal(formatAppliedAt(new Date("2026-10-02T12:00:00.999Z")), "2026-10-02T12:00:01Z");
 });
