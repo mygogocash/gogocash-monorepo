@@ -309,7 +309,6 @@ describe("shop detail v2 source guards", () => {
       expect(body).not.toMatch(/track[A-Z]\w*\(/);
       expect(body).not.toContain("requestLegalAcceptancePrompt");
       expect(body.toLowerCase()).not.toMatch(/confetti|celebrat/);
-      expect(body).not.toMatch(/onBack|heroBackButton|ChevronLeft/);
       expect(body).not.toMatch(/pointerEvents=/);
       expect(body).not.toMatch(/backgroundImage|shadowOffset|shadowOpacity|shadowRadius/);
       expect(body).not.toMatch(/fontWeight:\s*"900"|letterSpacing:\s*-/);
@@ -324,6 +323,28 @@ describe("shop detail v2 source guards", () => {
         .map((size) => `${name}: ${size}`),
     );
     expect(offenders).toEqual([]);
+  });
+
+  // Owner, 2026-10-03 (supersedes #1090's "no back control"): one back button,
+  // top-left in the collapsing header, wired to the controller's handler.
+  it("only the collapsing header draws the back control, and the body passes the controller's handler", () => {
+    const holders = shopV2Files
+      .filter(({ source }) => /ChevronLeft|tc\("Back"\)/.test(code(source)))
+      .map(({ name }) => name);
+    expect(holders).toEqual(["ShopV2CollapsingHeader.tsx"]);
+
+    const header = code(shopV2Files.find(({ name }) => name === "ShopV2CollapsingHeader.tsx")!.source);
+    expect(header).toContain('testID="shop-detail-v2-back"');
+    expect(header).toContain('accessibilityLabel={tc("Back")}');
+    expect(header).toContain('accessibilityRole="button"');
+    expect(header).toContain("hitSlop={TAP_TARGET_HIT_SLOP}");
+    // The back button comes before the title in the row (top-left).
+    expect(header.indexOf("<BackButton")).toBeGreaterThan(0);
+    expect(header.indexOf("<BackButton")).toBeLessThan(header.indexOf('testID="shop-detail-v2-header-title"'));
+
+    const body = code(shopV2Files.find(({ name }) => name === "ShopDetailV2Body.tsx")!.source);
+    expect(body).toContain("onBack={onBack}");
+    expect(readCustomerShopDetailSources(mobileRoot)).toMatch(/<ShopDetailV2Body[\s\S]*?onBack=\{handleBack\}/);
   });
 
   it("only the sticky bar names 'Shop now at {brand}'", () => {
