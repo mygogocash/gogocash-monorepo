@@ -52,6 +52,25 @@ describe('programmeState', () => {
   it('given a legacy programme with no status > then it is live', () => {
     expect(programmeState({})).toBe('live');
   });
+
+  it('given the partner does not allow cashback (KOL 5030, #2874) > then it is cashback not allowed, even with the Live switch on', () => {
+    expect(programmeState({ cashback_allowed: false })).toBe(
+      'cashback_not_allowed',
+    );
+  });
+
+  it('given a switched-off programme the partner does not allow cashback on > then the partner terms show first', () => {
+    expect(programmeState({ disabled: true, cashback_allowed: false })).toBe(
+      'cashback_not_allowed',
+    );
+  });
+
+  it.each([
+    ['allowed', { cashback_allowed: true }],
+    ['not set', {}],
+  ])('given cashback %s > then it is live', (_label, offer) => {
+    expect(programmeState(offer)).toBe('live');
+  });
 });
 
 describe('partnerLabel', () => {
@@ -197,6 +216,28 @@ describe('effectiveMainLinkId', () => {
   it('given the All pick does not work in this country > then the country falls back to its only live link', () => {
     expect(effectiveMainLinkId([live1], null, 'elsewhere')).toBe('l1');
   });
+
+  describe('a link the partner does not allow cashback on (#2879)', () => {
+    const kol = programmeView({
+      _id: 'kol',
+      countries_iso: ['TH'],
+      commission_store: 18.13,
+      cashback_allowed: false,
+    });
+    const cps = programmeView({
+      _id: 'cps',
+      countries_iso: ['TH'],
+      commission_store: 0.29,
+    });
+
+    it('given it is the stored pick > then it is skipped for the live link', () => {
+      expect(effectiveMainLinkId([kol, cps], 'kol')).toBe('cps');
+    });
+
+    it('given it is the only link not switched off > then there is no main link', () => {
+      expect(effectiveMainLinkId([kol, off], null)).toBeNull();
+    });
+  });
 });
 
 describe('orderProgrammes', () => {
@@ -221,6 +262,19 @@ describe('orderProgrammes', () => {
     ]);
     expect(ordered[0].is_main).toBe(true);
     expect(ordered.filter((p) => p.is_main)).toHaveLength(1);
+  });
+
+  it('given a link the partner does not allow cashback on > then it sits with the partner-side rest, after switched-off links', () => {
+    const ordered = orderProgrammes(
+      [
+        view({ offer_id: 'kol', name: 'A', state: 'cashback_not_allowed' }),
+        view({ offer_id: 'off', name: 'B', state: 'inactive' }),
+        view({ offer_id: 'live', name: 'C' }),
+      ],
+      null,
+    );
+
+    expect(ordered.map((p) => p.offer_id)).toEqual(['live', 'off', 'kol']);
   });
 
   it('given a live worldwide link > then it comes right after the main link, before the other live links', () => {

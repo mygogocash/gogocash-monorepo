@@ -43,7 +43,11 @@ export const LINK_HEALTH_FIELDS = [
 ].join(' ');
 
 export type ExcludedReason =
-  'not_live' | 'taps_failing' | 'partner_not_listing' | 'no_rate';
+  | 'cashback_not_allowed'
+  | 'not_live'
+  | 'taps_failing'
+  | 'partner_not_listing'
+  | 'no_rate';
 
 export type CandidateWarning =
   'rate_check_failed' | 'rate_never_checked' | 'recent_tap_failures';
@@ -111,7 +115,9 @@ function candidate(
   const failures = Math.max(0, Number(health.consecutive_mint_failures) || 0);
 
   let excluded: ExcludedReason | null = null;
-  if (link.state !== 'live') excluded = 'not_live';
+  // The partner's terms (#2874) before the Live switch: KOL 5030 never wins.
+  if (link.state === 'cashback_not_allowed') excluded = 'cashback_not_allowed';
+  else if (link.state !== 'live') excluded = 'not_live';
   else if (failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD)
     excluded = 'taps_failing';
   else if (

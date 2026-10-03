@@ -5,7 +5,13 @@ import type { OfferDisplayTags } from "@gogocash/contracts";
  * `/admin/brand-pages` responses.
  */
 export type ProgrammeState =
-  "live" | "inactive" | "hidden_by_partner" | "pending_review" | "rejected";
+  | "live"
+  | "inactive"
+  | "hidden_by_partner"
+  | "pending_review"
+  | "rejected"
+  /** The partner does not allow cashback on it (#2874); never a main link. */
+  | "cashback_not_allowed";
 
 export type BrandListRow = {
   /** `programme` = a link not grouped into a brand yet; it opens its own page. */
@@ -130,7 +136,12 @@ export type LinkSuggestionCandidate = {
   approval_is_default: boolean;
   eligible: boolean;
   excluded_reason:
-    "not_live" | "taps_failing" | "partner_not_listing" | "no_rate" | null;
+    | "cashback_not_allowed"
+    | "not_live"
+    | "taps_failing"
+    | "partner_not_listing"
+    | "no_rate"
+    | null;
   warnings: Array<
     "rate_check_failed" | "rate_never_checked" | "recent_tap_failures"
   >;
