@@ -28,7 +28,15 @@
  *     plus ANDROID_APP_SIGNING_CERT_SHA256 and ANDROID_APP_SIGNING_CERT_SHA1
  *     when they are set);
  *   - expo-updates stays enabled, never checks on launch, and the baked
- *     channel equals the profile.
+ *     channel equals the profile;
+ *   - the Mobile Wallet Adapter native module is linked exactly where it
+ *     should be (#3125): never in production-dappstore, which lists with
+ *     Solana off, and in dappstore-devnet and dappstore-pilot exactly when
+ *     this APK's own JS uses it. `unzip` lists the APK and reads classes*.dex
+ *     (linked when it contains the module's TurboModule name) and, for the
+ *     two Solana lanes, assets/index.android.bundle (used when it names the
+ *     module too). The expectation comes from the APK, never from the
+ *     checkout running the checker.
  *
  * Output is a PASS/FAIL/SKIPPED table; the exit code is 1 on any FAIL and 2
  * on a usage error. Certificate fingerprints are public data, but environment
@@ -97,14 +105,17 @@ export const DAPP_STORE_APK_PROFILES = Object.freeze({
   "production-dappstore": Object.freeze({
     channel: "production-dappstore",
     signer: "dappstore-key",
+    mobileWalletAdapter: "never",
   }),
   "dappstore-pilot": Object.freeze({
     channel: "dappstore-pilot",
     signer: "dappstore-key",
+    mobileWalletAdapter: "matches-bundle",
   }),
   "dappstore-devnet": Object.freeze({
     channel: "dappstore-devnet",
     signer: "play-upload-key",
+    mobileWalletAdapter: "matches-bundle",
   }),
 });
 
@@ -307,6 +318,69 @@ function readEnvFingerprint(env, name, kind) {
 }
 
 /**
+ * The module's TurboModule name (SolanaMobileWalletAdapterModule.NAME). R8
+ * keeps it in classes*.dex because getName() returns it. JS that uses the
+ * module names it too (TurboModuleRegistry.get in
+ * src/withdraw/solana/mwaNativeModule.android.ts, and the MWA JS package), and
+ * Hermes keeps string literals as raw bytes in index.android.bundle. The dex
+ * says whether the module is linked, the bundle whether this build's JS uses
+ * it; the bundle is never part of the dex search.
+ */
+export const MOBILE_WALLET_ADAPTER_MARKER = "SolanaMobileWalletAdapter";
+const JS_BUNDLE_ENTRY = "assets/index.android.bundle";
+
+/** classes.dex, classes2.dex, ... from an `unzip -Z1` listing. */
+export function parseDexEntries(stdout) {
+  return String(stdout ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^classes\d*\.dex$/.test(line));
+}
+
+function mobileWalletAdapterRow(rule, mobileWalletAdapter) {
+  const check = "Mobile Wallet Adapter module";
+  if (!mobileWalletAdapter) {
+    return row(check, "SKIPPED", "the APK was not inspected");
+  }
+  const { linked, usedByJs, error } = mobileWalletAdapter;
+  if (linked === null) {
+    return row(
+      check,
+      "FAIL",
+      `could not inspect the APK: ${error ?? "unknown error"}`,
+    );
+  }
+  if (rule === "never") {
+    return linked
+      ? row(
+          check,
+          "FAIL",
+          "linked; this lane lists with Solana off, so apps/app/react-native.config.js must leave it out (#3125)",
+        )
+      : row(check, "PASS", "not linked (Solana off on this lane, #3125)");
+  }
+  if (typeof usedByJs !== "boolean") {
+    return row(
+      check,
+      "FAIL",
+      `the JS bundle was not read (${JS_BUNDLE_ENTRY})`,
+    );
+  }
+  if (usedByJs) {
+    return linked
+      ? row(check, "PASS", "linked (the JS bundle uses it)")
+      : row(
+          check,
+          "FAIL",
+          "the JS uses it but the native module is not linked: add the profile to apps/app/react-native.config.js (#3125)",
+        );
+  }
+  return linked
+    ? row(check, "FAIL", "linked but this build's JS never uses it")
+    : row(check, "PASS", "not linked (this build's JS does not use it)");
+}
+
+/**
  * Pure verdict over parsed tool output. Every detail string is built from
  * public APK data and variable names only, never from an environment value.
  */
@@ -317,6 +391,7 @@ export function evaluateDappStoreApk({
   metaData,
   env = {},
   playSigners = PLAY_SIGNERS,
+  mobileWalletAdapter,
 }) {
   const spec = DAPP_STORE_APK_PROFILES[profile];
   if (!spec) {
@@ -576,6 +651,10 @@ export function evaluateDappStoreApk({
         ),
   );
 
+  rows.push(
+    mobileWalletAdapterRow(spec.mobileWalletAdapter, mobileWalletAdapter),
+  );
+
   return { rows, signerSha256: signer };
 }
 
@@ -707,6 +786,51 @@ export function resolveBuildTool(
   return null;
 }
 
+/**
+ * Lists the APK with unzip and reads classes*.dex, plus the JS bundle when
+ * `readBundle` is set; linked is null, with the reason, if it cannot.
+ */
+export function inspectMobileWalletAdapter({
+  apk,
+  run,
+  unzipTool,
+  env,
+  readBundle,
+}) {
+  const failed = (error) => ({ linked: null, error });
+  const listing = run(unzipTool, ["-Z1", apk], env);
+  if (listing.status !== 0) {
+    return failed(`unzip -Z1 failed: ${firstLine(listing.stderr)}`);
+  }
+  const dexEntries = parseDexEntries(listing.stdout);
+  if (dexEntries.length === 0) return failed("no classes*.dex in the APK");
+  const hasBundle = String(listing.stdout)
+    .split(/\r?\n/)
+    .some((line) => line.trim() === JS_BUNDLE_ENTRY);
+  if (readBundle && !hasBundle) {
+    return failed(`no ${JS_BUNDLE_ENTRY} in the APK`);
+  }
+  const namesModule = (entry) => {
+    const read = run(unzipTool, ["-p", apk, entry], env);
+    return read.status === 0
+      ? { found: read.stdout.includes(MOBILE_WALLET_ADAPTER_MARKER) }
+      : { error: `unzip -p ${entry} failed: ${firstLine(read.stderr)}` };
+  };
+  let linked = false;
+  for (const entry of dexEntries) {
+    const dex = namesModule(entry);
+    if (dex.error) return failed(dex.error);
+    if (dex.found) {
+      linked = true;
+      break;
+    }
+  }
+  if (!readBundle) return { linked };
+  const bundle = namesModule(JS_BUNDLE_ENTRY);
+  if (bundle.error) return failed(bundle.error);
+  return { linked, usedByJs: bundle.found };
+}
+
 function defaultRun(command, args, env) {
   const result = spawnSync(command, args, {
     encoding: "utf8",
@@ -739,6 +863,7 @@ export function main(
     resolveTool = (tool) => resolveBuildTool(tool, { env }),
     apkExists = (file) => fs.existsSync(file),
     playSigners = PLAY_SIGNERS,
+    unzipTool = "unzip",
     stdout = (text) => process.stdout.write(text),
     stderr = (text) => process.stderr.write(text),
   } = {},
@@ -803,6 +928,16 @@ export function main(
     );
   }
 
+  const mobileWalletAdapter = inspectMobileWalletAdapter({
+    apk: args.apk,
+    run,
+    unzipTool,
+    env: childEnv,
+    readBundle:
+      DAPP_STORE_APK_PROFILES[args.profile].mobileWalletAdapter ===
+      "matches-bundle",
+  });
+
   const certs = parseApksignerCerts(certsRun.stdout);
   // apksigner exits non-zero on DOES NOT VERIFY; never trust stdout alone.
   certs.verified = certs.verified && certsRun.status === 0;
@@ -813,6 +948,7 @@ export function main(
     metaData: parseManifestMetaData(manifestRun.stdout),
     env,
     playSigners,
+    mobileWalletAdapter,
   });
   const allRows = [
     ...toolErrors.map((detail) => row("tooling", "FAIL", detail)),

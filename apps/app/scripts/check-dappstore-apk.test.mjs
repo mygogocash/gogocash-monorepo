@@ -8,6 +8,7 @@ import {
   DAPP_STORE_SIGNER_ENV,
   PLAY_APP_SIGNING_SHA256,
   PLAY_UPLOAD_KEY_SHA256,
+  MOBILE_WALLET_ADAPTER_MARKER,
   compareBuildToolsVersions,
   evaluateDappStoreApk,
   fingerprintsFromAssetLinks,
@@ -16,6 +17,7 @@ import {
   parseApksignerCerts,
   parseBadging,
   parseCliArgs,
+  parseDexEntries,
   parseManifestMetaData,
   pickNewestBuildTools,
   pinnedSignerDrift,
@@ -171,6 +173,7 @@ function evaluate({
   certsText = signerOutput(PLAY_UPLOAD, UPLOAD_SHA1),
   manifestText = manifestXml(),
   env = {},
+  mobileWalletAdapter = { linked: false, usedByJs: false },
 } = {}) {
   return evaluateDappStoreApk({
     profile,
@@ -178,6 +181,7 @@ function evaluate({
     certs: parseApksignerCerts(certsText),
     metaData: parseManifestMetaData(manifestText),
     env,
+    mobileWalletAdapter,
   });
 }
 
@@ -632,7 +636,10 @@ function fakeDeps({ env = {}, outputs = {}, calls = [] } = {}) {
       apkExists: () => true,
       run: (command, args, childEnv) => {
         calls.push({ command, args, childEnv });
-        const key = `${path.basename(command)} ${args[1]}`;
+        const key =
+          path.basename(command) === "unzip"
+            ? `unzip ${args[0]}${args[2] ? ` ${args[2]}` : ""}`
+            : `${path.basename(command)} ${args[1]}`;
         return outputs[key] ?? { status: 0, stdout: "", stderr: "" };
       },
       stdout: (text) => {
@@ -651,6 +658,15 @@ const GOOD_DEVNET_OUTPUTS = {
   "aapt2 badging": { status: 0, stdout: badging(), stderr: "" },
   "aapt2 xmltree": { status: 0, stdout: manifestXml(), stderr: "" },
   "apksigner -v": { status: 0, stdout: signerOutput(PLAY_UPLOAD, UPLOAD_SHA1), stderr: "" },
+  "unzip -Z1": {
+    status: 0,
+    stdout: "AndroidManifest.xml\nclasses.dex\nclasses2.dex\nassets/index.android.bundle\n",
+    stderr: "",
+  },
+  "unzip -p classes.dex": { status: 0, stdout: "dex\n035 Lco/gogocash/app/MainActivity;", stderr: "" },
+  "unzip -p classes2.dex": { status: 0, stdout: "dex\n035 Lexpo/modules/updates/UpdatesModule;", stderr: "" },
+  // A Hermes bundle from a build whose JS never touches the module.
+  "unzip -p assets/index.android.bundle": { status: 0, stdout: "\u00c6\u001f\u00bc\u0003 PlatformConstants ExpoUpdates", stderr: "" },
 };
 
 test("main > exit 0 on a good devnet APK; JAVA_HOME/bin leads PATH for the tools", () => {
@@ -662,7 +678,8 @@ test("main > exit 0 on a good devnet APK; JAVA_HOME/bin leads PATH for the tools
   });
   assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 0);
   assert.match(fake.out(), /Overall: PASS/);
-  assert.equal(calls.length, 3);
+  // aapt2 twice, apksigner, then unzip: the listing, each classes*.dex and the JS bundle.
+  assert.equal(calls.length, 7);
   for (const call of calls) {
     assert.equal(call.childEnv.PATH.split(path.delimiter)[0], "/jdk17/bin");
   }
@@ -716,4 +733,236 @@ test("main > production-dappstore output never contains an environment value", (
   assert.ok(!fake.out().includes(sentinel));
   assert.ok(!fake.err().includes(sentinel));
   assert.match(fake.out(), new RegExp(`${DAPP_STORE_SIGNER_ENV} is not a SHA-256 fingerprint`));
+});
+
+// ---- Mobile Wallet Adapter linkage (#3125) ------------------------------------
+
+test("parseDexEntries > keeps classes*.dex only, never the JS bundle or nested dex", () => {
+  assert.deepEqual(
+    parseDexEntries("AndroidManifest.xml\nclasses.dex\nclasses2.dex\r\nclasses10.dex\nassets/index.android.bundle\nlib/x/classes3.dex\n"),
+    ["classes.dex", "classes2.dex", "classes10.dex"],
+  );
+  assert.deepEqual(parseDexEntries(""), []);
+});
+
+const MWA = "Mobile Wallet Adapter module";
+const BUNDLE = "assets/index.android.bundle";
+const prodDappstore = (mobileWalletAdapter) =>
+  evaluate({
+    profile: "production-dappstore",
+    certsText: signerOutput(DAPPSTORE_SHA256, DAPPSTORE_SHA1),
+    manifestText: manifestXml({ channel: "production-dappstore" }),
+    env: { [DAPP_STORE_SIGNER_ENV]: DAPPSTORE_SHA256 },
+    mobileWalletAdapter,
+  }).rows.find((r) => r.check === MWA);
+const pilot = (mobileWalletAdapter) =>
+  evaluate({
+    profile: "dappstore-pilot",
+    certsText: signerOutput(DAPPSTORE_SHA256, DAPPSTORE_SHA1),
+    manifestText: manifestXml({ channel: "dappstore-pilot" }),
+    env: { [DAPP_STORE_SIGNER_ENV]: DAPPSTORE_SHA256 },
+    mobileWalletAdapter,
+  }).rows.find((r) => r.check === MWA);
+const devnet = (mobileWalletAdapter) => evaluate({ mobileWalletAdapter }).rows.find((r) => r.check === MWA);
+
+test("Mobile Wallet Adapter > production-dappstore never carries it, whatever the JS bundle says", () => {
+  for (const usedByJs of [true, false, undefined]) {
+    const linked = prodDappstore({ linked: true, usedByJs });
+    assert.equal(linked.result, "FAIL");
+    assert.match(linked.detail, /react-native\.config\.js/);
+    assert.equal(prodDappstore({ linked: false, usedByJs }).result, "PASS");
+  }
+});
+
+test("Mobile Wallet Adapter > dappstore-devnet and dappstore-pilot link it exactly when the APK's JS bundle uses it", () => {
+  const verdicts = [
+    { linked: true, usedByJs: true, result: "PASS", detail: "linked (the JS bundle uses it)" },
+    { linked: false, usedByJs: false, result: "PASS", detail: "not linked (this build's JS does not use it)" },
+    {
+      linked: false,
+      usedByJs: true,
+      result: "FAIL",
+      detail: "the JS uses it but the native module is not linked: add the profile to apps/app/react-native.config.js (#3125)",
+    },
+    { linked: true, usedByJs: false, result: "FAIL", detail: "linked but this build's JS never uses it" },
+  ];
+  for (const [profile, laneRow] of [["dappstore-devnet", devnet], ["dappstore-pilot", pilot]]) {
+    for (const { linked, usedByJs, result, detail } of verdicts) {
+      assert.deepEqual(laneRow({ linked, usedByJs }), { check: MWA, result, detail }, `${profile} linked=${linked} usedByJs=${usedByJs}`);
+    }
+  }
+});
+
+test("Mobile Wallet Adapter > an unreadable APK or an unread bundle fails closed; no inspection is SKIPPED", () => {
+  const unreadable = devnet({ linked: null, error: "unzip -Z1 failed: x" });
+  assert.equal(unreadable.result, "FAIL");
+  assert.equal(unreadable.detail, "could not inspect the APK: unzip -Z1 failed: x");
+  assert.equal(prodDappstore({ linked: null, error: "unzip -p classes.dex failed: y" }).result, "FAIL");
+  // A devnet or pilot verdict needs the bundle; a dex result alone is not a pass.
+  for (const laneRow of [devnet, pilot]) {
+    const noBundle = laneRow({ linked: false });
+    assert.equal(noBundle.result, "FAIL");
+    assert.match(noBundle.detail, /JS bundle was not read/);
+  }
+  const skipped = evaluateDappStoreApk({
+    profile: "dappstore-devnet",
+    badging: parseBadging(badging()),
+    certs: parseApksignerCerts(signerOutput(PLAY_UPLOAD, UPLOAD_SHA1)),
+    metaData: parseManifestMetaData(manifestXml()),
+  }).rows.find((r) => r.check === MWA);
+  assert.equal(skipped.result, "SKIPPED");
+});
+
+const unzipped = (calls) => calls.filter((c) => c.command === "unzip").map((c) => c.args.join(" "));
+const mwaLine = (out) => out.split("\n").find((line) => line.startsWith(`| ${MWA} |`));
+const named = (stdout) => ({ status: 0, stdout: `${stdout} ${MOBILE_WALLET_ADAPTER_MARKER}`, stderr: "" });
+const LISTING_WITHOUT_BUNDLE = { status: 0, stdout: "AndroidManifest.xml\nclasses.dex\nclasses2.dex\n", stderr: "" };
+
+test("main > devnet: neither the dex nor the JS bundle names it, so it passes as not linked", () => {
+  const calls = [];
+  const fake = fakeDeps({ outputs: GOOD_DEVNET_OUTPUTS, calls });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 0);
+  assert.equal(mwaLine(fake.out()), `| ${MWA} | PASS | not linked (this build's JS does not use it) |`);
+  assert.deepEqual(unzipped(calls), ["-Z1 a.apk", "-p a.apk classes.dex", "-p a.apk classes2.dex", `-p a.apk ${BUNDLE}`]);
+});
+
+test("main > devnet: linked in any classes*.dex and used by the JS bundle passes; the dex search stops at the first hit", () => {
+  const calls = [];
+  const fake = fakeDeps({
+    outputs: {
+      ...GOOD_DEVNET_OUTPUTS,
+      "unzip -p classes2.dex": named("dex\n035"),
+      [`unzip -p ${BUNDLE}`]: named("Æ\u001f¼\u0003 PlatformConstants"),
+    },
+    calls,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 0);
+  assert.equal(mwaLine(fake.out()), `| ${MWA} | PASS | linked (the JS bundle uses it) |`);
+  assert.deepEqual(unzipped(calls), ["-Z1 a.apk", "-p a.apk classes.dex", "-p a.apk classes2.dex", `-p a.apk ${BUNDLE}`]);
+
+  const firstDex = [];
+  const early = fakeDeps({
+    outputs: {
+      ...GOOD_DEVNET_OUTPUTS,
+      "unzip -p classes.dex": named("dex\n035"),
+      [`unzip -p ${BUNDLE}`]: named("Æ\u001f¼\u0003"),
+    },
+    calls: firstDex,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], early.deps), 0);
+  assert.deepEqual(unzipped(firstDex), ["-Z1 a.apk", "-p a.apk classes.dex", `-p a.apk ${BUNDLE}`]);
+});
+
+test("main > devnet: the JS bundle uses it but no dex links it, so the run fails at react-native.config.js", () => {
+  const fake = fakeDeps({
+    outputs: { ...GOOD_DEVNET_OUTPUTS, [`unzip -p ${BUNDLE}`]: named("Æ\u001f¼\u0003") },
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 1);
+  assert.equal(
+    mwaLine(fake.out()),
+    `| ${MWA} | FAIL | the JS uses it but the native module is not linked: add the profile to apps/app/react-native.config.js (#3125) |`,
+  );
+});
+
+test("main > devnet: a dex links it but the JS bundle never uses it, so the run fails", () => {
+  const fake = fakeDeps({ outputs: { ...GOOD_DEVNET_OUTPUTS, "unzip -p classes.dex": named("dex\n035") } });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 1);
+  assert.equal(mwaLine(fake.out()), `| ${MWA} | FAIL | linked but this build's JS never uses it |`);
+});
+
+const PILOT_OUTPUTS = {
+  ...GOOD_DEVNET_OUTPUTS,
+  "aapt2 xmltree": { status: 0, stdout: manifestXml({ channel: "dappstore-pilot" }), stderr: "" },
+  "apksigner -v": { status: 0, stdout: signerOutput(DAPPSTORE_SHA256, DAPPSTORE_SHA1), stderr: "" },
+};
+
+test("main > dappstore-pilot reads the JS bundle too and fails when the JS uses an unlinked module", () => {
+  const calls = [];
+  const fake = fakeDeps({
+    env: { [DAPP_STORE_SIGNER_ENV]: DAPPSTORE_SHA256 },
+    outputs: { ...PILOT_OUTPUTS, [`unzip -p ${BUNDLE}`]: named("Æ\u001f¼\u0003") },
+    calls,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-pilot"], fake.deps), 1);
+  assert.match(mwaLine(fake.out()), /\| FAIL \| the JS uses it but the native module is not linked/);
+  assert.deepEqual(unzipped(calls), ["-Z1 a.apk", "-p a.apk classes.dex", "-p a.apk classes2.dex", `-p a.apk ${BUNDLE}`]);
+});
+
+test("main > production-dappstore never reads the JS bundle: only the dex decides", () => {
+  const prodOutputs = {
+    ...PILOT_OUTPUTS,
+    "aapt2 xmltree": { status: 0, stdout: manifestXml({ channel: "production-dappstore" }), stderr: "" },
+    // Even a bundle that names the module (or no bundle at all) changes nothing.
+    [`unzip -p ${BUNDLE}`]: named("Æ\u001f¼\u0003"),
+  };
+  const env = { [DAPP_STORE_SIGNER_ENV]: DAPPSTORE_SHA256 };
+  for (const outputs of [prodOutputs, { ...prodOutputs, "unzip -Z1": LISTING_WITHOUT_BUNDLE }]) {
+    const calls = [];
+    const fake = fakeDeps({ env, outputs, calls });
+    assert.equal(main(["--apk", "a.apk", "--profile", "production-dappstore"], fake.deps), 0, fake.out());
+    assert.equal(mwaLine(fake.out()), `| ${MWA} | PASS | not linked (Solana off on this lane, #3125) |`);
+    assert.deepEqual(unzipped(calls), ["-Z1 a.apk", "-p a.apk classes.dex", "-p a.apk classes2.dex"]);
+  }
+  const linked = fakeDeps({ env, outputs: { ...prodOutputs, "unzip -p classes2.dex": named("dex\n035") } });
+  assert.equal(main(["--apk", "a.apk", "--profile", "production-dappstore"], linked.deps), 1);
+  assert.match(mwaLine(linked.out()), /\| FAIL \| linked; this lane lists with Solana off/);
+});
+
+test("main > fail closed: an unzip -Z1 failure is a FAIL row and no entry is read", () => {
+  const calls = [];
+  const fake = fakeDeps({
+    outputs: { ...GOOD_DEVNET_OUTPUTS, "unzip -Z1": { status: 9, stdout: "", stderr: "cannot find zipfile directory" } },
+    calls,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 1);
+  assert.equal(mwaLine(fake.out()), `| ${MWA} | FAIL | could not inspect the APK: unzip -Z1 failed: cannot find zipfile directory |`);
+  assert.deepEqual(unzipped(calls), ["-Z1 a.apk"]);
+});
+
+test("main > fail closed: an unzip -p failure on a dex stops before the JS bundle", () => {
+  const calls = [];
+  const fake = fakeDeps({
+    outputs: {
+      ...GOOD_DEVNET_OUTPUTS,
+      "unzip -p classes2.dex": { status: 11, stdout: "", stderr: "caution: filename not matched:  classes2.dex" },
+    },
+    calls,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 1);
+  assert.equal(
+    mwaLine(fake.out()),
+    `| ${MWA} | FAIL | could not inspect the APK: unzip -p classes2.dex failed: caution: filename not matched:  classes2.dex |`,
+  );
+  assert.deepEqual(unzipped(calls), ["-Z1 a.apk", "-p a.apk classes.dex", "-p a.apk classes2.dex"]);
+});
+
+test("main > fail closed: an unzip -p failure on the JS bundle", () => {
+  const calls = [];
+  const fake = fakeDeps({
+    outputs: { ...GOOD_DEVNET_OUTPUTS, [`unzip -p ${BUNDLE}`]: { status: 2, stdout: "", stderr: "error: invalid compressed data to inflate" } },
+    calls,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], fake.deps), 1);
+  assert.equal(
+    mwaLine(fake.out()),
+    `| ${MWA} | FAIL | could not inspect the APK: unzip -p ${BUNDLE} failed: error: invalid compressed data to inflate |`,
+  );
+  assert.deepEqual(unzipped(calls), ["-Z1 a.apk", "-p a.apk classes.dex", "-p a.apk classes2.dex", `-p a.apk ${BUNDLE}`]);
+});
+
+test("main > fail closed: a devnet APK without a JS bundle or without classes*.dex reads nothing", () => {
+  const noBundleCalls = [];
+  const noBundle = fakeDeps({ outputs: { ...GOOD_DEVNET_OUTPUTS, "unzip -Z1": LISTING_WITHOUT_BUNDLE }, calls: noBundleCalls });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], noBundle.deps), 1);
+  assert.equal(mwaLine(noBundle.out()), `| ${MWA} | FAIL | could not inspect the APK: no ${BUNDLE} in the APK |`);
+  assert.deepEqual(unzipped(noBundleCalls), ["-Z1 a.apk"]);
+
+  const noDexCalls = [];
+  const noDex = fakeDeps({
+    outputs: { ...GOOD_DEVNET_OUTPUTS, "unzip -Z1": { status: 0, stdout: `AndroidManifest.xml\n${BUNDLE}\n`, stderr: "" } },
+    calls: noDexCalls,
+  });
+  assert.equal(main(["--apk", "a.apk", "--profile", "dappstore-devnet"], noDex.deps), 1);
+  assert.equal(mwaLine(noDex.out()), `| ${MWA} | FAIL | could not inspect the APK: no classes*.dex in the APK |`);
+  assert.deepEqual(unzipped(noDexCalls), ["-Z1 a.apk"]);
 });

@@ -134,8 +134,12 @@ adb -s "$DEV" shell dumpsys package co.gogocash.app \
 locales limited to en/th/vi, arm64-v8a only, none of `INSTALL_PACKAGES` /
 `REQUEST_INSTALL_PACKAGES` / `PACKAGE_USAGE_STATS` / `com.solanamobile.seedvault.*`,
 signature verifies, a single signer equal to the profile key, the signer is not
-the Play App Signing key, expo-updates is enabled with check-on-launch `NEVER`, and
-the baked channel equals the profile. `pkgFlags` must not contain `DEBUGGABLE`.
+the Play App Signing key, expo-updates is enabled with check-on-launch `NEVER`,
+the baked channel equals the profile, and the Mobile Wallet Adapter native module
+is linked only where it should be (#3125): never in `production-dappstore`, and in
+`dappstore-devnet` and `dappstore-pilot` exactly when the APK's own JS bundle
+(`assets/index.android.bundle`) uses it, so an APK built before the dependency
+passes as not linked. `pkgFlags` must not contain `DEBUGGABLE`.
 
 ### 1.3 Signer and badging of what is actually installed
 
