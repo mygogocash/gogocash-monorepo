@@ -1,0 +1,210 @@
+# D0 census runbook (#3029)
+
+The D0 census reads one mongodump archive and reports its namespaces, shapes,
+edge cases, ids, dates, money rules and writer map, then emits one live data
+contract per namespace ([zero-loss plan §3](./zero-loss-plan.md#3-stage-d0-census-and-data-contracts-counts-and-shapes-only--2--3-ew)).
+Its outputs hold only namespaces, normalised paths, BSON type names, counts
+and HMAC ids under a per-run key that is never written anywhere
+([§14.1](./zero-loss-plan.md#141-output-contract)).
+
+**Status.** The engine is proven on the synthetic fixture only
+(`scripts/migration/test/fixtures/synthetic-archive-writer.mjs`). It has never
+read a real archive. It must not run on one until the G1 (#3031), G2 (#2785)
+and [decision 1](./zero-loss-plan.md#decision-1) (#3036) ledger entries exist
+([§2.1](./zero-loss-plan.md#21-gates), [§2.2](./zero-loss-plan.md#22-migration-ledger)).
+
+## What it reports
+
+| Scan                       | Module                                     | Output                             |
+| -------------------------- | ------------------------------------------ | ---------------------------------- |
+| 1 Namespaces               | `lib/namespaces.mjs`                       | `namespaces` section               |
+| 2 Keys                     | `lib/key-census.mjs`                       | `keys` section                     |
+| 3 BSON edges               | `lib/edge-census.mjs`                      | `edges` section                    |
+| 4 Ids, 5 Dates             | `lib/id-date-census.mjs`                   | `ids` and `dates` sections         |
+| 6 Uniqueness, 7 References | `lib/uniqueness.mjs`, `lib/references.mjs` | their own sections                 |
+| 8 Money                    | `lib/money-rules.mjs`                      | `money` section                    |
+| 10 Writer map              | `lib/writer-map.mjs`                       | `writer_map` section               |
+| Contracts                  | `lib/contracts.mjs`                        | `contracts/<db>.<collection>.json` |
+
+Path segments are value-free by construction. In a collection with a code
+contract (`packages/db/contracts/code`), a name is printed only when the
+contract declares it at that parent path; every other name becomes
+`<key:undeclared>`, children of a declared Mixed path are `<map>`, and more
+than `MAP_THRESHOLD` distinct undeclared names at one level fold into `<map>`.
+Collections without a contract fall back to value-like normalisation
+(`<key:digits>`, `<key:opaque>` and the like). The edge census also counts
+collisions across documents under each final parent path:
+`level_case_collisions`, `level_suffix_collisions`,
+`level_truncation_collisions` and `level_names_unchecked`.
+
+Scan 9 (sizes) and the mongod-side counts (`validate`, `dbHash`, hinted
+indexed counts, and the index half of scan 8) need the restored mongod and
+come in a later slice.
+
+### Money rules (scan 8)
+
+The field list is the committed inventory,
+`apps/api/scripts/money-field-inventory.ts`. The rules are those of
+`npm run audit:money-precision`, ported from decoded values onto raw BSON,
+with one change: the audit's tolerance test is replaced by plan I3's
+exactness test from `@gogocash/money`. A value is `not_exact_at_scale` when
+its shortest round-trip decimal has more fraction digits than its asset
+scale, so `0.1 + 0.2` THB is counted, in the `<= 1e-7` residue bucket.
+
+Per inventory field and namespace the census counts rows (one per document,
+or one per array element for a `$[]` field), the BSON type split, `missing`,
+`null`, `other`, `nan`, `infinity`, `negative_zero`, `negative`, `zero`,
+`numeric_string`, `non_canonical_numeric_string`, `not_exact_at_scale`,
+residue buckets (`le_1e_7`, `le_1e_6`, `gt_1e_6`; doubles only),
+`beyond_safe_integer`, `exceeds_numeric_78` (on-chain base units only), the
+value scale of each finite value, and per-currency rows for by-field scales.
+A missing or unrecognised currency, and every finite Decimal128, is counted
+in `scale_unchecked` instead of being judged against a guessed scale. The
+module header in `lib/money-rules.mjs` defines every counter.
+
+### Writer map (scan 10)
+
+The writer map lists, per collection, the files that the committed code
+contracts (`packages/db/contracts/code`) say **reach** it: the schema file
+whose `createForClass` defines its model, and every file that opens it raw,
+including constant-named sites such as `RATE_LIMIT_HITS_COLLECTION`. It is
+"reachable from", not "writes": a code ref proves that a file names the
+collection, not that it writes to it, and an injected model reaches the
+collection from files no ref lists. The section carries
+`basis: reachable-from-code-refs` to say so. Boot seeders, R2-deleting jobs
+and side-effect jobs are not separated out, because the code contracts do not
+record them.
+
+It also reconciles the archive: each namespace outside the system databases
+is `code-known`, `view` or `unknown`, and each code collection is `observed`
+or `code-only`.
+
+### Live contracts
+
+`lib/contracts.mjs` builds one contract per namespace outside the system
+databases (views excepted) from the value-free census result and the code
+contracts, and validates each with `validateContract` from `@gogocash/db`:
+
+- `namespace.db` and `namespace.collection` come from the archive, and
+  `source` is `preview` or `live`;
+- observed paths carry `observed_types` and presence counts from the key
+  census; declared paths the census never saw stay, with `source: "code"`,
+  `observed_types: {}` and `presence: null`;
+- code refs, options, indexes, declared types, money scales and constraints
+  come from the code contract. Indexes keep `source: "code"` until the index
+  half of scan 8 reads the live ones;
+- every disposition is `unknown`: D0 decides them.
+
+`mongo_enforced` is filled only where the census knows it. Without a
+validator, Mongo enforces none of `required`, `enum`, `min`, `max` and
+`match`, so they are `no`. With a validator they are `unknown`, which the
+schema refuses for a live contract, so a live run fails closed until someone
+evaluates the validator.
+
+## Run it on the synthetic fixture
+
+```sh
+node scripts/migration/census.mjs --fixture --source preview --out /tmp/census-fixture
+npm run test:migration-scripts
+```
+
+`--source` is required and is `preview` or `live`: it is the `source` of
+every emitted contract, so the operator states which data the run read.
+
+`--out` must be outside the repository and all of its worktrees, and its
+parent must exist. It must be new, or an empty directory that is not a
+symbolic link. The census creates it (or opens it without following a link)
+with mode 700 before it reads anything, then checks its real path again.
+Before every write it checks that the directory is still the same one (same
+device and inode, same real path, still outside the repository) and stops
+with `OUT_CHANGED` or `OUT_INSIDE_REPOSITORY` if not. It writes, each with
+mode 600 and never over an existing file:
+
+- `census.json` and `census.md`, the value-free report;
+- `contracts/<db>.<collection>.json`, one live contract per namespace, each
+  checked with `validateContract` before anything is written.
+
+`--check-args` checks the arguments and `--out` the same way, but creates,
+reads and writes nothing; the workflow uses it before it fetches an archive.
+
+Exit 0 means written with no blockers, 3 written with blockers (the fixture
+trips two on purpose), 1 a failure (the archive, the census or a contract
+check), 2 a usage error or a refused `--out`. The blockers are the seven
+counters in `census.json`'s `blockers` object: `malformed_documents`,
+`unexpected_nonempty_databases`, `namespaces_without_metadata`,
+`unknown_namespace_types`, `unique_checks_not_evaluated`,
+`unique_checks_with_parallel_arrays` and `type_index_checks_not_evaluated`.
+
+## Run it on an archive (after the gates)
+
+Only the founder or Automation dispatches
+`.depot/workflows/migration-census.yml`, from `main`, with:
+
+- `archive_key`: the exact R2 key of a post-purge archive;
+- `main_sha`: the main commit to run from;
+- `ledger_ack`: exactly `G1 G2 decision-1 ledgered`.
+
+### Ledger entries the workflow requires
+
+The typed `ledger_ack` is the second factor. The first is the ledger itself:
+at `main_sha`, `node scripts/check-migration-ledger.mjs` must pass (every
+entry signed with the founder's registered key, see
+[ledger/README.md](./ledger/README.md)), and there must be a signed entry with
+`result: PASS` for each of these step ids:
+
+| Gate                                    | `step_id`                      |
+| --------------------------------------- | ------------------------------ |
+| G1, processor and transfer update       | `g1-processor-transfer-update` |
+| G2, #2785 actions 1 to 5 and protection | `g2-branch-protection`         |
+| Decision 1, D0 timing                   | `decision-1-d0-timing`         |
+
+A missing, unsigned or non-PASS entry stops the job before anything is
+installed or fetched. The ids are pinned in the workflow's `LEDGER_STEP_IDS`
+and in `scripts/ci-workflows.test.mjs`; record each gate under exactly that
+id.
+
+### Order
+
+The workflow is dispatch-only and follows the
+[§2.3 controls](./zero-loss-plan.md#23-where-things-run-control-surfaces), in
+this order:
+
+1. It checks the inputs, with no secret in reach.
+2. It checks out `main_sha` and proves that commit is on main. `setup-node`
+   runs with `package-manager-cache: false`, so no npm cache is restored or
+   saved.
+3. It runs the `check:hidden-code:branches` and `check:provenance` tripwires
+   with node alone.
+4. It requires the signed G1, G2 and decision-1 ledger entries above, with
+   node alone.
+5. It installs only the census's dependency closure (`bson`, `ajv` and the
+   four packages `ajv` needs) with `npm ci --ignore-scripts`, before any
+   archive is on disk, and fails if anything else was installed.
+6. It runs the pinned `census.mjs --check-args` with exactly the arguments of
+   the census run (`--source` comes from `CENSUS_SOURCE`, `live`), so an
+   invocation the census would refuse never fetches production bytes.
+7. It fetches the archive and its checksum. This is the only step that sees
+   `MONGO_BACKUP_R2_*`.
+8. It reads the archive prelude's `server_version` and picks the mongod image
+   from a digest map. Only 8.0.28 is mapped; any other version fails closed.
+9. It starts mongod with `--setParameter ttlMonitorEnabled=false`, runs
+   `docker network disconnect bridge`, asserts the TTL monitor is off with
+   `getParameter`, and restores the archive. The restore log is never printed,
+   because it can quote document values.
+10. It runs the census with `--source live`, writes a counts-only step summary
+    and uploads the outputs (the report and the contracts) as a run artifact
+    kept for 7 days.
+11. It always runs `docker rm -f -v` and shreds the archive.
+
+## Outputs stay out of git
+
+As for the other read-only scripts in [README.md](./README.md), the outputs
+stay out of the repository until a ledgered founder decision allows
+committing value-free contracts with counts under `packages/db/contracts`.
+Plan §3 expects that commit; this runbook does not authorise it.
+
+## Open decisions
+
+- Custody of the per-run HMAC key, or a recompute path, so that `ops-run`
+  can act on duplicate and orphan tickets.
+- The ledgered decision to commit live contracts with presence counts.
