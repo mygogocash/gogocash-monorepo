@@ -62,6 +62,20 @@ export function tapCountText(tracking: MissingOrderPartnerTracking): string {
 }
 
 /**
+ * #3096 — "2 failed Shopee taps". A count from a failed-tap read that hit its
+ * cap is a lower bound and reads "2+ failed Shopee taps".
+ */
+export function failedTapCountText(
+  tracking: MissingOrderPartnerTracking,
+  shop?: string,
+): string {
+  const failed = tracking.failedTapCount ?? 0;
+  const capped = tracking.failedTapCountCapped === true;
+  const noun = shop ? `failed ${shop} tap` : "failed tap";
+  return `${failed}${capped ? "+" : ""} ${noun}${failed === 1 && !capped ? "" : "s"}`;
+}
+
+/**
  * #3096 — "2 failed taps · last 17/09/2026 21:40". Null when the API sent no
  * failed-tap count (not read), so the row is hidden rather than showing 0.
  */
@@ -70,8 +84,8 @@ export function failedTapText(
 ): string | null {
   const failed = tracking.failedTapCount;
   if (failed == null) return null;
-  if (failed === 0) return "0";
-  const head = `${failed} failed tap${failed === 1 ? "" : "s"}`;
+  if (failed === 0) return tracking.failedTapCountCapped ? "0+" : "0";
+  const head = failedTapCountText(tracking);
   return tracking.lastFailedTapAt
     ? `${head} · last ${formatDateTime(tracking.lastFailedTapAt, { seconds: false })}`
     : head;
@@ -88,7 +102,11 @@ function plainFailureReason(code: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The failure codes in plain words (the same wording as the ops email). */
+/**
+ * The failure codes in plain words. Matches the 06:00 ops email's reason
+ * wording except for HTTP codes: `HTTP_502` reads "HTTP 502" here, where the
+ * email shows "Http 502".
+ */
 export function failureReasonText(
   codes: readonly string[] | undefined,
 ): string | null {

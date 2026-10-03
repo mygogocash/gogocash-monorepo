@@ -100,6 +100,29 @@ describe("PartnerTrackingFrame failed taps", () => {
     expect(frame).not.toHaveTextContent("will most likely reject");
   });
 
+  it("given failed taps from a read that hit its cap > says at least that many in the row and the notice", () => {
+    const frame = renderFrame({
+      ...nothingKnown,
+      ...failed,
+      failedTapCountCapped: true,
+    });
+
+    expect(frame).toHaveTextContent("2+ failed taps · last");
+    expect(frame).toHaveTextContent(
+      "At least this many: older failed taps were not all read",
+    );
+    expect(frame).toHaveTextContent(
+      "2+ failed Shopee taps in the programme's tracking window before this purchase",
+    );
+  });
+
+  it("given an exact failed-tap count > shows no lower-bound note", () => {
+    const frame = renderFrame({ ...nothingKnown, ...failed });
+
+    expect(frame).not.toHaveTextContent("2+");
+    expect(frame).not.toHaveTextContent("At least this many");
+  });
+
   it("given failed taps and the customer's pick > warns about the failed link and still offers the pack to send", () => {
     const frame = renderFrame({ ...noTap, ...failed });
 

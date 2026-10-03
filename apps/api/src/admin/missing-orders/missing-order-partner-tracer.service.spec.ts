@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { TRACKING_TAP_MEMBER_OFFER_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
+
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
 
 const USER_ID = new Types.ObjectId('507f1f77bcf86cd799439011');
@@ -30,7 +32,14 @@ const LAZADA = {
 
 function chain(result: unknown) {
   const query: Record<string, jest.Mock> = {};
-  for (const method of ['select', 'sort', 'limit', 'maxTimeMS', 'lean']) {
+  for (const method of [
+    'select',
+    'sort',
+    'limit',
+    'maxTimeMS',
+    'hint',
+    'lean',
+  ]) {
     query[method] = jest.fn().mockReturnValue(query);
   }
   query.exec = jest.fn().mockResolvedValue(result);
@@ -46,7 +55,15 @@ function makeTracer({
 } = {}) {
   const offerModel = {
     findById: jest.fn().mockReturnValue(chain(claimOffer)),
-    find: jest.fn().mockReturnValue(chain(offers)),
+    // Resolves offers the way Mongo would: only the ids the tracer asked for,
+    // so an id left out of the lookup leaves its tap unmatched.
+    find: jest.fn((filter: { offer_id?: { $in?: unknown } }) => {
+      const ids = filter?.offer_id?.$in;
+      if (!Array.isArray(ids)) {
+        throw new Error(`unexpected offer query ${JSON.stringify(filter)}`);
+      }
+      return chain(offers.filter((offer) => ids.includes(offer.offer_id)));
+    }),
   };
   const deeplinkModel = { find: jest.fn().mockReturnValue(chain(deeplinks)) };
   const activationModel = {
@@ -260,7 +277,7 @@ describe('MissingOrderPartnerTracer.traceClaim failed taps', () => {
   });
 
   it('given only a failed Shopee tap the day before the purchase > then found stays false and the claim carries the failed count, time and code', async () => {
-    const { tracer, trackingTapModel } = makeTracer({
+    const { tracer, trackingTapModel, offerModel } = makeTracer({
       failedTaps: [failedTap()],
     });
 
@@ -274,6 +291,10 @@ describe('MissingOrderPartnerTracer.traceClaim failed taps', () => {
         $lt: new Date('2026-09-18T17:00:00.000Z'),
       },
     });
+    // The failed tap's offer is resolved even with no successful tap.
+    expect(offerModel.find).toHaveBeenCalledWith({
+      offer_id: { $in: [5031] },
+    });
     expect(result).toMatchObject({
       found: false,
       partnerFrom: 'customer_pick',
@@ -283,9 +304,68 @@ describe('MissingOrderPartnerTracer.traceClaim failed taps', () => {
       lastFailedTapAt: '2026-09-17T14:40:00.000Z',
       failureCodes: ['OFFER_NOT_AVAILABLE'],
     });
+    expect(result).not.toHaveProperty('failedTapCountCapped');
   });
 
-  it('given failed taps on another shop, outside the window or with no offer > then none of them count', async () => {
+  it('given a failed-tap read > then it is newest first, capped, time-boxed and pinned to the member index', async () => {
+    const { tracer, trackingTapModel } = makeTracer({
+      failedTaps: [failedTap()],
+    });
+
+    await tracer.traceClaim(CLAIM);
+
+    const query = trackingTapModel.find.mock.results[0]?.value as Record<
+      string,
+      jest.Mock
+    >;
+    expect(query.sort).toHaveBeenCalledWith({ occurred_at: -1 });
+    expect(query.limit).toHaveBeenCalledWith(200);
+    expect(query.maxTimeMS).toHaveBeenCalledWith(2_000);
+    expect(query.hint).toHaveBeenCalledWith(
+      TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+    );
+  });
+
+  it('given a member whose failed taps fill the read cap > then the same-shop count is flagged as a lower bound', async () => {
+    const otherShop = Array.from({ length: 198 }, (_, index) =>
+      failedTap({
+        offer_id: 800,
+        occurred_at: new Date(Date.UTC(2026, 8, 17, 12, 0, 0) - index * 1_000),
+      }),
+    );
+    const { tracer } = makeTracer({
+      failedTaps: [
+        failedTap({ occurred_at: new Date('2026-09-17T14:40:00.000Z') }),
+        ...otherShop,
+        failedTap({ occurred_at: new Date('2026-09-01T03:00:00.000Z') }),
+      ],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result).toMatchObject({
+      found: false,
+      failedTapCount: 2,
+      failedTapCountCapped: true,
+      lastFailedTapAt: '2026-09-17T14:40:00.000Z',
+    });
+  });
+
+  it('given one row fewer than the read cap > then the count is exact and carries no flag', async () => {
+    const otherShop = Array.from({ length: 198 }, () =>
+      failedTap({ offer_id: 800 }),
+    );
+    const { tracer } = makeTracer({
+      failedTaps: [failedTap(), ...otherShop],
+    });
+
+    const result = await tracer.traceClaim(CLAIM);
+
+    expect(result.failedTapCount).toBe(1);
+    expect(result).not.toHaveProperty('failedTapCountCapped');
+  });
+
+  it('given failed taps on another shop, outside the window, with no offer or with an offer that no longer resolves > then none of them count', async () => {
     const { tracer } = makeTracer({
       failedTaps: [
         failedTap({ offer_id: 800 }),
@@ -295,6 +375,9 @@ describe('MissingOrderPartnerTracer.traceClaim failed taps', () => {
           offer_id: undefined,
           failure_code: 'MINT_IDENTITY_INVALID',
         }),
+        // A deleted offer, or one whose partner no longer matches its source.
+        failedTap({ offer_id: 4242 }),
+        failedTap({ partner: 'optimise' }),
       ],
     });
 

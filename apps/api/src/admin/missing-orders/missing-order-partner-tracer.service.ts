@@ -8,7 +8,10 @@ import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
-import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import {
+  TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
+  TrackingTap,
+} from 'src/tracking-tap/schemas/tracking-tap.schema';
 
 import {
   claimTapWindow,
@@ -60,9 +63,16 @@ interface FailedTapRow {
 }
 
 /**
- * #3096 — bounds on the failed-tap read, one per claim on the list. It rides
- * the `{user_id, offer_id, occurred_at}` member index; the cap keeps a member
- * with a burst of failures from slowing the whole list.
+ * #3096 — bounds on the failed-tap read, one per claim on the list. It is
+ * pinned to the `{user_id, offer_id, occurred_at}` member index, so the
+ * planner never scans every member's failures through the
+ * `{result, occurred_at}` index. That index is partial (rows with a
+ * `user_id`), and a hinted partial index returns only the rows it holds, so
+ * the read must keep its `user_id` equality (proven against a real planner in
+ * missing-order-partner-tracer.mongo.spec.ts). The cap keeps a member with a
+ * burst of failures from slowing the whole list; it applies before the
+ * same-shop filter, so a read that fills the cap marks the count as a lower
+ * bound (`failedTapCountCapped`).
  */
 const FAILED_TAP_READ_LIMIT = 200;
 const FAILED_TAP_READ_MAX_TIME_MS = 2_000;
@@ -80,7 +90,11 @@ const OFFER_FIELDS =
  *
  * #3096 — also counts the customer's FAILED Shop Now taps on the same shop in
  * the same window (`tracking_taps`), so admin can tell a customer whose link
- * failed from one who never tapped. Failed taps never make `found` true.
+ * failed from one who never tapped. Failed taps never make `found` true. A
+ * failed tap counts only when its offer resolves: rows with no `offer_id`
+ * (the tap failed before an offer was known) and rows whose offer is gone or
+ * whose partner no longer matches the offer's source are left out, because
+ * nothing ties them to the claimed shop.
  */
 @Injectable()
 export class MissingOrderPartnerTracer {
@@ -192,14 +206,21 @@ export class MissingOrderPartnerTracer {
       });
     }
     // An unreadable failed-tap record leaves the fields out: "not known",
-    // never a zero admin would read as "the customer did not try".
+    // never a zero admin would read as "the customer did not try". A read
+    // that filled the cap may have missed older same-shop failures.
     const withFailed = (
       tracking: MissingOrderPartnerTracking,
       failed: readonly ClaimFailedTap[],
     ): MissingOrderPartnerTracking =>
       failedRows === null
         ? tracking
-        : { ...tracking, ...summariseFailedTaps(failed) };
+        : {
+            ...tracking,
+            ...summariseFailedTaps(failed),
+            ...(failedRows.length >= FAILED_TAP_READ_LIMIT
+              ? { failedTapCountCapped: true }
+              : {}),
+          };
     if (rawTaps.length === 0 && rawFailed.length === 0) {
       return withFailed(resolvePartnerTracking([]), []);
     }
@@ -264,6 +285,7 @@ export class MissingOrderPartnerTracer {
         .sort({ occurred_at: -1 })
         .limit(FAILED_TAP_READ_LIMIT)
         .maxTimeMS(FAILED_TAP_READ_MAX_TIME_MS)
+        .hint(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX)
         .lean()
         .exec()) as FailedTapRow[];
     } catch (error) {

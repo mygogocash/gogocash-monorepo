@@ -14,6 +14,7 @@ import { formatMoney } from "@/lib/currencyFormat";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 
 import {
+  failedTapCountText,
   failedTapText,
   failureReasonText,
   partnerOfferLabel,
@@ -102,6 +103,11 @@ function TrackingFacts({
           >
             {failedText}
           </dd>
+          {tracking.failedTapCountCapped ? (
+            <dd className={CAPTION_CLASS}>
+              At least this many: older failed taps were not all read
+            </dd>
+          ) : null}
           {failedReasons ? (
             <dd className={CAPTION_CLASS}>{failedReasons}</dd>
           ) : null}
@@ -139,15 +145,14 @@ function FailedTapNotice({
   tracking: MissingOrderPartnerTracking;
 }) {
   const reasons = failureReasonText(tracking.failureCodes);
-  const failed = tracking.failedTapCount ?? 0;
   return (
     <div className="text-head-sm-desc mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 dark:border-red-900/60 dark:bg-red-900/20 dark:text-red-300">
       <p className="font-semibold">
         The customer tapped Shop Now but the link failed.
       </p>
       <p className="mt-1">
-        {failed} failed {shop} tap{failed === 1 ? "" : "s"} in the
-        programme&apos;s tracking window before this purchase
+        {failedTapCountText(tracking, shop)} in the programme&apos;s tracking
+        window before this purchase
         {reasons ? ` (${reasons})` : ""}. No tracking link was made, so the
         partner has no click to match this purchase to.
       </p>

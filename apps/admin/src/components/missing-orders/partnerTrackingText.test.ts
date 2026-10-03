@@ -6,6 +6,7 @@ import { formatDateTime } from "@/lib/dateFormat";
 
 import {
   claimStatusLabel,
+  failedTapCountText,
   failedTapText,
   failureReasonText,
   partnerOfferLabel,
@@ -210,6 +211,42 @@ describe("failedTapText", () => {
     ).toBe(
       `2 failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
     );
+  });
+
+  it("given a read that hit its cap > then marks every count as a lower bound", () => {
+    const capped = { ...FOUND, failedTapCountCapped: true };
+    expect(
+      failedTapText({ ...capped, failedTapCount: 2, lastFailedTapAt }),
+    ).toBe(
+      `2+ failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
+    );
+    expect(
+      failedTapText({ ...capped, failedTapCount: 1, lastFailedTapAt }),
+    ).toBe(
+      `1+ failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
+    );
+    expect(
+      failedTapText({
+        ...capped,
+        failedTapCount: 0,
+        lastFailedTapAt: null,
+        failureCodes: [],
+      }),
+    ).toBe("0+");
+  });
+});
+
+describe("failedTapCountText", () => {
+  it("given a shop > then names it between the count and taps", () => {
+    expect(failedTapCountText({ ...FOUND, failedTapCount: 1 }, "Shopee")).toBe(
+      "1 failed Shopee tap",
+    );
+    expect(
+      failedTapCountText(
+        { ...FOUND, failedTapCount: 2, failedTapCountCapped: true },
+        "Shopee",
+      ),
+    ).toBe("2+ failed Shopee taps");
   });
 });
 
