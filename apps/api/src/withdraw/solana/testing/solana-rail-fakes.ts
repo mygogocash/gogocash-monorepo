@@ -475,7 +475,7 @@ function leaseLive(row: SolanaClaimRow, now: Date): boolean {
 /** CAS semantics of `SolanaLedgerTransitions`, in memory. */
 export class InMemorySolanaLedger implements SolanaClaimLedger {
   readonly rows = new Map<string, SolanaClaimRow>();
-  readonly audits: { id: string; transition: string }[] = [];
+  readonly audits: { id: string; transition: string; actor: string }[] = [];
   /** Next `persistAttempt` outcomes, consumed in order. */
   readonly persistScript: ('lost' | 'throw')[] = [];
 
@@ -542,6 +542,11 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
       )
       .slice(0, input.limit)
       .map(clone);
+  }
+
+  async findClaim(id: Types.ObjectId) {
+    const row = this.row(id);
+    return row && row.method === 'solana_usdc' ? clone(row) : null;
   }
 
   async lease(input: { id: Types.ObjectId; owner: string; now: Date }) {
@@ -771,9 +776,11 @@ export class InMemorySolanaLedger implements SolanaClaimLedger {
     });
     this.clearLease(row);
     delete row.solana_hold_reason;
+    if (input.from === 'needs_review') delete row.solana_review_reason;
     this.audits.push({
       id: String(row._id),
       transition: input.from === 'submitted' ? 'T9' : 'T12',
+      actor: input.actor,
     });
     this.events.push('ledger:finalize');
     return { applied: true, row: clone(row) };

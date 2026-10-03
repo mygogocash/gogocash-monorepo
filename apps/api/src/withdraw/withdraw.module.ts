@@ -106,7 +106,6 @@ import {
   SOLANA_SENDER_KICK,
   SOLANA_WITHDRAW_RUNTIME,
   SolanaWithdrawService,
-  type SolanaSenderKick,
   type SolanaWithdrawRuntime,
 } from './solana/solana-withdraw.service';
 import {
@@ -132,13 +131,15 @@ import {
   SOLANA_SIGNER_SOURCE,
   solanaSignerFromEnv,
 } from './solana/solana-signer';
+import { SOLANA_RECEIPT_FINALIZE_HOOK } from './solana/solana-receipt-finalize-hook';
+import { SolanaWatcherCron } from './solana/solana-watcher.cron';
 import {
-  SOLANA_WATCHER_SIGNALS,
-  SolanaWatcherSignalsReader,
-} from './solana/solana-watcher-signals';
+  SOLANA_WATCHER_READINESS,
+  SolanaWatcherReadinessService,
+} from './solana/solana-watcher-readiness';
+import { SolanaWatcherService } from './solana/solana-watcher.service';
+import { SolanaWatcherStore } from './solana/solana-watcher-store';
 
-/** Until the sender (#2989) provides the in-process kick, it is a no-op. */
-const NO_SENDER_KICK: SolanaSenderKick = { kick: () => undefined };
 const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
   now: () => Date.now(),
   fxFetch: (url, init) => globalThis.fetch(url, init),
@@ -212,8 +213,9 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
       { name: SolanaWalletBinding.name, schema: SolanaWalletBindingSchema },
       { name: SolanaAtaSponsorship.name, schema: SolanaAtaSponsorshipSchema },
       { name: SolanaAllowlistEntry.name, schema: SolanaAllowlistEntrySchema },
-      // #2989 — read-only here: the sender holds until the watcher's baseline
-      // (`_id: 'watcher'`) exists. SolanaRailModule owns the latch writes.
+      // #2990 — the watcher document (`_id: 'watcher'`): the watcher writes
+      // its baseline and observation, and the sender holds until the
+      // baseline exists. SolanaRailModule owns the latch writes.
       { name: SolanaRailState.name, schema: SolanaRailStateSchema },
     ]),
   ],
@@ -242,7 +244,9 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
       provide: SOLANA_WITHDRAW_RUNTIME,
       useValue: SOLANA_WITHDRAW_RUNTIME_DEFAULT,
     },
-    { provide: SOLANA_SENDER_KICK, useValue: NO_SENDER_KICK },
+    // §7.1 step 10: member intake kicks the sender after its commit. The
+    // sender's kick is a no-op on a service that does not own the crons.
+    { provide: SOLANA_SENDER_KICK, useExisting: SolanaSenderService },
     // Read per call: the cluster decides the allowlist mode (§7.6).
     {
       provide: SOLANA_ADMIN_RAIL_CONTEXT,
@@ -250,17 +254,29 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
     },
     // #2989 — the Solana sender and finalized-receipt reconciler (contract v0
     // §9.1, §9.2). Off by default: with no SOLANA_* env each tick returns
-    // before any read or network call, and both run only on the cron owner.
+    // before any read or network call, and all three loops run only on the
+    // cron owner.
     SolanaLedgerTransitions,
     SolanaLoopGate,
     SolanaRailAlerts,
     SolanaSenderService,
     SolanaReconcilerService,
     SolanaRailCron,
-    SolanaWatcherSignalsReader,
+    // #2990 — the receipt watcher (§9.3, 60 s, cron owner only), its store,
+    // and the readiness the sender gates on (baseline exists, heartbeat at
+    // most 300 s old, D-W6). Its T12 runs the reconciler's read path and
+    // the one paid transaction in solana-ledger-transitions.ts.
+    SolanaWatcherStore,
+    SolanaWatcherService,
+    SolanaWatcherCron,
+    SolanaWatcherReadinessService,
     {
-      provide: SOLANA_WATCHER_SIGNALS,
-      useExisting: SolanaWatcherSignalsReader,
+      provide: SOLANA_WATCHER_READINESS,
+      useExisting: SolanaWatcherReadinessService,
+    },
+    {
+      provide: SOLANA_RECEIPT_FINALIZE_HOOK,
+      useExisting: SolanaReconcilerService,
     },
     SolanaSendMemberChecksService,
     {

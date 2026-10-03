@@ -376,14 +376,24 @@ function parsePayoutAmount(value: unknown): bigint {
 }
 
 /**
+ * A stored u64 (§3.2 vault counters) or slot: a canonical decimal string no
+ * larger than `max`, else null. A value the chain cannot hold is corrupt,
+ * never a bigger counter (the sender's watcher gate relies on it, #2989).
+ */
+function parseBoundedUint(value: unknown, max: bigint): bigint | null {
+  const parsed = parseSolanaUint(value);
+  return parsed !== null && parsed <= max ? parsed : null;
+}
+
+/**
  * Strict: a baseline, checkpoint or expected config is either complete and
  * well formed or absent. Part of one is a corrupt document, never "absent".
  */
 function parseWatcherDoc(doc: WatcherDoc): SolanaWatcherState {
   const invalid = () => new SolanaWatcherDataError('watcher_state_invalid');
 
-  const claimCount = parseSolanaUint(doc.baseline_claim_count);
-  const totalClaimed = parseSolanaUint(doc.baseline_total_claimed);
+  const claimCount = parseBoundedUint(doc.baseline_claim_count, U64_MAX);
+  const totalClaimed = parseBoundedUint(doc.baseline_total_claimed, U64_MAX);
   const hasBaseline =
     doc.baseline_claim_count !== undefined ||
     doc.baseline_total_claimed !== undefined;
@@ -407,9 +417,10 @@ function parseWatcherDoc(doc: WatcherDoc): SolanaWatcherState {
 
   let checkpoint: SolanaWatcherCheckpointValue | null = null;
   if (doc.checkpoint) {
-    const slot = parseSolanaUint(doc.checkpoint.slot);
-    const count = parseSolanaUint(doc.checkpoint.claim_count);
-    const total = parseSolanaUint(doc.checkpoint.total_claimed);
+    // The checkpoint slot is sent back as `minContextSlot` (a JSON number).
+    const slot = parseBoundedUint(doc.checkpoint.slot, SLOT_MAX);
+    const count = parseBoundedUint(doc.checkpoint.claim_count, U64_MAX);
+    const total = parseBoundedUint(doc.checkpoint.total_claimed, U64_MAX);
     const at = validDate(doc.checkpoint.at);
     if (slot === null || count === null || total === null || at === null) {
       throw invalid();

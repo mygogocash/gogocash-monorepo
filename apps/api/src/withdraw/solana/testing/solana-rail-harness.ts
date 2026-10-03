@@ -105,9 +105,12 @@ export function railHarness(
     isHalted: jest.fn(async () => options.halted ?? false),
     recordCause: jest.fn(async () => ({ recorded: true, first: true })),
   };
+  // SOLANA_WATCHER_READINESS (#2990), as the sender's gate reads it.
   const watcher = {
-    hasBaseline: jest.fn(async () => options.watcherBaseline ?? true),
-    isHeartbeatFresh: jest.fn(async () => options.watcherFresh ?? true),
+    watcherBaselineExists: jest.fn(async () => options.watcherBaseline ?? true),
+    isWatcherHeartbeatFresh: jest.fn(
+      async (_now?: Date) => options.watcherFresh ?? true,
+    ),
   };
   const rpcFactory = jest.fn(() => chain);
   const gate = new SolanaLoopGate(

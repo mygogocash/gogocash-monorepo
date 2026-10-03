@@ -1,5 +1,3 @@
-import { Injectable, Logger } from '@nestjs/common';
-
 /** Injection token of the hook the watcher finalizes matched receipts through. */
 export const SOLANA_RECEIPT_FINALIZE_HOOK = 'SOLANA_RECEIPT_FINALIZE_HOOK';
 
@@ -22,39 +20,21 @@ export interface SolanaReceiptFinalizeRequest {
 
 /**
  * `finalized`: the row moved to `finalized`. `unchanged`: the hook's own
- * checks or its compare-and-set did not move it (for example a lost race).
- * `deferred`: no ledger transition is wired yet.
+ * gates, re-read or checks, or its compare-and-set, did not move it (for
+ * example a lost race, or a row that changed state since the watcher read
+ * it); the next tick finds the receipt again.
  */
-export type SolanaReceiptFinalizeOutcome =
-  'finalized' | 'unchanged' | 'deferred';
+export type SolanaReceiptFinalizeOutcome = 'finalized' | 'unchanged';
 
 /**
- * The normal finalize path the watcher calls (§9.3 step 6). A5 (#2989)
- * provides it with the reconciler's exact checks and the one short ledger
- * transaction (`solana-ledger-transitions.ts`); the watcher calls it only
- * after every chain read, never inside a transaction of its own.
+ * The normal finalize path the watcher calls (§9.3 step 6), provided by
+ * `SolanaReconcilerService.finalizeFromReceipt` (#2989) with the
+ * reconciler's exact checks and the one short ledger transaction
+ * (`solana-ledger-transitions.ts`); the watcher calls it only after every
+ * chain read, never inside a transaction of its own.
  */
 export interface SolanaReceiptFinalizeHook {
   finalizeFromReceipt(
     request: SolanaReceiptFinalizeRequest,
   ): Promise<SolanaReceiptFinalizeOutcome>;
-}
-
-/**
- * The provider until A5 replaces it: changes nothing. The row stays
- * non-terminal, its balance stays reserved, and the next tick finds the
- * receipt again.
- */
-@Injectable()
-export class DeferredSolanaReceiptFinalizeHook implements SolanaReceiptFinalizeHook {
-  private readonly logger = new Logger(DeferredSolanaReceiptFinalizeHook.name);
-
-  finalizeFromReceipt(
-    request: SolanaReceiptFinalizeRequest,
-  ): Promise<SolanaReceiptFinalizeOutcome> {
-    this.logger.warn(
-      `solana_watcher_finalize_deferred withdrawal_id=${request.withdrawalId} from=${request.fromState}`,
-    );
-    return Promise.resolve('deferred');
-  }
 }

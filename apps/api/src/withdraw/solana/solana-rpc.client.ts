@@ -333,7 +333,6 @@ export function solanaReadRpcFromCall(
         };
       });
     },
-
   };
 }
 
@@ -391,7 +390,7 @@ function parseAccountData(data: unknown): SolanaParsedAccount['parsed'] {
   };
 }
 
-export function decodeBase64Data(data: unknown): Uint8Array {
+function decodeBase64Data(data: unknown): Uint8Array {
   if (
     !Array.isArray(data) ||
     data.length !== 2 ||

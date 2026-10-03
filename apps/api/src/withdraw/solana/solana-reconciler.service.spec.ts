@@ -112,7 +112,7 @@ describe('SolanaReconcilerService (contract v0 §9.2)', () => {
       });
       expect(h.ledger.get(row._id).solana_attempts![0].outcome).toBe('landed');
       expect(h.ledger.audits).toEqual([
-        { id: String(row._id), transition: 'T9' },
+        { id: String(row._id), transition: 'T9', actor: 'solana_reconciler' },
       ]);
       expect(h.telemetry.notifyWithdrawTransition).toHaveBeenCalledTimes(1);
       expect(h.telemetry.notifyWithdrawTransition).toHaveBeenCalledWith(
@@ -431,7 +431,7 @@ describe('SolanaReconcilerService (contract v0 §9.2)', () => {
         await submitted(h);
         Object.assign(h.env, closed.env ?? {});
         if (closed.watcherFresh === false) {
-          h.watcher.isHeartbeatFresh.mockResolvedValue(false);
+          h.watcher.isWatcherHeartbeatFresh.mockResolvedValue(false);
         }
 
         await h.reconciler.tick();
@@ -520,4 +520,166 @@ describe('SolanaReconcilerService (contract v0 §9.2)', () => {
     );
     expect(h.events).not.toContain('rpc:getEpochInfo');
   });
+});
+
+/**
+ * #2990 → #2989 seam: the watcher's SOLANA_RECEIPT_FINALIZE_HOOK is the
+ * reconciler's own read path for one row (§8.2 T12, §9.3 step 6), ending in
+ * the single paid transaction of solana-ledger-transitions.ts.
+ */
+describe('SolanaReconcilerService.finalizeFromReceipt (watcher T12)', () => {
+  const request = (
+    row: { _id: unknown; solana_receipt_address?: string },
+    fromState: 'reserved' | 'sending' | 'needs_review',
+    receiptSlot = 995n,
+  ) => ({
+    withdrawalId: String(row._id),
+    fromState,
+    receiptAddress: row.solana_receipt_address!,
+    receiptSlot,
+  });
+
+  it('given a matching receipt for a reserved row > then T12 in the paid transaction, foreign, latched, and the landed slot as a decimal string', async () => {
+    const h = harness();
+    const row = await h.seed();
+    h.chain.finalized.set(
+      row.solana_receipt_address!,
+      await receiptAccount(row),
+    );
+
+    await expect(
+      h.reconciler.finalizeFromReceipt(request(row, 'reserved', 995n)),
+    ).resolves.toBe('finalized');
+
+    const paid = h.ledger.get(row._id) as unknown as Record<string, unknown>;
+    expect(paid).toMatchObject({
+      solana_claim_state: 'finalized',
+      status: 'paid',
+      paid_by: 'system:solana_reconciler',
+      // The receipt read answered from the watcher's slot or later.
+      solana_landed_slot: '995',
+      solana_landed_by_foreign_tx: true,
+      solana_finalized_at: SPEC_T0,
+    });
+    expect(paid).not.toHaveProperty('solana_signature');
+    expect(h.ledger.audits).toEqual([
+      { id: String(row._id), transition: 'T12', actor: 'solana_watcher' },
+    ]);
+    // No attempt of ours landed it: someone else used the claim key (§9.2).
+    expect(h.latch.recordCause).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: 'foreign_receipt',
+        key: `foreign_receipt:${String(row._id)}`,
+        setBy: 'watcher',
+      }),
+    );
+    expect(h.telemetry.notifyWithdrawTransition).toHaveBeenCalledWith(
+      'withdrawal.paid',
+      expect.objectContaining({ method: 'solana_usdc' }),
+    );
+    expect(h.chain.sent).toEqual([]);
+  });
+
+  it('given our own landed attempt on a needs_review row > then T12 with that signature, no latch, and the review reason cleared', async () => {
+    const h = harness();
+    const stored = await submitted(h);
+    h.ledger.put({
+      ...stored,
+      solana_claim_state: 'needs_review',
+      solana_review_reason: 'inconsistent_rpc',
+    });
+    const { signature } = stored.solana_attempts![0];
+    finalizedSuccess(h, signature, 995n);
+    h.chain.finalized.set(
+      stored.solana_receipt_address!,
+      await receiptAccount(stored),
+    );
+    h.latch.recordCause.mockClear();
+
+    await expect(
+      h.reconciler.finalizeFromReceipt(request(stored, 'needs_review')),
+    ).resolves.toBe('finalized');
+
+    const paid = h.ledger.get(stored._id);
+    expect(paid).toMatchObject({
+      solana_claim_state: 'finalized',
+      status: 'paid',
+      solana_signature: signature,
+      solana_landed_slot: '995',
+    });
+    expect(paid.solana_review_reason).toBeUndefined();
+    expect(paid.solana_attempts![0].outcome).toBe('landed');
+    expect(h.latch.recordCause).not.toHaveBeenCalled();
+    expect(h.ledger.audits).toEqual([
+      { id: String(stored._id), transition: 'T12', actor: 'solana_watcher' },
+    ]);
+  });
+
+  it('given a row that moved since the watcher read it > then unchanged, with no chain read', async () => {
+    const h = harness();
+    const stored = await submitted(h);
+    h.events.length = 0;
+
+    await expect(
+      h.reconciler.finalizeFromReceipt(request(stored, 'reserved')),
+    ).resolves.toBe('unchanged');
+
+    expect(h.ledger.get(stored._id)).toEqual(stored);
+    expect(h.events).not.toContain('rpc:getEpochInfo');
+  });
+
+  it('given a receipt that does not match the row > then unchanged: the watcher latches, nobody pays', async () => {
+    const h = harness();
+    const row = await h.seed();
+    h.chain.finalized.set(
+      row.solana_receipt_address!,
+      await receiptAccount(row, { amount: 1n }),
+    );
+
+    await expect(
+      h.reconciler.finalizeFromReceipt(request(row, 'reserved')),
+    ).resolves.toBe('unchanged');
+
+    expect(h.ledger.get(row._id)).toEqual(row);
+    expect(h.ledger.audits).toEqual([]);
+  });
+
+  it('given a receipt read older than the watcher saw > then it rejects and nothing changes', async () => {
+    const h = harness();
+    const row = await h.seed();
+    h.chain.finalized.set(
+      row.solana_receipt_address!,
+      await receiptAccount(row),
+    );
+    h.chain.finalizedReadSlot = 991n;
+
+    await expect(
+      h.reconciler.finalizeFromReceipt(request(row, 'reserved', 995n)),
+    ).rejects.toBeInstanceOf(SolanaRpcError);
+
+    expect(h.ledger.get(row._id)).toEqual(row);
+  });
+
+  it.each([
+    ['no SOLANA_* env', { railOff: true }],
+    ['its brake', { env: { SOLANA_WITHDRAW_RECONCILER_ENABLED: 'false' } }],
+  ] as const)(
+    'given %s > then unchanged, with no read',
+    async (_label, options) => {
+      const h = harness(options);
+      const find = jest.spyOn(h.ledger, 'findClaim');
+
+      await expect(
+        h.reconciler.finalizeFromReceipt({
+          withdrawalId: '507f1f77bcf86cd799439011',
+          fromState: 'reserved',
+          receiptAddress: '3abi6WfgCceNoMX3Gq5HcqhBePA6T6oNuy7ahhWUQNJR',
+          receiptSlot: 1n,
+        }),
+      ).resolves.toBe('unchanged');
+
+      expect(find).not.toHaveBeenCalled();
+      expect(h.events).toEqual([]);
+    },
+  );
 });

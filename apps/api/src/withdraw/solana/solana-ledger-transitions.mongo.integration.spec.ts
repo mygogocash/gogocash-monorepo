@@ -21,6 +21,7 @@ import {
   SolanaLedgerTransitions,
   solanaBytes,
 } from './solana-ledger-transitions';
+import { SolanaWatcherStore } from './solana-watcher-store';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -522,5 +523,50 @@ describeWithMongo('Solana ledger transitions real-Mongo contract', () => {
     expect(
       Buffer.from(solanaBytes(row.solana_consent_message)!).toString(),
     ).toBe('consent bytes');
+  });
+  /**
+   * #2990 → #2989: the watcher's T12 goes through this same transaction,
+   * and the watcher then reads the row back. `solana_landed_slot` is a
+   * decimal string here, and the watcher store parses it as its slot floor
+   * for the next vault read.
+   */
+  describe('T12 for the watcher, read back by the watcher store', () => {
+    it('finalizes a reserved row, and the store counts it paid with its landed slot as the floor', async () => {
+      const id = await newRow({ solana_receipt_address: newSignature() });
+      const store = new SolanaWatcherStore({} as never, withdraws);
+      const before = await store.readVaultTotals(VAULT);
+
+      const result = await ledger.finalize({
+        id,
+        from: 'reserved',
+        finalizedAt: new Date('2026-10-03T01:02:03.000Z'),
+        landedSlot: 412_000_123n,
+        signature: null,
+        foreign: true,
+        outcomes: [],
+        actor: 'solana_watcher',
+      });
+
+      expect(result.applied).toBe(true);
+      const row = await read(id);
+      expect(row).toMatchObject({
+        solana_claim_state: 'finalized',
+        status: 'paid',
+        solana_landed_slot: '412000123',
+        solana_landed_by_foreign_tx: true,
+      });
+      expect(row).not.toHaveProperty('solana_signature');
+      const after = await store.readVaultTotals(VAULT);
+      expect(after.paid.count).toBe(before.paid.count + 1n);
+      expect(after.maxPaidLandedSlot).toBe(412_000_123n);
+      const audits = await activity.collection
+        .find({ action: SOLANA_PAID_ACTION, entity_id: id.toHexString() })
+        .toArray();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({
+        actor_id: 'solana_watcher',
+        metadata: { transition: 'T12', from_state: 'reserved' },
+      });
+    });
   });
 });

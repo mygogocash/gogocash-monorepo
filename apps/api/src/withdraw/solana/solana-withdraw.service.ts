@@ -101,8 +101,9 @@ export interface SolanaWithdrawRuntime {
 
 /**
  * §7.1 step 10: "an in-process sender kick if this process is the CRON
- * owner". The sender (A5) provides it; until then the no-op default runs.
- * It must never throw into the request that already committed.
+ * owner". `SolanaSenderService` provides it (#2989): one sender tick now,
+ * a no-op on a service that does not own the crons. Called only after the
+ * submit committed, and it must never throw into that request.
  */
 export const SOLANA_SENDER_KICK = 'SOLANA_SENDER_KICK';
 export interface SolanaSenderKick {

@@ -5,6 +5,7 @@ import {
   type Pda,
 } from '@gogocash/solana-cashback';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { Types } from 'mongoose';
 
 import {
   SolanaFlowHeartbeatService,
@@ -30,11 +31,19 @@ import {
   type SolanaLoopGateResult,
 } from './solana-loop-gate';
 import { SolanaRailAlerts } from './solana-rail-alerts';
+import type {
+  SolanaReceiptFinalizeHook,
+  SolanaReceiptFinalizeOutcome,
+  SolanaReceiptFinalizeRequest,
+} from './solana-receipt-finalize-hook';
 import {
   decideSolanaReconcile,
   type SolanaReconcileDecision,
 } from './solana-reconcile-decision';
-import { SolanaRpcError } from './solana-rpc.client';
+import {
+  SolanaRpcError,
+  type SolanaMultipleAccountsRead,
+} from './solana-rpc.client';
 import { isAlreadyProcessedError } from './solana-send-rpc.client';
 import type { SolanaSignatureStatus } from './solana-send-rpc.client';
 import { SOLANA_RAIL_CLOCK, solanaReceiptRow } from './solana-sender.service';
@@ -46,6 +55,24 @@ const STATUS_CHUNK = 256;
 /** Audit actor and latch setter name (§7.8, §9.2). */
 const SETTER = 'reconciler';
 const ACTOR = 'solana_reconciler';
+/** The same, when the watcher found the receipt (§9.3 step 6, T12). */
+const WATCHER_SETTER = 'watcher';
+const WATCHER_ACTOR = 'solana_watcher';
+
+interface FinalizeActor {
+  readonly actor: string;
+  readonly setter: string;
+}
+
+/** One tick's chain reads, in the §9.2 order. */
+interface SolanaReconcileReads {
+  readonly epoch: {
+    readonly blockHeight: bigint;
+    readonly absoluteSlot: bigint;
+  };
+  readonly receipts: SolanaMultipleAccountsRead;
+  readonly statuses: ReadonlyMap<string, SolanaSignatureStatus | null>;
+}
 
 const DEAD: ReadonlySet<string> = new Set(['dead', 'failed']);
 
@@ -85,7 +112,7 @@ function liveAttemptCount(row: SolanaClaimRow): number {
  * creates an attempt and never releases (§9.4).
  */
 @Injectable()
-export class SolanaReconcilerService {
+export class SolanaReconcilerService implements SolanaReceiptFinalizeHook {
   private readonly logger = new Logger(SolanaReconcilerService.name);
   private readonly clock: () => Date;
   private busy = false;
@@ -191,14 +218,47 @@ export class SolanaReconcilerService {
     now: Date,
     fail: (row: SolanaClaimRow, error: unknown) => void,
   ): Promise<void> {
+    const reads = await this.readChain(bound, context, null);
+
+    let senderGate: Promise<SolanaLoopGateResult> | null = null;
+    const rebroadcastAllowed = async () => {
+      senderGate ??= this.gate.sender(now);
+      return (await senderGate).open;
+    };
+
+    for (const [index, { row, receipt }] of bound.entries()) {
+      try {
+        const decision = this.decide(row, receipt, reads, index, now);
+        await this.apply(row, decision, context, now, rebroadcastAllowed);
+      } catch (error) {
+        fail(row, error);
+      }
+    }
+  }
+
+  /**
+   * §9.2 reads, in order, all at `finalized`: the block height H and slot
+   * S, then the receipts with `minContextSlot` no older than S (and no
+   * older than `minReceiptSlot`, the watcher's own read, when given), then
+   * every attempt's status with history, no older than the receipt read. A
+   * staler answer is an RPC error: nothing changes.
+   */
+  private async readChain(
+    bound: readonly { row: SolanaClaimRow; receipt: Pda }[],
+    context: SolanaLoopContext,
+    minReceiptSlot: bigint | null,
+  ): Promise<SolanaReconcileReads> {
     const { rpc } = context;
-    // §9.2 read order: height, then receipts no older, then statuses.
     const epoch = await rpc.getEpochInfo();
+    const floor =
+      minReceiptSlot !== null && minReceiptSlot > epoch.absoluteSlot
+        ? minReceiptSlot
+        : epoch.absoluteSlot;
     const receipts = await rpc.getMultipleAccounts(
       bound.map(({ receipt }) => receipt.address),
-      { commitment: 'finalized', minContextSlot: epoch.absoluteSlot },
+      { commitment: 'finalized', minContextSlot: floor },
     );
-    if (receipts.contextSlot < epoch.absoluteSlot) {
+    if (receipts.contextSlot < floor) {
       throw new SolanaRpcError(
         'malformed',
         'Solana RPC answered the receipt read from an older slot',
@@ -227,39 +287,140 @@ export class SolanaReconcilerService {
         statuses.set(signature, answers.statuses[index] ?? null),
       );
     }
+    return { epoch, receipts, statuses };
+  }
 
-    let senderGate: Promise<SolanaLoopGateResult> | null = null;
-    const rebroadcastAllowed = async () => {
-      senderGate ??= this.gate.sender(now);
-      return (await senderGate).open;
-    };
+  /** §3.8 on the row's receipt read, then `decideSolanaReconcile`. */
+  private decide(
+    row: SolanaClaimRow,
+    receipt: Pda,
+    reads: SolanaReconcileReads,
+    index: number,
+    now: Date,
+  ): SolanaReconcileDecision {
+    const account = reads.receipts.accounts[index];
+    return decideSolanaReconcile({
+      attempts: row.solana_attempts ?? [],
+      receiptSeenAt: row.solana_receipt_seen_at,
+      height: reads.epoch.blockHeight,
+      receipt: evaluateReceiptAccount({
+        account: account ? { owner: account.owner, data: account.data } : null,
+        programId: row.solana_program_id!,
+        bump: receipt.bump,
+        payoutId: payoutIdFromHex(row.solana_payout_id!),
+        recipient: row.solana_recipient!,
+        amountAtomic: BigInt(row.solana_amount_atomic!),
+      }),
+      receiptSlot: reads.receipts.contextSlot,
+      statuses: reads.statuses,
+      now,
+    });
+  }
 
-    for (const [index, { row, receipt }] of bound.entries()) {
-      try {
-        const account = receipts.accounts[index];
-        const decision = decideSolanaReconcile({
-          attempts: row.solana_attempts ?? [],
-          receiptSeenAt: row.solana_receipt_seen_at,
-          height: epoch.blockHeight,
-          receipt: evaluateReceiptAccount({
-            account: account
-              ? { owner: account.owner, data: account.data }
-              : null,
-            programId: row.solana_program_id!,
-            bump: receipt.bump,
-            payoutId: payoutIdFromHex(row.solana_payout_id!),
-            recipient: row.solana_recipient!,
-            amountAtomic: BigInt(row.solana_amount_atomic!),
-          }),
-          receiptSlot: receipts.contextSlot,
-          statuses,
-          now,
-        });
-        await this.apply(row, decision, context, now, rebroadcastAllowed);
-      } catch (error) {
-        fail(row, error);
-      }
+  /**
+   * `SOLANA_RECEIPT_FINALIZE_HOOK` (#2990): the watcher found a matching
+   * receipt at `finalized` for a `reserved`, `sending` or `needs_review` row
+   * (T12, §8.2, §9.3 step 6). The reconciler re-runs its own read path for
+   * that one row (its gates and the genesis, a fresh read of the row, the
+   * deployment binding, H and S, the receipt no older than the watcher's
+   * read, the attempt statuses) and finalizes only on a `match`, through
+   * the single paid transaction, with `solana_landed_slot` as a decimal
+   * string. Anything else changes nothing and returns `unchanged`: the
+   * watcher has already latched on a mismatch, and the next tick reads
+   * again. Never sends; no chain call runs inside the transaction. Rejects
+   * on an RPC error, which the watcher counts as an incomplete tick.
+   */
+  async finalizeFromReceipt(
+    request: SolanaReceiptFinalizeRequest,
+  ): Promise<SolanaReceiptFinalizeOutcome> {
+    const gate = await this.gate.reconciler();
+    if (!gate.open) return 'unchanged';
+    const { context } = gate;
+    if (!Types.ObjectId.isValid(request.withdrawalId)) return 'unchanged';
+    const row = await this.ledger.findClaim(
+      new Types.ObjectId(request.withdrawalId),
+    );
+    // T9 (`submitted`) stays the reconciler's own; a row that moved since
+    // the watcher read it is left for the next tick.
+    if (!row || row.solana_claim_state !== request.fromState) {
+      return 'unchanged';
     }
+    const binding = await checkDeploymentBinding(
+      solanaReceiptRow(row),
+      context.running,
+    ).catch(() => ({ ok: false as const, mismatched: ['receiptAddress'] }));
+    if (
+      binding.ok === false ||
+      binding.receipt.address !== request.receiptAddress
+    ) {
+      return 'unchanged';
+    }
+    const now = this.clock();
+    const bound = [{ row, receipt: binding.receipt }];
+    const reads = await this.readChain(bound, context, request.receiptSlot);
+    const decision = this.decide(row, binding.receipt, reads, 0, now);
+    if (decision.kind !== 'finalize') return 'unchanged';
+    const applied = await this.finalizeRow(row, decision, now, {
+      actor: WATCHER_ACTOR,
+      setter: WATCHER_SETTER,
+    });
+    return applied ? 'finalized' : 'unchanged';
+  }
+
+  /**
+   * T9 (from `submitted`) or T12 (from `reserved`, `sending` or
+   * `needs_review`) for a `match`: a foreign landing records the latch
+   * first (§9.2), then the single paid transaction, then the post-commit
+   * notification and telemetry. True when this call moved the row.
+   */
+  private async finalizeRow(
+    row: SolanaClaimRow,
+    decision: Extract<SolanaReconcileDecision, { kind: 'finalize' }>,
+    now: Date,
+    by: FinalizeActor,
+  ): Promise<boolean> {
+    const withdrawalId = String(row._id);
+    const from = row.solana_claim_state;
+    if (
+      from !== 'reserved' &&
+      from !== 'sending' &&
+      from !== 'submitted' &&
+      from !== 'needs_review'
+    ) {
+      return false;
+    }
+    if (decision.foreign) {
+      // Someone else used the claim authority (§9.2).
+      await this.recordHalt(
+        'foreign_receipt',
+        `foreign_receipt:${withdrawalId}`,
+        {
+          withdrawal_id: withdrawalId,
+          landed_slot: decision.landedSlot.toString(),
+        },
+        by.setter,
+      );
+    }
+    const transition = transitionSolanaClaim(this.facts(row, now), {
+      type: 'receipt_finalized',
+    });
+    if (!transition.ok) return false;
+    const result = await this.ledger.finalize({
+      id: row._id,
+      from,
+      finalizedAt: now,
+      landedSlot: decision.landedSlot,
+      signature: decision.signature,
+      foreign: decision.foreign,
+      outcomes: decision.outcomes,
+      actor: by.actor,
+    });
+    if (!result.applied) return false;
+    this.logger.log(
+      `solana_reconciler_paid withdrawal=${withdrawalId} transition=${transition.id} foreign=${decision.foreign}`,
+    );
+    await this.afterPaid(result.row);
+    return true;
   }
 
   private async apply(
@@ -271,40 +432,12 @@ export class SolanaReconcilerService {
   ): Promise<void> {
     const withdrawalId = String(row._id);
     switch (decision.kind) {
-      case 'finalize': {
-        if (decision.foreign) {
-          // Someone else used the claim authority (§9.2).
-          await this.recordHalt(
-            'foreign_receipt',
-            `foreign_receipt:${withdrawalId}`,
-            {
-              withdrawal_id: withdrawalId,
-              landed_slot: decision.landedSlot.toString(),
-            },
-          );
-        }
-        const transition = transitionSolanaClaim(this.facts(row, now), {
-          type: 'receipt_finalized',
-        });
-        if (!transition.ok) return;
-        const result = await this.ledger.finalize({
-          id: row._id,
-          from: 'submitted',
-          finalizedAt: now,
-          landedSlot: decision.landedSlot,
-          signature: decision.signature,
-          foreign: decision.foreign,
-          outcomes: decision.outcomes,
+      case 'finalize':
+        await this.finalizeRow(row, decision, now, {
           actor: ACTOR,
+          setter: SETTER,
         });
-        if (result.applied) {
-          this.logger.log(
-            `solana_reconciler_paid withdrawal=${withdrawalId} foreign=${decision.foreign}`,
-          );
-          await this.afterPaid(result.row);
-        }
         return;
-      }
       case 'review':
         if (decision.reviewReason === 'receipt_mismatch') {
           // Never paid; the balance stays reserved (SEC-9).
@@ -503,9 +636,10 @@ export class SolanaReconcilerService {
     reason: string,
     key: string,
     evidence: Record<string, string>,
+    setBy: string = SETTER,
   ): Promise<void> {
     try {
-      await this.latch.recordCause({ reason, key, evidence, setBy: SETTER });
+      await this.latch.recordCause({ reason, key, evidence, setBy });
     } catch (error) {
       this.logger.error(
         `solana_reconciler_halt_record_failed reason=${reason} error=${errorName(error)}`,

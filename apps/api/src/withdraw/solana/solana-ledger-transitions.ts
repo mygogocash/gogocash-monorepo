@@ -160,6 +160,11 @@ export interface SolanaClaimLedger {
     readonly now: Date;
     readonly limit: number;
   }): Promise<SolanaClaimRow[]>;
+  /**
+   * One Solana row by id, for the watcher's T12 (#2990): the reconciler
+   * re-reads it before its own chain reads. Null when absent or not Solana.
+   */
+  findClaim(id: Types.ObjectId): Promise<SolanaClaimRow | null>;
   /** T2. The leased row, or null when the CAS was lost. */
   lease(input: {
     readonly id: Types.ObjectId;
@@ -329,6 +334,13 @@ export class SolanaLedgerTransitions implements SolanaClaimLedger {
       .limit(input.limit)
       .lean()
       .exec()) as unknown as SolanaClaimRow[];
+  }
+
+  async findClaim(id: Types.ObjectId): Promise<SolanaClaimRow | null> {
+    return (await this.withdraws
+      .findOne({ _id: id, method: 'solana_usdc' })
+      .lean()
+      .exec()) as unknown as SolanaClaimRow | null;
   }
 
   async lease(input: {

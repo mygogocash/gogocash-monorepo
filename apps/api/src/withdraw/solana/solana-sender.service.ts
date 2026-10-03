@@ -59,6 +59,7 @@ import {
   type SolanaSigner,
   type SolanaSignerSource,
 } from './solana-signer';
+import type { SolanaSenderKick } from './solana-withdraw.service';
 
 /** At most 5 rows per tick (§9 table, D-W1). */
 export const SOLANA_SENDER_BATCH = 5;
@@ -148,7 +149,7 @@ function errorName(error: unknown): string {
  * RPC URL, a key, a wallet address or a signature.
  */
 @Injectable()
-export class SolanaSenderService {
+export class SolanaSenderService implements SolanaSenderKick {
   private readonly logger = new Logger(SolanaSenderService.name);
   private readonly owner = `solana-sender:${hostname()}:${process.pid}:${randomBytes(4).toString('hex')}`;
   private readonly clock: () => Date;
@@ -172,11 +173,13 @@ export class SolanaSenderService {
   }
 
   /**
-   * The post-commit kick of the §9 table: one tick now rather than at the
-   * next 5 s interval. Fire-and-forget and never rejects. A no-op off the
-   * cron owner (the production web service, where intake commits, never
-   * sends; the worker picks the row up on its own interval) and while a tick
-   * runs. Member intake calls it after its commit (#2988, A4).
+   * The post-commit kick of the §9 table (`SOLANA_SENDER_KICK`): one tick
+   * now rather than at the next 5 s interval. Fire-and-forget and never
+   * rejects. A no-op off the cron owner (the production web service, where
+   * intake commits, never sends; the worker picks the row up on its own
+   * interval) and while a tick runs. Member intake calls it only after its
+   * commit (#2988, `SolanaWithdrawService`); the withdrawal id is not needed
+   * because the tick takes every due row, oldest first.
    */
   kick(): void {
     if (!isLegacyCronEnabled() || this.busy) return;

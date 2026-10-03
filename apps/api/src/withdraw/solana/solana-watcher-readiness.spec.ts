@@ -2,9 +2,9 @@ import type { SolanaFlowHeartbeatService } from 'src/ops-alert/solana-flow-heart
 
 import type { SolanaRailStatusService } from './solana-rail-status.service';
 import { SolanaWatcherReadinessService } from './solana-watcher-readiness';
-import type {
-  SolanaWatcherState,
+import {
   SolanaWatcherStore,
+  type SolanaWatcherState,
 } from './solana-watcher-store';
 
 const VAULT = '4CyfLznBBXqSvKhsLTXgRiqHX5NoxeAe7eaMjfKVsWNG';
@@ -102,6 +102,36 @@ describe('SolanaWatcherReadinessService', () => {
         },
       });
       await expect(readiness.watcherBaselineExists()).resolves.toBe(false);
+    });
+
+    // #2989: the counters the sender's gate relies on must be exact u64
+    // decimals; the real store refuses anything else, and that reads as
+    // "hold".
+    it.each([
+      ['a malformed counter', { baseline_claim_count: '-1' }],
+      ['a counter above u64', { baseline_claim_count: '18446744073709551616' }],
+    ])('with the real store, %s reads as no baseline', async (_label, bad) => {
+      const doc = {
+        _id: 'watcher',
+        vault: VAULT,
+        baseline_claim_count: '0',
+        baseline_total_claimed: '0',
+        baseline_at: new Date(),
+        expected_vault_config: state().expectedVaultConfig,
+        ...bad,
+      };
+      const railState = {
+        findOne: jest.fn(() => ({
+          lean: () => ({ exec: async () => doc }),
+        })),
+      };
+      const store = new SolanaWatcherStore(railState as never, {} as never);
+      const { readiness } = build({ read: () => store.readState() });
+      await expect(readiness.watcherBaselineExists()).resolves.toBe(false);
+      expect(railState.findOne).toHaveBeenCalledWith(
+        { _id: 'watcher' },
+        expect.any(Object),
+      );
     });
   });
 

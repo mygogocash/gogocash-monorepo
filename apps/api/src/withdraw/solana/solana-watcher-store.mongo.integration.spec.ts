@@ -7,6 +7,7 @@ import {
   SolanaRailState,
   SolanaRailStateSchema,
 } from './schemas/solana-rail-state.schema';
+import { SolanaChallengeChainReader } from './solana-challenge-chain';
 import {
   SolanaWatcherDataError,
   SolanaWatcherStore,
@@ -193,6 +194,34 @@ describeWithMongo('Solana watcher store real-Mongo contract', () => {
       const raw = await railState.findById('watcher').lean();
       expect(raw?.total_claimed).toBe('9223372036854775808');
       expect(raw?.claim_authority).toBe(CONFIG.claim_authority);
+    });
+  });
+
+  /**
+   * #2990 → #2988: `GET config` reads the watcher's last observation through
+   * the challenge reader (§7.1, D-R23) instead of the chain. Same document,
+   * same field names and formats, end to end.
+   */
+  describe('observation read back by GET config', () => {
+    it('reads what the watcher wrote: observed_at, paused and the on-chain max per claim', async () => {
+      const reader = new SolanaChallengeChainReader(
+        jest.fn() as never,
+        {},
+        railState,
+      );
+      await expect(reader.readWatcherObservation()).resolves.toEqual({
+        observedAt: null,
+        paused: null,
+        maxPerClaimAtomic: null,
+      });
+
+      await store.writeObservation(observation({ paused: true }));
+
+      await expect(reader.readWatcherObservation()).resolves.toEqual({
+        observedAt: AT,
+        paused: true,
+        maxPerClaimAtomic: 5_000_000n,
+      });
     });
   });
 

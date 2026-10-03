@@ -92,8 +92,10 @@ function harness(options: HarnessOptions = {}) {
     recordCause: jest.fn(async () => ({ recorded: true, first: true })),
   };
   const watcher = {
-    hasBaseline: jest.fn(async () => options.watcherBaseline ?? true),
-    isHeartbeatFresh: jest.fn(async () => options.watcherFresh ?? true),
+    watcherBaselineExists: jest.fn(async () => options.watcherBaseline ?? true),
+    isWatcherHeartbeatFresh: jest.fn(
+      async (_now?: Date) => options.watcherFresh ?? true,
+    ),
   };
   const rpcFactory = jest.fn(() => chain);
   const gate = new SolanaLoopGate(

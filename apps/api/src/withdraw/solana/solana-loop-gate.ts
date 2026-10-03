@@ -26,9 +26,9 @@ import type {
   SolanaSendRpcFactory,
 } from './solana-send-rpc.client';
 import {
-  SOLANA_WATCHER_SIGNALS,
-  type SolanaWatcherSignals,
-} from './solana-watcher-signals';
+  SOLANA_WATCHER_READINESS,
+  type SolanaWatcherReadiness,
+} from './solana-watcher-readiness';
 
 /** Builds the send-path RPC client from `SOLANA_RPC_URL`; specs inject fakes. */
 export const SOLANA_SEND_RPC_FACTORY = 'SOLANA_SEND_RPC_FACTORY';
@@ -90,8 +90,8 @@ export class SolanaLoopGate {
   constructor(
     private readonly status: SolanaRailStatusService,
     private readonly latch: SolanaHaltLatchService,
-    @Inject(SOLANA_WATCHER_SIGNALS)
-    private readonly watcher: SolanaWatcherSignals,
+    @Inject(SOLANA_WATCHER_READINESS)
+    private readonly watcher: SolanaWatcherReadiness,
     @Inject(SOLANA_SEND_RPC_FACTORY)
     private readonly rpcFactory: SolanaSendRpcFactory,
     @Inject(SOLANA_RAIL_ENV)
@@ -128,10 +128,12 @@ export class SolanaLoopGate {
     const configured = checkSnapshot(snapshot);
     if (configured) return closed(configured);
     if (await this.latch.isHalted()) return closed('halted');
-    if (!(await this.watcher.hasBaseline(config.vault!))) {
+    // D-W6 (#2990): the watcher's baseline for this vault exists and its
+    // heartbeat succeeded within 300 s; both reads fail closed.
+    if (!(await this.watcher.watcherBaselineExists())) {
       return closed('watcher_baseline_missing');
     }
-    if (!(await this.watcher.isHeartbeatFresh(now))) {
+    if (!(await this.watcher.isWatcherHeartbeatFresh(now))) {
       return closed('watcher_stale');
     }
     return this.withChain(config);
