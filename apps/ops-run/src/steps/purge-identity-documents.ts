@@ -9,14 +9,19 @@
  * changed manifest invalidates an old digest.
  *
  * IRREVERSIBLE: the values exist nowhere else, so apply needs
- * `--pre-apply-dump <evidence key>` naming the dump taken first.
+ * `--pre-apply-dump <evidence key>`, and ops-run takes a field-only dump of
+ * `_id` plus the purged fields of every document the manifest filter matches
+ * under that key before the update (`preApplyDump`, src/pre-apply-dump.ts).
+ * Version 2 added the dump.
  *
- * Identity values are never read: counts run server side, the purged control
- * is checked by `$type` only, and the untouched controls are fingerprinted
- * server side (see `fingerprints`).
+ * The step itself never reads an identity value: counts run server side, the
+ * purged control is checked by `$type` only, and the untouched controls are
+ * fingerprinted server side (see `fingerprints`). The dump is the only read
+ * of the values, and it writes them to the restricted dump location, never to
+ * the output.
  */
 
-import type { Counts, Step, StepContext, VerifyResult } from "../types.ts";
+import type { Counts, PreApplyDumpPart, Step, StepContext, VerifyResult } from "../types.ts";
 import manifestJson from "../../manifests/purge-identity-documents.json" with { type: "json" };
 
 export interface PurgeManifest {
@@ -219,13 +224,21 @@ function assertWriteAccepted(reply: Record<string, unknown>): void {
   }
 }
 
+/** The dump covers exactly what the update destroys: the manifest's documents and fields. */
+function dumpParts(manifest: PurgeManifest): PreApplyDumpPart[] {
+  return [{ name: "identity-fields", ns: manifest.ns, filter: manifest.filter, fields: [...manifest.unset] }];
+}
+
 function createPurgeStep(manifest: PurgeManifest): Step<PurgePlan> {
   return {
     id: "purge-identity-documents",
-    version: 1,
+    version: 2,
     summary: `D0.5: $unset ${manifest.unset.join(", ")} on every ${manifest.ns} document carrying them (irreversible; needs a pre-apply dump).`,
     requiresPreApplyDump: true,
     inputs: manifest,
+    preApplyDump: dumpParts(manifest),
+    // The update's matched count against the documents the dump holds.
+    preApplyDumpCoverage: { "identity-fields": "documents_purged" },
 
     async plan(ctx: StepContext): Promise<PurgePlan> {
       return {

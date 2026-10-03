@@ -435,6 +435,19 @@ test("purge: the step is irreversible-flagged and its inputs are the manifest fi
   assert.deepEqual(purgeIdentityDocuments.inputs, manifest);
 });
 
+test("purge: version 2 takes a field-only pre-apply dump of exactly the fields and documents the manifest purges", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../manifests/purge-identity-documents.json", import.meta.url), "utf8"),
+  ) as { ns: string; filter: Record<string, unknown>; unset: string[] };
+  assert.equal(purgeIdentityDocuments.version, 2);
+  assert.deepEqual(purgeIdentityDocuments.preApplyDump, [
+    { name: "identity-fields", ns: manifest.ns, filter: manifest.filter, fields: [...manifest.unset] },
+  ]);
+  assert.deepEqual(purgeIdentityDocuments.preApplyDump, [
+    { name: "identity-fields", ns: "users", filter: IDENTITY_FILTER, fields: ["id_card", "passport"] },
+  ]);
+});
+
 test("purge: plan counts matched and populated documents server side and sends reads only", async () => {
   const mongo = usersMongo();
   const plan = await purgeIdentityDocuments.plan(ctxFor(mongo.db));

@@ -63,7 +63,7 @@ rs0Test("purge-identity-documents on rs0: a stale digest is refused with no upda
     assert.deepEqual(rs0.writesSent(), ["update"], "exactly one multi update");
     assert.doesNotMatch(applied.stdout + applied.stderr, /synthetic-|example\.invalid/, "the apply prints no value");
     // The ledger's post counts carry the update's own n beside the empty re-plan.
-    assert.match(applied.stdout, /^post_counts: \{"documents_matched":0,"documents_purged":5,"documents_with_values":0\}$/m);
+    assert.match(applied.stdout, /^post_counts: \{"documents_matched":0,"documents_purged":5,"documents_with_values":0,"pre_apply_dump_documents_identity_fields":5\}$/m);
 
     assert.equal(await users.countDocuments(IDENTITY_FILTER), 0);
     const after = await users.find({}).sort({ _id: 1 }).toArray();
@@ -102,7 +102,10 @@ rs0Test("purge-identity-documents on rs0: a document that gains a field between 
       },
     });
     assert.equal(applied.code, EXIT.VERIFY_FAILED, applied.stderr);
-    assert.match(applied.stderr, /the update purged 5 documents but the approved plan matched 4\./);
+    assert.match(applied.stderr, /the update purged 5 documents but the approved plan matched 4; /);
+    // The document gained its field after the dump, so main() also reports the dump as an incomplete rollback.
+    assert.match(applied.stderr, /pre-apply dump part identity-fields: the apply changed 5 documents but the dump holds 4, so the dump is not a complete rollback\.$/m);
+    assert.match(applied.stderr, /^ops-run: applied_at: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z \(record it in this run's FAIL ledger entry; the archive rule reads it\)\.$/m);
     assert.doesNotMatch(applied.stdout, /^result: PASS$/m, "no PASS ledger draft");
     assert.equal(await users.countDocuments(IDENTITY_FILTER), 0, "the extra document was purged for real");
     assert.doesNotMatch(applied.stdout + applied.stderr, /synthetic-|example\.invalid/);
@@ -124,7 +127,7 @@ rs0Test("purge-identity-documents on rs0: app writes to the purged control and t
     });
     assert.equal(applied.code, EXIT.OK, applied.stderr);
     assert.match(applied.stdout, /^verify: PASS$/m);
-    assert.match(applied.stdout, /^post_counts: \{"documents_matched":0,"documents_purged":4,"documents_with_values":0\}$/m);
+    assert.match(applied.stdout, /^post_counts: \{"documents_matched":0,"documents_purged":4,"documents_with_values":0,"pre_apply_dump_documents_identity_fields":4\}$/m);
   } finally {
     await rs0.close();
   }
