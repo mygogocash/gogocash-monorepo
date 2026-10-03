@@ -118,6 +118,26 @@ describe('suggestMainLink', () => {
     expect(kol).toMatchObject({ eligible: false, excluded_reason: 'not_live' });
   });
 
+  it('given a live link the partner does not allow cashback on (KOL 5030) > then it is never suggested, and says why', () => {
+    const s = run([
+      view({ offer_id: 'cps', highest_rate: 0.29 }),
+      view({
+        offer_id: 'kol',
+        highest_rate: 18.13,
+        state: 'cashback_not_allowed',
+      }),
+    ]);
+
+    expect(s.suggested_offer_id).toBe('cps');
+    expect(s.reason).toBe('only_eligible_link');
+    const kol = s.candidates.find((c) => c.offer_id === 'kol');
+    expect(kol).toMatchObject({
+      eligible: false,
+      excluded_reason: 'cashback_not_allowed',
+      warnings: [],
+    });
+  });
+
   it('given a link whose taps keep failing (mint circuit open) > then it is left out', () => {
     const s = run(
       [

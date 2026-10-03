@@ -527,6 +527,11 @@ export class BrandPagesService {
       );
     }
     assertOfferWritable(tokensFromOffer(target), access);
+    if (targetView.state === 'cashback_not_allowed') {
+      throw new ConflictException(
+        'The partner does not allow cashback on this programme, so it cannot be the main link.',
+      );
+    }
     if (targetView.state !== 'live') {
       throw new ConflictException(
         'Only a live programme can be the main link. Switch it on first.',
