@@ -207,14 +207,14 @@ export class SolanaChallengeChainReader {
       this.probe ??= new SolanaChainProbe(this.rpc);
       const genesis = await this.probe.checkGenesis(target.cluster);
       if (genesis !== 'ok') return refuse('maintenance', genesis);
-      const accounts = await this.rpc.getMultipleAccounts(
+      const { accounts } = await this.rpc.getMultipleAccounts(
         [
           target.vault,
           target.vaultTokenAccount,
           target.recipient,
           target.recipientTokenAccount,
         ],
-        'confirmed',
+        { commitment: 'confirmed' },
       );
       return evaluateSolanaChallengeAccounts(target, accounts);
     } catch (error) {

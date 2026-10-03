@@ -74,6 +74,12 @@ const AUDIENCE_BY_EVENT: Record<
   // #3123 — USDC allowlist changes: only a super admin can make or undo one,
   // so only super admins review them.
   'ops.solana.allowlist_changed': ['superadmin'],
+  // Contract §9.1, §9.2 — a stopped payout, a low payout wallet or fee
+  // account: only a super admin can retry, cancel or have the wallets topped
+  // up.
+  'ops.solana.payout_needs_review': ['superadmin'],
+  'ops.solana.vault_low': ['superadmin'],
+  'ops.solana.fee_payer_low': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

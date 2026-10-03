@@ -416,9 +416,11 @@ function keypairMatches(value: string, expected: string | null): boolean {
 
 /**
  * The 64 bytes (seed ‖ public key) of a keypair written as the solana-keygen
- * JSON array or as strict base58, else null. Never echoes the input.
+ * JSON array or as strict base58, else null. Never echoes the input. The
+ * sender's signer loader reuses it on the cron owner; the caller zeroes the
+ * returned bytes.
  */
-function decodeKeypair(value: string): Uint8Array | null {
+export function decodeKeypair(value: string): Uint8Array | null {
   if (value.startsWith('[')) {
     let parsed: unknown;
     try {

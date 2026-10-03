@@ -47,6 +47,8 @@ import {
     { provide: SOLANA_ACCOUNTS_RPC_FACTORY, useValue: createSolanaRpcClient },
     { provide: SOLANA_RAIL_ENV, useFactory: () => process.env },
   ],
+  // SOLANA_RAIL_ENV: the sender and reconciler (#2989, in WithdrawModule)
+  // read the same environment object as the gate and the status check.
   exports: [
     SolanaRailGate,
     SolanaHaltLatchService,

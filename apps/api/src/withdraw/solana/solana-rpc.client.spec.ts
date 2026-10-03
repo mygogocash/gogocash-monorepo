@@ -365,18 +365,22 @@ describe('createSolanaRpcClient getMultipleAccounts', () => {
     );
     const rpc = createSolanaRpcClient(URL_WITH_KEY, { fetch });
 
-    const accounts = await rpc.getMultipleAccounts(
+    const { contextSlot, accounts } = await rpc.getMultipleAccounts(
       [VAULT, PROGRAM],
-      'confirmed',
+      { commitment: 'confirmed' },
     );
 
-    expect(JSON.parse(String(calls[0][1].body))).toMatchObject({
+    const body = JSON.parse(String(calls[0][1].body));
+    expect(body).toMatchObject({
       method: 'getMultipleAccounts',
       params: [
         [VAULT, PROGRAM],
         { encoding: 'base64', commitment: 'confirmed' },
       ],
     });
+    // No minContextSlot unless the caller asks for one.
+    expect(body.params[1]).not.toHaveProperty('minContextSlot');
+    expect(contextSlot).toBe(42n);
     expect(accounts).toHaveLength(2);
     expect(accounts[0]).toEqual({
       owner: OWNER,
@@ -393,6 +397,8 @@ describe('createSolanaRpcClient getMultipleAccounts', () => {
       { context: { slot: 1 }, value: [null] },
     ],
     ['a missing value list', { context: { slot: 1 } }],
+    ['a missing context', { value: [null, null] }],
+    ['an unsafe context slot', { context: { slot: -1 }, value: [null, null] }],
     [
       'a non-base58 owner',
       {
@@ -442,7 +448,7 @@ describe('createSolanaRpcClient getMultipleAccounts', () => {
     const { fetch } = fakeFetch(ok(result));
     const rpc = createSolanaRpcClient(URL_WITH_KEY, { fetch });
     const error = await rpcError(
-      rpc.getMultipleAccounts([VAULT, PROGRAM], 'confirmed'),
+      rpc.getMultipleAccounts([VAULT, PROGRAM], { commitment: 'confirmed' }),
     );
     expect(error.kind).toBe('malformed');
   });

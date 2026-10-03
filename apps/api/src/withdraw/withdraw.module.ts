@@ -109,6 +109,33 @@ import {
   type SolanaSenderKick,
   type SolanaWithdrawRuntime,
 } from './solana/solana-withdraw.service';
+import {
+  SolanaRailState,
+  SolanaRailStateSchema,
+} from './solana/schemas/solana-rail-state.schema';
+import { SolanaLedgerTransitions } from './solana/solana-ledger-transitions';
+import {
+  SOLANA_SEND_RPC_FACTORY,
+  SolanaLoopGate,
+} from './solana/solana-loop-gate';
+import { SolanaRailAlerts } from './solana/solana-rail-alerts';
+import { SolanaRailCron } from './solana/solana-rail.cron';
+import { SOLANA_RAIL_ENV } from './solana/solana-rail-status.service';
+import { SolanaReconcilerService } from './solana/solana-reconciler.service';
+import {
+  SOLANA_SEND_MEMBER_CHECKS,
+  SolanaSendMemberChecksService,
+} from './solana/solana-send-member-checks';
+import { createSolanaSendRpcClient } from './solana/solana-send-rpc.client';
+import { SolanaSenderService } from './solana/solana-sender.service';
+import {
+  SOLANA_SIGNER_SOURCE,
+  solanaSignerFromEnv,
+} from './solana/solana-signer';
+import {
+  SOLANA_WATCHER_SIGNALS,
+  SolanaWatcherSignalsReader,
+} from './solana/solana-watcher-signals';
 
 /** Until the sender (#2989) provides the in-process kick, it is a no-op. */
 const NO_SENDER_KICK: SolanaSenderKick = { kick: () => undefined };
@@ -185,6 +212,9 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
       { name: SolanaWalletBinding.name, schema: SolanaWalletBindingSchema },
       { name: SolanaAtaSponsorship.name, schema: SolanaAtaSponsorshipSchema },
       { name: SolanaAllowlistEntry.name, schema: SolanaAllowlistEntrySchema },
+      // #2989 — read-only here: the sender holds until the watcher's baseline
+      // (`_id: 'watcher'`) exists. SolanaRailModule owns the latch writes.
+      { name: SolanaRailState.name, schema: SolanaRailStateSchema },
     ]),
   ],
   // #3123 — the Solana admin controller: the audited superadmin allowlist
@@ -217,6 +247,31 @@ const SOLANA_WITHDRAW_RUNTIME_DEFAULT: SolanaWithdrawRuntime = {
     {
       provide: SOLANA_ADMIN_RAIL_CONTEXT,
       useValue: readSolanaAdminRailContext,
+    },
+    // #2989 — the Solana sender and finalized-receipt reconciler (contract v0
+    // §9.1, §9.2). Off by default: with no SOLANA_* env each tick returns
+    // before any read or network call, and both run only on the cron owner.
+    SolanaLedgerTransitions,
+    SolanaLoopGate,
+    SolanaRailAlerts,
+    SolanaSenderService,
+    SolanaReconcilerService,
+    SolanaRailCron,
+    SolanaWatcherSignalsReader,
+    {
+      provide: SOLANA_WATCHER_SIGNALS,
+      useExisting: SolanaWatcherSignalsReader,
+    },
+    SolanaSendMemberChecksService,
+    {
+      provide: SOLANA_SEND_MEMBER_CHECKS,
+      useExisting: SolanaSendMemberChecksService,
+    },
+    { provide: SOLANA_SEND_RPC_FACTORY, useValue: createSolanaSendRpcClient },
+    {
+      provide: SOLANA_SIGNER_SOURCE,
+      useFactory: solanaSignerFromEnv,
+      inject: [SOLANA_RAIL_ENV],
     },
   ],
   exports: [WithdrawService],

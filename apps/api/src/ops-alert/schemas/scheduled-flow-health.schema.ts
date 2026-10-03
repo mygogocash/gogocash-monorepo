@@ -20,6 +20,9 @@ export const SCHEDULED_FLOW_KEYS = [
   'monthly_ranking_payout',
   'daily_points',
   'purchase_pull',
+  // #2989 (A5): written by SolanaRailCron's sender and reconciler ticks.
+  'solana_sender',
+  'solana_reconciler',
 ] as const;
 
 export type ScheduledFlowKey = (typeof SCHEDULED_FLOW_KEYS)[number];

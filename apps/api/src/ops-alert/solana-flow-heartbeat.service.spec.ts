@@ -61,14 +61,16 @@ describe('SolanaFlowHeartbeatService', () => {
 
   /**
    * "Each key wired to its loop in the same PR (a key without a writer reads
-   * as a permanent outage)." The loops do not exist yet, so no Solana key is
-   * in SCHEDULED_FLOW_KEYS and the stale reader has nothing to read. The
-   * sender/reconciler PR (A5) and the watcher PR (A6) each add their key there,
-   * which switches its stale reading on; update this expectation with them.
+   * as a permanent outage)." The sender and the reconciler landed with A5
+   * (#2989), each writing its key from `SolanaRailCron`'s tick; the watcher
+   * PR (A6) adds `solana_watcher` with its loop. Update this with it.
    */
   describe('registration', () => {
-    it('registers no Solana flow until its loop lands', () => {
-      expect(registeredSolanaFlows()).toEqual([]);
+    it('registers exactly the Solana flows whose loop has landed', () => {
+      expect(registeredSolanaFlows()).toEqual([
+        'solana_sender',
+        'solana_reconciler',
+      ]);
     });
 
     it('registers exactly the Solana keys a loop PR adds to SCHEDULED_FLOW_KEYS, in catalogue order', () => {
@@ -337,15 +339,33 @@ describe('SolanaFlowHeartbeatService', () => {
       },
     );
 
-    it('given the rail is on but no loop registered its key yet (today) > then no read and no alert', async () => {
+    it('given the rail is on but no loop registered its key > then no read and no alert', async () => {
       const { service, find, dispatch } = build();
 
-      await expect(service.checkAndAlertStale(NOW, RAIL_ON)).resolves.toBe(
+      await expect(service.checkAndAlertStale(NOW, RAIL_ON, [])).resolves.toBe(
         'no_registered_flows',
       );
 
       expect(find).not.toHaveBeenCalled();
       expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the rail is on (today) > then it reads the sender and reconciler keys A5 registered', async () => {
+      const { service, find } = build({
+        rows: [
+          { _id: 'solana_sender', last_ok_at: ago(1_000) },
+          { _id: 'solana_reconciler', last_ok_at: ago(1_000) },
+        ],
+      });
+
+      await expect(service.checkAndAlertStale(NOW, RAIL_ON)).resolves.toBe(
+        'healthy',
+      );
+
+      expect(find).toHaveBeenCalledWith(
+        { _id: { $in: ['solana_sender', 'solana_reconciler'] } },
+        { last_ok_at: 1 },
+      );
     });
 
     it('reads only the registered keys, and only last_ok_at', async () => {

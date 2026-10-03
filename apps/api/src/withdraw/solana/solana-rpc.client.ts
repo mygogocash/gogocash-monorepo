@@ -20,10 +20,23 @@ export const SOLANA_RPC_TIMEOUT_MS = 5000;
 export type SolanaRpcErrorKind =
   'timeout' | 'transport' | 'http' | 'rpc' | 'malformed';
 
+/**
+ * The parts of a JSON-RPC error object a caller may classify (`kind: 'rpc'`
+ * only): the numeric code and, for a failed send preflight, the transaction
+ * error and its logs. Never the provider's message text.
+ */
+export interface SolanaRpcErrorDetail {
+  readonly code?: number;
+  /** `error.data.err` of a preflight failure (`-32002`), as returned. */
+  readonly transactionError?: unknown;
+  readonly logs?: readonly string[];
+}
+
 export class SolanaRpcError extends Error {
   constructor(
     readonly kind: SolanaRpcErrorKind,
     message: string,
+    readonly detail: SolanaRpcErrorDetail = {},
   ) {
     super(message);
     this.name = 'SolanaRpcError';
@@ -71,17 +84,34 @@ export interface SolanaRawAccount {
 
 export type SolanaReadCommitment = 'confirmed' | 'finalized';
 
+export interface SolanaMultipleAccountsOptions {
+  readonly commitment: SolanaReadCommitment;
+  /**
+   * The oldest slot the node may answer from, so a read is never older than
+   * one made before it (§9.1 step 4, §9.2 step 2).
+   */
+  readonly minContextSlot?: bigint;
+}
+
+export interface SolanaMultipleAccountsRead {
+  /** The slot the node answered from; every account is as of this slot. */
+  readonly contextSlot: bigint;
+  /** One entry per requested address, in order; null for a missing account. */
+  readonly accounts: readonly (SolanaRawAccount | null)[];
+}
+
 /**
- * #2988 — the challenge's chain reads (contract v0 §7.1 steps 5 and 6): the
- * vault, its token account, the recipient and its ATA, in one call at
- * `confirmed`. Kept apart from `SolanaRpc` so the config checks' fakes stay
- * as they are.
+ * Several raw accounts in one request, so the values a caller compares share
+ * one slot: the challenge's vault, token account, recipient and ATA at
+ * `confirmed` (#2988, §7.1 steps 5 and 6), and the sender's and reconciler's
+ * reads (#2989, §9.1, §9.2). Kept apart from `SolanaRpc` so the config
+ * checks' fakes stay as they are.
  */
 export interface SolanaAccountsRpc {
   getMultipleAccounts(
     addresses: readonly string[],
-    commitment: SolanaReadCommitment,
-  ): Promise<readonly (SolanaRawAccount | null)[]>;
+    options: SolanaMultipleAccountsOptions,
+  ): Promise<SolanaMultipleAccountsRead>;
 }
 
 export interface SolanaRpcClientOptions {
@@ -106,10 +136,20 @@ const isAbort = (error: unknown) =>
 const malformed = (what: string) =>
   new SolanaRpcError('malformed', `Solana RPC returned a malformed ${what}`);
 
-export function createSolanaRpcClient(
+/** One JSON-RPC call: resolves with `result`, rejects with a SolanaRpcError. */
+export type SolanaJsonRpcCall = (
+  method: string,
+  params: unknown[],
+) => Promise<unknown>;
+
+/**
+ * The transport every rail RPC client shares: one POST per call, a 5 s
+ * timeout, no retry, no redirect, and errors that never carry the URL.
+ */
+export function createSolanaJsonRpcCall(
   url: string,
   options: SolanaRpcClientOptions = {},
-): SolanaRpc & SolanaAccountsRpc {
+): SolanaJsonRpcCall {
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? SOLANA_RPC_TIMEOUT_MS;
   let nextId = 1;
@@ -150,18 +190,50 @@ export function createSolanaRpcClient(
       throw malformed(`${method} reply`);
     }
     if (body.error !== undefined) {
-      const code = isRecord(body.error) ? body.error.code : undefined;
+      const rawCode = isRecord(body.error) ? body.error.code : undefined;
+      const code =
+        typeof rawCode === 'number' && Number.isInteger(rawCode)
+          ? rawCode
+          : undefined;
       throw new SolanaRpcError(
         'rpc',
-        `Solana RPC ${method} error ${
-          typeof code === 'number' && Number.isInteger(code) ? code : 'unknown'
-        }`,
+        `Solana RPC ${method} error ${code ?? 'unknown'}`,
+        { ...(code === undefined ? {} : { code }), ...errorData(body.error) },
       );
     }
     if (!('result' in body)) throw malformed(`${method} reply`);
     return body.result;
   }
 
+  return call;
+}
+
+/**
+ * `error.data.err` and `error.data.logs` of a JSON-RPC error, when present.
+ * The provider's `message` is never kept: it can echo request details.
+ */
+function errorData(error: unknown): SolanaRpcErrorDetail {
+  if (!isRecord(error) || !isRecord(error.data)) return {};
+  const { err, logs } = error.data;
+  return {
+    ...(err === undefined ? {} : { transactionError: err }),
+    ...(Array.isArray(logs) && logs.every((line) => typeof line === 'string')
+      ? { logs: logs as string[] }
+      : {}),
+  };
+}
+
+export function createSolanaRpcClient(
+  url: string,
+  options: SolanaRpcClientOptions = {},
+): SolanaRpc & SolanaAccountsRpc {
+  return solanaReadRpcFromCall(createSolanaJsonRpcCall(url, options));
+}
+
+/** The read-only surface (config checks and raw accounts) over a transport. */
+export function solanaReadRpcFromCall(
+  call: SolanaJsonRpcCall,
+): SolanaRpc & SolanaAccountsRpc {
   return {
     async getGenesisHash() {
       const result = await call('getGenesisHash', []);
@@ -193,37 +265,29 @@ export function createSolanaRpcClient(
       };
     },
 
-    async getMultipleAccounts(addresses, commitment) {
+    async getMultipleAccounts(addresses, { commitment, minContextSlot }) {
       const result = await call('getMultipleAccounts', [
-        addresses,
-        { encoding: 'base64', commitment },
+        [...addresses],
+        {
+          encoding: 'base64',
+          commitment,
+          ...(minContextSlot === undefined
+            ? {}
+            : { minContextSlot: slotParam(minContextSlot) }),
+        },
       ]);
       if (
         !isRecord(result) ||
+        !isRecord(result.context) ||
         !Array.isArray(result.value) ||
         result.value.length !== addresses.length
       ) {
         throw malformed('account list');
       }
-      return result.value.map((value: unknown) => {
-        if (value === null) return null;
-        if (
-          !isRecord(value) ||
-          typeof value.executable !== 'boolean' ||
-          !isStrictBase58(value.owner, 32) ||
-          typeof value.lamports !== 'number' ||
-          !Number.isSafeInteger(value.lamports) ||
-          value.lamports < 0
-        ) {
-          throw malformed('account');
-        }
-        return {
-          owner: value.owner,
-          executable: value.executable,
-          lamports: BigInt(value.lamports),
-          data: decodeBase64Data(value.data),
-        };
-      });
+      return {
+        contextSlot: u64(result.context.slot, 'context slot'),
+        accounts: result.value.map(parseRawAccount),
+      };
     },
 
     async getProgramAccounts(programId, filters) {
@@ -249,6 +313,42 @@ export function createSolanaRpcClient(
   };
 }
 
+/** A u64 the RPC sends as a JSON number: a safe non-negative integer. */
+function u64(value: unknown, what: string): bigint {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw malformed(what);
+  }
+  return BigInt(value);
+}
+
+/**
+ * A slot as the JSON number the RPC expects. Refuse one JSON cannot carry
+ * exactly rather than ask for a different slot.
+ */
+export function slotParam(value: bigint): number {
+  if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError('minContextSlot is out of range');
+  }
+  return Number(value);
+}
+
+function parseRawAccount(value: unknown): SolanaRawAccount | null {
+  if (value === null) return null;
+  if (
+    !isRecord(value) ||
+    typeof value.executable !== 'boolean' ||
+    !isStrictBase58(value.owner, 32)
+  ) {
+    throw malformed('account');
+  }
+  return {
+    owner: value.owner,
+    executable: value.executable,
+    lamports: u64(value.lamports, 'account'),
+    data: decodeBase64Data(value.data),
+  };
+}
+
 function parseAccountData(data: unknown): SolanaParsedAccount['parsed'] {
   if (Array.isArray(data)) return null;
   if (
@@ -267,7 +367,7 @@ function parseAccountData(data: unknown): SolanaParsedAccount['parsed'] {
   };
 }
 
-function decodeBase64Data(data: unknown): Uint8Array {
+export function decodeBase64Data(data: unknown): Uint8Array {
   if (
     !Array.isArray(data) ||
     data.length !== 2 ||

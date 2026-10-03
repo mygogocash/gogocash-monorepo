@@ -33,11 +33,11 @@ const SOLANA_FLOW_KEYS = Object.keys(
 /**
  * A Solana flow whose loop has registered its key in SCHEDULED_FLOW_KEYS.
  *
- * `never` until the sender/reconciler PR (A5) and the watcher PR (A6) add
- * their keys there. §9.6 requires each key to be wired to its loop in the same
- * PR, because a key without a writer reads as a permanent outage. Registering
- * a key is the one switch: it lets the loop call `record` (this type) and it
- * makes the watchdog read that key (`registeredSolanaFlows`).
+ * `solana_sender` and `solana_reconciler` since A5 (#2989); the watcher PR
+ * (A6) adds `solana_watcher`. §9.6 requires each key to be wired to its loop
+ * in the same PR, because a key without a writer reads as a permanent outage.
+ * Registering a key is the one switch: it lets the loop call `record` (this
+ * type) and it makes the watchdog read that key (`registeredSolanaFlows`).
  */
 export type RegisteredSolanaFlowKey = Extract<ScheduledFlowKey, SolanaFlowKey>;
 

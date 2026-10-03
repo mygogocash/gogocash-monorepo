@@ -1518,3 +1518,70 @@ describe('ops.solana.allowlist_changed', () => {
     expect(cta).toBeUndefined();
   });
 });
+
+/**
+ * #2989, contract v0 §8.2, §9.1, §9.2: a USDC payout moved to needs_review,
+ * and the two balance alerts. The withdrawal id, a masked member reference
+ * and a reason code only (§9.3): never a wallet address or a signature.
+ */
+describe('ops.solana.payout_needs_review', () => {
+  it('given a receipt mismatch > then the subject is CRITICAL and the body says it was not paid', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
+      reason: 'receipt_mismatch',
+      cluster: 'devnet',
+      reference: '507f1f77bcf86cd799439011',
+      userRef: '439011',
+      occurredAt: '2026-10-03T05:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'CRITICAL — A USDC withdrawal needs review (receipt_mismatch)',
+    );
+    expect(rendered.text).toMatch(/NOT marked paid/);
+    expect(rendered.text).toMatch(/Do not credit the member back by hand/);
+    expect(rendered.rows).toEqual([
+      { label: 'Reason', value: 'receipt_mismatch' },
+      { label: 'Network', value: 'Solana devnet (test USDC)' },
+      { label: 'Withdrawal id', value: '507f1f77bcf86cd799439011' },
+      { label: 'Member ref', value: '439011' },
+      { label: 'Found at', value: '03-10-2026 (12:00)' },
+    ]);
+    expect(rendered.text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+  });
+
+  it('given a stuck payout > then the subject is not CRITICAL', () => {
+    expect(
+      renderOpsAlertEvent('ops.solana.payout_needs_review', {
+        reason: 'attempts_exhausted',
+      }).subject,
+    ).toBe('A USDC withdrawal needs review (attempts_exhausted)');
+  });
+
+  it('given an unknown reason > then it is not echoed', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.payout_needs_review', {
+      reason: 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4',
+    });
+    expect(rendered.subject).toBe('A USDC withdrawal needs review');
+    expect(rendered.text).not.toMatch(/HupSG/);
+  });
+});
+
+describe.each([
+  ['ops.solana.vault_low', /payout wallet/],
+  ['ops.solana.fee_payer_low', /network fee/],
+] as const)('%s', (key, wording) => {
+  it('names the network and the waiting withdrawal, and nothing else', () => {
+    const rendered = renderOpsAlertEvent(key, {
+      cluster: 'mainnet',
+      reference: '507f1f77bcf86cd799439011',
+      occurredAt: '2026-10-03T05:00:00.000Z',
+    });
+    expect(rendered.text).toMatch(wording);
+    expect(rendered.rows).toEqual([
+      { label: 'Network', value: 'Solana mainnet (real USDC)' },
+      { label: 'Waiting withdrawal id', value: '507f1f77bcf86cd799439011' },
+      { label: 'Found at', value: '03-10-2026 (12:00)' },
+    ]);
+    expect(rendered.text).not.toMatch(/https?:\/\//);
+  });
+});

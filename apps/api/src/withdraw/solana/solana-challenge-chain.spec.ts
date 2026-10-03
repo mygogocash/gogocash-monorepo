@@ -277,7 +277,10 @@ describe('Solana challenge chain reads (contract v0 §7.1 steps 5 and 6)', () =>
     it('reads the four accounts at confirmed after a matching genesis', async () => {
       const rpc = {
         getGenesisHash: jest.fn(async () => DEVNET_GENESIS),
-        getMultipleAccounts: jest.fn(async () => healthy()),
+        getMultipleAccounts: jest.fn(async () => ({
+          contextSlot: 1n,
+          accounts: healthy(),
+        })),
       };
       const { reader: subject } = reader(rpc);
 
@@ -291,7 +294,7 @@ describe('Solana challenge chain reads (contract v0 §7.1 steps 5 and 6)', () =>
           TARGET.recipient,
           TARGET.recipientTokenAccount,
         ],
-        'confirmed',
+        { commitment: 'confirmed' },
       );
     });
 

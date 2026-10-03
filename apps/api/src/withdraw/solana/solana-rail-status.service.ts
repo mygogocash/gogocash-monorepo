@@ -80,8 +80,10 @@ export function describeSolanaRailBoot(input: SolanaRailBootLineInput): string {
  * §7.7), held as a snapshot the gate reads without I/O.
  *
  * Loads in BOTH processes (the worker boots the same AppModule) and logs the
- * boot line in each. With the rail off it does nothing else: no RPC client,
- * no database read, no timer. With the rail on it checks at boot and every
+ * boot line in each. With the rail off it does nothing else on its own: no
+ * RPC client, no database read, no timer (only the cron owner's reconciler
+ * asks for a full check while a cluster is configured, through
+ * `ensureFreshForObservation`). With the rail on it checks at boot and every
  * 60 s on an unref'd timer: environment attestation (reading the production
  * deployment marker), then, only on an attested environment, the read-only
  * chain probe. Probe halt causes are recorded on the latch as the config-pin
@@ -101,6 +103,9 @@ export class SolanaRailStatusService
   private readonly config: SolanaRailConfig;
   private snapshot: SolanaRailSnapshot | null = null;
   private inflight: Promise<SolanaRailSnapshot> | null = null;
+  /** The observation loops' snapshot while the master switch is off. */
+  private observed: SolanaRailSnapshot | null = null;
+  private observedInflight: Promise<SolanaRailSnapshot> | null = null;
   private probe: SolanaChainProbe | null = null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -155,6 +160,39 @@ export class SolanaRailStatusService
     return this.refresh();
   }
 
+  /**
+   * The snapshot of the observation loops (the reconciler, later the
+   * watcher), which the master switch does not stop (§7.5, §9 table).
+   *
+   * With the master switch on this is `ensureFresh`. With it off and no
+   * valid `SOLANA_CLUSTER` it is the same zero-I/O offline snapshot. With it
+   * off and a cluster configured it runs the full check on demand (the
+   * production marker read, then the chain probe on an attested
+   * environment), cached apart from the member-facing snapshot, which stays
+   * the env-only offline one: the offline snapshot never reads the marker
+   * (so production always reads blocked) and never probes (so preview would
+   * be trusted unchecked). No timer: the loop's tick is the cadence.
+   */
+  async ensureFreshForObservation(
+    maxAgeMs: number = SOLANA_RAIL_RECHECK_MS,
+  ): Promise<SolanaRailSnapshot> {
+    if (this.config.brakes.enabled || this.config.cluster === null) {
+      return this.ensureFresh(maxAgeMs);
+    }
+    if (this.observed && Date.now() - this.observed.checkedAt < maxAgeMs) {
+      return this.observed;
+    }
+    this.observedInflight ??= this.fullCheck()
+      .then((snapshot) => {
+        this.observed = snapshot;
+        return snapshot;
+      })
+      .finally(() => {
+        this.observedInflight = null;
+      });
+    return this.observedInflight;
+  }
+
   /** Runs one check, shared by concurrent callers. Never rejects. */
   refresh(): Promise<SolanaRailSnapshot> {
     this.inflight ??= this.check().finally(() => {
@@ -164,8 +202,16 @@ export class SolanaRailStatusService
   }
 
   private async check(): Promise<SolanaRailSnapshot> {
+    if (!this.config.brakes.enabled) return this.offline(Date.now());
+    return this.store(await this.fullCheck());
+  }
+
+  /**
+   * Attestation (reading the production marker), then, only on an attested
+   * environment, the chain probe. Never rejects; stores nothing.
+   */
+  private async fullCheck(): Promise<SolanaRailSnapshot> {
     const checkedAt = Date.now();
-    if (!this.config.brakes.enabled) return this.offline(checkedAt);
     const config = this.config;
     try {
       const marker =
@@ -190,7 +236,7 @@ export class SolanaRailStatusService
         incomplete.push(...result.reasons);
         for (const cause of result.haltCauses) await this.recordHalt(cause);
       }
-      return this.store({ checkedAt, config, attestation, incomplete });
+      return { checkedAt, config, attestation, incomplete };
     } catch (error) {
       // The error may echo the RPC URL; its class is enough to correlate.
       this.logger.warn(
@@ -198,12 +244,12 @@ export class SolanaRailStatusService
           error instanceof Error ? error.name : 'unknown'
         }`,
       );
-      return this.store({
+      return {
         checkedAt,
         config,
         attestation: this.attest(null),
         incomplete: [...config.incomplete, 'status_check_failed'],
-      });
+      };
     }
   }
 

@@ -43,6 +43,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.solana.flow_stale',
   'ops.solana.rail_halted',
   'ops.solana.allowlist_changed',
+  'ops.solana.payout_needs_review',
+  'ops.solana.vault_low',
+  'ops.solana.fee_payer_low',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -409,6 +412,123 @@ const solanaAllowlistChanged: OpsAlertEventDefinition = {
   ],
   closingLines: () => [
     'If you did not expect this change, check the admin activity log for the reason the admin gave, and remove the member again if it is wrong.',
+  ],
+};
+
+/** Contract v0 §8.2 review reasons, in the reader's words. */
+const SOLANA_REVIEW_WORDS: Readonly<Record<string, string>> = {
+  receipt_mismatch:
+    'The payout record onchain does not match this withdrawal. It was NOT marked paid.',
+  deployment_mismatch:
+    'This withdrawal was made for a different payout program or wallet than the one running now.',
+  consent_invalid:
+    "The member's stored signature no longer matches the withdrawal, so the stored record may have been changed.",
+  inconsistent_rpc:
+    'The Solana network gave answers that contradict each other about this payout.',
+  attempts_exhausted: 'Every allowed attempt to send this payout failed.',
+  simulation_rejected:
+    'The payout program refused this payout before it was sent.',
+  account_blocked: "The member's wallet is frozen or the account is disabled.",
+  allowlist_removed: 'The member is no longer on the USDC allowlist.',
+};
+
+/** Reasons that point at tampering or a leaked key, not a stuck payout. */
+const SOLANA_CRITICAL_REVIEW_REASONS: ReadonlySet<string> = new Set([
+  'receipt_mismatch',
+  'deployment_mismatch',
+  'consent_invalid',
+]);
+
+function solanaReviewReason(vars: OpsAlertVars): string | undefined {
+  const reason = vars.reason?.trim() ?? '';
+  return Object.prototype.hasOwnProperty.call(SOLANA_REVIEW_WORDS, reason)
+    ? reason
+    : undefined;
+}
+
+/**
+ * Contract v0 §8.2, §9.1, §9.2: a USDC (Solana) payout moved to
+ * `needs_review`, raised after the move committed. The reserved balance stays
+ * reserved and nothing is resent until a super admin acts. A receipt that does
+ * not match (§9.2) is CRITICAL in the subject and also halts the rail.
+ *
+ * The withdrawal id, a masked member reference and the reason code only:
+ * never a wallet address, a signature or the RPC URL (§9.3).
+ */
+const solanaPayoutNeedsReview: OpsAlertEventDefinition = {
+  key: 'ops.solana.payout_needs_review',
+  label: 'USDC withdrawal needs review (ops)',
+  tag: 'Solana',
+  subject: (vars) => {
+    const reason = solanaReviewReason(vars);
+    if (!reason) return 'A USDC withdrawal needs review';
+    return SOLANA_CRITICAL_REVIEW_REASONS.has(reason)
+      ? `CRITICAL — A USDC withdrawal needs review (${reason})`
+      : `A USDC withdrawal needs review (${reason})`;
+  },
+  lines: (vars) => {
+    const reason = solanaReviewReason(vars);
+    return [
+      (reason ? SOLANA_REVIEW_WORDS[reason] : undefined) ??
+        'Automatic sending stopped for one USDC withdrawal.',
+      "Member money is safe. — The amount stays reserved in the member's balance, and nothing is sent again until someone acts.",
+    ];
+  },
+  rows: (vars) => [
+    ...optionalRow('Reason', solanaReviewReason(vars)),
+    ...optionalRow('Network', solanaClusterWords(vars)),
+    ...optionalRow('Withdrawal id', vars.reference),
+    ...optionalRow('Member ref', vars.userRef),
+    ...optionalRow('Found at', bangkokDateTime(vars.occurredAt)),
+  ],
+  closingLines: () => [
+    'Send this email to a developer. Do not credit the member back by hand: a later send or a late landing would pay them twice.',
+  ],
+};
+
+/**
+ * Contract v0 §9.1 step 2 and §9.3 step 7: the payout wallet (the vault)
+ * holds less USDC than the next payout, or than the configured low mark.
+ * Payouts wait in line, still reserved, until it is topped up.
+ */
+const solanaVaultLow: OpsAlertEventDefinition = {
+  key: 'ops.solana.vault_low',
+  label: 'USDC payout wallet low (ops)',
+  tag: 'Solana',
+  subject: () => 'Operation update — the USDC payout wallet is running low.',
+  lines: () => [
+    'The USDC payout wallet does not hold enough USDC for the payouts waiting to go out. They wait, still reserved, and go out by themselves once it is topped up.',
+  ],
+  rows: (vars) => [
+    ...optionalRow('Network', solanaClusterWords(vars)),
+    ...optionalRow('Waiting withdrawal id', vars.reference),
+    ...optionalRow('Found at', bangkokDateTime(vars.occurredAt)),
+  ],
+  closingLines: () => [
+    'Ask the treasury owner to top up the payout wallet. Nothing in the admin panel does it.',
+  ],
+};
+
+/**
+ * Contract v0 §9.1 step 2 and §9.3 step 7: the account that pays Solana
+ * network fees is below `SOLANA_WITHDRAW_FEE_PAYER_MIN_LAMPORTS`.
+ */
+const solanaFeePayerLow: OpsAlertEventDefinition = {
+  key: 'ops.solana.fee_payer_low',
+  label: 'USDC network-fee account low (ops)',
+  tag: 'Solana',
+  subject: () =>
+    'Operation update — the account that pays USDC network fees is running low.',
+  lines: () => [
+    'The account that pays the Solana network fee for each USDC payout is below its minimum. Payouts wait, still reserved, until it is topped up with SOL.',
+  ],
+  rows: (vars) => [
+    ...optionalRow('Network', solanaClusterWords(vars)),
+    ...optionalRow('Waiting withdrawal id', vars.reference),
+    ...optionalRow('Found at', bangkokDateTime(vars.occurredAt)),
+  ],
+  closingLines: () => [
+    'Ask the treasury owner to send SOL to the fee account. Nothing in the admin panel does it.',
   ],
 };
 
@@ -1197,6 +1317,9 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
   },
   'ops.solana.allowlist_changed': solanaAllowlistChanged,
+  'ops.solana.payout_needs_review': solanaPayoutNeedsReview,
+  'ops.solana.vault_low': solanaVaultLow,
+  'ops.solana.fee_payer_low': solanaFeePayerLow,
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

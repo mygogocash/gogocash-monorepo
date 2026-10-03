@@ -412,4 +412,113 @@ describe('SolanaRailStatusService', () => {
       expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(2);
     });
   });
+
+  /**
+   * The reconciler (and the watcher) are not stopped by the master switch
+   * (§7.5, §9 table), so their snapshot must not be the env-only offline
+   * one: on production that never reads the marker and always blocks, and
+   * on preview it never runs the chain probe.
+   */
+  describe('ensureFreshForObservation (master switch off)', () => {
+    const masterOff = (overrides: Record<string, string | undefined> = {}) =>
+      railEnv({ SOLANA_WITHDRAW_ENABLED: undefined, ...overrides });
+
+    it('given no SOLANA_* env > then the offline snapshot, with no RPC and no database read', async () => {
+      const h = harness({});
+
+      const snapshot = await h.service.ensureFreshForObservation();
+
+      expect(snapshot.attestation.ok).toBe(false);
+      expect(snapshot.incomplete.length).toBeGreaterThan(0);
+      expect(h.rpcFactory).not.toHaveBeenCalled();
+      expect(h.model.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given a configured preview rail > then the full check runs, and the member-facing snapshot stays offline', async () => {
+      const rpc = healthyRpc();
+      const h = harness(masterOff(), rpc);
+
+      const snapshot = await h.service.ensureFreshForObservation();
+
+      expect(snapshot.attestation.ok).toBe(true);
+      expect(snapshot.incomplete).toEqual([]);
+      expect(h.rpcFactory).toHaveBeenCalledWith(RPC_URL);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+      // Member routes and the boot line keep the zero-I/O offline snapshot.
+      await h.service.ensureFresh();
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+      expect(h.service.current()?.config.brakes.enabled).toBe(false);
+    });
+
+    it('given a failing program pin > then incomplete: the chain probe is not skipped', async () => {
+      const h = harness(masterOff(), healthyRpc({ program: null }));
+
+      const snapshot = await h.service.ensureFreshForObservation();
+
+      expect(snapshot.incomplete).toHaveLength(1);
+    });
+
+    it('given production > then the deployment marker is read instead of assumed missing', async () => {
+      const h = harness(
+        masterOff({
+          RAILWAY_ENVIRONMENT_NAME: 'production',
+          SOLANA_CLUSTER: 'mainnet',
+          SOLANA_USDC_MINT: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          SOLANA_SIWS_DOMAIN: 'app.gogocash.co',
+          SOLANA_SIWS_URI: 'https://app.gogocash.co',
+          SOLANA_WITHDRAW_PILOT_APPROVED: 'true',
+        }),
+        healthyRpc(),
+        {
+          marker: {
+            _id: 'deployment_identity',
+            cluster: 'mainnet',
+            genesis_hash: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+            program_id: PROGRAM,
+            vault: VAULT,
+          },
+        },
+      );
+
+      const snapshot = await h.service.ensureFreshForObservation();
+
+      expect(h.model.findOne).toHaveBeenCalledWith({
+        _id: 'deployment_identity',
+      });
+      // v0 has no mainnet program id, so the marker cannot match; the point
+      // is that it was compared, not taken as missing.
+      expect(snapshot.attestation.reason).toBe('deployment_identity_mismatch');
+    });
+
+    it('with the master on > then it is the shared ensureFresh snapshot', async () => {
+      const rpc = healthyRpc();
+      const h = harness(railEnv(), rpc);
+
+      const shared = await h.service.ensureFresh();
+
+      await expect(h.service.ensureFreshForObservation()).resolves.toBe(shared);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses a check younger than maxAge and shares one in-flight check', async () => {
+      let now = 1_000_000;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+      const rpc = healthyRpc();
+      const h = harness(masterOff(), rpc);
+
+      await Promise.all([
+        h.service.ensureFreshForObservation(120_000),
+        h.service.ensureFreshForObservation(120_000),
+      ]);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+
+      now += 119_999;
+      await h.service.ensureFreshForObservation(120_000);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(1);
+
+      now += 1;
+      await h.service.ensureFreshForObservation(120_000);
+      expect(rpc.getProgramAccounts).toHaveBeenCalledTimes(2);
+    });
+  });
 });
