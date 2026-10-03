@@ -171,6 +171,18 @@
         "test/**/*.ts"
       ]
     },
+    "apps/sync-bridge": {
+      "entry": [
+        "bin/sync-bridge.ts",
+        "test/**/*.test.ts",
+        "test/support/kill-child.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
     "packages/gototrack-mcp": {
       "project": [
         "src/**/*.ts"
