@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -405,6 +406,31 @@ describe("onboarding copy", () => {
       expect(existsSync(resolve(appRoot, "assets/onboarding", file))).toBe(
         true,
       );
+    }
+  });
+
+  it("draws the official partner marks from the Merchant Brands Figma set, not redrawn look-alikes", () => {
+    /*
+     * The welcome wall shipped redrawn approximations of these six marks. Each
+     * file is now generated from the named Merchant Brands Figma export (the
+     * art the shop cards use): un-mixed from its flat brand background onto
+     * transparent for the white tile, white parts taking the brand colour and
+     * coloured parts keeping theirs, encoded lossless. A pinned hash cannot tell
+     * real art from a look-alike; it makes replacing one a deliberate, reviewed
+     * change to this table.
+     */
+    const official: Record<string, { source: string; sha256: string }> = {
+      klook: { source: "klook_travel/default-shop-card/logo.png", sha256: "40a0b915daab8fb089dc85c744c5242f008eb56813b88c021da4740ad58d2ecd" },
+      lazada: { source: "lazada/default-shop-card/logo.png", sha256: "9725de5ff5d778775d97c38e10877c4691104989887f8cef52ef7e3a26afdc5a" },
+      shopee: { source: "shopee_th/shop-page-banner/logo.png", sha256: "87ec6b721363567dc8fa4e22f74229cedf3cb430eb72d9797f892fc297f6b448" },
+      nike: { source: "nike/shop-page-banner/logo.png", sha256: "8321c298a74337fa5c6dfcb0401ad059d2eacf033638387a151028ccab321b64" },
+      agoda: { source: "agoda/shop-page-banner/logo.png", sha256: "1d9aeace1075763b4a3bae336f76538bfd410ed375c729414e6244e300449c70" },
+      ktc: { source: "ktc_credit_card_th/logo-circle/logo.png", sha256: "4f5000ce525baa806b9355fa3086e55cbc3656a77f4046d71e6556a0b118ba0f" },
+    };
+    for (const [id, { source, sha256 }] of Object.entries(official)) {
+      const file = resolve(appRoot, "assets/onboarding", `brand-${id}.webp`);
+      expect(createHash("sha256").update(readFileSync(file)).digest("hex"), id).toBe(sha256);
+      expect(existsSync(resolve(appRoot, "../../docs/assets/brand-logos", source)), source).toBe(true);
     }
   });
 
