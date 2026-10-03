@@ -45,7 +45,11 @@ export function createRng(seed: number): Rng {
 }
 
 const DEFAULT_SEED = 0x3025;
-const DEFAULT_CASES = 20_000;
+// The default runs in every pre-push and CI job that touches packages/, so it
+// stays at 2 000 cases a spec (seconds, even on a loaded laptop). The deep run
+// is the same seed at D2_PROPERTY_CASES=20000; run it before a D2 release and
+// whenever the codec changes shape.
+const DEFAULT_CASES = 2_000;
 
 function envInteger(name: string, fallback: number): number {
   const raw = process.env[name];

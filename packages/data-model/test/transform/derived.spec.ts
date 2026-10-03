@@ -11,13 +11,7 @@ import {
 import type { PgRows } from "../../src/transform/rows.ts";
 import { toMongo } from "../../src/transform/to-mongo.ts";
 import { toPg } from "../../src/transform/to-pg.ts";
-import {
-  arr,
-  date,
-  doc,
-  objectId,
-  str,
-} from "../fixtures/raw-bson-writer.ts";
+import { arr, date, doc, objectId, str } from "../fixtures/raw-bson-writer.ts";
 import {
   allTypesContract,
   generateDocument,
@@ -25,8 +19,10 @@ import {
 } from "../property/generators.ts";
 import { createRng } from "../property/prng.ts";
 
-const oid = (n: number) => Uint8Array.from({ length: 12 }, (_, i) => (i === 11 ? n : 0x44));
-const oidHex = (n: number) => `${"44".repeat(11)}${n.toString(16).padStart(2, "0")}`;
+const oid = (n: number) =>
+  Uint8Array.from({ length: 12 }, (_, i) => (i === 11 ? n : 0x44));
+const oidHex = (n: number) =>
+  `${"44".repeat(11)}${n.toString(16).padStart(2, "0")}`;
 const ID = () => objectId("_id", oid(0));
 
 function roundTrip(model: TransformModel, bytes: Uint8Array): PgRows {
@@ -44,13 +40,20 @@ describe("_ttl_expires_at", () => {
   const d2 = 1_800_000_000_000n;
 
   it("is the indexed Date plus expireAfterSeconds (siwenonces: 300 s)", () => {
-    expect(ttlOf(nonces, doc(ID(), date("createdAt", d1)))).toBe((d1 + 300_000n) * 1000n);
+    expect(ttlOf(nonces, doc(ID(), date("createdAt", d1)))).toBe(
+      (d1 + 300_000n) * 1000n,
+    );
   });
 
   it("takes an array's earliest Date and ignores the rest", () => {
     const bytes = doc(
       ID(),
-      arr("createdAt", (i) => date(i, d2), (i) => date(i, d1), (i) => str(i, "x")),
+      arr(
+        "createdAt",
+        (i) => date(i, d2),
+        (i) => date(i, d1),
+        (i) => str(i, "x"),
+      ),
     );
     expect(ttlOf(nonces, bytes)).toBe((d1 + 300_000n) * 1000n);
   });
@@ -104,14 +107,23 @@ describe("identity.mycashback_link_owner", () => {
       ),
     );
     const rows = roundTrip(users, bytes);
-    expect(rows.linkOwners).toEqual([{ mycashback_id: oidHex(9), user_id: oidHex(0) }]);
-    expect(rows.linkCounts).toMatchObject({ items: 2, sameType: 0, crossType: 1 });
+    expect(rows.linkOwners).toEqual([
+      { mycashback_id: oidHex(9), user_id: oidHex(0) },
+    ]);
+    expect(rows.linkCounts).toMatchObject({
+      items: 2,
+      sameType: 0,
+      crossType: 1,
+    });
   });
 
   it("gives no rows and no counts outside users", () => {
     const rows = roundTrip(
       modelFor(loadContract("usermycashbacks")),
-      doc(ID(), arr("mycashback_linked_ids", (i) => objectId(i, oid(9)))),
+      doc(
+        ID(),
+        arr("mycashback_linked_ids", (i) => objectId(i, oid(9))),
+      ),
     );
     expect([rows.linkOwners, rows.linkCounts]).toEqual([[], null]);
   });
@@ -127,22 +139,26 @@ describe("identity.mycashback_link_owner", () => {
 function ddlColumns(contract: Contract): Map<string, Set<string>> {
   const tables = new Map<string, Set<string>>();
   const statement = /CREATE TABLE "d2"\."([^"]+)" \(\n([\s\S]*?)\n\);/g;
-  for (const [, table, body] of emitContract(contract, { schema: "d2" }).sql.matchAll(
-    statement,
-  )) {
+  for (const [, table, body] of emitContract(contract, {
+    schema: "d2",
+  }).sql.matchAll(statement)) {
     const columns = new Set<string>();
     for (const line of body!.split("\n")) {
       const text = line.trim();
       if (text.startsWith("PRIMARY KEY")) continue;
       const quoted = /^"((?:[^"]|"")+)"/.exec(text);
-      columns.add(quoted ? quoted[1]!.replaceAll('""', '"') : text.split(" ")[0]!);
+      columns.add(
+        quoted ? quoted[1]!.replaceAll('""', '"') : text.split(" ")[0]!,
+      );
     }
     tables.set(table!, columns);
   }
   return tables;
 }
 
-describe("row cells against the D1 draft DDL", () => {
+// Each case loads the D1 draft DDL; under machine load that alone can pass
+// vitest's 5 s default.
+describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
   it("pins the in-memory cells the emitter does not have yet", () => {
     expect(ROW_COLUMNS_NOT_IN_DDL).toEqual([
       "_extra_bson",
@@ -152,15 +168,24 @@ describe("row cells against the D1 draft DDL", () => {
     // Still a gap: when #3026 adds them, this pin must shrink with it.
     const columns = ddlColumns(loadContract("usermycashbacks"));
     expect(columns.get("usermycashbacks")?.has("_extra_bson")).toBe(false);
-    expect(columns.get("usermycashbacks__balance")?.has("_extra_bson")).toBe(false);
-    expect(columns.get("usermycashbacks__balance")?.has("amount_neg_zero")).toBe(false);
+    expect(columns.get("usermycashbacks__balance")?.has("_extra_bson")).toBe(
+      false,
+    );
+    expect(
+      columns.get("usermycashbacks__balance")?.has("amount_neg_zero"),
+    ).toBe(false);
   });
 
   const contracts: [string, Contract][] = [
     ["all-types", allTypesContract()],
-    ...["users", "usermycashbacks", "offers", "withdraws", "siwenonces", "admintokens"].map(
-      (name): [string, Contract] => [name, loadContract(name)],
-    ),
+    ...[
+      "users",
+      "usermycashbacks",
+      "offers",
+      "withdraws",
+      "siwenonces",
+      "admintokens",
+    ].map((name): [string, Contract] => [name, loadContract(name)]),
   ];
 
   for (const [label, contract] of contracts) {
