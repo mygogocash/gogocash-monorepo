@@ -415,9 +415,11 @@ describe("onboarding copy", () => {
      * file is now generated from the named Merchant Brands Figma export (the
      * art the shop cards use): un-mixed from its flat brand background onto
      * transparent for the white tile, white parts taking the brand colour and
-     * coloured parts keeping theirs, encoded lossless. A pinned hash cannot tell
-     * real art from a look-alike; it makes replacing one a deliberate, reviewed
-     * change to this table.
+     * coloured parts keeping theirs, encoded lossless. The three `-mark` files
+     * are icon-only cuts for the cashback slide's bubbles: pixel-exact crops of
+     * their lockup above, split at the mark/wordmark gap, so they share its
+     * source. A pinned hash cannot tell real art from a look-alike; it makes
+     * replacing one a deliberate, reviewed change to this table.
      */
     const official: Record<string, { source: string; sha256: string }> = {
       klook: { source: "klook_travel/default-shop-card/logo.png", sha256: "40a0b915daab8fb089dc85c744c5242f008eb56813b88c021da4740ad58d2ecd" },
@@ -426,6 +428,9 @@ describe("onboarding copy", () => {
       nike: { source: "nike/shop-page-banner/logo.png", sha256: "8321c298a74337fa5c6dfcb0401ad059d2eacf033638387a151028ccab321b64" },
       agoda: { source: "agoda/shop-page-banner/logo.png", sha256: "1d9aeace1075763b4a3bae336f76538bfd410ed375c729414e6244e300449c70" },
       ktc: { source: "ktc_credit_card_th/logo-circle/logo.png", sha256: "4f5000ce525baa806b9355fa3086e55cbc3656a77f4046d71e6556a0b118ba0f" },
+      "klook-mark": { source: "klook_travel/default-shop-card/logo.png", sha256: "228e3a539595104aad39e9d0b32c239bfe1e45019523bd019c976bc5d98777a5" },
+      "lazada-mark": { source: "lazada/default-shop-card/logo.png", sha256: "c5a7f11e609e1a652fef1dc0148ee658c8c93196f2dfda888b35a72fdf62cedb" },
+      "shopee-mark": { source: "shopee_th/shop-page-banner/logo.png", sha256: "132290aca6552154b531834e087ba0a7ef4af3e7e25ec50d970389616007f6c5" },
     };
     for (const [id, { source, sha256 }] of Object.entries(official)) {
       const file = resolve(appRoot, "assets/onboarding", `brand-${id}.webp`);
