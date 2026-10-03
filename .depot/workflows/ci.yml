@@ -139,9 +139,11 @@ jobs:
             syncBridge:
               - 'apps/sync-bridge/**'
             # The nightly compare (#3017). It imports packages/data-model by
-            # relative path, which the packages output already covers.
+            # relative path, which the packages output already covers, and
+            # pins its test copy of the bridge's sync schema.
             migrationCompare:
               - 'apps/migration-compare/**'
+              - 'apps/sync-bridge/src/state/sync-schema.sql'
             packages:
               - 'packages/**'
             mcp:

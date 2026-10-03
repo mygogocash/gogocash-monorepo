@@ -1,11 +1,10 @@
 -- A test-only copy of the two #3020 bridge tables the compare reads.
 --
--- Source: apps/sync-bridge/src/state/sync-schema.sql on the in-flight #3020
--- branch (feat/migration-sync-bridge, uncommitted when this copy was made).
--- The compare never imports that workspace, so this file repeats the DDL of
--- sync.checkpoint_history and raw.docs exactly. When #3020 merges, a change
--- there must be mirrored here. Statements end with a semicolon at the end of
--- a line; test/support/pglite.ts splits on that.
+-- Source: apps/sync-bridge/src/state/sync-schema.sql (#3020, merged in
+-- #3176). The compare never imports that workspace, so this file repeats the
+-- DDL of sync.checkpoint_history and raw.docs exactly, and
+-- test/sync-schema-copy.test.ts fails when the two drift apart. Statements end
+-- with a semicolon at the end of a line; test/support/pglite.ts splits on that.
 
 CREATE SCHEMA IF NOT EXISTS sync;
 

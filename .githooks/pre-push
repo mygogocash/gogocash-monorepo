@@ -139,6 +139,8 @@ touched "$ROOT_CONFIG" && SYNC_BRIDGE=1
 # packages/tsconfig, so a change to any of them re-runs it too.
 MIGRATION_COMPARE=0
 touched '^apps/migration-compare/' && MIGRATION_COMPARE=1
+# Its tests pin their copy of the bridge's sync schema.
+touched '^apps/sync-bridge/src/state/sync-schema\.sql$' && MIGRATION_COMPARE=1
 touched '^packages/data-model/' && MIGRATION_COMPARE=1
 touched '^packages/db/' && MIGRATION_COMPARE=1
 touched '^packages/money/' && MIGRATION_COMPARE=1

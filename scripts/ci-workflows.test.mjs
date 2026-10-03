@@ -2074,6 +2074,8 @@ test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', (
   const filter = /^\s{12}migrationCompare:\n((?:\s{14}.*\n)+)/m.exec(ci);
   assert.ok(filter, 'ci.yml must define a migrationCompare path filter');
   assert.match(filter[1], /- 'apps\/migration-compare\/\*\*'/);
+  // Its tests pin their copy of the bridge's sync schema, so that file re-runs them.
+  assert.match(filter[1], /- 'apps\/sync-bridge\/src\/state\/sync-schema\.sql'/);
 
   const job = jobBlock(ci, 'migration-compare');
   assert.match(job, /name: migration-compare · typecheck \+ tests/);
@@ -2098,6 +2100,7 @@ test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', (
   // pre-push runs `set -eu`, so MIGRATION_COMPARE must be initialised before any use.
   const hook = stripComments(read(PRE_PUSH));
   assert.match(hook, /^MIGRATION_COMPARE=0$/m);
+  assert.match(hook, /^touched '\^apps\/sync-bridge\/src\/state\/sync-schema\\\.sql\$' && MIGRATION_COMPARE=1$/m);
   for (const trigger of ["'\\^apps\\/migration-compare\\/'", "'\\^packages\\/data-model\\/'", "'\\^packages\\/db\\/'", "'\\^packages\\/money\\/'", "'\\^packages\\/tsconfig\\/'", '"\\$ROOT_CONFIG"']) {
     assert.match(hook, new RegExp(`touched ${trigger} && MIGRATION_COMPARE=1`), `pre-push must set MIGRATION_COMPARE for ${trigger}`);
   }
