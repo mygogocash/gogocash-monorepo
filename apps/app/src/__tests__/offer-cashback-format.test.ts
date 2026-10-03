@@ -293,4 +293,38 @@ describe("offerCashbackFormat > fixed-amount rows (#3129)", () => {
       }),
     ).toBe("0%");
   });
+
+  // #3129 review — founder rule: the highest % row if there is one. A feed
+  // percent range row ("0.49% - 2.45") is a % row even though it has no single
+  // number, so an amount never takes the headline from it; the headline keeps
+  // the %/commission_store path exactly as origin/main did for range rows.
+  const rangeAndAmount = [
+    { minimum: "0.49% - 2.45" },
+    { pay_in: "cash", amount: 5, currency: "USD" },
+  ];
+
+  it("formatCatalogCashback > given a feed % range row plus a fixed amount > then never the amount", () => {
+    expect(
+      formatCatalogCashback({ commission_store: 2.45, product_type: rangeAndAmount }),
+    ).toBe("2.45%");
+    expect(
+      formatCatalogCashback({ commission_store: 0, product_type: rangeAndAmount }),
+    ).toBe("0%");
+    expect(formatCatalogCashback({ product_type: rangeAndAmount })).toBe("0%");
+  });
+
+  it("formatMerchantCashback > given a feed % range row plus a fixed amount > then never the amount", () => {
+    expect(
+      formatMerchantCashback({ commission_store: 2.45, product_type: rangeAndAmount }),
+    ).toBe("2.45%");
+    expect(
+      formatMerchantCashback({ commission_store: 0, product_type: rangeAndAmount }),
+    ).toBe("0%");
+    expect(formatMerchantCashback({ product_type: rangeAndAmount })).toBeNull();
+  });
+
+  it("highestCashbackRate > given a % range rate plus an amount > then never the amount", () => {
+    expect(highestCashbackRate(["0.49% - 2.45%", "USD 5"])).toBeNull();
+    expect(highestCashbackRate(["0.49% - 2.45%", "USD 5", "1.2%"])).toBe("1.2%");
+  });
 });

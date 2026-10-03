@@ -101,11 +101,14 @@ export function isFixedAmountRate(rate: unknown): boolean {
  * #3129 headline rule (founder decision, 2026-10-03): the highest percent
  * among the rates if any, otherwise the highest fixed amount. Amounts are
  * compared only within the first amount's currency — never across currencies.
+ * A percent rate with no single number ("0.49% - 2.45%") still counts as a
+ * percent: an amount never wins over it (null when no percent parses).
  */
 export function highestCashbackRate(
   rates: readonly (string | null | undefined)[],
 ): string | null {
   let maxPercent: number | null = null;
+  let sawPercent = false;
   let topAmount: { currency: string; value: number; rate: string } | null =
     null;
   for (const rate of rates) {
@@ -116,7 +119,10 @@ export function highestCashbackRate(
       continue;
     }
     const amount = parseFixedAmount(rate);
-    if (!amount) continue;
+    if (!amount) {
+      if (formatPercentValue(rate) != null) sawPercent = true;
+      continue;
+    }
     if (topAmount == null) {
       topAmount = { ...amount, rate: rate.trim() };
     } else if (
@@ -127,6 +133,7 @@ export function highestCashbackRate(
     }
   }
   if (maxPercent != null) return formatPercentValue(maxPercent);
+  if (sawPercent) return null;
   return topAmount?.rate ?? null;
 }
 
@@ -177,14 +184,37 @@ function fixedAmountRates(
   return rates;
 }
 
-/** #3129 — product-type headline: the highest % row, otherwise the highest amount. */
+/**
+ * #3129 — true when a non-tagline, non-cash row shows a percent, including
+ * feed range text ("0.49% - 2.45") that has no single number to rank.
+ */
+function hasPercentRow(
+  productType: readonly ProductTypeCashbackRow[] | null | undefined,
+): boolean {
+  if (!Array.isArray(productType)) return false;
+  return productType.some(
+    (row) =>
+      row != null &&
+      typeof row === "object" &&
+      row.is_tagline !== true &&
+      row.pay_in !== "cash" &&
+      (formatPercentValue(row.commission_info) ??
+        formatPercentValue(row.minimum)) != null,
+  );
+}
+
+/**
+ * #3129 — product-type headline: the highest % row if there is one (null when
+ * the only % rows are ranges, so commission_store decides as before),
+ * otherwise the highest amount.
+ */
 function productTypeHeadline(
   productType: readonly ProductTypeCashbackRow[] | null | undefined,
 ): string | null {
-  return (
-    highestProductTypeCashback(productType) ??
-    highestCashbackRate(fixedAmountRates(productType))
-  );
+  if (hasPercentRow(productType)) {
+    return highestProductTypeCashback(productType);
+  }
+  return highestCashbackRate(fixedAmountRates(productType));
 }
 
 /** Partner `Commission` text as a percent: its own "%" or a bare number, else null (#3129). */
