@@ -9,6 +9,11 @@ export const DENIED_ADMIN_MCP_TOOLS = [
   "change_admin_role",
   "close_market",
   "activate_cashback",
+  // Solana USDC rail admin actions (contract v0 §7.3): who may withdraw USDC,
+  // and the wallet a member is pinned or bound to. Audited superadmin routes
+  // only (withdraw.solana_allowlist_added / withdraw.solana_allowlist_removed).
+  "add_solana_allowlist_entry",
+  "remove_solana_allowlist_entry",
 ] as const;
 
 export const ALLOWED_WRITE_TOOLS = [
