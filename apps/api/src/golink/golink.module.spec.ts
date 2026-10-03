@@ -1,3 +1,4 @@
+import { Global, Module } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
@@ -12,12 +13,24 @@ import { User } from 'src/user/schemas/user.schema';
 
 import { GolinkController } from './golink.controller';
 import { GolinkModule } from './golink.module';
+import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 import { GolinkResolveService } from './golink-resolve.service';
+
+/**
+ * The app's global LegalDocumentModule exports TermsAcceptanceGuard, which
+ * GoLinkPreviewSignInGuard injects; this stands in for it here.
+ */
+@Global()
+@Module({
+  providers: [{ provide: TermsAcceptanceGuard, useValue: {} }],
+  exports: [TermsAcceptanceGuard],
+})
+class FakeLegalDocumentModule {}
 
 describe('GolinkModule', () => {
   it('wires the resolver into the preview controller', async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [GolinkModule],
+      imports: [FakeLegalDocumentModule, GolinkModule],
     })
       .overrideProvider(getModelToken(Offer.name))
       .useValue({})
@@ -27,9 +40,6 @@ describe('GolinkModule', () => {
       .useValue({})
       .overrideProvider(getModelToken(User.name))
       .useValue({})
-      // Global LegalDocumentModule provides it in the app; not imported here.
-      .overrideGuard(TermsAcceptanceGuard)
-      .useValue({ canActivate: () => true })
       .compile();
 
     expect(moduleRef.get(GolinkController)).toBeInstanceOf(GolinkController);
@@ -37,14 +47,24 @@ describe('GolinkModule', () => {
       GolinkResolveService,
     );
     expect(moduleRef.get(FirebaseAuthGuard)).toBeInstanceOf(FirebaseAuthGuard);
+    expect(moduleRef.get(GoLinkPreviewSignInGuard)).toBeInstanceOf(
+      GoLinkPreviewSignInGuard,
+    );
     await moduleRef.close();
   });
 
-  // #2587 — the preview route is member-only, so this module must be able to
-  // construct the member guard it declares.
-  it('provides the member auth guard next to the rate limiter', () => {
+  // #2587 — the preview route requires a member while
+  // GOLINK_PREVIEW_REQUIRE_SIGNIN=1, so this module must be able to construct
+  // the gate and the member guard it delegates to.
+  it('provides the sign-in gate and the member auth guard next to the rate limiter', () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.PROVIDERS, GolinkModule),
-    ).toEqual(expect.arrayContaining([FirebaseAuthGuard, RateLimitGuard]));
+    ).toEqual(
+      expect.arrayContaining([
+        GoLinkPreviewSignInGuard,
+        FirebaseAuthGuard,
+        RateLimitGuard,
+      ]),
+    );
   });
 });

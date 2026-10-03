@@ -15,16 +15,18 @@ import {
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { GolinkController } from './golink.controller';
+import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 import { GolinkPreviewService } from './golink-preview.service';
 import { GolinkResolveService } from './golink-resolve.service';
 
 @Module({
   imports: [
-    // #2587 — POST /golink/preview is member-only (founder decision
-    // 2026-10-03). FirebaseAuthGuard verifies the backend JWT and reads the
-    // member row, so this module provides it with JwtModule and the User
-    // model, like CompareModule. TermsAcceptanceGuard comes from the global
-    // LegalDocumentModule.
+    // #2587 — POST /golink/preview requires a member while
+    // GOLINK_PREVIEW_REQUIRE_SIGNIN=1 (founder decision 2026-10-03).
+    // GoLinkPreviewSignInGuard delegates to FirebaseAuthGuard, which verifies
+    // the backend JWT and reads the member row, so this module provides it
+    // with JwtModule and the User model, like CompareModule.
+    // TermsAcceptanceGuard comes from the global LegalDocumentModule.
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     // #2587 slice 1 — the resolver reads the catalog and the Xtra shop rows.
     // ExploreService is a stateless read over these two models, so it is
@@ -44,6 +46,7 @@ import { GolinkResolveService } from './golink-resolve.service';
     ExploreService,
     RateLimitGuard,
     FirebaseAuthGuard,
+    GoLinkPreviewSignInGuard,
   ],
 })
 export class GolinkModule {}

@@ -9,6 +9,7 @@ import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard
 import { TERMS_ACCESS_KEY } from 'src/legal-documents/terms-access.decorator';
 
 import { GolinkController } from './golink.controller';
+import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 
 const PREVIEW = {
   title: 'Serum',
@@ -74,17 +75,27 @@ describe('GolinkController.preview', () => {
   });
 });
 
-// #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in.
+// #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in,
+// enforced while GOLINK_PREVIEW_REQUIRE_SIGNIN=1 (behaviour proven over HTTP in
+// golink-preview-sign-in.http.spec.ts).
 describe('GolinkController.preview guards', () => {
   const handler = GolinkController.prototype.preview;
 
-  it('requires a signed-in member: Firebase auth, then Terms, then the rate limit', () => {
+  it('runs the flag-conditional member gate, then the rate limit', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
-      FirebaseAuthGuard,
-      TermsAcceptanceGuard,
+      GoLinkPreviewSignInGuard,
       RateLimitGuard,
     ]);
-    // Optional auth would let a guest through; the decision is required auth.
+    // The member guards are delegated to inside the gate, never attached
+    // directly: attached, they would 401 every installed native build that
+    // sends no token, whatever the flag says.
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).not.toContain(
+      FirebaseAuthGuard,
+    );
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).not.toContain(
+      TermsAcceptanceGuard,
+    );
+    // Optional auth would let a guest through with the flag on.
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).not.toContain(
       OptionalFirebaseAuthGuard,
     );

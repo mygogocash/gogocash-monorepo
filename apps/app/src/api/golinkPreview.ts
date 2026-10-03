@@ -27,14 +27,18 @@ const EMPTY_PREVIEW: GoLinkProductPreview = {
 
 /**
  * #2587 — founder decision 2026-10-03: POST /golink/preview requires sign-in
- * (FirebaseAuthGuard). Production callers omit `fetchImpl`, so the request goes
- * through the shared authenticated client: the member's session token, one
- * refresh retry on a 401, and the same session handling as every other member
- * API. A bare fetch would carry no Authorization header and every member paste
- * would quietly degrade. `fetchImpl` stays as the unit-test seam only.
+ * once the API flag GOLINK_PREVIEW_REQUIRE_SIGNIN is on. Production callers
+ * omit `fetchImpl`, so the request goes through the shared authenticated
+ * client: the member's session token, one refresh retry on a 401, and the same
+ * session handling as every other member API (an unrecoverable 401 clears the
+ * stored member session). A bare fetch would carry no Authorization header and
+ * every member paste would quietly degrade. `fetchImpl` stays as the unit-test
+ * seam only.
  *
- * Resolves to the JSON body, or null for a non-2xx answer or no session store.
- * Throws on transport failure; both callers catch.
+ * Shared client: resolves to the JSON body, or null when there is no session
+ * store; throws ApiError on a non-2xx answer and on transport failure.
+ * `fetchImpl` seam: resolves to null on a non-2xx answer and throws on
+ * transport failure. Both callers catch and degrade.
  */
 async function postGoLinkPreview(
   apiUrl: string,
@@ -249,7 +253,8 @@ export function parseGoLinkServerDecision(value: unknown): GoLinkServerDecision 
 /**
  * One request for both the preview and the server's decision. Resolves to null
  * on ANY failure — transport, non-2xx (including the 400 an API that predates
- * `resolve` answers, and the 401 a signed-out request gets since #2587), a
+ * `resolve` answers, and the 401 a signed-out request gets while
+ * GOLINK_PREVIEW_REQUIRE_SIGNIN is on, #2587), a
  * missing `decision` (the server's own resolver failed), or a malformed one —
  * so the caller keeps the client resolver as the fallback.
  */

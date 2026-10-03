@@ -232,7 +232,7 @@ export function CustomerGoLinkScreen({
   const env = getMobileEnv();
   const { show: showToast } = useToast();
   const region = useCatalogCountry();
-  const { isAuthed } = useAuthGuardSession();
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
   const formOwnerRef = useRef(snapshotIdentity);
@@ -392,9 +392,15 @@ export function CustomerGoLinkScreen({
 
     // #2587 — founder decision 2026-10-03: resolving a link requires sign-in.
     // A guest goes to sign-in and comes back here instead of opening a result
-    // whose preview request the API would refuse.
-    const signInRoute = goLinkPasteSignInRoute({ isAuthed, live: liveGoLink });
+    // whose preview request the API would refuse. Only a settled session read
+    // counts as a guest; the funnel records the stop as `sign_in_required`.
+    const signInRoute = goLinkPasteSignInRoute({
+      isAuthed,
+      live: liveGoLink,
+      ready: authReady,
+    });
     if (signInRoute) {
+      trackGoLinkPasteResolved({ status: "sign_in_required" });
       showToast(tc(GOLINK_SIGN_IN_PROMPT), { durationMs: motion.duration.toastLong });
       router.push(signInRoute as never);
       return;

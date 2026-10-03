@@ -189,6 +189,8 @@ const NOT_INBOUND_WRITE_ROUTES: Readonly<Record<string, NotInboundReason>> = {
   'POST /auth/register': 'member-auth',
   'DELETE /user/referral-view': 'first-party-app',
   'POST /compare/rank': 'first-party-app',
+  // #2587 — public by default; member-only while GOLINK_PREVIEW_REQUIRE_SIGNIN=1.
+  'POST /golink/preview': 'first-party-app',
   'POST /offer/coupons/{couponId}/events': 'first-party-app',
   'POST /pdpa/consent': 'first-party-app',
   'POST /point/quest-tasks/events': 'first-party-app',

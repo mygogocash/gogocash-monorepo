@@ -53,7 +53,8 @@ first request, with no redirect, still returns all-null.
 
 Every settled paste emits one `golink_paste_resolved` event: `status`
 (`matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`,
-`link_unresolved`, or `invalid_url` for a paste rejected before resolution),
+`link_unresolved`, `invalid_url` for a paste rejected before resolution, or
+`sign_in_required` for a guest's valid paste stopped at the sign-in gate),
 `brand_token`, `unmatched_reason` (`no_brand_token`, `no_catalog_match`,
 `resolution_error`), `is_xtra` and `was_short_link`. No URL rides on it. The
 emit is best-effort and cannot change the resolution.
@@ -63,22 +64,6 @@ emit is best-effort and cannot change the resolution.
 `POST /golink/preview` with `{ url, resolve: true, country? }` adds a
 `decision` to the usual Open Graph fields. Without `resolve` the response is
 unchanged. It is the same route, so the same 30/min per-IP limit applies.
-
-## Sign-in required (#2587, founder decision 2026-10-03)
-
-`POST /golink/preview` is member-only: `FirebaseAuthGuard`, then
-`TermsAcceptanceGuard` (`essential`, because resolving a paste writes nothing;
-the mint stays `current_required`), then the 30/min per-IP rate limit. A
-request without a valid member token gets 401.
-
-The app sends the preview through the shared authenticated client
-(`getSharedMobileApiClient`), so a member's request carries the session token
-and gets the usual refresh retry. A guest who pastes a valid link into any
-GoGoLink entry point (the sheet in both presentations, or the Home hero
-banner) sees "Sign in to check this link for cashback." and goes to
-`/login?callbackUrl=%2Fgolink`; nothing is resolved and the API is not called.
-Fixtures mode keeps the demo flow. The gate lives in
-`apps/app/src/features/goLinkSignInGate.ts`.
 
 | Field | Meaning |
 | --- | --- |
@@ -112,6 +97,56 @@ Two client-side rules still apply on top of the server's answer. With
 `product_not_covered`. A server `invalid_url` settles as `unmatched` and is
 reported as `no_brand_token`. `golink_paste_resolved` keeps the same
 properties on both paths.
+
+## Sign-in required (#2587, founder decision 2026-10-03)
+
+GoGoLink paste-to-resolve requires sign-in. The app gates guests
+unconditionally; the API enforces it only behind a flag, because installed
+native builds send the preview with no token.
+
+**API.** `POST /golink/preview` carries `GoLinkPreviewSignInGuard`, then the
+30/min per-IP rate limit (unchanged). The guard reads
+`GOLINK_PREVIEW_REQUIRE_SIGNIN` on every request:
+
+- Literal `1`: it runs `FirebaseAuthGuard` (401 without a valid member token,
+  session revocation honoured), then `TermsAcceptanceGuard` with the route's
+  `essential` classification. A member who owes the new Terms can still
+  resolve a link, because resolving writes nothing; the mint stays
+  `current_required`.
+- Unset or any other value: the route is public exactly as before.
+
+The route inventory counts the route as `public` (the guard is classed with
+optional auth, since the static inventory cannot read the flag). The flag is
+in `knowledge/delivery/kill-switches.md`, `apps/api/.env.example` and
+`docs/railway-env-matrix.md`.
+
+**App.** The preview goes through the shared authenticated client
+(`getSharedMobileApiClient`), so a member's request carries the session token
+and gets the usual refresh retry; an unrecoverable 401 clears the stored
+member session, like every other member route. A guest who pastes a valid
+link into any GoGoLink entry point (the sheet in both presentations, or the
+Home hero banner) sees "Sign in to check this link for cashback." and goes to
+`/login?callbackUrl=%2Fgolink`; nothing is resolved, the API is not called,
+and `golink_paste_resolved` is emitted with `status: sign_in_required`. On
+native the session is read asynchronously, so only a settled read counts as a
+guest: a paste in the moment before it settles resolves as it does today
+rather than sending a member to sign-in. Fixtures mode keeps the demo flow.
+The gate is `goLinkPasteSignInRoute` in
+`apps/app/src/features/goLinkSignInGate.ts`.
+
+**Rollout.**
+
+1. Ship the app change: an OTA for native (it is JS only) and the next
+   app-web image for web. The API flag stays unset, so older builds keep
+   resolving.
+2. Wait until the update is adopted by nearly all active native installs;
+   older builds send no token. `golink_paste_resolved` with
+   `status: sign_in_required` shows how many guest pastes the new builds stop.
+3. Set `GOLINK_PREVIEW_REQUIRE_SIGNIN=1` on `gogocash-api`. It is read per
+   request, so no deploy is needed.
+4. Rollback: unset it. The route reopens at once. A build that still sends no
+   token while the flag is on gets 401 on every paste and degrades to the
+   client resolver (an empty preview, or `link_unresolved` for a short link).
 
 ## Failure reasons (#2587 slice 2)
 

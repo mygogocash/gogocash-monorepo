@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * #2587 — founder decision 2026-10-03: POST /golink/preview requires sign-in.
- * The preview used to go out on a bare fetch with no Authorization header, so
- * behind FirebaseAuthGuard every member paste would come back 401 and quietly
- * degrade. Production callers (no injected fetch) now post through the shared
+ * #2587 — founder decision 2026-10-03: POST /golink/preview requires sign-in
+ * (enforced by the API while GOLINK_PREVIEW_REQUIRE_SIGNIN=1). The preview
+ * used to go out on a bare fetch with no Authorization header, so with the
+ * flag on every member paste would come back 401 and quietly degrade. Production callers (no injected fetch) now post through the shared
  * authenticated client: the member's session token, one refresh retry on a
  * 401, and the same session handling as every other member API.
  */
