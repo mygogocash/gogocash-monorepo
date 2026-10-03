@@ -264,8 +264,12 @@ describe('#3113 accountant-only money approval', () => {
       return { result, service };
     }
 
-    it.each(['approved', 'paid'])(
-      'PATCH /admin/update-request-withdraw → %s: superadmin gets 403 with the flag on and nothing is written',
+    // `returned` (#3113) releases money that was already paid out back to the
+    // member's Available balance, so it is a money approval like approved/paid.
+    const MONEY_STATUSES = ['approved', 'paid', 'returned', ' Returned '];
+
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: superadmin gets 403 with the flag on and nothing is written',
       async (status) => {
         process.env[FLAG] = '1';
         const { result, service } = await callUpdateRequestWithdraw(
@@ -277,8 +281,21 @@ describe('#3113 accountant-only money approval', () => {
       },
     );
 
-    it.each(['approved', 'paid'])(
-      'PATCH /admin/update-request-withdraw → %s: superadmin is allowed with the flag off',
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: the Admin tier gets 403 with the flag on and nothing is written',
+      async (status) => {
+        process.env[FLAG] = '1';
+        const { result, service } = await callUpdateRequestWithdraw(
+          adminTier,
+          status,
+        );
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+        expect(service).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: superadmin is allowed with the flag off',
       async (status) => {
         delete process.env[FLAG];
         const { result, service } = await callUpdateRequestWithdraw(
@@ -290,8 +307,21 @@ describe('#3113 accountant-only money approval', () => {
       },
     );
 
-    it.each(['approved', 'paid', 'rejected'])(
-      'PATCH /admin/update-request-withdraw → %s: the Accountant is allowed with the flag on',
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: the Admin tier keeps today’s access with the flag off',
+      async (status) => {
+        delete process.env[FLAG];
+        const { result, service } = await callUpdateRequestWithdraw(
+          adminTier,
+          status,
+        );
+        await expect(result).resolves.toEqual({ ok: true });
+        expect(service).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([...MONEY_STATUSES, 'rejected'])(
+      'PATCH /admin/update-request-withdraw → %p: the Accountant is allowed with the flag on',
       async (status) => {
         process.env[FLAG] = '1';
         const { result, service } = await callUpdateRequestWithdraw(

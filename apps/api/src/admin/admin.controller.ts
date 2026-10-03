@@ -92,7 +92,11 @@ import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { RequirePermission } from './permissions.decorator';
 import { MoneyApproval, assertMoneyApprover } from './money-approval';
-import { isSettledWithdrawStatus } from 'src/withdraw/withdraw-status';
+import {
+  WITHDRAW_RETURNED,
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
+} from 'src/withdraw/withdraw-status';
 import { requireAdminActor } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
@@ -825,8 +829,10 @@ export class AdminController {
   @Roles('approver')
   @RequirePermission('withdraw:manage')
   // #3113: the multipart body (and so the status) is parsed after guards run,
-  // so the Accountant-only check for approved/paid happens below, before the
-  // service writes anything. Other statuses keep today's rules.
+  // so the Accountant-only check happens below, before the service writes
+  // anything. It covers approved/paid (money leaves) and returned (money that
+  // already left goes back to the member's Available balance). Other
+  // statuses keep today's rules.
   @MoneyApproval('handler')
   @Patch('update-request-withdraw')
   async updateRequestWithdraw(
@@ -834,7 +840,11 @@ export class AdminController {
     @Body() updateAdminDto: UpdateRequestWithdrawDto,
     @Req() req: Request,
   ) {
-    if (isSettledWithdrawStatus(updateAdminDto?.status)) {
+    const status = updateAdminDto?.status;
+    if (
+      isSettledWithdrawStatus(status) ||
+      canonicalWithdrawStatus(status) === WITHDRAW_RETURNED
+    ) {
       assertMoneyApprover(req);
     }
     const access = this.adminScope

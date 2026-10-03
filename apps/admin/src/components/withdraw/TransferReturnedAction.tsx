@@ -69,7 +69,9 @@ export function TransferReturnedAction({
       .catch((err) => {
         setIsLoading(false);
         // Every server guard lands here: not approved (409), double-submit
-        // (409), missing reason or evidence (400). Say so instead of closing.
+        // (409), missing reason or evidence (400), and the Accountant-only
+        // money approval (403, which names the role to ask for). Say so
+        // instead of closing.
         toast.error(
           getApiErrorMessage(err, "Could not record the returned transfer."),
         );
