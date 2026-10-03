@@ -1236,6 +1236,47 @@ test("a path exemption lifts its patterns for that segment below it, and only th
   assert.deepEqual(ids("users.profile.id_password"), ["password"]);
 });
 
+test("a path exemption lifts a path-scope pattern for its exact path only, in the lint and the data-model port", () => {
+  // No committed exemption targets a path-scope pattern (payout-wallet,
+  // web-push-subscription, detection-observation), so the parity test over
+  // the committed export never reaches this branch; a synthetic one does.
+  const fixture = {
+    id: "fixture-wallet",
+    patterns: ["payout-wallet"],
+    paths: ["user_identities.external_user_id"],
+    reason: "a fixture exemption for one exact payout-wallet path",
+  };
+  const exemptions = [...SENSITIVE_PATH_EXEMPTIONS, fixture];
+  const data = JSON.parse(readFileSync(EXPORT_PATH, "utf8"));
+  const parsed = parseDispositionRegister({
+    ...data,
+    sensitive: {
+      ...data.sensitive,
+      exemptions: [
+        ...data.sensitive.exemptions,
+        { id: fixture.id, patterns: fixture.patterns, paths: fixture.paths },
+      ],
+    },
+  });
+  for (const [path, expected] of [
+    ["user_identities.external_user_id", []],
+    ["user_identities.externalUserId", ["payout-wallet"]],
+    ["partner_event_receipts.external_user_id", ["payout-wallet"]],
+  ]) {
+    assert.deepEqual(
+      sensitivePatternsFor(path, { exemptions }).map(({ id }) => id),
+      expected,
+      path,
+    );
+    assert.deepEqual(sensitivePatternIds(path, parsed), expected, path);
+  }
+  // Without the fixture the exempted path is tagged, so the case is live.
+  assert.deepEqual(
+    sensitivePatternsFor("user_identities.external_user_id").map(({ id }) => id),
+    ["payout-wallet"],
+  );
+});
+
 test("the enums are the plan's", () => {
   assert.deepEqual(DECISIONS, [
     "keep",

@@ -497,6 +497,8 @@ describe("unregistered sensitive fields", () => {
   });
 
   it("renders a value-like name as <key:i>", () => {
+    // A value-like key above a sensitive leaf is part of the reported path,
+    // so it prints as its position.
     const error = thrown(() =>
       applyDisposition(
         doc(
@@ -505,7 +507,12 @@ describe("unregistered sensitive fields", () => {
             int32("ok", 1),
             str("token_5f1d7c3e9b1e8a0012345678", CANARY),
           ),
-          sub("tokens", ...VALUE_LIKE_NAMES.map((name) => str(name, CANARY))),
+          sub(
+            "devices_by_id",
+            ...VALUE_LIKE_NAMES.map((name) =>
+              sub(name, str("push_token", CANARY)),
+            ),
+          ),
         ),
         REGISTER,
         { collection: "users" },
@@ -513,11 +520,71 @@ describe("unregistered sensitive fields", () => {
     ) as UnregisteredFieldError;
     expect(error.paths).toEqual([
       "users.sessions_by_id.<key:1>",
-      "users.tokens",
-      ...VALUE_LIKE_NAMES.map((_name, i) => `users.tokens.<key:${i}>`),
+      ...VALUE_LIKE_NAMES.map(
+        (_name, i) => `users.devices_by_id.<key:${i}>.push_token`,
+      ),
     ]);
     expectValueFree(error);
     expect(exposed(error)).not.toContain("5f1d7c3e9b1e8a0012345678");
+  });
+
+  it("reports only the shallowest path of an unregistered field, so keys below it never print", () => {
+    // Once `social_tokens` is tagged, every key below it is tagged through
+    // it. Those keys may be values (member names pass schemaLike), and the
+    // parent alone already fails the document, so nothing below is reported.
+    const error = thrown(() =>
+      applyDisposition(
+        doc(
+          sub(
+            "social_tokens",
+            str("somchai", CANARY),
+            str("nattapong", CANARY),
+            sub("profile", str("passport_no", CANARY)),
+            ...VALUE_LIKE_NAMES.map((name) => str(name, CANARY)),
+          ),
+          str("provider_api_key", CANARY),
+        ),
+        REGISTER,
+        { collection: "users" },
+      ),
+    ) as UnregisteredFieldError;
+    expect(error).toBeInstanceOf(UnregisteredFieldError);
+    expect(error.paths).toEqual([
+      "users.social_tokens",
+      "users.provider_api_key",
+    ]);
+    expect(error.patterns).toEqual(["bearer-token"]);
+    for (const key of ["somchai", "nattapong", "profile", "passport"]) {
+      expect(exposed(error)).not.toContain(key);
+    }
+    expectValueFree(error);
+  });
+
+  it("still applies a row below an unregistered field", () => {
+    // The walk goes on below a tagged field, so a purge row there still
+    // refuses the document before the unregistered field is reported.
+    const register = parseDispositionRegister(
+      exportOf([
+        {
+          path: "users.raw_events.legacy_card",
+          decision: "purge-before-migrate",
+          dataClass: "national-id",
+          source: "legacy",
+        },
+      ]),
+    );
+    const error = thrown(() =>
+      applyDisposition(
+        doc(sub("raw_events", str("legacy_card", CANARY))),
+        register,
+        { collection: "users" },
+      ),
+    );
+    expect(error).toBeInstanceOf(DispositionError);
+    expect(error).toMatchObject({
+      code: "purged-path-present",
+      path: "users.raw_events.legacy_card",
+    });
   });
 
   it("tags a name with invalid UTF-8 by its ASCII part and renders it as <key:i>", () => {
@@ -592,12 +659,12 @@ describe("unregistered sensitive fields", () => {
       [
         "push_outbox",
         doc(sub("payload", str("title", CANARY))),
-        ["push_outbox.payload", "push_outbox.payload.title"],
+        ["push_outbox.payload"],
       ],
       [
         "analytics_outbox",
         doc(sub("meta", sub("payload", str("event", CANARY)))),
-        ["analytics_outbox.meta.payload", "analytics_outbox.meta.payload.event"],
+        ["analytics_outbox.meta.payload"],
       ],
     ] as const) {
       const error = thrown(() =>
@@ -607,6 +674,52 @@ describe("unregistered sensitive fields", () => {
       expect(error.paths).toEqual(paths);
       expect(error.patterns).toEqual(["raw-payload"]);
     }
+  });
+
+  it("lifts a path-scope pattern for a path exemption's exact path only", () => {
+    // No committed exemption targets a path-scope pattern yet, so this one is
+    // synthetic: the exact-path check is the only branch that can lift it.
+    const register = parseDispositionRegister(
+      exportOf([], {
+        exemptions: [
+          ...EXEMPTIONS,
+          {
+            id: "fixture-wallet",
+            patterns: ["payout-wallet"],
+            paths: ["user_identities.external_user_id"],
+          },
+        ],
+      }),
+    );
+    expect(
+      sensitivePatternIds("user_identities.external_user_id", register),
+    ).toEqual([]);
+    // Another path the pattern names, and another spelling of the exempted
+    // path, are still tagged.
+    expect(
+      sensitivePatternIds("partner_event_receipts.external_user_id", register),
+    ).toEqual(["payout-wallet"]);
+    expect(
+      sensitivePatternIds("user_identities.externalUserId", register),
+    ).toEqual(["payout-wallet"]);
+
+    const input = doc(objectId("_id", OID), str("external_user_id", CANARY));
+    expect(
+      bytesOf(
+        applyDisposition(input, register, { collection: "user_identities" }),
+      ),
+    ).toEqual(bytesOf(input));
+    const error = thrown(() =>
+      applyDisposition(
+        doc(objectId("_id", OID), str("externalUserId", CANARY)),
+        register,
+        { collection: "user_identities" },
+      ),
+    ) as UnregisteredFieldError;
+    expect(error).toBeInstanceOf(UnregisteredFieldError);
+    expect(error.paths).toEqual(["user_identities.externalUserId"]);
+    expect(error.patterns).toEqual(["payout-wallet"]);
+    expectValueFree(error);
   });
 
   it("does not descend into a code-with-scope scope", () => {

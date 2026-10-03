@@ -25,6 +25,7 @@ import {
   NAMESPACE,
   frontMatterFields,
   main,
+  repeatedFrontMatterKeys,
   validateEntry,
   verifyLedgerTree,
 } from "./check-migration-ledger.mjs";
@@ -264,11 +265,77 @@ test("validateEntry > keeps its field-presence rule after the front-matter refac
   assert.deepEqual(validateEntry(swap("run_id", "run_id:")), [
     "missing run_id",
   ]);
-  assert.deepEqual(validateEntry(swap("result", "result: PASS\nresult:")), []);
+  // The blank repeat is still refused, as a duplicate, never as missing.
+  assert.deepEqual(validateEntry(swap("result", "result: PASS\nresult:")), [
+    "duplicate result",
+  ]);
   assert.deepEqual(validateEntry(swap("result", "result: PASS\r")), []);
   assert.deepEqual(validateEntry(swap("result", "Result: PASS")), [
     "missing result",
   ]);
+});
+
+test("validateEntry > a repeated front-matter field is refused, so no reader picks a different line (#3027)", () => {
+  // frontMatterFields keeps the first line of a repeated key, and a YAML
+  // reader the last. The archive rule finds applies by step_id and bounds
+  // them by applied_at, and the census workflow gate reads result, so a
+  // second line of any of them could hide an apply, date it too early or
+  // turn a FAIL into a PASS. The entry's own ledger PR must fail instead.
+  const swap = (field, lines) =>
+    ENTRY.replace(new RegExp(`^${field}:.*$`, "m"), lines);
+  const withAppliedAt = (lines) =>
+    ENTRY.replace(/^approved_at:.*$/m, `$&\n${lines}`);
+  // (a) A non-apply step_id ahead of the apply's.
+  assert.deepEqual(
+    validateEntry(
+      swap("step_id", "step_id: images-off\nstep_id: purge-identity-documents"),
+    ),
+    ["duplicate step_id"],
+  );
+  // (b) An early applied_at ahead of the real one.
+  assert.deepEqual(
+    validateEntry(
+      withAppliedAt(
+        "applied_at: 2026-09-01T00:00:00Z\napplied_at: 2026-10-05T10:00:00Z",
+      ),
+    ),
+    ["duplicate applied_at"],
+  );
+  assert.deepEqual(validateEntry(swap("result", "result: PASS\nresult: FAIL")), [
+    "duplicate result",
+  ]);
+  // A key the ledger does not define is refused without being named.
+  assert.deepEqual(
+    validateEntry(swap("result", "result: PASS\nnote: a\nnote: b")),
+    ["duplicate front-matter field"],
+  );
+  // One line of each is clean.
+  assert.deepEqual(
+    validateEntry(withAppliedAt("applied_at: 2026-10-05T10:00:00Z")),
+    [],
+  );
+});
+
+test("repeatedFrontMatterKeys > lists each repeated key once, in first-line order", () => {
+  assert.deepEqual(repeatedFrontMatterKeys(ENTRY), []);
+  assert.deepEqual(
+    repeatedFrontMatterKeys(
+      [
+        "---",
+        "applied_at: 2026-09-01T00:00:00Z",
+        "step_id: images-off",
+        "applied_at: 2026-10-05T10:00:00Z",
+        "step_id: purge-identity-documents",
+        "applied_at:",
+        "Not_A_Key: y",
+        "Not_A_Key: y",
+        "---",
+        "",
+      ].join("\n"),
+    ),
+    ["applied_at", "step_id"],
+  );
+  assert.equal(repeatedFrontMatterKeys("no front matter at all\n"), null);
 });
 
 test("LEDGER_ENTRIES_DIR names this repository's entries directory", () => {

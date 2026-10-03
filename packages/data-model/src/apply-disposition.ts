@@ -150,7 +150,12 @@ export class DispositionError extends Error {
 
 /**
  * Fields a sensitive pattern tags that no register row covers. Thrown once,
- * after the whole document is walked, with every such path.
+ * after the whole document is walked, with the shallowest such path of each
+ * subtree: below a tagged field every key is tagged through it and may be a
+ * value (a map keyed by member names), so nothing below it is reported. A
+ * key above a tagged field is part of its path, and only the schemaLike
+ * heuristic (ADR-0001) renders it as `<key:i>`; a value that reads like
+ * schema, such as a lowercase username, can still print there.
  */
 export class UnregisteredFieldError extends Error {
   readonly code: "unregistered-field";
@@ -512,7 +517,10 @@ interface Context {
   readonly names: string[];
   /** The same path as errors print it. */
   readonly rendered: string[];
-  /** Unregistered sensitive paths, rendered, in walk order. */
+  /**
+   * Unregistered sensitive paths, rendered, in walk order: the shallowest of
+   * each subtree only.
+   */
   readonly unregistered: Set<string>;
   /** The ids of the patterns that tagged them. */
   readonly hits: Set<string>;
@@ -650,8 +658,10 @@ function applyDecision(
  * The document at `start` with every row applied below `node`, or null when
  * nothing in it changed. An element a row names exactly gets that row's
  * decision for its whole subtree; any other element is kept, checked against
- * the sensitive patterns, and walked into when it is a document or an array.
- * Code-with-scope scopes are not walked.
+ * the sensitive patterns unless an ancestor was already reported
+ * (`belowTagged`), and walked into when it is a document or an array, so a
+ * row below a reported field still applies. Code-with-scope scopes are not
+ * walked.
  */
 function rewriteDocument(
   context: Context,
@@ -659,6 +669,7 @@ function rewriteDocument(
   depth: number,
   node: RowNode | undefined,
   inArray: boolean,
+  belowTagged: boolean,
 ): Rewritten | null {
   const { bytes } = context;
   const parts: Uint8Array[] = [];
@@ -684,11 +695,9 @@ function rewriteDocument(
       if (out !== whole) changed = true;
       if (out !== null) push(out);
     } else {
-      const ids = patternIdsFor(
-        context.register,
-        context.collection,
-        context.names,
-      );
+      const ids = belowTagged
+        ? []
+        : patternIdsFor(context.register, context.collection, context.names);
       if (ids.length > 0) {
         context.unregistered.add(renderedPath(context));
         for (const id of ids) context.hits.add(id);
@@ -701,6 +710,7 @@ function rewriteDocument(
               depth + 1,
               child,
               el.type === BSON_TYPE.array,
+              belowTagged || ids.length > 0,
             )
           : null;
       if (inner === null) {
@@ -767,7 +777,7 @@ export function applyDisposition(
     unregistered: new Set(),
     hits: new Set(),
   };
-  const rewritten = rewriteDocument(context, 0, 0, root, false);
+  const rewritten = rewriteDocument(context, 0, 0, root, false, false);
   if (context.unregistered.size > 0) {
     throw new UnregisteredFieldError(
       collection,

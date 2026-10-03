@@ -156,7 +156,9 @@ own checkout (`docs/migration/ledger/entries`), through the shared guard
   whatever its environment, its `result` (a FAIL may have changed part of the
   data) and whether it is signed yet. A `step_id` that is not lowercase
   kebab-case (`Purge-...`) cannot be classified and fails closed; the ledger
-  check refuses it too.
+  check refuses it too. So does an entry with a second `step_id` or
+  `applied_at` line, since only the first is read: the ledger check refuses
+  any repeated field.
 - An apply's time is its `applied_at` front-matter field: strict ISO 8601 UTC,
   `YYYY-MM-DDTHH:MM:SSZ` with up to three fraction digits, no earlier than the
   moment the apply **finished**. Round up, never down. `approved_at` comes
@@ -164,13 +166,13 @@ own checkout (`docs/migration/ledger/entries`), through the shared guard
 - The archive passes only when its stamp is strictly later than the latest
   `applied_at`. An archive stamped in the same second as the apply is refused.
 
-| Code                                | Meaning                                                                    |
-| ----------------------------------- | -------------------------------------------------------------------------- |
-| `ARCHIVE_KEY_INVALID`               | The key is not an exact final backup key with a real UTC time              |
-| `ARCHIVE_NOT_NEWER_THAN_LAST_APPLY` | Take a fresh archive after the last apply                                  |
-| `LEDGER_APPLY_TIME_MISSING`         | An apply entry has no valid `applied_at`, so no archive can be shown newer |
-| `LEDGER_ENTRY_UNREADABLE`           | An entry has no front matter, or no lowercase kebab-case `step_id`         |
-| `LEDGER_UNREADABLE`                 | The entries directory is missing, or it or an entry cannot be read         |
+| Code                                | Meaning                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ARCHIVE_KEY_INVALID`               | The key is not an exact final backup key with a real UTC time                                           |
+| `ARCHIVE_NOT_NEWER_THAN_LAST_APPLY` | Take a fresh archive after the last apply                                                               |
+| `LEDGER_APPLY_TIME_MISSING`         | An apply entry has no valid `applied_at`, so no archive can be shown newer                              |
+| `LEDGER_ENTRY_UNREADABLE`           | An entry has no front matter or no lowercase kebab-case `step_id`, or repeats `step_id` or `applied_at` |
+| `LEDGER_UNREADABLE`                 | The entries directory is missing, or it or an entry cannot be read                                      |
 
 Each prints `census: <code> ...` and exits 2 with nothing created or read.
 The message may name a step id, an entry's file name and UTC times; it never
@@ -256,14 +258,29 @@ Plan §3 expects that commit; this runbook does not authorise it.
 
 ## Open decisions
 
-- Who writes `applied_at`. Neither the ledger template nor the `ops-run`
-  draft entry records when an apply ran, and the archive rule fails closed
-  on an apply entry without it, so the first purge entry must carry it. A
-  ledger PR runs `scripts/migration/test/archive-age.test.mjs`, which reads
-  the real ledger, so such an entry fails its own PR. Adding the field to the
-  template (a ledger change the founder merges) and to the `ops-run` draft,
-  then requiring it in `check-migration-ledger.mjs` for `purge-` and
-  `backfill-` entries, is follow-up work outside #3027 S4 and S6.
+- **Blocker before the first purge or backfill: who writes `applied_at`.**
+  Neither the ledger template (`TEMPLATE.md` and the field table in
+  [ledger/README.md](./ledger/README.md)) nor the `ops-run` draft entry
+  records when an apply ran, and `check-migration-ledger.mjs` does not
+  require it, but the archive rule fails closed on an apply entry without
+  it. A purge entry written the documented way therefore fails its own
+  ledger PR (`scripts/migration/test/archive-age.test.mjs` reads the real
+  ledger) and stops every census with `LEDGER_APPLY_TIME_MISSING` until the
+  field is added and the entry is signed again. Before
+  `purge-identity-documents` or any `backfill-` step runs, in this order:
+  1. the `ops-run` draft prints `applied_at` (#3027 S5);
+  2. a ledger PR the founder merges adds it to `TEMPLATE.md` and the README
+     field table;
+  3. `check-migration-ledger.mjs` requires a strict UTC `applied_at` on
+     `purge-` and `backfill-` entries, so the checker and the archive rule
+     agree.
+
+  The checker cannot go first: `ops-run` checks its draft with
+  `validateEntry` and refuses an apply whose draft the checker would reject,
+  so requiring the field before the draft carries it would block every
+  purge. This is follow-up work outside #3027 S4 and S6, and it is listed
+  with the `ops-run` open decisions in
+  [apps/ops-run/README.md](../../apps/ops-run/README.md).
 - Custody of the per-run HMAC key, or a recompute path, so that `ops-run`
   can act on duplicate and orphan tickets.
 - The ledgered decision to commit live contracts with presence counts.

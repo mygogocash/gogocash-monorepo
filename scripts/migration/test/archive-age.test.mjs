@@ -318,6 +318,39 @@ test("lastLedgeredApply > a step_id that is not plain kebab-case fails closed, s
   }
 });
 
+test("lastLedgeredApply > an entry that repeats step_id or applied_at fails closed, so no second line hides an apply", (t) => {
+  // frontMatterFields keeps the first line of a repeated key. A non-apply
+  // step_id ahead of `purge-...` would hide the apply, and an early
+  // applied_at ahead of the real one would let a pre-purge archive through;
+  // the KEY archive (2026-10-01) predates the 2026-10-05 apply.
+  const apply = entry({
+    stepId: "purge-identity-documents",
+    appliedAt: "2026-10-05T10:00:00Z",
+    body: `Recorded by ${CANARY_EMAIL}.`,
+  });
+  const other = entry({ stepId: "g1-processor-transfer-update", appliedAt: "2026-10-05T10:00:00Z" });
+  for (const [text, key] of [
+    [apply.replace(/^step_id: .*$/m, "step_id: images-off\n$&"), "step_id"],
+    [apply.replace(/^applied_at: .*$/m, "applied_at: 2026-09-01T00:00:00Z\n$&"), "applied_at"],
+    [other.replace(/^applied_at: .*$/m, "applied_at: 2026-09-01T00:00:00Z\n$&"), "applied_at"],
+  ]) {
+    const dir = ledger(t, { "2026-10-05-ledger-entry.md": text });
+    const error = refusal(() => lastLedgeredApply({ entriesDir: dir }), "LEDGER_ENTRY_UNREADABLE");
+    assert.ok(error.message.includes("2026-10-05-ledger-entry.md"), error.message);
+    assert.ok(error.message.includes(` ${key} `), error.message);
+    assertValueFree(error.message, [CANARY_EMAIL, dir, "images-off", "purge-identity-documents", "2026-09-01", "T10:00"]);
+    refusal(
+      () => assertArchiveNewerThanLastApply({ archiveTime: KEY_MS, entriesDir: dir }),
+      "LEDGER_ENTRY_UNREADABLE",
+    );
+  }
+  // A repeated field the rule does not read is left to the ledger check.
+  const dir = ledger(t, {
+    "2026-10-05-ledger-entry.md": apply.replace(/^result: .*$/m, "$&\nresult: FAIL"),
+  });
+  assert.equal(lastLedgeredApply({ entriesDir: dir }).appliedAt, Date.UTC(2026, 9, 5, 10));
+});
+
 test("the repository's ledger is readable by the archive rule", () => {
   // The census tests use temporary ledgers, so this is the one test that
   // reads docs/migration/ledger/entries. CI's delivery filter and pre-push run

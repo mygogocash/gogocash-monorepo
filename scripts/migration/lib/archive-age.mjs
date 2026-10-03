@@ -23,8 +23,11 @@
 // apply entry without a valid `applied_at` fails closed: `approved_at` comes
 // before the apply, so it cannot bound it. So does any entry whose step_id is
 // not lowercase kebab-case (STEP_ID_PATTERN), since `Purge-...` could be an
-// apply, and a missing entries directory, which entries/.gitkeep keeps in
-// every checkout, so its absence means a wrong root or a partial checkout.
+// apply, any entry that repeats step_id or applied_at, since frontMatterFields
+// reads only the first line (`step_id: images-off` ahead of `step_id:
+// purge-...` would hide an apply, an early applied_at would date it too soon),
+// and a missing entries directory, which entries/.gitkeep keeps in every
+// checkout, so its absence means a wrong root or a partial checkout.
 //
 // WHICH LEDGER. The caller's checkout. The census workflow pins a main SHA
 // and refuses one whose ledger differs from main's, since an older ledger
@@ -43,6 +46,7 @@ import { join } from "node:path";
 import {
   STEP_ID_PATTERN,
   frontMatterFields,
+  repeatedFrontMatterKeys,
 } from "../../check-migration-ledger.mjs";
 
 export class ArchiveAgeError extends Error {
@@ -55,6 +59,9 @@ export class ArchiveAgeError extends Error {
 
 /** The step ids whose entries record an apply. */
 export const APPLY_STEP = /^(?:purge|backfill)-/;
+
+/** The fields the rule reads; an entry that repeats one is refused. */
+const RULE_FIELDS = ["step_id", "applied_at"];
 
 // Exactly what mongo-r2-backup.sh promotes to its final key.
 const ARCHIVE_KEY =
@@ -118,7 +125,8 @@ function unreadable(detail) {
  * in epoch ms, or null when the directory holds none. Reads `*.md` files
  * only. Throws LEDGER_ENTRY_UNREADABLE for an entry with no front matter, no
  * step_id or one that is not lowercase kebab-case (it cannot be told apart
- * from an apply), LEDGER_APPLY_TIME_MISSING for an apply without a strict
+ * from an apply), or a step_id or applied_at on more than one line, whatever
+ * its step, LEDGER_APPLY_TIME_MISSING for an apply without a strict
  * UTC `applied_at`, and LEDGER_UNREADABLE when the directory is missing or
  * it or an entry cannot be read.
  */
@@ -143,6 +151,14 @@ export function lastLedgeredApply({ entriesDir } = {}) {
       throw unreadable(`${entryText(name)} cannot be read (${error?.code ?? "unknown error"})`);
     }
     const fields = frontMatterFields(text);
+    const repeated = repeatedFrontMatterKeys(text) ?? [];
+    const key = RULE_FIELDS.find((field) => repeated.includes(field));
+    if (key !== undefined) {
+      throw new ArchiveAgeError(
+        "LEDGER_ENTRY_UNREADABLE",
+        `${entryText(name)} has more than one ${key} line, so which apply it records, and when, is ambiguous`,
+      );
+    }
     const stepId = fields?.step_id ?? "";
     if (stepId === "") {
       throw new ArchiveAgeError(
