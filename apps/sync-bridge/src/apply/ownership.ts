@@ -31,6 +31,8 @@
 // group of a namespace is withheld, no typed row is written and raw.docs is
 // left as it was: plan §7.2 freezes raw.docs when a namespace's last group
 // flips, and §4 keeps a split namespace's raw.docs forward-written until then.
+// A delete still erases the document from a frozen raw.docs and logs it in
+// sync.delete_log (§11.2: raw.docs erasure is "Delete events + scan").
 // A delete of a split document whose parent row Postgres still holds halts
 // (owned-group-delete): applying it would delete the PG-owned groups, and
 // skipping it would keep the Mongo-owned ones. A delete whose row is already

@@ -159,21 +159,26 @@ rs0Test("a Mongo-owned write on a split document writes only Mongo-owned columns
   }
 });
 
-rs0Test("a whole-namespace flip writes no typed row and leaves raw.docs as it was", async (rs) => {
+rs0Test("a whole-namespace flip writes no typed row and leaves raw.docs as it was, deletes excepted", async (rs) => {
   const bridge = await openBridge(rs, "own_frozen");
   try {
     const coll = bridge.db.collection(COLL);
     await coll.insertOne(docOf(ID_A));
     await bridge.sync();
     for (const group of ALL_GROUPS) await setOwner(bridge.sql, group, "pg", null, bridge.ns);
-    const before = { row: await cartOf(bridge.sql, ID_A), raw: await rawOf(bridge.sql, bridge.ns, ID_A) };
+    const before = await cartOf(bridge.sql, ID_A);
+    assert.ok(await rawOf(bridge.sql, bridge.ns, ID_A));
 
     await coll.updateOne({ _id: docOf(ID_A)._id }, { $set: { status: "paid", currency: "USD" } });
     await coll.insertOne(docOf(ID_B));
     await coll.deleteOne({ _id: docOf(ID_A)._id });
     await bridge.sync();
 
-    assert.deepEqual({ row: await cartOf(bridge.sql, ID_A), raw: await rawOf(bridge.sql, bridge.ns, ID_A) }, before);
+    assert.deepEqual(
+      { row: await cartOf(bridge.sql, ID_A), raw: await rawOf(bridge.sql, bridge.ns, ID_A) },
+      { row: before, raw: undefined },
+      "the typed row is untouched; the delete erases raw.docs",
+    );
     assert.equal(await cartOf(bridge.sql, ID_B), undefined);
     assert.equal(await rawOf(bridge.sql, bridge.ns, ID_B), undefined);
     assert.deepEqual(await outboxOf(bridge.sql), []);

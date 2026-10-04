@@ -544,7 +544,7 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.deepEqual(await outboxOf(sql), []);
   });
 
-  withDb("a whole-namespace flip writes no typed row and leaves raw.docs as it was", async (sql, spec) => {
+  withDb("a whole-namespace flip writes no typed row and leaves raw.docs as it was, deletes excepted", async (sql, spec) => {
     const { sink, events } = memorySink();
     const applier = owned(sql, spec, { sink });
     await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
@@ -563,13 +563,15 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
       { upserts: outcome.upserts, deletes: outcome.deletes, frozen: outcome.frozen },
       { upserts: 0, deletes: 0, frozen: 3 },
     );
-    await applier.apply(groupOf(ct(30), 3, [deleteOf(CART_NS, ID_A)]));
+    assert.deepEqual(await rawOf(sql, CART_NS, ID_A), raw, "raw.docs is frozen once the last group flips");
+    const deleted = await applier.apply(groupOf(ct(30), 3, [deleteOf(CART_NS, ID_A)]));
+    assert.deepEqual({ deletes: deleted.deletes, frozen: deleted.frozen }, { deletes: 0, frozen: 1 });
 
     assert.equal(await cartText(sql, ID_A), row, "the typed row is untouched, the delete included");
-    assert.deepEqual(await rawOf(sql, CART_NS, ID_A), raw, "raw.docs is frozen once the last group flips");
+    assert.equal(await rawOf(sql, CART_NS, ID_A), undefined, "a delete still erases the document from raw.docs");
+    assert.equal(await count(sql, "sync.delete_log"), 1, "and logs it");
     assert.equal(await cartOf(sql, ID_C), undefined);
     assert.equal(await rawOf(sql, CART_NS, ID_C), undefined);
-    assert.equal(await count(sql, "sync.delete_log"), 0);
     assert.equal(await count(sql, "sync.image_rebuilds"), 0);
     assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(3));
     assert.deepEqual(await outboxOf(sql), []);

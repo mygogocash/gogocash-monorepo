@@ -29,7 +29,7 @@
 // namespace with a withheld group (PG-owned, paused, or flipped back at a
 // T_rb not yet passed) is written only in the groups forward apply owns; when
 // every group is withheld, no typed row is written and raw.docs is left as it
-// was (./ownership.ts). The owned-event sink, when given, then hears each of
+// was, but for deletes (./ownership.ts). The owned-event sink, when given, then hears each of
 // those events in the same transaction. Without the option nothing of this
 // runs; with it and no ownership rows, the writes are the same.
 //
@@ -126,7 +126,8 @@ export interface ApplyOutcome {
   readonly excluded: number;
   /**
    * Documents of namespaces whose every field group is withheld (PG-owned or
-   * paused): no typed row, and raw.docs left as it was (plan §7.2).
+   * paused): no typed row, and raw.docs left as it was (plan §7.2), except
+   * that a delete erases the document from raw.docs and logs it.
    */
   readonly frozen: number;
   /** The namespaces with a rebuilt post-image, sorted and distinct. */
@@ -360,6 +361,16 @@ export function createApplier(deps: {
     if (!sameBytes(source, image)) throw new HaltError("image-rebuild-mismatch", ns);
   }
 
+  /** Deletes the document from raw.docs and logs the delete. */
+  async function eraseRaw(tx: SqlQueryable, ns: string, documentKey: Uint8Array, clusterTime: bigint): Promise<void> {
+    await tx.query("DELETE FROM raw.docs WHERE ns = $1::text AND id = $2::bytea", [ns, documentKey]);
+    await tx.query(
+      `INSERT INTO sync.delete_log (ns, id, cluster_time)
+       VALUES ($1::text, $2::bytea, $3::bigint) ON CONFLICT DO NOTHING`,
+      [ns, documentKey, clusterTime],
+    );
+  }
+
   /** Applies one folded document; returns how it was counted. */
   async function applyResult(
     tx: SqlQueryable,
@@ -390,8 +401,14 @@ export function createApplier(deps: {
       throw new HaltError("src-ts-regressed", ns);
     }
 
-    // Every group withheld: nothing is written, and nothing needs the image.
-    if (forward.kind === "frozen") return "frozen";
+    // Every group withheld: no typed row is written and nothing needs the
+    // image. A delete still erases the document from raw.docs and logs it
+    // (plan §11.2, raw.docs erasure "Delete events + scan"): it cannot make
+    // raw.docs a stale rebuild base, and a missing base halts.
+    if (forward.kind === "frozen") {
+      if (result.kind === "delete") await eraseRaw(tx, ns, documentKey, clusterTime);
+      return "frozen";
+    }
 
     switch (result.kind) {
       case "image-missing": {
@@ -426,15 +443,7 @@ export function createApplier(deps: {
         } else if (target !== "raw-only") {
           await binder.deleteRows(tx, ns, target, documentKey);
         }
-        await tx.query("DELETE FROM raw.docs WHERE ns = $1::text AND id = $2::bytea", [
-          ns,
-          documentKey,
-        ]);
-        await tx.query(
-          `INSERT INTO sync.delete_log (ns, id, cluster_time)
-           VALUES ($1::text, $2::bytea, $3::bigint) ON CONFLICT DO NOTHING`,
-          [ns, documentKey, clusterTime],
-        );
+        await eraseRaw(tx, ns, documentKey, clusterTime);
         return "delete";
       }
     }
