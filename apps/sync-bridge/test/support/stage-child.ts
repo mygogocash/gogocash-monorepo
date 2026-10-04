@@ -8,10 +8,16 @@
 // test/rs0/fallback.rs0.test.ts.
 //
 //   node test/support/stage-child.ts [--kill-at <stage>[:<n>]]
-//     [--fault <error|ack-lost|terminate>@<stage>[:<n>]] [--redeliver] -- <bridge argv>
+//     [--fault <error|ack-lost|terminate>@<stage>[:<n>]] [--redeliver]
+//     [--pause-at <stage>[:<n>]] -- <bridge argv>
 //
 // --redeliver applies every closed group twice; the second apply must be a
 // no-op that reports the same checkpoint_history seq (exit 15 otherwise).
+//
+// --pause-at stops the process with SIGSTOP at that cut, once, after writing
+// `stage-child: paused at <stage>:<n>` to stderr; the parent acts on the
+// stopped process (test/e2e/outage.e2e.test.ts stops an engine) and sends
+// SIGCONT, and the process goes on from the cut.
 //
 // The writer lock is the production one: on Postgres its own dedicated
 // session (a SIGKILL ends it, so the restarted child takes the lock as soon
@@ -91,11 +97,14 @@ const args = process.argv.slice(2);
 const split = args.indexOf("--");
 if (split < 0) usage("missing -- before the bridge argv");
 const bridgeArgv = args.slice(split + 1);
-const options: { kill?: CutsOptions["kill"]; fault?: CutsOptions["fault"]; redeliver: boolean } = { redeliver: false };
+const options: { kill?: CutsOptions["kill"]; pause?: CutsOptions["pause"]; fault?: CutsOptions["fault"]; redeliver: boolean } = {
+  redeliver: false,
+};
 for (let k = 0; k < split; k += 1) {
   const flag = args[k]!;
   try {
     if (flag === "--kill-at") options.kill = parseStageSpec(args[++k] ?? "");
+    else if (flag === "--pause-at") options.pause = parseStageSpec(args[++k] ?? "");
     else if (flag === "--fault") options.fault = parseFaultSpec(args[++k] ?? "");
     else if (flag === "--redeliver") options.redeliver = true;
     else usage(`unknown flag ${flag}`);
@@ -155,6 +164,7 @@ if (env.SYNC_BRIDGE_E2E_DEADLINE_MS !== undefined) {
 const trace = tracePath === undefined ? undefined : (line: string) => appendFileSync(tracePath, `${command} ${process.pid} ${line}\n`);
 const cuts = new Cuts({
   ...(options.kill === undefined ? {} : { kill: options.kill }),
+  ...(options.pause === undefined ? {} : { pause: options.pause }),
   ...(options.fault === undefined ? {} : { fault: options.fault }),
   ...(trace === undefined ? {} : { trace }),
 });
