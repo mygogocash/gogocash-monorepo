@@ -1196,6 +1196,9 @@ test('the ops-run rs0 tier and image smoke run in their own lean, secret-free De
       'scripts/check-hidden-code.mjs',
       'scripts/migration/install-closure.mjs',
       'scripts/migration/lib/install-closure.mjs',
+      'scripts/migration/lib/g6-roles.mjs',
+      'scripts/migration/lib/g6-ops-grants.mjs',
+      'docs/migration/g6-plan.lock.json',
       OPS_RUN_RS0,
       'package-lock.json',
       '.npmrc',
@@ -4689,6 +4692,11 @@ test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
   // ledger-draft.test.ts validates its output with the #3043 checker, so a
   // change to the checker alone must still run these tests.
   assert.match(filter[1], /- 'scripts\/check-migration-ledger\.mjs'/);
+  // The g6-roles-drift check (#3015) imports the G6 generator, the ops grants
+  // and the plan lock, so a change to any of them alone must run it.
+  assert.match(filter[1], /- 'scripts\/migration\/lib\/g6-roles\.mjs'/);
+  assert.match(filter[1], /- 'scripts\/migration\/lib\/g6-ops-grants\.mjs'/);
+  assert.match(filter[1], /- 'docs\/migration\/g6-plan\.lock\.json'/);
 
   const job = jobBlock(ci, 'ops-run');
   assert.match(
@@ -4708,6 +4716,9 @@ test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
   assert.match(hook, /^OPS_RUN=0$/m);
   assert.match(hook, /touched '\^apps\/ops-run\/' && OPS_RUN=1/);
   assert.match(hook, /touched '\^scripts\/check-migration-ledger\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^scripts\/migration\/lib\/g6-roles\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^scripts\/migration\/lib\/g6-ops-grants\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^docs\/migration\/g6-plan\\\.lock\\\.json\$' && OPS_RUN=1/);
   assert.match(hook, /touched '\^packages\/tsconfig\/' && OPS_RUN=1/);
   assert.match(hook, /touched "\$ROOT_CONFIG" && OPS_RUN=1/);
   assert.match(hook, /npm run typecheck -w @gogocash\/ops-run/);

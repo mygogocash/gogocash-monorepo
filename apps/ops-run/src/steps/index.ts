@@ -4,6 +4,7 @@
  */
 import { createRegistry } from "../main.ts";
 import { backfillGototrackDetectionRetention } from "./backfill-gototrack-detection-retention.ts";
+import { g6RolesDrift } from "./g6-roles-drift.ts";
 import { imagesCoverage } from "./images-coverage.ts";
 import { imagesOff } from "./images-off.ts";
 import { imagesOn } from "./images-on.ts";
@@ -23,4 +24,5 @@ export const registry = createRegistry([
   purgeIdentityDocuments,
   backfillGototrackDetectionRetention,
   syncBarrier,
+  g6RolesDrift,
 ]);

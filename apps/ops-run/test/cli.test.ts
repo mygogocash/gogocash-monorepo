@@ -950,10 +950,11 @@ test("the registry refuses duplicate ids and malformed steps", () => {
   assert.equal(registry.get("missing"), undefined);
 });
 
-test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013, the images-coverage check of #3012, the preimage-storage check of #3014 and the sync barrier of #3016", async () => {
+test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013, the images-coverage check of #3012, the preimage-storage check of #3014, the sync barrier of #3016 and the g6-roles-drift check of #3015", async () => {
   const { registry } = await import("../src/steps/index.ts");
   assert.deepEqual(registry.ids, [
     "backfill-gototrack-detection-retention",
+    "g6-roles-drift",
     "images-coverage",
     "images-off",
     "images-on",
@@ -966,6 +967,7 @@ test("the real registry lists exactly the steps of #3042 and #3027, the oplog-wi
   assert.equal((registry.get("oplog-window") as { kind?: unknown } | undefined)?.kind, "check");
   assert.equal((registry.get("images-coverage") as { kind?: unknown } | undefined)?.kind, "check");
   assert.equal((registry.get("preimage-storage") as { kind?: unknown } | undefined)?.kind, "check");
+  assert.equal((registry.get("g6-roles-drift") as { kind?: unknown } | undefined)?.kind, "check");
 });
 
 test("the registry refuses a check that could write or cannot judge", () => {

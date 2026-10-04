@@ -23,8 +23,9 @@ name: ops-run rs0
 # static contract (apps/ops-run/test/image.test.ts).
 #
 # Triggers: a PR that touches the workspace, a repository file the image
-# copies or runs (the ledger checker, the hidden-code scan and the
-# install-closure check), this workflow, the install inputs (the lockfile
+# copies or runs (the ledger checker, the hidden-code scan, the
+# install-closure check, and the G6 role generator, ops grants and plan lock
+# that the g6-roles-drift check imports), this workflow, the install inputs (the lockfile
 # that pins the mongodb driver closure and .npmrc) or the E2E compose pin the
 # tier mirrors; and manual dispatch. No schedule and no push. mongod listens
 # on the runner's loopback only; the smoke containers share the runner's
@@ -41,6 +42,9 @@ on:
       - "scripts/check-hidden-code.mjs"
       - "scripts/migration/install-closure.mjs"
       - "scripts/migration/lib/install-closure.mjs"
+      - "scripts/migration/lib/g6-roles.mjs"
+      - "scripts/migration/lib/g6-ops-grants.mjs"
+      - "docs/migration/g6-plan.lock.json"
       - ".depot/workflows/ops-run-rs0.yml"
       - "package-lock.json"
       - ".npmrc"

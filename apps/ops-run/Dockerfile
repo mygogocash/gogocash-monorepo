@@ -54,10 +54,14 @@ COPY apps/ops-run/docker ./apps/ops-run/docker
 COPY scripts/check-hidden-code.mjs scripts/check-migration-ledger.mjs ./scripts/
 COPY scripts/migration/install-closure.mjs ./scripts/migration/install-closure.mjs
 COPY scripts/migration/lib/install-closure.mjs ./scripts/migration/lib/install-closure.mjs
+# The g6-roles-drift check (#3015, G6 step 5) imports the role generator and
+# the ops grants by relative path, and reads the committed plan lock.
+COPY scripts/migration/lib/g6-roles.mjs scripts/migration/lib/g6-ops-grants.mjs ./scripts/migration/lib/
+COPY docs/migration/g6-plan.lock.json ./docs/migration/g6-plan.lock.json
 
 # Hidden code FIRST (#2785): node and the scanner only, before npm reads a
 # manifest. The build context has no .git, hence --dir.
-RUN node scripts/check-hidden-code.mjs --dir apps/ops-run --dir scripts
+RUN node scripts/check-hidden-code.mjs --dir apps/ops-run --dir scripts --dir docs
 
 # --ignore-scripts: no install-time code runs; --omit=dev: no compiler or
 # test runner. The closure check fails on any extra, missing or drifted
@@ -72,15 +76,20 @@ RUN groupadd --system --gid 10001 opsrun \
  && useradd --system --uid 10001 --gid opsrun --no-create-home --home-dir /nonexistent --shell /bin/sh opsrun
 
 # The installed closure, the workspace sources and manifests, the ledger
-# checker that src/ledger-rules.ts imports (../../../scripts), and the
-# wrapper. All root-owned, so the opsrun user cannot change them. No test/,
-# tsconfig, .npmrc or lockfile.
+# checker that src/ledger-rules.ts imports (../../../scripts), the G6 role
+# generator, ops grants and plan lock that src/steps/g6-roles-drift.ts
+# imports (../../../../scripts, ../../../../docs), and the wrapper. All
+# root-owned, so the opsrun user cannot change them. No test/, tsconfig,
+# .npmrc, lockfile or code contracts.
 COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/apps/ops-run/package.json /app/apps/ops-run/package.json
 COPY --from=build /app/apps/ops-run/bin /app/apps/ops-run/bin
 COPY --from=build /app/apps/ops-run/src /app/apps/ops-run/src
 COPY --from=build /app/apps/ops-run/manifests /app/apps/ops-run/manifests
 COPY --from=build /app/scripts/check-migration-ledger.mjs /app/scripts/check-migration-ledger.mjs
+COPY --from=build /app/scripts/migration/lib/g6-roles.mjs /app/scripts/migration/lib/g6-roles.mjs
+COPY --from=build /app/scripts/migration/lib/g6-ops-grants.mjs /app/scripts/migration/lib/g6-ops-grants.mjs
+COPY --from=build /app/docs/migration/g6-plan.lock.json /app/docs/migration/g6-plan.lock.json
 COPY --from=build /app/apps/ops-run/docker/ops-run /usr/local/bin/ops-run
 
 # Last, so a new commit rebuilds only this layer. Exactly 40 lower-case hex

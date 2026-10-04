@@ -114,6 +114,10 @@ touched '^packages/' && PACKAGES=1
 OPS_RUN=0
 touched '^apps/ops-run/' && OPS_RUN=1
 touched '^scripts/check-migration-ledger\.mjs$' && OPS_RUN=1
+# #3015: the g6-roles-drift check imports the G6 generator, ops grants and lock.
+touched '^scripts/migration/lib/g6-roles\.mjs$' && OPS_RUN=1
+touched '^scripts/migration/lib/g6-ops-grants\.mjs$' && OPS_RUN=1
+touched '^docs/migration/g6-plan\.lock\.json$' && OPS_RUN=1
 touched '^packages/tsconfig/' && OPS_RUN=1
 touched "$ROOT_CONFIG" && OPS_RUN=1
 

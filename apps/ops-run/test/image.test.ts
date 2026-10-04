@@ -104,7 +104,7 @@ test("the build stage scans for hidden code before npm runs, then installs and p
   const scanAt = build.findIndex((item) => item.op === "RUN" && /\bnode scripts\/check-hidden-code\.mjs\b/.test(item.args));
   assert.notEqual(scanAt, -1, "the build stage runs scripts/check-hidden-code.mjs");
   const scan = words(build[scanAt]!.args);
-  assert.deepEqual(scan, ["node", "scripts/check-hidden-code.mjs", "--dir", "apps/ops-run", "--dir", "scripts"]);
+  assert.deepEqual(scan, ["node", "scripts/check-hidden-code.mjs", "--dir", "apps/ops-run", "--dir", "scripts", "--dir", "docs"]);
   // Everything taken from the build context is in place before the scan, so
   // every file the runtime later copies out of this stage has been scanned.
   const contextCopies = build.map((item, at) => ({ item, at })).filter(({ item }) => item.op === "COPY" && !item.args.startsWith("--from="));
@@ -135,7 +135,7 @@ test("the build stage scans for hidden code before npm runs, then installs and p
   }
 });
 
-test("the runtime ships only scanned build-stage files: the closure, the workspace sources, the ledger checker and the wrapper", () => {
+test("the runtime ships only scanned build-stage files: the closure, the workspace sources, the ledger checker, the G6 generator and lock, and the wrapper", () => {
   const runtime = runtimeStage(dockerfile());
   assert.equal(ofOp(runtime, "RUN").filter((item) => /\bnpm\b|\bnpx\b/.test(item.args)).length, 0, "the runtime runs no npm");
   const copies = ofOp(runtime, "COPY");
@@ -153,6 +153,12 @@ test("the runtime ships only scanned build-stage files: the closure, the workspa
       ["/app/apps/ops-run/manifests", "/app/apps/ops-run/manifests"],
       // src/ledger-rules.ts imports ../../../scripts/check-migration-ledger.mjs.
       ["/app/scripts/check-migration-ledger.mjs", "/app/scripts/check-migration-ledger.mjs"],
+      // src/steps/g6-roles-drift.ts imports the generator, the ops grants and
+      // the plan lock; g6-roles-drift.test.ts pins that the two modules import
+      // only node builtins and each other, so nothing else is needed.
+      ["/app/scripts/migration/lib/g6-roles.mjs", "/app/scripts/migration/lib/g6-roles.mjs"],
+      ["/app/scripts/migration/lib/g6-ops-grants.mjs", "/app/scripts/migration/lib/g6-ops-grants.mjs"],
+      ["/app/docs/migration/g6-plan.lock.json", "/app/docs/migration/g6-plan.lock.json"],
       ["/app/apps/ops-run/docker/ops-run", "/usr/local/bin/ops-run"],
     ],
     "no test/, tsconfig, .npmrc, lockfile or broad copy reaches the runtime",

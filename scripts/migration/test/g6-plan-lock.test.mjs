@@ -36,6 +36,7 @@ import {
   assertPlanLock,
   buildPlanLock,
   buildRolePlan,
+  planFromLock,
   planLockDrift,
   writerMapFromContracts,
 } from "../lib/g6-roles.mjs";
@@ -313,4 +314,29 @@ test("11. CLI as a script: --format lock exits 0 and prints the lock on stdout o
   });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, readFileSync(LOCK_FILE, "utf8"));
+});
+
+test("12. planFromLock gives the CLI's plan for any database, and refuses a stale or malformed lock", () => {
+  const lock = committed();
+  for (const database of [lock.database, "test", "g6db"]) {
+    const plan = planFromLock(lock, { database, opsGrants: opsRunGrants() });
+    const cli = buildRolePlan(writerMapFromContracts(), { database, opsGrants: opsRunGrants() });
+    assert.deepEqual(plan, cli, database);
+  }
+  for (const [bad, opsGrants, code] of [
+    [{ ...lock, plan_digest: "0000000000000000" }, opsRunGrants(), "G6_LOCK_STALE"],
+    [{ ...lock, collections: lock.collections.slice(1) }, opsRunGrants(), "G6_LOCK_STALE"],
+    [lock, [], "G6_LOCK_STALE"],
+    [{ ...lock, schema: "x" }, opsRunGrants(), "G6_LOCK_INVALID"],
+  ]) {
+    assert.throws(() => planFromLock(bad, { database: "g6db", opsGrants }), (error) => {
+      assert.ok(error instanceof G6RoleError);
+      assert.equal(error.code, code);
+      if (code === "G6_LOCK_STALE") assert.ok(error.message.includes(G6_LOCK_STEP5));
+      return true;
+    });
+  }
+  assert.throws(() => planFromLock(lock, { database: "admin", opsGrants: opsRunGrants() }), {
+    code: "G6_DATABASE_INVALID",
+  });
 });

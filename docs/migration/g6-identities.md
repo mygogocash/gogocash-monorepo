@@ -199,6 +199,16 @@ plan only when that plan was generated for the same name; otherwise compare
 the collection list, or regenerate the plan for the real name at the same
 commit.
 
+The ops-run check `g6-roles-drift` checks a server against the plan. It sends
+one `rolesInfo` with `showPrivileges` on `admin`, which the ops-run guard pins
+byte for byte, and compares the live custom roles with the plan the ops-run
+image generates for its target database from the lock and the ops-run
+manifests it ships. It reports missing and extra privileges per role as counts,
+names only plan roles and plan collections, and exits 0 on PASS and 6 on FAIL
+([apps/ops-run/README.md](../../apps/ops-run/README.md#the-g6-roles-drift-check)).
+Its read needs `viewRole` on `admin`, which no role in this plan holds; which
+role should hold it is an open G6 plan decision (ops-run README decision 11).
+
 ## The time-boxed ops DDL role (proposed, disabled)
 
 The other ops-run steps are not collection DML. `images-on` and `images-off`
@@ -209,8 +219,8 @@ oplog and the pre-image collection. Those cluster and DDL actions stay out of
 `gogocash_ops_rw`, which is a standing service credential.
 `buildOpsDdlRolePlan` (`scripts/migration/lib/g6-ops-ddl-role.mjs`) proposes
 them as a separate role, `gogocash_ops_ddl`, for those five steps and the
-read-only `preimage-storage` check (not yet covered; see the first note below),
-with exactly these privileges:
+read-only `preimage-storage` and `g6-roles-drift` checks (neither covered yet;
+see the first two notes below), with exactly these privileges:
 
 | Resource                                           | Actions                                                                                                                                   | Sent by                                                                                                                                                       |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -227,6 +237,12 @@ with exactly these privileges:
   proposed privileges hold neither, so as a user holding only this role the
   check halts on server error 13 (Unauthorized), ops-run exits 1, and it
   writes nothing. Whether to add them is open, with the credential model.
+- **`g6-roles-drift` is not covered either.** The G6 step 5 check is
+  classified `check`, so the plan lists it among the role's steps, but its one
+  `rolesInfo` needs `viewRole` on `admin`, which the proposed privileges do
+  not hold. As a user holding only this role, the check halts on code 13 and
+  writes nothing. Adding `viewRole` is the recommended answer to ops-run
+  README decision 11, and it is the founder's.
 - **Outside the plan and the mongosh script.** The role has its own schema
   (`g6-ops-ddl-role/v1`), the status `proposed-disabled` and `enabled: false`.
   It is not part of the `g6-roles/v1` plan, so `g6-roles.mjs` never prints it
@@ -334,7 +350,11 @@ orders: a preview copy of the role split comes before D4-P.
    whose roles are applied, regenerate the plan and the mongosh script for
    that environment's database at the merged commit, apply them as in step 2,
    and probe the changed roles as in step 6. Until then, a role without the new
-   collection gets code 13 on it. Record the new plan digest in the ledger.
+   collection gets code 13 on it. Then run `ops-run g6-roles-drift` against
+   that environment from the image built at the merged commit; it must PASS.
+   Until ops-run README decision 11 names the role that holds `viewRole`, run
+   it as the break-glass administrator. Record the new plan digest and the
+   check's counts in the ledger.
 
 Ledger entries follow [TEMPLATE.md](./ledger/TEMPLATE.md), one per step and
 environment, with counts and digests only: the plan digest, users and custom
