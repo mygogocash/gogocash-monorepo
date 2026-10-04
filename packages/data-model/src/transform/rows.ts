@@ -1,9 +1,8 @@
 // The row shapes toPg produces and toMongo consumes (D2, plan section 4).
 //
 // A PgRow is an in-memory image of one Postgres row: its cells use the JS
-// types a driver would bind, so a cell is never a BSON wrapper. A few cells
-// have no column in the D1 draft yet (see ROW_COLUMNS_NOT_IN_DDL in
-// ./model.ts); every other cell is a column of the emitted table.
+// types a driver would bind, so a cell is never a BSON wrapper. Every cell is
+// a column of the emitted table, the codec cells of ./model.ts included.
 
 import type { LinkCounts, LinkOwnerRow } from "./link-owner.ts";
 import type { MoneyAnomaly } from "./money.ts";

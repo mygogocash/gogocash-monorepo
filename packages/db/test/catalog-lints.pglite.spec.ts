@@ -163,6 +163,7 @@ describe("metadata and TTL columns", () => {
       emitContract(sessions(), { schema: "lint_meta_bad" }).sql,
       emitContract(plain(), { schema: "lint_meta_bad" }).sql,
       `ALTER TABLE lint_meta_bad.lint_sessions DROP COLUMN _row_hash;`,
+      `ALTER TABLE lint_meta_bad.lint_sessions DROP COLUMN _extra_bson;`,
       `ALTER TABLE lint_meta_bad.lint_sessions ALTER COLUMN _extra TYPE text;`,
       `ALTER TABLE lint_meta_bad.lint_sessions DROP COLUMN _ttl_expires_at;`,
       `ALTER TABLE lint_meta_bad.lint_sessions ADD COLUMN expires_at timestamptz(3);`,
@@ -172,10 +173,44 @@ describe("metadata and TTL columns", () => {
       await lintApplied(["lint_meta_bad"], ddl, [sessions(), plain()]),
     ).toEqual([
       "[metadata-column] lint_meta_bad.lint_sessions._extra is text; it must be jsonb",
+      "[metadata-column] lint_meta_bad.lint_sessions._extra_bson is missing",
       "[metadata-column] lint_meta_bad.lint_sessions._row_hash is missing",
       "[ttl-column] lint_meta_bad.lint_plain._ttl_expires_at exists, but the contract has no TTL index",
       "[ttl-column] lint_meta_bad.lint_sessions._ttl_expires_at is missing for the TTL index",
       "[ttl-column] lint_meta_bad.lint_sessions.expires_at is not a contract field; the TTL column is _ttl_expires_at",
+    ]);
+  });
+
+  // The codec writes a child row's undeclared keys and its _extra_bson
+  // envelope there too, so a child table needs its row fidelity columns.
+  it("flags a child table missing or retyping a row fidelity column", async () => {
+    const orders = () =>
+      contract("lint_orders", [
+        OBJECT_ID,
+        path(["lines"], ["array"]),
+        path(["lines", "*"], ["object"]),
+        path(["lines", "*", "amount"], ["double"], {
+          money: { scale: 2, scale_kind: "fixed" },
+        }),
+      ]);
+    const sql = emitContract(orders(), { schema: "lint_child" }).sql;
+    expect(await lintApplied(["lint_child"], sql, [orders()])).toEqual([]);
+    const bad = [
+      emitContract(orders(), { schema: "lint_child_bad" }).sql,
+      `ALTER TABLE lint_child_bad.lint_orders__lines DROP COLUMN _extra_bson;`,
+      `ALTER TABLE lint_child_bad.lint_orders__lines ALTER COLUMN _extra_ejson TYPE jsonb USING _extra_ejson::jsonb;`,
+    ].join("\n");
+    expect(await lintApplied(["lint_child_bad"], bad, [orders()])).toEqual([
+      "[metadata-column] lint_child_bad.lint_orders__lines._extra_bson is missing",
+      "[metadata-column] lint_child_bad.lint_orders__lines._extra_ejson is jsonb; it must be json",
+    ]);
+    const gone = [
+      emitContract(orders(), { schema: "lint_child_gone" }).sql,
+      `DROP TABLE lint_child_gone.lint_orders__lines;`,
+    ].join("\n");
+    expect(await lintApplied(["lint_child_gone"], gone, [orders()])).toEqual([
+      "[missing-table] lint_child_gone.lint_orders__lines is not in the catalog",
+      "[money-column] lint_child_gone.lint_orders__lines.amount (money lines.*.amount) is missing",
     ]);
   });
 });

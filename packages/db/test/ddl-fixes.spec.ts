@@ -95,7 +95,9 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     expect(sql).toContain(`  "_extra_ejson__2" json,\n  "_extra__2" jsonb,\n`);
     expect(sql).toContain(`  "_src_ts__2" text,\n`);
     expect(sql).toContain(`  "meta_state__2" text,\n`);
-    expect(sql).toContain(`  _extra_ejson json,\n  _extra jsonb,\n`);
+    expect(sql).toContain(
+      `  _extra_ejson json,\n  _extra_bson bytea,\n  _extra jsonb,\n`,
+    );
     await apply("f_names", sql);
   });
 
@@ -414,11 +416,13 @@ describe("draft DDL fixes (census #3044 [2])", () => {
         `  "_id" text COLLATE "C" CHECK ("_id" ~ '^[0-9a-f]{24}$'),`,
         `  "amount__t" smallint,`,
         `  "amount" numeric,`,
+        `  "amount_neg_zero" boolean,`,
         `  "currency" text,`,
         `  "lastUpdated" timestamptz(3),`,
         `  "meta_ejson" json,`,
         `  _null_present text[] NOT NULL DEFAULT '{}',`,
         `  _extra_ejson json,`,
+        `  _extra_bson bytea,`,
         `  PRIMARY KEY (parent_id, ordinal)`,
         `);`,
       ].join("\n"),

@@ -1,8 +1,8 @@
 // The target plan (#3022): the D1 draft DDL split into what runs before the
-// load (schemas, tables with their inline primary keys, the codec columns
-// D1 does not have yet) and what runs after it (indexes, the code-declared
-// uniques built as live, presence triggers, write rules), with every other
-// deferral-list recipe counted and left to the flip.
+// load (schemas, tables with their inline primary keys and the D2 codec
+// columns) and what runs after it (indexes, the code-declared uniques built
+// as live, presence triggers, write rules), with every other deferral-list
+// recipe counted and left to the flip.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,6 +43,11 @@ test("there are 186 committed contracts and no required extension", () => {
 });
 
 test("scope 'all' applies before and after the load on PGlite for every contract", async () => {
+  // D1 carries the codec columns itself (#3026): preLoad only creates.
+  assert.deepEqual(
+    allPlan.preLoad.filter((statement) => !/^CREATE (SCHEMA IF NOT EXISTS|TABLE) /.test(statement)),
+    [],
+  );
   const db = new PGlite();
   const port = await pglitePort({ db });
   try {
@@ -171,18 +176,40 @@ test("the codec columns cover every cell toPg writes for the fixture", async () 
       checked += 1;
     }
     assert.ok(checked >= 20);
-    // The three codec column families exist where the D2 codec needs them.
+    // The codec columns exist where the D2 codec needs them, straight from
+    // the emitter's CREATE TABLE.
     const balance = catalog.get("money_core.usermycashbacks__balance")!;
     const types = new Map(balance.columns.map((column) => [column.name, column.type]));
     assert.equal(types.get("_extra_bson"), "bytea");
     assert.equal(types.get("amount_neg_zero"), "boolean");
     assert.deepEqual(balance.primaryKey, ["parent_id", "ordinal"]);
     assert.deepEqual(catalog.get("identity.users")!.primaryKey, ["id"]);
-    assert.deepEqual(catalog.get("raw__gogocash.census_edges")!.primaryKey, ["id__t", "id"]);
+    const edges = catalog.get("raw__gogocash.census_edges")!;
+    assert.deepEqual(edges.primaryKey, ["id__t", "id"]);
+    assert.equal(new Map(edges.columns.map((column) => [column.name, column.type])).get("_extra_bson"), "bytea");
   } finally {
     await port.close();
     await db.close();
   }
+});
+
+test("a codec column the emitter cannot name fails the plan with draft-rule", () => {
+  const long = "x".repeat(56);
+  const widened = contracts.map((contract) =>
+    contract.namespace.collection === "siwenonces"
+      ? {
+          ...contract,
+          paths: [...contract.paths, { ...contract.paths[0]!, segments: [long], declared_types: ["double", "int"] as const }],
+        }
+      : contract,
+  ) as typeof contracts;
+  assert.throws(
+    () => planTarget({ contracts: widened, domains, expectDb: EXPECT_DB, namespaces: [] }),
+    (error: unknown) =>
+      error instanceof Error &&
+      (error as Error & { code?: string }).code === "draft-rule" &&
+      error.message === "draft-rule: CODEC_COLUMN_UNAVAILABLE",
+  );
 });
 
 test("a raw-only schema may not shadow a domain schema", () => {

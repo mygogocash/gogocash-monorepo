@@ -5,9 +5,8 @@
 // The tables are the emitter's own DDL (packages/db emitContract) for the
 // synthetic all-types contract of the D2 property specs, the real
 // usermycashbacks and withdraws contracts and a namespace with no contract,
-// plus the codec columns D1 does not have yet, added the way the loader's
-// target adds them (apps/migration-loader/src/target.ts codecColumns), and
-// the money anomaly register (packages/db/ddl/draft/sync.sql). Every row is
+// codec columns included since #3026, and the money anomaly register
+// (packages/db/ddl/draft/sync.sql). Every row is
 // written by the real forward binder (src/apply/bind.ts). Every value is
 // synthetic; generated documents come from the D2 generators.
 
@@ -112,10 +111,10 @@ const RAW = target(CONTRACTS[1]![2]);
 const nsOf = (model: TransformModel) => `scratch.${model.namespace.collection}`;
 
 /**
- * The codec columns of one table's slots, `_extra_bson` first: a mirror of
- * the loader's target (apps/migration-loader/src/target.ts codecColumns),
- * which adds the -0 flag beside every double, numeric, tagged and money-text
- * column. The reader needs only some of them; the rest prove it ignores them.
+ * Every codec column one table's slots could have, `_extra_bson` first: the
+ * -0 flag beside every double, numeric, tagged and money-text column, a
+ * superset of what the emitter writes (the reader's fidelity columns).
+ * Dropped where present to stand for a draft from before #3026.
  */
 function codecColumns(slots: readonly SlotModel[]): [string, string][] {
   const columns = new Map<string, string>([[EXTRA_BSON, "bytea"]]);
@@ -144,16 +143,16 @@ function tablesOf(model: TransformModel): [string, readonly SlotModel[]][] {
 
 const table = (name: string) => `${quoteIdent(SCHEMA)}.${quoteIdent(name)}`;
 
-/** The D1 draft tables of every contract and the anomaly register; with `codec`, the codec columns too. */
+/** The D1 draft tables of every contract and the anomaly register; without `codec`, minus the codec columns. */
 async function createTables(sql: SqlQueryable, codec: boolean): Promise<void> {
   await sql.query(`CREATE SCHEMA ${quoteIdent(SCHEMA)}`);
   for (const [, contract, model] of CONTRACTS) {
     for (const statement of statementsOf(emitContract(contract, { schema: SCHEMA }).sql)) {
       await sql.query(statement);
     }
-    if (!codec) continue;
+    if (codec) continue;
     for (const [name, slots] of tablesOf(model)) {
-      const columns = codecColumns(slots).map(([column, type]) => `ADD COLUMN ${quoteIdent(column)} ${type}`);
+      const columns = codecColumns(slots).map(([column]) => `DROP COLUMN IF EXISTS ${quoteIdent(column)}`);
       await sql.query(`ALTER TABLE ${table(name)} ${columns.join(", ")}`);
     }
   }
@@ -495,10 +494,14 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
       await assert.rejects(snapshot(sql, (tx) => createReadRows(ALL)(tx, OID_1)), refusal("fidelity-column-missing"), column);
       await add(name, column, type);
     }
-    // float8 keeps -0, a decimal is never -0 in numeric, an untagged money text is a string.
-    for (const column of ["f_double_neg_zero", "f_decimal_neg_zero", "f_money_text_text_neg_zero"]) {
-      await drop("d2_all_types", column);
-    }
+    // float8 keeps -0, a decimal is never -0 in numeric, an untagged money
+    // text is a string: the draft has no flag there, and the reader reads none.
+    const { rows: unneeded } = await sql.query(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = 'd2_all_types' AND column_name = ANY ($2::text[])`,
+      [SCHEMA, ["f_double_neg_zero", "f_decimal_neg_zero", "f_money_text_text_neg_zero"]],
+    );
+    assert.deepEqual(unneeded, []);
     // The drops above took DOC_1's flags and subtype with them: write it again.
     await write(sql, ALL, toPg(ALL.model, DOC_1), 2n);
     const read = await snapshot(sql, (tx) => createReadRows(ALL)(tx, OID_1));

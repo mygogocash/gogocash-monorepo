@@ -14,6 +14,14 @@
 //     (9999-12-31 23:59:59.999 lands on .999008), and day arithmetic on a
 //     timestamptz would follow the session's daylight-saving rules.
 //
+// toPg writes the codec cells (_extra_bson, <column>_neg_zero and
+// <column>__subtype; packages/data-model transform/model.ts) only when a
+// value needs them, so the parent upsert writes NULL to each codec column of
+// the table that has no cell: an envelope, -0 flag or subtype never outlives
+// the image that needed it. A column the role holds no privilege on is
+// hidden from information_schema, so it is neither written nor cleared: the
+// role's column grants must list the codec columns (#3026 role manifest).
+//
 // With a WriteScope (./ownership.ts; plan §8.1), a write binds only the
 // columns of the field groups forward apply owns: every cell is still checked
 // against the DDL, a withheld group's columns and child tables are left as
@@ -28,6 +36,7 @@ import type {
   TransformModel,
 } from "../../../../packages/data-model/src/index.ts";
 import { toPg } from "../../../../packages/data-model/src/index.ts";
+import { EXTRA_BSON, negZeroCell, subtypeCell } from "../../../../packages/data-model/src/transform/model.ts";
 import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import type { SqlParam, SqlQueryable } from "../sql/client.ts";
 
@@ -87,9 +96,11 @@ export interface FieldColumns {
 
 export interface Binder {
   /**
-   * Upserts the parent row (only the cells' columns, plus _src_ts and
-   * _image_source), replaces every child table's rows for the parent and
-   * upserts the money anomaly rows. With a scope, only what the scope owns.
+   * Upserts the parent row (only the cells' columns, NULL in each codec
+   * column with no cell, plus _src_ts and _image_source), replaces every
+   * child table's rows for the parent and upserts the money anomaly rows.
+   * With a scope, only what the scope owns: a codec column only when the
+   * scope's columns list it.
    */
   writeRows(
     tx: SqlQueryable,
@@ -285,8 +296,9 @@ export function createBinder(): Binder {
     const values: string[] = [];
     for (const [column, cell] of Object.entries(cells)) {
       const type = shape.columns.get(column);
-      // _extra_bson, <column>_neg_zero and <column>__subtype have no column
-      // until #3026 (ROW_COLUMNS_NOT_IN_DDL); any other stray cell is drift.
+      // Every cell has a D1 column, the codec cells included since #3026: a
+      // stray one is drift, a table built before #3026, or a column the role
+      // holds no privilege on (information_schema hides it).
       if (type === undefined) throw new HaltError("column-not-in-ddl", ns);
       const kept = filter === undefined || filter.keep(column);
       // A withheld cell is only checked: its parameter goes nowhere.
@@ -363,6 +375,18 @@ export function createBinder(): Binder {
   }
 
   /**
+   * The table's codec columns: _extra_bson, and the -0 flag and subtype the
+   * codec names after a model column, when the table has them. A name a
+   * Mongo field holds is that field's own column, never a codec cell.
+   */
+  function codecColumns(shape: TableShape, model: TransformModel): string[] {
+    const own = new Set(model.slots.flatMap((slot) => slot.columns));
+    return [EXTRA_BSON, ...[...own].flatMap((column) => [negZeroCell(column), subtypeCell(column)])].filter(
+      (column) => shape.columns.has(column) && !own.has(column),
+    );
+  }
+
+  /**
    * The parent cells a scoped write binds: _null_present without the
    * withheld names (the stored ones are merged back on conflict).
    */
@@ -385,11 +409,17 @@ export function createBinder(): Binder {
       // identity.mycashback_link_owner has no writer yet: refuse, never drop.
       if (rows.linkOwners.length > 0) throw new HaltError("link-owner-pending", ns);
       const shape = await shapeOf(tx, ns, target.schema, rows.parent.table);
+      const cells: Record<string, PgCell> = { ...rows.parent.cells };
+      for (const column of codecColumns(shape, target.model)) {
+        if (!Object.hasOwn(cells, column) && (scope === undefined || scope.columns.has(column))) {
+          cells[column] = null;
+        }
+      }
       const statement = new Statement();
       const { names, values } =
         scope === undefined
-          ? bindCells(statement, ns, shape, rows.parent.cells)
-          : bindCells(statement, ns, shape, scopedCells(ns, rows.parent.cells, scope), {
+          ? bindCells(statement, ns, shape, cells)
+          : bindCells(statement, ns, shape, scopedCells(ns, cells, scope), {
               keep: (column) =>
                 column === NULL_PRESENT || shape.primaryKey.includes(column) || scope.columns.has(column),
               withheld: scope.withheld,

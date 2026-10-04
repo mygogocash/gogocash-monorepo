@@ -18,21 +18,18 @@ import { nameBytes } from "./bson-bytes.ts";
 import { TransformError } from "./rows.ts";
 
 /**
- * Row cells the codec keeps in memory that the D1 emitter has no column for
- * yet. `<column>` stands for the typed column the cell belongs to. Pinned by
- * test/transform/derived.spec.ts so the gap cannot grow silently; #3026 adds
- * them to the draft DDL.
+ * Row cells the codec keeps in memory that the D1 emitter has no column for:
+ * none since #3026 put the codec cells below in the draft DDL. Pinned empty
+ * by test/transform/derived.spec.ts so a gap cannot open silently.
  */
-export const ROW_COLUMNS_NOT_IN_DDL: readonly string[] = Object.freeze([
-  // The verbatim-bytes envelope: key order, irregular extras, an _id or array
-  // element the typed columns cannot carry.
-  "_extra_bson",
-  // A Double -0 in a numeric column, whose text is '0' (decision 12).
-  "<column>_neg_zero",
-  // A non-zero binary subtype beside a bytea column.
-  "<column>__subtype",
-]);
+export const ROW_COLUMNS_NOT_IN_DDL: readonly string[] = Object.freeze([]);
 
+// The codec cells, each a D1 column (packages/db emit.ts):
+// - the verbatim-bytes envelope: key order, irregular extras, an _id or
+//   array element the typed columns cannot carry, on every table;
+// - a Double -0 in a numeric or text column, whose text is '0' (decision 12),
+//   named from that column;
+// - a non-zero binary subtype beside a bytea column, named from that column.
 export const EXTRA_BSON = "_extra_bson";
 export const negZeroCell = (column: string) => `${column}_neg_zero`;
 export const subtypeCell = (column: string) => `${column}__subtype`;

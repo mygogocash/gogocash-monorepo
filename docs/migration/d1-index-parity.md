@@ -173,12 +173,15 @@ definitions-only check.
 
 - `[case-collision]`: two columns of a table, two relations or two functions
   of a schema, or two triggers of a table, that differ only in case.
-- `[missing-table]`: a contract table that is not in the catalog.
+- `[missing-table]`: a contract table, or one of its child tables, that is not
+  in the catalog.
 - `[metadata-column]`: a contract table lacking one of `_null_present text[]`,
-  `_extra_ejson json`, `_extra jsonb`, `_src_ts bigint`, `_image_source text`,
-  `_migrated_at timestamptz(3)` and `_row_hash bytea`, or holding it with
-  another type. A Mongo field named like one of them gets a suffixed column, so
-  a field that took the name itself fails here or as a case collision.
+  `_extra_ejson json`, `_extra_bson bytea`, `_extra jsonb`, `_src_ts bigint`,
+  `_image_source text`, `_migrated_at timestamptz(3)` and `_row_hash bytea`, or
+  holding it with another type; likewise a child table and its
+  `_null_present text[]`, `_extra_ejson json` and `_extra_bson bytea`. A Mongo
+  field named like one of them gets a suffixed column, so a field that took the
+  name itself fails here or as a case collision.
 - `[ttl-column]`: `_ttl_expires_at timestamptz(3)` must exist exactly when the
   contract has a TTL index, and an `expires_at` column must come from a source
   field of that name, never from the TTL.

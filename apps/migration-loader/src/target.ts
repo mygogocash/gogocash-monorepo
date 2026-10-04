@@ -9,12 +9,9 @@
 //     emitContract().sql, with the primary key inline. Building the key after
 //     the load would be faster, but D1 declares it inline and COPY then
 //     refuses a duplicate key the moment it arrives; this is a documented
-//     deviation from "every constraint after the load";
-//   - the codec columns D1 does not have yet (ROW_COLUMNS_NOT_IN_DDL in
-//     packages/data-model/src/transform/model.ts): _extra_bson bytea on every
-//     parent and child table, <c>_neg_zero boolean beside every double,
-//     numeric, tagged or money-text column, and <c>__subtype smallint beside
-//     every bytea column, by ALTER TABLE ADD COLUMN;
+//     deviation from "every constraint after the load". D1 carries the D2
+//     codec columns itself (#3026): _extra_bson on every table, <c>_neg_zero
+//     and <c>__subtype beside the columns the codec writes them for;
 //   - identity.mycashback_link_owner and sync.money_conversion_anomalies;
 //   - a raw-only table in schema raw__<db> for every namespace no contract
 //     covers in the expected database, keyed (id__t, id) like rawOnlyModel.
@@ -43,22 +40,18 @@ import {
   type NamespaceMetadata,
 } from "../../../packages/data-model/src/archive/read-archive.ts";
 import {
-  EXTRA_BSON,
   modelFor,
-  negZeroCell,
   rawOnlyModel,
-  subtypeCell,
-  type SlotModel,
   type TransformModel,
 } from "../../../packages/data-model/src/transform/model.ts";
 import type { Contract } from "../../../packages/db/src/contract.ts";
 import { deferralDocument, type DeferralSource } from "../../../packages/db/src/ddl/deferral.ts";
 import { resolveDomain, type Domains } from "../../../packages/db/src/ddl/domains.ts";
 import { emitContract, type EmitResult } from "../../../packages/db/src/ddl/emit.ts";
-import { MAX_IDENTIFIER_BYTES, pgName } from "../../../packages/db/src/ddl/identifiers.ts";
+import { pgName } from "../../../packages/db/src/ddl/identifiers.ts";
 import { anomaliesRegister, LINK_OWNER, linkOwnerTable } from "../../../packages/db/src/ddl/money.ts";
 import { writeRules, type RuleTarget } from "../../../packages/db/src/ddl/triggers.ts";
-import { quoteIdent, quoteTable, type QualifiedTable } from "./ports/types.ts";
+import { quoteIdent, type QualifiedTable } from "./ports/types.ts";
 
 export const RAW_ONLY_SCHEMA_PREFIX = "raw__";
 /** Extensions the target must have; the D1 draft references none. */
@@ -126,7 +119,6 @@ type TargetPlanErrorCode =
   | "expect-db-system"
   | "schema-collision"
   | "relation-conflict"
-  | "codec-column-too-long"
   | "layout-drift"
   | "unexpected-statement"
   | "namespace-unplanned"
@@ -179,35 +171,6 @@ export function indexStatementOf(sql: string): IndexStatement | null {
 function statementsOf(emitted: EmitResult): string[] {
   const sql = emitted.sql.trim();
   return sql === "" ? [] : sql.split(/\n\n(?=CREATE )/).map((statement) => statement.trim());
-}
-
-/** The codec columns one table's slots need, `_extra_bson` first. */
-function codecColumns(slots: readonly SlotModel[]): [string, string][] {
-  const columns = new Map<string, string>([[EXTRA_BSON, "bytea"]]);
-  for (const { shape } of slots) {
-    if (shape.kind === "scalar") {
-      if (shape.sql === "double" || shape.sql === "numeric") columns.set(negZeroCell(shape.column), "boolean");
-      if (shape.sql === "bytea") columns.set(subtypeCell(shape.column), "smallint");
-    } else if (shape.kind === "tagged") {
-      // A tagged text column holds a double as its numeric text too, so it
-      // can need the -0 flag whatever its other types are.
-      columns.set(negZeroCell(shape.column), "boolean");
-    } else if (shape.kind === "money-text") {
-      columns.set(negZeroCell(shape.text), "boolean");
-    }
-  }
-  return [...columns];
-}
-
-function addColumns(table: QualifiedTable, columns: readonly [string, string][]): string {
-  for (const [name] of columns) {
-    if (Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_BYTES) {
-      throw new TargetPlanError("codec-column-too-long", `${table.schema}.${table.table}.${name}`);
-    }
-  }
-  return `ALTER TABLE ${quoteTable(table)} ${columns
-    .map(([name, type]) => `ADD COLUMN ${quoteIdent(name)} ${type}`)
-    .join(", ")};`;
 }
 
 /** A contract for a namespace no code contract covers: no paths, so (id__t, id) plus metadata. */
@@ -324,6 +287,15 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     }
     throw error;
   };
+  // An emitter rule (a codec column it cannot name as the codec does, say)
+  // fails the plan as draft-rule, never with a partial plan.
+  const emit = (contract: Contract, schema: string): EmitResult => {
+    try {
+      return emitContract(contract, { schema });
+    } catch (error) {
+      return draftRule(error);
+    }
+  };
 
   // Every contract in scope, emitted once, in the draft's order.
   const planned: PlannedContract[] = [];
@@ -335,7 +307,7 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     const collection = contract.namespace.collection;
     if (scope === "present" && !present.has(collection)) continue;
     const schema = resolveDomain(contract, domains);
-    const emitted = emitContract(contract, { schema });
+    const emitted = emit(contract, schema);
     sources.push({ schema, contract, emitted });
     if (contract.collection_disposition === "exclude-ephemeral") continue;
     const model = modelFor(contract);
@@ -355,7 +327,6 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
 
   const schemas = new Set<string>();
   const creates: string[] = [];
-  const codec: string[] = [];
   const indexSteps: PostLoadStep[] = [];
   const uniqueSteps: PostLoadStep[] = [];
   const triggerSteps: PostLoadStep[] = [];
@@ -365,12 +336,9 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     schemas.add(schema);
     const parent = model.table;
     claim({ schema, table: parent }, "parent");
-    codec.push(addColumns({ schema, table: parent }, codecColumns(model.slots)));
     for (const slot of model.slots) {
       if (slot.shape.kind !== "children") continue;
-      const child = slot.shape.child;
-      claim({ schema, table: child.table }, "child");
-      codec.push(addColumns({ schema, table: child.table }, codecColumns(child.slots)));
+      claim({ schema, table: slot.shape.child.table }, "child");
     }
     for (const statement of statementsOf(emitted)) {
       if (statement.startsWith("CREATE TABLE ")) {
@@ -426,7 +394,7 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     if (Object.prototype.hasOwnProperty.call(domains.schemas, schema)) {
       throw new TargetPlanError("schema-collision", schema);
     }
-    const emitted = emitContract(rawOnlyContract(db, collection), { schema });
+    const emitted = emit(rawOnlyContract(db, collection), schema);
     const table = emitted.relations[0]!;
     const model = rawOnlyModel({ db, collection });
     claim({ schema, table }, "parent");
@@ -435,7 +403,7 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     if (statements.length !== 1 || !statements[0]!.startsWith("CREATE TABLE ")) {
       throw new TargetPlanError("unexpected-statement", ns);
     }
-    raw.push(statements[0]!, addColumns({ schema, table }, codecColumns(model.slots)));
+    raw.push(statements[0]!);
     targets.set(ns, { ns, kind: "raw-only", schema, table, model, contract: null });
   }
 
@@ -479,7 +447,6 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
   const preLoad = [
     ...[...schemas].sort(compareText).map((schema) => `CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema)};`),
     ...creates,
-    ...codec,
     linkOwnerSql,
     anomaliesRegister(),
     ...[...rawSchemas].sort(compareText).map((schema) => `CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema)};`),
