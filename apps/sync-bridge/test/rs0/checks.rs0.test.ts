@@ -166,7 +166,70 @@ rs0Test("the 5-minute reads on a real server: a collMod that turns images off, a
   const loose = await windowCheck(rs.client, at, new Date(), { marginSeconds: 0 });
   assert.ok(loose.ok && loose.marginLow === undefined && loose.margins.marginSeconds === 0, "margin 0 is never low");
   assert.deepEqual(await windowCheck(rs.client, { t: 1, i: 1 }, new Date()), { ok: false, code: "RESUME_BEFORE_OPLOG", reseed: true });
+
+  // With the check's server-side limit, as run sends them: mongod 8.0 takes maxTimeMS on each read.
+  assert.deepEqual(await namespacesWithoutImages(rs.client, db.databaseName, { maxTimeMS: 30_000 }), [`${db.databaseName}.widgets`]);
+  const limited = await windowCheck(rs.client, at, new Date(), { maxTimeMS: 30_000 });
+  assert.ok(limited.ok && limited.marginLow === true, "the limited read gives the same verdict");
+  // The same point as an archive start no group has committed past: the archive rules refuse at the margin.
+  assert.deepEqual(await windowCheck(rs.client, at, new Date(), { archive: true, maxTimeMS: 30_000 }), {
+    ok: false,
+    code: "START_MARGIN_TOO_SMALL",
+    reseed: true,
+  });
+  const archiveLoose = await windowCheck(rs.client, at, new Date(), { archive: true, marginSeconds: 0 });
+  assert.ok(archiveLoose.ok && archiveLoose.margins.marginSeconds === 0 && archiveLoose.margins.oplogSeconds >= 0, "margin 0 admits the start");
 });
+
+rs0Test(
+  "a run restart whose stored resume point has outlived its images is a re-seed at once, though a contracted collection is missing",
+  async (rs) => {
+    const db = rs.database("checks_restart");
+    await rs.createCollection(db, "_markers");
+    await rs.createCollection(db, "widgets");
+    // Throwaway set only: a 1 h expiry, so a bridge clock 2 h ahead puts the stored resume point past it.
+    await rs.setImageExpiry(3600);
+    const startAt = (await marker(db)).at;
+    await db.command({ insert: "widgets", documents: [{ _id: "w-1", n: 1 }] });
+    let aheadMs = 0;
+    // "gadgets" was never created.
+    const h = harness(rs, db, startAt, { contracted: () => ["widgets", "gadgets"], now: () => new Date(Date.now() + aheadMs) });
+    const store = createCheckpointStore(pgliteSqlClient(h.pg));
+    try {
+      assert.equal(await h.run(["init", "--archive-meta", "/evidence/archive.meta.json"]), EXIT.OK, h.output());
+      // The first run, from the archive start with margin 0 and no collection assertion, stops once a group committed.
+      const first = await h.run(["run"], (ports) => ({
+        preOpen: (start, options) => preOpenCheck(rs.client, start, new Date(), { marginSeconds: 0, resumeAt: options?.resumeAt ?? null }),
+        stream: (start) =>
+          (async function* () {
+            let batches = 0;
+            for await (const batch of ports.stream(start)) {
+              yield batch;
+              batches += 1;
+              if ((await store.loadControl())?.resumeAt != null || batches >= 30) return;
+            }
+          })(),
+      }));
+      assert.equal(first, EXIT.OK, h.output());
+      const resumeAt = (await store.loadControl())?.resumeAt;
+      assert.ok(resumeAt !== null && resumeAt !== undefined, "a group committed, so the restart resumes from a stored token");
+
+      // The restart, through the composed pre-open check: the stored resume point is checked before the collections.
+      aheadMs = 2 * 3600 * 1000;
+      assert.equal(await h.run(["run"]), EXIT.RESEED_REQUIRED, h.output());
+      assert.equal((await store.load())?.state, "RESEED_REQUIRED");
+      assert.ok((await store.loadControl())?.routeCStaleSince != null, "Route C readers are marked stale");
+      assert.deepEqual(h.alerts, [
+        { kind: "reseed-required", code: "RESUME_TOO_OLD_FOR_IMAGES", ns: null },
+        { kind: "route-c-stale", code: "RESUME_TOO_OLD_FOR_IMAGES", ns: null },
+      ]);
+      assert.doesNotMatch(h.output(), /CONTRACTED_COLLECTION_MISSING/);
+    } finally {
+      await h.pg.close();
+    }
+  },
+  { timeout: 180_000 },
+);
 
 rs0Test(
   "run pages margin-low and, within one interval of a collMod that turns images off, images-missing, and keeps applying",

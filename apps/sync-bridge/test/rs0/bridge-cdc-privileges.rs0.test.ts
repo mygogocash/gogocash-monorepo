@@ -5,10 +5,13 @@
  * scripts/migration/lib/g6-roles.mjs generates bridge_cdc. This file applies
  * the whole plan to a mongod with access control on, creates a user holding
  * bridge_cdc, and runs the bridge's own read paths as that user: the pre-open
- * check (src/capture/preopen.ts), the change stream with the exact §7 options
- * and $changeStreamSplitLargeEvent (src/capture/stream.ts), the snapshot read
- * that proves a rebuilt post-image (src/capture/image-read.ts) and the
- * listCollections scan of export-evidence (src/evidence/collect.ts). The
+ * check with the contracted-collection assertion (src/capture/preopen.ts),
+ * the change stream with the exact §7 options and
+ * $changeStreamSplitLargeEvent (src/capture/stream.ts), the snapshot read
+ * that proves a rebuilt post-image (src/capture/image-read.ts), the 5-minute
+ * checks' window and image-option reads (src/capture/preopen.ts,
+ * src/ops/checks.ts) and the listCollections scan of export-evidence
+ * (src/evidence/collect.ts). The
  * driver's command monitor records every command those paths send, so the
  * table it prints follows the code rather than a copy of it. The table is
  * value-free: step, command, database class, and PASS or the server's code.
@@ -36,7 +39,7 @@ import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.
 import { buildRolePlan, roleCommands, writerMapFromContracts } from "../../../../scripts/migration/lib/g6-roles.mjs";
 import { decodeEvent, type DecodedEvent } from "../../src/capture/decode.ts";
 import { createSnapshotImageReader } from "../../src/capture/image-read.ts";
-import { preOpenCheck, type PreOpenResult } from "../../src/capture/preopen.ts";
+import { namespacesWithoutImages, preOpenCheck, windowCheck, type PreOpenResult, type WindowResult } from "../../src/capture/preopen.ts";
 import { openChangeStream } from "../../src/capture/stream.ts";
 import { countNamespacesWithoutImages } from "../../src/evidence/collect.ts";
 import { AUTH_URI, MONGOD, openAuthRs0, operationTimeOf, type AuthRs0 } from "./replica-set.ts";
@@ -139,7 +142,7 @@ function authTest(name: string, body: (f: Fixture, t: TestContext) => Promise<vo
   }
 }
 
-type Step = "pre-open" | "stream" | "image-read" | "export-evidence";
+type Step = "pre-open" | "stream" | "image-read" | "checks" | "export-evidence";
 type DatabaseClass = "admin" | "local" | "app" | "other";
 
 /** One command a bridge step sent, and its outcome: null for PASS, else the server's code. */
@@ -223,15 +226,24 @@ interface Reads {
   readonly events: Attempt<DecodedEvent[]>;
   /** The snapshot read of the rebuilt document equals the source's bytes. */
   readonly imageMatches: Attempt<boolean>;
+  /** The 5-minute window check at the archive start, with the check's server-side limit. */
+  readonly window: WindowResult;
+  /** The 5-minute image-option check, with the check's server-side limit. */
+  readonly imagesMissing: Attempt<string[]>;
   readonly withoutImages: Attempt<number>;
 }
+
+/** The 5-minute checks' read timeout, sent as maxTimeMS (src/ops/checks.ts). */
+const CHECK_MAX_TIME_MS = 30_000;
 
 /** Runs the bridge's read paths as `client`, recording every command they send. */
 async function bridgeReads(f: Fixture, client: MongoClient): Promise<Reads> {
   const record = recorder(client, f.database);
   const db = client.db(f.database);
+  // The startup assertion lists the database's collections once the windows pass.
+  const contracted = { database: f.database, collections: ["imaged", "plain"] };
   const preOpen = await record.run("pre-open", () =>
-    preOpenCheck(client, { kind: "archive", startAt: f.begin }, new Date(), { marginSeconds: 0 }),
+    preOpenCheck(client, { kind: "archive", startAt: f.begin }, new Date(), { marginSeconds: 0, contracted }),
   );
   const events = await record.run("stream", () => attempt(() => readStream(db, f.begin)));
   const imageMatches = await record.run("image-read", () =>
@@ -248,8 +260,12 @@ async function bridgeReads(f: Fixture, client: MongoClient): Promise<Reads> {
       return read !== null && stored !== undefined && Buffer.from(read).equals(stored);
     }),
   );
+  const window = await record.run("checks", () => windowCheck(client, f.begin, new Date(), { maxTimeMS: CHECK_MAX_TIME_MS }));
+  const imagesMissing = await record.run("checks", () =>
+    attempt(() => namespacesWithoutImages(client, f.database, { maxTimeMS: CHECK_MAX_TIME_MS })),
+  );
   const withoutImages = await record.run("export-evidence", () => attempt(() => countNamespacesWithoutImages(db)));
-  return { rows: record.rows, preOpen, events, imageMatches, withoutImages };
+  return { rows: record.rows, preOpen, events, imageMatches, window, imagesMissing, withoutImages };
 }
 
 /** The value-free table: one line per distinct (step, command, database, outcome). */
@@ -371,8 +387,12 @@ authTest("the generated bridge_cdc role fails exactly the commands the README de
   if (expected.includes("getClusterParameter admin")) {
     assert.deepEqual(reads.preOpen, { ok: false, code: "PREIMAGE_CONFIG_UNREADABLE", reseed: false }, "the bridge cannot start");
   }
+  if (expected.includes("getClusterParameter admin")) {
+    assert.deepEqual(reads.window, { ok: false, code: "PREIMAGE_CONFIG_UNREADABLE", reseed: false }, "the window check cannot read the expiry");
+  }
   if (expected.includes("listCollections app")) {
     assert.deepEqual(reads.withoutImages, { code: UNAUTHORIZED }, "export-evidence cannot count namespaces without images");
+    assert.deepEqual(reads.imagesMissing, { code: UNAUTHORIZED }, "the image-option check cannot list the collections");
   }
   assertStreamCarried(reads.events, f.database);
   assert.deepEqual(reads.imageMatches, { value: true });
@@ -396,10 +416,14 @@ authTest("the generated bridge_cdc role plus the README delta covers every bridg
     "pre-open buildInfo admin",
     "pre-open getClusterParameter admin",
     "pre-open find local",
+    "pre-open listCollections app",
     "stream aggregate app",
     "stream getMore app",
     "stream killCursors app",
     "image-read find app",
+    "checks getClusterParameter admin",
+    "checks find local",
+    "checks listCollections app",
     "export-evidence listCollections app",
   ]) {
     assert.ok(seen.has(command), `the bridge sent ${command}`);
@@ -407,6 +431,9 @@ authTest("the generated bridge_cdc role plus the README delta covers every bridg
   assert.deepEqual(reads.preOpen, { ok: true });
   assertStreamCarried(reads.events, f.database);
   assert.deepEqual(reads.imageMatches, { value: true });
+  // A set minutes old is under the 24 h margin, but inside both windows.
+  assert.ok(reads.window.ok, `the window check passed: ${JSON.stringify(reads.window)}`);
+  assert.deepEqual(reads.imagesMissing, { value: await namespacesWithoutImages(f.rs.admin, f.database) });
   assert.deepEqual(reads.withoutImages, { value: await countNamespacesWithoutImages(f.rs.admin.db(f.database)) });
   // The delta reads only: setClusterParameter, writes and other databases stay refused.
   await assertFenced(client, f.database);
