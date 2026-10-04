@@ -13,7 +13,10 @@
 //   generator writes for the spec and the live columns now, SECURITY DEFINER
 //   with the pinned search_path, so a dropped or renamed metadata column the
 //   function still assigns (every write would fail with 42703 once a group
-//   is PG-owned) or a hand edit is caught too.
+//   is PG-owned) or a hand edit is caught too. The TRUNCATE guard function
+//   is checked for presence and pinning only: its body lives unexported in
+//   ../reverse/schema.ts, so a hand edit to it by its owner or a superuser
+//   is not caught here (a follow-up exports it for the same comparison).
 // - The live columns, read with readTableColumns, pass the generator's own
 //   spec check (enqueueTriggerStatements): no column added since the install
 //   outside every group (column-unassigned), and no group column dropped or
@@ -33,17 +36,24 @@
 //   RUNNING. The state is read through to_jsonb, so a pre-V3 table with no
 //   state column (it could not halt) reads as RUNNING; this module does not
 //   import ../reverse/state.ts.
-// - No app role owns, or holds the owner's privileges over (inherited, or
-//   through SET ROLE), a mirrored table, the capture tables, a capture
-//   function or the schemas holding them: an owner can disable or drop a
-//   trigger, replace a function or delete outbox rows (ADR-0002 assumes app
-//   roles own none of them). A superuser holds every role's privileges, so an
-//   app role that is one is reported on every object.
+// - No app role owns, or can come to act as the owner of, a mirrored table,
+//   the capture tables, a capture function or the schemas holding them: an
+//   owner can disable or drop a trigger, replace a function or delete outbox
+//   rows (ADR-0002 assumes app roles own none of them). Acting as the owner
+//   covers inheriting its privileges, SET ROLE to it, and ADMIN OPTION on it
+//   (the app role can grant itself the owner in one statement), directly or
+//   through a chain of other roles. A superuser holds every role's
+//   privileges, so an app role that is one is reported on every object.
 // - The lag-0 barrier (B1, ./barrier.ts) is an input: its verdict comes in
 //   from the caller, which waited for it.
 //
 // Every statement runs in one REPEATABLE READ, READ ONLY transaction, so the
-// checks see one snapshot and cannot write; a lock wait is bounded to 5 s.
+// checks cannot write and their table reads, the catalogs they scan
+// (pg_trigger, pg_proc, pg_attribute, pg_auth_members, ...) included, see one
+// snapshot; name lookups (to_regclass, to_regprocedure, to_regnamespace) and
+// pg_has_role see the latest committed catalog, which only differs under a
+// concurrent DDL or GRANT that a gated flip does not run. A lock wait is
+// bounded to 5 s.
 // Nothing here changes ownership, grants or triggers: the planners that act
 // on the result come later. Findings carry codes, namespaces, table,
 // function, schema, trigger and role names, and states only: an identifier
@@ -85,7 +95,12 @@ export interface FlipPreflightInput {
   /** Every mirrored namespace's spec, not only the ones in scope. */
   readonly specs: readonly MirrorSpec[];
   readonly scope: FlipScope;
-  /** The roles that must not own a capture object (the service roles of packages/db/roles/roles.sql). */
+  /**
+   * The roles that must never own, or be able to act as the owner of, a
+   * capture object. Not every service role qualifies: the role that installs
+   * the triggers owns the capture functions (ADR-0002 "Function owner"), so
+   * listing it here reports every capture function on every run.
+   */
   readonly appRoles: readonly string[];
   readonly barrier: BarrierVerdict;
 }
@@ -456,8 +471,17 @@ async function check(
   for (const role of new Set(input.appRoles)) {
     if (!present.has(role)) add("app-role-unknown", null, null, role);
   }
+  // acting: per app role, every role it can come to act as. Itself; a role it
+  // can SET ROLE to (a chain of memberships with the SET option); and a role
+  // that some role it acts as can grant it, holding ADMIN OPTION directly or
+  // through inherited privileges (the grantor rule GRANT applies), since
+  // GRANT owner TO app WITH INHERIT TRUE, SET TRUE is then one statement.
+  // Each such role's own memberships are followed in turn. A membership with
+  // no option confers nothing and is not followed. An object is reported
+  // when any of these roles has its owner's privileges (pg_has_role USAGE:
+  // itself, through inheritance, or as a superuser).
   const owned = await tx.query<{ subject: string; role: string }>(
-    `WITH objects (subject, owner) AS (
+    `WITH RECURSIVE objects (subject, owner) AS (
        SELECT pg_catalog.format('%I.%I', n.nspname, c.relname), c.relowner
          FROM pg_catalog.unnest($1::text[]) AS x(name)
          JOIN pg_catalog.pg_class c ON c.oid = pg_catalog.to_regclass(x.name)
@@ -471,11 +495,21 @@ async function check(
        SELECT pg_catalog.format('%I', n.nspname), n.nspowner
          FROM pg_catalog.unnest($3::text[]) AS x(name)
          JOIN pg_catalog.pg_namespace n ON n.oid = pg_catalog.to_regnamespace(x.name)
+     ),
+     acting (app, role) AS (
+       SELECT a.oid, a.oid FROM pg_catalog.pg_roles a WHERE a.rolname = ANY ($4::text[])
+       UNION
+       SELECT r.app, m.roleid
+         FROM acting r
+         JOIN pg_catalog.pg_auth_members m
+           ON (m.member = r.role AND m.set_option)
+           OR (m.admin_option AND pg_catalog.pg_has_role(r.role, m.member, 'USAGE'))
      )
      SELECT o.subject, a.rolname::text AS role
        FROM objects o
        JOIN pg_catalog.pg_roles a ON a.rolname = ANY ($4::text[])
-      WHERE pg_catalog.pg_has_role(a.oid, o.owner, 'USAGE') OR pg_catalog.pg_has_role(a.oid, o.owner, 'SET')
+      WHERE EXISTS (
+        SELECT 1 FROM acting r WHERE r.app = a.oid AND pg_catalog.pg_has_role(r.role, o.owner, 'USAGE'))
       ORDER BY o.subject COLLATE "C", a.rolname COLLATE "C"`,
     [tables, [...functions], [...schemas], input.appRoles],
   );

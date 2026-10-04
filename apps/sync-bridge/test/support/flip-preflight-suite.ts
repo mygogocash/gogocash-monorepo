@@ -31,9 +31,10 @@ export interface PreflightHarness {
   /**
    * Roles are cluster-wide, so the pg tier makes the names unique and drops
    * them in `close`. app and bridge are the app roles the preflight is given;
-   * owner is a plain role a case may make own a capture object.
+   * owner is a plain role a case may make own a capture object, and via a
+   * plain role a case may put between an app role and owner.
    */
-  readonly roles: { readonly app: string; readonly bridge: string; readonly owner: string };
+  readonly roles: { readonly app: string; readonly bridge: string; readonly owner: string; readonly via: string };
   close(): Promise<void>;
 }
 export type MakePreflightSql = () => Promise<PreflightHarness>;
@@ -228,10 +229,30 @@ export function flipPreflightSuite(makeSql: MakePreflightSql, engine: string): v
     await h.sql.query("ALTER TABLE app.accounts DROP COLUMN _row_hash");
     await expectFindings(h, ["function-stale gogocash.accounts app.accounts body"]);
 
+    // A hand edit that keeps the name, SECURITY DEFINER and the pinned
+    // search_path but captures nothing.
     const notes = await triggerFunction(h.sql, "app.notes", "mirror_enqueue");
-    await h.sql.query(`ALTER FUNCTION ${notes} SECURITY INVOKER`);
+    await h.sql.query(
+      `CREATE OR REPLACE FUNCTION ${notes} RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$BEGIN RETURN NULL; END;$fn$`,
+    );
     await expectFindings(h, [
       "function-stale gogocash.accounts app.accounts body",
+      "function-stale gogocash.notes app.notes body",
+    ]);
+    await installEnqueueTriggers(h.sql, NOTES_SPEC);
+
+    // Still SECURITY DEFINER, but with the caller's search_path; and pinned,
+    // but running as the caller.
+    await h.sql.query(`ALTER FUNCTION ${notes} RESET search_path`);
+    await expectFindings(h, [
+      "function-stale gogocash.accounts app.accounts body",
+      "function-stale gogocash.notes app.notes unpinned",
+    ]);
+    const links = await triggerFunction(h.sql, "app.accounts__links", "mirror_enqueue");
+    await h.sql.query(`ALTER FUNCTION ${links} SECURITY INVOKER`);
+    await expectFindings(h, [
+      "function-stale gogocash.accounts app.accounts body",
+      "function-stale gogocash.accounts app.accounts__links unpinned",
       "function-stale gogocash.notes app.notes unpinned",
     ]);
   });
@@ -264,6 +285,45 @@ export function flipPreflightSuite(makeSql: MakePreflightSql, engine: string): v
       "trigger-shape gogocash.notes app.notes mirror_enqueue",
       "trigger-shape gogocash.notes app.notes mirror_truncate_guard",
     ]);
+  });
+
+  it("a column list, a WHEN clause, an AFTER TRUNCATE guard or another guard function fails with trigger-shape", async (h) => {
+    // Each break is undone by a re-install, so each is shown alone. An UPDATE
+    // OF column list skips capture on every UPDATE that sets other columns.
+    const accounts = await triggerFunction(h.sql, "app.accounts", "mirror_enqueue");
+    await h.sql.query(
+      "CREATE FUNCTION app.not_the_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$BEGIN RETURN NULL; END;$fn$",
+    );
+    const breaks: readonly (readonly [string, string, string])[] = [
+      [
+        `CREATE OR REPLACE TRIGGER mirror_enqueue AFTER INSERT OR UPDATE OF id OR DELETE ON app.accounts FOR EACH ROW EXECUTE FUNCTION ${accounts}`,
+        "ALTER TABLE app.accounts ENABLE ALWAYS TRIGGER mirror_enqueue",
+        "trigger-shape gogocash.accounts app.accounts mirror_enqueue",
+      ],
+      [
+        `CREATE OR REPLACE TRIGGER mirror_enqueue AFTER INSERT OR UPDATE OR DELETE ON app.accounts FOR EACH ROW WHEN (false) EXECUTE FUNCTION ${accounts}`,
+        "ALTER TABLE app.accounts ENABLE ALWAYS TRIGGER mirror_enqueue",
+        "trigger-shape gogocash.accounts app.accounts mirror_enqueue",
+      ],
+      [
+        `CREATE OR REPLACE TRIGGER mirror_truncate_guard AFTER TRUNCATE ON app.notes FOR EACH STATEMENT EXECUTE FUNCTION sync.mirror_truncate_guard('${NOTES_NS}')`,
+        "ALTER TABLE app.notes ENABLE ALWAYS TRIGGER mirror_truncate_guard",
+        "trigger-shape gogocash.notes app.notes mirror_truncate_guard",
+      ],
+      [
+        `CREATE OR REPLACE TRIGGER mirror_truncate_guard BEFORE TRUNCATE ON app.notes FOR EACH STATEMENT EXECUTE FUNCTION app.not_the_guard('${NOTES_NS}')`,
+        "ALTER TABLE app.notes ENABLE ALWAYS TRIGGER mirror_truncate_guard",
+        "trigger-shape gogocash.notes app.notes mirror_truncate_guard",
+      ],
+    ];
+    for (const [replace, enable, finding] of breaks) {
+      await h.sql.query(replace);
+      await h.sql.query(enable);
+      await expectFindings(h, [finding]);
+      await installEnqueueTriggers(h.sql, ACCOUNTS_SPEC);
+      await installEnqueueTriggers(h.sql, NOTES_SPEC);
+      await expectFindings(h, []);
+    }
   });
 
   it("an ownership row for a group no spec defines fails with ownership-orphan", async (h) => {
@@ -367,6 +427,44 @@ export function flipPreflightSuite(makeSql: MakePreflightSql, engine: string): v
     await expectFindings(h, []);
     await h.sql.query(`GRANT ${quoteIdent(owner)} TO ${quoteIdent(app)} WITH INHERIT TRUE`);
     await expectFindings(h, [`owner-app-role - sync.mirror_outbox ${app}`]);
+  });
+
+  it("an app role that can SET ROLE to the owner or grant itself the owner, directly or through a role, fails with owner-app-role", async (h) => {
+    const { app, owner, via } = h.roles;
+    const [A, O, V] = [app, owner, via].map(quoteIdent);
+    await h.sql.query(`ALTER TABLE sync.mirror_outbox OWNER TO ${O}`);
+    const finding = `owner-app-role - sync.mirror_outbox ${app}`;
+
+    // SET ROLE owner, with no inherited privilege.
+    await h.sql.query(`GRANT ${O} TO ${A} WITH INHERIT FALSE, SET TRUE`);
+    await expectFindings(h, [finding]);
+    await h.sql.query(`REVOKE ${O} FROM ${A}`);
+
+    // ADMIN OPTION alone: GRANT owner TO app WITH INHERIT TRUE is one statement.
+    await h.sql.query(`GRANT ${O} TO ${A} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`);
+    await expectFindings(h, [finding]);
+    await h.sql.query(`REVOKE ${O} FROM ${A}`);
+
+    // ADMIN OPTION on a role that inherits the owner's privileges.
+    await h.sql.query(`GRANT ${O} TO ${V} WITH INHERIT TRUE, SET FALSE`);
+    await h.sql.query(`GRANT ${V} TO ${A} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`);
+    await expectFindings(h, [finding]);
+    await h.sql.query(`REVOKE ${V} FROM ${A}`);
+    await h.sql.query(`REVOKE ${O} FROM ${V}`);
+
+    // SET ROLE to, or inheriting from, a role that holds ADMIN OPTION on the owner.
+    await h.sql.query(`GRANT ${O} TO ${V} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`);
+    await h.sql.query(`GRANT ${V} TO ${A} WITH INHERIT FALSE, SET TRUE`);
+    await expectFindings(h, [finding]);
+    await h.sql.query(`REVOKE ${V} FROM ${A}`);
+    await h.sql.query(`GRANT ${V} TO ${A} WITH INHERIT TRUE, SET FALSE`);
+    await expectFindings(h, [finding]);
+    await h.sql.query(`REVOKE ${V} FROM ${A}`);
+
+    // A membership with no option in that role confers none of its ADMIN
+    // OPTION: Postgres finds no grantor, so this is not ownership.
+    await h.sql.query(`GRANT ${V} TO ${A} WITH INHERIT FALSE, SET FALSE`);
+    await expectFindings(h, []);
   });
 
   it("an app role that does not exist fails with app-role-unknown", async (h) => {

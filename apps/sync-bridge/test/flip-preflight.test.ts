@@ -22,7 +22,7 @@ flipPreflightSuite(async () => {
   const db = new PGlite();
   return {
     sql: pgliteSqlClient(db),
-    roles: { app: "app_rw", bridge: "bridge_rw", owner: "capture_owner" },
+    roles: { app: "app_rw", bridge: "bridge_rw", owner: "capture_owner", via: "capture_via" },
     close: () => db.close(),
   };
 }, "pglite");
