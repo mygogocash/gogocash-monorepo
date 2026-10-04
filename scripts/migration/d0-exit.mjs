@@ -8,6 +8,10 @@
  * WHAT IT READS. One census output directory, as census.mjs writes it:
  * census.json and contracts/<db>.<collection>.json, each contract checked
  * with validateContract. Nothing else: no database, no network, no GitHub.
+ * census.mjs writes every disposition `unknown`, so decided dispositions are
+ * evaluated by replacing those preview contracts in contracts/ with decided
+ * ones first (census.md, "Decided contracts"); an unedited output never
+ * meets the exit.
  *
  * WHAT IT DECIDES. Each criterion of the plan §3 exit, as met or not met
  * with a count and a fixed reason (CRITERIA, in report order):

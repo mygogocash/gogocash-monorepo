@@ -655,6 +655,17 @@ nothing. `--out` follows the census's rules: outside the repository and its
 worktrees, new or empty, not a symbolic link, mode 700, files mode 600
 written exclusively, re-checked before each write.
 
+**Decided contracts.** `census.mjs` writes every collection and path
+disposition as `unknown`, so on an unedited census output
+`dispositions-decided` and `usermycashbacks-disposition-recorded` are never
+met and the evaluator never exits 0. That is the intended fail-closed
+default. To evaluate decided dispositions, replace each preview contract in
+the census output's `contracts/` with its decided version before running
+`d0-exit.mjs`: same file name (`<db>.<collection>.json`), still valid under
+`validateContract`, and still outside the repository like the rest of the
+output (see below). A `--contracts <dir>` option that reads the decided set
+from elsewhere is a possible follow-up; it does not exist yet.
+
 **Unevaluated unique checks.** A unique the census could not evaluate
 (`unsupported_key`, `unsupported_filter` or `metadata_after_documents`)
 carries no tickets or counts. It is not a malformed census: it trips the
