@@ -4,7 +4,7 @@
 // unique index semantics for $unset against an explicit null, byte fidelity
 // of what the server stores, the write concern on the wire, that Mongo-owned
 // fields survive a partial write, and which unique moves between documents
-// the E11000 retry writes and which it still refuses.
+// the E11000 retry, and V3's batch growth, write and which they still refuse.
 //
 // Each test has its own Mongo database (dropped with the suite) and its own
 // PGlite. Values are synthetic; nothing here prints one.
@@ -51,7 +51,7 @@ interface Fixture {
   readonly ns: string;
   readonly spec: MirrorSpec;
   readonly sql: SqlClient;
-  consumer(client?: MongoClient, batchSize?: number): ReverseConsumer;
+  consumer(client?: MongoClient, batchSize?: number, maxBatchSize?: number): ReverseConsumer;
   /** The codec's bytes for `id`, read in a fresh transaction. */
   codecBytes(id: string): Promise<Uint8Array>;
   /** The stored document's raw bytes. */
@@ -73,12 +73,13 @@ async function withFixture(rs: Rs0, prefix: string, fn: (f: Fixture) => Promise<
       ns,
       spec,
       sql,
-      consumer: (client = rs.client, batchSize) =>
+      consumer: (client = rs.client, batchSize, maxBatchSize) =>
         createReverseConsumer({
           sql,
           target: createMongoReverseTarget(client, { timeoutMS: TIMEOUT_MS }),
           namespaces: [accountsNamespace(spec)],
           batchSize,
+          maxBatchSize,
         }),
       async codecBytes(id) {
         const bytes = await sql.transaction((tx) => accountsCodec(spec).read(tx, id));
@@ -269,14 +270,31 @@ rs0Test("two emails swapped in one transaction are still refused value-free, and
   });
 });
 
-rs0Test("the move stays refused while A has no row in the batch (batchSize 1); a batch holding both writes it", async (rs) => {
+rs0Test("at batchSize 1 the move lands through growth: limit 1 refuses B, the batch grows to 2 and writes A, then B (V3)", async (rs) => {
+  await withMonitoredClient(rs, async (client, started) => {
+    await withFixture(rs, "rev_grow", async (f) => {
+      await seedTwoEmails(f);
+      await moveEmailFromAToB(f);
+
+      assert.equal((await f.consumer(client, 1).consumeBatch()).rows, 2);
+
+      assert.deepEqual(updatedIds(started, f.db), [ID_B, ID_B, ID_A, ID_B]);
+      assert.equal(Object.hasOwn(BSON.deserialize((await f.stored(ID_A))!), "email"), false);
+      assert.equal(await emailOf(f, ID_B), "a@example.invalid");
+      // B's third row was past the grown batch; the next batch reads it.
+      assert.deepEqual(await outboxKeys(f.sql), [`${ID_B}/profile`]);
+    });
+  });
+});
+
+rs0Test("at maxBatchSize 1 the move stays refused while A has no row in the batch; a batch holding both writes it", async (rs) => {
   await withFixture(rs, "rev_window", async (f) => {
     await seedTwoEmails(f);
     await moveEmailFromAToB(f);
 
-    // Every refused batch keeps its rows, so the next one reads the same row.
+    // No growth: every refused batch keeps its rows, so the next one reads the same row.
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      await rejectsDuplicate(f.consumer(rs.client, 1).consumeBatch(), f.ns);
+      await rejectsDuplicate(f.consumer(rs.client, 1, 1).consumeBatch(), f.ns);
       assert.equal((await outboxKeys(f.sql)).length, 3);
     }
     assert.equal(await emailOf(f, ID_A), "a@example.invalid");

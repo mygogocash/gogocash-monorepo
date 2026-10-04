@@ -10,8 +10,9 @@
 // again in keyValue and errorResponse, so neither the message nor the
 // original error (not even as a cause) leaves this file.
 
-import type { Document, Filter, MongoClient } from "mongodb";
+import { MongoNetworkError, type Document, type Filter, type MongoClient } from "mongodb";
 
+import { transientMongo } from "./classify.ts";
 import { ReverseError, type MongoOp } from "./project.ts";
 
 export type WriteResult =
@@ -35,16 +36,41 @@ const WRITE_CONCERN = { w: "majority", j: true } as const;
 const DRIVER_ERROR = /^Mongo[A-Za-z]*Error$/;
 
 /**
+ * Labels the driver puts on an error whose operation is safe to retry: a
+ * retryable write, a pool that must be reset, a pool that asks for a retry
+ * (the pool-cleared classes carry this one).
+ */
+const RETRY_LABELS: readonly string[] = ["RetryableWriteError", "ResetPool", "PoolRequestedRetry"];
+
+/** The class every transient error without a server code is reported as when its own name is not one the classifier knows. */
+const NETWORK_CLASS = "MongoNetworkError";
+
+function retryLabelled(error: object): boolean {
+  const labels = (error as { errorLabels?: unknown }).errorLabels;
+  return Array.isArray(labels) && labels.some((label) => RETRY_LABELS.includes(label as string));
+}
+
+/**
  * The value-free form of whatever a write threw: its numeric server code, or
  * a driver error class name, and nothing else. The consumer applies it to any
  * target's error too, so a test double cannot leak a message either.
+ *
+ * A server code wins, so an unknown number still fails closed. Without one,
+ * an error that inherits MongoNetworkError (MongoPoolClearedError and
+ * PoolClearedOnNetworkError, which a stepdown or a monitor timeout throws)
+ * or carries a retry label is transient by inheritance: it keeps its class
+ * name when the classifier (./classify.ts) knows that name as transient, and
+ * is otherwise reported as MongoNetworkError.
  */
 export function writeErrorOf(error: unknown, ns: string): ReverseError {
   if (error instanceof ReverseError) return error;
   if (typeof error === "object" && error !== null) {
     const { code, name } = error as { code?: unknown; name?: unknown };
     if (typeof code === "number" && Number.isInteger(code)) return new ReverseError("mongo-write-failed", ns, code);
-    if (typeof name === "string" && DRIVER_ERROR.test(name)) return new ReverseError("mongo-write-failed", ns, name);
+    const driverName = typeof name === "string" && DRIVER_ERROR.test(name) ? name : null;
+    if (driverName !== null && transientMongo(driverName)) return new ReverseError("mongo-write-failed", ns, driverName);
+    if (error instanceof MongoNetworkError || retryLabelled(error)) return new ReverseError("mongo-write-failed", ns, NETWORK_CLASS);
+    if (driverName !== null) return new ReverseError("mongo-write-failed", ns, driverName);
   }
   return new ReverseError("mongo-write-failed", ns);
 }
