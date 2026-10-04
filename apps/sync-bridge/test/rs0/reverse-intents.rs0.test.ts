@@ -1,0 +1,224 @@
+// The reverse consumer's write intents (#3016 V4) against a real mongod
+// 8.0.28 replica set, through the production writer and the production
+// change stream (fullDocument: whenAvailable) and decoder. Each change event
+// of a consumer write is matched (matchEcho) as the forward side will match
+// it, so every intent a batch records must be echoed, across E11000 rounds
+// and batch growth; a write that mongod refuses writes no oplog entry, so its
+// intent stays unechoed and is reported lost after 60 s. Postgres is PGlite,
+// and the ledger a second PGlite: PGlite has one session per database, which
+// the batch holds.
+//
+// Profile is the only PG-owned group, and every consumer write here changes
+// it, so each event is matched for profile alone. Each test has its own
+// Mongo database (dropped with the suite) and its own PGlites. The key and
+// every value are synthetic; nothing here prints one.
+
+import assert from "node:assert/strict";
+
+import { PGlite } from "@electric-sql/pglite";
+import { BSON, type Db, type ObjectId } from "mongodb";
+
+import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
+import { decodeEvent, type DecodedEvent } from "../../src/capture/decode.ts";
+import { openChangeStream } from "../../src/capture/stream.ts";
+import { createReverseConsumer, ReverseError, type ReverseConsumer } from "../../src/reverse/consumer.ts";
+import { findLost } from "../../src/reverse/echo/ledger.ts";
+import type { EchoSource } from "../../src/reverse/echo/paths-hash.ts";
+import type { MirrorSpec } from "../../src/reverse/enqueue-trigger.ts";
+import { createMongoReverseTarget } from "../../src/reverse/mongo-writer.ts";
+import type { SqlClient } from "../../src/sql/client.ts";
+import { pgliteSqlClient } from "../support/pglite.ts";
+import {
+  accountsNamespace,
+  ageLedger,
+  ID_A,
+  ID_B,
+  insertAccount,
+  intentHasher,
+  ledgerRows,
+  matchEvent,
+  outboxKeys,
+  pgliteLedger,
+  prepareAccounts,
+  setOwners,
+  updateAccount,
+  type IntentLedger,
+} from "../support/reverse-consumer-suite.ts";
+import { ACCOUNTS_SPEC } from "../support/reverse-enqueue-suite.ts";
+import { keyIs, marker, rs0Test, type Rs0 } from "./harness.ts";
+
+const TIMEOUT_MS = 30_000;
+
+interface Fixture {
+  readonly db: Db;
+  readonly ns: string;
+  readonly sql: SqlClient;
+  readonly ledger: IntentLedger;
+  consumer(batchSize?: number): ReverseConsumer;
+}
+
+/** A fresh Mongo database with images on, a PGlite with V1's tables and capture, and a ledger PGlite. */
+async function withFixture(rs: Rs0, prefix: string, fn: (f: Fixture) => Promise<void>): Promise<void> {
+  const db = rs.database(prefix);
+  await rs.createCollection(db, "accounts");
+  const ns = `${db.databaseName}.accounts`;
+  const spec: MirrorSpec = { ...ACCOUNTS_SPEC, ns };
+  const pg = new PGlite();
+  const sql = pgliteSqlClient(pg);
+  const ledger = await pgliteLedger();
+  try {
+    await prepareAccounts(sql, spec);
+    await fn({
+      db,
+      ns,
+      sql,
+      ledger,
+      consumer: (batchSize) =>
+        createReverseConsumer({
+          sql,
+          target: createMongoReverseTarget(rs.client, { timeoutMS: TIMEOUT_MS }),
+          namespaces: [accountsNamespace(spec)],
+          batchSize,
+          intents: { sql: ledger.sql, hasher: intentHasher },
+        }),
+    });
+  } finally {
+    await ledger.end();
+    await pg.close();
+  }
+}
+
+/** The writes the forward side matches; the stream also carries DDL events such as createIndexes. */
+const WRITES: ReadonlySet<string | null> = new Set(["insert", "update", "replace", "delete"]);
+
+/** Every write event on `ns` from `start` until the marker `endId`, in stream order. */
+async function eventsOf(db: Db, start: OplogTs, ns: string, endId: string): Promise<DecodedEvent[]> {
+  const events: DecodedEvent[] = [];
+  const markers = `${db.databaseName}._markers`;
+  const deadline = Date.now() + 60_000;
+  for await (const batch of openChangeStream(db, { kind: "archive", startAt: start }, { batchSize: 100, maxAwaitTimeMS: 200 })) {
+    for (const raw of batch.events) {
+      const event = decodeEvent(raw);
+      if (event.ns === ns && WRITES.has(event.operationType)) events.push(event);
+      // Returning ends the stream, which kills its cursor.
+      if (event.ns === markers && event.documentKey !== null && keyIs(event.documentKey, endId)) return events;
+    }
+    assert.ok(Date.now() < deadline, "the end marker did not arrive in time");
+  }
+  assert.fail("the stream ended before the end marker");
+}
+
+/** The hex _id of the event's document: the outbox doc_id. */
+function docIdOf(event: DecodedEvent): string {
+  assert.ok(event.documentKey !== null);
+  return (BSON.deserialize(event.documentKey)._id as ObjectId).toHexString();
+}
+
+/** Matches each event for profile, as the forward side will; resolves with the strays and the events' types. */
+async function matchAll(f: Fixture, events: readonly DecodedEvent[]): Promise<{ strays: string[]; types: string[] }> {
+  const strays: string[] = [];
+  for (const event of events) {
+    let source: EchoSource;
+    if (event.operationType === "delete") source = { kind: "delete" };
+    else {
+      assert.ok(event.fullDocument !== null, `a ${event.operationType} event carries its post-image`);
+      source = { kind: "post-image", bytes: event.fullDocument };
+    }
+    strays.push(...(await matchEvent(f.ledger.peer, docIdOf(event), ["profile"], source, f.ns)));
+  }
+  return { strays, types: events.map((event) => `${event.operationType} ${docIdOf(event) === ID_A ? "A" : "B"}`) };
+}
+
+/** Seeds A and B through the consumer: profile is PG-owned, both hold a unique email. */
+async function seedTwoEmails(f: Fixture): Promise<void> {
+  await f.db.collection("accounts").createIndex({ email: 1 }, { unique: true, sparse: true });
+  await setOwners(f.sql, { profile: "pg" }, f.ns);
+  await insertAccount(f.sql, ID_A, { displayName: "Synthetic A", email: "a@example.invalid", email_state: "value" });
+  await insertAccount(f.sql, ID_B, { displayName: "Synthetic B", email: "b@example.invalid", email_state: "value" });
+  assert.equal((await f.consumer().consumeBatch()).upserted, 2);
+}
+
+/**
+ * B renames itself, A clears its email, then B takes A's old email, each in
+ * its own transaction: B's first row precedes A's, and B's image already
+ * holds A's old email, so B's first write gets E11000.
+ */
+async function moveEmailFromAToB(f: Fixture): Promise<void> {
+  await updateAccount(f.sql, ID_B, `"displayName" = 'Synthetic B2'`);
+  await updateAccount(f.sql, ID_A, "email = NULL, email_state = 'missing'");
+  await updateAccount(f.sql, ID_B, "email = 'a@example.invalid'");
+  assert.deepEqual(await outboxKeys(f.sql), [`${ID_B}/profile`, `${ID_A}/profile`, `${ID_B}/profile`]);
+}
+
+const keys = async (f: Fixture) => (await ledgerRows(f.ledger.peer)).map((row) => `${row.key.startsWith(ID_A) ? "A" : "B"} ${row.echoed}`);
+
+rs0Test("rs0: an E11000 round re-sends B under its intent, and every intent is matched by its write's change event", async (rs) => {
+  await withFixture(rs, "int_move", async (f) => {
+    const start = (await marker(f.db)).at;
+    await seedTwoEmails(f);
+    await moveEmailFromAToB(f);
+
+    const counts = await f.consumer().consumeBatch();
+    assert.equal(counts.documents, 2);
+    assert.equal(counts.rows, 3);
+
+    const end = await marker(f.db);
+    const { strays, types } = await matchAll(f, await eventsOf(f.db, start, f.ns, end.id));
+    // B's refused write left no event; its retry's event matches the one row B's move recorded.
+    assert.deepEqual(types, ["insert A", "insert B", "update A", "update B"]);
+    assert.deepEqual(strays, []);
+    assert.deepEqual(await keys(f), ["A true", "B true", "B true", "A true"]);
+  });
+});
+
+rs0Test("rs0: at batchSize 1 the grown batch re-sends B under its intent; four intents, four events, all matched", async (rs) => {
+  await withFixture(rs, "int_grow", async (f) => {
+    const start = (await marker(f.db)).at;
+    await seedTwoEmails(f);
+    await moveEmailFromAToB(f);
+
+    // Limit 1 refuses B; limit 2 refuses B again, writes A, then B.
+    assert.equal((await f.consumer(1).consumeBatch()).rows, 2);
+
+    const end = await marker(f.db);
+    const { strays, types } = await matchAll(f, await eventsOf(f.db, start, f.ns, end.id));
+    assert.deepEqual(types, ["insert A", "insert B", "update A", "update B"]);
+    assert.deepEqual(strays, []);
+    assert.deepEqual(await keys(f), ["A true", "B true", "B true", "A true"]);
+    // B's third row lies past the grown batch, for the next one.
+    assert.deepEqual(await outboxKeys(f.sql), [`${ID_B}/profile`]);
+  });
+});
+
+rs0Test("rs0: refused writes send no change event; a swap's two intents stay unechoed and are reported lost after 60 s", async (rs) => {
+  await withFixture(rs, "int_swap", async (f) => {
+    const start = (await marker(f.db)).at;
+    await seedTwoEmails(f);
+    await f.sql.transaction(async (tx) => {
+      await updateAccount(tx, ID_A, "email = 'b@example.invalid'");
+      await updateAccount(tx, ID_B, "email = 'a@example.invalid'");
+    });
+
+    await assert.rejects(f.consumer().consumeBatch(), (error: unknown) => {
+      assert.ok(error instanceof ReverseError);
+      assert.equal(error.code, "mongo-write-failed");
+      assert.equal(error.detail, 11000);
+      return true;
+    });
+
+    const end = await marker(f.db);
+    const { strays, types } = await matchAll(f, await eventsOf(f.db, start, f.ns, end.id));
+    assert.deepEqual(types, ["insert A", "insert B"]);
+    assert.deepEqual(strays, []);
+    // One intent per refused write, not per attempt; neither can be echoed.
+    assert.deepEqual(await keys(f), ["A true", "B true", "A false", "B false"]);
+    await ageLedger(f.ledger.peer, 61);
+    assert.deepEqual(
+      (await findLost(f.ledger.peer)).map((row) => [row.ns, row.group]),
+      [
+        [f.ns, "profile"],
+        [f.ns, "profile"],
+      ],
+    );
+  });
+});

@@ -13,9 +13,10 @@
 //                                                                 HALTED: consumer-halted (V3)
 //   SELECT the outbox, ORDER BY xid, seq LIMIT the batch's limit
 //   SELECT the PG-owned groups, then each document through its codec
-//   per document: SELECT 1 (the session is alive), then one Mongo write
-//     acknowledged with w:'majority', j:true; a write refused with E11000
-//     is retried after the others, in rounds while a round writes one
+//   per document: INSERT its intent into sync.mirror_writes on a session
+//     of its own (V4), SELECT 1 (the session is alive), then one Mongo
+//     write acknowledged with w:'majority', j:true; a write refused with
+//     E11000 is retried after the others, in rounds while a round writes one
 //   DELETE exactly the outbox rows read, by seq
 //   COMMIT
 //
@@ -53,19 +54,43 @@
 // - Value-free errors. Every failure is a ReverseError carrying a code, a
 //   namespace and a number, SQLSTATE, group or class name; no Postgres or
 //   Mongo message is kept.
+// - Write-ahead intents (V4). Given `intents`, each write's rows go into
+//   sync.mirror_writes (./echo/ledger.ts) before the write is sent: one
+//   INSERT per write, on a session of its own that commits it at once, never
+//   in the batch's transaction, which commits only after every write. So an
+//   echo, however fast, finds its row, and a write whose batch then rolls
+//   back still has one; without it the echo would look stray. A write's rows
+//   are the groups it covers (an update's outbox groups, a replace's every
+//   group, a delete's every PG-owned group), each with the keyed hash of
+//   what it writes there (./echo/paths-hash.ts). The hashes are computed
+//   while planning, so a write that cannot be hashed rejects the batch
+//   before any write, and no write is sent without its intent committed.
+//   A write re-sent within one consumeBatch (an E11000 round, a grown batch)
+//   with the image its key last recorded reuses that row: a second row would
+//   wait for an echo that a write changing nothing in Mongo never sends. A
+//   failed write keeps its intent, so the lost-write scan reports it after
+//   60 s. The intent comes before the session check: a process that pauses
+//   past the check and sends its write after another consumer has written a
+//   newer image has an older row, which the newer image's echo marks, so
+//   the late write's own echo matches no row and is a stray write (V5,
+//   ADR-0002).
 //
-// Not here: echo matching through sync.mirror_writes (V4), the stray-write
-// detector (V5), ownership writes and the flip and rollback planners (V6),
-// erasure ordering (V7). Nothing skips or dead-letters a row: a halt is
-// fixed forward, then cleared.
+// Not here: matching echoes and the lost-write scan (the forward side and
+// the wiring slice, ./echo/ledger.ts), the stray-write detector (V5),
+// ownership writes and the flip and rollback planners (V6), erasure ordering
+// (V7). Nothing skips or dead-letters a row: a halt is fixed forward, then
+// cleared.
 // Nothing here is wired into main.ts yet; the wiring slice constructs a
 // consumer with the bridge_reverse Postgres role (SELECT on the mirrored
 // tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, SELECT
-// and UPDATE on sync.mirror_consumer) and a Mongo client authenticated as
-// bridge_reverse.
+// and UPDATE on sync.mirror_consumer, INSERT (ns, doc_id, field_group,
+// paths_hash) on sync.mirror_writes for the intents), the injected paths
+// hasher, and a Mongo client authenticated as bridge_reverse.
 
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import type { ReverseCodec } from "./codec.ts";
+import { recordIntent, type WriteIntent } from "./echo/ledger.ts";
+import type { PathsHasher } from "./echo/paths-hash.ts";
 import type { MirrorSpec } from "./enqueue-trigger.ts";
 import { writeErrorOf, type ReverseTarget, type WriteResult } from "./mongo-writer.ts";
 import { projectOp, ReverseError, type MongoOp } from "./project.ts";
@@ -83,10 +108,25 @@ export interface ReverseNamespace {
 
 /** Test seams. A hook's throw rejects the batch (consumer-failed), and the transaction rolls back. */
 export interface ConsumerHooks {
+  /** Before each Mongo write is sent (a retry included), once its intent is committed. */
+  readonly beforeMongoWrite?: (op: MongoOp) => Promise<void> | void;
   /** After each acknowledged Mongo write, before the outbox delete. */
   readonly afterMongoWrite?: (op: MongoOp) => Promise<void> | void;
   /** After the outbox delete, before COMMIT. */
   readonly beforeCommit?: () => Promise<void> | void;
+}
+
+/** Where each write's intent goes (V4): sync.mirror_writes, through ./echo/ledger.ts recordIntent. */
+export interface ReverseIntents {
+  /**
+   * A client whose statements run outside the batch's transaction, each
+   * committing on its own: another pool, or the batch's pg pool when it has
+   * a second connection free (max 2 or more). Never the batch's connection
+   * (a one-connection pool or PGlite would wait on the batch itself).
+   */
+  readonly sql: SqlClient;
+  /** The keyed paths hasher (./echo/paths-hash.ts), built from the injected key; the consumer never makes one. */
+  readonly hasher: PathsHasher;
 }
 
 export interface ReverseConsumerOptions {
@@ -112,6 +152,12 @@ export interface ReverseConsumerOptions {
    * fresh transaction with twice the rows, up to this cap (V3).
    */
   readonly maxBatchSize?: number;
+  /**
+   * Records a write-ahead intent per write (V4). The wiring slice must pass
+   * it: without it nothing is recorded, as in V2 and V3, so no echo can
+   * match and no lost write is found.
+   */
+  readonly intents?: ReverseIntents;
   readonly hooks?: ConsumerHooks;
 }
 
@@ -269,6 +315,12 @@ interface PendingDocument {
   readonly groups: string[];
 }
 
+/** A document's write and its intent rows: one per group it covers, none without `intents`. */
+interface Planned {
+  readonly op: MongoOp;
+  readonly intents: readonly WriteIntent[];
+}
+
 /** A class name such as TypeError: an identifier, never a value. */
 const CLASS_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 /** A data-model error code such as presence-mismatch, or a ReverseError code. */
@@ -306,6 +358,21 @@ function codecErrorOf(error: unknown, ns: string, fallback: "codec-failed" | "ke
   return new ReverseError(fallback, ns, typeof code === "string" && ERROR_CODE.test(code) ? code : null);
 }
 
+/**
+ * A failure hashing or recording an intent, value-free, with the namespace:
+ * the INSERT's sql-failed (a SQLSTATE, a transport code, or neither), or
+ * consumer-failed with the class name (an EchoError, whose code may name a
+ * shape but never a value).
+ */
+function intentErrorOf(error: unknown, ns: string): ReverseError {
+  if (error instanceof SqlError) return sqlFailedOf(error, ns);
+  const failed = reverseErrorOf(error);
+  return new ReverseError(failed.code, ns, failed.detail);
+}
+
+const intentKey = (intent: WriteIntent) => `${intent.ns}\u0000${intent.docId}\u0000${intent.group}`;
+const hexOf = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
+
 const zero = () => ({ rows: 0, documents: 0, updated: 0, replaced: 0, upserted: 0, deleted: 0, deletedAbsent: 0 });
 
 function tally(counts: ReturnType<typeof zero>, result: WriteResult): void {
@@ -321,7 +388,7 @@ function tally(counts: ReturnType<typeof zero>, result: WriteResult): void {
 }
 
 export function createReverseConsumer(options: ReverseConsumerOptions): ReverseConsumer {
-  const { sql, target, hooks } = options;
+  const { sql, target, intents, hooks } = options;
   const byNs = configure(options.namespaces);
   const batchSize = options.batchSize ?? DEFAULT_BATCH;
   if (!boundedInteger(batchSize, 1, MAX_BATCH)) throw new ReverseSpecError("batch-size", String(batchSize));
@@ -387,6 +454,48 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     return projectOp({ ns: doc.ns, key, bytes, paths });
   }
 
+  /**
+   * The rows of `op`'s intent, each with the hash of what the write puts in
+   * its group: an update covers its outbox groups, a replace every group,
+   * and a delete every PG-owned group, which is what the forward side sees
+   * a delete event remove (../apply/ownership.ts OwnedEvent).
+   */
+  function intentsOf(doc: PendingDocument, op: MongoOp, pg: ReadonlySet<string>): WriteIntent[] {
+    if (intents === undefined) return [];
+    const config = byNs.get(doc.ns)!;
+    const covered =
+      op.kind === "delete"
+        ? config.groups.filter((group) => pg.has(group))
+        : op.kind === "replace"
+          ? config.groups
+          : config.groups.filter((group) => doc.groups.includes(group));
+    try {
+      return covered.map((group) => {
+        const row = { ns: doc.ns, docId: doc.docId, group };
+        return { ...row, hash: intents.hasher.hash({ ...row, paths: config.paths.get(group)! }, { kind: "op", op }) };
+      });
+    } catch (error) {
+      throw intentErrorOf(error, doc.ns);
+    }
+  }
+
+  /**
+   * Commits the planned write's intent rows on the intents session, except
+   * a row whose key last recorded the same hash in this consumeBatch: a
+   * write re-sent with the same image keeps the row it has.
+   */
+  async function record({ op, intents: rows }: Planned, recorded: Map<string, string>): Promise<void> {
+    if (intents === undefined) return;
+    const fresh = rows.filter((row) => recorded.get(intentKey(row)) !== hexOf(row.hash));
+    if (fresh.length === 0) return;
+    try {
+      await recordIntent(intents.sql, fresh);
+    } catch (error) {
+      throw intentErrorOf(error, op.ns);
+    }
+    for (const row of fresh) recorded.set(intentKey(row), hexOf(row.hash));
+  }
+
   async function write(op: MongoOp): Promise<WriteResult> {
     try {
       return await target.write(op);
@@ -395,7 +504,7 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     }
   }
 
-  async function batch(tx: SqlQueryable, limit: number): Promise<BatchCounts> {
+  async function batch(tx: SqlQueryable, limit: number, recorded: Map<string, string>): Promise<BatchCounts> {
     await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     // SET takes no parameters; idleMs is a checked integer. One bound for
     // every statement (a codec read blocked behind DDL) and every idle gap.
@@ -437,8 +546,11 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
       }
       if (!doc.groups.includes(row.field_group)) doc.groups.push(row.field_group);
     }
-    const ops: MongoOp[] = [];
-    for (const doc of documents.values()) ops.push(await plan(tx, doc, owned));
+    const planned: Planned[] = [];
+    for (const doc of documents.values()) {
+      const op = await plan(tx, doc, owned);
+      planned.push({ op, intents: intentsOf(doc, op, owned.get(doc.ns) ?? new Set()) });
+    }
 
     const counts = zero();
     // Each document gets its image from one snapshot, so a unique value it
@@ -454,10 +566,16 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     // limit. Then the transaction rolls back (GrowBatch) and consumeBatch
     // runs it again with twice the rows, up to maxBatchSize (V3). A batch
     // that is not full, or at the cap, rejects with the E11000.
-    let pending = ops;
+    let pending = planned;
     while (pending.length > 0) {
-      const refused: { readonly op: MongoOp; readonly error: ReverseError }[] = [];
-      for (const op of pending) {
+      const refused: { readonly entry: Planned; readonly error: ReverseError }[] = [];
+      for (const entry of pending) {
+        const { op } = entry;
+        // Write-ahead (V4): the intent commits before the session check, so
+        // a write sent late, after a pause past the check, has a row older
+        // than any newer consumer's.
+        await record(entry, recorded);
+        await hooks?.beforeMongoWrite?.(op);
         // The session must still hold the lock before each write: a session
         // killed for idling has released it, and another consumer may already
         // have written a newer snapshot. It also keeps the idle gap to one write.
@@ -467,7 +585,7 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
           result = await write(op);
         } catch (error) {
           if (!(error instanceof ReverseError) || !duplicateKey(error)) throw error;
-          refused.push({ op, error });
+          refused.push({ entry, error });
           continue;
         }
         tally(counts, result);
@@ -477,7 +595,7 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
         if (rows.length === limit && limit < maxBatchSize) throw new GrowBatch();
         throw refused[0]!.error;
       }
-      pending = refused.map(({ op }) => op);
+      pending = refused.map(({ entry }) => entry);
     }
 
     const seqs = rows.map((row) => String(row.seq));
@@ -493,11 +611,14 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
 
   async function consumeBatch(): Promise<BatchCounts> {
     // At most ceil(log2(maxBatchSize / batchSize)) + 1 transactions, each
-    // with a fresh lock, state check and snapshot.
+    // with a fresh lock, state check and snapshot. The intents they record
+    // outlive each rollback, so a grown batch re-sending an image reuses its
+    // row (V4).
     let limit = batchSize;
+    const recorded = new Map<string, string>();
     for (;;) {
       try {
-        return await sql.transaction((tx) => batch(tx, limit));
+        return await sql.transaction((tx) => batch(tx, limit, recorded));
       } catch (error) {
         if (error instanceof GrowBatch) {
           limit = Math.min(limit * 2, maxBatchSize);
