@@ -241,6 +241,11 @@ export const CASES: readonly ConformanceCase[] = [
       WALK,
       pg("applier", "a TransformError rolls the whole group back"),
       pg("applier", "stream_counts add up across groups in each group's transaction; a halted group adds nothing"),
+      e2e(
+        "global-halt",
+        "a global halt: a document the D2 codec refuses in A stops A and B at group k-1, pages and silences the dead-man; after the contract fix clear-halt resumes both exactly",
+      ),
+      e2e("global-halt", "control: without the halt (the fixed contract from the start) the global-halt checks fail"),
     ],
   },
   {
@@ -382,9 +387,25 @@ export const CASES: readonly ConformanceCase[] = [
     id: "ops.sigstop-page",
     group: "ops",
     plan: "SIGSTOP → page within 10 min",
+    status: "covered",
+    scope:
+      "The bridge side of the plan §7.5 drill with every time divided by 30, against a loopback HTTPS dead-man and pager stub whose test CA the child trusts (certificates checked): SIGSTOP pages within 20 s (10 min) with no ping while stopped, SIGCONT resumes the pings, and a halt pages value-free and silences the dead-man.",
+    tests: [
+      e2e(
+        "deadman-drill",
+        "the dead-man drill: SIGSTOP pages within the scaled 10 minutes, SIGCONT resumes the pings, a halt pages value-free and stays silent",
+      ),
+      e2e("deadman-drill", "control: a stop that leaves the dead-man beating fails the drill"),
+      e2e("deadman-drill", "the stub's certificate is checked: a child that does not trust its CA never reaches it and reports the failed ping"),
+    ],
+  },
+  {
+    id: "ops.sigstop-page-provider",
+    group: "ops",
+    plan: "SIGSTOP → page within 10 min",
     status: "pending",
     reason:
-      "The page comes from the external dead-man check and the paging route, Railway steps outside this workspace (README, Out of scope; plan §7.5 drill). The in-process gate is covered: the dead-man stays silent behind a backlog over 60 s (lag.rs0), and the pager and dead-man are unit-tested.",
+      "The real-time drill on the chosen dead-man provider, with its period plus grace set to page within 10 minutes and phone escalation, done by the G8 person and recorded as a drill ledger entry (plan G8, §7.5). The provider and the paging route are Railway steps outside this workspace (README, Out of scope). The in-process gate is covered too: the dead-man stays silent behind a backlog over 60 s (lag.rs0).",
   },
   {
     id: "ops.reseed-runbooks",
