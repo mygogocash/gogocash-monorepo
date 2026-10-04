@@ -19,15 +19,15 @@ value. The harness, probes and rules are in
 
 | Target                                                            | Probes 1–5          | Probe 6               | Source                                                                                   |
 | ----------------------------------------------------------------- | ------------------- | --------------------- | ---------------------------------------------------------------------------------------- |
-| mongod 8.0.28, official macOS arm64 build (`local-binary-macos-arm64`) | 5 PASS              | SKIPPED (no database tools on the host) | Local throwaway `rs0`, run `local-20261002-r2`; identical variants and controls in 4 further runs |
-| `mongo:8.0.28@sha256:5351bff2…` (Linux, the `docker-compose.e2e.yml` pin) | 5 PASS              | pending the first Depot run | Probes 1–5: Depot run `depot-96301432869453-1` of `.depot/workflows/capture-probes.yml` on PR #3137; variants and controls identical to the macOS rows. Probe 6 runs there with the image's database tools |
+| mongod 8.0.28, official macOS arm64 build (`local-binary-macos-arm64`) | 5 PASS              | SKIPPED (no database tools on the host) | Local throwaway `rs0`, run `local-20261004-w1` on main after #3222; variants and controls identical to run `local-20261002-r2` and 4 further runs |
+| `mongo:8.0.28@sha256:5351bff2…` (Linux, the `docker-compose.e2e.yml` pin) | 5 PASS              | PASS                  | Depot run `depot-21768054764691-1` of `.depot/workflows/capture-probes.yml` on PR #3222 (head `2ee2b10b7`), all six probes; probe 6 used the image's database tools. Probes 1–5 first passed in run `depot-96301432869453-1` on PR #3137; variants and controls are identical across both runs and the macOS rows |
 | Production `server_version`                                       | blocked (S9)        | blocked (S9)          | Needs [decision D-0](./zero-loss-plan.md#d-0) and the drill's value-free prelude (#3038) |
 
 The rows below come from both builds. A `.depot/workflows/capture-probes.yml`
 run publishes its results only in the step summary (no artifact carries
 them): the summary prints the table and, in a collapsed block, the validated
 results JSON. The Linux rows were regenerated from that JSON for run
-`depot-96301432869453-1` (see [Regenerate](#regenerate)). Both are the 8.0.28
+`depot-21768054764691-1` (see [Regenerate](#regenerate)). Both are the 8.0.28
 server, but a different platform build is a different binary (the Build
 column), so the Linux rows are the ones #3020 cites. Every variant and control
 string matches across the two builds; only the memory figures differ.
@@ -37,19 +37,20 @@ string matches across the two builds; only the memory figures differ.
 <!-- capture-probes:results:begin -->
 | Probe | Assumption | Target | Build | Server | Result | Observed variant | Negative control | Run |
 | ----- | ---------- | ------ | ----- | ------ | ------ | ---------------- | ---------------- | --- |
-| 1 | txn-contiguity | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `txn-clustertime=shared, multi-entry-txn-ct=commit-entry, txnOpIndex-field=absent` | t4-oplog-entries=2; t4-foreign-in-span=0; shuffled-copy=flagged; getmore-cuts=4 | local-20261002-r2 |
-| 1 | txn-contiguity | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `txn-clustertime=shared, multi-entry-txn-ct=commit-entry, txnOpIndex-field=absent` | t4-oplog-entries=2; t4-foreign-in-span=0; shuffled-copy=flagged; getmore-cuts=4 | depot-96301432869453-1 |
-| 2 | start-straddle | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `first-entry=all, middle-entry=all, commit=all, commit+1=none, group-ct=commit-entry` | oplog-entries=3; partial-entries=2 | local-20261002-r2 |
-| 2 | start-straddle | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `first-entry=all, middle-entry=all, commit=all, commit+1=none, group-ct=commit-entry` | oplog-entries=3; partial-entries=2 | depot-96301432869453-1 |
-| 3 | insertmany-clustertime | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `unordered-retry=1ct, ordered-retry=1ct, unordered-plain=1ct, ordered-plain=1ct, padded-16KiB=32ct; lsid-in-events=absent; lsid-in-oplog: retry=present, plain=absent; txnNumber-in-oplog: retry=present, plain=absent; multiOpType: retry=1, plain=absent; txnOpIndex-field=absent` | concurrent-interleaved=round-1; shared-ct-across-writers=0; merged-copy=flagged; ct-group-per-applyOps=yes | local-20261002-r2 |
-| 3 | insertmany-clustertime | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `unordered-retry=1ct, ordered-retry=1ct, unordered-plain=1ct, ordered-plain=1ct, padded-16KiB=32ct; lsid-in-events=absent; lsid-in-oplog: retry=present, plain=absent; txnNumber-in-oplog: retry=present, plain=absent; multiOpType: retry=1, plain=absent; txnOpIndex-field=absent` | concurrent-interleaved=round-1; shared-ct-across-writers=0; merged-copy=flagged; ct-group-per-applyOps=yes | depot-96301432869453-1 |
-| 4 | split-large-event | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `reset-shape=2-fragments, claim-shape=unsplit, post-image=present, ns-on-later-fragments=no; fragment-1-fields=_id+clusterTime+collectionUUID+documentKey+ns+operationType+splitEvent+updateDescription+wallTime; later-fragment-fields=_id+fullDocument+splitEvent` | no-split-stage=BSONObjectTooLarge(10334); updated-sha=match, post-image-sha=match; images-option=on | local-20261002-r2 |
-| 4 | split-large-event | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `reset-shape=2-fragments, claim-shape=unsplit, post-image=present, ns-on-later-fragments=no; fragment-1-fields=_id+clusterTime+collectionUUID+documentKey+ns+operationType+splitEvent+updateDescription+wallTime; later-fragment-fields=_id+fullDocument+splitEvent` | no-split-stage=BSONObjectTooLarge(10334); updated-sha=match, post-image-sha=match; images-option=on | depot-96301432869453-1 |
-| 5 | expanded-events | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `implicit-create=emitted, drop-operationDescription=absent, modify-events=3, images-off-modify=emitted` | types-seen=6 of 6; without-showExpandedEvents=ddl-hidden; plain-stream=insert,rename,drop | local-20261002-r2 |
-| 5 | expanded-events | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `implicit-create=emitted, drop-operationDescription=absent, modify-events=3, images-off-modify=emitted` | types-seen=6 of 6; without-showExpandedEvents=ddl-hidden; plain-stream=insert,rename,drop | depot-96301432869453-1 |
-| 6 | dump-under-load | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | SKIPPED | `deferred` | needs mongodump and mongorestore in the runner (S7) | local-20261002-r2 |
+| 1 | txn-contiguity | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `txn-clustertime=shared, multi-entry-txn-ct=commit-entry, txnOpIndex-field=absent` | t4-oplog-entries=2; t4-foreign-in-span=0; shuffled-copy=flagged; getmore-cuts=4 | local-20261004-w1 |
+| 1 | txn-contiguity | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `txn-clustertime=shared, multi-entry-txn-ct=commit-entry, txnOpIndex-field=absent` | t4-oplog-entries=2; t4-foreign-in-span=0; shuffled-copy=flagged; getmore-cuts=4 | depot-21768054764691-1 |
+| 2 | start-straddle | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `first-entry=all, middle-entry=all, commit=all, commit+1=none, group-ct=commit-entry` | oplog-entries=3; partial-entries=2 | local-20261004-w1 |
+| 2 | start-straddle | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `first-entry=all, middle-entry=all, commit=all, commit+1=none, group-ct=commit-entry` | oplog-entries=3; partial-entries=2 | depot-21768054764691-1 |
+| 3 | insertmany-clustertime | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `unordered-retry=1ct, ordered-retry=1ct, unordered-plain=1ct, ordered-plain=1ct, padded-16KiB=32ct; lsid-in-events=absent; lsid-in-oplog: retry=present, plain=absent; txnNumber-in-oplog: retry=present, plain=absent; multiOpType: retry=1, plain=absent; txnOpIndex-field=absent` | concurrent-interleaved=round-1; shared-ct-across-writers=0; merged-copy=flagged; ct-group-per-applyOps=yes | local-20261004-w1 |
+| 3 | insertmany-clustertime | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `unordered-retry=1ct, ordered-retry=1ct, unordered-plain=1ct, ordered-plain=1ct, padded-16KiB=32ct; lsid-in-events=absent; lsid-in-oplog: retry=present, plain=absent; txnNumber-in-oplog: retry=present, plain=absent; multiOpType: retry=1, plain=absent; txnOpIndex-field=absent` | concurrent-interleaved=round-1; shared-ct-across-writers=0; merged-copy=flagged; ct-group-per-applyOps=yes | depot-21768054764691-1 |
+| 4 | split-large-event | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `reset-shape=2-fragments, claim-shape=unsplit, post-image=present, ns-on-later-fragments=no; fragment-1-fields=_id+clusterTime+collectionUUID+documentKey+ns+operationType+splitEvent+updateDescription+wallTime; later-fragment-fields=_id+fullDocument+splitEvent` | no-split-stage=BSONObjectTooLarge(10334); updated-sha=match, post-image-sha=match; images-option=on | local-20261004-w1 |
+| 4 | split-large-event | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `reset-shape=2-fragments, claim-shape=unsplit, post-image=present, ns-on-later-fragments=no; fragment-1-fields=_id+clusterTime+collectionUUID+documentKey+ns+operationType+splitEvent+updateDescription+wallTime; later-fragment-fields=_id+fullDocument+splitEvent` | no-split-stage=BSONObjectTooLarge(10334); updated-sha=match, post-image-sha=match; images-option=on | depot-21768054764691-1 |
+| 5 | expanded-events | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | PASS | `implicit-create=emitted, drop-operationDescription=absent, modify-events=3, images-off-modify=emitted` | types-seen=6 of 6; without-showExpandedEvents=ddl-hidden; plain-stream=insert,rename,drop | local-20261004-w1 |
+| 5 | expanded-events | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `implicit-create=emitted, drop-operationDescription=absent, modify-events=3, images-off-modify=emitted` | types-seen=6 of 6; without-showExpandedEvents=ddl-hidden; plain-stream=insert,rename,drop | depot-21768054764691-1 |
+| 6 | dump-under-load | `local-binary-macos-arm64` | macos-arm64 | 8.0.28 | SKIPPED | `no-database-tools` | this target has no mongodump or mongorestore; probe 6 runs with --fresh-container | local-20261004-w1 |
+| 6 | dump-under-load | `mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd` | linux-x86_64 | 8.0.28 | PASS | `missing-before-first=0, scanned-after-last=0, replay=exact, tools=mongodump 100.17.0` | in-window-missing=1677; after-last=2200; tightened-bound=flagged; scan-count=match; oplog-entries=1704 | depot-21768054764691-1 |
 
-10 PASS, 0 FAIL, 1 SKIPPED
+11 PASS, 0 FAIL, 1 SKIPPED
 <!-- capture-probes:results:end -->
 
 ## What each result means
@@ -156,13 +157,23 @@ one increment past the earliest such write (`tightened-bound=flagged`). The
 archive's dumped count must equal the scanned restore's (`scan-count=match`).
 
 **Tools version.** CI runs the database tools bundled in the pinned `mongo`
-image (the variant records `mongodump --version`), not the producer's 100.17.0
-(`scripts/backup/Dockerfile`). A PASS therefore proves the server's side of
+image (the variant records `mongodump --version`), not the producer's own
+download (`scripts/backup/Dockerfile`). In run `depot-21768054764691-1` the
+image's tools reported mongodump 100.17.0, the release the producer pins in
+`MONGO_TOOLS_VERSION`, but as the image's package build rather than the
+producer's Debian 12 tarball. The PASS therefore proves the server's side of
 the bound (what the oplog holds and when a write becomes visible to a scan)
-and the image's tools' dump and replay; it does not prove that 100.17.0 picks
-the same first and last ts. Closing that needs either the producer's tools in
-this workflow (a download pinned by SHA-256, with a supply-chain review) or
-the drill's value-free prelude of a real archive (#3038).
+and the 100.17.0 release's dump and replay under synthetic load. A digest bump
+can change the bundled release; the variant records it on every run. It does
+not prove the producer's binary on a production archive: the drill's
+value-free prelude of a real archive (#3038) closes that.
+
+**Linux result (run `depot-21768054764691-1`).** One dump under load was
+enough: of 26,106 writes, the scan held 22,229 (the archive's dumped count, so
+`scan-count=match`), 1,677 writes the scan missed lay inside [first, last] and
+`--oplogReplay` restored every one of them byte-equal (23,906 documents), and
+the 2,200 writes after the last ts were in neither the scan nor the replay.
+The archive held 1,704 oplog entries. §6.1's T0 rule holds on this image.
 
 ## Proposed plan amendments (not applied here)
 

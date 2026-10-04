@@ -50,7 +50,7 @@ any new gate evidence by hand before it lands here.
 
 ## Evidence
 
-[phase0-evidence.md](./phase0-evidence.md): value-free results of the §14.2-A change-stream capture probes (#3045), one row per probe and pinned image, what each PASS means, and what the bridge must take from them. Probes 1–5 PASS on mongod 8.0.28 (local macOS build and the Linux image); the Linux image rows come from the step summary of `.depot/workflows/capture-probes.yml`, whose collapsed results JSON is fed back to `probes:report --in`. That workflow now runs probes 1–6: probe 6 (mongodump `--oplog` under write load, then restore with `--oplogReplay`) uses the image's database tools and is pending its first run; on the macOS host it is SKIPPED (no tools). The production `server_version` run is deferred. The harness is `scripts/migration/capture-probes/` (`npm run probes:capture`, `npm run probes:report`).
+[phase0-evidence.md](./phase0-evidence.md): value-free results of the §14.2-A change-stream capture probes (#3045), one row per probe and pinned image, what each PASS means, and what the bridge must take from them. Probes 1–5 PASS on mongod 8.0.28 (local macOS build and the Linux image); the Linux image rows come from the step summary of `.depot/workflows/capture-probes.yml`, whose collapsed results JSON is fed back to `probes:report --in`. That workflow runs probes 1–6: probe 6 (mongodump `--oplog` under write load, then restore with `--oplogReplay`) uses the image's database tools and passes on the Linux image; on the macOS host it is SKIPPED (no tools). The production `server_version` run is deferred. The harness is `scripts/migration/capture-probes/` (`npm run probes:capture`, `npm run probes:report`).
 
 ## Maps
 
