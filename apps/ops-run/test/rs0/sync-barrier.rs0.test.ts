@@ -89,7 +89,7 @@ rs0Test("sync-barrier on rs0: a missing sync_barrier refuses before any write an
 
     const refused = await rs0.run(["sync-barrier", ...APPLY, "--confirm-plan-digest", stale]);
     assert.equal(refused.code, EXIT.UNEXPECTED, refused.stderr);
-    assert.match(refused.stderr, /apply failed after 0 write commands: SyncBarrierRefusal \(CollectionMissing\)/);
+    assert.match(refused.stderr, /apply failed after 0 write commands: SyncBarrierRefusal \(CollectionMissing\)\. Nothing was written/);
     assert.deepEqual(rs0.writesSent(), []);
     assert.deepEqual(await collectionNames(rs0.db), ["users"], "the refusal created no sync_barrier");
 

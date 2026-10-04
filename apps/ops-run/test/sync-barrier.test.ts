@@ -346,8 +346,11 @@ test("main: sync-barrier refuses before any write when sync_barrier does not exi
     const result = await run(["sync-barrier", ...APPLY, "--confirm-plan-digest", digest], mongo);
     assert.equal(result.code, EXIT.UNEXPECTED, result.stderr);
     assert.match(result.stderr, reason);
-    // Nothing was written, so there is no apply time to record.
+    // Nothing was written, so there is no apply time to record, and the run
+    // is not told the target may be partly changed or to file a FAIL entry.
     assert.doesNotMatch(result.stderr, /applied_at/);
+    assert.match(result.stderr, /\. Nothing was written, so the target is unchanged\.$/m);
+    assert.doesNotMatch(result.stderr, /partly changed|ledger as FAIL/);
     assert.deepEqual(mongo.writes(), []);
     assert.deepEqual(mongo.inserted, []);
   }

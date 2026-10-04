@@ -825,6 +825,8 @@ test("an apply that fails after a write exits 1 and prints applied_at; one that 
   assert.equal(refused.code, EXIT.UNEXPECTED);
   assert.match(refused.stderr, /apply failed after 0 write commands: RangeError/);
   assert.doesNotMatch(refused.stderr, /applied_at/, "nothing was written, so there is no apply time to record");
+  assert.match(refused.stderr, /\. Nothing was written, so the target is unchanged\.$/m);
+  assert.doesNotMatch(refused.stderr, /partly changed|ledger as FAIL/, "a run that wrote nothing changed nothing");
   assert.deepEqual(clean.writes(), []);
 });
 

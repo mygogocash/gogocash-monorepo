@@ -729,12 +729,18 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
       );
       err(`ops-run: applied_at withheld: reading the pending deletions failed. ${WITHHELD_ADVICE}`);
     } else if (phase === "apply" || phase === "verify" || phase === "applied facts" || phase === "re-plan") {
+      // The guard counts a write before it hands it to the driver, so zero
+      // means none was sent: a refusal before the first write (such as
+      // sync-barrier's CollectionMissing) changed nothing, so it gets no
+      // "partly changed" or FAIL-entry advice and has no apply time.
+      const wrote = guard.sent.writes > 0;
       err(
         `ops-run: ${phase} failed after ${guard.sent.writes} write commands: ${errorLabel(error)}. ` +
-          "The target may be partly changed: re-run the dry-run to see what remains, and record this run in the ledger as FAIL.",
+          (wrote
+            ? "The target may be partly changed: re-run the dry-run to see what remains, and record this run in the ledger as FAIL."
+            : "Nothing was written, so the target is unchanged."),
       );
-      // A run that wrote nothing changed nothing, so it has no apply time to record.
-      if (guard.sent.writes > 0 && !isCheck(step)) await reportFailAppliedAt(step, ctx, plan, deps, deletionsDone, out, err);
+      if (wrote && !isCheck(step)) await reportFailAppliedAt(step, ctx, plan, deps, deletionsDone, out, err);
     } else if (phase === "verify report") {
       // reportFailAppliedAt catches its own read errors; this is a bug, so say so and withhold the time.
       err(`ops-run: reporting applied_at failed after ${guard.sent.writes} write commands: ${errorLabel(error)}.`);
