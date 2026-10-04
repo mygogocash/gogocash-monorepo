@@ -50,6 +50,7 @@ import { localSnapshotProvider } from "./point/local-snapshot.ts";
 import type { ComparePointProvider } from "./point/provider.ts";
 import { connectPg } from "./sql/pg.ts";
 import { PgUrlError, verifiedPgUrlFromEnv } from "./sql/pg-url.ts";
+import type { PgConnection } from "./sql/session.ts";
 
 export const EXIT = {
   COUNTING: 0,
@@ -251,10 +252,17 @@ async function writeDurably(path: string, text: string): Promise<void> {
   }
 }
 
+/**
+ * Runs one CLI command and returns its exit code. `connect` opens every
+ * Postgres session the night uses (the history read and the compare point);
+ * it defaults to connectPg and is replaced only by tests, which stand
+ * Postgres in with PGlite to drive main end to end.
+ */
 export async function main(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   io: Io = processIo,
+  { connect = connectPg }: { readonly connect?: (connectionString: string) => Promise<PgConnection> } = {},
 ): Promise<number> {
   let values: Map<Flag, string>;
   try {
@@ -350,7 +358,7 @@ export async function main(
   let pointProvider: ComparePointProvider;
   try {
     pointProvider = localSnapshotProvider({
-      connect: () => connectPg(pgUrl),
+      connect: () => connect(pgUrl),
       snapshotId: values.get("--snapshot")!,
     });
   } catch {
@@ -370,7 +378,7 @@ export async function main(
     },
     expectedSha256: async () => expectedSha,
     async history(t0Key) {
-      const session = await connectPg(pgUrl);
+      const session = await connect(pgUrl);
       try {
         return await readHistoryWindow(session, t0Key);
       } finally {
