@@ -171,11 +171,11 @@ const sha256 = (bytes: Uint8Array) => new Uint8Array(createHash("sha256").update
  * start and T0), and a store on a fresh backend: the loader's snapshot row
  * for the marker, then the bridge's own `init`.
  */
-export async function openScenario(rs: Rs0, label: string): Promise<Scenario> {
+export async function openScenario(rs: Rs0, label: string, options: { readonly imageExpiryS?: number } = {}): Promise<Scenario> {
   const db = rs.database(label);
   for (const [name, { images }] of Object.entries(COLLECTIONS)) await rs.createCollection(db, name, { images });
   // An archive start needs a finite image window (PREIMAGE_EXPIRY_OFF otherwise).
-  await rs.setImageExpiry(3600);
+  await rs.setImageExpiry(options.imageExpiryS ?? 3600);
   const { at: startAt } = await marker(db);
   return attachStore(rs, db, startAt);
 }
@@ -318,7 +318,7 @@ export interface Workload {
 }
 
 /** An end marker and the write after it. */
-async function endAndTail(db: Db): Promise<{ end: OplogTs; tail: OplogTs }> {
+export async function writeEnd(db: Db): Promise<{ end: OplogTs; tail: OplogTs }> {
   const { at: end } = await marker(db);
   const { at: tail } = await marker(db);
   return { end, tail };
@@ -397,7 +397,7 @@ export async function writeWorkload(db: Db): Promise<Workload> {
   await plain.updateOne({ _id: "p-1" }, { $push: { arr: 3 } as Document });
   await docs.insertOne({ _id: "d-30", n: 30 });
   await siwes.replaceOne({ _id: oid(3) }, siwe(3, "nonce-3-replaced"));
-  return endAndTail(db);
+  return writeEnd(db);
 }
 
 /** More writes after a workload, ending with a new end marker and its tail. */
@@ -406,7 +406,7 @@ export async function writeMore(db: Db, tag: string): Promise<{ end: OplogTs; ta
   for (let n = 1; n <= 3; n += 1) await docs.insertOne({ _id: `${tag}-${n}`, n });
   await docs.updateOne({ _id: `${tag}-1` }, { $set: { more: true } });
   await db.collection<Keyed>("plain").updateOne({ _id: "p-1" }, { $inc: { n: 1 } } as Document);
-  return endAndTail(db);
+  return writeEnd(db);
 }
 
 // ------------------------------------------------------------------ reference

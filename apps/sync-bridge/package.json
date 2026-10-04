@@ -9,6 +9,7 @@
     "test:rs0": "node --test --test-concurrency=1 test/rs0/*.rs0.test.ts",
     "test:pg": "node --test --test-concurrency=1 test/pg/*.pg.test.ts",
     "test:e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.test.ts",
+    "soak": "node test/soak/kill-resume-soak.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
