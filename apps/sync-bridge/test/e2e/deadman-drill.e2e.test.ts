@@ -16,6 +16,8 @@
 //   secret, the stub's host:port or a document value.
 // - The control: a "stop" that leaves the bridge running, so the dead-man
 //   keeps beating, fails the drill.
+// - Certificates are checked: a child that does not trust the stub's CA
+//   never reaches it, and reports the failed ping.
 //
 // Run with --test-concurrency=1 (npm run test:e2e). Synthetic data only.
 
@@ -64,6 +66,7 @@ function ambiguousNonce(): Document {
 }
 
 const pingsSince = (stub: HttpsStub, from: number) => stub.events.filter((event) => event.kind === "ping" && event.at >= from);
+const tlsRefusedSince = (stub: HttpsStub, from: number) => stub.events.filter((event) => event.kind === "tls-refused" && event.at >= from);
 
 /** Polls until `ready()`, failing with `what` after `timeoutMs`. */
 async function waitUntil(ready: () => boolean, timeoutMs: number, what: string): Promise<void> {
@@ -195,6 +198,35 @@ e2eTest("control: a stop that leaves the dead-man beating fails the drill", asyn
       [`no missed-heartbeat page within ${PAGE_BOUND_MS} ms of the stop`, "<n> pings while stopped"],
       "the drill fails",
     );
+  } finally {
+    child?.kill();
+    await child?.done;
+    await scenario.close();
+    await stub.close();
+  }
+});
+
+e2eTest("the stub's certificate is checked: a child that does not trust its CA never reaches it and reports the failed ping", async (rs) => {
+  const stub = await startHttpsStub({ windowMs: STUB_WINDOW_MS });
+  const scenario = await openScenario(rs, "deadman_drill_untrusted");
+  let child: ChildProcessHandle | null = null;
+  try {
+    const untrusted: Record<string, string> = { ...stub.childEnv(PING_INTERVAL_MS) };
+    delete untrusted.NODE_EXTRA_CA_CERTS;
+    const startedAt = performance.now();
+    child = scenario.start(["run"], { env: untrusted, timeoutMs: CHILD_TIMEOUT_MS });
+    // Two attempts, or a ping that got through: whichever comes first.
+    await waitUntil(
+      () => tlsRefusedSince(stub, startedAt).length >= 2 || pingsSince(stub, startedAt).length > 0,
+      FIRST_PINGS_MS,
+      "the child tries to ping the stub twice",
+    );
+    child.kill();
+    const result = await child.done;
+    child = null;
+    assert.equal(pingsSince(stub, startedAt).length, 0, "no ping reaches a stub whose CA the child does not trust");
+    assert.ok(tlsRefusedSince(stub, startedAt).length >= 2, "the child broke off the TLS handshake");
+    assert.match(result.output, /dead-man ping failed: /, "the child reports the failed ping");
   } finally {
     child?.kill();
     await child?.done;

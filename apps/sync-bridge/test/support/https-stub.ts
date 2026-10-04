@@ -24,7 +24,8 @@ import { join } from "node:path";
 
 import { loopbackCertificates } from "./tls-endpoint.ts";
 
-export type StubEventKind = "ping" | "page" | "missed" | "recovered" | "refused";
+/** `refused`: a request off the stub's routes; `tls-refused`: a client that broke off the TLS handshake. */
+export type StubEventKind = "ping" | "page" | "missed" | "recovered" | "refused" | "tls-refused";
 
 export interface StubEvent {
   readonly kind: StubEventKind;
@@ -121,8 +122,14 @@ export async function startHttpsStub(options: { readonly windowMs: number; reado
       response.writeHead(200, { "content-type": "text/plain" }).end("OK");
     });
   });
-  server.on("tlsClientError", () => undefined);
+  // A client that does not trust the test CA breaks off here. Only the fact is
+  // recorded: the error could name the peer's address.
+  server.on("tlsClientError", () => record({ kind: "tls-refused", at: performance.now() }, "tls-refused: the handshake failed"));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  // A stub that a failed setup never closes must not keep the test file alive
+  // (it would hang until the job's timeout): while a test runs, its child and
+  // its timers hold the event loop.
+  server.unref();
   const { port } = server.address() as AddressInfo;
   const base = `https://127.0.0.1:${port}`;
 
