@@ -454,18 +454,20 @@ export function reverseEnqueueSuite(makeSql: MakeReverseSql, label: string): voi
       await prepare(h);
       await own(h.sql, { profile: "pg" });
 
-      await asRole(h.sql, h.roles.app, async () => {
-        await insertAccount(h.sql, ID_A, { displayName: "Synthetic A", tags: "{x}" });
-        await rejectsWith(h.sql.query("SELECT count(*) FROM sync.mirror_outbox"), "42501");
-        await rejectsWith(
-          h.sql.query(
-            "INSERT INTO sync.mirror_outbox (ns, doc_id, field_group, xid) VALUES ('x.y', 'd', 'g', pg_current_xact_id())",
-          ),
-          "42501",
-        );
-        await rejectsWith(h.sql.query("SELECT count(*) FROM sync.ownership"), "42501");
-        await rejectsWith(h.sql.query("UPDATE sync.ownership SET owner = 'mongo'"), "42501");
-      });
+      await asRole(h.sql, h.roles.app, () =>
+        insertAccount(h.sql, ID_A, { displayName: "Synthetic A", tags: "{x}" }),
+      );
+      // One refusal per role switch: a failed statement makes node-postgres
+      // discard its pooled connection, and the next statement would run on a
+      // fresh one as the harness user, not as the app role.
+      for (const statement of [
+        "SELECT count(*) FROM sync.mirror_outbox",
+        "INSERT INTO sync.mirror_outbox (ns, doc_id, field_group, xid) VALUES ('x.y', 'd', 'g', pg_current_xact_id())",
+        "SELECT count(*) FROM sync.ownership",
+        "UPDATE sync.ownership SET owner = 'mongo'",
+      ]) {
+        await asRole(h.sql, h.roles.app, () => rejectsWith(h.sql.query(statement), "42501"));
+      }
 
       assert.deepEqual(await keysOf(h.sql), [`${ID_A}/profile`]);
       // The AFTER trigger changed nothing in the row it saw.
