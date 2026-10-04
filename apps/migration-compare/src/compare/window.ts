@@ -9,9 +9,18 @@
 // a document:
 //   - 'i' gives present(o), keyed by o._id;
 //   - 'u' keyed by o2._id gives present(o) when o is a whole replacement (no
-//     '$'-prefixed top-level name, so no $v either) and unresolved otherwise:
-//     a $v:2 delta needs the pre-image and a replay, which the compare does
-//     not do;
+//     '$'-prefixed top-level name, so no $v either), with its _id moved to
+//     the front as mongod stores it (idFirst; probed on 8.0.28: a pipeline
+//     update that reorders _id logs it where the pipeline put it). Otherwise
+//     o is a delta, replayed exactly (packages/data-model/src/oplog/
+//     v2-delta.ts) onto the document the window already holds for the key,
+//     in log order, so a delta after an in-window insert, replacement or
+//     replayed delta is present. Its base must be the window's own: with
+//     none, or an unresolved or absent one, the base would be the dumped
+//     document, which mongodump read at an unknown point of the window, so
+//     the key stays unresolved. A delta the applier refuses, or whose result
+//     does not keep the entry's key, is unresolved as well. Deltas are
+//     counted value-free: seen, applied, without a pre-image and refused;
 //   - 'd' gives absent;
 //   - the nested ops of an applyOps command apply in array order with the
 //     parent's ts;
@@ -59,6 +68,11 @@ import {
   walkDocument,
   type BsonElement,
 } from "../../../../packages/data-model/src/bson-walk.ts";
+import {
+  applyV2Delta,
+  idFirst,
+  V2DeltaError,
+} from "../../../../packages/data-model/src/oplog/v2-delta.ts";
 import { isUserDatabase, SYSTEM_DATABASES } from "./database.ts";
 import { documentKeyOf, keyHex } from "./key.ts";
 
@@ -89,6 +103,18 @@ export interface WindowIndex {
   readonly lastTs: OplogTs | null;
   /** True when a document could not be retained within maxRetainedBytes. */
   readonly overflow: boolean;
+  /** In-scope update entries whose o is a delta, not a whole document. */
+  readonly deltas: number;
+  /** Deltas replayed exactly onto the document the window held. */
+  readonly deltasApplied: number;
+  /** Deltas whose key the window held no document for: the base is the dump. */
+  readonly deltasWithoutPreImage: number;
+  /**
+   * Deltas the applier refused, or whose result lost the entry's key. The
+   * rest of `deltas` belong to transactions the window could not commit, or
+   * were dropped past maxRetainedBytes before their commit.
+   */
+  readonly deltasRefused: number;
   readonly retainedBytes: number;
   /** Namespace, then keyHex, to the last write. */
   readonly touched: ReadonlyMap<string, ReadonlyMap<string, WindowTouch>>;
@@ -173,12 +199,21 @@ const isUserNamespace = (ns: string): boolean => {
   );
 };
 
-interface Retained extends WindowTouch {
+/**
+ * What a write leaves: a WindowState, or a delta whose `doc` is its `o`
+ * until it is replayed onto the key's previous state.
+ */
+type WriteState = WindowState | "delta";
+
+interface Retained<S extends WriteState = WindowState> {
+  readonly key: Uint8Array;
+  readonly state: S;
+  readonly doc: Uint8Array | null;
   readonly cost: number;
 }
 
 /** One write of a staged transaction chunk, in log order. */
-interface Staged extends Retained {
+interface Staged extends Retained<WriteState> {
   readonly ns: string;
 }
 
@@ -193,7 +228,7 @@ interface OpenTransaction {
 type Sink = (
   ns: string,
   key: Uint8Array,
-  state: WindowState,
+  state: WriteState,
   doc: Uint8Array | null,
 ) => void;
 
@@ -272,6 +307,7 @@ export function windowIndexer(
   const inScope = (ns: string): boolean =>
     isUserNamespace(ns) && databaseInScope(dbOf(ns));
   const touched = new Map<string, Map<string, Retained>>();
+  const deltaCounts = { seen: 0, applied: 0, withoutPreImage: 0, refused: 0 };
   const unresolvedNamespaces = new Set<string>();
   const unresolvedDatabases = new Set<string>();
   const open = new Map<string, OpenTransaction>();
@@ -282,11 +318,11 @@ export function windowIndexer(
   let brokenTransactions = 0;
 
   /** The write as retained: past the bound a document is dropped. */
-  const retain = (
+  const retain = <S extends WriteState>(
     key: Uint8Array,
-    state: WindowState,
+    state: S,
     doc: Uint8Array | null,
-  ): Retained => {
+  ): Retained<S | "unresolved"> => {
     const cost = key.length + (doc?.length ?? 0);
     if (retainedBytes + cost > maxRetainedBytes) {
       // Past the bound the document is not kept, so it cannot be compared.
@@ -300,6 +336,38 @@ export function windowIndexer(
     return { key, state, doc, cost };
   };
 
+  /**
+   * A delta's result: the post-image of the key's previous state when the
+   * window holds that document and the applier replays the delta exactly
+   * with the key intact; unresolved otherwise. The delta is never guessed.
+   */
+  const replay = (
+    hex: string,
+    previous: Retained | undefined,
+    o: Uint8Array,
+  ): { state: WindowState; doc: Uint8Array | null } => {
+    const unresolved = { state: "unresolved" as const, doc: null };
+    if (previous?.state !== "present" || previous.doc === null) {
+      deltaCounts.withoutPreImage += 1;
+      return unresolved;
+    }
+    let post: Uint8Array;
+    try {
+      post = applyV2Delta(previous.doc, o);
+    } catch (error) {
+      if (!(error instanceof V2DeltaError)) throw error;
+      deltaCounts.refused += 1;
+      return unresolved;
+    }
+    const postKey = documentKeyOf(post);
+    if (postKey === null || keyHex(postKey) !== hex) {
+      deltaCounts.refused += 1;
+      return unresolved;
+    }
+    deltaCounts.applied += 1;
+    return { state: "present", doc: post };
+  };
+
   const set: Sink = (ns, key, state, doc) => {
     let byKey = touched.get(ns);
     if (byKey === undefined) {
@@ -308,8 +376,10 @@ export function windowIndexer(
     }
     const hex = keyHex(key);
     const previous = byKey.get(hex);
+    const write =
+      state === "delta" ? replay(hex, previous, doc!) : { state, doc };
     if (previous !== undefined) retainedBytes -= previous.cost;
-    byKey.set(hex, retain(key, state, doc));
+    byKey.set(hex, retain(key, write.state, write.doc));
   };
 
   const stageInto =
@@ -451,8 +521,22 @@ export function windowIndexer(
       const replacement = walkDocument(o).every(
         (el) => o[el.nameStart] !== DOLLAR,
       );
-      if (unfinished || !replacement) sink(ns, key, "unresolved", null);
-      else sink(ns, key, "present", o.slice());
+      if (!replacement) deltaCounts.seen += 1;
+      if (unfinished) {
+        sink(ns, key, "unresolved", null);
+      } else if (!replacement) {
+        // Replayed when it reaches the index: at once, or at its commit.
+        sink(ns, key, "delta", o.slice());
+      } else {
+        // As stored: _id first. One without the entry's key is not exact.
+        const stored = idFirst(o);
+        const storedKey = stored === null ? null : documentKeyOf(stored);
+        if (storedKey === null || keyHex(storedKey) !== keyHex(key)) {
+          sink(ns, key, "unresolved", null);
+        } else {
+          sink(ns, key, "present", stored!.slice());
+        }
+      }
     } else {
       const key = keyOrFail(o);
       sink(ns, key, unfinished ? "unresolved" : "absent", null);
@@ -559,6 +643,10 @@ export function windowIndexer(
         openTransactions,
         lastTs,
         overflow,
+        deltas: deltaCounts.seen,
+        deltasApplied: deltaCounts.applied,
+        deltasWithoutPreImage: deltaCounts.withoutPreImage,
+        deltasRefused: deltaCounts.refused,
         retainedBytes,
         touched: out,
         unresolvedNamespaces: namespaces,
