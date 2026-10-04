@@ -24,8 +24,9 @@
 //   whose reader holds only SELECT on it, and the binder reads the primary
 //   key there. REFERENCES reads and writes nothing; it lets its holder add a
 //   foreign key to the table from a table the holder owns, and bridge_rw
-//   owns no table, may create none, and a temporary table cannot reference a
-//   permanent one. With every group Mongo-owned this is the shape of the
+//   owns no table, holds CREATE on no schema (roles.sql, and the #3020
+//   fixture below), and a temporary table cannot reference a permanent one.
+//   With every group Mongo-owned this is the shape of the
 //   #3020 least-privilege fixture (test/support/bridge-rw-grants.sql, #3233),
 //   which proves the forward run on it: _migrated_at and _row_hash belong to
 //   the loader and the compare, not the bridge. _null_present holds every
