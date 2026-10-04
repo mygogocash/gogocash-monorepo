@@ -1,8 +1,11 @@
 import {
   MAINTENANCE_ERROR_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
   SOLANA_WITHDRAW_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
+  isMissingOrderTrackedStatus,
 } from '@gogocash/contracts';
 import {
   ArgumentsHost,
@@ -134,6 +137,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,
+  // Repeat missing-order claims (#3094): the app words the refusal from the
+  // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
+  // `tracked_status` that alone rides with it. Nothing else passes.
+  ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
   // branch on these codes. Each code also carries the validated extras its
   // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only
@@ -328,6 +335,14 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         )
           ? (body as { remediation: string }).remediation
           : undefined;
+      // #3094: pending | approved | rejected, and only on the one code.
+      const rawTrackedStatus = (body as { tracked_status?: unknown })
+        .tracked_status;
+      const trackedStatus =
+        code === MISSING_ORDER_ALREADY_TRACKED_CODE &&
+        isMissingOrderTrackedStatus(rawTrackedStatus)
+          ? rawTrackedStatus
+          : undefined;
       // Solana rail: only the extras the code's contract row lists, each
       // validated; empty for every other code.
       const solanaExtras = solanaWithdrawErrorExtras(code, body);
@@ -339,6 +354,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
           : {}),
         ...(bucket ? { bucket } : {}),
         ...(remediation ? { remediation } : {}),
+        ...(trackedStatus ? { tracked_status: trackedStatus } : {}),
         ...solanaExtras,
       };
     })();
