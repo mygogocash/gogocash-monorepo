@@ -35,7 +35,7 @@ export interface ClaimFailedTap {
 }
 
 /** At most this many distinct failure codes travel to admin. */
-export const MAX_FAILURE_CODES = 3;
+const MAX_FAILURE_CODES = 3;
 
 /** A code reaches admin only when it is a plain machine token, never text. */
 const SAFE_FAILURE_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
