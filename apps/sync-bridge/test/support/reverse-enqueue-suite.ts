@@ -20,6 +20,7 @@ import { createApplier } from "../../src/apply/applier.ts";
 import {
   installEnqueueTriggers,
   MIRROR_METADATA_COLUMNS,
+  MirrorSpecError,
   readTableColumns,
   type MirrorSpec,
 } from "../../src/reverse/enqueue-trigger.ts";
@@ -560,6 +561,58 @@ export function reverseEnqueueSuite(makeSql: MakeReverseSql, label: string): voi
         ),
         "23505",
       );
+    });
+  });
+
+  test(`${label}: a column added after the install is captured as every PG-owned group, never silently missed`, async () => {
+    await withDb(makeSql, async (h) => {
+      await prepare(h);
+      await insertAccount(h.sql, ID_A, { tier: "gold", displayName: "Synthetic A" });
+      await h.sql.query(
+        `INSERT INTO app.accounts__links (parent_id, ordinal, url) VALUES ('${ID_A}', 0, 'https://example.invalid/a')`,
+      );
+      await own(h.sql, { core: "mongo", profile: "pg", links: "pg" });
+      // Both functions run once before the DDL, so a session's cached copy
+      // has to follow the table's new shape.
+      await setAccount(h.sql, ID_A, `"displayName" = 'before the DDL'`);
+      await h.sql.query("UPDATE app.accounts__links SET url = 'https://example.invalid/a1'");
+      await clearOutbox(h.sql);
+
+      // DDL without re-running the install: no group names these columns.
+      await h.sql.query("ALTER TABLE app.accounts ADD COLUMN nickname text");
+      await h.sql.query("ALTER TABLE app.accounts__links ADD COLUMN title text");
+
+      // A change to the new parent column alone cannot be attributed.
+      await setAccount(h.sql, ID_A, "nickname = 'synthetic nickname'");
+      assert.deepEqual(await keysOf(h.sql), [`${ID_A}/links`, `${ID_A}/profile`]);
+
+      // A child table belongs whole to one group, new columns included.
+      await clearOutbox(h.sql);
+      await h.sql.query("UPDATE app.accounts__links SET title = 'synthetic title'");
+      assert.deepEqual(await keysOf(h.sql), [`${ID_A}/links`]);
+
+      // A new document whose only PG-side value outside core is in the new column.
+      await clearOutbox(h.sql);
+      await insertAccount(h.sql, ID_B, { nickname: "synthetic nickname b" });
+      assert.deepEqual(await keysOf(h.sql), [`${ID_B}/links`, `${ID_B}/profile`]);
+
+      // Rewrites of the same bytes and metadata-only writes still enqueue nothing.
+      await clearOutbox(h.sql);
+      await insertAccount(h.sql, ID_C, { tier: "silver" });
+      await setAccount(h.sql, ID_A, `nickname = nickname, _src_ts = 7, _row_hash = '\\x02'::bytea`);
+      await h.sql.query("UPDATE app.accounts__links SET title = title, _extra_ejson = _extra_ejson");
+      assert.deepEqual(await outboxOf(h.sql), []);
+
+      // Re-running the install fails loudly until the spec assigns the column.
+      await assert.rejects(
+        installEnqueueTriggers(h.sql, ACCOUNTS_SPEC),
+        (error: unknown) => error instanceof MirrorSpecError && error.code === "column-unassigned",
+      );
+
+      // A dropped column the function names fails the write rather than
+      // capturing less (undefined_column).
+      await h.sql.query("ALTER TABLE app.accounts DROP COLUMN _row_hash");
+      await rejectsWith(setAccount(h.sql, ID_A, `"displayName" = 'after the drop'`), "42703");
     });
   });
 

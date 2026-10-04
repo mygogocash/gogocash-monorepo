@@ -19,6 +19,13 @@
 //   column, or a field listed in _null_present). DELETE enqueues every
 //   PG-owned group. A child-table row enqueues its parent's group, for the
 //   old parent and the new one.
+// - A column added after the install (DDL without a re-run) belongs to no
+//   group, so an UPDATE that changes it, or an INSERT that gives it a value,
+//   enqueues every PG-owned group: over-capture, never a silent miss. A child
+//   row's diff covers every column but its install-time metadata. A dropped
+//   or renamed column the function names fails an INSERT or UPDATE (42703)
+//   while the namespace has a PG-owned group. Re-running the install
+//   re-checks the spec.
 // - The functions are SECURITY DEFINER with search_path pinned to
 //   pg_catalog, pg_temp, so writers need no privilege on sync.* (plan §4.2),
 //   and a writer's own search_path cannot redirect them. They run no dynamic
@@ -29,8 +36,8 @@
 //
 // The spec is checked before any SQL is written, and a bad one throws a
 // MirrorSpecError: every column of the parent table must belong to exactly
-// one group unless it is metadata, so a column cannot silently fall outside
-// capture. Errors name the rule and identifiers only, never a value.
+// one group unless it is metadata, so no column is outside capture at
+// install time. Errors name the rule and identifiers only, never a value.
 
 import { createHash } from "node:crypto";
 
@@ -158,8 +165,8 @@ interface CheckedChild {
   readonly table: string;
   readonly group: string;
   readonly parentColumn: string;
-  /** Every column the diff compares: all but the metadata columns. */
-  readonly compared: readonly string[];
+  /** The metadata columns the child table had at install time: the only ones its diff ignores. */
+  readonly metadata: readonly string[];
 }
 
 interface CheckedSpec {
@@ -167,6 +174,8 @@ interface CheckedSpec {
   readonly schema: string;
   readonly table: string;
   readonly idColumn: string;
+  /** Every column of the parent table at install time, metadata included. */
+  readonly parentColumns: readonly string[];
   readonly groups: readonly CheckedGroup[];
   readonly hasNullPresent: boolean;
   readonly children: readonly CheckedChild[];
@@ -247,7 +256,7 @@ function check(spec: MirrorSpec, columns: TableColumns): CheckedSpec {
       table: child.table,
       group: child.group,
       parentColumn,
-      compared: childColumns.filter((column) => !MIRROR_METADATA_COLUMNS.includes(column)),
+      metadata: childColumns.filter((column) => MIRROR_METADATA_COLUMNS.includes(column)),
     };
   });
 
@@ -256,6 +265,7 @@ function check(spec: MirrorSpec, columns: TableColumns): CheckedSpec {
     schema: spec.schema,
     table: spec.table,
     idColumn,
+    parentColumns: [...parent],
     groups: spec.groups.map((group) => ({
       name: group.name,
       columns: [...group.columns],
@@ -298,6 +308,17 @@ function holdsValue(columns: readonly string[]): string {
 const imageChanged = (columns: readonly string[]) => [
   "    v_cand := OLD;",
   ...columns.map((column) => `    v_cand.${quoteIdent(column)} := NEW.${quoteIdent(column)};`),
+];
+
+/**
+ * v_rest: `base` with every install-time column taken from NEW. It differs
+ * from NEW, by image, exactly when a column the install did not see (one
+ * added since) differs from `base`. Such a change belongs to no group, so the
+ * caller enqueues every PG-owned group: over-capture, never under-capture.
+ */
+const outsideChanged = (base: "OLD" | "NULL", columns: readonly string[], indent: string) => [
+  `${indent}v_rest := ${base};`,
+  ...columns.map((column) => `${indent}v_rest.${quoteIdent(column)} := NEW.${quoteIdent(column)};`),
 ];
 
 function parentFunction(spec: CheckedSpec, name: string): string {
@@ -348,12 +369,16 @@ function parentFunction(spec: CheckedSpec, name: string): string {
     "DECLARE",
     "  v_owned text[];",
     `  v_cand ${relation(spec.schema, spec.table)}%ROWTYPE;`,
+    `  v_rest ${relation(spec.schema, spec.table)}%ROWTYPE;`,
     "BEGIN",
     `  SELECT coalesce(array_agg(o.field_group), ARRAY[]::text[]) INTO v_owned FROM sync.ownership o WHERE o.ns = ${literal(ns)} AND o.owner = 'pg';`,
     "  IF cardinality(v_owned) = 0 THEN RETURN NULL; END IF;",
     "  IF TG_OP = 'INSERT' THEN",
     ...onInsert,
     ...unclaimedOnInsert,
+    // A value in a column added after the install belongs to no group.
+    ...outsideChanged("NULL", spec.parentColumns, "    "),
+    `    IF v_rest OPERATOR(pg_catalog.*<>) NEW THEN ${enqueueOwned(ns, newDoc, groupNames)} END IF;`,
     "    RETURN NULL;",
     "  END IF;",
     "  IF TG_OP = 'DELETE' THEN",
@@ -363,6 +388,12 @@ function parentFunction(spec: CheckedSpec, name: string): string {
     // A changed key is a different document: both keys, every PG-owned group.
     `  IF ${oldDoc} IS DISTINCT FROM ${newDoc} THEN`,
     `    ${enqueueOwned(ns, oldDoc, groupNames)}`,
+    `    ${enqueueOwned(ns, newDoc, groupNames)}`,
+    "    RETURN NULL;",
+    "  END IF;",
+    // A column added after the install: a change to it belongs to no group.
+    ...outsideChanged("OLD", spec.parentColumns, "  "),
+    `  IF v_rest OPERATOR(pg_catalog.*<>) NEW THEN`,
     `    ${enqueueOwned(ns, newDoc, groupNames)}`,
     "    RETURN NULL;",
     "  END IF;",
@@ -382,8 +413,11 @@ function childFunction(spec: CheckedSpec, child: CheckedChild, name: string): st
     `  v_cand ${relation(spec.schema, child.table)}%ROWTYPE;`,
     "BEGIN",
     `  IF NOT EXISTS (SELECT 1 FROM sync.ownership o WHERE o.ns = ${literal(ns)} AND o.field_group = ${literal(child.group)} AND o.owner = 'pg') THEN RETURN NULL; END IF;`,
+    // The row belongs whole to one group: NEW with the install-time metadata
+    // taken from OLD, so a column added since is part of the diff.
     "  IF TG_OP = 'UPDATE' THEN",
-    ...imageChanged(child.compared),
+    "    v_cand := NEW;",
+    ...child.metadata.map((column) => `    v_cand.${quoteIdent(column)} := OLD.${quoteIdent(column)};`),
     "    IF NOT (v_cand OPERATOR(pg_catalog.*<>) OLD) THEN RETURN NULL; END IF;",
     "  END IF;",
     `  IF TG_OP IN ('UPDATE', 'DELETE') THEN ${enqueue(ns, `OLD.${parent}::text`, child.group)} END IF;`,

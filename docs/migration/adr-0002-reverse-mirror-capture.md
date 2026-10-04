@@ -95,6 +95,7 @@ fires. A flip is therefore one ownership UPDATE with no DDL, which matches
 | DELETE                                 | Every PG-owned group of the row, whether or not it held a value                                              |
 | Child-table INSERT, UPDATE or DELETE   | The parent's group that owns the child table, for the old parent and the new one, when the row changed       |
 | `_null_present` change no group claims | Every PG-owned group                                                                                         |
+| Column added after the install         | Every PG-owned group, when an UPDATE changes the column or an INSERT gives it a value                        |
 
 **Byte-exact diff.** A group's columns are compared by their stored image
 (the record image operator `*<>`, on OLD with the group's columns taken from
@@ -112,6 +113,27 @@ bridge's bookkeeping) and `_ttl_expires_at` (derived from a date field) are
 never part of a diff. The emitter's `_extra_ejson` and `_extra` carry source
 data, so a spec assigns them to a group like any other column.
 
+**Columns added after the install.** The generator fixes each group's columns
+when it writes the SQL, and it runs no dynamic SQL, so a column added later
+(DDL without re-running the install) is in no group. It is still inside
+capture:
+
+- On the parent table, the function builds the row with every install-time
+  column taken from `NEW` and every other column taken from `OLD` (from NULL
+  on INSERT), and compares it with `NEW` by image. A difference can only come
+  from a column the install did not see. Such a change cannot be attributed
+  to a group, so it enqueues every PG-owned group: an extra reverse write,
+  never a lost one.
+- A child-table row belongs whole to one group, so its diff covers every
+  column except the metadata columns it had at install time. A new column is
+  part of the diff without any change to the function.
+- A dropped or renamed column that the function names makes an INSERT or
+  UPDATE fail with `undefined_column` (42703) while the namespace has a
+  PG-owned group. The write is refused rather than captured short.
+
+Re-running the install re-checks the spec, and refuses it until the new
+column is assigned to a group.
+
 ### Specs fail closed
 
 The generator takes one spec per namespace (parent table, groups with their
@@ -121,9 +143,9 @@ any SQL. It refuses:
 
 - an unknown column, a column in two groups, a metadata column or
   `_null_present` listed in a group;
-- a parent column that belongs to no group, so a column added later cannot
-  silently fall outside capture (any DDL on a mirrored table must re-run the
-  install, which re-checks);
+- a parent column that belongs to no group (any DDL on a mirrored table must
+  re-run the install, which re-checks; until then a column added later is
+  captured as every PG-owned group, see above);
 - an empty group, a duplicate or badly shaped group name, a malformed
   namespace, an id column outside every group;
 - a presence name in two groups, an empty one, one holding a quote, a
@@ -170,6 +192,10 @@ Errors carry the rule and identifiers only.
   commits.
 - **Ownership rows for groups no spec defines** are ignored by the triggers.
   The planners (V6) must check that every ownership row names a spec group.
+- **DDL between installs.** A column added after the install over-captures
+  every PG-owned group until the install is re-run, and a dropped or renamed
+  column fails INSERTs and UPDATEs. The flip planner (V6) should compare each mirrored
+  table's live columns with the spec before a flip, so neither state lasts.
 
 ## Reconciliation with the plan
 
@@ -191,6 +217,7 @@ Errors carry the rule and identifiers only.
 | Unclaimed `_null_present` name | Every PG-owned group                                                       | Ignore it, or reject the write | An extra reverse write is safe; ignoring loses a change, and rejecting fails app writes                                                                    |
 | Rollback step 3                | Triggers stay enabled; capture stops at the ownership flip (step 5)        | DISABLE the triggers at step 3 | A write in the fenced window stays visible instead of escaping capture                                                                                     |
 | TRUNCATE                       | Refused while the namespace has a PG-owned group                           | Allowed                        | It would empty a PG-owned table without capture                                                                                                            |
+| Column added after the install | Every PG-owned group, when the column changes or gets a value              | Refuse the write until re-run  | An extra reverse write is safe; refusing fails app writes for DDL that may be harmless                                                                     |
 | Metadata columns               | `_src_ts`, `_image_source`, `_migrated_at`, `_row_hash`, `_ttl_expires_at` | Only `_src_ts` and `_row_hash` | The other three are also bridge bookkeeping or derived, and a diff on them would enqueue writes that change nothing in Mongo                               |
 | Function owner                 | The installing role                                                        | A dedicated NOLOGIN owner role | Production needs a role holding only INSERT on the outbox and SELECT on ownership; it lands with the bridge roles (#3015, G2)                              |
 
@@ -198,7 +225,9 @@ Errors carry the rule and identifiers only.
 
 - **Cost per write.** Every write to a mirrored table pays one primary-key
   lookup in `sync.ownership`, PG-owned or not. A table with no PG-owned group
-  returns right after it. Forward-apply bursts (the 1.4M `updateMany` case in
+  returns right after it. While a group is PG-owned, a parent-table INSERT or
+  UPDATE also pays one field assignment per column for the
+  added-column check. Forward-apply bursts (the 1.4M `updateMany` case in
   [§14.2](./zero-loss-plan.md#142-conformance-and-chaos)) pay it per row, so
   the S5 soak and D4-P should measure it.
 - **Install locks.** CREATE TRIGGER and ENABLE ALWAYS take a SHARE ROW
@@ -245,7 +274,14 @@ Errors carry the rule and identifiers only.
 - the outbox and ownership columns are exactly the ones above, and the schema
   and triggers install twice without duplicating capture;
 - a whole-table group of 150 columns captures (Postgres passes at most 100
-  arguments to a function, and the D1 draft has tables of up to 176 columns).
+  arguments to a function, and the D1 draft has tables of up to 176 columns);
+- a column added after the install, with the functions already run in the
+  session, is captured: an UPDATE of only that column enqueues every PG-owned
+  group, an UPDATE of a new child column enqueues the child's group, and an
+  INSERT with a value only there enqueues every PG-owned group. Same-byte and
+  metadata-only writes still enqueue nothing, the re-install refuses the spec
+  (`column-unassigned`), and a dropped metadata column fails the write
+  (42703).
 
 The generator's fail-closed checks have their own tests in
 `test/reverse-enqueue.test.ts`. The same suite, run against a stub of the
