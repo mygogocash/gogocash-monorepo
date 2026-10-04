@@ -150,6 +150,8 @@ const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const CAPTURE_PROBES = '.depot/workflows/capture-probes.yml';
 const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
+// ops-run's rs0 tier and image smoke (#3042 S9).
+const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
@@ -188,6 +190,7 @@ const ACTIVE_DEPOT = [
   DRILL,
   CAPTURE_PROBES,
   SYNC_BRIDGE_CONFORMANCE,
+  OPS_RUN_RS0,
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
@@ -1022,6 +1025,250 @@ test('the archive reader rs0 tier runs in its own lean, secret-free Depot workfl
     /^\| `archive-reader-rs0\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
     'the workflows README must list the archive reader rs0 workflow, its trigger and that it has no secrets',
   );
+});
+
+test('the ops-run rs0 tier and image smoke run in their own lean, secret-free Depot workflow (#3042 S9)', () => {
+  // ops-run's rs0 suites need a replica set and its image needs a Docker
+  // engine, which ci.yml may never run, so both get one workflow, built like
+  // archive-reader-rs0.yml. It gates PRs that touch the workspace or the
+  // repository files the image copies or runs, and can be dispatched; it has
+  // no schedule. The image is built on the runner and never pushed. The only
+  // token the workflow sees is the automatic read-only workflow token, and
+  // only in the provenance step.
+  const raw = read(OPS_RUN_RS0);
+  const w = stripComments(raw);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the ops-run rs0 workflow triggers on a PR and on dispatch only',
+  );
+  assert.deepEqual(
+    [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]),
+    [
+      'apps/ops-run/**',
+      'scripts/check-migration-ledger.mjs',
+      'scripts/check-hidden-code.mjs',
+      'scripts/migration/install-closure.mjs',
+      'scripts/migration/lib/install-closure.mjs',
+      OPS_RUN_RS0,
+      'package-lock.json',
+      '.npmrc',
+      E2E_COMPOSE,
+    ],
+    'the workflow runs on a PR touching the workspace, a file the image copies or runs, itself, the install inputs or the mongo pin',
+  );
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the ops-run rs0 workflow has no schedule and no push trigger');
+
+  // Every permissions block, top-level or job-level, is exactly contents: read.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(permissionBlocks.some((block) => block.indent === 0), 'the workflow declares top-level permissions');
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'the ops-run rs0 workflow must not receive a secret');
+
+  // One job, sized and bounded like the other conformance workflows.
+  const job = jobBlock(w, 'rs0');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*20\s*$/m);
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['rs0'],
+    'the ops-run rs0 workflow has exactly one job',
+  );
+
+  // Only the two pinned actions run. Checkout keeps no token, and setup-node
+  // restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const ref of uses) assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+  const chunks = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const usingAction = (action) => chunks.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(usingAction('checkout').length, 1);
+  assert.match(usingAction('checkout')[0], /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+  assert.equal(usingAction('setup-node').length, 1);
+  assert.match(usingAction('setup-node')[0], /^\s+package-manager-cache:\s*false\s*$/m);
+  assert.match(usingAction('setup-node')[0], /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  assert.doesNotMatch(usingAction('setup-node')[0], /^\s+cache(?:-dependency-path)?:/m);
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+  assert.doesNotMatch(w, /continue-on-error/, 'no step may be advisory');
+
+  // The automatic token reaches exactly one place: the provenance step's env.
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  const steps = workflowSteps(raw);
+  const named = (name) => {
+    const step = steps.find((s) => s.name === name);
+    assert.ok(step, `missing step: ${name}`);
+    return step;
+  };
+  const provenance = named('Verify lane commit provenance').text;
+  assert.match(provenance, /^\s+GH_TOKEN:\s*\$\{\{ github\.token \}\}\s*$/m);
+  assert.match(provenance, /^\s+PROVENANCE_EVENT:\s*\$\{\{ github\.event_name \}\}\s*$/m);
+  assert.match(provenance, /^\s+run:\s*node scripts\/check-commit-provenance\.mjs\s*$/m);
+
+  // The tier needs only the ops-run closure (mongodb), installed with no
+  // lifecycle scripts and proved by the shared install-closure CLI.
+  assertInstallClosureStep(raw, 'Install only the ops-run dependency closure', ['@gogocash/ops-run']);
+
+  // Hidden code first, then provenance, the npm pin, the install, the
+  // replica set, the tier, the image build, the smoke and the cleanup.
+  const order = [
+    'Hidden code (before anything executes)',
+    'Verify lane commit provenance',
+    'Use repository npm version',
+    'Install only the ops-run dependency closure',
+    'Pull the pinned image',
+    'Start mongod 8.0.28 as replica set rs0',
+    'Wait for mongod and initiate rs0',
+    'ops-run rs0 tier',
+    'Build the ops-run image (no push, no registry login)',
+    'Smoke the image through the ops-run wrapper',
+    'Remove the containers and their volumes',
+  ];
+  assert.deepEqual(steps.map((s) => s.name), order, 'the steps run in this order, with nothing in between');
+  assert.match(named(order[0]).text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
+
+  // Every Mongo image is the docker-compose.e2e.yml pin.
+  const MONGO_IMAGE = 'mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd';
+  assert.equal(/image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1], MONGO_IMAGE);
+  const mongoImages = [...w.matchAll(/\bmongo:[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(mongoImages.length > 0);
+  for (const image of mongoImages) assert.equal(image, MONGO_IMAGE, `${image} must be the docker-compose.e2e.yml pin`);
+
+  // mongod listens on the runner's loopback only, as the single-member
+  // replica set rs0, with the server settings the rs0 suites need: test
+  // commands for the oplog-window fail point, and a 1 s TTL monitor pass for
+  // the GoGoTrack suites.
+  const publishes = [...w.matchAll(/(?:^|\s)(?:-p|--publish)[ =](\S+)/g)].map((match) => match[1]);
+  assert.deepEqual(publishes, ['127.0.0.1:27017:27017'], 'exactly one published port, on loopback');
+  assert.ok(
+    censusStepScript(raw, 'Start mongod 8.0.28 as replica set rs0').includes(
+      `docker run -d --name ops-run-rs0-mongo --publish 127.0.0.1:27017:27017 ${MONGO_IMAGE} --replSet rs0 --bind_ip_all --setParameter enableTestCommands=1 --setParameter ttlMonitorSleepSecs=1\n`,
+    ),
+  );
+  const initiate = censusStepScript(raw, 'Wait for mongod and initiate rs0');
+  assert.match(initiate, /rs\.initiate\(\{_id: 'rs0', members: \[\{_id: 0, host: '127\.0\.0\.1:27017'\}\]\}\)/);
+  assert.match(initiate, /db\.hello\(\)\.isWritablePrimary/);
+  assert.match(initiate, /::error::/);
+
+  // The tier runs against the replica set, and it cannot pass by skipping
+  // (OPS_RUN_REQUIRE_MONGO) or by being made conditional.
+  const tier = named('ops-run rs0 tier').text;
+  assert.match(tier, /^ {10}OPS_RUN_TEST_MONGO_URI: "mongodb:\/\/127\.0\.0\.1:27017\/\?replicaSet=rs0"$/m);
+  assert.match(tier, /^ {10}OPS_RUN_REQUIRE_MONGO: "1"$/m);
+  assert.match(tier, /^ {8}run: npm run test:rs0 -w @gogocash\/ops-run$/m, 'the tier command is the whole run');
+  assert.doesNotMatch(tier, /^\s+if:/m, 'the tier step must not be conditional');
+
+  // The image is built on the runner from this commit and never leaves it.
+  const buildStep = named('Build the ops-run image (no push, no registry login)').text;
+  assert.match(buildStep, /^ {10}OPS_RUN_IMAGE_SHA: \$\{\{ github\.sha \}\}$/m);
+  assert.deepEqual(
+    stripComments(censusStepScript(raw, 'Build the ops-run image (no push, no registry login)')).split('\n').map((l) => l.trim()).filter(Boolean),
+    ['set -euo pipefail', 'docker build --file apps/ops-run/Dockerfile --build-arg OPS_RUN_IMAGE_SHA --tag ops-run-rs0:smoke .'],
+  );
+  assert.doesNotMatch(w, /docker (?:push|login)|\bbuildx\b|--push\b|depot (?:build|bake)|ghcr\.io/i, 'the image is never pushed');
+
+  // The smoke runs the image through the wrapper only: a dry-run that binds
+  // the baked build id, the same digest with NODE_OPTIONS and a spoofed
+  // OPS_RUN_IMAGE_SHA in the container environment, an apply refused by G4
+  // (exit 4) that writes nothing, a non-root user and an idle main process
+  // that exits 0 on SIGTERM.
+  assert.match(named('Smoke the image through the ops-run wrapper').text, /^ {10}EXPECTED_IMAGE_SHA: \$\{\{ github\.sha \}\}$/m);
+  const smoke = censusStepScript(raw, 'Smoke the image through the ops-run wrapper');
+  const smokeCode = stripComments(smoke);
+  assert.match(smokeCode, /^set -euo pipefail$/m);
+  const runs = smokeCode.split('\n').filter((line) => /\bdocker run\b/.test(line));
+  assert.ok(runs.length >= 5);
+  for (const line of runs) {
+    assert.doesNotMatch(line, /(?:^|\s)(?:-p|--publish)\b/, 'the image publishes no port');
+    assert.doesNotMatch(line, /OPS_RUN_MONGO_URI=/, 'the connection string is passed by name, never as a value on a command line');
+  }
+  assert.doesNotMatch(smokeCode, /ops-run-rs0:smoke node\b|bin\/ops-run\.ts/, 'the smoke runs the wrapper, never node directly');
+  assert.match(smokeCode, /docker exec ops-run-rs0-mongo mongosh --quiet --eval "db\.getSiblingDB\('ops_run_smoke'\)\.synthetic\.insertOne\(\{ n: 1 \}\)\.acknowledged"/);
+  assert.match(smokeCode, /docker run --rm --network host --env OPS_RUN_MONGO_URI ops-run-rs0:smoke ops-run images-on --environment preview\)"/);
+  assert.match(smokeCode, /grep -qx "image_sha: \$EXPECTED_IMAGE_SHA"/);
+  assert.match(smokeCode, /--env NODE_OPTIONS=--require=\/nonexistent\/preload\.cjs/);
+  assert.match(smokeCode, /--env OPS_RUN_IMAGE_SHA=0{40}/);
+  assert.match(smokeCode, /ops-run images-on --apply --operator rs0-smoke --environment preview --confirm-plan-digest "\$digest"/);
+  assert.match(smokeCode, /\[ "\$code" -eq 4 \]/);
+  assert.match(smokeCode, /changeStreamPreAndPostImages/);
+  assert.match(smokeCode, /docker run --rm ops-run-rs0:smoke id -u\)" = "10001"/);
+  assert.match(smokeCode, /docker run -d --name ops-run-rs0-idle ops-run-rs0:smoke\n/);
+  assert.match(smokeCode, /docker stop --time 10 ops-run-rs0-idle/);
+  assert.match(smokeCode, /\{\{\.State\.ExitCode\}\}' ops-run-rs0-idle\)" = "0"/);
+  assert.match(smokeCode, />> "\$GITHUB_STEP_SUMMARY"/);
+
+  // The containers and their anonymous volumes go, whatever happened before.
+  const cleanup = named('Remove the containers and their volumes').text;
+  assert.match(cleanup, /^\s+if:\s*always\(\)\s*$/m);
+  assert.match(cleanup, /--filter "name=\^ops-run-rs0-" \| xargs --no-run-if-empty docker rm -f -v/);
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `a workflow expression may only feed env, a name or a group: ${line.trim()}`);
+  }
+
+  // ci.yml stays lean, and pre-push never needs a replica set or Docker.
+  for (const file of [CI, PRE_PUSH]) {
+    assert.ok(!read(file).includes('test:rs0 -w @gogocash/ops-run'), `${file} must not run the ops-run rs0 tier`);
+    assert.ok(!read(file).includes('apps/ops-run/Dockerfile'), `${file} must not build the ops-run image`);
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `ops-run-rs0\.yml` \| PR touching `apps\/ops-run\/\*\*`[^|\n]+\+ manual \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the ops-run rs0 workflow, its trigger and that it has no secrets',
+  );
+});
+
+test('docker-bake.hcl builds ops-run in no group and pushes nowhere (#3042 S9)', () => {
+  // Like migration-loader: only an explicit `depot bake ops-run` builds it,
+  // into the Depot Registry. Publishing a digest-pinned image from a
+  // provenance-checked main commit is the founder's deploy step.
+  const bake = read(DOCKER_BAKE);
+  const block = /^target "ops-run" \{\n([\s\S]*?)^\}/m.exec(bake);
+  assert.ok(block, 'docker-bake.hcl declares target "ops-run"');
+  assert.deepEqual(
+    block[1].split('\n').map((line) => line.trim()).filter(Boolean),
+    [
+      'context    = "."',
+      'dockerfile = "apps/ops-run/Dockerfile"',
+      'platforms  = ["linux/amd64"]',
+      'tags       = ["gogocash-ops-run-depot"]',
+      'args = {',
+      'OPS_RUN_IMAGE_SHA = "${COMMIT_SHA}"',
+      '}',
+    ],
+    'the ops-run target builds one platform into one Depot Registry tag, with the commit as its build id',
+  );
+  for (const group of bake.matchAll(/^group "([^"]+)" \{\n([\s\S]*?)^\}/gm)) {
+    assert.doesNotMatch(group[2], /"ops-run"/, `ops-run must not be in group ${group[1]}`);
+  }
+  const code = bake
+    .replace(block[0], '')
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+  assert.doesNotMatch(code, /ops-run/, 'nothing else names the ops-run target');
+  for (const file of [IMAGES, DOCKER_CACHE]) {
+    assert.doesNotMatch(read(file), /ops-run/, `${file} must not build or publish ops-run`);
+  }
 });
 
 test('the capture-probe analyzers and report run in the delivery suite; the probes do not', () => {

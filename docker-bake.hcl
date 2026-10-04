@@ -148,6 +148,23 @@ target "migration-loader" {
   tags       = ["gogocash-migration-loader-depot"]
 }
 
+# --- ops-run (#3042 S9): a static contract, in no group ---
+# Only an explicit `COMMIT_SHA=<40-hex commit> depot bake ops-run` builds it,
+# into the Depot Registry tag below; it has no GHCR tag and is never published
+# or deployed from here. The Dockerfile refuses an OPS_RUN_IMAGE_SHA that is
+# not 40 hex, so the default COMMIT_SHA fails the build.
+# scripts/ci-workflows.test.mjs pins this block.
+
+target "ops-run" {
+  context    = "."
+  dockerfile = "apps/ops-run/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-ops-run-depot"]
+  args = {
+    OPS_RUN_IMAGE_SHA = "${COMMIT_SHA}"
+  }
+}
+
 # --- preview deploy (GHCR) ---
 
 target "api-preview" {
