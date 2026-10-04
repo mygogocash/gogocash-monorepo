@@ -117,7 +117,14 @@ export async function resumeForward(sql: SqlClient, ns: string, groups: readonly
 /** One event on a namespace that has a field group forward apply does not write. */
 export interface OwnedEvent {
   readonly ns: string;
-  /** The document key as the stream gave it, raw BSON `{ _id }`: what an HMAC is taken over. */
+  /**
+   * The document key as the stream gave it, raw BSON `{ _id }`. V5 names the
+   * document by the echo ledger's docRef (../reverse/echo/ledger.ts
+   * createDocRefHasher), taken over the namespace and the doc_id: the key
+   * column's cell in toPg(model, documentKey).parent, the text the capture
+   * trigger enqueues. Never an HMAC of these bytes, so a lost write and a
+   * stray write of one document carry one reference.
+   */
   readonly documentKey: Uint8Array;
   /** The change's operation; null when the group carried folded documents only. */
   readonly op: ChangeOp | null;
@@ -169,7 +176,10 @@ export interface ForwardSpec {
   /**
    * The codec columns no group lists, by the group that owns them: the
    * extras' group for _extra_bson, the group of the column it is named after
-   * for a -0 flag or a subtype. A draft without them has no such column.
+   * for a -0 flag or a subtype. D1 has carried the codec columns since
+   * #3026, and V1's column-unassigned check makes an installed spec list
+   * every live column, so a name here is one the table lacks, unless the
+   * applier's mirrors differ from the installed trigger spec.
    */
   readonly codecGroup: ReadonlyMap<string, string>;
   /** The declared fields, _id excepted, in layout order. */
