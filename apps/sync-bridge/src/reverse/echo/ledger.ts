@@ -1,0 +1,276 @@
+// The reverse mirror's write ledger (#3016 V4a; plan section 8.1 "Echoes",
+// §8.2 and §11.2): sync.mirror_writes holds one row per (namespace,
+// document, field group) a reverse write covers, with the keyed hash of
+// what it writes (./paths-hash.ts), until the write's echo comes back
+// through the forward stream.
+//
+//   recordIntent  the consumer, as bridge_reverse, before its Mongo write
+//   matchEcho     the forward bridge, as bridge_rw, for a flipped group's event
+//   findLost      rows still unechoed 60 s after they were written, each once
+//   purge         echoed rows, and reported rows older than 1 h (§11.2)
+//
+// - Write-ahead. recordIntent is one INSERT statement on its own, committed
+//   before the Mongo write is sent, so an echo that arrives at once always
+//   finds its row. It never runs inside the consumer's batch transaction,
+//   which commits only after every write is acknowledged.
+// - Which row an echo matches. Among the key's unechoed rows written in the
+//   last 10 minutes, the oldest with an equal hash is the candidate; the
+//   match is the last row of the run of equal hashes that starts there (the
+//   rows up to the next row with another hash), and that row and every
+//   older row for the key are marked echoed. Events for one document arrive
+//   in Mongo's order, so:
+//     - V1, then V2 before V1's echo: V1's echo marks only V1, V2's marks V2;
+//     - A, B, A (a value flapping back within the echo delay): each echo
+//       marks its own write, so the B echo is never left unmatched;
+//     - A, A (a retry or replay of one image): Mongo changes the group's
+//       paths at most once, so the one echo marks both.
+//   A match outside the 10-minute window fails; such a row is still marked
+//   when a newer row of its key matches.
+// - Found once. The lost scan marks lost_at on each row it returns, in the
+//   same statement, so a row is reported once (a scan whose transaction
+//   rolls back reports its rows again). A late echo, inside 10 minutes,
+//   still matches a row that was reported lost.
+// - Never purged unreported. §11.2 deletes a row when it is echoed or after
+//   1 h. An unechoed row older than 1 h goes only once the lost scan has
+//   reported it, so a scan that did not run for an hour (a stopped process)
+//   cannot let a purge remove a lost write before anyone hears of it. In
+//   steady state the scan runs every few seconds and the two rules agree.
+// - Value-free. Rows hold a namespace, a document key, a group name, a
+//   32-byte keyed hash and times, each text column under a CHECK of its
+//   shape, so a document value cannot be stored even by a direct INSERT
+//   (23514). Reports carry the same fields, never the hash. Errors are an
+//   EchoError (a code and a namespace) or the adapter's SqlError (a SQLSTATE).
+//
+// Grants (#3015 creates the roles; nothing here grants):
+//   bridge_reverse  USAGE ON SCHEMA sync; INSERT (ns, doc_id, field_group,
+//                   paths_hash): it cannot read, change or remove a row, or
+//                   choose its written_at;
+//   bridge_rw       USAGE ON SCHEMA sync; SELECT, UPDATE (echoed_at); EXECUTE
+//                   on sync.mirror_writes_take_lost(integer) and
+//                   sync.mirror_writes_purge().
+// The lost scan and the purge are SECURITY DEFINER functions with fixed
+// windows and a pinned search_path, so no role that runs them can mark a row
+// lost early or delete an unechoed row that is younger than 1 h or not yet
+// reported.
+//
+// Not here, for the wiring slice: calling recordIntent per write and
+// matchEcho per event (inside the forward applier's group transaction, so a
+// replayed group re-matches against the rows as they were), paging what
+// findLost returns, and the write that changes nothing in Mongo. Such a
+// write (a replay of an image Mongo already holds, or a delete of an absent
+// document) writes no oplog entry, so the stream never echoes it, and its
+// row is reported lost after 60 s unless an earlier echo marked it.
+
+import type { SqlClient, SqlQueryable } from "../../sql/client.ts";
+import { checkKey, EchoError, PATHS_HASH_BYTES, type EchoKey } from "./paths-hash.ts";
+
+/** The DDL, one statement per entry, in order, every one idempotent. Nothing has been installed anywhere yet. */
+const MIRROR_WRITES_STATEMENTS: readonly string[] = [
+  "CREATE SCHEMA IF NOT EXISTS sync",
+
+  // Plan §8.1: (ns, doc_id, field_group, write_seq, paths_hash, written_at),
+  // plus when the row was echoed and when the lost scan reported it.
+  // write_seq orders a key's rows; the windows read written_at.
+  `CREATE TABLE IF NOT EXISTS sync.mirror_writes (
+  write_seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ns text COLLATE "C" NOT NULL CHECK (ns ~ '^[A-Za-z0-9_-]{1,63}[.][A-Za-z0-9_.-]{1,200}$'),
+  doc_id text COLLATE "C" NOT NULL CHECK (doc_id ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'),
+  field_group text COLLATE "C" NOT NULL CHECK (field_group ~ '^[a-z][a-z0-9_]{0,62}$'),
+  paths_hash bytea NOT NULL CHECK (octet_length(paths_hash) = 32),
+  written_at timestamptz NOT NULL DEFAULT now(),
+  echoed_at timestamptz,
+  lost_at timestamptz
+)`,
+
+  "CREATE INDEX IF NOT EXISTS mirror_writes_key ON sync.mirror_writes (ns, doc_id, field_group, write_seq)",
+  "CREATE INDEX IF NOT EXISTS mirror_writes_written_at ON sync.mirror_writes (written_at)",
+
+  "REVOKE ALL ON sync.mirror_writes FROM PUBLIC",
+
+  // Rows unechoed 60 s or more and not yet reported, oldest first, at most
+  // p_limit (1 to 10_000): each is marked lost and returned once. A
+  // concurrent scan skips the rows this one holds.
+  `CREATE OR REPLACE FUNCTION sync.mirror_writes_take_lost(p_limit integer)
+RETURNS TABLE (ns text, doc_id text, field_group text, write_seq bigint, written_ms bigint)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  WITH taken AS (
+    UPDATE sync.mirror_writes AS w SET lost_at = now()
+    WHERE w.write_seq IN (
+      SELECT l.write_seq FROM sync.mirror_writes AS l
+      WHERE l.echoed_at IS NULL AND l.lost_at IS NULL AND l.written_at <= now() - interval '60 seconds'
+      ORDER BY l.write_seq
+      LIMIT greatest(1, least(p_limit, 10000))
+      FOR UPDATE SKIP LOCKED
+    )
+    AND w.echoed_at IS NULL AND w.lost_at IS NULL
+    RETURNING w.ns, w.doc_id, w.field_group, w.write_seq, w.written_at
+  )
+  SELECT t.ns, t.doc_id, t.field_group, t.write_seq, floor(extract(epoch FROM t.written_at) * 1000)::int8
+  FROM taken AS t ORDER BY t.write_seq
+$fn$`,
+
+  "REVOKE ALL ON FUNCTION sync.mirror_writes_take_lost(integer) FROM PUBLIC",
+
+  // §11.2: deleted when echoed, or after 1 h once the lost scan has
+  // reported it. An unechoed row younger than 1 h stays, reported or not,
+  // and so does an older one no scan has reported yet.
+  `CREATE OR REPLACE FUNCTION sync.mirror_writes_purge() RETURNS bigint
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  WITH gone AS (
+    DELETE FROM sync.mirror_writes AS w
+    WHERE w.echoed_at IS NOT NULL OR (w.lost_at IS NOT NULL AND w.written_at < now() - interval '1 hour')
+    RETURNING 1
+  )
+  SELECT count(*)::int8 FROM gone
+$fn$`,
+
+  "REVOKE ALL ON FUNCTION sync.mirror_writes_purge() FROM PUBLIC",
+];
+
+/**
+ * Creates what is missing; safe to run twice. CREATE INDEX IF NOT EXISTS
+ * takes a SHARE lock on the table before it finds the index, so this waits
+ * for in-flight ledger writes; every lock wait is bounded to 5 s (55P03).
+ * Run it at install, not on a hot path.
+ */
+export async function applyMirrorWritesSchema(sql: SqlClient): Promise<void> {
+  await sql.transaction(async (tx) => {
+    await tx.query("SET LOCAL lock_timeout = '5s'");
+    for (const statement of MIRROR_WRITES_STATEMENTS) await tx.query(statement);
+  });
+}
+
+/** One row of a reverse write: its key and the hash of what it writes to the group. */
+export interface WriteIntent extends EchoKey {
+  readonly hash: Uint8Array;
+}
+
+/** One forward event's view of a key: the hash of the group's paths in its post-image, or of its delete. */
+export type EchoSeen = WriteIntent;
+
+export interface EchoMatch {
+  /** True when an unechoed row from the last 10 minutes had the hash. */
+  readonly matched: boolean;
+  /** The rows marked echoed: the match and every older unechoed row for the key. */
+  readonly marked: number;
+}
+
+/** A row still unechoed 60 s after it was written. Value-free: no hash, no value. */
+export interface LostWrite extends EchoKey {
+  readonly writeSeq: bigint;
+  readonly writtenAt: Date;
+}
+
+const DEFAULT_LOST_LIMIT = 1_000;
+const MAX_LOST_LIMIT = 10_000;
+
+function hexOf(key: EchoKey & { readonly hash: Uint8Array }): string {
+  checkKey(key);
+  const { hash } = key;
+  if (!(hash instanceof Uint8Array) || hash.length !== PATHS_HASH_BYTES) throw new EchoError("target-invalid", key.ns);
+  return Buffer.from(hash).toString("hex");
+}
+
+/**
+ * Records the rows of one reverse write, in order, in one INSERT statement
+ * of its own: run it on the pool, not inside a transaction that commits
+ * after the write. Needs only INSERT on the four columns it names. Throws
+ * EchoError target-invalid or intent-duplicate before any statement, or the
+ * SqlError of the INSERT.
+ */
+export async function recordIntent(sql: SqlClient, intents: readonly WriteIntent[]): Promise<void> {
+  if (intents.length === 0) return;
+  const seen = new Set<string>();
+  const columns: [string[], string[], string[], string[]] = [[], [], [], []];
+  for (const intent of intents) {
+    const hash = hexOf(intent);
+    const key = `${intent.ns}\u0000${intent.docId}\u0000${intent.group}`;
+    if (seen.has(key)) throw new EchoError("intent-duplicate", intent.ns);
+    seen.add(key);
+    columns[0].push(intent.ns);
+    columns[1].push(intent.docId);
+    columns[2].push(intent.group);
+    columns[3].push(hash);
+  }
+  await sql.query(
+    `INSERT INTO sync.mirror_writes (ns, doc_id, field_group, paths_hash)
+     SELECT i.ns, i.doc_id, i.field_group, decode(i.hash, 'hex')
+     FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS i(ns, doc_id, field_group, hash, ord)
+     ORDER BY i.ord`,
+    columns,
+  );
+}
+
+/**
+ * Marks the echo of `seen`, if any: see the header for which row matches.
+ * One statement, so it can run in the caller's transaction (the forward
+ * applier's group). Throws EchoError target-invalid before any statement, or
+ * the SqlError of the UPDATE.
+ */
+export async function matchEcho(q: SqlQueryable, seen: EchoSeen): Promise<EchoMatch> {
+  const hash = hexOf(seen);
+  const { rows } = await q.query(
+    `WITH candidate AS (
+       SELECT c.write_seq FROM sync.mirror_writes AS c
+       WHERE c.ns = $1::text AND c.doc_id = $2::text AND c.field_group = $3::text
+         AND c.echoed_at IS NULL AND c.paths_hash = decode($4::text, 'hex')
+         AND c.written_at >= now() - interval '10 minutes'
+       ORDER BY c.write_seq LIMIT 1
+     ), run_end AS (
+       SELECT min(r.write_seq) AS write_seq FROM sync.mirror_writes AS r, candidate
+       WHERE r.ns = $1::text AND r.doc_id = $2::text AND r.field_group = $3::text
+         AND r.write_seq > candidate.write_seq AND r.paths_hash <> decode($4::text, 'hex')
+     ), matched AS (
+       SELECT max(m.write_seq) AS write_seq FROM sync.mirror_writes AS m, candidate, run_end
+       WHERE m.ns = $1::text AND m.doc_id = $2::text AND m.field_group = $3::text
+         AND m.write_seq >= candidate.write_seq
+         AND (run_end.write_seq IS NULL OR m.write_seq < run_end.write_seq)
+     )
+     UPDATE sync.mirror_writes AS w SET echoed_at = now()
+     FROM matched
+     WHERE w.ns = $1::text AND w.doc_id = $2::text AND w.field_group = $3::text
+       AND w.echoed_at IS NULL AND w.write_seq <= matched.write_seq
+     RETURNING w.write_seq`,
+    [seen.ns, seen.docId, seen.group, hash],
+  );
+  return { matched: rows.length > 0, marked: rows.length };
+}
+
+interface LostRow extends Record<string, unknown> {
+  readonly ns: string;
+  readonly doc_id: string;
+  readonly field_group: string;
+  readonly write_seq: bigint;
+  readonly written_ms: bigint;
+}
+
+/**
+ * The rows unechoed 60 s or more and not reported before, oldest first, at
+ * most `limit` (default 1_000, at most 10_000); each is marked lost and
+ * returned once. Needs EXECUTE on sync.mirror_writes_take_lost(integer).
+ */
+export async function findLost(q: SqlQueryable, options: { readonly limit?: number } = {}): Promise<LostWrite[]> {
+  const { limit = DEFAULT_LOST_LIMIT } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LOST_LIMIT) throw new EchoError("limit-invalid");
+  const { rows } = await q.query<LostRow>(
+    "SELECT ns, doc_id, field_group, write_seq, written_ms FROM sync.mirror_writes_take_lost($1::int4)",
+    [limit],
+  );
+  return rows.map((row) => ({
+    ns: row.ns,
+    docId: row.doc_id,
+    group: row.field_group,
+    writeSeq: row.write_seq,
+    writtenAt: new Date(Number(row.written_ms)),
+  }));
+}
+
+/**
+ * Deletes echoed rows, and rows older than 1 h that the lost scan has
+ * reported; resolves with how many. Needs EXECUTE on
+ * sync.mirror_writes_purge().
+ */
+export async function purge(q: SqlQueryable): Promise<number> {
+  const { rows } = await q.query<{ purged: bigint }>("SELECT sync.mirror_writes_purge() AS purged");
+  return Number(rows[0]!.purged);
+}
