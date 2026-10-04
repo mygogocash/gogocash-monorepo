@@ -591,4 +591,46 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
     }
   });
 
+  withDb("child rows come back by ordinal when the heap holds them out of order", async ({ sql }) => {
+    await write(sql, ALL, toPg(ALL.model, DOC_1));
+    // Each child table's rows stored again, highest ordinal first.
+    for (const name of ["d2_all_types__lines", "d2_all_types__vals"]) {
+      await sql.transaction(async (tx) => {
+        await tx.query(`CREATE TEMP TABLE kept ON COMMIT DROP AS SELECT * FROM ${table(name)}`);
+        await tx.query(`DELETE FROM ${table(name)}`);
+        await tx.query(`INSERT INTO ${table(name)} SELECT * FROM kept ORDER BY ordinal DESC`);
+      });
+    }
+    // A sequential scan only (PGlite's default turns enable_seqscan off), so
+    // a statement without ORDER BY returns the heap order.
+    const heapOrder = [
+      "SET LOCAL enable_seqscan = on",
+      "SET LOCAL enable_indexscan = off",
+      "SET LOCAL enable_indexonlyscan = off",
+      "SET LOCAL enable_bitmapscan = off",
+    ];
+    for (const name of ["d2_all_types__lines", "d2_all_types__vals"]) {
+      const scan = `SELECT ordinal FROM ${table(name)} WHERE parent_id = $1::text`;
+      const heap = await snapshot(
+        sql,
+        async (tx) => (await tx.query<{ ordinal: number }>(scan, [OID_1])).rows.map((row) => row.ordinal),
+        heapOrder,
+      );
+      assert.deepEqual(heap, [2, 1, 0], `${name}: the heap holds the rows out of ordinal order`);
+    }
+    const read = await snapshot(sql, (tx) => createReadRows(ALL)(tx, OID_1), heapOrder);
+    assert.ok(read !== null);
+    assert.deepEqual(
+      read.children.map((row) => [row.table, row.cells.ordinal]),
+      [
+        ["d2_all_types__lines", 0],
+        ["d2_all_types__lines", 1],
+        ["d2_all_types__lines", 2],
+        ["d2_all_types__vals", 0],
+        ["d2_all_types__vals", 1],
+        ["d2_all_types__vals", 2],
+      ],
+    );
+    assert.ok(sameBytes(toMongo(ALL.model, read), DOC_1));
+  });
 }
