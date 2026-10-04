@@ -3,26 +3,38 @@ set -euo pipefail
 # Synthetic dump/restore round trip for the Postgres backup (issue #3023).
 #
 # Usage (Linux with a Docker daemon; nothing else is needed on the host):
-#   PG_IMAGE=postgres:17.N@sha256:<64 hex> [PGRT_RUN_ID=id] \
-#     [PGRT_SUMMARY_FILE=path] bash scripts/pg-backup/synthetic-roundtrip.sh
+#   docker build --file scripts/pg-backup/Dockerfile --tag pgrt-producer:local .
+#   PG_IMAGE=postgres:17.N@sha256:<64 hex> PRODUCER_IMAGE=pgrt-producer:local \
+#     [PGRT_RUN_ID=id] [PGRT_SUMMARY_FILE=path] \
+#     bash scripts/pg-backup/synthetic-roundtrip.sh
+#
+# PRODUCER_IMAGE is the producer image built from this checkout, as a local
+# pgrt-producer:<tag> or an image id; it is never pulled.
 #
 # It runs the real scripts end to end on throwaway containers and synthetic
 # data only:
+#   0. The producer image is checked before any database starts. Its USER is
+#      not root, its entrypoint is the producer, and a networkless smoke
+#      container, run as that USER, reports the pinned aws-cli, PG_IMAGE's
+#      pg_dump minor, timeout(1) and the CA bundle. The baked pg-r2-backup.sh
+#      and manifest.sql must hash the same as this checkout.
 #   1. A source postgres container with TLS. A throwaway CA signs a server
 #      certificate for DNS:pg-source, so the producer keeps
 #      sslmode=verify-full; there is no insecure override.
 #   2. fixtures/synthetic-seed.sql seeds it, including the backup_ro role.
 #   3. A background writer container appends to public.hot_writes for the
 #      whole run, so pg_dump and the manifest run under concurrent commits.
-#   4. pg-r2-backup.sh runs unmodified inside the pinned image as backup_ro,
-#      with fake aws and curl first on PATH. The fake aws stores objects under
-#      a mounted directory per bucket and refuses any call whose key pair does
-#      not belong to the endpoint's account.
+#   4. The producer runs from PRODUCER_IMAGE through its baked entrypoint, so
+#      the script is the one in the image, unmodified, as backup_ro. Fake aws
+#      and curl come first on PATH. The fake aws stores objects under a mounted
+#      directory per bucket and refuses any call whose key pair does not belong
+#      to the endpoint's account.
 #   5. Assertions: exactly the 3 final keys in the primary bucket and none
 #      left under pg/.incoming/; the same 3 keys, byte-identical, in the
 #      offsite bucket; exactly one dead-man ping; more hot_writes rows on the
 #      source now than in the manifest (otherwise the run proves nothing and
-#      fails INCONCLUSIVE); pg_dump --help lists --exclude-extension.
+#      fails INCONCLUSIVE); the producer image's pg_dump --help lists
+#      --exclude-extension.
 #   6. pg-restore-verify.sh into a fresh target container must PASS with
 #      --require-rows. Then the negative cases:
 #        N1 one flipped byte in a dump copy: exit 3, and the target database
@@ -62,14 +74,23 @@ done
 
 image_re='^postgres:17\.[0-9]+@sha256:[0-9a-f]{64}$'
 [[ ${PG_IMAGE:-} =~ $image_re ]] || die 'PG_IMAGE must be postgres:17.N@sha256:<64 lowercase hex>'
+producer_re='^(pgrt-producer:[a-z0-9][a-z0-9-]{0,62}|sha256:[0-9a-f]{64})$'
+[[ ${PRODUCER_IMAGE:-} =~ $producer_re ]] \
+  || die 'PRODUCER_IMAGE must be a local pgrt-producer:<tag> or an image id sha256:<64 lowercase hex>'
 run_id="${PGRT_RUN_ID:-local-$(date +%s)-$$}"
 run_re='^[a-z0-9][a-z0-9-]{0,40}$'
 [[ $run_id =~ $run_re ]] || die 'PGRT_RUN_ID must match ^[a-z0-9][a-z0-9-]{0,40}$'
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for f in pg-r2-backup.sh pg-restore-verify.sh manifest.sql fixtures/synthetic-seed.sql; do
+for f in Dockerfile pg-r2-backup.sh pg-restore-verify.sh manifest.sql fixtures/synthetic-seed.sql; do
   [ -f "${script_dir}/${f}" ] || die "missing ${f}"
 done
+# The aws-cli version the Dockerfile pins, and the minor of PG_IMAGE
+# (postgres:17.N@sha256:...), which the image's pg_dump must report.
+awscli_pin="$(sed -n 's/^ARG AWSCLI_VERSION=\([0-9][0-9.]*\)$/\1/p' "${script_dir}/Dockerfile")"
+[ -n "$awscli_pin" ] || die 'the Dockerfile does not pin ARG AWSCLI_VERSION'
+pg_minor="${PG_IMAGE#postgres:}"
+pg_minor="${pg_minor%%@*}"
 
 prefix="pgrt-${run_id}"
 net="${prefix}-net"
@@ -101,6 +122,63 @@ trap 'exit 143' TERM
 if [ -n "${PGRT_SUMMARY_FILE:-}" ]; then
   printf '### PG backup synthetic round trip\n\n' >>"$PGRT_SUMMARY_FILE" || true
 fi
+
+# --- 0. The producer image ---------------------------------------------------
+# Value-free checks, before any database container starts. The inspect reads
+# only the image's USER, entrypoint and command.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1"; else shasum -a 256 <"$1"; fi | cut -d' ' -f1
+}
+inspect="$(docker image inspect --format '{{.Config.User}}|{{json .Config.Entrypoint}}|{{json .Config.Cmd}}' "$PRODUCER_IMAGE")" \
+  || die 'could not inspect PRODUCER_IMAGE; build it from scripts/pg-backup/Dockerfile first'
+IFS='|' read -r image_user image_entrypoint image_cmd <<<"$inspect"
+case "$image_user" in
+  '' | 0 | 0:* | root | root:* | postgres | postgres:* | 999 | 999:*)
+    die "PRODUCER_IMAGE must run as a dedicated non-root USER, not '${image_user}'" ;;
+esac
+[ "$image_entrypoint" = '["/opt/pg-backup/pg-r2-backup.sh"]' ] \
+  || die 'PRODUCER_IMAGE entrypoint is not ["/opt/pg-backup/pg-r2-backup.sh"]'
+case "$image_cmd" in
+  null | '[]') ;;
+  *) die 'PRODUCER_IMAGE must have an empty CMD' ;;
+esac
+
+# The smoke runs as the image's own USER, with no network, environment or
+# mount, and prints versions, a uid, a yes/no and two file hashes only.
+smoke_script="$(
+  cat <<'EOF'
+printf 'aws=%s\n' "$(aws --version 2>&1)"
+printf 'pg_dump=%s\n' "$(pg_dump --version 2>&1)"
+printf 'timeout=%s\n' "$(command -v timeout)"
+printf 'uid=%s\n' "$(id -u)"
+if test -s /etc/ssl/certs/ca-certificates.crt; then echo ca=ok; else echo ca=missing; fi
+printf 'script_sha256=%s\n' "$(sha256sum /opt/pg-backup/pg-r2-backup.sh | cut -d' ' -f1)"
+printf 'manifest_sha256=%s\n' "$(sha256sum /opt/pg-backup/manifest.sql | cut -d' ' -f1)"
+EOF
+)"
+smoke="$(docker run --rm --name "${prefix}-smoke" --network none --entrypoint /bin/sh \
+  "$PRODUCER_IMAGE" -c "$smoke_script")" || die 'the PRODUCER_IMAGE smoke container failed'
+smoke_field() { printf '%s\n' "$smoke" | sed -n "s/^$1=//p"; }
+case "$(smoke_field aws)" in
+  "aws-cli/${awscli_pin} "*) ;;
+  *) die "PRODUCER_IMAGE aws-cli is not the Dockerfile pin ${awscli_pin}" ;;
+esac
+case "$(smoke_field pg_dump)" in
+  "pg_dump (PostgreSQL) ${pg_minor}" | "pg_dump (PostgreSQL) ${pg_minor} "*) ;;
+  *) die "PRODUCER_IMAGE pg_dump is not PostgreSQL ${pg_minor}, the PG_IMAGE minor" ;;
+esac
+[ -n "$(smoke_field timeout)" ] \
+  || die 'PRODUCER_IMAGE has no timeout(1), so the dump and manifest bounds would not apply'
+smoke_uid="$(smoke_field uid)"
+case "$smoke_uid" in
+  '' | *[!0-9]* | 0 | 999) die "PRODUCER_IMAGE smoke ran as uid '${smoke_uid}', not a non-root uid" ;;
+esac
+[ "$(smoke_field ca)" = ok ] || die 'PRODUCER_IMAGE has no CA bundle at /etc/ssl/certs/ca-certificates.crt'
+[ "$(smoke_field script_sha256)" = "$(sha256_of "${script_dir}/pg-r2-backup.sh")" ] \
+  || die 'the pg-r2-backup.sh baked into PRODUCER_IMAGE differs from this checkout; rebuild the image'
+[ "$(smoke_field manifest_sha256)" = "$(sha256_of "${script_dir}/manifest.sql")" ] \
+  || die 'the manifest.sql baked into PRODUCER_IMAGE differs from this checkout; rebuild the image'
+pass "producer image: user ${image_user}, aws-cli/${awscli_pin}, pg_dump ${pg_minor}, timeout(1), CA bundle; the baked pg-r2-backup.sh and manifest.sql match this checkout"
 
 # --- Secrets and fixtures ----------------------------------------------------
 # Random passwords for this run only. They are exported so docker can forward
@@ -301,6 +379,10 @@ done
 log 'background writer is committing'
 
 # --- 4. Producer, unmodified, as backup_ro -----------------------------------
+# PRODUCER_IMAGE through its baked entrypoint: the script that runs is the one
+# in the image, with no argument and no script mount. It runs as the host uid
+# rather than the image's USER, so the host can read and remove what the fake
+# R2 writes under its umask 077; step 0 ran the image as its own USER.
 PG_BACKUP_DATABASE_URL='postgresql://backup_ro@pg-source:5432/synthetic?sslmode=verify-full&sslrootcert=/pgrt-ca/ca.crt' \
 PG_BACKUP_DATABASE_PASSWORD="$PGRT_BACKUP_RO_PASSWORD" \
 PG_BACKUP_R2_ACCOUNT_ID="$PGRT_PRIMARY_ACCOUNT" \
@@ -326,11 +408,10 @@ PG_BACKUP_RETRY_BASE_SECONDS=0 \
   --env PGRT_FAKE_R2_ROOT \
   --env PGRT_PRIMARY_ACCOUNT --env PGRT_PRIMARY_BUCKET --env PGRT_PRIMARY_KEY_ID --env PGRT_PRIMARY_SECRET \
   --env PGRT_OFFSITE_ACCOUNT --env PGRT_OFFSITE_BUCKET --env PGRT_OFFSITE_KEY_ID --env PGRT_OFFSITE_SECRET \
-  --volume "${script_dir}:/pgb:ro" \
   --volume "$work/fakebin:/pgrt-fakebin:ro" \
   --volume "$work/ca:/pgrt-ca:ro" \
   --volume "$work/r2:/r2" \
-  --entrypoint bash "$PG_IMAGE" /pgb/pg-r2-backup.sh \
+  "$PRODUCER_IMAGE" \
   >"$work/producer.out" 2>"$work/producer.err" && producer_status=0 || producer_status=$?
 # The producer's own output is value-free by contract, so it is shown as is.
 sed 's/^/[producer] /' "$work/producer.out" "$work/producer.err"
@@ -378,11 +459,11 @@ fi
 pass "concurrent writes: public.hot_writes manifest_rows=${manifest_hot} source_rows_after=${source_hot}"
 
 # Captured first: grep -q closing the pipe early would fail the pipeline.
-pg_dump_help="$(docker run --rm --name "${prefix}-help" --network none --entrypoint "${pg_lib}/pg_dump" "$PG_IMAGE" --help)" \
-  || die 'pg_dump --help failed in PG_IMAGE'
+pg_dump_help="$(docker run --rm --name "${prefix}-help" --network none --entrypoint "${pg_lib}/pg_dump" "$PRODUCER_IMAGE" --help)" \
+  || die 'pg_dump --help failed in PRODUCER_IMAGE'
 case "$pg_dump_help" in
   *--exclude-extension*) ;;
-  *) die 'pg_dump --help in PG_IMAGE does not list --exclude-extension' ;;
+  *) die 'pg_dump --help in PRODUCER_IMAGE does not list --exclude-extension' ;;
 esac
 pass 'pg_dump --help lists --exclude-extension'
 

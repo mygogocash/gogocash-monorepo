@@ -2,10 +2,11 @@ name: PG Backup Round Trip
 
 # Synthetic proof of the Postgres backup scripts (#3023, Amendment A1): a
 # source and a target postgres:17 container, a synthetic seed with concurrent
-# writes during the dump, scripts/pg-backup/pg-r2-backup.sh against fake R2,
-# then scripts/pg-backup/pg-restore-verify.sh into the target. Synthetic data
-# only, no secrets, and nothing leaves the runner except the value-free step
-# summary. ci.yml may never run a database container
+# writes during the dump, the producer image (scripts/pg-backup/Dockerfile,
+# built here and never pushed) running its baked pg-r2-backup.sh against fake
+# R2, then scripts/pg-backup/pg-restore-verify.sh into the target. Synthetic
+# data only, no secrets, and nothing leaves the runner except the value-free
+# step summary. ci.yml may never run a database container
 # (scripts/ci-workflows.test.mjs, "ci.yml stays lean"), so the round trip runs
 # here, like capture-probes.yml.
 #
@@ -36,6 +37,9 @@ jobs:
       # PG17_IMAGE in scripts/ci-workflows.test.mjs; pg-restore-drill.yml runs
       # the same image. The OCI index digest of postgres:17.11.
       PG_IMAGE: "postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f"
+      # The producer image, under a local tag scoped to this run. It exists
+      # only in this runner's Docker: no login, no registry, no push.
+      PRODUCER_IMAGE: pgrt-producer:depot-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +58,13 @@ jobs:
 
       - name: Pull the pinned image
         run: docker pull --quiet "$PG_IMAGE"
+
+      # Its FROM is the same digest as PG_IMAGE, pulled above. The round trip
+      # checks the result before using it: non-root USER, the producer as the
+      # entrypoint, the pinned aws-cli and the baked script equal to this
+      # checkout.
+      - name: Build the producer image
+        run: docker build --file scripts/pg-backup/Dockerfile --tag "$PRODUCER_IMAGE" .
 
       # The script names every container and network pgrt-<run id>-*, so the
       # cleanup below can find them, and writes its value-free table to the

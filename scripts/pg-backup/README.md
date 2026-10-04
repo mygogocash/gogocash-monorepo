@@ -10,10 +10,11 @@ plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
 | Piece                     | File                                                                                  | Runs where                                       |
 | ------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | Producer                  | `pg-r2-backup.sh`                                                                     | Never Depot; planned as a private Railway cron service, pending S6 |
+| Producer image            | `Dockerfile`                                                                          | Built and run only by `pg-backup-roundtrip.yml`, never pushed; placement pending S6 |
 | Manifest query            | `manifest.sql`                                                                        | Inside the producer and the verifier             |
 | Restore + verify          | `pg-restore-verify.sh`                                                                | `pg-restore-drill.yml` and the round trip        |
 | Synthetic round trip      | `synthetic-roundtrip.sh`, `fixtures/synthetic-seed.sql`                               | `pg-backup-roundtrip.yml`, or a laptop with Docker |
-| Fake-tool tests           | `pg-r2-backup.test.mjs`, `pg-restore-verify.test.mjs`, `roundtrip-harness.test.mjs`   | `npm run test:pg-backup`, CI delivery, pre-push  |
+| Fake-tool tests           | `pg-r2-backup.test.mjs`, `pg-restore-verify.test.mjs`, `roundtrip-harness.test.mjs`, `producer-image.test.mjs` | `npm run test:pg-backup`, CI delivery, pre-push  |
 | Restore drill             | [`.depot/workflows/pg-restore-drill.yml`](../../.depot/workflows/pg-restore-drill.yml) | Depot, manual dispatch from `main` only          |
 | Round-trip workflow       | [`.depot/workflows/pg-backup-roundtrip.yml`](../../.depot/workflows/pg-backup-roundtrip.yml) | Depot, PRs touching `scripts/pg-backup/**` |
 
@@ -60,8 +61,8 @@ put a value in the repository, in a ticket or in chat.
 | `PG_BACKUP_DUMP_TIMEOUT_SECONDS`         | no       | Wall-clock bound on `pg_dump`, 60 to 86400. Default 14400 (4 h). On expiry `pg_dump` gets SIGTERM (it cancels its server queries), then SIGKILL 60 s later, and the run fails                                |
 | `PG_BACKUP_MANIFEST_TIMEOUT_SECONDS`     | no       | Wall-clock bound on the manifest session, 60 to 86400. Default 7200 (2 h). On expiry `psql` gets SIGINT, so it cancels the query on the server, then SIGKILL 60 s later, and the run fails                  |
 
-Both bounds need `timeout(1)`, which the producer image (Debian `postgres:17`)
-has; without it they are not enforced. The defaults are provisional: no real
+Both bounds need `timeout(1)`, which the producer image ([`Dockerfile`](Dockerfile))
+has and the round trip checks; without it they are not enforced. The defaults are provisional: no real
 database exists yet to measure, so the founder confirms or changes them at
 enablement (S7) from the first real run's duration. The two defaults together
 (6 h) stay well inside the 24 h dead-man period.
@@ -70,11 +71,70 @@ The script keeps these values in its own shell. Each child process gets only
 what it needs: libpq gets `PGPASSWORD`, and each `aws` call gets one account's
 key pair, so the two accounts never mix. Logs never contain the URL, the
 password, a key or a bucket listing. The script never lists or prunes: R2
-lifecycle rules own retention. The producer image pins aws-cli below 2.23,
-because R2 rejects the CRC checksums that newer clients send by default; every
+lifecycle rules own retention. The producer image pins aws-cli 2.22.35, below
+2.23, because R2 rejects the CRC checksums that newer clients send by default; every
 call also sets `AWS_REQUEST_CHECKSUM_CALCULATION=when_required` and
 `AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` in case the pin moves (the
 same rationale as [`scripts/backup/Dockerfile`](../backup/Dockerfile)).
+
+## Producer image
+
+[`Dockerfile`](Dockerfile) builds the producer. It is placement-neutral: any
+container host that runs a one-shot job with environment variables can run it.
+Where it runs in production is still the founder's S6 decision (see "Open
+decisions"). The image adds no service, schedule, registry tag or bake target.
+
+- **Base.** `FROM` is `PG17_IMAGE`, the `postgres:17.11` digest that the round
+  trip and the restore drill run. The `pg_dump` that writes a backup and the
+  `pg_restore` that proves it share one pin.
+- **Contents.** `pg_dump` and `psql` 17 from the base, aws-cli 2.22.35, `curl`
+  for the dead-man, `timeout(1)` and the Debian CA bundle
+  (`/etc/ssl/certs/ca-certificates.crt`). The build fails if any is missing.
+- **Script.** `pg-r2-backup.sh` and `manifest.sql`, root-owned and read-only,
+  in `/opt/pg-backup/`. The entrypoint is `/opt/pg-backup/pg-r2-backup.sh` with
+  no arguments. It replaces the base's `docker-entrypoint.sh`, so no Postgres
+  server starts.
+- **User.** `pgbackup`, uid 10001 (`USER 10001:10001`): not root and not
+  `postgres`.
+- **Configuration.** Only the environment at run time (the table above).
+  Nothing is baked in. `producer-image.test.mjs` fails if the Dockerfile names
+  a `PG_BACKUP_*` variable or declares a credential-like `ARG` or `ENV` name.
+- **Inherited metadata.** The base declares `VOLUME /var/lib/postgresql/data`
+  and `EXPOSE 5432`, which a child image cannot remove. Nothing listens on the
+  port and nothing writes to the volume.
+- **Proof.** `pg-backup-roundtrip.yml` builds the image on the runner and runs
+  the synthetic round trip with it. Before any database starts, the round trip
+  checks the image's USER, entrypoint and command, and runs a networkless smoke
+  container as that USER. The smoke reports the aws-cli version, the `pg_dump`
+  minor (which must equal `PG_IMAGE`'s), `timeout(1)`, the CA bundle, and the
+  hashes of the baked script and `manifest.sql`, which must equal this
+  checkout's. The producer then runs through the baked entrypoint. The image is
+  never pushed.
+
+Build it locally (synthetic use only):
+
+```sh
+docker build --file scripts/pg-backup/Dockerfile --tag pgrt-producer:local .
+```
+
+To move the aws-cli pin (keep it below 2.23 until R2 accepts the default
+checksums):
+
+1. Download `awscli-exe-linux-x86_64-<version>.zip` and
+   `awscli-exe-linux-aarch64-<version>.zip` from `https://awscli.amazonaws.com/`,
+   each with its `.sig` file.
+2. Verify both signatures against the AWS CLI Team public key in the
+   [AWS CLI install guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html),
+   fingerprint `FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C`
+   (`gpg --verify <zip>.sig <zip>`).
+3. Change the version and both SHA-256 values in the Dockerfile `ARG`s and in
+   `producer-image.test.mjs` in one PR.
+
+UNVERIFIED: whether Railway, or another host, runs an image with an inherited
+`VOLUME` without attaching storage to it. S6 checks this on the chosen host.
+The image's OS packages and the aws-cli bundle are not scanned for CVEs yet,
+because no lane publishes the image. That scan belongs to S6, before the image
+holds a credential.
 
 ## Key layout
 
@@ -213,18 +273,23 @@ npm run test:pg-backup
 
 Synthetic round trip (synthetic data only). It needs a Linux host with a
 running Docker daemon and refuses to run on macOS; there, rely on
-`pg-backup-roundtrip.yml` or use a Linux VM:
+`pg-backup-roundtrip.yml` or use a Linux VM. Build the producer image from the
+same checkout first:
 
 ```sh
+docker build --file scripts/pg-backup/Dockerfile --tag pgrt-producer:local .
 PG_IMAGE='postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f' \
+PRODUCER_IMAGE=pgrt-producer:local \
 PGRT_RUN_ID="local-$(date -u +%Y%m%d%H%M%S)" \
   bash scripts/pg-backup/synthetic-roundtrip.sh
 ```
 
-`PGRT_RUN_ID` must match `^[a-z0-9][a-z0-9-]{0,40}$`. The script seeds a
-TLS-enabled source with `fixtures/synthetic-seed.sql`, keeps a writer
-committing during the dump, runs the unmodified producer as `backup_ro` against
-a fake R2 for both accounts, then requires `pg-restore-verify.sh` to PASS into a
+`PGRT_RUN_ID` must match `^[a-z0-9][a-z0-9-]{0,40}$`, and `PRODUCER_IMAGE` must
+be a local `pgrt-producer:<tag>` or an image id. The script first checks the
+producer image (see "Producer image"). It then seeds a TLS-enabled source with
+`fixtures/synthetic-seed.sql`, keeps a writer committing during the dump, runs
+the image's baked, unmodified producer as `backup_ro` against a fake R2 for
+both accounts, then requires `pg-restore-verify.sh` to PASS into a
 target with `--network none`. It also proves three negative cases: a flipped
 dump byte exits 3, a tampered manifest row count exits 6, and a missing
 extension exits 5. It names every container and network `pgrt-<run id>-*` and
@@ -236,10 +301,12 @@ docker network ls -q --filter name=^pgrt- | xargs docker network rm
 ```
 
 In CI the same script runs in `pg-backup-roundtrip.yml` with `PGRT_SUMMARY_FILE`
-set to the step summary. The image pin is `PG17_IMAGE` in
-`scripts/ci-workflows.test.mjs`; both workflows must use exactly that value.
-To move it, resolve the new `postgres:17.x` OCI index digest from the registry
-and change the constant and both workflows in one PR.
+set to the step summary, after the workflow builds the producer image under a
+run-scoped local tag. The image pin is `PG17_IMAGE` in
+`scripts/ci-workflows.test.mjs`; both workflows and the producer `Dockerfile`
+must use exactly that value. To move it, resolve the new `postgres:17.x` OCI
+index digest from the registry and change the constant, both workflows and the
+`Dockerfile` `FROM` in one PR.
 
 ## Restore drill
 
@@ -323,7 +390,9 @@ Each step needs the founder. None of them can be done by an agent.
   not confirmed that yet. `docs/migration/approved-program.md` (P1 step 8 and
   the A1 notes) and `docs/migration/data-inventory.md` still name a nightly
   `pg-backup.yml`. Reconcile those documents in a `docs/migration` follow-up once
-  S6 is recorded.
+  S6 is recorded. The producer image (S6a) exists and is proven in the round
+  trip; S6 still decides where it runs, how it is deployed (image by digest or
+  repository build) and its service definition.
 - **Time bounds.** `PG_BACKUP_DUMP_TIMEOUT_SECONDS` (default 14400) and
   `PG_BACKUP_MANIFEST_TIMEOUT_SECONDS` (default 7200) are provisional until a
   real run's duration is known (S7).
@@ -343,8 +412,11 @@ anyone relies on it.
   known. If it does not, set `PG_BACKUP_EXCLUDE_EXTENSIONS=pg_strict` on the
   producer, which passes `--exclude-extension=pg_strict` to `pg_dump`.
 - **PlanetScale certificate verification.** Whether `sslmode=verify-full`
-  validates against the producer image's system CA bundle, or needs a pinned
-  root certificate, is not known.
+  validates against the producer image's Debian CA bundle (libpq's
+  `sslrootcert=system`), or needs a pinned root certificate, is not known.
+- **Inherited `VOLUME`.** Whether the chosen host runs the producer image
+  without attaching storage to the base image's `VOLUME` (see "Producer
+  image").
 - **`backup_ro` read access.** The role is `NOINHERIT`. For it to read every
   table it needs `GRANT pg_read_all_data TO backup_ro WITH INHERIT TRUE`, and
   whether the PlanetScale owner role can grant `pg_read_all_data` is not known.
