@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { BSON, Int32, ObjectId } from "mongodb";
+import { BSON, Double, Int32, ObjectId } from "mongodb";
 
 import { emitContract, quoteIdent, validateContract } from "../../../../packages/db/src/index.ts";
 import { parseDomains, resolveDomain } from "../../../../packages/db/src/ddl/domains.ts";
@@ -164,7 +164,10 @@ export interface Cart {
   readonly currency?: string | null;
   readonly items?: readonly string[] | null;
   readonly status?: string | null;
-  readonly subtotal?: number | null;
+  /** A number is written as an int32. */
+  readonly subtotal?: number | Double | null;
+  /** Every item's unit_amount. */
+  readonly unitAmount?: Int32 | Double;
   readonly user?: string | null;
 }
 
@@ -173,6 +176,7 @@ const DEFAULT_CART: Required<Cart> = {
   items: ["first"],
   status: "open",
   subtotal: 300,
+  unitAmount: new Int32(100),
   user: "user-1",
 };
 
@@ -197,11 +201,11 @@ export function cartDoc(idHex: string, cart: Cart = {}): Uint8Array {
     "items",
     items === null || items === undefined
       ? items
-      : items.map((title) => ({ currency: "THB", quantity: new Int32(1), title, unit_amount: new Int32(100) })),
+      : items.map((title) => ({ currency: "THB", quantity: new Int32(1), title, unit_amount: value("unitAmount") })),
   );
   put("status", value("status"));
   const subtotal = value("subtotal");
-  put("subtotal_amount", subtotal === null || subtotal === undefined ? subtotal : new Int32(subtotal));
+  put("subtotal_amount", typeof subtotal === "number" ? new Int32(subtotal) : subtotal);
   doc.set("updatedAt", new Date(1_759_000_000_124));
   put("user_id", value("user"));
   return new Uint8Array(BSON.serialize(doc));
@@ -689,6 +693,76 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.equal((await cartOf(sql, ID_A))?.status, "m-4", "after T_rb");
   });
 
+  withDb("resumeFrom drops a pending T_rb, so one another process committed meanwhile is found", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A, { status: "m-1" })]));
+    await setOwner(sql, "status", "mongo", tokenOf(3));
+    await applier.apply(groupOf(ct(20), 2, [cartUpsert(ID_A, { status: "m-2" })]));
+    // Another process commits the T_rb group; this one resumes after it.
+    await owned(sql, spec).apply(groupOf(ct(30), 3, [cartUpsert(ID_A, { status: "m-3" })]));
+    assert.equal((await cartOf(sql, ID_A))?.status, "m-1");
+    applier.resumeFrom(tokenOf(3), 0n);
+    await applier.apply(groupOf(ct(40), 4, [cartUpsert(ID_A, { status: "m-4" })]));
+    assert.equal((await cartOf(sql, ID_A))?.status, "m-4");
+  });
+
+  withDb("a money anomaly on a withheld path is not registered; one on an owned path is", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    const anomalies = async () =>
+      (await sql.query<{ path: string }>("SELECT path FROM sync.money_conversion_anomalies ORDER BY path")).rows.map(
+        (row) => row.path,
+      );
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A, { subtotal: new Double(300.5) })]));
+    assert.deepEqual(await anomalies(), ["subtotal_amount"], "a money double off the unit is an anomaly");
+    await sql.query("DELETE FROM sync.money_conversion_anomalies");
+
+    await pauseForward(sql, CART_NS, ["totals"]);
+    await applier.apply(
+      groupOf(ct(20), 2, [cartUpsert(ID_A, { subtotal: new Double(450.5), unitAmount: new Double(99.5) })]),
+    );
+    const paths = await anomalies();
+    assert.ok(!paths.includes("subtotal_amount"), "the paused group's anomaly is not registered");
+    assert.equal(paths.length, 1, "the items group's anomaly is");
+    assert.match(paths[0]!, /^items\b/);
+  });
+
+  withDb("a TTL whose date field is in a withheld group leaves _ttl_expires_at as stored", async (sql, spec) => {
+    const columns = (await readTableColumns(sql, "identity", ["siwenonces"])).get("siwenonces")!;
+    const reserved = new Set([...MIRROR_METADATA_COLUMNS, "_null_present"]);
+    const siwe: MirrorSpec = {
+      ns: SIWE_NS,
+      schema: "identity",
+      table: "siwenonces",
+      groups: [
+        {
+          name: "core",
+          columns: columns.filter((column) => !reserved.has(column) && column !== "createdAt"),
+          presenceNames: ["__v", "address", "nonce", "updatedAt"],
+        },
+        { name: "created", columns: ["createdAt"], presenceNames: ["createdAt"] },
+      ],
+    };
+    const applier = createApplier({ sql, registry: ownershipRegistry(), ownership: { mirrors: [spec, siwe] } });
+    const nonceRow = async () =>
+      (
+        await sql.query<{ nonce: string; ttl: string | null }>(
+          "SELECT nonce, _ttl_expires_at::text AS ttl FROM identity.siwenonces WHERE id = $1::text",
+          [ID_A],
+        )
+      ).rows[0];
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(SIWE_NS, ID_A, siweDoc(ID_A, "n-1", 1_759_000_000_123))]));
+    const ttl = (await nonceRow())?.ttl;
+    assert.ok(typeof ttl === "string", "the contract derives _ttl_expires_at from createdAt");
+
+    await setOwner(sql, "created", "pg", null, SIWE_NS);
+    await applier.apply(groupOf(ct(20), 2, [upsertOf(SIWE_NS, ID_A, siweDoc(ID_A, "n-2", 1_759_000_900_000))]));
+    assert.deepEqual(await nonceRow(), { nonce: "n-2", ttl }, "the PG-owned date's expiry is left as stored");
+
+    await setOwner(sql, "created", "mongo", null, SIWE_NS);
+    await applier.apply(groupOf(ct(30), 3, [upsertOf(SIWE_NS, ID_A, siweDoc(ID_A, "n-3", 1_759_000_900_000))]));
+    assert.notEqual((await nonceRow())?.ttl, ttl, "a Mongo-owned date moves it");
+  });
+
   withDb("a delete of a split document halts while Postgres still holds the row; an echo of a PG delete applies", async (sql, spec) => {
     const applier = owned(sql, spec, { sink: tableSink });
     await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
@@ -731,6 +805,7 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
       changes: [
         changeOf("update", ID_A, cartDoc(ID_A, { currency: "USD" }), deltaOf([["currency", "USD"]])),
         changeOf("update", ID_A, null, deltaOf([["status", "x"], ["items.0.title", "y"]], ["user_id"])),
+        changeOf("update", ID_A, null, deltaOf([], ["status"])),
         changeOf("replace", ID_A, cartDoc(ID_A, { status: "stray", items: ["other"] })),
         changeOf("replace", ID_A, last),
       ],
@@ -739,6 +814,7 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.deepEqual(events.map(summary), [
       { op: "update", paths: [], groups: [] },
       { op: "update", paths: ["items", "status"], groups: ["items", "status"] },
+      { op: "update", paths: ["status"], groups: ["status"] },
       { op: "replace", paths: ["items", "status"], groups: ["items", "status"] },
       { op: "replace", paths: [], groups: [] },
     ]);
