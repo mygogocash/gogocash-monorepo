@@ -32,6 +32,7 @@ import {
   createUniquenessScan,
   linkedIdKey,
   loadCodeUniques,
+  uniqueMembership,
 } from "../lib/uniqueness.mjs";
 import { pointerOf } from "../lib/walker.mjs";
 import {
@@ -678,6 +679,80 @@ test("a filter the census cannot evaluate is reported as not evaluated, and bloc
   assert.equal(check.indexed_documents, undefined);
   assert.equal(out.sections.uniqueness.blockers.unique_checks_not_evaluated, 1);
   assert.equal(out.blockers.unique_checks_not_evaluated, 1);
+});
+
+test("uniqueMembership decides which documents mongod indexes, as the census does", () => {
+  const n = (k) => objectId("_id", oid(k));
+  // Sparse: a missing field is left out, an explicit null is indexed.
+  const sparse = uniqueMembership({ name: "uniq_phone", key: [["phone", 1]], sparse: true });
+  assert.equal(sparse.reason, null);
+  assert.equal(sparse.indexes(doc(n(1))), "not-indexed");
+  assert.equal(sparse.indexes(doc(n(2), nul("phone"))), "indexed");
+  assert.equal(sparse.indexes(doc(n(3), str("phone", "p"))), "indexed");
+  // { $type: "string", $gt: "" }: an empty string and a number are left out.
+  const nonEmpty = uniqueMembership({
+    name: "uniq_code",
+    key: [["code", 1]],
+    sparse: false,
+    partialFilterExpression: { code: { $type: "string", $gt: "" } },
+  });
+  assert.equal(nonEmpty.reason, null);
+  assert.equal(nonEmpty.indexes(doc(n(4), str("code", ""))), "not-indexed");
+  assert.equal(nonEmpty.indexes(doc(n(5), int32("code", 5))), "not-indexed");
+  assert.equal(nonEmpty.indexes(doc(n(6))), "not-indexed");
+  assert.equal(nonEmpty.indexes(doc(n(7), str("code", "a"))), "indexed");
+  // $in on another field than the key.
+  const inflight = uniqueMembership({
+    name: "uniq_inflight",
+    key: [["kind", 1]],
+    sparse: false,
+    partialFilterExpression: { status: { $in: ["queued", "running"] } },
+  });
+  assert.equal(inflight.indexes(doc(n(8), str("kind", "k"), str("status", "queued"))), "indexed");
+  assert.equal(inflight.indexes(doc(n(9), str("kind", "k"), str("status", "done"))), "not-indexed");
+  assert.equal(inflight.indexes(doc(n(10), str("kind", "k"))), "not-indexed");
+  // Boolean equality.
+  const active = uniqueMembership({
+    name: "uniq_identity",
+    key: [["provider", 1]],
+    sparse: false,
+    partialFilterExpression: { released: false },
+  });
+  assert.equal(active.indexes(doc(n(11), bool("released", 0))), "indexed");
+  assert.equal(active.indexes(doc(n(12), bool("released", 1))), "not-indexed");
+  assert.equal(active.indexes(doc(n(13))), "not-indexed");
+  // A compound sparse unique indexes a document with any one field present.
+  const pair = uniqueMembership({ name: "uniq_pair", key: [["a", 1], ["b", 1]], sparse: true });
+  assert.equal(pair.indexes(doc(n(14), str("b", "x"))), "indexed");
+  assert.equal(pair.indexes(doc(n(15), str("a", "x"))), "indexed");
+  assert.equal(pair.indexes(doc(n(16))), "not-indexed");
+  // Two fields through different arrays: mongod refuses the document.
+  const parallel = uniqueMembership({ name: "uniq_ab", key: [["a", 1], ["b", 1]], sparse: false });
+  assert.equal(
+    parallel.indexes(
+      doc(
+        n(17),
+        arr("a", (i) => int32(i, 1), (i) => int32(i, 2)),
+        arr("b", (i) => int32(i, 3), (i) => int32(i, 4)),
+      ),
+    ),
+    "parallel",
+  );
+  assert.equal(parallel.indexes(doc(n(18), int32("a", 1))), "indexed");
+});
+
+test("uniqueMembership names a filter or key it cannot evaluate and refuses to decide", () => {
+  const regex = uniqueMembership({
+    name: "uniq_re",
+    key: [["code", 1]],
+    sparse: false,
+    partialFilterExpression: { code: { $regex: "^a" } },
+  });
+  assert.equal(regex.reason, "unsupported_filter");
+  assert.throws(() => regex.indexes(doc(objectId("_id", oid(1)), str("code", "a"))));
+  const wildcard = uniqueMembership({ name: "uniq_any", key: [["$**", 1]], sparse: false });
+  assert.equal(wildcard.reason, "unsupported_key");
+  assert.throws(() => wildcard.indexes(doc(objectId("_id", oid(2)))));
 });
 
 test("ticket id lists are capped, documents without an _id are counted, and nothing is silent", () => {

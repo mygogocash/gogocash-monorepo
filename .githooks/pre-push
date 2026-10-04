@@ -195,8 +195,10 @@ touched '^\.npmrc$' && MIGRATION_SCRIPTS=1
 # The D3 migration-loader (#3022). Its tests load the synthetic archive end
 # to end into PGlite and drive the psql adapter with a fake psql, so they are
 # cheap. It imports packages/data-model (and, through it, packages/money) and
-# packages/db by relative path and reads the disposition register, the ledger
-# and the archive rule, so a change to any of them re-runs it too.
+# packages/db by relative path, reads the disposition register, the ledger
+# and the archive rule, and its verify's I6 runs the census evaluator
+# (scripts/migration/lib/uniqueness.mjs and its imports), so a change to any
+# of them re-runs it too.
 MIGRATION_LOADER=0
 touched '^apps/migration-loader/' && MIGRATION_LOADER=1
 touched '^packages/data-model/' && MIGRATION_LOADER=1
@@ -206,6 +208,7 @@ touched '^packages/tsconfig/' && MIGRATION_LOADER=1
 touched '^docs/migration/disposition-register\.json$' && MIGRATION_LOADER=1
 touched '^docs/migration/ledger/' && MIGRATION_LOADER=1
 touched '^scripts/migration/lib/archive-age\.mjs$' && MIGRATION_LOADER=1
+touched '^scripts/migration/lib/' && MIGRATION_LOADER=1
 touched '^scripts/migration/test/fixtures/' && MIGRATION_LOADER=1
 touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_LOADER=1
 touched "$ROOT_CONFIG" && MIGRATION_LOADER=1
