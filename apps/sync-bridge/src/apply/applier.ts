@@ -1,28 +1,33 @@
-// The one-transaction applier (#3020 S2; plan section 7.1).
+// The one-transaction applier (#3020 S2 and S4; plan section 7.1).
 //
 // A group is one source transaction (or one clusterTime) already folded per
 // document by foldTransaction. It is applied in ONE Postgres transaction:
 //   1. the WAL insert position before any write (checkpoint_history.lsn_before);
 //   2. per document: the clusterTime regression guard on raw.docs, then the
 //      disposed post-image into raw.docs and its typed rows, or the delete
-//      and its delete_log entry;
+//      and its delete_log entry. A missing post-image is rebuilt from its
+//      base and update descriptions (./delta-rebuild.ts), checked byte for
+//      byte against the source's document at the group's clusterTime
+//      (../capture/image-read.ts), written with _image_source 'delta' and
+//      recorded in sync.image_rebuilds;
 //   3. the group's other expanded events as metadata rows;
-//   4. the resume token into sync.checkpoint, refused unless STREAMING, and
+//   4. the group's stream counts into sync.stream_counts;
+//   5. the resume token into sync.checkpoint, refused unless STREAMING, and
 //      one checkpoint_history row.
 // Any failure rolls the whole group back and surfaces as a HaltError: there
 // is no per-row skip, and a halt never moves the checkpoint.
 
 import { createHash } from "node:crypto";
 
-import {
-  toPg,
-  type FoldResult,
-} from "../../../../packages/data-model/src/index.ts";
+import { toPg } from "../../../../packages/data-model/src/index.ts";
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
+import type { BridgeFoldResult } from "../capture/fold.ts";
+import type { OpCount } from "../capture/grouper.ts";
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import { StoreError, tsToInt64 } from "../state/store.ts";
-import { createBinder, HaltError } from "./bind.ts";
-import { haltOf, type TransformRegistry } from "./transform-registry.ts";
+import { createBinder, HaltError, type ImageSource } from "./bind.ts";
+import { RebuildError, rebuildImage } from "./delta-rebuild.ts";
+import { haltOf, type NsResolution, type TransformRegistry } from "./transform-registry.ts";
 
 export { HaltError };
 
@@ -31,12 +36,23 @@ export interface ApplyGroup {
   readonly maxClusterTime: OplogTs;
   /** The resume token after the group's last event, as raw BSON. */
   readonly resumeToken: Uint8Array;
-  readonly results: readonly FoldResult[];
+  readonly results: readonly BridgeFoldResult[];
   /** The group's events that change no document (create, drop, rename, ...). */
   readonly expanded: readonly {
     readonly operationType: string;
     readonly ns: string | null;
   }[];
+  /** The group's CRUD events per (ns, op) before the fold; added to sync.stream_counts. */
+  readonly opCounts?: readonly OpCount[];
+}
+
+/**
+ * Reads a document as the source held it at a cluster time, read-only
+ * (../capture/image-read.ts). Resolves to the document's raw bytes, or null
+ * when no document matched; rejects on any failure.
+ */
+export interface SourceImageReader {
+  read(ns: string, documentKey: Uint8Array, at: OplogTs): Promise<Uint8Array | null>;
 }
 
 /** Test-only fault injection points; production never passes them. */
@@ -52,6 +68,8 @@ export interface ApplyOutcome {
   readonly deletes: number;
   /** Documents of exclude-ephemeral collections, written nowhere. */
   readonly excluded: number;
+  /** The namespaces with a rebuilt post-image, sorted and distinct. */
+  readonly rebuilt: readonly string[];
 }
 
 export interface Applier {
@@ -75,27 +93,124 @@ function haltFrom(error: unknown, ns: string | null): HaltError {
 const sha256 = (bytes: Uint8Array): Uint8Array =>
   new Uint8Array(createHash("sha256").update(bytes).digest());
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && Buffer.compare(a, b) === 0;
+}
+
 export function createApplier(deps: {
   readonly sql: SqlClient;
   readonly registry: TransformRegistry;
+  /**
+   * The source check of every rebuilt post-image. Without it a rebuild
+   * cannot be proven exact, so every group that needs one halts.
+   */
+  readonly images?: SourceImageReader;
   readonly hooks?: ApplierHooks;
 }): Applier {
-  const { sql, registry, hooks } = deps;
+  const { sql, registry, images, hooks } = deps;
   const binder = createBinder();
+
+  /** The source post-image disposed into raw.docs and, when contracted, its typed rows. */
+  async function writeImage(
+    tx: SqlQueryable,
+    ns: string,
+    target: Exclude<NsResolution, "excluded">,
+    documentKey: Uint8Array,
+    postImage: Uint8Array,
+    clusterTime: bigint,
+    token: Uint8Array,
+    imageSource: ImageSource,
+  ): Promise<void> {
+    const doc = registry.dispose(ns, postImage);
+    await tx.query(
+      `INSERT INTO raw.docs (ns, id, doc, cluster_time, token, sha256)
+       VALUES ($1::text, $2::bytea, $3::bytea, $4::bigint, $5::bytea, $6::bytea)
+       ON CONFLICT (ns, id) DO UPDATE SET
+         doc = EXCLUDED.doc,
+         cluster_time = EXCLUDED.cluster_time,
+         token = EXCLUDED.token,
+         sha256 = EXCLUDED.sha256`,
+      [ns, documentKey, doc, clusterTime, token, sha256(doc)],
+    );
+    if (target !== "raw-only") {
+      const rows = toPg(target.model, doc);
+      await binder.writeRows(tx, ns, target, rows, clusterTime, imageSource);
+    }
+  }
+
+  /**
+   * The source post-image a missing one is rebuilt to (plan §7.1). The base
+   * is the group's own earlier post-image when it has one, else the raw.docs
+   * row as it stood before this group, which is the source image only when no
+   * register disposes the namespace.
+   */
+  function rebuiltImage(
+    ns: string,
+    result: Extract<BridgeFoldResult, { kind: "image-missing" }>,
+    stored: { readonly doc: Uint8Array; readonly clusterTime: bigint } | undefined,
+    clusterTime: bigint,
+  ): Uint8Array {
+    const rebuild = result.rebuild;
+    if (rebuild === undefined || rebuild === null) throw new HaltError("image-missing", ns);
+    let base = rebuild.base;
+    if (base === null) {
+      // A row at this group's own clusterTime is this group's image, written
+      // by an earlier apply of the same group: applying the deltas to it
+      // again would apply them twice.
+      if (stored === undefined || stored.clusterTime === clusterTime) {
+        throw new HaltError("image-rebuild-base-missing", ns);
+      }
+      // raw.docs holds applyDisposition's output, not the source.
+      if (registry.disposes?.(ns) !== false) throw new HaltError("image-rebuild-disposed", ns);
+      base = stored.doc;
+    }
+    try {
+      return rebuildImage(base, rebuild.deltas);
+    } catch (error) {
+      if (error instanceof RebuildError) throw new HaltError(error.code, ns);
+      throw error;
+    }
+  }
+
+  /**
+   * Proves a rebuilt image exact: the source's document at the group's
+   * commit clusterTime must have the same bytes. A rebuild can be wrong in a
+   * way no description shows (a pipeline that moves a field reads as an
+   * in-place set), so a mismatch halts rather than writing the rebuild, and
+   * a read that fails, or finds no document, halts because nothing proves
+   * the image.
+   */
+  async function verifyRebuilt(ns: string, documentKey: Uint8Array, image: Uint8Array, at: OplogTs): Promise<void> {
+    if (images === undefined) throw new HaltError("image-rebuild-unverified", ns);
+    let source: Uint8Array | null;
+    try {
+      source = await images.read(ns, documentKey, at);
+    } catch {
+      // The driver's message can quote a value; the code is enough.
+      throw new HaltError("image-rebuild-unverified", ns);
+    }
+    if (source === null) throw new HaltError("image-rebuild-unverified", ns);
+    if (!sameBytes(source, image)) throw new HaltError("image-rebuild-mismatch", ns);
+  }
 
   /** Applies one folded document; returns how it was counted. */
   async function applyResult(
     tx: SqlQueryable,
-    result: FoldResult,
+    result: BridgeFoldResult,
+    at: OplogTs,
     clusterTime: bigint,
     token: Uint8Array,
-  ): Promise<"upsert" | "delete" | "excluded"> {
+  ): Promise<"upsert" | "rebuilt" | "delete" | "excluded"> {
     const { ns, documentKey } = result;
     const target = registry.resolve(ns);
     if (target === "excluded") return "excluded";
 
-    const prior = await tx.query<{ cluster_time: bigint }>(
-      "SELECT cluster_time FROM raw.docs WHERE ns = $1::text AND id = $2::bytea FOR UPDATE",
+    // Only a rebuild reads the stored image back; every other result locks
+    // the row and reads its time.
+    const prior = await tx.query<{ cluster_time: bigint; doc?: Uint8Array }>(
+      result.kind === "image-missing"
+        ? "SELECT cluster_time, doc FROM raw.docs WHERE ns = $1::text AND id = $2::bytea FOR UPDATE"
+        : "SELECT cluster_time FROM raw.docs WHERE ns = $1::text AND id = $2::bytea FOR UPDATE",
       [ns, documentKey],
     );
     const seen = prior.rows[0]?.cluster_time;
@@ -106,25 +221,22 @@ export function createApplier(deps: {
     }
 
     switch (result.kind) {
-      case "image-missing":
-        // S4 rebuilds the image from the base row and the update description.
-        throw new HaltError("image-missing", ns);
-      case "upsert": {
-        const doc = registry.dispose(ns, result.postImage);
+      case "image-missing": {
+        const row = prior.rows[0];
+        const stored =
+          row?.doc === undefined ? undefined : { doc: new Uint8Array(row.doc), clusterTime: row.cluster_time };
+        const image = rebuiltImage(ns, result, stored, clusterTime);
+        await verifyRebuilt(ns, documentKey, image, at);
+        await writeImage(tx, ns, target, documentKey, image, clusterTime, token, "delta");
         await tx.query(
-          `INSERT INTO raw.docs (ns, id, doc, cluster_time, token, sha256)
-           VALUES ($1::text, $2::bytea, $3::bytea, $4::bigint, $5::bytea, $6::bytea)
-           ON CONFLICT (ns, id) DO UPDATE SET
-             doc = EXCLUDED.doc,
-             cluster_time = EXCLUDED.cluster_time,
-             token = EXCLUDED.token,
-             sha256 = EXCLUDED.sha256`,
-          [ns, documentKey, doc, clusterTime, token, sha256(doc)],
+          `INSERT INTO sync.image_rebuilds (ns, id, cluster_time)
+           VALUES ($1::text, $2::bytea, $3::bigint) ON CONFLICT DO NOTHING`,
+          [ns, documentKey, clusterTime],
         );
-        if (target !== "raw-only") {
-          const rows = toPg(target.model, doc);
-          await binder.writeRows(tx, ns, target, rows, clusterTime);
-        }
+        return "rebuilt";
+      }
+      case "upsert": {
+        await writeImage(tx, ns, target, documentKey, result.postImage, clusterTime, token, "post-image");
         return "upsert";
       }
       case "delete": {
@@ -168,9 +280,16 @@ export function createApplier(deps: {
           const lsn = before.rows[0]!.lsn;
 
           const counts = { upsert: 0, delete: 0, excluded: 0 };
+          const rebuilt = new Set<string>();
           for (const result of group.results) {
             try {
-              counts[await applyResult(tx, result, clusterTime, token)] += 1;
+              const counted = await applyResult(tx, result, group.maxClusterTime, clusterTime, token);
+              if (counted === "rebuilt") {
+                counts.upsert += 1;
+                rebuilt.add(result.ns);
+              } else {
+                counts[counted] += 1;
+              }
             } catch (error) {
               throw haltFrom(error, result.ns);
             }
@@ -181,6 +300,16 @@ export function createApplier(deps: {
               `INSERT INTO sync.unmapped_events (ns, operation_type, cluster_time, token)
                VALUES ($1::text, $2::text, $3::bigint, $4::bytea)`,
               [event.ns, event.operationType, clusterTime, token],
+            );
+          }
+
+          for (const { ns, op, events } of group.opCounts ?? []) {
+            await tx.query(
+              `INSERT INTO sync.stream_counts (ns, op, events) VALUES ($1::text, $2::text, $3::bigint)
+               ON CONFLICT (ns, op) DO UPDATE SET
+                 events = sync.stream_counts.events + EXCLUDED.events,
+                 updated_at = now()`,
+              [ns, op, BigInt(events)],
             );
           }
 
@@ -215,6 +344,7 @@ export function createApplier(deps: {
             upserts: counts.upsert,
             deletes: counts.delete,
             excluded: counts.excluded,
+            rebuilt: [...rebuilt].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
           };
         });
       } catch (error) {

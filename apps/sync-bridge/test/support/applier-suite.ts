@@ -21,6 +21,8 @@ import {
   parseDispositionRegister,
   type FoldResult,
 } from "../../../../packages/data-model/src/index.ts";
+import type { BridgeFoldResult, ImageRebuild } from "../../src/capture/fold.ts";
+import type { OpCount } from "../../src/capture/grouper.ts";
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 import { emitContract, validateContract } from "../../../../packages/db/src/index.ts";
 import { parseDomains, resolveDomain } from "../../../../packages/db/src/ddl/domains.ts";
@@ -29,6 +31,7 @@ import {
   HaltError,
   type ApplierHooks,
   type ApplyGroup,
+  type SourceImageReader,
 } from "../../src/apply/applier.ts";
 import {
   createTransformRegistry,
@@ -114,11 +117,88 @@ export const deleteOf = (ns: string, idHex: string): FoldResult => ({
 export function groupOf(
   at: OplogTs,
   token: number,
-  results: readonly FoldResult[],
+  results: readonly BridgeFoldResult[],
   expanded: ApplyGroup["expanded"] = [],
+  opCounts?: readonly OpCount[],
 ): ApplyGroup {
-  return { maxClusterTime: at, resumeToken: tokenOf(token), results, expanded };
+  return {
+    maxClusterTime: at,
+    resumeToken: tokenOf(token),
+    results,
+    expanded,
+    ...(opCounts === undefined ? {} : { opCounts }),
+  };
 }
+
+/** An image-missing result with its rebuild chain (absent when `rebuild` is undefined). */
+export const missingOf = (
+  ns: string,
+  idHex: string,
+  rebuild?: ImageRebuild | null,
+): BridgeFoldResult => ({
+  kind: "image-missing",
+  ns,
+  documentKey: keyOf(idHex),
+  ...(rebuild === undefined ? {} : { rebuild }),
+});
+
+/**
+ * A fake source for the applier's check of rebuilt images: the document the
+ * source holds for (ns, documentKey) at one clusterTime, and every read made.
+ */
+function fakeSource(): {
+  readonly reader: SourceImageReader;
+  readonly reads: Array<{ ns: string; documentKey: Uint8Array; at: OplogTs }>;
+  set(ns: string, idHex: string, at: OplogTs, doc: Uint8Array): void;
+} {
+  const docs = new Map<string, Uint8Array>();
+  const reads: Array<{ ns: string; documentKey: Uint8Array; at: OplogTs }> = [];
+  const keyFor = (ns: string, documentKey: Uint8Array, at: OplogTs) =>
+    `${ns}|${Buffer.from(documentKey).toString("hex")}|${at.t}.${at.i}`;
+  return {
+    reads,
+    set: (ns, idHex, at, doc) => {
+      docs.set(keyFor(ns, keyOf(idHex), at), doc);
+    },
+    reader: {
+      read: async (ns, documentKey, at) => {
+        reads.push({ ns, documentKey: bytes(documentKey), at });
+        return docs.get(keyFor(ns, documentKey, at)) ?? null;
+      },
+    },
+  };
+}
+
+/** An updateDescription that sets `updated` and unsets `removed`, in the server's field order. */
+export function deltaOf(updated: Array<[string, unknown]>, removed: string[] = []): Uint8Array {
+  return bytes(
+    BSON.serialize(
+      new Map<string, unknown>([
+        ["updatedFields", new Map(updated)],
+        ["removedFields", removed],
+        ["truncatedArrays", []],
+        ["disambiguatedPaths", new Map()],
+      ]),
+    ),
+  );
+}
+
+/** A synthetic one-row disposition register for siwenonces. */
+export const registerOf = (decision: string, field: string) =>
+  parseDispositionRegister({
+    version: 1,
+    register: "synthetic",
+    rows: [
+      {
+        path: `siwenonces.${field}`,
+        source: "code",
+        dataClass: "synthetic",
+        decision,
+        status: "proposed",
+      },
+    ],
+    sensitive: { patterns: [], exemptions: [] },
+  });
 
 const ID_A = "65a0000000000000000000a1";
 const ID_B = "65a0000000000000000000b2";
@@ -365,8 +445,18 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
       }
     });
 
-  const applierFor = (sql: SqlClient, hooks?: ApplierHooks, registry = testRegistry()) =>
-    createApplier({ sql, registry, ...(hooks === undefined ? {} : { hooks }) });
+  const applierFor = (
+    sql: SqlClient,
+    hooks?: ApplierHooks,
+    registry: TransformRegistry = testRegistry(),
+    images?: SourceImageReader,
+  ) =>
+    createApplier({
+      sql,
+      registry,
+      ...(hooks === undefined ? {} : { hooks }),
+      ...(images === undefined ? {} : { images }),
+    });
 
   withDb("one transaction writes the typed row, raw.docs, the checkpoint and history", async (sql) => {
     const doc = siweDoc(ID_A, "nonce-a1");
@@ -594,32 +684,303 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     assert.equal(await count(sql, "sync.unmapped_events"), 1);
   });
 
-  withDb("a missing post-image halts", async (sql) => {
-    await assert.rejects(
-      applierFor(sql).apply(
-        groupOf(ct(10), 1, [{ kind: "image-missing", ns: NS, documentKey: keyOf(ID_A) }]),
-      ),
-      isHalt("image-missing", NS),
-    );
+  withDb("a missing post-image without a rebuild chain halts", async (sql) => {
+    for (const rebuild of [undefined, null]) {
+      await assert.rejects(
+        applierFor(sql).apply(groupOf(ct(10), 1, [missingOf(NS, ID_A, rebuild)])),
+        isHalt("image-missing", NS),
+      );
+    }
     assert.equal((await checkpointOf(sql)).resume_token, null);
   });
 
+  withDb("a missing post-image is rebuilt from the raw.docs base: _image_source delta, one image_rebuilds row", async (sql) => {
+    const source = fakeSource();
+    source.set(NS, ID_A, ct(11), siweDoc(ID_A, "nonce-delta"));
+    const applier = applierFor(sql, undefined, testRegistry(), source.reader);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "nonce-a1"))]));
+    const outcome = await applier.apply(
+      groupOf(ct(11), 2, [
+        missingOf(NS, ID_A, { base: null, deltas: [deltaOf([["nonce", "nonce-delta"]])] }),
+      ]),
+    );
+    assert.deepEqual(outcome.rebuilt, [NS]);
+    assert.equal(outcome.upserts, 1);
+    // The source was read once, for this document, at the group's clusterTime.
+    assert.deepEqual(source.reads, [{ ns: NS, documentKey: keyOf(ID_A), at: ct(11) }]);
+
+    // The nonce is replaced in place, so the image is siweDoc's with the new nonce.
+    const expected = siweDoc(ID_A, "nonce-delta");
+    const raw = await rawDocsOf(sql);
+    assert.equal(raw.length, 1);
+    assert.deepEqual(raw[0]!.doc, expected);
+    assert.deepEqual(raw[0]!.sha256, sha256(expected));
+    assert.equal(raw[0]!.ct, tsToInt64(ct(11)));
+
+    const [row] = await siweRowsOf(sql);
+    assert.equal(row!.nonce, "nonce-delta");
+    assert.equal(row!._image_source, "delta");
+    assert.equal(row!._src_ts, tsToInt64(ct(11)));
+
+    const { rows } = await sql.query<Record<string, unknown>>("SELECT * FROM sync.image_rebuilds");
+    assert.equal(rows.length, 1);
+    assert.deepEqual(Object.keys(rows[0]!).sort(), ["cluster_time", "id", "ns", "recorded_at"]);
+    assert.equal(rows[0]!.ns, NS);
+    assert.deepEqual(bytes(rows[0]!.id as Uint8Array), keyOf(ID_A));
+    assert.equal(rows[0]!.cluster_time, tsToInt64(ct(11)));
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(2));
+
+    // A later post-image marks the row post-image again.
+    await applier.apply(groupOf(ct(12), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "nonce-a3"))]));
+    assert.equal((await siweRowsOf(sql))[0]!._image_source, "post-image");
+  });
+
+  withDb("a base from the group itself needs no raw.docs row; rebuilt namespaces are sorted and distinct", async (sql) => {
+    const rawDoc = bytes(BSON.serialize({ _id: new ObjectId(ID_B), n: 1 }));
+    const source = fakeSource();
+    source.set(NS, ID_A, ct(10), siweDoc(ID_A, "n2"));
+    source.set(RAW_NS, ID_B, ct(10), bytes(BSON.serialize({ _id: new ObjectId(ID_B), n: 2 })));
+    source.set(RAW_NS, ID_A, ct(10), bytes(BSON.serialize({ _id: new ObjectId(ID_B) })));
+    const outcome = await applierFor(sql, undefined, testRegistry(), source.reader).apply(
+      groupOf(ct(10), 1, [
+        missingOf(NS, ID_A, {
+          base: siweDoc(ID_A, "n0"),
+          deltas: [deltaOf([["nonce", "n1"]]), deltaOf([["nonce", "n2"]])],
+        }),
+        missingOf(RAW_NS, ID_B, { base: rawDoc, deltas: [deltaOf([["n", 2]])] }),
+        missingOf(RAW_NS, ID_A, { base: rawDoc, deltas: [deltaOf([], ["n"])] }),
+      ]),
+    );
+    assert.deepEqual(outcome.rebuilt, [RAW_NS, NS]);
+    assert.equal(outcome.upserts, 3);
+    const raw = await rawDocsOf(sql);
+    assert.deepEqual(
+      raw.map((row) => [row.ns, row.doc]),
+      [
+        [RAW_NS, bytes(BSON.serialize({ _id: new ObjectId(ID_B) }))],
+        [RAW_NS, bytes(BSON.serialize({ _id: new ObjectId(ID_B), n: 2 }))],
+        [NS, siweDoc(ID_A, "n2")],
+      ],
+    );
+    assert.equal((await siweRowsOf(sql))[0]!._image_source, "delta");
+    assert.equal(await count(sql, "sync.image_rebuilds"), 3);
+  });
+
+  withDb("image-rebuild-base-missing: no raw.docs row, and checkpoint, history and raw.docs stay as they were", async (sql) => {
+    const applier = applierFor(sql);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_B, siweDoc(ID_B, "kept"))]));
+    const rawBefore = await rawDocsOf(sql);
+    await assert.rejects(
+      applier.apply(
+        groupOf(ct(11), 2, [
+          upsertOf(NS, ID_B, siweDoc(ID_B, "rolled-back")),
+          missingOf(NS, ID_A, { base: null, deltas: [deltaOf([["nonce", "x"]])] }),
+        ]),
+      ),
+      isHalt("image-rebuild-base-missing", NS),
+    );
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+    assert.equal((await historyOf(sql)).length, 1);
+    assert.deepEqual(await rawDocsOf(sql), rawBefore);
+    assert.equal(await count(sql, "sync.image_rebuilds"), 0);
+  });
+
+  withDb("image-rebuild-base-missing: a raw.docs row already at the group's clusterTime is not the image before the group", async (sql) => {
+    // The same group applied again (plan §7.1: an equal clusterTime is a
+    // re-apply): raw.docs already holds this group's own image, and applying
+    // the deltas on top of it again would apply them twice.
+    const applier = applierFor(sql);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]));
+    const rawBefore = await rawDocsOf(sql);
+    await assert.rejects(
+      applier.apply(groupOf(ct(10), 2, [missingOf(NS, ID_A, { base: null, deltas: [deltaOf([], ["nonce"])] })])),
+      isHalt("image-rebuild-base-missing", NS),
+    );
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+    assert.deepEqual(await rawDocsOf(sql), rawBefore);
+    assert.equal(await count(sql, "sync.image_rebuilds"), 0);
+  });
+
+  withDb("image-rebuild-disposed: with a register, raw.docs holds the disposed image, never a rebuild base", async (sql) => {
+    const registry = testRegistry({ register: registerOf("exclude-from-transform", "address") });
+    const source = fakeSource();
+    // The source image: the register runs on it after the check.
+    source.set(NS, ID_A, ct(12), siweDoc(ID_A, "y"));
+    const applier = applierFor(sql, undefined, registry, source.reader);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]));
+    await assert.rejects(
+      applier.apply(
+        groupOf(ct(11), 2, [missingOf(NS, ID_A, { base: null, deltas: [deltaOf([["nonce", "x"]])] })]),
+      ),
+      isHalt("image-rebuild-disposed", NS),
+    );
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+
+    // A source post-image earlier in the group is a base; the register runs on the rebuilt image.
+    await applier.apply(
+      groupOf(ct(12), 3, [
+        missingOf(NS, ID_A, { base: siweDoc(ID_A, "n"), deltas: [deltaOf([["nonce", "y"]])] }),
+      ]),
+    );
+    const [raw] = await rawDocsOf(sql);
+    assert.equal(BSON.deserialize(raw!.doc).address, undefined);
+    assert.equal(BSON.deserialize(raw!.doc).nonce, "y");
+  });
+
+  withDb("a description the rebuild cannot apply halts with the rebuild's code and rolls back", async (sql) => {
+    const applier = applierFor(sql);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]));
+    await assert.rejects(
+      applier.apply(
+        groupOf(ct(11), 2, [missingOf(NS, ID_A, { base: null, deltas: [deltaOf([], ["not_there"])] })]),
+      ),
+      (error: unknown) => {
+        isHalt("image-rebuild-path-missing", NS)(error);
+        assert.equal((error as HaltError).message, `image-rebuild-path-missing ${NS}`);
+        return true;
+      },
+    );
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+    assert.equal(await count(sql, "sync.image_rebuilds"), 0);
+  });
+
+  withDb("image-rebuild-disposed: a registry without disposes() is treated as disposing", async (sql) => {
+    // The interface's default: no disposes() means raw.docs may hold a
+    // disposed image, so it is never a rebuild base.
+    const full = testRegistry();
+    const registry: TransformRegistry = {
+      resolve: (ns) => full.resolve(ns),
+      dispose: (ns, doc) => full.dispose(ns, doc),
+    };
+    const source = fakeSource();
+    source.set(NS, ID_A, ct(11), siweDoc(ID_A, "x"));
+    const applier = applierFor(sql, undefined, registry, source.reader);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]));
+    const rawBefore = await rawDocsOf(sql);
+    await assert.rejects(
+      applier.apply(groupOf(ct(11), 2, [missingOf(NS, ID_A, { base: null, deltas: [deltaOf([["nonce", "x"]])] })])),
+      isHalt("image-rebuild-disposed", NS),
+    );
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+    assert.equal((await historyOf(sql)).length, 1);
+    assert.deepEqual(await rawDocsOf(sql), rawBefore);
+    assert.equal(await count(sql, "sync.image_rebuilds"), 0);
+    assert.equal(source.reads.length, 0);
+  });
+
+  withDb("image-rebuild-mismatch: a rebuild that differs from the source at the group's clusterTime halts and rolls back", async (sql) => {
+    // A pipeline that moves a field reads as an in-place set, so the rebuild
+    // keeps the old order; the source holds the field at the end.
+    const source = fakeSource();
+    source.set(
+      NS,
+      ID_A,
+      ct(11),
+      bytes(
+        BSON.serialize({
+          _id: new ObjectId(ID_A),
+          __v: 0,
+          address: "0xsynthetic",
+          createdAt: new Date(1_759_000_000_123),
+          updatedAt: new Date(1_759_000_000_124),
+          nonce: "moved",
+        }),
+      ),
+    );
+    const applier = applierFor(sql, undefined, testRegistry(), source.reader);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]));
+    const rawBefore = await rawDocsOf(sql);
+    const rowsBefore = await siweRowsOf(sql);
+    await assert.rejects(
+      applier.apply(groupOf(ct(11), 2, [missingOf(NS, ID_A, { base: null, deltas: [deltaOf([["nonce", "moved"]])] })])),
+      (error: unknown) => {
+        isHalt("image-rebuild-mismatch", NS)(error);
+        assert.equal((error as HaltError).message, `image-rebuild-mismatch ${NS}`);
+        return true;
+      },
+    );
+    assert.equal(source.reads.length, 1);
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+    assert.equal((await historyOf(sql)).length, 1);
+    assert.deepEqual(await rawDocsOf(sql), rawBefore);
+    assert.deepEqual(await siweRowsOf(sql), rowsBefore);
+    assert.equal(await count(sql, "sync.image_rebuilds"), 0);
+  });
+
+  withDb("image-rebuild-unverified: no source check, a failed read or no document at that time halts and rolls back", async (sql) => {
+    const failing: SourceImageReader = {
+      read: async () => {
+        throw new Error("sentinel-read-detail 0xsynthetic");
+      },
+    };
+    const empty = fakeSource();
+    const seed = applierFor(sql);
+    await seed.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]));
+    const rawBefore = await rawDocsOf(sql);
+    for (const images of [undefined, failing, empty.reader]) {
+      await assert.rejects(
+        applierFor(sql, undefined, testRegistry(), images).apply(
+          groupOf(ct(11), 2, [missingOf(NS, ID_A, { base: null, deltas: [deltaOf([["nonce", "x"]])] })]),
+        ),
+        (error: unknown) => {
+          isHalt("image-rebuild-unverified", NS)(error);
+          // The read's message never reaches the halt.
+          assert.equal((error as HaltError).message, `image-rebuild-unverified ${NS}`);
+          assert.doesNotMatch(String((error as Error).stack), /sentinel-read-detail|0xsynthetic/);
+          return true;
+        },
+      );
+    }
+    assert.equal(empty.reads.length, 1);
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+    assert.deepEqual(await rawDocsOf(sql), rawBefore);
+    assert.equal(await count(sql, "sync.image_rebuilds"), 0);
+  });
+
+  withDb("stream_counts add up across groups in each group's transaction; a halted group adds nothing", async (sql) => {
+    const log: Recorded[] = [];
+    const applier = applierFor(recording(sql, log));
+    await applier.apply(
+      groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n1"))], [], [
+        { ns: NS, op: "insert", events: 2 },
+        { ns: NS, op: "update", events: 1 },
+      ]),
+    );
+    // The counts are written before the checkpoint moves, in the same transaction.
+    const countsAt = log.findIndex((entry) => /\bsync\.stream_counts\b/.test(entry.text));
+    const checkpointAt = log.findIndex((entry) => /^UPDATE sync\.checkpoint\b/.test(entry.text));
+    assert.ok(countsAt > 0 && countsAt < checkpointAt, "stream_counts is written before the checkpoint UPDATE");
+
+    await applier.apply(
+      groupOf(ct(11), 2, [deleteOf(RAW_NS, ID_B)], [], [
+        { ns: NS, op: "update", events: 3 },
+        { ns: RAW_NS, op: "delete", events: 1 },
+      ]),
+    );
+    const noId = bytes(BSON.serialize({ nonce: "no-id" }));
+    await assert.rejects(
+      applier.apply(
+        groupOf(ct(12), 3, [upsertOf(NS, ID_B, noId)], [], [{ ns: NS, op: "insert", events: 100 }]),
+      ),
+      isHalt("id-missing", NS),
+    );
+    // A group without opCounts counts nothing.
+    await applier.apply(groupOf(ct(13), 4, [upsertOf(NS, ID_B, siweDoc(ID_B, "n"))]));
+
+    const { rows } = await sql.query<Record<string, unknown>>(
+      "SELECT ns, op, events FROM sync.stream_counts ORDER BY ns, op",
+    );
+    assert.deepEqual(
+      rows.map((row) => [row.ns, row.op, row.events]),
+      [
+        [RAW_NS, "delete", 1n],
+        [NS, "insert", 2n],
+        [NS, "update", 4n],
+      ],
+    );
+  });
+
   withDb("the register runs before raw.docs and toPg; an hmac row without a key halts", async (sql) => {
-    const registerOf = (decision: string, field: string) =>
-      parseDispositionRegister({
-        version: 1,
-        register: "synthetic",
-        rows: [
-          {
-            path: `siwenonces.${field}`,
-            source: "code",
-            dataClass: "synthetic",
-            decision,
-            status: "proposed",
-          },
-        ],
-        sensitive: { patterns: [], exemptions: [] },
-      });
     const excluding = testRegistry({ register: registerOf("exclude-from-transform", "address") });
     await applierFor(sql, undefined, excluding).apply(
       groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n"))]),

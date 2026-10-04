@@ -1,11 +1,14 @@
-// The bridge's checkpoint (#3020 S2; plan sections 7.1 and 7.4): one row in
-// sync.checkpoint holding the state, the reason code, the last committed
-// resume token and the start bounds, plus the idempotent DDL that creates it
-// (./sync-schema.sql). The applier advances the token inside each group's
-// transaction; this store only initialises, reads and marks the state.
+// The bridge's checkpoint (#3020 S2 and S4; plan sections 6.1, 7, 7.1, 7.3
+// and 7.4): one row in sync.checkpoint holding the state, the reason code,
+// the last committed resume token and the start bounds, plus the control
+// columns (start mode, halt kind, the Route C stale mark and the last
+// clear-halt), and the idempotent DDL that creates them (./sync-schema.sql,
+// then ./control-schema.sql). The applier advances the token inside each
+// group's transaction; this store only initialises, reads, marks and clears
+// the state.
 //
-// Reasons are value-free codes. The stored token embeds document ids, so it
-// is never printed.
+// Reasons and operator names are value-free. The stored token embeds
+// document ids, so it is never printed.
 
 import { readFileSync } from "node:fs";
 
@@ -13,9 +16,29 @@ import {
   compareTs,
   type OplogTs,
 } from "../../../../packages/data-model/src/archive/oplog.ts";
-import type { SqlClient } from "../sql/client.ts";
+import type { SqlClient, SqlParam } from "../sql/client.ts";
 
 export type BridgeState = "STREAMING" | "HALTED" | "RESEED_REQUIRED";
+
+/** How init derived the start (plan §6.1); the same union as src/config.ts. */
+export type StartMode = "archive-oplog" | "empty-oplog-fallback";
+
+/**
+ * Where a halt came from: a pre-open verdict, a MongoServerError, a
+ * CaptureError, a HaltError from the applier, or anything else. clear-halt
+ * reads it to decide what the probe must show.
+ */
+export type HaltKind = "pre-open" | "server" | "capture" | "apply" | "unexpected";
+
+export interface ControlState {
+  readonly startMode: StartMode;
+  /** Null unless HALTED by a mark that named its kind. */
+  readonly haltKind: HaltKind | null;
+  /** The group_max_cluster_time of the last checkpoint_history row; null before the first group. */
+  readonly resumeAt: OplogTs | null;
+  /** When the first RESEED_REQUIRED marked Route C readers stale; null until then. */
+  readonly routeCStaleSince: Date | null;
+}
 
 export interface ResumePoint {
   readonly state: BridgeState;
@@ -27,12 +50,31 @@ export interface ResumePoint {
 }
 
 export interface CheckpointStore {
-  /** Creates the STREAMING row; throws StoreError('already-initialised') when one exists. */
-  init(bounds: { readonly startAt: OplogTs; readonly t0: OplogTs }): Promise<void>;
+  /**
+   * Creates the STREAMING row, recording the start mode (archive-oplog by
+   * default); throws StoreError('already-initialised') when one exists.
+   */
+  init(bounds: {
+    readonly startAt: OplogTs;
+    readonly t0: OplogTs;
+    readonly mode?: StartMode;
+  }): Promise<void>;
   load(): Promise<ResumePoint | null>;
+  /** The control columns and the resume point; null when never initialised. */
+  loadControl(): Promise<ControlState | null>;
+  /**
+   * Sets RESEED_REQUIRED and, in the same UPDATE, the Route C stale mark,
+   * which keeps its first time and reason.
+   */
   markReseedRequired(code: string): Promise<void>;
-  /** Sets HALTED, except over RESEED_REQUIRED, which a halt never downgrades. */
-  markHalted(code: string): Promise<void>;
+  /** Sets HALTED with its kind, except over RESEED_REQUIRED, which a halt never downgrades. */
+  markHalted(code: string, kind?: HaltKind): Promise<void>;
+  /**
+   * HALTED with exactly `reason` back to STREAMING, recording the clear.
+   * Throws StoreError('halt-changed') when the row is not HALTED with that
+   * reason, so it never acts over RESEED_REQUIRED.
+   */
+  clearHalt(clear: { readonly reason: string; readonly operator: string }): Promise<void>;
 }
 
 export type StoreErrorCode =
@@ -42,6 +84,12 @@ export type StoreErrorCode =
   | "bad-bounds"
   /** A reason that is not a short code (letters, digits, '.', '_' and '-'). */
   | "bad-reason"
+  /** An operator that is not a lowercase name ([a-z0-9._-], at most 64). */
+  | "bad-operator"
+  | "bad-start-mode"
+  | "bad-halt-kind"
+  /** clearHalt found no HALTED row with the expected reason. */
+  | "halt-changed"
   /** A timestamp the int64 column cannot order (t past 2^31 - 1, in 2038). */
   | "ts-out-of-range"
   /** A stored row the store did not write. */
@@ -86,6 +134,16 @@ export function int64ToTs(value: bigint): OplogTs {
 }
 
 /**
+ * The `_src_ts` of a snapshot row, and the raw.docs cluster_time the loader
+ * (#3022) writes for it: the stream start. Under the empty-oplog fallback
+ * every snapshot row gets the start (plan §6.1), so the first group, at a
+ * clusterTime at or after the start, never trips the regression guard.
+ */
+export function snapshotSrcTs(bounds: { readonly startAt: OplogTs }): bigint {
+  return tsToInt64(bounds.startAt);
+}
+
+/**
  * The code shape src/main.ts prints and stores: a pre-open code such as
  * START_BEFORE_OPLOG, a server codeName such as ChangeStreamHistoryLost, or a
  * halt code such as src-ts-regressed. No spaces, quotes or @, so a value
@@ -100,7 +158,21 @@ function reasonOf(code: string): string {
   return code;
 }
 
-const SCHEMA_FILE = new URL("./sync-schema.sql", import.meta.url);
+/** The operator shape of src/config.ts and the ledger. */
+const OPERATOR = /^[a-z0-9._-]{1,64}$/;
+
+const START_MODES: readonly string[] = ["archive-oplog", "empty-oplog-fallback"];
+const HALT_KINDS: readonly string[] = ["pre-open", "server", "capture", "apply", "unexpected"];
+
+function oneOf<T extends string>(value: unknown, allowed: readonly string[], code: StoreErrorCode): T {
+  if (typeof value !== "string" || !allowed.includes(value)) throw new StoreError(code);
+  return value as T;
+}
+
+const SCHEMA_FILES = [
+  new URL("./sync-schema.sql", import.meta.url),
+  new URL("./control-schema.sql", import.meta.url),
+];
 
 /** The DDL's statements: comment lines dropped, split at a line-final `;`. */
 function statements(text: string): string[] {
@@ -113,9 +185,12 @@ function statements(text: string): string[] {
     .filter((statement) => statement !== "");
 }
 
-/** Creates the sync and raw schemas and tables that do not exist yet; safe to repeat. */
+/**
+ * Creates the sync and raw schemas and tables, then the control columns, that
+ * do not exist yet, in one transaction; safe to repeat.
+ */
 export async function applySyncSchema(sql: SqlClient): Promise<void> {
-  const ddl = statements(readFileSync(SCHEMA_FILE, "utf8"));
+  const ddl = SCHEMA_FILES.flatMap((file) => statements(readFileSync(file, "utf8")));
   await sql.transaction(async (tx) => {
     for (const statement of ddl) await tx.query(statement);
   });
@@ -124,12 +199,11 @@ export async function applySyncSchema(sql: SqlClient): Promise<void> {
 const STATES: readonly string[] = ["STREAMING", "HALTED", "RESEED_REQUIRED"];
 
 export function createCheckpointStore(sql: SqlClient): CheckpointStore {
-  const mark = async (state: BridgeState, code: string, guard: string) => {
-    const reason = reasonOf(code);
+  const mark = async (sets: string, params: readonly SqlParam[], guard: string) => {
     const { rows } = await sql.query(
-      `UPDATE sync.checkpoint SET state = $1, reason = $2, updated_at = now()
+      `UPDATE sync.checkpoint SET ${sets}, updated_at = now()
        WHERE id = 1 ${guard} RETURNING id`,
-      [state, reason],
+      params,
     );
     if (rows.length === 1) return;
     const exists = await sql.query("SELECT 1 FROM sync.checkpoint WHERE id = 1");
@@ -137,15 +211,16 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
   };
 
   return {
-    async init({ startAt, t0 }) {
+    async init({ startAt, t0, mode = "archive-oplog" }) {
       const start = tsToInt64(startAt);
       const end = tsToInt64(t0);
       if (compareTs(startAt, t0) > 0) throw new StoreError("bad-bounds");
+      const startMode = oneOf<StartMode>(mode, START_MODES, "bad-start-mode");
       const { rows } = await sql.query(
-        `INSERT INTO sync.checkpoint (id, state, reason, resume_token, start_at, t0, last_seq)
-         VALUES (1, 'STREAMING', NULL, NULL, $1, $2, NULL)
+        `INSERT INTO sync.checkpoint (id, state, reason, resume_token, start_at, t0, last_seq, start_mode)
+         VALUES (1, 'STREAMING', NULL, NULL, $1, $2, NULL, $3::text)
          ON CONFLICT (id) DO NOTHING RETURNING id`,
-        [start, end],
+        [start, end, startMode],
       );
       if (rows.length !== 1) throw new StoreError("already-initialised");
     },
@@ -177,9 +252,69 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
       };
     },
 
-    markReseedRequired: (code) => mark("RESEED_REQUIRED", code, ""),
+    async loadControl() {
+      // The stale time as whole epoch milliseconds, so both adapters read it
+      // the same way whatever their timestamptz parser.
+      const { rows } = await sql.query<Record<string, unknown>>(
+        `SELECT c.start_mode, c.halt_kind,
+                floor(extract(epoch FROM c.route_c_stale_since) * 1000)::bigint AS stale_ms,
+                (SELECT h.group_max_cluster_time FROM sync.checkpoint_history h
+                 ORDER BY h.seq DESC LIMIT 1) AS resume_at
+         FROM sync.checkpoint c WHERE c.id = 1`,
+      );
+      const row = rows[0];
+      if (row === undefined) return null;
+      const { start_mode: startMode, halt_kind: haltKind, stale_ms: staleMs, resume_at: resumeAt } = row;
+      if (
+        typeof startMode !== "string" ||
+        !START_MODES.includes(startMode) ||
+        (haltKind !== null && (typeof haltKind !== "string" || !HALT_KINDS.includes(haltKind))) ||
+        (staleMs !== null && typeof staleMs !== "bigint") ||
+        (resumeAt !== null && typeof resumeAt !== "bigint")
+      ) {
+        throw new StoreError("bad-row");
+      }
+      return {
+        startMode: startMode as StartMode,
+        haltKind: haltKind as HaltKind | null,
+        resumeAt: resumeAt === null ? null : int64ToTs(resumeAt as bigint),
+        routeCStaleSince: staleMs === null ? null : new Date(Number(staleMs)),
+      };
+    },
+
+    // One UPDATE: the state and the stale mark land together or not at all.
+    // The mark keeps its first time and reason; only a re-seed's new
+    // checkpoint starts without one.
+    markReseedRequired: (code) =>
+      mark(
+        `state = 'RESEED_REQUIRED', reason = $1, halt_kind = NULL,
+         route_c_stale_since = COALESCE(route_c_stale_since, now()),
+         route_c_stale_reason = COALESCE(route_c_stale_reason, $1)`,
+        [reasonOf(code)],
+        "",
+      ),
 
     // Over RESEED_REQUIRED the update matches no row and the row stays as it is.
-    markHalted: (code) => mark("HALTED", code, "AND state <> 'RESEED_REQUIRED'"),
+    markHalted: async (code, kind) => {
+      const reason = reasonOf(code);
+      const haltKind = kind === undefined ? null : oneOf<HaltKind>(kind, HALT_KINDS, "bad-halt-kind");
+      await mark("state = 'HALTED', reason = $1, halt_kind = $2::text", [reason, haltKind], "AND state <> 'RESEED_REQUIRED'");
+    },
+
+    async clearHalt({ reason, operator }) {
+      const expected = reasonOf(reason);
+      if (typeof operator !== "string" || !OPERATOR.test(operator)) throw new StoreError("bad-operator");
+      // Compare-and-set: the halt the operator checked is the one cleared,
+      // and RESEED_REQUIRED, STREAMING or a changed reason match no row.
+      const { rows } = await sql.query(
+        `UPDATE sync.checkpoint SET
+           state = 'STREAMING', reason = NULL, halt_kind = NULL,
+           cleared_at = now(), cleared_reason = $1, cleared_by = $2, updated_at = now()
+         WHERE id = 1 AND state = 'HALTED' AND reason = $1
+         RETURNING id`,
+        [expected, operator],
+      );
+      if (rows.length !== 1) throw new StoreError("halt-changed");
+    },
   };
 }

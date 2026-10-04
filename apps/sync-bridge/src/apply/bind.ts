@@ -53,6 +53,9 @@ export interface TypedTarget {
   readonly schema: string;
 }
 
+/** Where a row's image came from: the stream's post-image, or a delta rebuild (plan §7.1). */
+export type ImageSource = "post-image" | "delta";
+
 export interface Binder {
   /**
    * Upserts the parent row (only the cells' columns, plus _src_ts and
@@ -65,6 +68,7 @@ export interface Binder {
     target: TypedTarget,
     rows: PgRows,
     srcTs: bigint,
+    imageSource?: ImageSource,
   ): Promise<void>;
   /** Deletes the document's child rows, then its parent row. */
   deleteRows(
@@ -84,7 +88,7 @@ interface TableShape {
 
 const SRC_TS = "_src_ts";
 const IMAGE_SOURCE = "_image_source";
-const POST_IMAGE = "post-image";
+const IMAGE_SOURCES: ReadonlySet<string> = new Set<ImageSource>(["post-image", "delta"]);
 const PARENT_ID = "parent_id";
 const PARENT_KEY = "id";
 const ANOMALIES = "sync.money_conversion_anomalies";
@@ -268,7 +272,9 @@ export function createBinder(): Binder {
   }
 
   return {
-    async writeRows(tx, ns, target, rows, srcTs) {
+    async writeRows(tx, ns, target, rows, srcTs, imageSource = "post-image") {
+      // A plain-JS caller could pass anything; only the two sources are written.
+      if (!IMAGE_SOURCES.has(imageSource)) throw new HaltError("image-source-invalid", ns);
       // identity.mycashback_link_owner has no writer yet: refuse, never drop.
       if (rows.linkOwners.length > 0) throw new HaltError("link-owner-pending", ns);
       const shape = await shapeOf(tx, ns, target.schema, rows.parent.table);
@@ -284,7 +290,7 @@ export function createBinder(): Binder {
       }
       if (shape.columns.has(IMAGE_SOURCE)) {
         names.push(quoteIdent(IMAGE_SOURCE));
-        values.push(`${statement.param(POST_IMAGE)}::text`);
+        values.push(`${statement.param(imageSource)}::text`);
       }
       const updates = names
         .filter((column) => !key.includes(column))

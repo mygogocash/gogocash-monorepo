@@ -22,9 +22,9 @@
 // caller cannot carry on from a half-applied batch.
 
 import { compareTs, type OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
-import type { ChangeEvent, FoldResult } from "../../../../packages/data-model/src/index.ts";
+import type { ChangeOp } from "../../../../packages/data-model/src/index.ts";
 import { CaptureError, decodeEvent, type DecodedEvent } from "./decode.ts";
-import { changeEventOf, foldGroup } from "./fold.ts";
+import { changeEventOf, foldGroup, type BridgeChange, type BridgeFoldResult } from "./fold.ts";
 import { SplitBuffer } from "./split.ts";
 import type { StreamBatch } from "./stream.ts";
 
@@ -38,13 +38,25 @@ export interface ExpandedEvent {
   readonly ns: string | null;
 }
 
+/** How many CRUD events of one type a group carried for one namespace. */
+export interface OpCount {
+  readonly ns: string;
+  readonly op: ChangeOp;
+  readonly events: number;
+}
+
 export interface TxnGroup {
   readonly maxClusterTime: OplogTs;
   /** The raw `_id` of the group's last event (of its last fragment, when split). */
   readonly resumeToken: Uint8Array;
   readonly eventCount: number;
-  readonly results: readonly FoldResult[];
+  readonly results: readonly BridgeFoldResult[];
   readonly expanded: readonly ExpandedEvent[];
+  /**
+   * The group's CRUD events before the fold, per (ns, op), sorted by ns then
+   * op: the stream counts the D4 coverage export adds up.
+   */
+  readonly opCounts: readonly OpCount[];
 }
 
 export interface GrouperOptions {
@@ -71,8 +83,28 @@ interface OpenGroup {
   resumeToken: Uint8Array;
   eventCount: number;
   bytes: number;
-  readonly changes: ChangeEvent[];
+  readonly changes: BridgeChange[];
   readonly expanded: ExpandedEvent[];
+}
+
+/** Code-unit order, so the sort never depends on the locale. */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+function countOps(changes: readonly BridgeChange[]): OpCount[] {
+  const counts = new Map<string, Map<ChangeOp, number>>();
+  for (const { ns, op } of changes) {
+    let ops = counts.get(ns);
+    if (ops === undefined) {
+      ops = new Map();
+      counts.set(ns, ops);
+    }
+    ops.set(op, (ops.get(op) ?? 0) + 1);
+  }
+  return [...counts.keys()].sort(byCodeUnit).flatMap((ns) =>
+    [...counts.get(ns)!.entries()]
+      .sort(([a], [b]) => byCodeUnit(a, b))
+      .map(([op, events]) => ({ ns, op, events })),
+  );
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -205,6 +237,7 @@ export class Grouper {
       eventCount: group.eventCount,
       results: foldGroup(group.changes),
       expanded: group.expanded,
+      opCounts: countOps(group.changes),
     });
   }
 
