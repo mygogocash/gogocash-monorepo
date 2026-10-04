@@ -184,7 +184,7 @@ jobs:
       # d4-conformance-14-2-b ledger entry. Value-free: the commit, the image
       # pins read back from the containers, case ids, statuses and counts; no
       # test name. It fails when a tier wrote no file or a covered case did
-      # not pass (failed, never ran, or only skipped).
+      # not pass (a test of it failed, never ran, or skipped).
       - name: §14.2-B step summary (value-free)
         if: always()
         env:

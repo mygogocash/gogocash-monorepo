@@ -133,7 +133,8 @@ test("each covered case is PASS, FAIL, NOT RUN or SKIPPED from its tests' outcom
   assert.equal(ok, false);
   // Case | Status | Tests | PASS | SKIPPED | FAIL | NOT RUN | Verdict
   assert.deepEqual(cells(row(markdown, "capture-apply.all-pass")), ["`capture-apply.all-pass`", "covered", "2", "2", "0", "0", "0", "PASS"]);
-  assert.deepEqual(cells(row(markdown, "capture-apply.one-skip")), ["`capture-apply.one-skip`", "covered", "2", "1", "1", "0", "0", "PASS"]);
+  // One registered test skipped is enough: a case is PASS only when every test passed.
+  assert.deepEqual(cells(row(markdown, "capture-apply.one-skip")), ["`capture-apply.one-skip`", "covered", "2", "1", "1", "0", "0", "SKIPPED"]);
   assert.deepEqual(cells(row(markdown, "capture-apply.one-fail")), ["`capture-apply.one-fail`", "covered", "2", "1", "0", "1", "0", "FAIL"]);
   assert.deepEqual(cells(row(markdown, "capture-apply.not-run")), ["`capture-apply.not-run`", "covered", "2", "1", "0", "0", "1", "NOT RUN"]);
   assert.deepEqual(cells(row(markdown, "capture-apply.all-skipped")), ["`capture-apply.all-skipped`", "covered", "1", "0", "1", "0", "0", "SKIPPED"]);
@@ -145,10 +146,21 @@ test("each covered case is PASS, FAIL, NOT RUN or SKIPPED from its tests' outcom
   // Unique registered tests: 5, of which 1 not run.
   assert.match(
     markdown,
-    /^cases=7 covered=5 covered_pass=2 pending=1 n\/a=1 tests=5 tests_pass=2 tests_skipped=1 tests_failed=1 tests_not_run=1$/m,
+    /^cases=7 covered=5 covered_pass=1 pending=1 n\/a=1 tests=5 tests_pass=2 tests_skipped=1 tests_failed=1 tests_not_run=1$/m,
   );
   assert.match(markdown, /Tests in this run that no case names: 1 of 5\./);
   assert.doesNotMatch(markdown, /synthetic test name|unregistered/, "test names stay out of the summary");
+});
+
+test("a covered case with one registered test skipped or todo is not PASS, so the run fails closed", () => {
+  const one = MINI.filter((c) => c.id === "capture-apply.all-pass");
+  for (const outcome of ["skip", "todo"] as const) {
+    const { markdown, ok } = summarize(one, tiers([rec(1, "pass"), rec(2, outcome)]), META);
+    assert.equal(ok, false, `a ${outcome} test fails the run`);
+    assert.deepEqual(cells(row(markdown, "capture-apply.all-pass")), ["`capture-apply.all-pass`", "covered", "2", "1", "1", "0", "0", "SKIPPED"]);
+    assert.match(markdown, /\| Verdict \| \*\*FAIL\*\* \|/);
+    assert.match(markdown, /^cases=1 covered=1 covered_pass=0 /m);
+  }
 });
 
 test("the verdict is PASS only when every covered case passes and every tier wrote its file", () => {

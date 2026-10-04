@@ -1043,11 +1043,12 @@ runbook section 11) a `post_counts` line and the entry's result: PASS only
 when the verdict is PASS and no case is pending, since a run with pending
 cases is not the whole suite. Test names stay out, and a run
 field that is not a commit sha, a digest-pinned image or a run id prints as
-`unrecognized`. A covered case is `PASS` when its tests ran, at least one
-passed and none failed; `FAIL`, `NOT RUN` or `SKIPPED` (every test skipped)
-otherwise. The summary exits 1, failing the job, unless every tier wrote a
-well-formed file and every covered case is `PASS`, so a run cannot pass with
-a registered test missing or skipped.
+`unrecognized`. A covered case is `PASS` only when every test it names ran
+and passed. It is `FAIL` when one failed, `NOT RUN` when one has no result,
+and `SKIPPED` when one skipped or is todo. The summary exits 1, failing the
+job, unless every tier wrote a well-formed file and every covered case is
+`PASS`, so a run cannot pass with a registered test failed, missing or
+skipped.
 
 ### Conformance workflow
 

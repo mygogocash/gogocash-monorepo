@@ -14,9 +14,9 @@
 // sha, a digest-pinned image or a run id prints as "unrecognized" ("unknown"
 // when the workflow could not read it, e.g. a container that never started).
 //
-// A covered case is PASS when its tests ran, at least one passed and none
-// failed; FAIL when one failed; NOT RUN when one has no result; SKIPPED when
-// every one skipped. Exit 0 only when every tier wrote a well-formed file and
+// A covered case is PASS only when every registered test ran and passed;
+// FAIL when one failed; NOT RUN when one has no result; SKIPPED when one
+// skipped or is todo. Exit 0 only when every tier wrote a well-formed file and
 // every covered case is PASS, 1 otherwise (after writing the summary), and 2
 // on a bad invocation.
 
@@ -105,9 +105,11 @@ function countOf(outcomes: readonly Outcome[] | undefined, counts: Counts): void
   else counts.skipped += 1;
 }
 
+/** Fail closed: one skipped or todo test keeps a case short of PASS. */
 function verdictOf(counts: Counts): Verdict {
   if (counts.failed > 0) return "FAIL";
   if (counts.notRun > 0) return "NOT RUN";
+  if (counts.skipped > 0) return "SKIPPED";
   return counts.pass > 0 ? "PASS" : "SKIPPED";
 }
 

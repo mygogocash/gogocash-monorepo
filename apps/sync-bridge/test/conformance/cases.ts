@@ -353,11 +353,9 @@ export const CASES: readonly ConformanceCase[] = [
     group: "fidelity",
     plan: "raw-BSON fixtures",
     status: "covered",
+    // The corpus's own completeness check needs no engine, so it is not
+    // coverage: it fails the rs0 tier on its own if the corpus loses a type.
     tests: [
-      rs0(
-        "fidelity",
-        "the corpus has every BSON type, binary subtypes 0-8 and 0x80, the named edges and a document near 16 MiB, each _id first",
-      ),
       rs0("fidelity", "raw path: every corpus document reaches raw.docs as the bytes written, which are the bytes mongod stores"),
       rs0("fidelity", "typed path: each corpus entry is exact through _extra_ejson or halts with the code the corpus names"),
       rs0(
