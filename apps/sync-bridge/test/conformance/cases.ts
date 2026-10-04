@@ -3,10 +3,13 @@
 // tests that prove it, or marked pending or n/a with a reason.
 //
 // A test id is the (file, name) pair node:test reports for a top-level test
-// of `npm run test:rs0`, `test:pg` or `test:e2e`: those are the tiers the
-// conformance workflow runs on mongod 8.0.28 rs0 and postgres:17. A unit-tier
-// test (PGlite, fakes) proves the logic but not the real engines, so it is
-// named in a pending reason, never as coverage. ./registry.test.ts fails when
+// of `npm run test:rs0`, `test:pg` or `test:e2e`, the conformance workflow's
+// tiers; only those count as coverage. There, rs0 tests prove the Mongo side
+// on mongod 8.0.28 rs0, and their Postgres side runs on PGlite unless the test
+// takes SYNC_BRIDGE_TEST_PG_URL (the soak does, so the model case runs on
+// postgres:17); pg tests run on postgres:17, and e2e tests on both. A
+// unit-tier test (`npm run test`: PGlite and fakes, no mongod) is named in a
+// pending reason, never as coverage. ./registry.test.ts fails when
 // a plan case has no entry, an entry answers no plan case, or a registered
 // test id is no longer defined; ./summary.ts turns a run's results into the
 // per-case table for the d4-conformance-14-2-b ledger entry.
@@ -328,7 +331,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a fence against a db-wide grant",
     status: "pending",
     reason:
-      "The G6 role fence (#3015) and the stray-write detector that shows it holding against a db-wide grant (#3016) are not built. A reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
+      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). Missing: the stray-write detector (plan §8.2, #3016) that shows the fence holding against a db-wide grant, and a fence proof in URI mode: a reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
   },
   {
     id: "reverse.cdc-restart-at-t-rb",
@@ -336,7 +339,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a CDC restart at T_rb",
     status: "pending",
     reason:
-      "The rollback that records T_rb and restarts forward CDC there (plan §8, rollback steps 3 and 8; the #3016 V6 planners) is not built. Forward apply honouring a flip back at T_rb lands in #3239, after this registry's base; a forward resume from a stored token with no gap and no duplicate is covered (stream.rs0).",
+      "Forward apply honouring a flip back at T_rb is on main (#3239, ownership.rs0), and a forward resume from a stored token with no gap and no duplicate is covered (stream.rs0). The rollback planner that records T_rb and restarts forward CDC there (plan §8, rollback steps 3 and 8; the #3016 V6 planners) is not built.",
   },
   {
     id: "reverse.identity-null-with-money-in-flight",
