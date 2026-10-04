@@ -173,8 +173,8 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
         ],
       );
 
-      // Each text column holds a code-like shape, so a value cannot be stored
-      // even by a direct INSERT; the hash is exactly 32 bytes.
+      // Each text column holds a code-like shape, so free text cannot be
+      // stored even by a direct INSERT; the hash is exactly 32 bytes.
       const insert = (ns: string, docId: string, group: string, hashHex: string) =>
         sql.query("INSERT INTO sync.mirror_writes (ns, doc_id, field_group, paths_hash) VALUES ($1, $2, $3, decode($4, 'hex'))", [
           ns,
@@ -329,7 +329,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
     });
   });
 
-  test(`${label}: a match outside the 10-minute window fails; a newer match still marks the older row`, async () => {
+  test(`${label}: a match outside the 10-minute window fails; a newer match still marks the older row; the edges`, async () => {
     await withDb(makeSql, async ({ sql }) => {
       await age(sql, await record(sql, ID_A, h(1)), 11 * MINUTE);
       assert.deepEqual(await matchEcho(sql, intent(ID_A, h(1))), { matched: false, marked: 0 });
@@ -364,7 +364,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
     });
   });
 
-  test(`${label}: a write lost for 60 s is found once; a late echo still matches it; the limit bounds a scan`, async () => {
+  test(`${label}: a write lost for 60 s is found once, again after a rolled-back scan; a late echo matches; limit; edge`, async () => {
     await withDb(makeSql, async ({ sql }) => {
       const young = await record(sql, ID_A, h(1));
       await age(sql, young, 30);
@@ -525,7 +525,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
     });
   });
 
-  test(`${label}: grants: bridge_reverse can INSERT only, bridge_rw can SELECT and UPDATE(echoed_at) only`, async () => {
+  test(`${label}: grants: bridge_reverse can INSERT only; bridge_rw can SELECT, UPDATE(echoed_at) and EXECUTE the two fixed-window functions only`, async () => {
     await withDb(makeSql, async ({ sql, roles }) => {
       const reverse = quoteIdent(roles.reverse);
       const forward = quoteIdent(roles.forward);

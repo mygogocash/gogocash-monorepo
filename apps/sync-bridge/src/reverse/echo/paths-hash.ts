@@ -80,7 +80,9 @@ const NAMESPACE = /^[A-Za-z0-9_-]{1,63}\.[A-Za-z0-9_.-]{1,200}$/;
 /**
  * A document key's text, as the outbox's doc_id holds it: an ObjectId's hex,
  * a number or a plain ASCII key. A key holding anything else (a space, an @,
- * non-ASCII) is refused, so it can never carry a value into the ledger.
+ * non-ASCII) is refused, so free text cannot reach the ledger through it. A
+ * plain ASCII key that is itself a value (a username, a phone number) still
+ * passes, as it does in the outbox.
  */
 const DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 /** A field-group name, as V1's generator checks it. */

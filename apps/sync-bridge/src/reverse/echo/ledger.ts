@@ -6,7 +6,7 @@
 //
 //   recordIntent  the consumer, as bridge_reverse, before its Mongo write
 //   matchEcho     the forward bridge, as bridge_rw, for a flipped group's event
-//   findLost      rows still unechoed 60 s after they were written, each once
+//   findLost      rows still unechoed after 60 s, each reported at most once
 //   purge         echoed rows, and reported rows older than 1 h (§11.2)
 //
 // - Write-ahead. recordIntent is one INSERT statement on its own, committed
@@ -31,20 +31,30 @@
 //       (below).
 //   A match outside the 10-minute window fails; such a row is still marked
 //   when a newer row of its key matches.
-// - Found once. The lost scan marks lost_at on each row it returns, in the
-//   same statement, so a row is reported once (a scan whose transaction
-//   rolls back reports its rows again). A late echo, inside 10 minutes,
-//   still matches a row that was reported lost.
+// - Reported at most once. The lost scan marks lost_at on each row it
+//   returns, in the same statement, and holds those rows locked until its
+//   transaction ends. On the pool, a crash or a failed page after the call
+//   loses the report for good, and the purge deletes the row after 1 h. So
+//   the caller runs findLost in a transaction and commits only after the
+//   pager has accepted the page: a failed page rolls back, and the next scan
+//   reports the rows again. Until that commit, a late matchEcho on a taken
+//   row waits for the pager call to return or time out. A late echo, inside
+//   10 minutes, still matches a row that was reported lost.
 // - Never purged unreported. §11.2 deletes a row when it is echoed or after
 //   1 h. An unechoed row older than 1 h goes only once the lost scan has
 //   reported it, so a scan that did not run for an hour (a stopped process)
 //   cannot let a purge remove a lost write before anyone hears of it. In
-//   steady state the scan runs every few seconds and the two rules agree.
-// - Value-free. Rows hold a namespace, a document key, a group name, a
-//   32-byte keyed hash and times, each text column under a CHECK of its
-//   shape, so a document value cannot be stored even by a direct INSERT
-//   (23514). Reports carry the same fields, never the hash. Errors are an
-//   EchoError (a code and a namespace) or the adapter's SqlError (a SQLSTATE).
+//   steady state the scan runs every few seconds and the two rules agree;
+//   the cost is that retention now depends on the scan running (below).
+// - Value-free by shape. Rows hold a namespace, a document key, a group
+//   name, a 32-byte keyed hash and times. Each text column is under a CHECK
+//   of its shape, so free text (a space, an @, non-ASCII, more than 128
+//   characters) is refused even on a direct INSERT (23514). The doc_id CHECK
+//   cannot tell a key from a value, though: a string _id that is itself a
+//   plain ASCII username or phone number is stored as it is, as the outbox's
+//   doc_id already stores it. Reports carry the key fields, never the hash.
+//   Errors are an EchoError (a code and a namespace) or the adapter's
+//   SqlError (a SQLSTATE).
 //
 // Grants (#3015 creates the roles; nothing here grants):
 //   bridge_reverse  USAGE ON SCHEMA sync; INSERT (ns, doc_id, field_group,
@@ -54,17 +64,33 @@
 //                   on sync.mirror_writes_take_lost(integer) and
 //                   sync.mirror_writes_purge().
 // The lost scan and the purge are SECURITY DEFINER functions with fixed
-// windows and a pinned search_path, so no role that runs them can mark a row
-// lost early or delete an unechoed row that is younger than 1 h or not yet
-// reported.
+// windows and a pinned search_path, so neither can be made to mark a row lost
+// early or to purge a row the windows keep. That limits the functions, not
+// the forward credential: bridge_rw's UPDATE (echoed_at) can still mark any
+// row echoed, and so purgeable at once, so the lost-write evidence is only
+// as trustworthy as bridge_rw. Moving the match into a third definer
+// function and dropping that grant would close this; it changes the grant
+// matrix, so it waits on #3015 or a founder decision.
 //
-// Not here, for the wiring slice: calling recordIntent per write and
-// matchEcho per event (inside the forward applier's group transaction, so a
-// replayed group re-matches against the rows as they were), paging what
-// findLost returns, and the write that changes nothing in Mongo. Such a
-// write (a replay of an image Mongo already holds, or a delete of an absent
-// document) writes no oplog entry, so the stream never echoes it, and its
-// row is reported lost after 60 s unless a newer row of its key matches first.
+// Not here, for the wiring slice, which should take these as acceptance:
+// - calling recordIntent per write and matchEcho per event (inside the
+//   forward applier's group transaction, so a replayed group re-matches
+//   against the rows as they were);
+// - the write that changes nothing in Mongo. A replay of an image Mongo
+//   already holds, a retry after a crash, or a delete of an absent document
+//   writes no oplog entry, so the stream never echoes it, and its row is
+//   reported lost after 60 s unless a newer row of its key matches first.
+//   Before paging, compare each lost row with Mongo's current hash of the
+//   group (the same hash()) and page only when they differ; that also
+//   settles the second row of a no-op retry, which the match rule leaves;
+// - findLost inside a transaction committed after the pager accepts the
+//   page (above);
+// - pages and logs carry the namespace, the group and counts only. A
+//   report's docId is for that recheck against Mongo, never for a page or a
+//   log line (plan §8.2 keeps HMAC(_id), not the _id, in stray_writes);
+// - a dead-man alert when sync.mirror_writes_take_lost has not run for N
+//   minutes, since the purge keeps unreported rows until it does, or else
+//   the retention exception recorded in ADR-0002.
 
 import type { SqlClient, SqlQueryable } from "../../sql/client.ts";
 import { checkKey, EchoError, PATHS_HASH_BYTES, type EchoKey } from "./paths-hash.ts";
@@ -93,8 +119,9 @@ const MIRROR_WRITES_STATEMENTS: readonly string[] = [
   "REVOKE ALL ON sync.mirror_writes FROM PUBLIC",
 
   // Rows unechoed 60 s or more and not yet reported, oldest first, at most
-  // p_limit (1 to 10_000): each is marked lost and returned once. A
-  // concurrent scan skips the rows this one holds.
+  // p_limit (1 to 10_000): each is marked lost and returned, and returned
+  // again only if the caller's transaction rolls back. A concurrent scan
+  // skips the rows this one holds.
   `CREATE OR REPLACE FUNCTION sync.mirror_writes_take_lost(p_limit integer)
 RETURNS TABLE (ns text, doc_id text, field_group text, write_seq bigint, written_ms bigint)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
@@ -160,7 +187,11 @@ export interface EchoMatch {
   readonly marked: number;
 }
 
-/** A row still unechoed 60 s after it was written. Value-free: no hash, no value. */
+/**
+ * A row still unechoed 60 s after it was written: no hash, no value. Its
+ * docId is for the recheck against Mongo's current hash only; a page or a
+ * log line carries the namespace, the group and counts, never the docId.
+ */
 export interface LostWrite extends EchoKey {
   readonly writeSeq: bigint;
   readonly writtenAt: Date;
@@ -243,7 +274,14 @@ interface LostRow extends Record<string, unknown> {
 /**
  * The rows unechoed 60 s or more and not reported before, oldest first, at
  * most `limit` (default 1_000, at most 10_000); each is marked lost and
- * returned once. Needs EXECUTE on sync.mirror_writes_take_lost(integer).
+ * returned at most once. Needs EXECUTE on
+ * sync.mirror_writes_take_lost(integer).
+ *
+ * Run it inside a transaction and commit only after the pager has accepted
+ * the page, so a failed page rolls back and the rows are reported again. On
+ * the pool, a crash or a failed page after this resolves loses the report.
+ * The rows stay locked until the transaction ends, so a late matchEcho on
+ * one of them waits until then.
  */
 export async function findLost(q: SqlQueryable, options: { readonly limit?: number } = {}): Promise<LostWrite[]> {
   const { limit = DEFAULT_LOST_LIMIT } = options;
