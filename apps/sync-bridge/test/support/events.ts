@@ -93,6 +93,8 @@ export interface EventSpec {
   readonly full?: number | null | "absent";
   /** Write an updateDescription. */
   readonly updateDescription?: boolean;
+  /** The updateDescription's updatedFields; one sentinel field when absent. */
+  readonly updatedFields?: Fields;
   readonly extra?: Fields;
 }
 
@@ -119,7 +121,7 @@ export function eventFields(spec: EventSpec = {}): Fields {
     fields.push([
       "updateDescription",
       new Map<string, unknown>([
-        ["updatedFields", new Map([["v", SENTINEL_VALUE]])],
+        ["updatedFields", new Map(spec.updatedFields ?? [["v", SENTINEL_VALUE]])],
         ["removedFields", []],
         ["truncatedArrays", []],
       ]),
@@ -201,6 +203,13 @@ export function batch(events: readonly Uint8Array[], pbrt: "last" | "past" | Uin
     postBatchResumeToken = pbrt;
   }
   return { events, postBatchResumeToken };
+}
+
+/** A copy of the raw updateDescription document of a raw event. */
+export function updateDescriptionOf(event: Uint8Array): Uint8Array {
+  const parsed = BSON.deserialize(event, { raw: true }) as { updateDescription?: Uint8Array };
+  assert.ok(parsed.updateDescription, "the event has an updateDescription");
+  return new Uint8Array(parsed.updateDescription);
 }
 
 /** The raw post-image bytes `doc(id, version)` serializes to. */

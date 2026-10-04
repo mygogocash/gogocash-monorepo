@@ -165,3 +165,67 @@ test("START_TOO_OLD_FOR_IMAGES: now - start reaches expireAfterSeconds - margin"
     ok: true,
   });
 });
+
+// ------------------------------------------------------------------ resume starts with resumeAt
+
+/** A resume start checked against the stored resume point (`t`, increment `i`). */
+async function resumeCheck(server: Server, t: number, i = 1, marginSeconds?: number): Promise<PreOpenResult> {
+  const options = { resumeAt: { t, i }, ...(marginSeconds === undefined ? {} : { marginSeconds }) };
+  return preOpenCheck(fakeClient(server).client, RESUME, NOW, options);
+}
+
+test("a resume start with resumeAt inside both windows and past both margins passes, reading the oplog", async () => {
+  const { client, sent } = fakeClient();
+  assert.deepEqual(await preOpenCheck(client, RESUME, NOW, { resumeAt: { t: NOW_S - DAY, i: 1 } }), { ok: true });
+  assert.deepEqual(sent.at(-1), ["local", "find"]);
+  // A null resumeAt (no group committed yet) keeps the always-on checks only.
+  const none = fakeClient();
+  assert.deepEqual(await preOpenCheck(none.client, RESUME, NOW, { resumeAt: null }), { ok: true });
+  assert.ok(!none.sent.some(([database]) => database === "local"));
+});
+
+test("RESUME_BEFORE_OPLOG: the resume point is older than the first oplog entry, or the oplog is empty", async () => {
+  const before = { ok: false, code: "RESUME_BEFORE_OPLOG", reseed: true };
+  assert.deepEqual(await resumeCheck({ firstOplog: [NOW_S - DAY, 5] }, NOW_S - DAY, 4), before);
+  assert.deepEqual(await resumeCheck({ firstOplog: [NOW_S - DAY, 5] }, NOW_S - 2 * DAY), before);
+  assert.deepEqual(await resumeCheck({ firstOplog: null }, NOW_S - DAY), before);
+  // The entry itself is still there: not before the oplog (its margin is 0, so it is low).
+  assert.deepEqual(await resumeCheck({ firstOplog: [NOW_S - DAY, 5] }, NOW_S - DAY, 5), { ok: true, marginLow: true });
+});
+
+test("RESUME_TOO_OLD_FOR_IMAGES: now - resumeAt reaches expireAfterSeconds", async () => {
+  const old = { ok: false, code: "RESUME_TOO_OLD_FOR_IMAGES", reseed: true };
+  // 7-day expiry: the images of a resume point exactly 7 days old are gone.
+  assert.deepEqual(await resumeCheck({}, NOW_S - 7 * DAY), old);
+  assert.deepEqual(await resumeCheck({}, NOW_S - 8 * DAY), old);
+  // One second younger still resumes, inside the 24 h margin.
+  assert.deepEqual(await resumeCheck({}, NOW_S - 7 * DAY + 1), { ok: true, marginLow: true });
+});
+
+test("marginLow: a resume inside either window but under the 24 h margin passes and says so", async () => {
+  // Images: 7-day expiry, resume point 6.5 days old, 12 h of images left.
+  assert.deepEqual(await resumeCheck({}, NOW_S - 6 * DAY - DAY / 2), { ok: true, marginLow: true });
+  // Exactly the margin left is still low; one second more is not.
+  assert.deepEqual(await resumeCheck({}, NOW_S - 6 * DAY), { ok: true, marginLow: true });
+  assert.deepEqual(await resumeCheck({}, NOW_S - 6 * DAY + 1), { ok: true });
+  // Oplog: the first entry 12 h before the resume point.
+  assert.deepEqual(await resumeCheck({ firstOplog: [NOW_S - DAY - DAY / 2, 1] }, NOW_S - DAY), { ok: true, marginLow: true });
+  // marginSeconds 0 never reports a low margin.
+  assert.deepEqual(await resumeCheck({ firstOplog: [NOW_S - DAY, 1] }, NOW_S - DAY, 1, 0), { ok: true });
+});
+
+test("a resume with image expiry off is bounded by the oplog alone; the server checks still come first", async () => {
+  const off = { clusterParameter: expiryReply("off") };
+  assert.deepEqual(await resumeCheck(off, NOW_S - 20 * DAY), { ok: true });
+  assert.deepEqual(await resumeCheck({ ...off, firstOplog: [NOW_S - DAY, 1] }, NOW_S - 2 * DAY), {
+    ok: false,
+    code: "RESUME_BEFORE_OPLOG",
+    reseed: true,
+  });
+  assert.deepEqual(await resumeCheck({ setName: null }, 1), { ok: false, code: "NOT_A_REPLICA_SET", reseed: false });
+  assert.deepEqual(await resumeCheck({ version: "7.0.1" }, 1), { ok: false, code: "SERVER_VERSION_UNSUPPORTED", reseed: false });
+});
+
+test("an archive start ignores resumeAt", async () => {
+  assert.deepEqual(await preOpenCheck(fakeClient().client, GOOD, NOW, { resumeAt: { t: 1, i: 1 } }), { ok: true });
+});

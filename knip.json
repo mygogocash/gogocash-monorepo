@@ -173,6 +173,7 @@
     },
     "apps/sync-bridge": {
       "entry": [
+        "bin/export-evidence.ts",
         "bin/sync-bridge.ts",
         "test/**/*.test.ts",
         "test/support/kill-child.ts"

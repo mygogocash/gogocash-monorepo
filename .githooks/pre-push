@@ -131,6 +131,11 @@ touched '^packages/data-model/' && SYNC_BRIDGE=1
 touched '^packages/db/' && SYNC_BRIDGE=1
 touched '^packages/money/' && SYNC_BRIDGE=1
 touched '^packages/tsconfig/' && SYNC_BRIDGE=1
+# It imports the archive-age helper, and its evidence test feeds the D4 exit
+# tracker, which imports the ledger checker.
+touched '^scripts/migration/d4-exit-status\.mjs$' && SYNC_BRIDGE=1
+touched '^scripts/migration/lib/' && SYNC_BRIDGE=1
+touched '^scripts/check-migration-ledger\.mjs$' && SYNC_BRIDGE=1
 touched "$ROOT_CONFIG" && SYNC_BRIDGE=1
 
 # The nightly compare (#3017). Its unit tests run on PGlite and recording

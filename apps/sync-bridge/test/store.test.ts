@@ -59,6 +59,8 @@ test("applySyncSchema is idempotent", async () => {
       "sync.checkpoint",
       "sync.checkpoint_history",
       "sync.delete_log",
+      "sync.image_rebuilds",
+      "sync.stream_counts",
       "sync.unmapped_events",
     ],
   );

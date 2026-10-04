@@ -9,21 +9,27 @@
  * and every step after that runs inside one try that closes both clients
  * before rethrowing.
  *
- * `init` applies the bridge's own schema (CREATE ... IF NOT EXISTS) before the
- * store is read; `run` never runs DDL.
+ * `init` applies the bridge's own schema (CREATE ... IF NOT EXISTS, then the
+ * control columns) before the store is read; `run` and `clear-halt` never run
+ * DDL.
+ *
+ * It also holds the clear-halt probe (`probeHalt`), because the probe is the
+ * one place that composes the stream, the grouper and the applier outside the
+ * run loop.
  */
 import type { MongoClient } from "mongodb";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
-import { createApplier } from "./apply/applier.ts";
+import { createApplier, type SourceImageReader } from "./apply/applier.ts";
 import type { TransformRegistry } from "./apply/transform-registry.ts";
-import { Grouper } from "./capture/grouper.ts";
+import { Grouper, type TxnGroup } from "./capture/grouper.ts";
+import { createSnapshotImageReader } from "./capture/image-read.ts";
 import { preOpenCheck } from "./capture/preopen.ts";
-import { openChangeStream } from "./capture/stream.ts";
+import { openChangeStream, type StreamBatch } from "./capture/stream.ts";
 import type { BridgeConfig } from "./config.ts";
-import type { StreamStart } from "./main.ts";
+import { classifyError, type ProbeResult, type StreamStart } from "./main.ts";
 import type { SqlClient } from "./sql/client.ts";
-import { applySyncSchema, createCheckpointStore } from "./state/store.ts";
+import { applySyncSchema, createCheckpointStore, StoreError } from "./state/store.ts";
 
 export interface Targets {
   /** Created, not yet connected. */
@@ -49,12 +55,16 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
     await mongo.connect();
     if (config.command === "init") await applySyncSchema(sql);
     const db = mongo.db(config.mongo.database);
+    const images = createSnapshotImageReader(db);
     return {
       store: createCheckpointStore(sql),
-      preOpen: (start: StreamStart) => preOpenCheck(mongo, start, parts.now()),
+      preOpen: (start: StreamStart, options: { readonly resumeAt?: OplogTs | null } = {}) =>
+        preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null }),
       stream: (start: StreamStart) => openChangeStream(db, start),
       grouper: (t0: OplogTs) => new Grouper({ t0 }),
-      applier: createApplier({ sql, registry }),
+      applier: createApplier({ sql, registry, images }),
+      probe: (start: StreamStart, t0: OplogTs) =>
+        probeHalt({ sql, registry, images, stream: (from, options) => openChangeStream(db, from, options) }, start, t0),
       close: closeAll,
     };
   } catch (error) {
@@ -62,5 +72,103 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
     // client that never connected adds nothing to it.
     await closeAll();
     throw error;
+  }
+}
+
+export interface ProbeParts {
+  readonly sql: SqlClient;
+  readonly registry: TransformRegistry;
+  /** The applier's source check of a rebuilt post-image; the probe checks it too. */
+  readonly images?: SourceImageReader;
+  /** Opens the change stream; the probe ends it through `signal` and by leaving the iteration. */
+  stream(start: StreamStart, options: { readonly signal: AbortSignal }): AsyncIterable<StreamBatch>;
+  /**
+   * The most batches read while no group is open (30). While one is open
+   * the probe reads on until it closes or the grouper's own limits refuse
+   * it, as the run loop would.
+   */
+  readonly maxBatches?: number;
+}
+
+const PROBE_MAX_BATCHES = 30;
+
+/** Thrown to roll the probe's transaction back once the group has applied. */
+class ProbeRollback extends Error {
+  constructor() {
+    super("probe-rollback");
+    this.name = "ProbeRollback";
+  }
+}
+
+/**
+ * The clear-halt probe: opens the stream at the stored start, reads batches
+ * into a new Grouper(t0) until one closes a group, and applies that first
+ * group with the bridge's own applier (with the same source check of a
+ * rebuilt post-image). It gives up after 30 batches only while no group is
+ * open: a group the grouper still holds is read to its end, because the run
+ * loop would apply it and a probe that could not would never clear its halt.
+ * Nothing it writes survives:
+ *
+ * - The applier's transaction first runs `UPDATE sync.checkpoint SET state =
+ *   'STREAMING' WHERE state = 'HALTED'`, because the applier advances the
+ *   token only on a STREAMING row. No HALTED row means the halt changed
+ *   (code halt-changed).
+ * - Once the applier's own work has finished, the probe records that and
+ *   throws a rollback sentinel, so the transaction, and with it the rows,
+ *   raw.docs, the token, the history row and the state, roll back.
+ * - The applier wraps whatever escapes its transaction, the sentinel
+ *   included, in a HaltError, so success is judged by the recorded flag,
+ *   never by the error. Without the flag the HaltError is the real failure.
+ *
+ * The stream is always aborted. A stream or capture failure becomes a
+ * value-free code, with `reseed` for the plan §7.3 server triggers.
+ */
+export async function probeHalt(parts: ProbeParts, start: StreamStart, t0: OplogTs): Promise<ProbeResult> {
+  const controller = new AbortController();
+  const maxBatches = parts.maxBatches ?? PROBE_MAX_BATCHES;
+  try {
+    const grouper = new Grouper({ t0 });
+    let group: TxnGroup | null = null;
+    let batches = 0;
+    for await (const batch of parts.stream(start, { signal: controller.signal })) {
+      batches += 1;
+      group = grouper.push(batch)[0] ?? null;
+      if (group !== null || (batches >= maxBatches && !grouper.open)) break;
+    }
+    if (group === null) return { ok: true, applied: false };
+
+    let applied = false;
+    const rollback = new ProbeRollback();
+    const probeSql: SqlClient = {
+      query: (text, params) => parts.sql.query(text, params),
+      transaction: (fn) =>
+        parts.sql.transaction(async (tx) => {
+          const reopened = await tx.query(
+            "UPDATE sync.checkpoint SET state = 'STREAMING' WHERE id = 1 AND state = 'HALTED' RETURNING id",
+          );
+          if (reopened.rows.length !== 1) throw new StoreError("halt-changed");
+          await fn(tx);
+          applied = true;
+          throw rollback;
+        }),
+    };
+    try {
+      await createApplier({
+        sql: probeSql,
+        registry: parts.registry,
+        ...(parts.images === undefined ? {} : { images: parts.images }),
+      }).apply(group);
+    } catch (error) {
+      if (applied) return { ok: true, applied: true };
+      const { code, reseed } = classifyError(error);
+      return { ok: false, code, reseed };
+    }
+    // The transaction cannot commit: the sentinel always ends it.
+    throw new Error("the probe transaction committed");
+  } catch (error) {
+    const { code, reseed } = classifyError(error);
+    return { ok: false, code, reseed };
+  } finally {
+    controller.abort();
   }
 }

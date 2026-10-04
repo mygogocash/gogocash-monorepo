@@ -62,3 +62,26 @@ CREATE TABLE IF NOT EXISTS sync.unmapped_events (
   token bytea NOT NULL,
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- The CRUD events the stream delivered per (ns, op), counted before the fold
+-- and added in the transaction of the group that carried them, so a count
+-- commits or rolls back with that group's token. The D4 coverage export
+-- (src/evidence) reads it. Names and counts only.
+CREATE TABLE IF NOT EXISTS sync.stream_counts (
+  ns text COLLATE "C" NOT NULL,
+  op text NOT NULL CHECK (op IN ('insert', 'update', 'replace', 'delete')),
+  events bigint NOT NULL CHECK (events >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ns, op)
+);
+
+-- One row per post-image rebuilt from an update description (plan §7.1,
+-- "Missing post-image"): the documents the compare must re-verify. Id and
+-- time only. The key makes a re-applied group's rebuild a no-op.
+CREATE TABLE IF NOT EXISTS sync.image_rebuilds (
+  ns text COLLATE "C" NOT NULL,
+  id bytea NOT NULL,
+  cluster_time bigint NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ns, id, cluster_time)
+);

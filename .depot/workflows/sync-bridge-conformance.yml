@@ -10,9 +10,11 @@ name: Sync Bridge Conformance
 # Triggers: a PR that touches the workspace, this workflow, or the code the
 # tiers bind against outside the workspace (the lockfile that pins the pg and
 # mongodb driver closures, the D2 transforms in packages/data-model, the D1
-# DDL in packages/db and the money codec in packages/money), and manual
-# dispatch. No schedule and no push. Both containers listen on the runner's
-# loopback only and are removed, with their anonymous volumes, at the end.
+# DDL in packages/db, the money codec in packages/money, and the migration
+# scripts the bridge imports: the archive-age helper in scripts/migration/lib
+# and the ledger checker), and manual dispatch. No schedule and no push. Both
+# containers listen on the runner's loopback only and are removed, with their
+# anonymous volumes, at the end.
 
 on:
   pull_request:
@@ -23,6 +25,8 @@ on:
       - "packages/data-model/**"
       - "packages/db/**"
       - "packages/money/**"
+      - "scripts/migration/lib/**"
+      - "scripts/check-migration-ledger.mjs"
   workflow_dispatch:
 
 permissions:

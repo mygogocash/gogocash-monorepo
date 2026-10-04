@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 
 import { compareTs, type OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
+import { archiveStampFromKey } from "../../../scripts/migration/lib/archive-age.mjs";
 
 export type ConfigErrorCode =
   | "MONGO_URI_MISSING"
@@ -33,6 +34,8 @@ export type ConfigErrorCode =
   | "START_NOW_REFUSED"
   | "ARCHIVE_META_INVALID"
   | "ARCHIVE_OPLOG_EMPTY"
+  | "ARCHIVE_KEY_UNEXPECTED"
+  | "ARCHIVE_KEY_INVALID"
   | "USAGE";
 
 export class ConfigError extends Error {
@@ -58,26 +61,64 @@ export interface PgTarget {
   readonly url: string;
 }
 
+export type Command = "init" | "run" | "clear-halt";
+
+export type Environment = "preview" | "production";
+
+/** The `clear-halt` arguments, each checked against its shape. */
+export interface ClearHaltArgs {
+  /** The halt code the operator expects the store to hold. */
+  readonly reason: string;
+  /** Who runs the clear, as the ledger names an operator. */
+  readonly operator: string;
+  readonly environment: Environment;
+  /**
+   * The plan_digest an earlier clear-halt printed, which the founder's
+   * approval names (runbook section 12). A production clear refuses without
+   * it; when given, the clear refuses unless the live plan has this digest.
+   */
+  readonly confirmPlanDigest?: string;
+}
+
 export interface BridgeConfig {
-  readonly command: "init" | "run";
-  /** The archive-meta/v1 file for `init`; null for `run`. */
+  readonly command: Command;
+  /** The archive-meta/v1 file for `init`; null otherwise. */
   readonly archiveMetaPath: string | null;
+  /**
+   * The seeding archive's final object key for `init`, needed only when the
+   * archive's oplog is empty; null otherwise. Never printed.
+   */
+  readonly archiveKey: string | null;
+  /** The `clear-halt` arguments; null for the other commands. */
+  readonly clearHalt: ClearHaltArgs | null;
   readonly mongo: MongoTarget;
   readonly pg: PgTarget;
 }
 
+/**
+ * How the start was derived: from the archive's own oplog bounds, or, for an
+ * archive whose oplog is empty, from its key's time (plan §6.1).
+ */
+export type StartMode = "archive-oplog" | "empty-oplog-fallback";
+
 export interface ArchiveBounds {
-  /** archive-meta oplog.first_ts: the inclusive stream start (plan §6.1). */
+  /**
+   * The inclusive stream start (plan §6.1): archive-meta oplog.first_ts, or
+   * the archive key's time minus 10 minutes under the fallback.
+   */
   readonly startAt: OplogTs;
-  /** archive-meta oplog.last_ts: T0, the snapshot point. */
+  /** T0, the snapshot point: archive-meta oplog.last_ts, or the start under the fallback. */
   readonly t0: OplogTs;
+  readonly mode: StartMode;
 }
 
 const MONGO_ENV = "SYNC_BRIDGE_MONGO_URI";
 const PG_ENV = "SYNC_BRIDGE_PG_URL";
 
 const USAGE_TEXT =
-  "usage: sync-bridge init --archive-meta <path> | sync-bridge run " +
+  "usage: sync-bridge init --archive-meta <path> [--archive-key <key>] | sync-bridge run | " +
+  "sync-bridge clear-halt --reason <code> --operator <name> --environment <preview|production> " +
+  "[--confirm-plan-digest <plan_digest>] " +
   `(connection strings come from ${MONGO_ENV} and ${PG_ENV} only)`;
 
 const CONNECTION_STRING = /[a-z][a-z0-9+.-]*:\/\//i;
@@ -109,6 +150,15 @@ const MALFORMED_ESCAPE = /%[^a-f0-9]|%[a-f0-9][^a-f0-9]|%[a-f0-9]?$/i;
 /** The TLS-wide switch Node reads in tls.connect when no option overrides it. */
 const NODE_TLS_SWITCH = "NODE_TLS_REJECT_UNAUTHORIZED";
 const UINT32_MAX = 0xffff_ffff;
+/** The code shape src/main.ts prints and the store holds as a reason. */
+const REASON = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** An operator name as the ledger and ops-run write it. */
+export const OPERATOR = /^[a-z0-9._-]{1,64}$/;
+const ENVIRONMENTS: readonly string[] = ["preview", "production"];
+/** A plan digest as clear-halt prints it: 16 lowercase hex characters. */
+const PLAN_DIGEST = /^[0-9a-f]{16}$/;
+/** Plan §6.1: an empty-oplog archive starts this long before its key's time. */
+const FALLBACK_LEAD_SECONDS = 600;
 
 function fingerprint(scheme: string, hosts: readonly string[], database: string): string {
   return createHash("sha256").update(`${scheme}\n${hosts.join(",")}\n${database}`).digest("hex").slice(0, 16);
@@ -269,8 +319,77 @@ function parsePgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget
 }
 
 interface ParsedArgs {
-  command: "init" | "run";
+  command: Command;
   archiveMetaPath: string | null;
+  archiveKey: string | null;
+  clearHalt: ClearHaltArgs | null;
+}
+
+/** The flags each command takes. Every flag takes one value and may appear once. */
+const FLAGS: Readonly<Record<Command, readonly string[]>> = {
+  init: ["--archive-meta", "--archive-key"],
+  run: [],
+  "clear-halt": ["--reason", "--operator", "--environment", "--confirm-plan-digest"],
+};
+
+const COMMANDS = Object.keys(FLAGS) as Command[];
+
+function isCommand(value: string | undefined): value is Command {
+  return value !== undefined && (COMMANDS as string[]).includes(value);
+}
+
+/** Flag to value, every flag one the command takes, each at most once. Values are never echoed. */
+function readFlags(command: Command, rest: readonly string[]): Map<string, string> {
+  const values = new Map<string, string>();
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index]!;
+    const eq = arg.indexOf("=");
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
+    if (!FLAGS[command].includes(flag)) {
+      throw new ConfigError("USAGE", `unexpected argument for ${command} (not echoed). ${USAGE_TEXT}`);
+    }
+    let value: string | undefined = eq === -1 ? undefined : arg.slice(eq + 1);
+    if (value === undefined) {
+      const next = rest[index + 1];
+      if (next !== undefined && !next.startsWith("--")) {
+        value = next;
+        index += 1;
+      }
+    }
+    // The flag is one of FLAGS, so it is safe to print.
+    if (value === undefined || value === "") throw new ConfigError("USAGE", `${flag} needs a value`);
+    if (values.has(flag)) throw new ConfigError("USAGE", `${flag} was given more than once`);
+    values.set(flag, value);
+  }
+  return values;
+}
+
+function parseClearHalt(values: ReadonlyMap<string, string>): ClearHaltArgs {
+  const reason = values.get("--reason");
+  const operator = values.get("--operator");
+  const environment = values.get("--environment");
+  if (reason === undefined || operator === undefined || environment === undefined) {
+    throw new ConfigError("USAGE", "clear-halt needs --reason <code>, --operator <name> and --environment <preview|production>");
+  }
+  if (!REASON.test(reason)) {
+    throw new ConfigError("USAGE", "--reason must be the stored halt code: letters, digits, '.', '_' and '-', at most 64 (value not echoed)");
+  }
+  if (!OPERATOR.test(operator)) {
+    throw new ConfigError("USAGE", "--operator must be lowercase letters, digits, '.', '_' and '-', at most 64 (value not echoed)");
+  }
+  if (!ENVIRONMENTS.includes(environment)) {
+    throw new ConfigError("USAGE", "--environment must be preview or production (value not echoed)");
+  }
+  const confirmPlanDigest = values.get("--confirm-plan-digest");
+  if (confirmPlanDigest !== undefined && !PLAN_DIGEST.test(confirmPlanDigest)) {
+    throw new ConfigError("USAGE", "--confirm-plan-digest must be the 16 hex characters printed as plan_digest (value not echoed)");
+  }
+  return Object.freeze({
+    reason,
+    operator,
+    environment: environment as Environment,
+    ...(confirmPlanDigest === undefined ? {} : { confirmPlanDigest }),
+  });
 }
 
 function parseArgs(argv: readonly string[]): ParsedArgs {
@@ -291,32 +410,17 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
   }
 
   const [command, ...rest] = argv;
-  if (command !== "init" && command !== "run") throw new ConfigError("USAGE", USAGE_TEXT);
+  if (!isCommand(command)) throw new ConfigError("USAGE", USAGE_TEXT);
+  const values = readFlags(command, rest);
 
-  let archiveMetaPath: string | null = null;
-  for (let index = 0; index < rest.length; index += 1) {
-    const arg = rest[index]!;
-    const eq = arg.indexOf("=");
-    const flag = eq === -1 ? arg : arg.slice(0, eq);
-    if (command !== "init" || flag !== "--archive-meta") {
-      throw new ConfigError("USAGE", `unexpected argument for ${command} (not echoed). ${USAGE_TEXT}`);
-    }
-    let value: string | undefined = eq === -1 ? undefined : arg.slice(eq + 1);
-    if (value === undefined) {
-      const next = rest[index + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        value = next;
-        index += 1;
-      }
-    }
-    if (value === undefined || value === "") throw new ConfigError("USAGE", "--archive-meta needs a path");
-    if (archiveMetaPath !== null) throw new ConfigError("USAGE", "--archive-meta was given more than once");
-    archiveMetaPath = value;
+  if (command === "clear-halt") {
+    return { command, archiveMetaPath: null, archiveKey: null, clearHalt: parseClearHalt(values) };
   }
+  const archiveMetaPath = values.get("--archive-meta") ?? null;
   if (command === "init" && archiveMetaPath === null) {
     throw new ConfigError("USAGE", "init needs --archive-meta <path>, the archive-meta/v1 file of the seeding archive");
   }
-  return { command, archiveMetaPath };
+  return { command, archiveMetaPath, archiveKey: values.get("--archive-key") ?? null, clearHalt: null };
 }
 
 /** argv first, so a usage refusal never depends on, or reads, the environment. */
@@ -324,7 +428,14 @@ export function parseConfig(argv: readonly string[], env: Readonly<Record<string
   const args = parseArgs(argv);
   const mongo = parseMongoUri(env[MONGO_ENV]);
   const pg = parsePgUrl(env);
-  return Object.freeze({ command: args.command, archiveMetaPath: args.archiveMetaPath, mongo, pg });
+  return Object.freeze({
+    command: args.command,
+    archiveMetaPath: args.archiveMetaPath,
+    archiveKey: args.archiveKey,
+    clearHalt: args.clearHalt,
+    mongo,
+    pg,
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -343,13 +454,46 @@ function readTs(value: unknown, field: string): OplogTs {
 }
 
 /**
- * The stream bounds from an archive-meta/v1 file (packages/data-model
- * bin/archive-meta.ts): the start is oplog.first_ts (inclusive) and T0 is
- * oplog.last_ts (plan §6.1). An archive whose oplog is empty has null bounds;
- * its fallback start (the key's time minus 10 minutes) is out of scope here,
- * so it is refused.
+ * The fallback start of an archive whose oplog is empty (plan §6.1 and the D4
+ * runbook section 5 step 3): the key's UTC stamp minus 10 minutes, whole
+ * seconds, increment 0. T0 is the same timestamp. That skips nothing the
+ * stream delivers, because every real oplog entry has an increment of at
+ * least 1, and the backup host's clock is not cluster time, so the 10 minutes
+ * are what cover the gap between the two. The key is never echoed.
  */
-export function parseArchiveMeta(json: string): ArchiveBounds {
+function fallbackStart(archiveKey: string): OplogTs {
+  let stampMs: number;
+  try {
+    stampMs = archiveStampFromKey(archiveKey);
+  } catch {
+    // ArchiveAgeError: its message is value-free, but the code here is the bridge's own.
+    throw new ConfigError(
+      "ARCHIVE_KEY_INVALID",
+      "--archive-key is not an exact final backup key, mongo/<label>-<YYYY-MM-DDTHHMMSSZ>.archive.gz, with a real UTC time (value not echoed)",
+    );
+  }
+  const t = Math.floor(stampMs / 1000) - FALLBACK_LEAD_SECONDS;
+  if (!isUint32(t)) {
+    throw new ConfigError("ARCHIVE_KEY_INVALID", "--archive-key names a time the fallback start cannot be derived from (value not echoed)");
+  }
+  return { t, i: 0 };
+}
+
+/**
+ * The stream bounds from an archive-meta/v1 file (packages/data-model
+ * bin/archive-meta.ts), plan §6.1:
+ *
+ * - oplog bounds present: the start is oplog.first_ts (inclusive) and T0 is
+ *   oplog.last_ts. A key is refused here (ARCHIVE_KEY_UNEXPECTED), so it
+ *   cannot be mistaken for a second source of the start.
+ * - both bounds null (no writes during the dump): the start and T0 are the
+ *   archive key's time minus 10 minutes, and the key is required
+ *   (ARCHIVE_OPLOG_EMPTY without one).
+ *
+ * Half-null bounds, or null bounds with a non-zero entry count, are not what
+ * the producer writes, so they are ARCHIVE_META_INVALID.
+ */
+export function parseArchiveMeta(json: string, archiveKey: string | null = null): ArchiveBounds {
   let meta: unknown;
   try {
     meta = JSON.parse(json);
@@ -364,16 +508,32 @@ export function parseArchiveMeta(json: string): ArchiveBounds {
   if (!isRecord(oplog) || !("first_ts" in oplog) || !("last_ts" in oplog)) {
     throw new ConfigError("ARCHIVE_META_INVALID", "the archive-meta file has no oplog.first_ts and oplog.last_ts");
   }
+  if (oplog.first_ts === null && oplog.last_ts === null) {
+    if (oplog.entries !== undefined && oplog.entries !== 0) {
+      throw new ConfigError("ARCHIVE_META_INVALID", "archive-meta oplog bounds are null but oplog.entries is not 0");
+    }
+    if (archiveKey === null) {
+      throw new ConfigError(
+        "ARCHIVE_OPLOG_EMPTY",
+        "the archive's oplog is empty (null bounds); pass the archive's final object key with --archive-key to start at its time minus 10 minutes (plan §6.1)",
+      );
+    }
+    const start = fallbackStart(archiveKey);
+    return { startAt: start, t0: start, mode: "empty-oplog-fallback" };
+  }
   if (oplog.first_ts === null || oplog.last_ts === null) {
-    throw new ConfigError(
-      "ARCHIVE_OPLOG_EMPTY",
-      "the archive's oplog is empty (null bounds); the empty-oplog fallback start is not supported, so take a fresh archive",
-    );
+    throw new ConfigError("ARCHIVE_META_INVALID", "archive-meta oplog.first_ts and oplog.last_ts must both be null or both be timestamps");
   }
   const startAt = readTs(oplog.first_ts, "first_ts");
   const t0 = readTs(oplog.last_ts, "last_ts");
   if (compareTs(startAt, t0) > 0) {
     throw new ConfigError("ARCHIVE_META_INVALID", "archive-meta oplog.first_ts is after oplog.last_ts");
   }
-  return { startAt, t0 };
+  if (archiveKey !== null) {
+    throw new ConfigError(
+      "ARCHIVE_KEY_UNEXPECTED",
+      "--archive-key is only for an archive whose oplog is empty; this archive's oplog bounds set the start (value not echoed)",
+    );
+  }
+  return { startAt, t0, mode: "archive-oplog" };
 }

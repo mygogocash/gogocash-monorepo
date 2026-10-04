@@ -138,10 +138,15 @@ jobs:
             # packages/db by relative path; the job's `packages` and `root`
             # conditions cover those.
             # Its tests pin its copy of the migration-compare Postgres URL
-            # rules (#3024).
+            # rules (#3024). It imports the archive-age helper
+            # (scripts/migration/lib), and its evidence test feeds the D4
+            # exit tracker, which imports the ledger checker.
             syncBridge:
               - 'apps/sync-bridge/**'
               - 'apps/migration-compare/src/sql/pg-url.ts'
+              - 'scripts/migration/d4-exit-status.mjs'
+              - 'scripts/migration/lib/**'
+              - 'scripts/check-migration-ledger.mjs'
             # The nightly compare (#3017). It imports packages/data-model by
             # relative path, which the packages output already covers, and
             # pins its test copy of the bridge's sync schema.
