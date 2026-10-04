@@ -18,6 +18,10 @@ import { useCallback, useState } from "react";
 import toast from "react-hot-toast";
 import { PendingOfferReviewPage } from "./PendingOfferReviewContent";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import {
+  CASHBACK_ALLOWED_APPROVE_REASON,
+  cashbackAllowedAnswer,
+} from "@/lib/cashbackAllowed";
 
 /**
  * Review screen for one offer awaiting approval, backed by the real API.
@@ -54,6 +58,12 @@ export default function PendingOfferReviewRouteClient({
     null,
   );
   const [rejectionReason, setRejectionReason] = useState("");
+  // #3112: the reviewer's "Partner allows cashback" pick, kept per offer so a
+  // pick never carries over to another row.
+  const [cashbackPick, setCashbackPick] = useState<{
+    id: string;
+    value: boolean;
+  } | null>(null);
   const { countrySet = "all", apiRole, can } = usePermissions();
   // POST /admin/offer/:id/approve and /reject: approver, or a custom role with
   // brands:manage (#2890 role check).
@@ -81,6 +91,10 @@ export default function PendingOfferReviewRouteClient({
     const match = rows.find((row) => String(row._id) === offerId);
     return match ? toPendingOfferRow(match) : null;
   })();
+  const cashbackAllowed =
+    cashbackPick && cashbackPick.id === offerId
+      ? cashbackPick.value
+      : cashbackAllowedAnswer(offer?.cashback_allowed);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: pendingOffersQueryKey });
@@ -107,8 +121,9 @@ export default function PendingOfferReviewRouteClient({
   };
 
   const approve = useMutation({
-    mutationFn: (id: string) => apiClient.approveOffer(id),
-    onSuccess: (_result, id) => {
+    mutationFn: ({ id, answer }: { id: string; answer: boolean }) =>
+      apiClient.approveOffer(id, answer),
+    onSuccess: (_result, { id }) => {
       const row = offer && offer._id === id ? offer : null;
       toast.success(
         <span>
@@ -151,10 +166,23 @@ export default function PendingOfferReviewRouteClient({
   const handleApprove = useCallback(
     (o: PendingOfferRow) => {
       if (approve.isPending || reject.isPending || rejectingOffer) return;
+      // #3112: never send an unanswered programme for approval.
+      if (cashbackAllowed === null) {
+        setActionError(CASHBACK_ALLOWED_APPROVE_REASON);
+        return;
+      }
       setActionError(null);
-      approve.mutate(o._id);
+      approve.mutate({ id: o._id, answer: cashbackAllowed });
     },
-    [approve, reject.isPending, rejectingOffer],
+    [approve, reject.isPending, rejectingOffer, cashbackAllowed],
+  );
+
+  const handleCashbackAllowedChange = useCallback(
+    (value: boolean) => {
+      setCashbackPick({ id: offerId, value });
+      setActionError(null);
+    },
+    [offerId],
   );
 
   const handleReject = useCallback(
@@ -259,6 +287,8 @@ export default function PendingOfferReviewRouteClient({
         onReject={handleReject}
         busy={approve.isPending || reject.isPending || Boolean(rejectingOffer)}
         canDecide={canDecide}
+        cashbackAllowed={cashbackAllowed}
+        onCashbackAllowedChange={handleCashbackAllowedChange}
       />
       <Modal
         isOpen={Boolean(rejectingOffer)}

@@ -63,6 +63,18 @@ export function BrandInfoSummary({ model }: { model: OfferFormModel }) {
         </dd>
       </div>
       <div>
+        <dt className="text-head-sm-desc font-medium tracking-wide text-gray-600 uppercase dark:text-gray-400">
+          Partner allows cashback
+        </dt>
+        <dd className="text-head-sm mt-0.5 text-gray-900 dark:text-white">
+          {form.cashback_allowed === true
+            ? "Yes"
+            : form.cashback_allowed === false
+              ? "No"
+              : "Not answered"}
+        </dd>
+      </div>
+      <div>
         <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
           Visibility
         </dt>

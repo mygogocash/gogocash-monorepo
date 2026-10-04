@@ -44,6 +44,9 @@ export const advertisedSetCountrySchema = z3.object({
 
 export const advertisedApproveOfferSchema = z3.object({
   id: z3.string().min(1).max(INPUT_LIMITS.id),
+  // #3112: "Partner allows cashback", required by the API when the offer has
+  // no stored answer; saved only while none is stored.
+  cashback_allowed: z3.boolean().optional(),
   confirm: z3.literal(true),
 });
 

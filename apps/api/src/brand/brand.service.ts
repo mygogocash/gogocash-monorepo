@@ -23,6 +23,10 @@ import {
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
+import {
+  assertCashbackAllowedAnswered,
+  cashbackAllowedAnswerToSave,
+} from '../offer/cashback-allowed';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
   AffiliateProductImport,
@@ -1045,6 +1049,10 @@ export class BrandService {
             {
               source: attached.integration.source,
               sync_mode: attached.integration.sync_mode,
+              // #3112: the "Partner allows cashback" answer this attach saved.
+              ...(attached.cashbackAllowedSaved !== undefined
+                ? { cashback_allowed: attached.cashbackAllowedSaved }
+                : {}),
             },
           ),
         );
@@ -1068,6 +1076,10 @@ export class BrandService {
               {
                 source: attached.integration.source,
                 sync_mode: attached.integration.sync_mode,
+                // #3112: the "Partner allows cashback" answer this attach saved.
+                ...(attached.cashbackAllowedSaved !== undefined
+                  ? { cashback_allowed: attached.cashbackAllowedSaved }
+                  : {}),
               },
             ),
             session,
@@ -1086,7 +1098,12 @@ export class BrandService {
     dto: CreateAffiliateIntegrationDto,
     countries: string[],
     session?: ClientSession,
-  ): Promise<{ brand: BrandLean; integration: OfferDocument }> {
+  ): Promise<{
+    brand: BrandLean;
+    integration: OfferDocument;
+    /** #3112: the "Partner allows cashback" answer this attach saved. */
+    cashbackAllowedSaved?: boolean;
+  }> {
     let brandQuery = this.brandModel.findOne({ _id: brandId, disabled: false });
     if (session) brandQuery = brandQuery.session(session);
     const brand = await brandQuery.lean();
@@ -1218,6 +1235,20 @@ export class BrandService {
     const previewUrl = candidate.preview_url
       ? assertSafeTrackingLink(candidate.preview_url, 'preview_url')
       : trackingLink;
+    // #3112: attaching approves the programme and switches it on, so the
+    // admin must have answered "Partner allows cashback" on it first, stored
+    // or sent with this attach. A sent answer is saved only while the
+    // candidate is unanswered (409 when a different one is stored). A link
+    // already live on this brand is not put live again by a re-attach.
+    const cashbackAllowed = cashbackAllowedAnswerToSave(
+      candidate.cashback_allowed,
+      dto.cashback_allowed,
+    );
+    if (candidate.status !== 'approved' || candidate.disabled === true) {
+      assertCashbackAllowedAnswered(
+        cashbackAllowed ?? candidate.cashback_allowed,
+      );
+    }
     const updated = await this.offerModel.findOneAndUpdate(
       {
         _id: integrationId,
@@ -1229,6 +1260,9 @@ export class BrandService {
           { brand_id: null },
           { brand_id: brandId },
         ],
+        // Saving the answer claims only a still-unanswered row (null also
+        // matches a missing field), so an answer stored meanwhile wins.
+        ...(cashbackAllowed !== undefined ? { cashback_allowed: null } : {}),
       },
       {
         $set: {
@@ -1249,6 +1283,9 @@ export class BrandService {
           default_country: brand.default_country,
           countries: countries.join(', '),
           countries_iso: countriesToIso2Tokens(countries.join(', ')),
+          ...(cashbackAllowed !== undefined
+            ? { cashback_allowed: cashbackAllowed }
+            : {}),
         },
       },
       {
@@ -1259,7 +1296,7 @@ export class BrandService {
     );
     if (!updated) {
       throw new ConflictException(
-        'The affiliate integration changed ownership or availability while it was being attached.',
+        'The affiliate integration changed ownership, availability or its "Partner allows cashback" answer while it was being attached.',
       );
     }
     await this.writeRoutesInSession(
@@ -1271,7 +1308,35 @@ export class BrandService {
       session,
       brand.route_mode ?? 'legacy',
     );
-    return { brand: brand as BrandLean, integration: updated };
+    return {
+      brand: brand as BrandLean,
+      integration: updated,
+      cashbackAllowedSaved: cashbackAllowed,
+    };
+  }
+
+  /**
+   * #3112: approving a pending or rejected link, or switching an off link on,
+   * puts it live, so "Partner allows cashback" must be answered first.
+   */
+  private async assertIntegrationGoLiveAnswered(
+    brandId: Types.ObjectId,
+    integrationId: Types.ObjectId,
+    dto: UpdateAffiliateIntegrationDto,
+  ): Promise<void> {
+    const current = await this.offerModel
+      .findOne({ _id: integrationId, brand_id: brandId })
+      .select('status disabled cashback_allowed')
+      .lean();
+    if (!current)
+      throw new NotFoundException('Affiliate integration not found.');
+    const approves =
+      dto.approved === true &&
+      (current.status === 'pending_review' || current.status === 'rejected');
+    const switchesOn = dto.enabled === true && current.disabled === true;
+    if (approves || switchesOn) {
+      assertCashbackAllowedAnswered(current.cashback_allowed);
+    }
   }
 
   async updateIntegration(
@@ -1304,6 +1369,9 @@ export class BrandService {
       throw new BadRequestException(
         'No editable integration fields were supplied.',
       );
+    }
+    if (dto.approved === true || dto.enabled === true) {
+      await this.assertIntegrationGoLiveAnswered(brandId, integrationId, dto);
     }
     const updated = await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },
@@ -1773,7 +1841,9 @@ export class BrandService {
     return this.offerModel
       .find(filter)
       .select(
-        '_id source offer_id merchant_id provider_external_id partner_display_name partner_availability partner_last_synced_at status disabled',
+        // #3112: cashback_allowed lets the Create Brand form show a stored
+        // "Partner allows cashback" answer and ask only when it is unanswered.
+        '_id source offer_id merchant_id provider_external_id partner_display_name partner_availability partner_last_synced_at status disabled cashback_allowed',
       )
       .sort({ partner_display_name: 1, offer_name: 1, _id: 1 })
       .limit(100)

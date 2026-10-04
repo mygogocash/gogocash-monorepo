@@ -162,6 +162,11 @@ import {
 } from 'src/offer/safe-tracking-link';
 import { checkShopNowUrl } from 'src/affiliate/shop-now-url';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
+import {
+  assertCashbackAllowedAnswered,
+  cashbackAllowedAlreadyAnsweredConflict,
+  cashbackAllowedAnswerToSave,
+} from 'src/offer/cashback-allowed';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import {
   bestPercentFromPartnerRates,
@@ -180,6 +185,11 @@ type AdminOfferUpdateData = {
   lookup_value?: string;
   offer_display_tags?: OfferDisplayTags;
   disabled?: boolean;
+  /**
+   * #3112: the admin's "Partner allows cashback" answer. Absent = leave it as
+   * stored; only Yes/No can be saved, never back to unanswered.
+   */
+  cashback_allowed?: boolean;
   commission_store?: number;
   competitor_rates?: CompetitorRate[];
   /** Absent = leave unchanged; null, 0 = Max cap switch Off (#2837). */
@@ -2140,6 +2150,7 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
+    await this.assertSwitchOnHasCashbackAnswer(id, updateData);
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2200,6 +2211,28 @@ export class AdminService {
       }
       throw new InternalServerErrorException(`Brand update failed: ${reason}`);
     }
+  }
+
+  /**
+   * #3112: switching a programme on puts it live, so "Partner allows cashback"
+   * must be answered first: already stored, or sent in this same save. A row
+   * that is already on can still be saved, so editing a live legacy brand is
+   * not blocked by a question it predates.
+   */
+  private async assertSwitchOnHasCashbackAnswer(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<void> {
+    if (updateData.disabled !== false) return;
+    if (typeof updateData.cashback_allowed === 'boolean') return;
+    const offer = await this.offerModel
+      .findById(requireObjectId(id))
+      .select('disabled cashback_allowed')
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    if (offer.disabled !== true) return;
+    assertCashbackAllowedAnswered(offer.cashback_allowed);
   }
 
   /**
@@ -2362,6 +2395,9 @@ export class AdminService {
               ? updateData.offer_display_tags
               : offer.offer_display_tags,
           disabled: Boolean(updateData.disabled ?? offer.disabled),
+          ...(typeof updateData.cashback_allowed === 'boolean'
+            ? { cashback_allowed: updateData.cashback_allowed }
+            : {}),
           commission_store:
             updateData.commission_store ?? offer.commission_store ?? 0,
           ...(updateData.competitor_rates !== undefined
@@ -2505,6 +2541,10 @@ export class AdminService {
             ? updateData.offer_display_tags
             : offer.offer_display_tags,
         disabled: Boolean(updateData.disabled ?? offer.disabled),
+        // Mirrors updateOfferLegacy (#3112).
+        ...(typeof updateData.cashback_allowed === 'boolean'
+          ? { cashback_allowed: updateData.cashback_allowed }
+          : {}),
         commission_store:
           updateData.commission_store ?? offer.commission_store ?? 0,
         ...(updateData.competitor_rates !== undefined
@@ -3495,11 +3535,18 @@ export class AdminService {
   /**
    * Approve an offer for display on the customer app. Clears any prior
    * rejection reason so an un-reject / re-approve cycle leaves a clean record.
+   *
+   * #3112: approval needs "Partner allows cashback" answered, either already
+   * on the row or sent with this approval (saved in the same write). A sent
+   * answer is saved only while the row is unanswered; a different stored
+   * Yes/No answers 409 and nothing is written, because changing it is a brand
+   * page (Super Admin) edit, not an approver's (review M1).
    */
   async approveOffer(
     offerId: string,
     adminId: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    options: { cashbackAllowed?: boolean } = {},
   ) {
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
@@ -3509,21 +3556,38 @@ export class AdminService {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
-    const updated = await this.offerModel
-      .findByIdAndUpdate(
-        offerId,
-        {
-          $set: {
-            status: 'approved',
-            reviewed_by: adminId,
-            reviewed_at: new Date(),
-          },
-          $unset: { rejection_reason: '' },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const answer = cashbackAllowedAnswerToSave(
+      existing.cashback_allowed,
+      options.cashbackAllowed,
+    );
+    assertCashbackAllowedAnswered(answer ?? existing.cashback_allowed);
+    const update = {
+      $set: {
+        status: 'approved',
+        reviewed_by: adminId,
+        reviewed_at: new Date(),
+        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+      },
+      $unset: { rejection_reason: '' },
+    };
+    // Saving the answer matches only a row that is still unanswered (`null`
+    // also matches a missing field), so an answer stored meanwhile wins.
+    const updated =
+      answer !== undefined
+        ? await this.offerModel
+            .findOneAndUpdate(
+              { _id: offerId, cashback_allowed: null },
+              update,
+              {
+                returnDocument: 'after',
+              },
+            )
+            .exec()
+        : await this.offerModel
+            .findByIdAndUpdate(offerId, update, { returnDocument: 'after' })
+            .exec();
     if (!updated) {
+      if (answer !== undefined) throw cashbackAllowedAlreadyAnsweredConflict();
       throw new HttpException('Offer not found', 404);
     }
     await this.adminActivity.append({
@@ -3534,7 +3598,10 @@ export class AdminService {
       entity_type: 'offer',
       entity_id: offerId,
       summary: 'Approved offer',
-      metadata: activityGeoMetadata(tokensFromOffer(existing), access),
+      metadata: {
+        ...activityGeoMetadata(tokensFromOffer(existing), access),
+        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+      },
     });
     return updated;
   }

@@ -645,6 +645,16 @@ describe('API route inventory', () => {
     //   total, +1 role_gated) — `viewer`, HQ-only in the controller. Counts
     //   of orders with no member tag per shop per Bangkok ISO week; no order
     //   number, no member id. Read only.
+    // 2026-10-04: #3112 ("Partner allows cashback" has no default) makes the
+    //   go-live writes answer 409 CASHBACK_ALLOWED_UNANSWERED until it is
+    //   answered: POST /admin/offer/{id}/approve (which now also takes an
+    //   optional `cashback_allowed` boolean), PATCH /admin/update-offer/{id}
+    //   when it switches a link on (also takes `cashback_allowed`), POST
+    //   /brand/{id}/integrations and PATCH /brand/{id}/integrations/
+    //   {integrationId}. Same guards and roles. No count moves. Approve and
+    //   POST /brand/{id}/integrations (managed attach, also an optional
+    //   `cashback_allowed`) save the answer only while none is stored, and
+    //   answer 409 CASHBACK_ALLOWED_ALREADY_ANSWERED for a different one.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
