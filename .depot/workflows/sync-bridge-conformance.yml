@@ -13,7 +13,8 @@ name: Sync Bridge Conformance
 # mongodb driver closures, the D2 transforms in packages/data-model, the D1
 # DDL in packages/db, the money codec in packages/money, and the migration
 # scripts the bridge imports: the archive-age helper in scripts/migration/lib
-# and the ledger checker), and manual dispatch. No schedule and no push. Every
+# and the ledger checker), or the plan whose §14.2-B list the case registry
+# reads, and manual dispatch. No schedule and no push. Every
 # container listens on the runner's loopback only and is removed, with its
 # anonymous volumes, at the end.
 
@@ -28,6 +29,7 @@ on:
       - "packages/money/**"
       - "scripts/migration/lib/**"
       - "scripts/check-migration-ledger.mjs"
+      - "docs/migration/zero-loss-plan.md"
   workflow_dispatch:
 
 permissions:
@@ -143,12 +145,18 @@ jobs:
       # and outcome of each top-level test, no value, error or output. spec
       # still writes the log. npm and the bridge processes the tests spawn
       # inherit NODE_OPTIONS too; they are not test runners and ignore it.
+      #
+      # The rs0 tests keep their Postgres side on PGlite, except the
+      # kill-and-resume soak (the §14.2-B model case), which stores into a
+      # fresh database on SYNC_BRIDGE_TEST_PG_URL when one is set: here, the
+      # postgres:17 container.
       - name: rs0 tier
         env:
           SYNC_BRIDGE_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
           SYNC_BRIDGE_TEST_AUTH_MONGO_URI: "mongodb://127.0.0.1:27018/?directConnection=true"
           SYNC_BRIDGE_TEST_MONGO_INITIATE: "1"
           SYNC_BRIDGE_REQUIRE_MONGO: "1"
+          SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
         run: |
           set -euo pipefail
           export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/conformance/case-reporter.ts --test-reporter-destination=$RUNNER_TEMP/conformance-rs0.jsonl"

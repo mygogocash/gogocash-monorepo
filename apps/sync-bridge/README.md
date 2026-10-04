@@ -906,7 +906,9 @@ SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aar
 
 The store is a file-backed PGlite under the temp directory, or a fresh
 database on `SYNC_BRIDGE_TEST_PG_URL` (a loopback Postgres, never argv) for
-the real-engine variant. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
+the real-engine variant. The rs0-tier soak picks its store the same way, and
+the [conformance workflow](#conformance-workflow) gives it the URL, so there
+it runs on postgres:17. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
 result (verdict, kills, diffs) is recorded on #3020.
 
 ### bridge_cdc privileges
@@ -1058,8 +1060,9 @@ workflow, `package-lock.json` (the pg and mongodb driver closures),
 `packages/data-model`, `packages/db` or `packages/money` (the D2 transforms,
 the D1 DDL and the money codec the applier binds against),
 `scripts/migration/lib` or `scripts/check-migration-ledger.mjs` (the
-archive-age helper and the ledger checker the bridge imports), and on manual
-dispatch; it has no schedule. It starts the
+archive-age helper and the ledger checker the bridge imports) or
+`docs/migration/zero-loss-plan.md` (the §14.2-B list the case registry
+reads), and on manual dispatch; it has no schedule. It starts the
 `docker-compose.e2e.yml` mongod pin (`mongo:8.0.28@sha256:5351bff2…`) as `rs0`
 and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
 the runner's loopback, after the hidden-code scan and `npm ci
@@ -1074,7 +1077,10 @@ no secrets, uploads no artifact, and removes the containers with
 image with `--auth` and a keyFile made inside the container, on the host
 network bound to `127.0.0.1:27018`, because a published port does not reach
 the localhost exception; the rs0 tier names it in
-`SYNC_BRIDGE_TEST_AUTH_MONGO_URI`. After the Postgres tier it runs the
+`SYNC_BRIDGE_TEST_AUTH_MONGO_URI`. The rs0 tier also gets
+`SYNC_BRIDGE_TEST_PG_URL`, so its [soak](#soak) stores into the Postgres
+container; the other rs0 tests keep their Postgres side on PGlite. After the
+Postgres tier it runs the
 e2e crash tier against both engines with both `REQUIRE` variables (job
 timeout 30 minutes). Each tier writes its results file, and a last step under
 `if: always()`, before the cleanup, writes the §14.2-B step summary.

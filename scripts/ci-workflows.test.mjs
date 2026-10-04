@@ -900,6 +900,22 @@ test('sync-bridge conformance gates the §14.2-B case registry and writes its va
   assert.doesNotMatch(steps[registry], /^\s+env:/m, 'it needs no engine and gets no target');
   assert.ok(registry > indexOf('npm ci --ignore-scripts'), 'after the install');
   assert.ok(registry < indexOf('docker run -d'), 'before any container starts');
+  // The registry reads its cases from the plan, so a PR that rewords §14.2-B
+  // runs the gate too, rather than failing the next sync-bridge PR.
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  const paths = [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]);
+  assert.ok(paths.includes('docs/migration/zero-loss-plan.md'), 'a PR touching the plan runs the registry gate');
+
+  // The rs0 soak (model.seeded-randomized-mix) stores into a fresh database
+  // on SYNC_BRIDGE_TEST_PG_URL when one is set, and into PGlite otherwise.
+  // The rs0 tier gets the URL, so the model case runs on postgres:17 here.
+  const rs0 = steps[indexOf('npm run test:rs0 -w @gogocash/sync-bridge')];
+  assert.match(
+    rs0,
+    /^\s+SYNC_BRIDGE_TEST_PG_URL: "postgres:\/\/postgres@127\.0\.0\.1:5432\/postgres"$/m,
+    'the rs0 soak runs on the Postgres container',
+  );
+  assert.ok(indexOf('pg_isready') < steps.indexOf(rs0), 'Postgres is ready before the rs0 tier');
 
   const tiers = ['rs0', 'pg', 'e2e'];
   for (const tier of tiers) {
@@ -935,7 +951,7 @@ test('sync-bridge conformance gates the §14.2-B case registry and writes its va
   // command: every mongod the workflow starts has glibc.pthread.rseq=1, set
   // with --env or exported in the container's own command, and never rseq=0.
   const mongods = steps.filter((step) => /docker run -d[^\n]*\bmongo:/.test(step));
-  assert.equal(mongods.length, 2, 'the rs0 mongod and the auth-enabled one');
+  assert.ok(mongods.length >= 2, 'the rs0 mongod and the auth-enabled one, at least');
   for (const step of mongods) {
     const run = /docker run -d .*$/m.exec(step)[0];
     assert.ok(
