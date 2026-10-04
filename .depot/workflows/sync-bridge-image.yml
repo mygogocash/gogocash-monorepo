@@ -15,6 +15,10 @@ name: Sync Bridge Image
 #   connect"), with neither the marker credential nor the host in stderr;
 # - the transform registry loads every code contract and the domain map from
 #   the image layout, and export-evidence without arguments exits 2;
+# - the operator commands (#3020): `status --wait-lag-zero` without --timeout
+#   exits 2, `status` against the closed targets exits 4 with nothing echoed,
+#   and `init --archive-meta -` reads its line from stdin (an invalid one
+#   exits 2);
 # - no test files, lockfile, npm config, compiler, PGlite, scanner or
 #   install-closure check is in the image, and nothing under /app is writable
 #   by uid 10001.
@@ -197,6 +201,34 @@ jobs:
             writable="$(find /app -writable -print -quit)"
             if [ -n "$writable" ]; then echo "::error::uid 10001 can write under /app"; exit 1; fi
           '
+
+          # 10. The operator commands (#3020), with their own error file:
+          # status dispatches before main() and refuses a wait without
+          # --timeout; against the closed targets it cannot read the
+          # checkpoint (exit 4, ECONNREFUSED at once, nothing echoed); and
+          # init --archive-meta - reads the archive-meta line from stdin, so
+          # an invalid line is refused before anything connects.
+          status_err="$RUNNER_TEMP/sync-bridge-status-smoke.err"
+          if docker run --rm --network none sync-bridge-image:smoke status --wait-lag-zero 2>"$status_err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'need --timeout <seconds>' "$status_err"; }; then
+            echo "::error::status --wait-lag-zero without --timeout exited $code; expected 2"
+            exit 1
+          fi
+          if docker run --rm --network none --env SYNC_BRIDGE_MONGO_URI --env SYNC_BRIDGE_PG_URL sync-bridge-image:smoke status 2>"$status_err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 4 ] && grep -qF 'could not read the checkpoint (SqlError ECONNREFUSED)' "$status_err"; }; then
+            echo "::error::status against closed targets exited $code; expected 4, could not read the checkpoint"
+            exit 1
+          fi
+          if grep -qF -e 'not-a-secret' -e '127.0.0.1' "$status_err"; then
+            echo "::error::status echoed a connection-string value"
+            exit 1
+          fi
+          if echo '{"schema":"not-archive-meta"}' | docker run --rm --network none -i --env SYNC_BRIDGE_MONGO_URI --env SYNC_BRIDGE_PG_URL sync-bridge-image:smoke init --archive-meta - 2>"$status_err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'ARCHIVE_META_INVALID' "$status_err"; }; then
+            echo "::error::init --archive-meta - with an invalid line on stdin exited $code; expected 2 with ARCHIVE_META_INVALID"
+            exit 1
+          fi
+          echo "sync-bridge image smoke, operator commands: status without --timeout exits 2; status against closed targets exits 4 with no value echoed; init --archive-meta - reads stdin." >> "$GITHUB_STEP_SUMMARY"
 
           echo "sync-bridge image smoke: uid 10001, no exposed port, exec-form entry; refusals exit 2 (no environment, --start, URI argument); closed targets exit 4 with no value echoed; contracts load; no test, lockfile or compiler; /app read-only to the bridge user." >> "$GITHUB_STEP_SUMMARY"
 
