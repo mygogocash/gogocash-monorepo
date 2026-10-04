@@ -14,7 +14,8 @@
  * The pre-open check is composed with the collections it requires (plan §7:
  * every contracted, non-exclude-ephemeral collection of the configured
  * database), read from the code contracts right after the registry, before
- * any client exists.
+ * any client exists. The 5-minute checks read the same database and the
+ * same windows (`checks`; src/ops/checks.ts).
  *
  * `init` applies the bridge's own schema (CREATE ... IF NOT EXISTS, then the
  * control columns) before the store is read, and only when one of its
@@ -33,7 +34,7 @@ import { createApplier, type SourceImageReader } from "./apply/applier.ts";
 import type { TransformRegistry } from "./apply/transform-registry.ts";
 import { Grouper, type TxnGroup } from "./capture/grouper.ts";
 import { createSnapshotImageReader } from "./capture/image-read.ts";
-import { contractedCollections, preOpenCheck } from "./capture/preopen.ts";
+import { contractedCollections, namespacesWithoutImages, preOpenCheck, windowCheck } from "./capture/preopen.ts";
 import { openChangeStream, type StreamBatch } from "./capture/stream.ts";
 import type { BridgeConfig } from "./config.ts";
 import { classifyError, type ProbeResult, type StreamStart } from "./main.ts";
@@ -85,6 +86,10 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
       writerLock: lock,
       probe: (start: StreamStart, t0: OplogTs) =>
         probeHalt({ sql, registry, images, stream: (from, options) => openChangeStream(db, from, options) }, start, t0),
+      checks: {
+        imagesMissing: () => namespacesWithoutImages(mongo, database),
+        window: (resumeAt: OplogTs) => windowCheck(mongo, resumeAt, parts.now()),
+      },
       close: closeAll,
     };
   } catch (error) {

@@ -13,7 +13,10 @@
  *
  * While it applies, `run` pings the dead-man only when caught up to Mongo's
  * operationTime, pages `lag-high` on the apply-lag p99 and prints a lag line
- * every 5 minutes (plan §7.5; src/ops/lag.ts).
+ * every 5 minutes (plan §7.5; src/ops/lag.ts). Every 5 minutes it also checks
+ * every namespace's image option and the oplog and image windows at the
+ * stored resume point, off the apply path, paging `images-missing` and
+ * `margin-low` (plan §7; src/ops/checks.ts).
  *
  * Everything the run touches is injected through `Deps`, and the ports are
  * declared here structurally, so the capture, state, apply and ops modules
@@ -38,6 +41,7 @@ import {
   type StartMode,
 } from "./config.ts";
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
+import { SourceChecks, type CheckReads, type WindowResult } from "./ops/checks.ts";
 import { LagMonitor, lagHighNote, lagReportLine } from "./ops/lag.ts";
 import type { HaltKind, WriterFence } from "./state/store.ts";
 import {
@@ -98,7 +102,8 @@ export type AlertKind =
   | "image-rebuilt"
   | "halt-cleared"
   | "margin-low"
-  | "lag-high";
+  | "lag-high"
+  | "images-missing";
 
 /** A page, value-free: a kind, a code and a namespace or null. */
 export interface Alert {
@@ -172,6 +177,14 @@ export interface WriterLockPort {
   confirm(): Promise<void>;
 }
 
+/** The reads behind the 5-minute source checks (src/ops/checks.ts, src/capture/preopen.ts). Read-only. */
+export interface SourceCheckPort {
+  /** The `db.coll` namespaces of the application database whose changeStreamPreAndPostImages is not enabled. */
+  imagesMissing(): Promise<readonly string[]>;
+  /** The oplog and image windows at `resumeAt`, with the margin left on each. */
+  window(resumeAt: OplogTs): Promise<WindowResult>;
+}
+
 export interface Ports<Batch, Group> {
   readonly store: CheckpointStore;
   preOpen(start: StreamStart, options?: { readonly resumeAt?: OplogTs | null }): Promise<PreOpenResult>;
@@ -205,6 +218,8 @@ export interface Ports<Batch, Group> {
    * the stream. Writes nothing.
    */
   probe(start: StreamStart, t0: OplogTs): Promise<ProbeResult>;
+  /** `run` only: the 5-minute source checks' reads; absent, no check runs. */
+  readonly checks?: SourceCheckPort;
   close(): Promise<void>;
 }
 
@@ -511,6 +526,32 @@ function pageLagHigh<Batch, Group>(context: Context<Batch, Group>, lag: LagMonit
   context.alert("lag-high", LAG_HIGH_CODE, null, lagHighNote(lag, page)).catch(() => undefined);
 }
 
+/**
+ * Starts the 5-minute source checks when a run is due (src/ops/checks.ts) and
+ * never waits for them: the reads run beside the apply loop, each with a
+ * timeout, and each read's page or failure line follows when it settles. The
+ * window is checked at the stored resume point: the last committed group's
+ * clusterTime, read from the store, or the archive start before the first
+ * commit; a resume start without one has nothing to check.
+ */
+function startChecks<Batch, Group>(context: Context<Batch, Group>, checks: SourceChecks, start: StreamStart, at: number): void {
+  const port = context.ports.checks;
+  if (port === undefined || !checks.start(at)) return;
+  const reads: CheckReads = {
+    imagesMissing: () => port.imagesMissing(),
+    window: async () => {
+      const control = await context.ports.store.loadControl();
+      const resumeAt = control?.resumeAt ?? (start.kind === "archive" ? start.startAt : null);
+      return resumeAt === null ? null : port.window(resumeAt);
+    },
+  };
+  void checks.run(reads, at, {
+    // alert() catches the sink's failures; this catch covers a stderr that throws.
+    page: (page) => void context.alert(page.kind, page.code, page.ns, page.note).catch(() => undefined),
+    fail: (line) => context.err(line),
+  });
+}
+
 function stopHeartbeat<Batch, Group>({ deps, err }: Context<Batch, Group>): void {
   try {
     deps.heartbeat?.stop();
@@ -542,21 +583,28 @@ async function initOrRun<Batch, Group>(
   const progress: Progress = { batches: 0, groups: 0 };
   // Kept across passes: the histogram, the last lag-high page and the lag line's period.
   const lag = new LagMonitor(context.deps.now().getTime());
-  if (config.command === "init") {
-    const pass = await onePass(context, config, bounds, null, progress, lag);
-    // Only a pass with a writer term retakes.
-    return pass === RETAKE ? EXIT.NOT_WRITER : pass;
-  }
-  // The lock comes before the first read: a process that reads the
-  // checkpoint and then waits would resume from a stale token. A lost lock
-  // or a fenced group comes back here, never to an exit: a PlanetScale
-  // failover, resize or upgrade ends the lock's direct connection, and a
-  // restart would spend one of Railway's ON_FAILURE retries.
-  for (let again = false; ; again = true) {
-    const term = await takeWriterLock(context, again);
-    if (typeof term === "number") return term;
-    const pass = await onePass(context, config, null, term, progress, lag);
-    if (pass !== RETAKE) return pass;
+  // Kept across passes too: the check interval and the last pages.
+  const checks = new SourceChecks(context.deps.now().getTime());
+  try {
+    if (config.command === "init") {
+      const pass = await onePass(context, config, bounds, null, progress, lag, checks);
+      // Only a pass with a writer term retakes.
+      return pass === RETAKE ? EXIT.NOT_WRITER : pass;
+    }
+    // The lock comes before the first read: a process that reads the
+    // checkpoint and then waits would resume from a stale token. A lost lock
+    // or a fenced group comes back here, never to an exit: a PlanetScale
+    // failover, resize or upgrade ends the lock's direct connection, and a
+    // restart would spend one of Railway's ON_FAILURE retries.
+    for (let again = false; ; again = true) {
+      const term = await takeWriterLock(context, again);
+      if (typeof term === "number") return term;
+      const pass = await onePass(context, config, null, term, progress, lag, checks);
+      if (pass !== RETAKE) return pass;
+    }
+  } finally {
+    // A check still in flight reports nothing once the run is over.
+    checks.close();
   }
 }
 
@@ -574,6 +622,7 @@ async function onePass<Batch, Group>(
   term: WriterTerm | null,
   progress: Progress,
   lag: LagMonitor,
+  checks: SourceChecks,
 ): Promise<Pass> {
   const { deps, ports, out, err } = context;
   let fence: WriterFence | undefined;
@@ -679,6 +728,7 @@ async function onePass<Batch, Group>(
       }
       const report = lag.reportDue(deps.now().getTime());
       if (report !== null) out(lagReportLine(lag, report));
+      startChecks(context, checks, start, deps.now().getTime());
     }
     stopHeartbeat(context);
     // A group still open here was never committed, so the stored token

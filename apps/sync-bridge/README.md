@@ -596,7 +596,8 @@ printed to stderr and, when `SYNC_BRIDGE_PAGE_URL` is set, also posted there.
 | `route-c-stale`   | Sent with every `reseed-required`: Route C readers are stale.                            |
 | `image-rebuilt`   | A committed group rebuilt a post-image in a namespace: at most once per namespace per hour, the stderr line counting the groups since the last page. Sent without waiting, so paging never adds to apply lag. |
 | `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code).                                   |
-| `margin-low`      | `clear-halt`'s check found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`). |
+| `margin-low`      | `clear-halt`'s check, or `run`'s 5-minute window check, found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`); from the 5-minute check also a resume point already outside a window (`RESUME_BEFORE_OPLOG`, `RESUME_TOO_OLD_FOR_IMAGES`). [Source checks](#source-checks-every-5-minutes). |
+| `images-missing`  | `run`'s 5-minute check found regular collections without `changeStreamPreAndPostImages` (`images-missing`, with the namespace when it is the only one). [Source checks](#source-checks-every-5-minutes). |
 | `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. Expect it every 5 minutes for the whole initial catch-up, and after a restart or redeploy that leaves a backlog over 15 s. It stops within about 5 minutes of the catch-up ending (the `lag:` line shows the stream 0 s behind), once the slow groups have left the window. |
 
 A run that refuses an already `HALTED` or `RESEED_REQUIRED` store at start
@@ -641,6 +642,47 @@ stream is behind operationTime, for example `lag: 412 groups committed in
 the last 5 min, apply lag p50 at most 250 ms and p99 at most 2 s; the stream
 is 0 s behind operationTime`. The histogram and the last page outlive a
 re-taken lock; the stream position does not. Durations and counts only.
+
+## Source checks every 5 minutes
+
+While `run` applies, it checks the source every 5 minutes (plan §7, future
+collections, and the §6.1 windows; `src/ops/checks.ts`, with the reads in
+`src/capture/preopen.ts`). The first check comes 5 minutes after `run`
+starts; the interval and the last pages outlive a re-taken lock.
+
+- **Images.** One `listCollections` of the application database: every
+  regular collection must have `changeStreamPreAndPostImages` enabled (views,
+  time series and `system.*` cannot hold it, as `ops-run images-on` skips
+  them). A gap pages `images-missing`; the stderr line counts the namespaces
+  and names up to 10. Updates in such a namespace still apply, by rebuilding
+  each post-image from a delta (`image-rebuilt`, [Missing
+  post-images](#missing-post-images)), but the D4 exit needs 0 namespaces
+  without images: run `ops-run images-on`. A collMod that turns images off,
+  or a new collection created without them, pages within one interval.
+- **Window.** The `clear-halt` resume rules, at the stored resume point (the
+  last committed group's clusterTime, read from the store, or the archive
+  start before the first commit; a resume start with no history row has
+  none to check): the live oplog's first entry (`local.oplog.rs`) and
+  `expireAfterSeconds` of the pre/post-images (`getClusterParameter`). Under
+  the 24 h margin on either pages `margin-low` (`RESUME_MARGIN_LOW`), the
+  stderr line giving the hours of oplog before the resume point and until its
+  images expire. A resume point already outside a window pages `margin-low`
+  with `RESUME_BEFORE_OPLOG` or `RESUME_TOO_OLD_FOR_IMAGES`: the open stream
+  keeps applying, but a restart's `clear-halt` would need a re-seed. On an
+  idle source the stored resume point stays put while the oplog moves on, so
+  a long quiet spell pages this too.
+- **Rate.** A gap or a low margin that persists pages again at most once an
+  hour; a new namespace without images, or another window code, pages at
+  once. A cleared condition pages nothing, and the next one pages at once.
+- **Off the apply path.** A due check starts after a batch and is never
+  waited for; at most one runs at a time, and each read times out after
+  30 s. A read that fails or times out prints one line, for example `the
+  image-option check failed (MongoServerError Unauthorized); nothing was
+  paged and the stream keeps applying`, and never pages, marks or halts; the
+  next check tries again. Nothing is retried in between.
+- **Privileges.** Only reads `bridge_cdc` already holds and #3232 proved:
+  `listCollections` on the application database, `getClusterParameter`, and
+  find on `local.oplog.rs`; plus the store's own control read as `bridge_rw`.
 
 ## Missing post-images
 
@@ -940,10 +982,12 @@ npm run typecheck -w @gogocash/sync-bridge
 # rs0: against a throwaway local mongod 8.0.28 replica set, including the
 # empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
 # drill, the dead-man's lag gate on a backlog over 60 s old (it waits
-# about a minute on the server's clock) and the lag-0 barrier wait
-# through main() with the real ports and PGlite, status on a backlog (its
-# lag, a timed-out wait, and --wait-lag-zero and --wait-past returning only
-# after the bridge committed it), and the raw-BSON fidelity corpus (below).
+# about a minute on the server's clock), the lag-0 barrier wait and the
+# source checks (the contracted-collection assertion, and the 5-minute image
+# and window checks on a clock that moves a minute per batch) through main()
+# with the real ports and PGlite, status on a backlog (its lag, a timed-out
+# wait, and --wait-lag-zero and --wait-past returning only after the bridge
+# committed it), and the raw-BSON fidelity corpus (below).
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus

@@ -6,7 +6,13 @@ import { test } from "node:test";
 
 import { MongoNetworkError, MongoServerError, Timestamp, type Document, type MongoClient } from "mongodb";
 
-import { contractedCollections, preOpenCheck, type PreOpenResult } from "../src/capture/preopen.ts";
+import {
+  contractedCollections,
+  namespacesWithoutImages,
+  preOpenCheck,
+  windowCheck,
+  type PreOpenResult,
+} from "../src/capture/preopen.ts";
 import type { StreamStart } from "../src/capture/stream.ts";
 
 const DAY = 86_400;
@@ -369,4 +375,93 @@ test("contractedCollections: every code contract of the database except exclude-
   const files = readdirSync(new URL("../../../packages/db/contracts/code/", import.meta.url)).filter((name) => name.endsWith(".json"));
   assert.equal(real.length, files.length);
   assert.deepEqual(real, [...real].sort());
+});
+
+// ------------------------------------------------------------------ the 5-minute checks (plan §7)
+
+test("windowCheck: the stored resume point against both windows, with what is left of each, and no server checks", async () => {
+  const { client, sent } = fakeClient();
+  assert.deepEqual(await windowCheck(client, { t: NOW_S - DAY, i: 1 }, NOW), {
+    ok: true,
+    margins: { oplogSeconds: 29 * DAY, imageSeconds: 6 * DAY, marginSeconds: DAY },
+  });
+  assert.deepEqual(sent, [
+    ["admin", "getClusterParameter"],
+    ["local", "find"],
+  ]);
+});
+
+test("windowCheck: an oplog first entry moving inside the 24 h margin of the resume point is marginLow", async () => {
+  const resumeAt = { t: NOW_S - 60, i: 1 };
+  const at = (firstT: number) => windowCheck(fakeClient({ firstOplog: [firstT, 1] }).client, resumeAt, NOW);
+  // A full day of oplog before the resume point is not low; one second less is.
+  assert.deepEqual(await at(resumeAt.t - DAY), { ok: true, margins: { oplogSeconds: DAY, imageSeconds: 7 * DAY - 60, marginSeconds: DAY } });
+  assert.deepEqual(await at(resumeAt.t - DAY + 1), {
+    ok: true,
+    marginLow: true,
+    margins: { oplogSeconds: DAY - 1, imageSeconds: 7 * DAY - 60, marginSeconds: DAY },
+  });
+  // Images: a 1-day expiry leaves under a day after a resume point a minute old.
+  assert.deepEqual(await windowCheck(fakeClient({ clusterParameter: expiryReply(DAY) }).client, resumeAt, NOW), {
+    ok: true,
+    marginLow: true,
+    margins: { oplogSeconds: resumeAt.t - (NOW_S - 30 * DAY), imageSeconds: DAY - 60, marginSeconds: DAY },
+  });
+  // The margin is the caller's.
+  assert.deepEqual(await windowCheck(fakeClient({ firstOplog: [resumeAt.t - 60, 1] }).client, resumeAt, NOW, { marginSeconds: 0 }), {
+    ok: true,
+    margins: { oplogSeconds: 60, imageSeconds: 7 * DAY - 60, marginSeconds: 0 },
+  });
+});
+
+test("windowCheck: outside either window is clear-halt's re-seed verdict; expiry off leaves the oplog alone in charge", async () => {
+  assert.deepEqual(await windowCheck(fakeClient({ firstOplog: [NOW_S - DAY, 2] }).client, { t: NOW_S - DAY, i: 1 }, NOW), {
+    ok: false,
+    code: "RESUME_BEFORE_OPLOG",
+    reseed: true,
+  });
+  assert.deepEqual(await windowCheck(fakeClient({ firstOplog: null }).client, { t: NOW_S, i: 1 }, NOW), {
+    ok: false,
+    code: "RESUME_BEFORE_OPLOG",
+    reseed: true,
+  });
+  assert.deepEqual(await windowCheck(fakeClient().client, { t: NOW_S - 7 * DAY, i: 1 }, NOW), {
+    ok: false,
+    code: "RESUME_TOO_OLD_FOR_IMAGES",
+    reseed: true,
+  });
+  assert.deepEqual(await windowCheck(fakeClient({ clusterParameter: expiryReply("off") }).client, { t: NOW_S - 20 * DAY, i: 1 }, NOW), {
+    ok: true,
+    margins: { oplogSeconds: 10 * DAY, imageSeconds: "off", marginSeconds: DAY },
+  });
+});
+
+test("windowCheck: an unreadable changeStreamOptions is PREIMAGE_CONFIG_UNREADABLE, not a re-seed; a network error is thrown", async () => {
+  assert.deepEqual(await windowCheck(fakeClient({ clusterParameter: serverError("Unauthorized") }).client, { t: NOW_S, i: 1 }, NOW), {
+    ok: false,
+    code: "PREIMAGE_CONFIG_UNREADABLE",
+    reseed: false,
+  });
+  const failure = new MongoNetworkError("connection reset");
+  await assert.rejects(windowCheck(fakeClient({ clusterParameter: failure }).client, { t: NOW_S, i: 1 }, NOW), (error) => error === failure);
+});
+
+test("namespacesWithoutImages: the regular collections without changeStreamPreAndPostImages, as db.coll, sorted", async () => {
+  const collections = {
+    [APP]: [
+      { name: "users" },
+      { name: "wallets", images: false },
+      { name: "offers", images: false },
+      { name: "system.profile", images: false },
+      { name: "recent", type: "view" },
+      { name: "ticks", type: "timeseries" },
+    ],
+    other: [{ name: "elsewhere", images: false }],
+  };
+  const { client, sent } = fakeClient({ collections });
+  assert.deepEqual(await namespacesWithoutImages(client, APP), [`${APP}.offers`, `${APP}.wallets`]);
+  assert.deepEqual(sent, [[APP, "listCollections"]]);
+  assert.deepEqual(await namespacesWithoutImages(fakeClient({ collections: { [APP]: [{ name: "users" }] } }).client, APP), []);
+  const refused = serverError("Unauthorized");
+  await assert.rejects(namespacesWithoutImages(fakeClient({ listThrows: refused }).client, APP), (error) => error === refused);
 });

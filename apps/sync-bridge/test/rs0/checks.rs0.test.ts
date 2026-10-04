@@ -1,7 +1,9 @@
 // The source checks on a real server (#3020; plan §7): the startup assertion
-// that every contracted collection exists, through the real pre-open check
-// and through main() with the real ports (src/connect.ts) on a throwaway rs0
-// and an in-process PGlite. Every value is synthetic.
+// that every contracted collection exists, and the 5-minute image-option and
+// window checks, through the real reads and through main() with the real
+// ports (src/connect.ts) on a throwaway rs0 and an in-process PGlite. The
+// 5-minute interval runs on a fake clock that moves a minute per batch; the
+// reads hit the real server. Every value is synthetic.
 
 import assert from "node:assert/strict";
 
@@ -10,7 +12,7 @@ import { MongoClient, type Db } from "mongodb";
 
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 import type { TxnGroup } from "../../src/capture/grouper.ts";
-import { preOpenCheck } from "../../src/capture/preopen.ts";
+import { namespacesWithoutImages, preOpenCheck, windowCheck } from "../../src/capture/preopen.ts";
 import type { StreamBatch } from "../../src/capture/stream.ts";
 import { connectPorts, type ConnectParts } from "../../src/connect.ts";
 import { EXIT, main, type Alert, type Ports } from "../../src/main.ts";
@@ -135,3 +137,83 @@ rs0Test("run exits 4 with CONTRACTED_COLLECTION_MISSING through the real ports, 
     await h.pg.close();
   }
 });
+
+rs0Test("the 5-minute reads on a real server: a collMod that turns images off, and the window at a resume point", async (rs) => {
+  const db = rs.database("checks_reads");
+  await rs.createCollection(db, "_markers");
+  await rs.createCollection(db, "widgets");
+  await db.createCollection("recent", { viewOn: "widgets", pipeline: [] });
+  assert.deepEqual(await namespacesWithoutImages(rs.client, db.databaseName), []);
+  await db.command({ collMod: "widgets", changeStreamPreAndPostImages: { enabled: false } });
+  assert.deepEqual(await namespacesWithoutImages(rs.client, db.databaseName), [`${db.databaseName}.widgets`]);
+
+  // Throwaway set only: a 10-day expiry. A set minutes old holds far less
+  // than 24 h of oplog before any resume point: the margin is low.
+  await rs.setImageExpiry(10 * 86_400);
+  const at = (await marker(db)).at;
+  const low = await windowCheck(rs.client, at, new Date());
+  assert.ok(low.ok && low.marginLow === true, "a set minutes old is under the 24 h oplog margin");
+  assert.ok(low.ok && low.margins.oplogSeconds < 86_400 && low.margins.imageSeconds !== "off" && low.margins.imageSeconds > 9 * 86_400);
+  const loose = await windowCheck(rs.client, at, new Date(), { marginSeconds: 0 });
+  assert.ok(loose.ok && loose.marginLow === undefined && loose.margins.marginSeconds === 0, "margin 0 is never low");
+  assert.deepEqual(await windowCheck(rs.client, { t: 1, i: 1 }, new Date()), { ok: false, code: "RESUME_BEFORE_OPLOG", reseed: true });
+});
+
+rs0Test(
+  "run pages margin-low and, within one interval of a collMod that turns images off, images-missing, and keeps applying",
+  async (rs) => {
+    const db = rs.database("checks_run");
+    await rs.createCollection(db, "_markers");
+    await rs.createCollection(db, "widgets");
+    // Throwaway set only: a 10-day expiry, so only the oplog margin is low.
+    await rs.setImageExpiry(10 * 86_400);
+    const startAt = (await marker(db)).at;
+    await db.command({ insert: "widgets", documents: [{ _id: "w-1", n: 1 }] });
+
+    const base = Date.now();
+    let minute = 0;
+    const clock = () => new Date(base + minute * 60_000);
+    let collModAt: number | null = null;
+    let imagesPagedAt: number | null = null;
+    const h = harness(rs, db, startAt, { contracted: () => ["widgets"], now: clock });
+    try {
+      assert.equal(await h.run(["init", "--archive-meta", "/evidence/archive.meta.json"]), EXIT.OK, h.output());
+      const code = await h.run(["run"], (ports) => ({
+        // Margin 0 at start: a set minutes old holds no 24 h of oplog before the archive start.
+        preOpen: (start, options) => preOpenCheck(rs.client, start, new Date(), { marginSeconds: 0, resumeAt: options?.resumeAt ?? null }),
+        // A minute per batch on the bridge's clock; the collMod lands at minute 6.
+        stream: (start) =>
+          (async function* () {
+            for await (const batch of ports.stream(start)) {
+              minute += 1;
+              if (minute === 6) {
+                await db.command({ collMod: "widgets", changeStreamPreAndPostImages: { enabled: false } });
+                collModAt = minute;
+              }
+              imagesPagedAt ??= h.alerts.some((alert) => alert.kind === "images-missing") ? minute : null;
+              yield batch;
+              if (imagesPagedAt !== null || minute >= 30) return;
+            }
+          })(),
+      }));
+      assert.equal(code, EXIT.OK, h.output());
+      const kinds = h.alerts.map((alert) => alert.kind);
+      assert.deepEqual(kinds.filter((kind) => kind === "margin-low"), ["margin-low"], `alerts: ${kinds.join(" ")}`);
+      assert.deepEqual(
+        h.alerts.filter((alert) => alert.kind === "images-missing"),
+        [{ kind: "images-missing", code: "images-missing", ns: `${db.databaseName}.widgets` }],
+      );
+      // The run that sees the gap starts at minute 10, within 5 minutes of the
+      // collMod at 6; its page can land a batch after it starts.
+      assert.ok(collModAt !== null && imagesPagedAt !== null && imagesPagedAt - collModAt <= 6, `collMod at ${collModAt}, paged by ${imagesPagedAt}`);
+      assert.match(h.output(), /alert margin-low \(RESUME_MARGIN_LOW\); the stored resume point has \d+\.\d h of oplog before it/);
+      assert.doesNotMatch(h.output(), /halted|HALTED/);
+      // The insert committed: the stream kept applying.
+      const control = await createCheckpointStore(pgliteSqlClient(h.pg)).loadControl();
+      assert.ok(control?.resumeAt !== null && control?.resumeAt !== undefined, "a group committed");
+    } finally {
+      await h.pg.close();
+    }
+  },
+  { timeout: 180_000 },
+);

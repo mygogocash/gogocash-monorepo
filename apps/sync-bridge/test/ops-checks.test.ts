@@ -1,7 +1,8 @@
 // The source checks (#3020; plan §7): the startup assertion that every
-// contracted collection exists, through main() with the real pre-open check
-// (src/capture/preopen.ts) over a fake MongoDB source. No server, no
-// Postgres; every value is synthetic.
+// contracted collection exists, and the 5-minute image-option and window
+// checks (src/ops/checks.ts), alone and through main() with the real reads
+// (src/capture/preopen.ts) over a fake MongoDB source and a fake clock. No
+// server, no Postgres; every value is synthetic.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,9 +11,10 @@ import { Timestamp, type Document, type MongoClient } from "mongodb";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
 import type { TransformRegistry } from "../src/apply/transform-registry.ts";
-import { contractedCollections, preOpenCheck } from "../src/capture/preopen.ts";
+import { contractedCollections, namespacesWithoutImages, preOpenCheck, windowCheck } from "../src/capture/preopen.ts";
 import { parseConfig, type BridgeConfig } from "../src/config.ts";
 import { connectPorts } from "../src/connect.ts";
+import { SourceChecks, type CheckPage, type CheckReads, type WindowResult } from "../src/ops/checks.ts";
 import type { SqlClient } from "../src/sql/client.ts";
 import { EXIT, main, type Alert, type CheckpointState, type ControlState, type Deps, type Ports } from "../src/main.ts";
 import type { HaltKind } from "../src/state/store.ts";
@@ -103,6 +105,8 @@ interface Options {
   /** The batches the stream yields; `beforeBatch` runs before each. */
   readonly batches?: readonly (readonly string[])[];
   readonly beforeBatch?: (index: number) => void;
+  /** The 5-minute checks' port: the real reads over the source by default; null leaves it off. */
+  readonly checks?: Ports<Batch, Group>["checks"] | null;
 }
 
 /** main()'s ports over the fake source, an in-memory store and a fake clock. */
@@ -179,6 +183,14 @@ class Bridge {
       writerLock: { acquire: async () => 1n, held: true, confirm: async () => undefined },
       probe: async () => ({ ok: true, applied: true }),
       close: async () => undefined,
+      ...(options.checks === null
+        ? {}
+        : {
+            checks: options.checks ?? {
+              imagesMissing: () => namespacesWithoutImages(client, config.mongo.database),
+              window: (resumeAt: OplogTs) => windowCheck(client, resumeAt, new Date(this.clock)),
+            },
+          }),
     };
   }
 
@@ -283,4 +295,320 @@ test("the composed pre-open check holds the start to the contracted collections:
   assert.deepEqual(await empty.preOpen(resume), { ok: false, code: "CONTRACTED_COLLECTION_MISSING", reseed: false, missing: required.length });
   const full = await composed(new Source(required));
   assert.deepEqual(await full.preOpen(resume), { ok: true });
+});
+
+// ------------------------------------------------------------------ the 5-minute checks, alone (src/ops/checks.ts)
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const OK_WINDOW: WindowResult = { ok: true, margins: { oplogSeconds: 30 * DAY, imageSeconds: 7 * DAY, marginSeconds: DAY } };
+
+/** Reads that answer from the given values; a function value is called at read time. */
+function reads(images: readonly string[] | (() => Promise<readonly string[]>), window: WindowResult | null | (() => Promise<WindowResult | null>)): CheckReads {
+  return {
+    imagesMissing: typeof images === "function" ? images : async () => images,
+    window: typeof window === "function" ? window : async () => window,
+  };
+}
+
+interface Reported {
+  readonly pages: CheckPage[];
+  readonly failures: string[];
+}
+
+/** Starts a run at `at` (it must be due) and returns what it reported once both reads settled. */
+async function runAt(checks: SourceChecks, at: number, read: CheckReads): Promise<Reported> {
+  assert.equal(checks.start(at), true, `a run is due at ${at / MIN} min`);
+  const reported: Reported = { pages: [], failures: [] };
+  await checks.run(read, at, { page: (page) => void reported.pages.push(page), fail: (line) => void reported.failures.push(line) });
+  return reported;
+}
+
+test("a check run is due one 5-minute interval after the last started, and never while one is in flight", async () => {
+  const checks = new SourceChecks(0);
+  assert.equal(checks.start(5 * MIN - 1), false);
+  assert.equal(checks.start(5 * MIN), true);
+  // In flight: not due again, however late.
+  assert.equal(checks.start(60 * MIN), false);
+  await checks.run(reads([], OK_WINDOW), 5 * MIN, { page: () => undefined, fail: () => undefined });
+  assert.equal(checks.start(10 * MIN - 1), false);
+  assert.equal(checks.start(10 * MIN), true);
+  assert.throws(() => new SourceChecks(0, { intervalMs: 0 }), RangeError);
+});
+
+test("a namespace without images pages images-missing at once, again only hourly while it persists, and at once when another joins", async () => {
+  const checks = new SourceChecks(0);
+  assert.deepEqual(await runAt(checks, 5 * MIN, reads([], OK_WINDOW)), { pages: [], failures: [] });
+  const first = await runAt(checks, 10 * MIN, reads(["gogocash.wallets"], OK_WINDOW));
+  assert.deepEqual(first, {
+    pages: [
+      {
+        kind: "images-missing",
+        code: "images-missing",
+        ns: "gogocash.wallets",
+        note: "1 namespace without changeStreamPreAndPostImages: gogocash.wallets; turn the images on (ops-run images-on, plan §7)",
+      },
+    ],
+    failures: [],
+  });
+  // The same gap, within the hour: no page.
+  assert.deepEqual((await runAt(checks, 15 * MIN, reads(["gogocash.wallets"], OK_WINDOW))).pages, []);
+  // Another namespace joins: at once, naming no single one.
+  const grown = await runAt(checks, 20 * MIN, reads(["gogocash.offers", "gogocash.wallets"], OK_WINDOW));
+  assert.deepEqual(
+    grown.pages.map(({ ns, note }) => [ns, note]),
+    [[null, "2 namespaces without changeStreamPreAndPostImages: gogocash.offers, gogocash.wallets; turn the images on (ops-run images-on, plan §7)"]],
+  );
+  // One shrinks away: still a gap, no new namespace, so no page until the hour is up.
+  assert.deepEqual((await runAt(checks, 25 * MIN, reads(["gogocash.wallets"], OK_WINDOW))).pages, []);
+  assert.deepEqual((await runAt(checks, 80 * MIN, reads(["gogocash.wallets"], OK_WINDOW))).pages.length, 1);
+  // Fixed, then broken again: the next gap pages at once.
+  assert.deepEqual((await runAt(checks, 85 * MIN, reads([], OK_WINDOW))).pages, []);
+  assert.deepEqual((await runAt(checks, 90 * MIN, reads(["gogocash.wallets"], OK_WINDOW))).pages.length, 1);
+});
+
+test("an images-missing note lists at most 10 printable namespaces and counts the rest", async () => {
+  const many = Array.from({ length: 12 }, (_, k) => `gogocash.c${String(k).padStart(2, "0")}`);
+  const run = await runAt(new SourceChecks(0), 5 * MIN, reads([...many, "gogocash.bad name {}"], OK_WINDOW));
+  assert.equal(
+    run.pages[0]?.note,
+    `13 namespaces without changeStreamPreAndPostImages: ${many.slice(0, 10).join(", ")} and 3 more; turn the images on (ops-run images-on, plan §7)`,
+  );
+});
+
+test("a resume point under the 24 h margin pages margin-low with what is left; out of a window pages its re-seed code", async () => {
+  const checks = new SourceChecks(0);
+  const low: WindowResult = { ok: true, marginLow: true, margins: { oplogSeconds: 23 * 3600, imageSeconds: 7 * DAY - 60, marginSeconds: DAY } };
+  assert.deepEqual((await runAt(checks, 5 * MIN, reads([], OK_WINDOW))).pages, []);
+  assert.deepEqual((await runAt(checks, 10 * MIN, reads([], low))).pages, [
+    {
+      kind: "margin-low",
+      code: "RESUME_MARGIN_LOW",
+      ns: null,
+      note:
+        "the stored resume point has 23.0 h of oplog before it and its post-images expire in 167.9 h, under the 24.0 h margin: " +
+        "a bridge stopped that long could not resume without a re-seed (plan §6.1, §7.3)",
+    },
+  ]);
+  // Persisting: hourly. A worse verdict: at once.
+  assert.deepEqual((await runAt(checks, 15 * MIN, reads([], low))).pages, []);
+  const gone = await runAt(checks, 20 * MIN, reads([], { ok: false, code: "RESUME_BEFORE_OPLOG", reseed: true }));
+  assert.deepEqual(gone.pages.map(({ code, note }) => [code, note]), [
+    [
+      "RESUME_BEFORE_OPLOG",
+      "the live oplog no longer holds the stored resume point: the open stream keeps applying, but a restart or a clear-halt needs a re-seed (plan §7.3)",
+    ],
+  ]);
+  // Recovered, then low again: at once.
+  assert.deepEqual((await runAt(checks, 25 * MIN, reads([], OK_WINDOW))).pages, []);
+  assert.deepEqual((await runAt(checks, 30 * MIN, reads([], low))).pages.length, 1);
+  // Images off: the oplog alone is in charge, and the note says so.
+  const off: WindowResult = { ok: true, marginLow: true, margins: { oplogSeconds: 3600, imageSeconds: "off", marginSeconds: DAY } };
+  const offRun = await runAt(new SourceChecks(0), 5 * MIN, reads([], off));
+  assert.match(offRun.pages[0]!.note, /has 1\.0 h of oplog before it and its post-images expire with the oplog \(expireAfterSeconds off\), under the 24\.0 h margin/);
+  // No resume point yet: nothing to check.
+  assert.deepEqual(await runAt(new SourceChecks(0), 5 * MIN, reads([], null)), { pages: [], failures: [] });
+});
+
+test("a read that fails or times out is one value-free line, never a page or a throw, and the next run is due on time", async () => {
+  const SENTINEL = "SENTINEL-doc-value";
+  const refused = Object.assign(new Error(`E11000 ${SENTINEL}`), { name: "MongoServerError", codeName: "Unauthorized" });
+  const checks = new SourceChecks(0, { timeoutMs: 50 });
+  const run = await runAt(
+    checks,
+    5 * MIN,
+    reads(
+      async () => {
+        throw refused;
+      },
+      () => new Promise<never>(() => undefined),
+    ),
+  );
+  assert.deepEqual(run, {
+    pages: [],
+    failures: [
+      "the image-option check failed (MongoServerError Unauthorized); nothing was paged and the stream keeps applying",
+      "the window check timed out after 50 ms; nothing was paged and the stream keeps applying",
+    ],
+  });
+  assert.ok(!run.failures.join("\n").includes(SENTINEL));
+  // A synchronous throw, a non-Error and an unreadable source configuration are failures too.
+  const odd = await runAt(
+    checks,
+    10 * MIN,
+    reads(
+      () => {
+        throw "a string";
+      },
+      { ok: false, code: "PREIMAGE_CONFIG_UNREADABLE", reseed: false },
+    ),
+  );
+  assert.deepEqual(odd.failures, [
+    "the image-option check failed (a non-Error value); nothing was paged and the stream keeps applying",
+    "the window check could not read the source (PREIMAGE_CONFIG_UNREADABLE); nothing was paged and the stream keeps applying",
+  ]);
+  assert.equal(checks.start(15 * MIN), true);
+});
+
+test("each read reports as it settles, so a hanging one never holds back the other's page", async () => {
+  const checks = new SourceChecks(0);
+  const reported: Reported = { pages: [], failures: [] };
+  assert.equal(checks.start(5 * MIN), true);
+  const pending = checks.run(reads(["gogocash.wallets"], () => new Promise<never>(() => undefined)), 5 * MIN, {
+    page: (page) => void reported.pages.push(page),
+    fail: (line) => void reported.failures.push(line),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reported.pages.map(({ kind }) => kind), ["images-missing"]);
+  assert.equal(checks.start(60 * MIN), false, "still in flight: the window read has not settled");
+  checks.close();
+  void pending;
+});
+
+test("after close() a run in flight reports nothing, and a sink that throws is contained", async () => {
+  const checks = new SourceChecks(0);
+  let release: (value: readonly string[]) => void = () => undefined;
+  const reported: Reported = { pages: [], failures: [] };
+  assert.equal(checks.start(5 * MIN), true);
+  const pending = checks.run(reads(() => new Promise((resolve) => (release = resolve)), OK_WINDOW), 5 * MIN, {
+    page: (page) => void reported.pages.push(page),
+    fail: (line) => void reported.failures.push(line),
+  });
+  checks.close();
+  release(["gogocash.wallets"]);
+  await pending;
+  assert.deepEqual(reported, { pages: [], failures: [] });
+  assert.equal(checks.start(60 * MIN), false, "a closed checker starts nothing");
+
+  const throwing = new SourceChecks(0);
+  assert.equal(throwing.start(5 * MIN), true);
+  await throwing.run(reads(["gogocash.wallets"], OK_WINDOW), 5 * MIN, {
+    page: () => {
+      throw new Error("stderr is gone");
+    },
+    fail: () => undefined,
+  });
+});
+
+// ------------------------------------------------------------------ the 5-minute checks through main(), on a fake clock
+
+/** A run whose clock moves one minute before each of `minutes` one-group batches; `at(minute)` changes the source then. */
+function minuteRun(source: Source, minutes: number, at: (minute: number) => void, options: Partial<Options> = {}): Bridge {
+  const bridge: Bridge = new Bridge({
+    state: streaming(),
+    control: { resumeAt: { t: BEGIN_S, i: 1 } },
+    source,
+    batches: Array.from({ length: minutes }, (_, k) => [`g${k + 1}`]),
+    beforeBatch: (index) => {
+      bridge.clock = BEGIN + (index + 1) * MINUTE_MS;
+      at(index + 1);
+    },
+    ...options,
+  });
+  return bridge;
+}
+
+test("a collMod that turns images off pages images-missing within one 5-minute interval, and the stream never waits for it", async () => {
+  const source = new Source([...CONTRACTED, "_markers"]);
+  let pagedAt: number | null = null;
+  const bridge = minuteRun(source, 16, (minute) => {
+    if (minute === 6) source.collections.set("wallets", false);
+  });
+  const deps = bridge.deps();
+  const send = deps.alerts!.send;
+  const recording = { ...deps, alerts: { send: async (alert: Alert) => ((pagedAt ??= bridge.clock), send(alert)) } };
+
+  assert.equal(await main(["run"], recording), EXIT.OK, bridge.output());
+  assert.equal(bridge.applied.length, 16, "every group applied");
+  assert.deepEqual(bridge.alerts, [{ kind: "images-missing", code: "images-missing", ns: "gogocash.wallets" }]);
+  // Turned off at minute 6, checked at 5, 10 and 15: paged by the run at minute 10.
+  assert.ok(pagedAt !== null && pagedAt - (BEGIN + 6 * MINUTE_MS) <= 5 * MINUTE_MS, "paged within one interval of the collMod");
+  assert.match(
+    bridge.stderr,
+    /alert images-missing \(images-missing\) in gogocash\.wallets; 1 namespace without changeStreamPreAndPostImages: gogocash\.wallets/,
+  );
+  assert.deepEqual(bridge.halts, []);
+  assertValueFree(bridge);
+});
+
+test("an oplog first entry moving inside the 24 h margin pages margin-low while running", async () => {
+  const source = new Source(CONTRACTED);
+  const bridge = minuteRun(source, 11, (minute) => {
+    // Retention shrinks: the first entry is now 23 h before the clock.
+    if (minute === 7) source.firstOplog = { t: Math.floor(bridge.clock / 1000) - 23 * 3600, i: 1 };
+  });
+  assert.equal(await main(["run"], bridge.deps()), EXIT.OK, bridge.output());
+  assert.equal(bridge.applied.length, 11);
+  assert.deepEqual(bridge.alerts, [{ kind: "margin-low", code: "RESUME_MARGIN_LOW", ns: null }]);
+  // The stored resume point is the last committed group's clusterTime: minute 10's, committed before the check at 10
+  // starts. The image figure depends on whether minute 11's tick lands before the read, so only its shape is pinned.
+  assert.match(
+    bridge.stderr,
+    /alert margin-low \(RESUME_MARGIN_LOW\); the stored resume point has 23\.0 h of oplog before it and its post-images expire in 16[78]\.\d h, under the 24\.0 h margin/,
+  );
+  assert.deepEqual(bridge.halts, []);
+});
+
+test("an archive start not yet committed is checked at its start; a store without a resume point checks nothing", async () => {
+  const source = new Source(CONTRACTED);
+  // The archive start's oplog margin: 2 days before the start would be fine; 23 h is low.
+  source.firstOplog = { t: START_AT.t - 23 * 3600, i: 1 };
+  const fresh = minuteRun(source, 6, () => undefined, { state: streaming(null), control: { resumeAt: null }, batches: [[], [], [], [], [], []] });
+  // The pre-open check of the archive start itself would refuse that margin; this run's check is the 5-minute one.
+  const deps = fresh.deps();
+  assert.equal(
+    await main(["run"], { ...deps, connect: async (config) => ({ ...(await deps.connect(config)), preOpen: async () => ({ ok: true }) }) }),
+    EXIT.OK,
+    fresh.output(),
+  );
+  assert.deepEqual(fresh.alerts, [{ kind: "margin-low", code: "RESUME_MARGIN_LOW", ns: null }]);
+
+  const resumed = minuteRun(new Source(CONTRACTED), 6, () => undefined, { control: { resumeAt: null }, batches: [[], [], [], [], [], []] });
+  assert.equal(await main(["run"], resumed.deps()), EXIT.OK, resumed.output());
+  assert.deepEqual(resumed.alerts, []);
+  assert.doesNotMatch(resumed.stderr, /window check/);
+});
+
+test("a check read that fails or hangs never halts, marks or blocks the stream, and prints one value-free line", async () => {
+  const SENTINEL = "SENTINEL-doc-value";
+  const bridge = minuteRun(new Source(CONTRACTED), 8, () => undefined, {
+    checks: {
+      imagesMissing: async () => {
+        throw Object.assign(new Error(`E11000 ${SENTINEL}`), { name: "MongoServerError", codeName: "Unauthorized" });
+      },
+      window: () => new Promise<never>(() => undefined),
+    },
+  });
+  const started = Date.now();
+  assert.equal(await main(["run"], bridge.deps()), EXIT.OK, bridge.output());
+  assert.ok(Date.now() - started < 20_000, "the hanging read never held the run");
+  assert.equal(bridge.applied.length, 8);
+  assert.deepEqual(bridge.halts, []);
+  assert.deepEqual(bridge.alerts, []);
+  assert.match(bridge.stderr, /the image-option check failed \(MongoServerError Unauthorized\); nothing was paged and the stream keeps applying/);
+  assert.ok(!bridge.output().includes(SENTINEL));
+});
+
+test("without a checks port no check runs", async () => {
+  const source = new Source(CONTRACTED);
+  const bridge = minuteRun(source, 11, (minute) => {
+    if (minute === 2) source.collections.set("wallets", false);
+  }, { checks: null });
+  assert.equal(await main(["run"], bridge.deps()), EXIT.OK, bridge.output());
+  assert.deepEqual(bridge.alerts, []);
+  assert.ok(!source.reads.includes("listCollections"), "only the pre-open check listed collections");
+});
+
+test("the composed ports carry the 5-minute checks' reads over the application database", async () => {
+  const source = new Source([...CONTRACTED, "_markers"]);
+  source.collections.set("wallets", false);
+  source.firstOplog = { t: BEGIN_S - 23 * 3600, i: 1 };
+  const ports = await composed(source, () => CONTRACTED);
+  assert.ok(ports.checks !== undefined, "connectPorts composes the checks");
+  assert.deepEqual(await ports.checks.imagesMissing(), [`${APP}.wallets`]);
+  assert.deepEqual(await ports.checks.window({ t: BEGIN_S, i: 1 }), {
+    ok: true,
+    marginLow: true,
+    margins: { oplogSeconds: 23 * 3600, imageSeconds: 7 * DAY, marginSeconds: DAY },
+  });
 });

@@ -36,6 +36,12 @@
 // lists them from the code contracts: every contracted collection of the
 // database whose disposition is not exclude-ephemeral.
 //
+// While `run` applies, the 5-minute checks (src/ops/checks.ts) read the same
+// source: windowCheck() applies the resume rules above to the stored resume
+// point, without the server checks, and reports what is left of each window;
+// namespacesWithoutImages() lists the regular collections whose
+// changeStreamPreAndPostImages is not enabled (plan §7, future collections).
+//
 // A failure is returned as a code, never thrown, with `reseed` true when only
 // a fresh archive (a new start) can fix it, and false when the fix is server
 // configuration. Only server-side refusals become codes; a network error is
@@ -81,6 +87,22 @@ export interface PreOpenOptions {
   readonly contracted?: { readonly database: string; readonly collections: readonly string[] };
 }
 
+/** What is left of each window at a resume point, in seconds. */
+export interface WindowMargins {
+  /** The oplog before the resume point: resumeAt minus the first entry's time. */
+  readonly oplogSeconds: number;
+  /** Until the resume point's post-images expire, or "off" when they live as long as their oplog entries. */
+  readonly imageSeconds: number | "off";
+  readonly marginSeconds: number;
+}
+
+/** The resume rules' verdict: clear-halt's re-seed codes, or ok with the margins left. */
+type ResumeVerdict =
+  | { readonly ok: true; readonly marginLow?: true; readonly margins: WindowMargins }
+  | { readonly ok: false; readonly code: "RESUME_BEFORE_OPLOG" | "RESUME_TOO_OLD_FOR_IMAGES"; readonly reseed: true };
+
+export type WindowResult = ResumeVerdict | { readonly ok: false; readonly code: "PREIMAGE_CONFIG_UNREADABLE"; readonly reseed: false };
+
 const DEFAULT_MARGIN_SECONDS = 86_400;
 
 const SUPPORTED_VERSION = "8.0.";
@@ -123,6 +145,64 @@ async function firstOplogTs(client: MongoClient): Promise<OplogTs | null> {
   });
   const first = (reply.cursor?.firstBatch as Array<{ ts?: { t: number; i: number } }> | undefined)?.[0];
   return first?.ts === undefined ? null : { t: first.ts.t, i: first.ts.i };
+}
+
+/** The resume rules (see the top of this file) for `resumeAt`, given the first oplog entry and the image expiry. */
+function resumeVerdict(
+  first: OplogTs | null,
+  expiry: number | "off",
+  resumeAt: OplogTs,
+  nowSeconds: number,
+  margin: number,
+): ResumeVerdict {
+  if (first === null || compareTs(resumeAt, first) < 0) return { ok: false, code: "RESUME_BEFORE_OPLOG", reseed: true };
+  const oplogSeconds = resumeAt.t - first.t;
+  let low = oplogSeconds < margin;
+  let imageSeconds: number | "off" = "off";
+  if (expiry !== "off") {
+    imageSeconds = expiry - (nowSeconds - resumeAt.t);
+    if (imageSeconds <= 0) return { ok: false, code: "RESUME_TOO_OLD_FOR_IMAGES", reseed: true };
+    if (imageSeconds <= margin) low = true;
+  }
+  const margins = { oplogSeconds, imageSeconds, marginSeconds: margin };
+  return low ? { ok: true, marginLow: true, margins } : { ok: true, margins };
+}
+
+/**
+ * The 5-minute window check (plan §6.1 and §7; src/ops/checks.ts): the
+ * resume rules for the stored resume point at `now`, with the margins left.
+ * Reads getClusterParameter and the first oplog entry; writes nothing. An
+ * unreadable changeStreamOptions is PREIMAGE_CONFIG_UNREADABLE; a network
+ * error is thrown.
+ */
+export async function windowCheck(
+  client: MongoClient,
+  resumeAt: OplogTs,
+  now: Date,
+  options: Pick<PreOpenOptions, "marginSeconds"> = {},
+): Promise<WindowResult> {
+  const expiry = await readImageExpiry(client);
+  if (expiry === null) return { ok: false, code: "PREIMAGE_CONFIG_UNREADABLE", reseed: false };
+  const nowSeconds = Math.floor(now.getTime() / 1000);
+  return resumeVerdict(await firstOplogTs(client), expiry, resumeAt, nowSeconds, options.marginSeconds ?? DEFAULT_MARGIN_SECONDS);
+}
+
+/**
+ * The `database.collection` namespaces whose changeStreamPreAndPostImages is
+ * not enabled (anything but `enabled: true`), sorted, from one
+ * listCollections. Regular collections only: views, time series and
+ * system.* cannot hold the option, as ops-run images-on skips them.
+ */
+export async function namespacesWithoutImages(client: MongoClient, database: string): Promise<string[]> {
+  const listed = await client.db(database).listCollections({ type: "collection" }, { nameOnly: false }).toArray();
+  const missing: string[] = [];
+  for (const info of listed) {
+    if (info.name.startsWith("system.")) continue;
+    const images = (info.options as { changeStreamPreAndPostImages?: { enabled?: unknown } } | undefined)?.changeStreamPreAndPostImages;
+    if (images?.enabled !== true) missing.push(`${database}.${info.name}`);
+  }
+  // Code-unit order, never locale order.
+  return missing.sort();
 }
 
 /**
@@ -185,15 +265,9 @@ export async function preOpenCheck(
   if (start.kind === "resume") {
     const resumeAt = options.resumeAt ?? null;
     if (resumeAt === null) return { ok: true };
-    const first = await firstOplogTs(client);
-    if (first === null || compareTs(resumeAt, first) < 0) return refuse("RESUME_BEFORE_OPLOG", true);
-    let low = resumeAt.t - first.t < margin;
-    if (expiry !== "off") {
-      const imagesLeft = expiry - (nowSeconds - resumeAt.t);
-      if (imagesLeft <= 0) return refuse("RESUME_TOO_OLD_FOR_IMAGES", true);
-      if (imagesLeft <= margin) low = true;
-    }
-    return low ? { ok: true, marginLow: true } : { ok: true };
+    const verdict = resumeVerdict(await firstOplogTs(client), expiry, resumeAt, nowSeconds, margin);
+    if (!verdict.ok) return refuse(verdict.code, true);
+    return verdict.marginLow === true ? { ok: true, marginLow: true } : { ok: true };
   }
 
   const { startAt } = start;
