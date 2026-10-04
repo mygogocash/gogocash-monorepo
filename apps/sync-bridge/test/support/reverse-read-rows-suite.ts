@@ -215,6 +215,16 @@ function snapshot<T>(sql: SqlClient, fn: (tx: SqlQueryable) => Promise<T>, setup
   });
 }
 
+/** `tx`, recording the text of each statement it runs into `texts`. */
+function recording(tx: SqlQueryable, texts: string[]): SqlQueryable {
+  return {
+    query: (text, params) => {
+      texts.push(text);
+      return tx.query(text, params);
+    },
+  };
+}
+
 /** A ReverseError codec-failed whose whole message is the code and the data-model code. */
 function refusal(detail: string) {
   return (error: unknown) =>
@@ -539,4 +549,46 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
     const read = await snapshot(sql, (tx) => createReadRows(ALL)(tx, OID_1), [`SET LOCAL ROLE ${quoteIdent(role)}`]);
     assert.ok(read !== null && sameBytes(toMongo(ALL.model, read), DOC_1));
   });
+
+  withDb("a transaction below REPEATABLE READ is refused at its first read, before any other statement; the check runs once per transaction", async ({ sql }) => {
+    await write(sql, ALL, toPg(ALL.model, DOC_1));
+    const readRows = createReadRows(ALL);
+    const refused = refusal("isolation-below-repeatable-read");
+    // READ COMMITTED (the default) and READ UNCOMMITTED take a snapshot per
+    // statement: the parent row and its child rows could come from different commits.
+    for (const level of [null, "READ COMMITTED", "READ UNCOMMITTED"]) {
+      const texts: string[] = [];
+      const failed = await sql
+        .transaction(async (tx) => {
+          if (level !== null) await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+          return readRows(recording(tx, texts), OID_1);
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      assert.ok(refused(failed), `${String(level)}: ${String(failed)}`);
+      assert.equal(texts.length, 1, `${String(level)}: the check is the only statement`);
+    }
+    // Outside a transaction, and through the consumer's codec.
+    await assert.rejects(readRows(sql, OID_1), refused);
+    await assert.rejects(
+      sql.transaction((tx) => toMongoCodec(ALL.model, readRows, objectIdKey).read(tx, OID_1)),
+      refused,
+    );
+
+    // REPEATABLE READ and SERIALIZABLE read, and each transaction is checked once.
+    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
+      const texts: string[] = [];
+      const reads = await sql.transaction(async (tx) => {
+        await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+        const seen = recording(tx, texts);
+        return [await readRows(seen, OID_1), await readRows(seen, OID_2), await readRows(seen, OID_1)];
+      });
+      assert.ok(reads[0] !== null && sameBytes(toMongo(ALL.model, reads[0]), DOC_1), level);
+      assert.equal(reads[1], null, level);
+      assert.equal(texts.filter((text) => text.includes("transaction_isolation")).length, 1, level);
+    }
+  });
+
 }
