@@ -232,10 +232,10 @@ production recheck, a Gate-2 read that is not built: the CLI refuses it.
 
 Two tiers, both synthetic:
 
-| Tier    | Command                                          | Runs                                                                                                                                                     | Where                                                                                                       |
-| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, manifest, verdict, night, CLI     | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
-| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
+| Tier    | Command                                          | Runs                                                                                                                                                                                                                       | Where                                                                                                       |
+| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, manifest, verdict, night, CLI, the S4/S5 spike harness                                              | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
+| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard, the spike reader against a snapshot exported between two markers | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
 
 The real-PG tier skips without `COMPARE_TEST_PG_URL` and fails when
 `COMPARE_REQUIRE_PG=1`, so the conformance workflow cannot pass by skipping.
@@ -341,7 +341,71 @@ names no endpoint, URL, CLI flag, header or field:
 - that the restored branch opens read-only for `verify_ro`.
 
 A `PitrBranchApi` implementation is written only after S4, S5 and the G3
-checklist confirm the real API.
+checklist confirm the real API. The S4 and S5 measurements are taken with the
+[spike harness](#spike-harness-s4-and-s5).
+
+## Spike harness: S4 and S5
+
+`spike/pitr/spike-pitr.ts` (#3017 K15) measures what the PlanetScale provider
+waits on: whether a point-in-time restore lands between two bridge groups and
+includes a commit at exactly its target (S4), and how long a new or restored
+branch takes to accept a session (S5). The founder runs it against a
+throwaway PlanetScale database, never production. It never calls a
+PlanetScale API (the founder creates and restores branches in the console),
+and its tests need no credential.
+
+Each mode reads the connection string from a hidden prompt, or from the first
+line of a pipe from a secret manager, never from argv, and refuses it (exit 2,
+before any connection) unless it passes the `COMPARE_PG_URL` verify-full
+rules. A URL-shaped argument is refused without echo. Output is one
+value-free JSON line on stdout: seq numbers, LSNs, server times and counts.
+Exit codes: 0 done (whatever the reader's verdict), 1 a connection, statement
+or markers-file failure or the timer's timeout, 2 usage or configuration.
+
+| Mode                                                   | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Output                                                                                                             |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `writer [--count <n>] [--gap-ms <ms>]`                 | On a scratch database: creates `spike_pitr.markers` (refusing one that holds rows, so use a fresh database per run) and commits `--count` marker transactions (default 20), `--gap-ms` apart (default 0: back to back). Like a `sync.checkpoint_history` row, each marker records its seq, `lsn_before` and `committed_at`, the transaction's start; it also records `commit_clock`, the `clock_timestamp()` of its last statement before COMMIT, and the writer reads the clock again once COMMIT returns (`acked`). | `spike-pitr-markers/v1`: each marker's seq, LSN and times, in microseconds and as ISO times                        |
+| `reader --markers <file> --target <ISO 8601 UTC time>` | On the restored branch, read-only: reads the highest marker and judges it against the time the branch was restored to (`YYYY-MM-DDTHH:MM:SS[.ffffff]Z`).                                                                                                                                                                                                                                                                                                                                                              | `spike-pitr-reader/v1`: the verdict and the fields below                                                           |
+| `timer [--interval-ms <ms>] [--timeout-ms <ms>]`       | Polls connect, every second by default for up to an hour, until a session runs `SELECT 1`.                                                                                                                                                                                                                                                                                                                                                                                                                            | `spike-pitr-timer/v1`: `ready`, `elapsed_ms` from the first attempt, `attempts`, `last_error` (a SQLSTATE at most) |
+
+The reader's expected seq comes from the compare's own `selectComparePoint`:
+each marker is a history row whose cluster time is its commit clock, and the
+target is T0, so the expected seq is the last marker whose commit clock is at
+or before the target. A commit lies somewhere in `[commit_clock, acked]`:
+
+| Verdict     | Meaning                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
+| `MATCH`     | The target is outside every commit's interval, and the restore holds exactly the expected seq         |
+| `UNCERTAIN` | The target falls inside the expected marker's interval, and the restore holds it or the marker before |
+| `MISMATCH`  | Anything else: the restore holds a commit after the target, or misses one at or before it             |
+
+It also reports `included_at_target` (whether the restore holds the marker
+whose commit clock is nearest the target), `gap_to_nearest_commit_us` (the
+target minus that commit clock, negative before it),
+`nearest_commit_window_us` (that marker's `acked` minus its commit clock) and
+`compare_target`, the next marker's start: the point the compare itself
+restores to for the expected group. A restored row the markers file does not
+describe fails with `markers-file-mismatch`.
+
+The procedure, with at least 5 minutes between the writer and the first
+restore (the console cannot target the last 5 minutes):
+
+```bash
+# The scratch database's verify-full connection string at each prompt.
+node apps/migration-compare/spike/pitr/spike-pitr.ts writer --count 200 > markers.json
+# S4: restore a branch in the console to a time from markers.json, and start
+# the timer as the restore starts (the restored branch's connection string).
+node apps/migration-compare/spike/pitr/spike-pitr.ts timer
+node apps/migration-compare/spike/pitr/spike-pitr.ts reader --markers markers.json --target <the restore time>
+```
+
+Restore to a marker's `start` (the compare's target for the marker before
+it), to its `commit_clock` (a commit at exactly the target) and to a few
+milliseconds either side, with `--gap-ms 0` and with a wider gap. If the
+console takes a coarser time, give the reader the time it restored to: the gap
+fields then measure the granularity. For S5, create an empty branch and a
+branch from a backup in the console and run `timer` against each. The JSON
+lines hold no value and can be kept as the spike's evidence.
 
 ## Not built
 
