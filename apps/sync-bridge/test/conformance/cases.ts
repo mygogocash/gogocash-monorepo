@@ -85,7 +85,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a compute restart mid-group",
     status: "covered",
     scope:
-      "Amendment A1 makes this a primary failover mid-group. These prove the direct-connection half: the bridge's backend terminated after 3 statements of a group, and its writer-lock session ended.",
+      "Amendment A1 makes this a primary failover mid-group. These prove the direct-connection half: the bridge's backend terminated after 3 statements of a group, its writer-lock session ended, and the whole postgres:17 server stopped and started under it, mid-group and while it held the lock: it waits out ECONNREFUSED, takes the lock again in process with the next writer epoch, never exits, and the oracle is exact.",
     tests: [
       e2e(
         "commit-ambiguity",
@@ -96,6 +96,28 @@ export const CASES: readonly ConformanceCase[] = [
         "a bridge whose lock session is ended (a failover) stops applying, takes the lock again in process and resumes: it never exits",
       ),
       pg("single-writer", "a terminated lock session is noticed at once, and its lock is released with it"),
+      e2e(
+        "outage",
+        "Postgres stopped mid-group, then started: the bridge waits out ECONNREFUSED, takes the writer lock again in process with the next epoch, never exits, and the oracle is exact",
+      ),
+      e2e(
+        "outage",
+        "Postgres stopped while the bridge holds the writer lock and nothing is in flight, then started: it waits out ECONNREFUSED, takes the lock again in process with the next epoch, and applies the writes after the restart",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.mongod-restart",
+    group: "capture-apply",
+    plan: "a compute restart mid-group",
+    status: "covered",
+    scope:
+      "The source side: the single-member rs0 mongod restarted while a transaction's group is open in the grouper. The run halts on a server code (never RESEED) with nothing of the open group applied, and one clear-halt resumes from the stored token with no gap and no duplicate.",
+    tests: [
+      e2e(
+        "outage",
+        "the rs0 mongod restarted mid-group: the run halts on a server code, never RESEED, with nothing of the open transaction applied; one clear-halt resumes from the stored token with no gap and no duplicate",
+      ),
     ],
   },
   {

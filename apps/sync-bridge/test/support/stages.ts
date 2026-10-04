@@ -19,6 +19,8 @@
 // Everything recorded is value-free: stage names, ordinals, statement kinds
 // read from the SQL text (never its parameters) and namespaces.
 
+import { writeSync } from "node:fs";
+
 import type { Ports } from "../../src/main.ts";
 import { SqlError, type SqlClient, type SqlParam, type SqlQueryable } from "../../src/sql/client.ts";
 
@@ -114,6 +116,12 @@ export type FaultKind =
 export interface CutsOptions {
   /** SIGKILL the process at this cut. */
   readonly kill?: StageSpec;
+  /**
+   * SIGSTOP the process at this cut, once, after writing PAUSED_LINE to
+   * stderr: the parent acts on the stopped process (an engine outage), then
+   * sends SIGCONT and the process goes on from the cut.
+   */
+  readonly pause?: StageSpec;
   readonly fault?: { readonly kind: FaultKind; readonly at: StageSpec };
   /** Receives one value-free line per cut reached. */
   readonly trace?: (line: string) => void;
@@ -122,6 +130,9 @@ export interface CutsOptions {
 /** Exit code: the armed kill was never reached. */
 export const KILL_MISSED = 13;
 
+/** The stderr line a process writes when it stops itself at its pause cut. */
+export const PAUSED_LINE = (spec: StageSpec) => `stage-child: paused at ${spec.stage}:${spec.n}`;
+
 /**
  * Counts the cuts a process reaches, records them, and kills the process at
  * the armed one. The kill is a SIGKILL to the process itself; the thread then
@@ -129,13 +140,16 @@ export const KILL_MISSED = 13;
  */
 export class Cuts {
   readonly #kill: StageSpec | null;
+  readonly #pause: StageSpec | null;
   readonly #fault: NonNullable<CutsOptions["fault"]> | null;
   readonly #trace: ((line: string) => void) | null;
   readonly #seen = new Map<string, number>();
   #killed = false;
+  #paused = false;
 
   constructor(options: CutsOptions = {}) {
     this.#kill = options.kill ?? null;
+    this.#pause = options.pause ?? null;
     this.#fault = options.fault ?? null;
     this.#trace = options.trace ?? null;
   }
@@ -178,6 +192,16 @@ export class Cuts {
 
   #reached(stage: string, n: number, detail: string): void {
     this.#trace?.(`${stage} ${n}${detail === "" ? "" : ` ${detail}`}`);
+    const pause = this.#pause;
+    if (pause !== null && !this.#paused && pause.stage === stage && pause.n === n) {
+      this.#paused = true;
+      // Synchronous, so the line is in the pipe before the stop: a parent
+      // that reads it finds the process stopped, or about to be.
+      writeSync(2, `${PAUSED_LINE(pause)}\n`);
+      // SIGSTOP stops every thread of the process before kill(2) returns;
+      // after SIGCONT this cut returns and the process goes on.
+      process.kill(process.pid, "SIGSTOP");
+    }
     const kill = this.#kill;
     if (kill !== null && !this.#killed && kill.stage === stage && kill.n === n) {
       this.#killed = true;

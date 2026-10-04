@@ -175,6 +175,13 @@ jobs:
       # rs0 and Postgres 17, the ambiguous-COMMIT, mid-group backend-loss and
       # duplicate-delivery cases, with the oracle after every restart. Both
       # engines are required, so the tier cannot pass by skipping.
+      #
+      # The outage cases (test/e2e/outage.e2e.test.ts) stop and start the
+      # Postgres container under a running bridge (mid-group, and while it
+      # holds the writer lock) and restart the rs0 mongod mid-group, by the
+      # container names below; each starts its container again however it
+      # ends. SYNC_BRIDGE_REQUIRE_OUTAGE=1 fails them, rather than skipping,
+      # when a name is missing.
       - name: e2e tier (kill -9 at every stage)
         env:
           SYNC_BRIDGE_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
@@ -182,6 +189,9 @@ jobs:
           SYNC_BRIDGE_REQUIRE_MONGO: "1"
           SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
           SYNC_BRIDGE_REQUIRE_PG: "1"
+          SYNC_BRIDGE_TEST_PG_CONTAINER: "sync-bridge-postgres"
+          SYNC_BRIDGE_TEST_MONGO_CONTAINER: "sync-bridge-mongo"
+          SYNC_BRIDGE_REQUIRE_OUTAGE: "1"
         run: |
           set -euo pipefail
           export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/conformance/case-reporter.ts --test-reporter-destination=$RUNNER_TEMP/conformance-e2e.jsonl"
