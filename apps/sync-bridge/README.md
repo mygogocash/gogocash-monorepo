@@ -1179,7 +1179,10 @@ exposed port, entry and command), uid 10001, exit 2 for no environment,
 echoed for well-formed targets on closed loopback ports, the transform
 registry loading every contract, `export-evidence` usage, no test files,
 lockfile or compiler in the image, and nothing under `/app` writable by the
-bridge user.
+bridge user. It then scans the local image with Trivy for HIGH/CRITICAL
+findings and writes them to the step summary. That scan is report-only until
+the founder decides whether findings block PRs; the publish scan below
+blocks.
 
 Deploy steps under #3012, none done here: publishing a digest-pinned image,
 creating the Railway service from that digest, setting its variables, and

@@ -1513,10 +1513,11 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
   }
   assert.doesNotMatch(w, /\bsecrets\./, 'the sync-bridge image workflow must not receive a secret');
 
-  // One job, sized and bounded for a single image build.
+  // One job, sized and bounded for a single image build and its scan.
   const job = jobBlock(w, 'image');
   assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
-  assert.match(job, /^\s+timeout-minutes:\s*15\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*20\s*$/m);
+  assert.match(job, /^ {4}env:\n {6}TRIVY_CACHE_DIR: \/tmp\/trivy-cache$/m);
   assert.deepEqual(
     [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
     ['image'],
@@ -1560,6 +1561,9 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
     'Verify lane commit provenance',
     'Build the sync-bridge image (no push, no registry login)',
     'Smoke the image',
+    'Install Trivy',
+    'Warm Trivy vulnerability database',
+    'Scan the image (HIGH/CRITICAL, report-only)',
     'Remove the smoke containers and image',
   ];
   assert.deepEqual(steps.map((s) => s.name), order, 'the steps run in this order, with nothing in between');
@@ -1570,7 +1574,12 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
     stripComments(censusStepScript(raw, order[2])).split('\n').map((l) => l.trim()).filter(Boolean),
     ['set -euo pipefail', 'docker build --file apps/sync-bridge/Dockerfile --tag sync-bridge-image:smoke .'],
   );
-  assert.doesNotMatch(w, /docker (?:push|login)|\bbuildx\b|--push\b|depot (?:build|bake)|ghcr\.io/i, 'the image is never pushed');
+  // ghcr.io appears only as the Trivy database's fallback repository.
+  assert.doesNotMatch(
+    w,
+    /docker (?:push|login)|\bbuildx\b|--push\b|depot (?:build|bake)|ghcr\.io(?!\/aquasecurity\/trivy-db:2$)/im,
+    'the image is never pushed',
+  );
 
   // The smoke: no network, no published port, connection strings by name
   // only, synthetic values from the step env.
@@ -1633,6 +1642,79 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
   assert.match(smoke, /find \/app -writable -print -quit/);
   assert.match(smoke, />> "\$GITHUB_STEP_SUMMARY"/);
   assert.doesNotMatch(smoke.split('\n').filter((l) => l.includes('GITHUB_STEP_SUMMARY')).join('\n'), /\$SYNC_BRIDGE|not-a-secret|\$err/, 'the summary line is value-free');
+
+  // The PR run scans what it built, without pushing (#3020): images.yml's
+  // pinned Trivy, line for line, then HIGH/CRITICAL on the runner's local
+  // image with the shared exception policy and no --ignore-unfixed. It is
+  // report-only (--exit-code 0) until the founder decides whether a finding
+  // blocks a sync-bridge PR; the findings go to the step summary, and a
+  // scanner or database failure still fails the job. The publish workflow's
+  // scan of the exact digest is the blocking gate.
+  const images = read(IMAGES);
+  for (const name of ['Install Trivy', 'Warm Trivy vulnerability database']) {
+    assert.equal(stripComments(censusStepScript(raw, name)), stripComments(censusStepScript(images, name)), `${name} is images.yml's step, line for line`);
+  }
+  const scan = stripComments(censusStepScript(raw, 'Scan the image (HIGH/CRITICAL, report-only)'));
+  assert.match(scan, /^set -euo pipefail$/m);
+  assert.deepEqual(commandArgs(scan, 'trivy image'), [
+    '--severity',
+    'CRITICAL,HIGH',
+    '--exit-code',
+    '0',
+    '--cache-dir',
+    '"$TRIVY_CACHE_DIR"',
+    '--skip-db-update',
+    '--ignorefile',
+    '.trivyignore.yaml',
+    '--image-src',
+    'docker',
+    '--output',
+    '"$RUNNER_TEMP/sync-bridge-trivy.txt"',
+    'sync-bridge-image:smoke',
+  ]);
+  assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL findings are still reported');
+  assert.equal((w.match(/\btrivy image --severity/g) ?? []).length, 1, 'one scan');
+  assert.doesNotMatch(named('Scan the image (HIGH/CRITICAL, report-only)').text, /^\s+if:/m, 'the scan step must not be conditional');
+  {
+    // The scan step, run as written against a fake trivy.
+    const root = mkdtempSync(join(tmpdir(), 'sync-bridge-image-scan-'));
+    try {
+      mkdirSync(join(root, 'bin'));
+      writeFileSync(
+        join(root, 'bin', 'trivy'),
+        [
+          '#!/usr/bin/env bash',
+          'while [ "$#" -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done',
+          'printf "Total: 1 (HIGH: 1, CRITICAL: 0)\\n" > "$out"',
+          'exit "${FAKE_TRIVY_EXIT:-0}"',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(root, 'bin', 'trivy'), 0o755);
+      const summary = join(root, 'summary');
+      const runScan = (extra = {}) => {
+        writeFileSync(summary, '');
+        return spawnSync('bash', ['-c', scan], {
+          cwd: root,
+          encoding: 'utf8',
+          env: {
+            PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+            RUNNER_TEMP: root,
+            TRIVY_CACHE_DIR: join(root, 'cache'),
+            GITHUB_STEP_SUMMARY: summary,
+            ...extra,
+          },
+        });
+      };
+      const reported = runScan();
+      assert.equal(reported.status, 0, reported.stdout + reported.stderr);
+      assert.match(readFileSync(summary, 'utf8'), /Total: 1 \(HIGH: 1, CRITICAL: 0\)/, 'the findings reach the step summary');
+      assert.match(readFileSync(summary, 'utf8'), /report-only/);
+      assert.equal(runScan({ FAKE_TRIVY_EXIT: '1' }).status, 1, 'a scanner failure fails the job');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
 
   // The image and any container left by a cancelled run go, whatever happened before.
   const cleanup = named('Remove the smoke containers and image').text;
