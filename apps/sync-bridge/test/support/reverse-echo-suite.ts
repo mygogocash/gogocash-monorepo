@@ -347,6 +347,20 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
         [ID_C, true],
         [ID_C, true],
       ]);
+
+      // The edges, on one transaction's clock: 9 min 59 s and exactly 10
+      // minutes are inside the window, 10 min 1 s is not.
+      const edges = new Map<number, bigint>();
+      for (const seconds of [599, 600, 601]) edges.set(seconds, await record(sql, ID_D, h(9), `edge_${seconds}`));
+      const matched = await sql.transaction(async (tx) => {
+        const out: Record<number, boolean> = {};
+        for (const [seconds, writeSeq] of edges) {
+          await age(tx, writeSeq, seconds);
+          out[seconds] = (await matchEcho(tx, intent(ID_D, h(9), `edge_${seconds}`))).matched;
+        }
+        return out;
+      });
+      assert.deepEqual(matched, { 599: true, 600: true, 601: false });
     });
   });
 
@@ -384,6 +398,34 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       assert.equal((await findLost(sql, { limit: 2 })).length, 1);
       assert.deepEqual(await findLost(sql, { limit: 2 }), []);
       for (const limit of [0, -1, 1.5, 10_001, Number.NaN]) await rejectsEcho(findLost(sql, { limit }), "limit-invalid");
+
+      // A scan whose transaction rolls back (its page failed) reports its rows again.
+      const retried = await record(sql, ID_A, h(6), "core");
+      await age(sql, retried, 61);
+      await assert.rejects(
+        sql.transaction(async (tx) => {
+          assert.deepEqual(
+            (await findLost(tx)).map((row) => row.writeSeq),
+            [retried],
+          );
+          throw new Error("synthetic page failure");
+        }),
+        /synthetic page failure/,
+      );
+      assert.deepEqual(
+        (await findLost(sql)).map((row) => row.writeSeq),
+        [retried],
+      );
+
+      // The edge, on one transaction's clock: 59 s is not lost yet, 60 s is.
+      const at59 = await record(sql, ID_D, h(8), "edge_59");
+      const at60 = await record(sql, ID_D, h(8), "edge_60");
+      const taken = await sql.transaction(async (tx) => {
+        await age(tx, at59, 59);
+        await age(tx, at60, 60);
+        return (await findLost(tx)).map((row) => row.writeSeq);
+      });
+      assert.deepEqual(taken, [at60]);
     });
   });
 

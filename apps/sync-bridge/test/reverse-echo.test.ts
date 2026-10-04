@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
-import { BSON, Decimal128, Double, Int32, Long, ObjectId, type Document } from "mongodb";
+import { BSON, Decimal128, Double, Int32, Long, MaxKey, MinKey, ObjectId, Timestamp, type Document } from "mongodb";
 
 import { createPathsHasher, EchoError, type EchoSource, type EchoTarget } from "../src/reverse/echo/paths-hash.ts";
 import { projectOp, type MongoOp } from "../src/reverse/project.ts";
@@ -146,6 +146,16 @@ test("hash: an explicit null, a missing field and a deleted document all differ;
     typed({ b: new Int32(2), a: new Int32(1) }),
   ];
   assert.equal(new Set(distinct).size, distinct.length);
+
+  // Values whose bytes are equal and whose BSON types differ: only the type
+  // byte tells them apart.
+  const ms = 1_700_000_000_123;
+  const sameBytes = [
+    [typed(Long.fromNumber(0)), typed(new Double(0))],
+    [typed(new Date(ms)), typed(Long.fromNumber(ms)), typed(new Timestamp(Long.fromNumber(ms)))],
+    [typed(null), typed(new MinKey()), typed(new MaxKey())],
+  ];
+  for (const hashes of sameBytes) assert.equal(new Set(hashes).size, hashes.length);
 });
 
 test("hash: keyed and bound to its row; the order of the paths and fields outside the group do not matter", () => {
@@ -161,6 +171,18 @@ test("hash: keyed and bound to its row; the order of the paths and fields outsid
     hashOf(image(doc), { ...TARGET, paths: [...PROFILE, "extra"] }),
   ];
   assert.equal(new Set([one, ...others]).size, others.length + 1);
+
+  // The path names are in the MAC: two one-path groups over equal values differ.
+  const alike = image(new Map<string, unknown>([["_id", ID], ["displayName", "Synthetic A"], ["email", "Synthetic A"]]));
+  assert.notEqual(hashOf(alike, { ...TARGET, paths: ["displayName"] }), hashOf(alike, { ...TARGET, paths: ["email"] }));
+
+  // A name that starts with a byte order mark is another field, never the
+  // path: alone it leaves the path absent, and next to the path it is not a
+  // second copy of it.
+  const bare = new Map<string, unknown>([["_id", ID]]);
+  const named = new Map<string, unknown>([["_id", ID], ["displayName", "Synthetic A"]]);
+  assert.equal(hashOf(image(new Map([...bare, ["\uFEFFdisplayName", "Synthetic A"]]))), hashOf(image(bare)));
+  assert.equal(hashOf(image(new Map([...named, ["\uFEFFdisplayName", "Synthetic B"]]))), hashOf(image(named)));
 
   // A boolean cannot be found by trying both values without the key.
   const flag = (value: boolean, key: Uint8Array) =>
@@ -223,6 +245,8 @@ test("hash: refuses a target, an op or an image it cannot hash exactly, value-fr
   const bytes = BSON.serialize(planted);
   throwsEcho(() => hasher.hash(TARGET, { kind: "post-image", bytes: bytes.subarray(0, bytes.length - 3) }), "image-malformed");
   throwsEcho(() => hasher.hash(TARGET, { kind: "post-image", bytes: new Uint8Array(0) }), "image-malformed");
+  // A declared length shorter than the bytes: one document and then more.
+  throwsEcho(() => hasher.hash(TARGET, { kind: "post-image", bytes: Uint8Array.of(...bytes, 0x00) }), "image-malformed");
   const twice = rawDocument([element("_id", ID), element("email", PLANTED), element("email", "other@example.invalid")]);
   throwsEcho(() => hasher.hash(TARGET, { kind: "post-image", bytes: twice }), "image-ambiguous");
   // A duplicate outside the group's paths does not stop the group's hash.
