@@ -48,7 +48,9 @@ import {
   seedRawDocs,
   str,
   sub,
+  embed,
   type ArchiveCollection,
+  type OpSpec,
   type SeedRow,
   type TxnLink,
 } from "./support/archives.ts";
@@ -164,6 +166,10 @@ test("a clean run checks 100% of the archive's documents with no diff", async ()
       broken_transactions: 0,
       open_transactions: 0,
       overflow: false,
+      deltas: 0,
+      deltas_applied: 0,
+      deltas_without_pre_image: 0,
+      deltas_refused: 0,
     },
     extras: 0,
     rows_after_t0: 0,
@@ -300,6 +306,10 @@ test("an in-window insert, delete and replacement are compared exactly", async (
     broken_transactions: 0,
     open_transactions: 0,
     overflow: false,
+    deltas: 0,
+    deltas_applied: 0,
+    deltas_without_pre_image: 0,
+    deltas_refused: 0,
   });
   assert.equal(run.report.documents, 8);
   assert.equal(run.report.checked, 8);
@@ -377,7 +387,9 @@ test("a document a $v:2 update touched is never checked: it is one unresolved di
   }
 });
 
-test("an in-window insert then $v:2 update is one unresolved diff, with a wrong row or none", async () => {
+test("an in-window insert then a $v:2 update the applier refuses is one unresolved diff, with a wrong row or none", async () => {
+  // deltaOp updates a field the user fixture lacks: never logged against
+  // this pre-image, so the delta is refused instead of appended.
   const archive = archiveOf(DUMP, [
     entry(200, 1, insertOp("app.users", user(6))),
     entry(200, 2, deltaOp("app.users", keyOf(user(6)))),
@@ -391,6 +403,59 @@ test("an in-window insert then $v:2 update is one unresolved diff, with a wrong 
     assert.equal(run.report.checked, 8);
     assert.equal(run.report.window.unresolved, 1);
   }
+});
+
+test("an in-window insert then a $v:2 update is replayed and compared exactly", async () => {
+  const setVersion: OpSpec = {
+    op: "u",
+    ns: "app.users",
+    o: doc(int32("$v", 2), embed("diff", doc(embed("u", doc(int32("v", 9)))))),
+    o2: keyOf(user(6)),
+  };
+  const archive = archiveOf(DUMP, [
+    entry(200, 1, insertOp("app.users", user(6))),
+    entry(200, 2, setVersion),
+    entry(200, 3, deltaOp("app.users", keyOf(user(1)))),
+  ]);
+  const t0 = { t: 200, i: 3 };
+  const unresolvedUser1 = (run: CompareRun) => unresolvedDiff(run, user(1));
+
+  // The bridge applied the update: the replayed document is equal.
+  const applied = await compare(archive, [...BASE_ROWS, row("app.users", user(6, 9))], { t0 });
+  assert.deepEqual(applied.diffs, [unresolvedUser1(applied)]);
+  assert.equal(applied.report.checked, 8);
+  assert.equal(applied.report.equal, 8);
+  assert.deepEqual(
+    {
+      deltas: applied.report.window.deltas,
+      applied: applied.report.window.deltas_applied,
+      withoutPreImage: applied.report.window.deltas_without_pre_image,
+      refused: applied.report.window.deltas_refused,
+      unresolved: applied.report.window.unresolved,
+    },
+    { deltas: 2, applied: 1, withoutPreImage: 1, refused: 0, unresolved: 1 },
+  );
+
+  // The bridge missed it (the row holds the inserted state) or lost the
+  // document: each is an exact diff, never an unresolved one.
+  await conn.query("TRUNCATE raw.docs");
+  const missed = await compare(archive, [...BASE_ROWS, row("app.users", user(6))], { t0 });
+  assert.deepEqual(
+    missed.diffs.map((d) => [d.id, d.path, d.kind, d.window]).sort(),
+    [
+      [missed.idOfKey(keyOf(user(6))), "v", "value", "exact"],
+      [missed.idOfKey(keyOf(user(1))), "", "unresolved", "unresolved"],
+    ].sort(),
+  );
+  await conn.query("TRUNCATE raw.docs");
+  const lost = await compare(archive, BASE_ROWS, { t0 });
+  assert.deepEqual(
+    lost.diffs.map((d) => [d.id, d.kind, d.window]).sort(),
+    [
+      [lost.idOfKey(keyOf(user(6))), "missing-in-target", "exact"],
+      [lost.idOfKey(keyOf(user(1))), "unresolved", "unresolved"],
+    ].sort(),
+  );
 });
 
 test("a prepared transaction's documents are unresolved diffs", async () => {

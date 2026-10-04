@@ -18,7 +18,8 @@
 //    whose bytes differ is counted in raw_bytes_differ, which fails the
 //    night (I2 asks for byte-exact). With a TypedRowsReader, a contracted namespace is also
 //    compared against toMongo(model, rows), with target 'typed'.
-// 2. The archive's oplog (the dump window) is indexed by ./window.ts. At the
+// 2. The archive's oplog (the dump window) is indexed by ./window.ts, which
+//    replays a $v:2 delta exactly when the window holds its pre-image. At the
 //    end each touched document's dump result is replaced: present compares
 //    the window's document exactly; absent makes a remaining row
 //    extra-in-target; unresolved withdraws the dump result (the document is
@@ -145,6 +146,14 @@ export interface CompareReport {
     /** Transactions with chunks and no commit by T0 (their keys are unresolved). */
     readonly open_transactions: number;
     readonly overflow: boolean;
+    /** In-window update entries that are deltas ($v:2), not whole documents. */
+    readonly deltas: number;
+    /** Deltas replayed exactly onto a document the window held. */
+    readonly deltas_applied: number;
+    /** Deltas with no window-held pre-image (the base was the dump): unresolved. */
+    readonly deltas_without_pre_image: number;
+    /** Deltas the applier refused: unresolved, never guessed. */
+    readonly deltas_refused: number;
   };
   readonly extras: number;
   readonly rows_after_t0: number;
@@ -696,6 +705,10 @@ export async function runCompare(
       broken_transactions: index.brokenTransactions,
       open_transactions: index.openTransactions,
       overflow: index.overflow,
+      deltas: index.deltas,
+      deltas_applied: index.deltasApplied,
+      deltas_without_pre_image: index.deltasWithoutPreImage,
+      deltas_refused: index.deltasRefused,
     },
     extras,
     rows_after_t0: Number(rowsAfter),

@@ -85,7 +85,11 @@ counted in `other_database_documents` and its window writes and commands are
 ignored. A `raw.docs` row of another database is still `extra-in-target`,
 because the bridge never writes one.
 
-- inserts, whole-document replacements and deletes are exact;
+- inserts, whole-document replacements and deletes are exact. A
+  replacement is taken as mongod stores it, with its `_id` moved to the
+  front (probed on a throwaway 8.0.28 mongod: a pipeline update that
+  reorders `_id` logs it where the pipeline put it, then stores it first);
+  one whose `o` lacks the entry's key is unresolved;
 - a retryable batched write (an insertMany with retryable writes on) is
   logged as applyOps entries with `lsid`, `txnNumber`, a `prevOpTime` chain
   and `multiOpType: 1`, and no `partialTxn` (probed on a throwaway 8.0.28
@@ -97,20 +101,43 @@ because the bridge never writes one.
   `lsid`, `txnNumber` and `prevOpTime`) is staged and applied exactly at its
   commit. A chain the window does not hold from its first entry is a broken
   transaction and makes the run incomplete;
-- a `$v:2` delta update, a prepared transaction, or chunks with no commit by
-  T0 leave the document **unresolved**: it is never counted as checked or
-  equal, it is reported as one diff of kind `unresolved`, and the night is
-  VOID. A row that matches the dump proves nothing for such a document,
-  because a bridge that missed the update would leave exactly that row;
+- a `$v:2` delta update is replayed exactly
+  (`packages/data-model/src/oplog/v2-delta.ts`: mongod 8.0.28's oplog
+  applier with its existence checks, then `_id` first) onto the document the
+  window already holds for the key, in log order, a transaction's deltas at
+  its commit: after an in-window insert, replacement or replayed delta, the
+  document is present and compared exactly. The rs0 tier
+  (`npm run test:rs0 -w @gogocash/data-model`) replays 500+ entries of
+  generated updates from a throwaway 8.0.28 mongod byte for byte;
+- a delta whose key the window holds no document for (its first in-window
+  write), or holds only as unresolved or absent, has no exact base: the base
+  would be the dumped document, which mongodump read at an unknown point of
+  the window, so the delta may already be in it. The applier also fails
+  closed: an unknown or misordered section, a binary (BSONColumn) section, a
+  delete, update or sub-diff of a field the pre-image lacks, a sub-diff over
+  another type or past an array's end, a diff at a repeated name, a result
+  past 16 MiB, or a result that loses the entry's key is refused;
+- such a delta, a refused one, a prepared transaction, or chunks with no
+  commit by T0 leave the document **unresolved**: it is never counted as
+  checked or equal, it is reported as one diff of kind `unresolved`, and the
+  night is VOID. A row that matches the dump proves nothing for such a
+  document, because a bridge that missed the update would leave exactly that
+  row;
 - a drop, rename, convertToCapped, emptycapped or dropDatabase leaves its
   namespace unresolved and the run incomplete. A rename counts for both its
   source and its target, whatever database logged it. A broken transaction
   counts whatever database its visible ops touch, because its unseen chunks
   may have touched the compared one.
 
-Whether nightly archives carry enough in-window `$v:2` updates to stall the
-14-night exit is an open question (replay with `mongorestore --oplogReplay`
-or an exact `$v:2` applier would resolve them).
+The report's `window` block counts deltas value-free: `deltas` (in-window
+update entries that are deltas), `deltas_applied`, `deltas_without_pre_image`
+and `deltas_refused`; the rest of `deltas` belong to transactions the window
+could not commit or were dropped past `maxRetainedBytes`. Whether nightly archives carry enough deltas without a
+window-held pre-image to stall the 14-night exit is still open: the first
+nights' `deltas_without_pre_image` answers it. Resolving those would take the
+dumped document as the base, which needs a decision and a proof that
+replaying every in-window delta from any state the dump could have read
+converges (as `mongorestore --oplogReplay` assumes).
 
 ### Canary manifest and verdict
 
@@ -326,7 +353,8 @@ checklist confirm the real API.
   parsed and refused.
 - A `PitrBranchApi` implementation (after S4, S5, the G3 checklist and
   decision 11); the CLI refuses `--provider planetscale`.
-- Replaying in-window `$v:2` updates (they VOID the night today).
+- Replaying an in-window `$v:2` update whose base is the dumped document
+  (it still VOIDs the night; see [The dump window](#the-dump-window)).
 - Reading typed rows back from the D1 tables (blocked by #3026); the CLI
   reports `typed: not-checked`, and the typed check runs only through the
   `TypedRowsReader` interface in tests.

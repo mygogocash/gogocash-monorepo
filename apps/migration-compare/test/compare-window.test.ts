@@ -11,10 +11,12 @@ import {
 import {
   applyOpsEntry,
   batchedWriteEntry,
+  bool,
   commandOp,
   deleteOp,
   deltaOp,
   doc,
+  embed,
   entry,
   insertOp,
   int32,
@@ -26,6 +28,7 @@ import {
   preparedTxnEntry,
   replaceOp,
   str,
+  type OpSpec,
   type TxnLink,
 } from "./support/archives.ts";
 
@@ -76,10 +79,143 @@ test("a replacement update is present with its o", () => {
   assert.ok(sameBytes(touch.doc, user(3, 7)));
 });
 
-test("a $v:2 delta update is unresolved: it needs a replay", () => {
+/** A $v:2 update of the document whose key is `key`, with these diff sections. */
+const v2 = (ns: string, key: Uint8Array, ...sections: Uint8Array[]): OpSpec => ({
+  op: "u",
+  ns,
+  o: doc(int32("$v", 2), embed("diff", doc(...sections))),
+  o2: key,
+});
+/** The diff section setting the user fixture's version field. */
+const setVersion = (version: number) => embed("u", doc(int32("v", version)));
+
+const deltaCounts = (idx: WindowIndex) => ({
+  deltas: idx.deltas,
+  applied: idx.deltasApplied,
+  withoutPreImage: idx.deltasWithoutPreImage,
+  refused: idx.deltasRefused,
+});
+
+test("a $v:2 delta without a window-held pre-image is unresolved: its base is the fuzzy dump", () => {
   const idx = index([entry(100, 1, deltaOp(NS, keyOf(user(4))))]);
   assert.equal(touchOf(idx, NS, user(4)).state, "unresolved");
   assert.equal(touchOf(idx, NS, user(4)).doc, null);
+  assert.deepEqual(deltaCounts(idx), { deltas: 1, applied: 0, withoutPreImage: 1, refused: 0 });
+});
+
+test("a $v:2 delta onto a document the window inserted is replayed exactly", () => {
+  const idx = index([
+    entry(100, 1, insertOp(NS, user(70))),
+    entry(100, 2, v2(NS, keyOf(user(70)), setVersion(7))),
+  ]);
+  const touch = touchOf(idx, NS, user(70));
+  assert.equal(touch.state, "present");
+  assert.ok(sameBytes(touch.doc, user(70, 7)));
+  assert.deepEqual(deltaCounts(idx), { deltas: 1, applied: 1, withoutPreImage: 0, refused: 0 });
+});
+
+test("deltas replay in log order, through a replacement and an appended field", () => {
+  const idx = index([
+    entry(100, 1, insertOp(NS, user(71))),
+    entry(100, 2, v2(NS, keyOf(user(71)), setVersion(1))),
+    entry(100, 3, replaceOp(NS, user(71, 5))),
+    entry(100, 4, v2(NS, keyOf(user(71)), setVersion(6), embed("i", doc(str("tier", "gold"))))),
+  ]);
+  const touch = touchOf(idx, NS, user(71));
+  assert.equal(touch.state, "present");
+  assert.ok(
+    sameBytes(
+      touch.doc,
+      doc(objectId("_id", oid(71)), str("name", "user-71"), int32("v", 6), str("tier", "gold")),
+    ),
+  );
+  assert.deepEqual(deltaCounts(idx), { deltas: 2, applied: 2, withoutPreImage: 0, refused: 0 });
+});
+
+test("a delta after a delete, or onto an unresolved document, has no pre-image", () => {
+  const idx = index([
+    entry(100, 1, insertOp(NS, user(72))),
+    entry(100, 2, deleteOp(NS, keyOf(user(72)))),
+    entry(100, 3, v2(NS, keyOf(user(72)), setVersion(1))),
+    entry(100, 4, deltaOp(NS, keyOf(user(73)))),
+    entry(100, 5, v2(NS, keyOf(user(73)), setVersion(2))),
+  ]);
+  assert.equal(touchOf(idx, NS, user(72)).state, "unresolved");
+  assert.equal(touchOf(idx, NS, user(73)).state, "unresolved");
+  assert.deepEqual(deltaCounts(idx), { deltas: 3, applied: 0, withoutPreImage: 3, refused: 0 });
+});
+
+test("a delta the applier refuses leaves its document unresolved, never guessed", () => {
+  const idx = index([
+    entry(100, 1, insertOp(NS, user(74))),
+    // A delete of a field the pre-image lacks: never logged against it.
+    entry(100, 2, v2(NS, keyOf(user(74)), embed("d", doc(bool("gone", 0))))),
+    entry(100, 3, insertOp(NS, user(75))),
+    // A $set-shaped o is not a $v:2 delta.
+    entry(100, 4, { op: "u", ns: NS, o: doc(embed("$set", doc(int32("v", 1)))), o2: keyOf(user(75)) }),
+    entry(100, 5, insertOp(NS, user(76))),
+    // A delta that changes _id: the post-image no longer has the entry's key.
+    entry(100, 6, v2(NS, keyOf(user(76)), embed("u", doc(objectId("_id", oid(77)))))),
+  ]);
+  for (const n of [74, 75, 76]) {
+    assert.equal(touchOf(idx, NS, user(n)).state, "unresolved", `user ${n}`);
+    assert.equal(touchOf(idx, NS, user(n)).doc, null, `user ${n}`);
+  }
+  assert.deepEqual(deltaCounts(idx), { deltas: 3, applied: 0, withoutPreImage: 0, refused: 3 });
+});
+
+test("a delta in a committed transaction replays at the commit, against the state then", () => {
+  const idx = index([
+    // The base is a chunk of the same transaction.
+    partialTxnEntry(100, 1, [insertOp(NS, user(80))], link(7, 1n, null)),
+    applyOpsEntry(100, 2, [v2(NS, keyOf(user(80)), setVersion(2))], link(7, 1n, { t: 100, i: 1 })),
+    // The base is outside; the delta is a staged chunk.
+    entry(100, 3, insertOp(NS, user(81))),
+    partialTxnEntry(100, 4, [v2(NS, keyOf(user(81)), setVersion(3))], link(8, 1n, null)),
+    applyOpsEntry(100, 5, [], link(8, 1n, { t: 100, i: 4 })),
+  ]);
+  assert.ok(sameBytes(touchOf(idx, NS, user(80)).doc, user(80, 2)));
+  assert.ok(sameBytes(touchOf(idx, NS, user(81)).doc, user(81, 3)));
+  assert.deepEqual(deltaCounts(idx), { deltas: 2, applied: 2, withoutPreImage: 0, refused: 0 });
+  assert.equal(idx.brokenTransactions, 0);
+});
+
+test("a delta in a transaction with no commit, or a prepared one, stays unresolved", () => {
+  const idx = index([
+    entry(100, 1, insertOp(NS, user(82))),
+    partialTxnEntry(100, 2, [v2(NS, keyOf(user(82)), setVersion(1))], link(9, 1n, null)),
+    entry(100, 3, insertOp(NS, user(83))),
+    preparedTxnEntry(100, 4, [v2(NS, keyOf(user(83)), setVersion(1))]),
+  ]);
+  assert.equal(touchOf(idx, NS, user(82)).state, "unresolved");
+  assert.equal(touchOf(idx, NS, user(83)).state, "unresolved");
+  assert.equal(idx.openTransactions, 1);
+  assert.deepEqual(deltaCounts(idx), { deltas: 2, applied: 0, withoutPreImage: 0, refused: 0 });
+});
+
+test("a replayed document past maxRetainedBytes is unresolved and sets overflow", () => {
+  const base = user(86);
+  const idx = index(
+    [
+      entry(100, 1, insertOp(NS, base)),
+      entry(100, 2, v2(NS, keyOf(base), embed("i", doc(str("tier", "gold"))))),
+    ],
+    base.length + keyOf(base).length,
+  );
+  assert.equal(touchOf(idx, NS, base).state, "unresolved");
+  assert.equal(idx.overflow, true);
+  assert.equal(idx.deltasApplied, 1);
+});
+
+test("a replacement is the document mongod stores: _id moved to the front, never absent", () => {
+  const idLast = doc(str("name", "user-84"), int32("v", 1), objectId("_id", oid(84)));
+  const idx = index([
+    entry(100, 1, replaceOp(NS, idLast)),
+    entry(100, 2, { op: "u", ns: NS, o: doc(str("name", "user-85")), o2: keyOf(user(85)) }),
+  ]);
+  assert.equal(touchOf(idx, NS, user(84)).state, "present");
+  assert.ok(sameBytes(touchOf(idx, NS, user(84)).doc, user(84, 1)));
+  assert.equal(touchOf(idx, NS, user(85)).state, "unresolved");
 });
 
 test("an update whose o has a $-operator field is unresolved", () => {
