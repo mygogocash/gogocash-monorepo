@@ -8,8 +8,9 @@
 // It takes the load command's flags, with the same values the load used
 // (the archive, --expect-db, the register, the HMAC key file and --scope
 // decide what the load wrote), plus --load-report <file> and, optionally:
-//   - --frozen-counts <file>: a value-free {ns: count}, for example a
-//     restored mongod's counts, which the frozen-counts check compares;
+//   - --frozen-counts <file>: a value-free {ns: count} of the archive's raw
+//     documents, for example a mongod restored from the same archive without
+//     --oplogReplay, which the frozen-counts check compares;
 //   - --previous-verify <file>: the previous rehearsal's verify-report.json,
 //     whose media counts the media report must not exceed.
 // The order is the load command's: arguments, the archive rule and --out,
