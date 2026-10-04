@@ -360,7 +360,7 @@ export const CASES: readonly ConformanceCase[] = [
     // coverage: it fails the rs0 tier on its own if the corpus loses a type.
     tests: [
       rs0("fidelity", "raw path: every corpus document reaches raw.docs as the bytes written, which are the bytes mongod stores"),
-      rs0("fidelity", "typed path: each corpus entry is exact through _extra_ejson or halts with the code the corpus names"),
+      rs0("fidelity", "typed path: each corpus entry is exact through _extra_ejson or _extra_bson, or halts with the code the corpus names"),
       rs0(
         "fidelity",
         "delta rebuild: an update of each corpus document without a post-image is rebuilt, verified and stored as the source's bytes",

@@ -12,10 +12,10 @@
 // Each entry is one document whose `_id` comes first, as mongod stores it,
 // so the stored bytes are the written bytes. An entry also states what the
 // typed path does with its values, carried as extra fields of a siwenonces
-// document (the real contract, whose table has `_extra_ejson` but no
-// `_extra_bson` until #3026): "exact" when the values have canonical EJSON
-// that decodes back to the same bytes, or the halt code the applier stops
-// with when they need bytes (data-model transform/fidelity.ts lists why).
+// document (the real contract). Since #3026 its table has `_extra_bson` as
+// well as `_extra_ejson`, so values that need bytes (data-model
+// transform/fidelity.ts lists why) are exact too; "column-not-in-ddl" stays a
+// named outcome for a table built without the fidelity column.
 //
 // Payloads are synthetic and low-entropy on purpose, as the writer's are.
 // Nothing here prints a value; errors carry codes, labels and lengths.
@@ -115,18 +115,18 @@ export const FIDELITY_CORPUS: readonly CorpusEntry[] = [
   // ---------------------------------------------------- every BSON type
   entry("type-double", "exact", [double("v", 1.5)]),
   entry("type-string", "exact", [str("v", utf8("synthetic ข้อความ ✓ 𝄞"))]),
-  entry("type-string-nul", "column-not-in-ddl", [str("v", [0x61, 0x00, 0x62])]),
-  entry("type-string-invalid-utf8", "column-not-in-ddl", [str("v", [0x61, 0xc3, 0x28, 0xff])]),
+  entry("type-string-nul", "exact", [str("v", [0x61, 0x00, 0x62])]),
+  entry("type-string-invalid-utf8", "exact", [str("v", [0x61, 0xc3, 0x28, 0xff])]),
   entry("type-object", "exact", [sub("v", int32("a", 1), str("b", "x"))]),
   entry("type-array", "exact", [arr("v", (n) => int32(n, 1), (n) => str(n, "x"), (n) => sub(n, bool("t", 1)))]),
-  entry("type-undefined", "column-not-in-ddl", [undef("v")]),
+  entry("type-undefined", "exact", [undef("v")]),
   entry("type-object-id", "exact", [objectId("v", oid(1))]),
   entry("type-bool", "exact", [bool("t", 1), bool("f", 0)]),
   entry("type-date", "exact", [date("epoch", 0n), date("before-1970", -86_400_000n), date("far", 253_402_300_799_999n)]),
-  entry("type-date-outside-js", "column-not-in-ddl", [date("v", 9_223_372_036_854_775_807n)]),
+  entry("type-date-outside-js", "exact", [date("v", 9_223_372_036_854_775_807n)]),
   entry("type-null", "exact", [nul("v")]),
   entry("type-regex", "exact", [regex("v", "^synthetic.*$", "imsux")]),
-  entry("type-dbpointer", "column-not-in-ddl", [dbPointer("v", "db.coll", oid(2))]),
+  entry("type-dbpointer", "exact", [dbPointer("v", "db.coll", oid(2))]),
   entry("type-code", "exact", [code("v", "function () { return 1; }")]),
   entry("type-symbol", "exact", [symbol("v", "synthetic")]),
   entry("type-code-with-scope", "exact", [codeWithScope("v", "x + 1", doc(int32("x", 1)))]),
@@ -156,29 +156,29 @@ export const FIDELITY_CORPUS: readonly CorpusEntry[] = [
   entry("decimal-max-significand", "exact", [decimal128("v", dec("9999999999999999999999999999999999E+6111"))]),
   entry("decimal-trailing-zeros", "exact", [decimal128("one", dec("1.0")), decimal128("two", dec("1.00"))]),
   entry("decimal-specials", "exact", [decimal128("nan", dec("NaN")), decimal128("inf", dec("Infinity")), decimal128("ninf", dec("-Infinity"))]),
-  entry("decimal-noncanonical", "column-not-in-ddl", [decimal128("v", DECIMAL_NONCANONICAL)]),
-  entry("decimal-nan-payload", "column-not-in-ddl", [decimal128("v", DECIMAL_NAN_PAYLOAD)]),
+  entry("decimal-noncanonical", "exact", [decimal128("v", DECIMAL_NONCANONICAL)]),
+  entry("decimal-nan-payload", "exact", [decimal128("v", DECIMAL_NAN_PAYLOAD)]),
 
   // ------------------------------------------------ doubles and numbers
   entry("double-negative-zero", "exact", [double("v", -0)]),
   entry("double-nan", "exact", [doubleBits("v", 0x7ff8_0000_0000_0000n)]),
-  entry("double-nan-payload", "column-not-in-ddl", [doubleBits("v", 0x7ff8_0000_0000_0001n)]),
-  entry("double-nan-negative", "column-not-in-ddl", [doubleBits("v", 0xfff8_0000_0000_0000n)]),
-  entry("double-nan-signalling", "column-not-in-ddl", [doubleBits("v", 0x7ff0_0000_0000_0001n)]),
+  entry("double-nan-payload", "exact", [doubleBits("v", 0x7ff8_0000_0000_0001n)]),
+  entry("double-nan-negative", "exact", [doubleBits("v", 0xfff8_0000_0000_0000n)]),
+  entry("double-nan-signalling", "exact", [doubleBits("v", 0x7ff0_0000_0000_0001n)]),
   entry("double-infinities", "exact", [double("p", Number.POSITIVE_INFINITY), double("n", Number.NEGATIVE_INFINITY)]),
   entry("double-extremes", "exact", [double("tiny", 5e-324), double("max", Number.MAX_VALUE), double("big", 2 ** 53 + 2)]),
   entry("numbers-one-each-type", "exact", [int32("i", 1), int64("l", 1n), double("d", 1), decimal128("m", dec("1"))]),
 
   // --------------------------------------------- names, order and shape
   entry("order-as-stored", "exact", [str("b", "1"), str("a", "2"), str("c", "3")]),
-  entry("order-integer-like-names", "column-not-in-ddl", [str("2", "x"), str("1", "y")]),
+  entry("order-integer-like-names", "exact", [str("2", "x"), str("1", "y")]),
   entry("empty-document", "exact", []),
   entry("empty-values", "exact", [str("s", ""), sub("o"), arr("a")]),
   entry("empty-name", "exact", [str("", "x")]),
-  entry("dotted-name", "column-not-in-ddl", [str("a.b", "x")]),
-  entry("dollar-name", "column-not-in-ddl", [str("$dollar", "x")]),
-  entry("dollar-name-nested", "column-not-in-ddl", [sub("o", str("$x", "y"))]),
-  entry("dbref-shape", "column-not-in-ddl", [sub("ref", str("$ref", "coll"), objectId("$id", oid(3)))]),
+  entry("dotted-name", "exact", [str("a.b", "x")]),
+  entry("dollar-name", "exact", [str("$dollar", "x")]),
+  entry("dollar-name-nested", "exact", [sub("o", str("$x", "y"))]),
+  entry("dbref-shape", "exact", [sub("ref", str("$ref", "coll"), objectId("$id", oid(3)))]),
   entry("nested-100-levels", "exact", [nested("deep", 100)]),
 
   // ---------------------------------------------------- _id types
