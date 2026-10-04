@@ -9,16 +9,20 @@
 //   - I2, fidelity over 100% of documents: each loaded row set is rebuilt
 //     with toMongo and compared with the disposed archive bytes under
 //     relation v1.
+//   - I3, money exactness (verify-money.ts): each money double, int32 and
+//     int64 against its numeric cell by exact decimal, the anomaly register
+//     against the values not exact at their scale, and exact sums per
+//     (document, user, currency, field), archive against target.
 //   - I7, id sets: an archive key with no row is `missing`, a row with no
 //     archive document is `extra`.
-// I2 and I7 come from one merge join per namespace: the disposed archive
+// I2, I3 and I7 come from one merge join per namespace: the disposed archive
 // bytes are spooled to disk keyed by rowKey and read back in key order,
 // beside a cursor over the parent table in the same byte order and a cursor
 // per child table in (parent_id, ordinal) order.
 //
-// I3, I6 indexed counts, orphans, the anomaly reconciliation, frozen counts
-// and the media report need the restored mongod or the D0 census, so they
-// are reported SKIPPED with that reason.
+// I6 indexed counts, orphans, the anomaly reconciliation, frozen counts and
+// the media report need the restored mongod or the D0 census, so they are
+// reported SKIPPED with that reason.
 //
 // The report is value-free (plan section 14.1): namespaces, table names,
 // counts, diff kinds, paths and HMAC ids. A path in a namespace with a code
@@ -59,6 +63,7 @@ import {
 } from "./ports/types.ts";
 import { scanTable } from "./read-rows.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
+import { MoneyCheck, MoneyLayoutError, type NamespaceMoney } from "./verify-money.ts";
 import {
   planTarget,
   type NamespaceTarget,
@@ -104,6 +109,8 @@ export interface VerifyCheck {
   readonly failures: number;
   /** I1 only: count(*) per qualified table. */
   readonly rows?: Readonly<Record<string, number>>;
+  /** I3 only: the money values compared one by one. */
+  readonly values?: number;
   readonly sample: readonly SampleEntry[];
 }
 
@@ -279,7 +286,9 @@ async function runVerify(
     `hmac:${createHmac("sha256", Uint8Array.from(runKey)).update(key).digest("hex")}`;
   const i1 = new Tally(sampleCap);
   const i2 = new Tally(sampleCap);
+  const i3 = new Tally(sampleCap);
   const i7 = new Tally(sampleCap);
+  let money: MoneyCheck | null = null;
   const rowCounts: Record<string, number> = {};
   const states = new Map<string, NamespaceState>();
   let excluded = 0;
@@ -382,6 +391,18 @@ async function runVerify(
       }
     }
 
+    // I3 reads the register per namespace; without the table every expected
+    // row is missing (I1 reports the table).
+    const anomalyTable = (await presentCatalog(port, [plan.anomalies])).has(tableKey(plan.anomalies))
+      ? plan.anomalies
+      : null;
+    money = new MoneyCheck({
+      port,
+      anomalies: anomalyTable,
+      keyId,
+      fail: (entry) => i3.fail([entry]),
+    });
+
     // Pass 2: per namespace, counts, then the merge join.
     for (const ns of [...states.keys()].sort()) {
       const state = states.get(ns)!;
@@ -423,6 +444,15 @@ async function runVerify(
         }
       }
 
+      let nsMoney: NamespaceMoney | null;
+      try {
+        nsMoney = await money.namespace(ns, model, (path) =>
+          state.declared === null ? path : reportPath(state.declared, path),
+        );
+      } catch (error) {
+        if (error instanceof MoneyLayoutError) throw new VerifyError("unsupported-layout", ns);
+        throw error;
+      }
       await mergeNamespace({
         state,
         port,
@@ -434,12 +464,15 @@ async function runVerify(
         keyId,
         i2,
         i7,
+        money: nsMoney,
         onChecked: (same) => {
           checked += 1;
           if (same) equal += 1;
         },
       });
+      nsMoney?.end();
     }
+    await money.finish();
 
     // I1: the link-owner table and the anomaly register against toPg.
     for (const [table, expected] of [
@@ -486,7 +519,7 @@ async function runVerify(
   const checks: VerifyCheck[] = [
     checkOf("I1", i1, { rows: sortedRows }),
     checkOf("I2", i2),
-    skipped("I3"),
+    checkOf("I3", i3, { values: money?.values ?? 0 }),
     skipped("I6"),
     checkOf("I7", i7),
     skipped("orphans"),
@@ -518,6 +551,8 @@ interface MergeInput {
   readonly keyId: (key: string) => string;
   readonly i2: Tally;
   readonly i7: Tally;
+  /** I3 for this namespace; null when its model has no money cell. */
+  readonly money: NamespaceMoney | null;
   readonly onChecked: (equal: boolean) => void;
 }
 
@@ -527,13 +562,14 @@ interface MergeInput {
  * gathered by parent_id as the parents pass.
  */
 async function mergeNamespace(input: MergeInput): Promise<void> {
-  const { state, port, parent, parentCatalog, idOf, keyId, i2, i7 } = input;
+  const { state, port, parent, parentCatalog, idOf, keyId, i2, i7, money } = input;
   const { target, declared } = state;
   const model = target.model;
   const ns = target.ns;
   const archive = new Peek(state.spool.sorted());
 
-  const missing = (payload: Uint8Array) => {
+  const missing = (key: string, payload: Uint8Array) => {
+    money?.archiveOnly(key, payload);
     let id: string | null;
     try {
       id = idOf(payload);
@@ -546,7 +582,7 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
   if (parentCatalog === undefined) {
     // No table: every archive document is missing (I1 already failed).
     for (let entry = await archive.take(); entry !== undefined; entry = await archive.take()) {
-      missing(entry.payload);
+      missing(entry.key, entry.payload);
     }
     return;
   }
@@ -580,7 +616,8 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
     ),
   }));
 
-  const orphan = (table: QualifiedTable, parentId: PgCell) =>
+  const orphan = (table: QualifiedTable, parentId: PgCell, cells: Readonly<Record<string, PgCell>>) => {
+    money?.orphanChild(table.table, cells);
     i7.fail([
       {
         ns,
@@ -589,6 +626,7 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
         kind: "extra-child",
       },
     ]);
+  };
 
   /** The child rows of one parent id, in ordinal order; orphans before it are reported. */
   const childrenOf = async (parentId: string | null): Promise<PgRow[]> => {
@@ -604,7 +642,7 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
             : compareKeys(headId, parentId);
         if (order > 0) break;
         await child.rows.take();
-        if (order < 0) orphan(child.table, headId ?? null);
+        if (order < 0) orphan(child.table, headId ?? null, head);
         else out.push({ table: child.table.table, cells: head });
       }
     }
@@ -628,7 +666,7 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
         a === undefined ? 1 : rowKeyText === null ? -1 : compareKeys(a.key, rowKeyText);
       if (order < 0) {
         await archive.take();
-        missing(a!.payload);
+        missing(a!.key, a!.payload);
         continue;
       }
       await parentRows.take();
@@ -636,6 +674,7 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
       const parentId = idColumn === null ? null : row![idColumn];
       const rowChildren = await childrenOf(typeof parentId === "string" ? parentId : null);
       if (order > 0) {
+        money?.targetOnly(rowKeyText!, row!, rowChildren);
         i7.fail([{ ns, id: keyId(rowKeyText!), path: "_id", kind: "extra" }]);
         continue;
       }
@@ -647,6 +686,14 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
           return null;
         }
       })();
+      money?.pair({
+        key: a!.key,
+        payload: a!.payload,
+        idText: typeof parentId === "string" ? parentId : null,
+        id,
+        parent: row!,
+        children: rowChildren,
+      });
       let rebuilt: Uint8Array;
       try {
         rebuilt = toMongo(
