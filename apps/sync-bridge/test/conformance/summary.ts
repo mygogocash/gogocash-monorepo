@@ -8,10 +8,11 @@
 //     --results rs0=<file> --results pg=<file> --results e2e=<file>
 //
 // Out: the commit, the image pins, one row per tier and one per case (ids,
-// statuses and counts), the pending and n/a reasons, and a ledger line of
-// counts. Test names stay out, and a run field that is not a commit sha, a
-// digest-pinned image or a run id prints as "unrecognized" ("unknown" when
-// the workflow could not read it, e.g. a container that never started).
+// statuses and counts), the pending and n/a reasons, the ledger result
+// (PASS only when the verdict is PASS and no case is pending) and a ledger
+// line of counts. Test names stay out, and a run field that is not a commit
+// sha, a digest-pinned image or a run id prints as "unrecognized" ("unknown"
+// when the workflow could not read it, e.g. a container that never started).
 //
 // A covered case is PASS when its tests ran, at least one passed and none
 // failed; FAIL when one failed; NOT RUN when one has no result; SKIPPED when
@@ -167,6 +168,13 @@ export function summarize(cases: readonly ConformanceCase[], tiers: readonly Tie
   const covered = cases.filter((c) => c.status === "covered").length;
   const pending = cases.filter((c) => c.status === "pending").length;
   const na = cases.filter((c) => c.status === "n/a").length;
+  // The ledger's result: a green run is a complete §14.2-B only when no case
+  // is pending; an n/a case has its reason and counts as answered.
+  const ledgerResult = !ok
+    ? "**not PASS**: the verdict is FAIL"
+    : pending > 0
+      ? `**not PASS**: ${pending} ${pending === 1 ? "case" : "cases"} pending`
+      : "**PASS**";
   const ledger =
     `cases=${cases.length} covered=${covered} covered_pass=${coveredPass} pending=${pending} n/a=${na} ` +
     `tests=${registered.size} tests_pass=${totals.pass} tests_skipped=${totals.skipped} tests_failed=${totals.failed} tests_not_run=${totals.notRun}`;
@@ -182,8 +190,9 @@ export function summarize(cases: readonly ConformanceCase[], tiers: readonly Tie
     `| mongod image | ${safe(meta.mongoImage, MONGO_IMAGE)} |`,
     `| Postgres image | ${safe(meta.pgImage, PG_IMAGE)} |`,
     `| Verdict | **${ok ? "PASS" : "FAIL"}** |`,
+    `| Ledger result | ${ledgerResult} |`,
     "",
-    "For the `d4-conformance-14-2-b` ledger entry: `run_id` is this run's id, `result` the verdict above, and `post_counts`:",
+    "For the `d4-conformance-14-2-b` ledger entry: `run_id` is this run's id, `result` the ledger result above (PASS only when the verdict is PASS and no case is pending), and `post_counts`:",
     "",
     "```text",
     ledger,

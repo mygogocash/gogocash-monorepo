@@ -157,6 +157,13 @@ test("the verdict is PASS only when every covered case passes and every tier wro
   assert.equal(good.ok, true);
   assert.match(good.markdown, /\| Verdict \| \*\*PASS\*\* \|/);
   assert.match(good.markdown, /^\| rs0 \| present \| 2 \| 2 \| 0 \| 0 \|$/m);
+  // A green run with a pending case is not a complete §14.2-B: the ledger
+  // result stays short of PASS until no case is pending (n/a cases count).
+  assert.match(good.markdown, /\| Ledger result \| \*\*not PASS\*\*: 1 case pending \|/);
+  const complete = summarize(covered.filter((c) => c.status !== "pending"), tiers([rec(1, "pass"), rec(2, "pass")]), META);
+  assert.match(complete.markdown, /\| Ledger result \| \*\*PASS\*\* \|/);
+  const failed = summarize(MINI.filter((c) => c.status === "covered"), tiers([rec(1, "pass"), rec(4, "fail")]), META);
+  assert.match(failed.markdown, /\| Ledger result \| \*\*not PASS\*\*: the verdict is FAIL \|/);
 
   const missing = summarize(covered, tiers([rec(1, "pass"), rec(2, "pass")], ["e2e"]), META);
   assert.equal(missing.ok, false);
@@ -198,6 +205,8 @@ test("with every registered test passing, the real registry is PASS and counts e
     META,
   );
   assert.equal(ok, true);
+  const pending = CASES.filter((c) => c.status === "pending").length;
+  assert.match(markdown, pending === 0 ? /\| Ledger result \| \*\*PASS\*\* \|/ : new RegExp(`\\| Ledger result \\| \\*\\*not PASS\\*\\*: ${pending} cases pending \\|`));
   const covered = CASES.filter((c) => c.status === "covered").length;
   assert.match(markdown, new RegExp(`^cases=${CASES.length} covered=${covered} covered_pass=${covered} `, "m"));
   for (const c of CASES) assert.ok(row(markdown, c.id) !== "", `${c.id} has a row`);

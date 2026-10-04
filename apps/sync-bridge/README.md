@@ -1038,8 +1038,10 @@ reason or output. [`test/conformance/summary.ts`](test/conformance/summary.ts)
 reads the three files against the registry and writes the step summary: the
 commit tested, the PR head, the run id, the mongod and Postgres image pins as
 the containers report them, a row per tier and per case, the pending and
-`n/a` reasons, and a `post_counts` line for the `d4-conformance-14-2-b`
-ledger entry (production runbook section 11). Test names stay out, and a run
+`n/a` reasons, and for the `d4-conformance-14-2-b` ledger entry (production
+runbook section 11) a `post_counts` line and the entry's result: PASS only
+when the verdict is PASS and no case is pending, since a run with pending
+cases is not the whole suite. Test names stay out, and a run
 field that is not a commit sha, a digest-pinned image or a run id prints as
 `unrecognized`. A covered case is `PASS` when its tests ran, at least one
 passed and none failed; `FAIL`, `NOT RUN` or `SKIPPED` (every test skipped)
