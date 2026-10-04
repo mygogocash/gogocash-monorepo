@@ -19,7 +19,7 @@ const NOW = new Date("2026-10-04T10:15:00.123Z");
 const DAY = 24 * 60 * 60 * 1000;
 /** The _id the fixed step below writes: the UTC second of NOW and its random part. */
 const ID = "barrier-20261004T101500Z-3f9a0c12";
-const OP_TIME = { t: 1_759_572_901, i: 7 };
+const OP_TIME = { t: 1_791_108_901, i: 7 };
 /** Stands in for the $clusterTime signature key id of a real reply; it must never be printed. */
 const KEY_ID_CANARY = 7_349_221_904;
 const SECRET = "s3cr3t-barrier";

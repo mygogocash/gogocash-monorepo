@@ -146,7 +146,8 @@ runs as a user holding the fixed `ops_barrier` role, and sends `hello`, a
 `listCollections` for `sync_barrier` with `authorizedCollections: true`, and
 one `insert` of a `{_id, at}` barrier document, which the guard allows into
 `sync_barrier` only ([apps/ops-run/README.md](../../apps/ops-run/README.md#the-sync-barrier)).
-Its rs0 suite runs it as that role on an auth-enabled mongod with no code 13.
+Its rs0 suite runs it as that role on an auth-enabled mongod with no code 13
+(locally with `G6_MONGOD_BIN`; skipped in CI, where no workflow sets it).
 
 The coverage pin (`scripts/migration/test/g6-ops-grants.test.mjs`) imports the
 live ops-run step registry and reads the command guard's own `WRITE_COMMANDS`

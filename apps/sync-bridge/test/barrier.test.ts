@@ -323,17 +323,17 @@ test("a database, id, clusterTime or bound outside its shape is refused before a
 });
 
 test("parseOperationTime reads exactly the operation_time ops-run prints, Timestamp(<t>, <i>)", () => {
-  assert.deepEqual(parseOperationTime("Timestamp(1759572901, 7)"), { t: 1_759_572_901, i: 7 });
+  assert.deepEqual(parseOperationTime("Timestamp(1791108901, 7)"), { t: 1_791_108_901, i: 7 });
   assert.deepEqual(parseOperationTime("Timestamp(1, 0)"), { t: 1, i: 0 });
   for (const text of [
-    "Timestamp(1759572901,7)",
-    "Timestamp(1759572901, 7) ",
-    "timestamp(1759572901, 7)",
+    "Timestamp(1791108901,7)",
+    "Timestamp(1791108901, 7) ",
+    "timestamp(1791108901, 7)",
     "Timestamp(0, 0)",
     "Timestamp(2147483648, 0)",
     "Timestamp(1, 4294967296)",
     "Timestamp(01, 7)",
-    "{ t: 1759572901, i: 7 }",
+    "{ t: 1791108901, i: 7 }",
     "",
   ]) {
     assert.throws(() => parseOperationTime(text), assertBarrierError("barrier-invalid"), text);
