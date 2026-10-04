@@ -948,7 +948,7 @@ test("the registry refuses duplicate ids and malformed steps", () => {
   assert.equal(registry.get("missing"), undefined);
 });
 
-test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013, the images-coverage check of #3012 and the preimage-storage check of #3014", async () => {
+test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013, the images-coverage check of #3012, the preimage-storage check of #3014 and the sync barrier of #3016", async () => {
   const { registry } = await import("../src/steps/index.ts");
   assert.deepEqual(registry.ids, [
     "backfill-gototrack-detection-retention",
@@ -959,6 +959,7 @@ test("the real registry lists exactly the steps of #3042 and #3027, the oplog-wi
     "oplog-window",
     "preimage-storage",
     "purge-identity-documents",
+    "sync-barrier",
   ]);
   assert.equal((registry.get("oplog-window") as { kind?: unknown } | undefined)?.kind, "check");
   assert.equal((registry.get("images-coverage") as { kind?: unknown } | undefined)?.kind, "check");

@@ -15,10 +15,19 @@
 // authorizes count, aggregate and find with the find action and update with
 // the update action, so the grant is find and update on each manifest ns and
 // nothing else: never insert or remove (the ops-run command guard refuses
-// insert, delete and findAndModify in every phase), never readWrite. On the
-// server, find and update also authorize findAndModify in its update form (no
-// remove, no upsert), which can change nothing update cannot; an upsert or a
-// remove still needs insert or remove and is refused with code 13.
+// delete and findAndModify in every phase, and insert everywhere but
+// sync_barrier), never readWrite. On the server, find and update also
+// authorize findAndModify in its update form (no remove, no upsert), which
+// can change nothing update cannot; an upsert or a remove still needs insert
+// or remove and is refused with code 13.
+//
+// THE BARRIER. The sync-barrier step (#3016) writes no collection of the map:
+// it runs as the fixed ops_barrier role (insert on sync_barrier only,
+// lib/g6-roles.mjs), sends hello, a listCollections for sync_barrier with
+// authorizedCollections, and one insert of a {_id, at} document, which the
+// guard allows into sync_barrier and nowhere else. So it is classified
+// "barrier", gets no ops grant, and its insert is the one write on the target
+// that ops_barrier, not gogocash_ops_rw, models.
 //
 // WHAT STAYS OUT. collMod (images-on, images-off), replSetResizeOplog and
 // setClusterParameter (oplog-retention) are DDL or cluster commands. They are
@@ -35,10 +44,11 @@
 // grants miss, a grant no step needs, or a guard that starts allowing another
 // write fails a test instead of failing in production with code 13. The
 // guard's writes come from its own WRITE_COMMANDS map (opsRunGuardWrites),
-// not from a list of command names, and any write outside the four the ops
-// roles model (update and collMod on the target, replSetResizeOplog and
-// setClusterParameter on admin) is a problem, so an admin-level bulkWrite or
-// the findandmodify alias cannot slip past it.
+// not from a list of command names, and any write outside the five the ops
+// roles model (update, collMod and the barrier insert on the target,
+// replSetResizeOplog and setClusterParameter on admin) is a problem, so an
+// admin-level bulkWrite or the findandmodify alias cannot slip past it. The
+// barrier insert is a problem too while no barrier step is live.
 //
 // VALUE-FREE AND DETERMINISTIC. This module never imports the driver and never
 // connects. Errors name the rule that failed and a position, never a manifest
@@ -146,8 +156,9 @@ export const OPS_RUN_DML_ACTIONS = Object.freeze(["find", "update"]);
 /**
  * Every live ops-run step and the kind of privilege it needs: "dml" steps
  * write one collection and get OPS_RUN_DML_ACTIONS on it, "ddl" steps send
- * collMod or cluster commands and belong to the separate DDL role, and
- * "check" steps only read. A new step must be added here before the pin
+ * collMod or cluster commands and belong to the separate DDL role, "barrier"
+ * steps insert into sync_barrier only and run as the fixed ops_barrier role,
+ * and "check" steps only read. A new step must be added here before the pin
  * passes.
  */
 export const OPS_RUN_STEP_CLASSES = Object.freeze({
@@ -159,25 +170,31 @@ export const OPS_RUN_STEP_CLASSES = Object.freeze({
   "oplog-window": "check",
   "preimage-storage": "check",
   "purge-identity-documents": "dml",
+  "sync-barrier": "barrier",
 });
 
-const STEP_CLASSES = new Set(["check", "ddl", "dml"]);
+const STEP_CLASSES = new Set(["barrier", "check", "ddl", "dml"]);
 /**
  * Every write the ops-run guard may allow, as name@database, and the role
  * that authorizes it: update on the target is gogocash_ops_rw's
  * (OPS_RUN_DML_ACTIONS on the manifest collections); collMod on the target
  * and replSetResizeOplog and setClusterParameter on admin are the proposed
  * gogocash_ops_ddl role's (lib/g6-ops-ddl-role.mjs, whose test maps each to
- * an action the role holds). Any other write the guard allows, whatever its
- * name or database (bulkWrite, the findandmodify alias, insert, delete), is
- * one neither role models, so the pin reports it.
+ * an action the role holds); insert on the target is the fixed ops_barrier
+ * role's (insert on sync_barrier only), and the guard allows it into
+ * sync_barrier alone. Any other write the guard allows, whatever its name or
+ * database (bulkWrite, the findandmodify alias, delete, insert on admin), is
+ * one no ops role models, so the pin reports it.
  */
 const MODELED_WRITES = new Set([
   "collMod@target",
+  "insert@target",
   "replSetResizeOplog@admin",
   "setClusterParameter@admin",
   "update@target",
 ]);
+/** The barrier insert, modelled only while a barrier step needs it. */
+const BARRIER_WRITE = "insert@target";
 
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -343,7 +360,9 @@ export function opsRunCoverageProblems({
 
   for (const [id, stepClass] of Object.entries(classes)) {
     if (!STEP_CLASSES.has(stepClass)) {
-      problems.add(`class ${id}: ${stepClass} is not check, ddl or dml`);
+      problems.add(
+        `class ${id}: ${stepClass} is not barrier, check, ddl or dml`,
+      );
     }
     if (!live.has(id)) problems.add(`class ${id}: no live step has this id`);
   }
@@ -355,12 +374,21 @@ export function opsRunCoverageProblems({
     }
   }
 
+  const barrierLive = steps.some(
+    (step) =>
+      Object.hasOwn(classes, step?.id) && classes[step.id] === "barrier",
+  );
   for (const command of writeCommands) {
     const database = command?.database;
     const name = command?.name;
-    if (!MODELED_WRITES.has(`${name}@${database}`)) {
+    const write = `${name}@${database}`;
+    if (!MODELED_WRITES.has(write)) {
       problems.add(
-        `guard: allows ${name} on ${database}, which neither gogocash_ops_rw nor gogocash_ops_ddl models`,
+        `guard: allows ${name} on ${database}, which no ops role (gogocash_ops_rw, gogocash_ops_ddl or ops_barrier) models`,
+      );
+    } else if (write === BARRIER_WRITE && !barrierLive) {
+      problems.add(
+        `guard: allows ${name} on ${database}, which only a barrier step needs, and none is live (over-privilege)`,
       );
     }
   }

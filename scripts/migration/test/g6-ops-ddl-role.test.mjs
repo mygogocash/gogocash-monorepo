@@ -307,25 +307,37 @@ test("every write the ops-run guard allows besides update maps to an action the 
   const writes = opsRunGuardWrites().map(
     ({ database, name }) => `${name}@${database}`,
   );
-  // classifyCommand agrees with the map for every name in it.
+  // classifyCommand agrees with the map for every name in it. The guard
+  // allows insert only as the barrier insert, so that is what it classifies.
+  const barrierInsert = {
+    insert: "sync_barrier",
+    documents: [{ _id: "barrier-20261004T101500Z-3f9a0c12", at: new Date(0) }],
+  };
   for (const write of writes) {
     const [name, database] = write.split("@");
     assert.equal(
-      classifyCommand(database, { [name]: "users" }).kind,
+      classifyCommand(
+        database,
+        name === "insert" ? barrierInsert : { [name]: "users" },
+      ).kind,
       "write",
       write,
     );
   }
   assert.deepEqual(writes.sort(), [
     "collMod@target",
+    "insert@target",
     "replSetResizeOplog@admin",
     "setClusterParameter@admin",
     "update@target",
   ]);
-  // update@target is gogocash_ops_rw's (find and update from the manifests).
-  // Each other write is authorized by the action of the same name: on the
-  // cluster for an admin command, on the target collection for collMod.
-  for (const write of writes.filter((entry) => entry !== "update@target")) {
+  // update@target is gogocash_ops_rw's (find and update from the manifests)
+  // and insert@target the fixed ops_barrier role's (insert on sync_barrier
+  // only, lib/g6-roles.mjs). Each other write is authorized by the action of
+  // the same name: on the cluster for an admin command, on the target
+  // collection for collMod.
+  const otherRoles = new Set(["update@target", "insert@target"]);
+  for (const write of writes.filter((entry) => !otherRoles.has(entry))) {
     const [name, database] = write.split("@");
     const target =
       database === "admin"

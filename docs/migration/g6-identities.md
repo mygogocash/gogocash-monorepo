@@ -138,18 +138,27 @@ reads with `find` and the update with `update`, so `opsRunGrants`
 (`scripts/migration/lib/g6-ops-grants.mjs`) gives `gogocash_ops_rw` exactly
 `find` and `update` on each manifest collection, and `g6-roles.mjs` always adds
 these grants to the plan, with or without `--writer-map`. Never `insert` or
-`remove`: the ops-run command guard refuses `insert`, `delete` and
-`findAndModify` in every phase.
+`remove`: the ops-run command guard refuses `delete` and `findAndModify` in
+every phase, and `insert` everywhere but `sync_barrier`.
+
+The `sync-barrier` step (#3016) is the exception that needs no ops grant: it
+runs as a user holding the fixed `ops_barrier` role, and sends `hello`, a
+`listCollections` for `sync_barrier` with `authorizedCollections: true`, and
+one `insert` of a `{_id, at}` barrier document, which the guard allows into
+`sync_barrier` only ([apps/ops-run/README.md](../../apps/ops-run/README.md#the-sync-barrier)).
+Its rs0 suite runs it as that role on an auth-enabled mongod with no code 13.
 
 The coverage pin (`scripts/migration/test/g6-ops-grants.test.mjs`) imports the
 live ops-run step registry and reads the command guard's own `WRITE_COMMANDS`
 map from `apps/ops-run/src/commands.ts` (`opsRunGuardWrites`), not a list of
 command names. It fails when a step is missing from `OPS_RUN_STEP_CLASSES`
-(`dml`, `ddl` or `check`), when a DML step writes a collection the grants miss,
-when a grant names a collection no DML step writes, or when the guard allows
-any write besides the four the ops roles model (`update` and `collMod` on the
-target, `replSetResizeOplog` and `setClusterParameter` on `admin`), whatever
-its name: an admin-level `bulkWrite` or the `findandmodify` alias fails it too.
+(`dml`, `ddl`, `barrier` or `check`), when a DML step writes a collection the
+grants miss, when a grant names a collection no DML step writes, or when the
+guard allows any write besides the five the ops roles model (`update`,
+`collMod` and the `ops_barrier` insert on the target, `replSetResizeOplog` and
+`setClusterParameter` on `admin`), whatever its name: an admin-level
+`bulkWrite` or the `findandmodify` alias fails it too, and so does the insert
+while no `barrier` step is live.
 A new ops-run step that writes a collection therefore fails a test until the
 grants cover it, instead of failing in production with code 13.
 

@@ -22,6 +22,10 @@
  * listed database (`listed:<name>`, any other non-system database, for the
  * images-coverage check) is held to one such read, `listCollectionsRead()`,
  * so no write, `find` or `aggregate` can reach it in any phase.
+ *
+ * `insert` is allowed into one collection only, the plan's `sync_barrier`
+ * (#3016), and only as one `{_id, at}` barrier document per command, which
+ * is all the insert-only ops_barrier role (#3015 G6) may write.
  */
 import { BSON } from "mongodb";
 
@@ -55,9 +59,53 @@ const READ_COMMAND_HOMES: ReadonlyMap<string, DatabaseName> = new Map<string, Da
 const WRITE_COMMANDS: ReadonlyMap<string, DatabaseName> = new Map<string, DatabaseName>([
   ["collMod", "target"],
   ["update", "target"],
+  ["insert", "target"],
   ["replSetResizeOplog", "admin"],
   ["setClusterParameter", "admin"],
 ]);
+
+/**
+ * The barrier collection of the zero-loss plan (§8 step 2, §8.1 flip step 1,
+ * §9.4 T+15), in the target database: the only collection `insert` may
+ * reach, and only with one barrier document (see `barrierInsertProblem`).
+ */
+export const SYNC_BARRIER_COLLECTION = "sync_barrier";
+
+/**
+ * A barrier `_id`: `barrier-<UTC second as YYYYMMDDTHHMMSSZ>-<8 lower-case
+ * hex>`. A string, so the forward bridge keys its raw.docs row by the exact
+ * BSON of `{_id: <id>}`, and never a 24-hex id the ledger checker refuses.
+ * apps/sync-bridge/src/flip/barrier.ts accepts the same shape.
+ */
+export const SYNC_BARRIER_ID_PATTERN = /^barrier-\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+
+/** The only top-level fields a barrier insert may carry. */
+const BARRIER_INSERT_FIELDS: ReadonlySet<string> = new Set(["insert", "documents", "ordered", "writeConcern"]);
+
+/**
+ * Why `doc` is not a barrier insert, or null when it is one: into
+ * sync_barrier, exactly one document, and that document exactly
+ * `{_id: <barrier id>, at: <date>}`. Never quotes the document.
+ */
+function barrierInsertProblem(doc: CommandDocument): string | null {
+  if (doc.insert !== SYNC_BARRIER_COLLECTION) return `inserts only into ${SYNC_BARRIER_COLLECTION}`;
+  if (!Object.keys(doc).every((key) => BARRIER_INSERT_FIELDS.has(key))) {
+    return "a barrier insert takes only documents, ordered and writeConcern";
+  }
+  const documents = doc.documents;
+  if (!Array.isArray(documents) || documents.length !== 1) return "inserts exactly one barrier document";
+  const barrier: unknown = documents[0];
+  if (
+    !isRecord(barrier) ||
+    Object.keys(barrier).sort().join(",") !== "_id,at" ||
+    typeof barrier._id !== "string" ||
+    !SYNC_BARRIER_ID_PATTERN.test(barrier._id) ||
+    !(barrier.at instanceof Date)
+  ) {
+    return "a barrier document is exactly {_id: <barrier id>, at: <date>}";
+  }
+  return null;
+}
 
 /**
  * Bounds each read on `local` and `config`. The oplog edge reads return at
@@ -273,6 +321,10 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
       if (typeof collection !== "string" || collection === "" || collection.startsWith("system.")) {
         return forbidden(name, "needs a named, non-system collection");
       }
+    }
+    if (name === "insert") {
+      const problem = barrierInsertProblem(doc);
+      if (problem !== null) return forbidden(name, problem);
     }
     return { kind: "write", name, reason: null };
   }

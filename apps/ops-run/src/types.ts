@@ -135,6 +135,15 @@ export interface Step<P = unknown> {
    */
   appliedCounts?(plan: P): Counts;
   /**
+   * Value-free facts the apply witnessed that are not counts and that the
+   * operator needs next: for sync-barrier, the barrier's `_id` and the
+   * insert's `operationTime`, which the bridge's barrier wait takes. main()
+   * prints each as `applied: <key> <value>` once verify passes, never before.
+   * Keys are lower snake case. A value must be short, printable and pass the
+   * ledger checker's value rules, or the run fails instead of printing it.
+   */
+  appliedFacts?(plan: P): Readonly<Record<string, string>>;
+  /**
    * For a step whose apply arms deletions the server carries out later (a
    * TTL stamp): how many documents are past their deadline and still in the
    * collection, read so the count reaches zero only once those deletions are

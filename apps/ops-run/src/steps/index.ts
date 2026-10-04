@@ -11,6 +11,7 @@ import { oplogRetention } from "./oplog-retention.ts";
 import { oplogWindow } from "./oplog-window.ts";
 import { preimageStorage } from "./preimage-storage.ts";
 import { purgeIdentityDocuments } from "./purge-identity-documents.ts";
+import { syncBarrier } from "./sync-barrier.ts";
 
 export const registry = createRegistry([
   imagesOn,
@@ -21,4 +22,5 @@ export const registry = createRegistry([
   preimageStorage,
   purgeIdentityDocuments,
   backfillGototrackDetectionRetention,
+  syncBarrier,
 ]);

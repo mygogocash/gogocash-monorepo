@@ -71,6 +71,20 @@ const WRITE_CANDIDATES = [
 const writeKey = ({ database, name }) => `${name}@${database}`;
 
 /**
+ * A barrier insert as the sync-barrier step sends it: the guard allows insert
+ * only into sync_barrier, one {_id, at} document, so classifying
+ * `{insert: "users"}` would test the barrier rule instead of the map.
+ */
+const BARRIER_INSERT = Object.freeze({
+  insert: "sync_barrier",
+  documents: [{ _id: "barrier-20261004T101500Z-3f9a0c12", at: new Date(0) }],
+});
+
+/** The command classified for `name`: the barrier insert for insert, otherwise `{[name]: "users"}`. */
+const candidateFor = (name) =>
+  name === "insert" ? BARRIER_INSERT : { [name]: "users" };
+
+/**
  * The live ops-run registry, the writes its command guard allows (read from
  * the guard's WRITE_COMMANDS map), and the writes classifyCommand reports over
  * those names and WRITE_CANDIDATES on the target and admin databases.
@@ -88,7 +102,7 @@ async function liveOpsRun() {
   const classified = [];
   for (const database of ["target", "admin"]) {
     for (const name of names) {
-      if (classifyCommand(database, { [name]: "users" }).kind === "write") {
+      if (classifyCommand(database, candidateFor(name)).kind === "write") {
         classified.push({ database, name });
       }
     }
@@ -139,6 +153,7 @@ test("1. the constants: find and update only, and a class for every step", () =>
     "oplog-window": "check",
     "preimage-storage": "check",
     "purge-identity-documents": "dml",
+    "sync-barrier": "barrier",
   });
   assert.ok(OPS_RUN_MANIFESTS instanceof URL);
   assert.ok(OPS_RUN_MANIFESTS.href.endsWith("/apps/ops-run/manifests/"));
@@ -255,18 +270,31 @@ test("5. THE PIN: every collection an ops-run step writes is granted, no grant i
       ({ database, name }) => database === "target" && name === "update",
     ),
   );
-  // The guard's map, read from its source, is exactly the four writes the
+  // The guard's map, read from its source, is exactly the five writes the
   // ops roles model, and classifyCommand agrees with it over every candidate.
   assert.deepEqual(writeCommands.map(writeKey), [
     "replSetResizeOplog@admin",
     "setClusterParameter@admin",
     "collMod@target",
+    "insert@target",
     "update@target",
   ]);
   assert.deepEqual(
     classified.map(writeKey).sort(),
     writeCommands.map(writeKey).sort(),
   );
+  // insert is ops_barrier's (insert on sync_barrier only): the guard refuses
+  // it into any other collection, and on admin.
+  const { classifyCommand } =
+    await import("../../../apps/ops-run/src/commands.ts");
+  for (const collection of ["users", "offers", "system.sync_barrier"]) {
+    assert.equal(
+      classifyCommand("target", { ...BARRIER_INSERT, insert: collection }).kind,
+      "forbidden",
+      collection,
+    );
+  }
+  assert.equal(classifyCommand("admin", BARRIER_INSERT).kind, "forbidden");
   assert.deepEqual(
     opsRunCoverageProblems({ steps, grants: opsRunGrants(), writeCommands }),
     [],
@@ -343,14 +371,37 @@ test("6. each synthetic gap yields exactly one problem", async () => {
       /^grant users: holds insert/,
     ],
     [
-      "a guard that allows insert on the target",
+      "a guard that allows insert on admin",
       {
         writeCommands: [
           ...live.writeCommands,
-          { database: "target", name: "insert" },
+          { database: "admin", name: "insert" },
         ],
       },
-      /^guard: allows insert on target/,
+      /^guard: allows insert on admin/,
+    ],
+    [
+      "a guard that allows the barrier insert with no live barrier step",
+      {
+        steps: live.steps.filter((step) => step.id !== "sync-barrier"),
+        classes: Object.fromEntries(
+          Object.entries(OPS_RUN_STEP_CLASSES).filter(
+            ([id]) => id !== "sync-barrier",
+          ),
+        ),
+      },
+      /^guard: allows insert on target, which only a barrier step needs, and none is live/,
+    ],
+    [
+      "a barrier step that names a collection",
+      {
+        steps: live.steps.map((step) =>
+          step.id === "sync-barrier"
+            ? { id: step.id, kind: step.kind, inputs: { ns: "users" } }
+            : step,
+        ),
+      },
+      /^step sync-barrier: a barrier step names a collection/,
     ],
     [
       "a guard that allows update on admin",
@@ -487,6 +538,18 @@ test("7. every update command in the ops-run steps targets the manifest ns", () 
   );
 });
 
+test("7b. every insert command in the ops-run steps targets sync_barrier, from the sync-barrier step alone", () => {
+  const files = readdirSync(STEPS_DIR).filter((name) => name.endsWith(".ts"));
+  const targets = [];
+  for (const name of files) {
+    const code = codeOf(readFileSync(new URL(name, STEPS_DIR), "utf8"));
+    for (const match of code.matchAll(/\binsert\s*:\s*([^,}\n]+)/g)) {
+      targets.push([name, match[1].trim()]);
+    }
+  }
+  assert.deepEqual(targets, [["sync-barrier.ts", "SYNC_BARRIER_COLLECTION"]]);
+});
+
 test("8. opsRunGuardWrites reads the guard's WRITE_COMMANDS map, so a write added there fails the pin", async () => {
   assert.ok(OPS_RUN_COMMANDS instanceof URL);
   assert.ok(OPS_RUN_COMMANDS.href.endsWith("/apps/ops-run/src/commands.ts"));
@@ -495,6 +558,7 @@ test("8. opsRunGuardWrites reads the guard's WRITE_COMMANDS map, so a write adde
     { database: "admin", name: "replSetResizeOplog" },
     { database: "admin", name: "setClusterParameter" },
     { database: "target", name: "collMod" },
+    { database: "target", name: "insert" },
     { database: "target", name: "update" },
   ]);
   for (const frozen of [writes, ...writes]) assert.ok(Object.isFrozen(frozen));
@@ -529,7 +593,7 @@ test("8. opsRunGuardWrites reads the guard's WRITE_COMMANDS map, so a write adde
   }
   // A commented-out entry is not a write.
   withGuardSource(
-    (source) => source.replace(anchor, `${anchor}  // ["insert", "target"],\n`),
+    (source) => source.replace(anchor, `${anchor}  // ["delete", "target"],\n`),
     (url) => assert.deepEqual(opsRunGuardWrites(url), writes),
   );
 });
