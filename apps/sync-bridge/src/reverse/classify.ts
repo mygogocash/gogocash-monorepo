@@ -8,8 +8,9 @@
 // - retry: the server or the network was briefly unavailable, and Mongo
 //   did not evaluate the write (founder decision, 2026-10-04): a network
 //   error, a stepdown, a timeout, a write-concern timeout, a lost Postgres
-//   connection, a serialization failure. Back off and try the same rows
-//   again, within the runner's 60 s budget, then halt and page.
+//   connection (ENOTFOUND included), a serialization failure. Back off and
+//   try the same rows again, within the runner's 60 s budget, then halt and
+//   page.
 // - halt: anything else, with the kind the HALTED row records: a Mongo
 //   rejection (E11000, DocumentValidationFailure, BSONObjectTooLarge,
 //   Unauthorized and every code not listed here), a fail-closed refusal, or
@@ -100,11 +101,15 @@ const SQLSTATE = /^[0-9A-Z]{5}$/;
 /**
  * The transport codes (SqlError.transport, #3229) of a Postgres connection
  * that dropped, was refused or timed out: what a failover, a restart or a
- * network blip looks like from here. Every other transport code halts,
- * among them a certificate that fails verification (TLS_VERIFY_CODES,
- * ERR_TLS_CERT_ALTNAME_*) and ENOTFOUND, which no wait fixes (as for the
- * writer lock, src/state/writer-lock.ts). No SQLSTATE class starts with E,
- * so a transport code is never read as a SQLSTATE.
+ * network blip looks like from here. ENOTFOUND is retried too: once a
+ * name has resolved, ENOTFOUND is a resolver outage, which the writer lock
+ * (src/state/writer-lock.ts) waits out on a re-take for that reason. The
+ * runner does not track whether the name ever resolved, so a typo also
+ * retries, then halts as transient when the 60 s budget runs out. Every
+ * other transport code halts at once, among them a certificate that fails
+ * verification (TLS_VERIFY_CODES, ERR_TLS_CERT_ALTNAME_*), which no wait
+ * fixes. No SQLSTATE class starts with E, so a transport code is never read
+ * as a SQLSTATE.
  */
 const TRANSIENT_TRANSPORT: ReadonlySet<string> = new Set([
   "ECONNREFUSED",
@@ -118,6 +123,7 @@ const TRANSIENT_TRANSPORT: ReadonlySet<string> = new Set([
   "ENETDOWN",
   "ENETRESET",
   "EAI_AGAIN",
+  "ENOTFOUND",
 ]);
 
 function transientSqlState(detail: unknown): boolean {

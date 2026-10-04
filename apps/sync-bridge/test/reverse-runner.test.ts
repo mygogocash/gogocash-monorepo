@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Alert, AlertSink, Heartbeat } from "../src/ops/types.ts";
-import type { BatchCounts } from "../src/reverse/consumer.ts";
+import { ReverseSpecError, type BatchCounts } from "../src/reverse/consumer.ts";
 import { ReverseError } from "../src/reverse/project.ts";
 import { createReverseRunner, type ReverseRunnerOptions, type ReverseStep } from "../src/reverse/runner.ts";
 import type { ReverseHalt } from "../src/reverse/state.ts";
@@ -443,7 +443,7 @@ test("a transient failure's report lines carry the code and the delay only", asy
   assert.match(r.reports[0]!, /500 ms/);
 });
 
-test("the runner refuses bad retry and idle settings", () => {
+test("the runner refuses bad retry settings", () => {
   const base = rig([counts(0)]).options;
   for (const retry of [
     { baseMs: 0 },
@@ -456,7 +456,16 @@ test("the runner refuses bad retry and idle settings", () => {
   ]) {
     assert.throws(() => createReverseRunner({ ...base, retry }), RangeError, JSON.stringify(retry));
   }
-  for (const idleMs of [-1, 1.5, 3_600_001]) {
-    assert.throws(() => createReverseRunner({ ...base, idleMs }), RangeError, String(idleMs));
+});
+
+test("the runner refuses an idleMs under 50 ms, which would spin the batch lock's NOWAIT while busy, as a ReverseSpecError", () => {
+  const base = rig([counts(0)]).options;
+  for (const idleMs of [0, 1, 49, -1, 1.5, 49.9, 3_600_001, Number.NaN]) {
+    assert.throws(
+      () => createReverseRunner({ ...base, idleMs }),
+      (error: unknown) => error instanceof ReverseSpecError && error.code === "idle-ms" && error.message === `idle-ms ${String(idleMs)}`,
+      String(idleMs),
+    );
   }
+  for (const idleMs of [50, 1_000, 3_600_000]) assert.doesNotThrow(() => createReverseRunner({ ...base, idleMs }), String(idleMs));
 });

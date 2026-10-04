@@ -3,7 +3,7 @@
 // time and decides, through ./classify.ts, what each rejection means.
 //
 // - A successful batch resets the transient budget. An empty one sleeps
-//   idleMs.
+//   idleMs (1 s by default, at least 50 ms).
 // - busy: another consumer holds the lock. Sleep idleMs and try again: no
 //   page, and the budget clock pauses (each busy step's time moves the
 //   streak's start forward; the streak is not reset, so two consumers that
@@ -33,7 +33,7 @@
 import type { AlertSink, Heartbeat, Report } from "../ops/types.ts";
 import type { SqlClient } from "../sql/client.ts";
 import { classifyReverseError, mayLeaveWriteInFlight, type ReverseHaltKind } from "./classify.ts";
-import type { ReverseConsumer } from "./consumer.ts";
+import { ReverseSpecError, type ReverseConsumer } from "./consumer.ts";
 import { ReverseError, type ReverseErrorCode } from "./project.ts";
 import { markReverseHalted, type ReverseHalt } from "./state.ts";
 
@@ -74,7 +74,11 @@ export type ReverseRunnerOptions = StateSource & {
      */
     readonly inFlightMs?: number;
   };
-  /** The sleep after an empty batch and while busy (default 1 s). */
+  /**
+   * The sleep after an empty batch and while busy (default 1 s), an integer
+   * from 50 ms to 1 h, or ReverseSpecError idle-ms: a busy batch fails at
+   * once on the lock's NOWAIT, so a shorter sleep would spin on it.
+   */
   readonly idleMs?: number;
 };
 
@@ -106,6 +110,8 @@ const DEFAULT_BASE_MS = 500;
 const DEFAULT_CAP_MS = 10_000;
 const DEFAULT_BUDGET_MS = 60_000;
 const DEFAULT_IDLE_MS = 1_000;
+/** The shortest idleMs: the floor between two busy attempts on the batch lock. */
+const MIN_IDLE_MS = 50;
 const DEFAULT_IN_FLIGHT_MS = 1_000;
 /** At most one standing-by line (and its end) per this many milliseconds. */
 const BUSY_REPORT_MS = 60_000;
@@ -151,7 +157,8 @@ export function createReverseRunner(options: ReverseRunnerOptions): ReverseRunne
   if (capMs < baseMs) throw new RangeError("retry.capMs must be at least retry.baseMs");
   const budgetMs = boundedMs(options.retry?.budgetMs ?? DEFAULT_BUDGET_MS, 1, "retry.budgetMs");
   const inFlightMs = boundedMs(options.retry?.inFlightMs ?? DEFAULT_IN_FLIGHT_MS, 0, "retry.inFlightMs");
-  const idleMs = boundedMs(options.idleMs ?? DEFAULT_IDLE_MS, 0, "idleMs");
+  const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
+  if (!Number.isInteger(idleMs) || idleMs < MIN_IDLE_MS || idleMs > MAX_MS) throw new ReverseSpecError("idle-ms", String(idleMs));
   const port: ReverseHaltPort =
     options.state ?? { markHalted: (halt) => markReverseHalted(options.sql as SqlClient, halt) };
 

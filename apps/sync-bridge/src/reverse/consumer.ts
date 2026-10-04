@@ -152,9 +152,11 @@ export type ReverseSpecErrorCode =
   | "batch-size"
   | "idle-timeout"
   | "max-batch-size"
-  | "max-batches";
+  | "max-batches"
+  /** The runner's idleMs (./runner.ts) is not an integer from 50 ms to 1 h. */
+  | "idle-ms";
 
-/** A configuration the consumer refuses at construction. The message is the code and identifiers only. */
+/** A configuration the consumer, or its runner, refuses at construction. The message is the code and identifiers only. */
 export class ReverseSpecError extends Error {
   readonly code: ReverseSpecErrorCode;
 

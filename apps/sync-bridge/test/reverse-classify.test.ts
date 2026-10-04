@@ -137,7 +137,12 @@ test("codec-failed retries only on a transient SQLSTATE; a data-model code, null
   }
 });
 
-/** Transport codes (SqlError.transport) of a connection that dropped, was refused or timed out. */
+/**
+ * Transport codes (SqlError.transport) of a connection that dropped, was
+ * refused or timed out, and ENOTFOUND: by the time a batch runs the name has
+ * resolved before, so ENOTFOUND is a resolver outage, which the writer lock
+ * (#3229) waits out on a re-take too.
+ */
 const TRANSIENT_TRANSPORT = [
   "ECONNREFUSED",
   "ECONNRESET",
@@ -150,19 +155,26 @@ const TRANSIENT_TRANSPORT = [
   "ENETDOWN",
   "ENETRESET",
   "EAI_AGAIN",
+  "ENOTFOUND",
 ];
 
-test("sql-failed with a connection-class transport code retries, a lost codec read included (it carries its namespace)", () => {
+test("sql-failed with a connection-class transport code or ENOTFOUND retries, a lost codec read included (it carries its namespace)", () => {
   for (const transport of TRANSIENT_TRANSPORT) assert.deepEqual(classify("sql-failed", transport), RETRY, transport);
   // consumer.ts turns a codec read's SqlError with no SQLSTATE into sql-failed with the namespace.
   assert.deepEqual(classifyReverseError(new ReverseError("sql-failed", NS, null)), RETRY);
   assert.deepEqual(classifyReverseError(new ReverseError("sql-failed", NS, "ECONNRESET")), RETRY);
+  assert.deepEqual(classifyReverseError(new ReverseError("sql-failed", NS, "ENOTFOUND")), RETRY);
 });
 
-test("sql-failed with a certificate that fails verification, a name that does not resolve or any other transport code halts as unexpected", () => {
-  for (const transport of [...TLS_VERIFY_CODES, "ERR_TLS_CERT_ALTNAME_INVALID", "ENOTFOUND", "ERR_SSL_WRONG_VERSION_NUMBER", "EACCES", "EPROTO"]) {
+test("sql-failed with a certificate that fails verification or any other transport code halts as unexpected", () => {
+  for (const transport of [...TLS_VERIFY_CODES, "ERR_TLS_CERT_ALTNAME_INVALID", "ERR_SSL_WRONG_VERSION_NUMBER", "EACCES", "EPROTO", "enotfound"]) {
     assert.deepEqual(classify("sql-failed", transport), halt("unexpected"), transport);
   }
+});
+
+test("ENOTFOUND is transient only on the Postgres side: as a codec detail it is a refusal, as a Mongo detail a rejection", () => {
+  assert.deepEqual(classify("codec-failed", "ENOTFOUND"), halt("refusal"));
+  assert.deepEqual(classify("mongo-write-failed", "ENOTFOUND"), halt("rejection"));
 });
 
 const NETWORK_DETAIL = "MongoNetworkError";
@@ -172,6 +184,32 @@ function labeled(error: MongoDriverError | MongoServerError, label: string): Err
   error.addErrorLabel(label);
   return error;
 }
+
+/**
+ * A MongoNetworkError subclass whose name the classifier does not know and
+ * that carries no retry label: only its inheritance makes it transient.
+ */
+class SyntheticLinkDroppedError extends MongoNetworkError {
+  override get name(): string {
+    return "MongoSyntheticLinkDroppedError";
+  }
+}
+
+test("writeErrorOf reports an unlabeled MongoNetworkError subclass with an unknown name as MongoNetworkError, by inheritance", () => {
+  const thrown = new SyntheticLinkDroppedError(`connection to ${SYNTHETIC_ADDRESS} closed`);
+  assert.ok(thrown instanceof MongoNetworkError);
+  assert.equal(thrown.name, "MongoSyntheticLinkDroppedError");
+  assert.equal(thrown.code, undefined, "no server code");
+  assert.deepEqual(thrown.errorLabels, [], "no retry label");
+  assert.equal(classify("mongo-write-failed", thrown.name).disposition, "halt", "its own name alone halts");
+
+  const error = writeErrorOf(thrown, NS);
+
+  assert.equal(error.code, "mongo-write-failed");
+  assert.equal(error.detail, NETWORK_DETAIL);
+  assert.deepEqual(classifyReverseError(error), RETRY);
+  assert.doesNotMatch(error.message, /example\.invalid/);
+});
 
 test("writeErrorOf keeps a server code, keeps a transient class's name, and gives anything else that inherits MongoNetworkError or carries a retry label the network class", () => {
   const cases: [string, unknown, number | string | null, ReverseClassification][] = [
