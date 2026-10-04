@@ -736,15 +736,27 @@ injected paths hasher.
    the write is sent: `sql-failed` with the SQLSTATE or transport code and
    the namespace, which the runner classifies as in V3 (a lost connection
    retries, a refusal halts).
-4. **A re-sent image keeps its row.** Within one `consumeBatch`, a write
-   re-sent in an E11000 round or by a grown batch, whose hash equals the one
-   its key last recorded, records nothing new. A re-sent image lands at most
-   once: its one echo matches the row, and a re-send that changes nothing in
-   Mongo writes no oplog entry, so a second row would wait for an echo that
-   never comes and be reported lost. The rule is the key's last row, not any
-   earlier one: when a grown batch's image goes back to an older one, a new
-   row is recorded, since the older row may already be echoed and the write
-   would otherwise look stray.
+4. **A re-sent write records only what its echo needs.** Within one
+   `consumeBatch`, a write re-sent in an E11000 round or by a grown batch
+   keeps the rows its echo can still match and records the rest. Too few
+   rows make the echo a stray; too many leave a row that no echo marks, and
+   the lost scan reports it. A write that changes nothing in Mongo writes no
+   oplog entry and has no echo.
+   - An update's echo names only the groups whose paths it changed. A group
+     whose hash equals the one its key last recorded keeps that row: if the
+     last write landed, the group is unchanged and has no echo; if it was
+     refused, the echo matches the row.
+   - A replace's echo names every group, and a delete's every PG-owned
+     group, so the rule is per write. Re-sent byte for byte as its
+     document's last write, it keeps every row: if that write landed, this
+     one changes nothing; if it was refused, its rows are still unechoed.
+     Changed in any way, even in an undeclared key that no group hashes, it
+     keeps only a row of equal hash that no landed write has carried, since
+     a landed write's echo has already marked that row.
+   - Either way the rule follows the key's last row, not any earlier one:
+     when a grown batch's image goes back to an older one, a new row is
+     recorded, since the older row may already be echoed and the write would
+     otherwise look stray.
 5. **A failed write keeps its intent.** A write refused by Mongo, a kill
    between the intent and the write, or a session lost before it leaves a
    row that nothing echoes, and the lost scan reports it after 60 s. When
@@ -774,13 +786,17 @@ write would then match as an echo.
     restart after a crash): if the first write landed, the re-send changes
     nothing; if it never did, the retry's echo marks the older row and
     leaves its own;
+  - such a re-send that landed and changed nothing, then a changed replace
+    of the same document in a grown batch: the consumer cannot tell that
+    the first had no echo, so it records the replace's unchanged groups
+    again, and the replace's echo marks the older rows and leaves these;
   - a replayed delete of an absent document;
   - a refused write followed in a grown batch only by a write that changes
     nothing (the image went back between attempts).
 
   Before paging, the wiring slice compares each reported row with Mongo's
   current hash of the group (`./echo/ledger.ts`). That settles the first
-  two, whose hash is Mongo's current one; the third pages, as a lost write
+  three, whose hash is Mongo's current one; the last pages, as a lost write
   that a later write superseded.
 
 - **The intents session must be free.** On a one-connection pool, or on
@@ -864,7 +880,7 @@ are no longer open at signing.
 | Paths-hash key (V4a): OPEN, founder item 3016-FD-KEYS       | Injected, at least 32 bytes; nothing in the repository generates or stores one, and tests use synthetic keys                                                                                                             | A key in the service config        | Whoever holds the key can test guessed values against a hash, so its custody is the founder's call                                                         |
 | Intent session (V4b)                                        | One INSERT per write on a session of its own, committed before the write is sent                                                                                                                                         | In the batch's transaction         | The batch commits after every write: a fast echo would find no row (a stray), and a rollback after a landed write would lose it                            |
 | Intent scope (V4b)                                          | Per write, just before it: an update's outbox groups, a replace's every group, a delete's every PG-owned group                                                                                                           | One INSERT per batch, up front     | A row exists only for a write about to be sent, and covers what the forward side matches for its event                                                     |
-| Re-sent image (V4b)                                         | Within one `consumeBatch`, the key's last row when the hash is equal (E11000 rounds, growth)                                                                                                                             | A row per attempt                  | A re-sent image lands at most once, so a second row would wait for an echo that never comes and page as lost                                               |
+| Re-sent image (V4b)                                         | Within one `consumeBatch`: an update keeps an equal-hash row; a replace or delete keeps every row when re-sent byte for byte, else only equal-hash rows no landed write has carried                                      | A row per attempt; per-group reuse | An update's echo names only the groups it changed, a replace's or delete's every group: a missing row is a stray, an extra one a false lost page           |
 | Intent before the session check (V4b)                       | Intent, then `SELECT 1`, then the write                                                                                                                                                                                  | Check, then intent                 | A write sent late after a pause has an older row that a newer image's echo marks, so its own echo is a stray (V5), not a match                             |
 
 ## Consequences
@@ -1123,6 +1139,18 @@ They prove:
 - growth: a write that landed before the batch grew is re-sent under its
   row, and nothing is recorded twice (limit 2 to 4 on PGlite, 1 to 2 on
   mongod); every intent is echoed;
+- growth with an image that changed between the attempts (seven cases,
+  limit 2 to 4): a changed update gets a row for its group, whether its last
+  write landed or was refused; a changed replace whose last write landed
+  gets a row for every group, even when only an undeclared key changed; one
+  whose last write was refused gets a row for its changed group, and none
+  when only an undeclared key changed; and ownership that flips from
+  partial to whole between the attempts. Each case pins the exact rows,
+  finds no stray and leaves no row unechoed. On mongod, one grown batch
+  re-sends an identical replace (no oplog entry, no new row), a landed
+  replace changed only in an undeclared key (a replace event and three new
+  rows) and a refused replace changed in one group (one new row), and every
+  event matches;
 - a refused batch keeps one row per refused write; on mongod the refused
   writes send no event, and the lost scan reports each after 60 s;
 - a kill between the intent and the write sends nothing and leaves no event;
@@ -1141,3 +1169,14 @@ growth attempt (1 and 1), the session check before the intent (2), a delete
 covering only its outbox groups (1) and a replace covering only its outbox
 groups (1). The postgres:17 cases run in the conformance workflow, not
 locally.
+
+The changed-image cases came from review and were written first. Before
+the write-level rule for replaces, 3 of the 7 PGlite cases failed with
+strays (`C/profile` and `C/links`; all three of C's groups; `C/profile`
+after the flip) and the rs0 case with all three of C's groups. Against the
+final consumer these mutants fail: reuse whatever the hash (3 PGlite cases
+and 1 rs0), a changed replace recording every group (3 and 1), the landed
+flag ignored (3 and 1), no byte-identical re-send rule (2 and 1), no reuse
+(10 and 3), reuse reset at each growth attempt (8 and 2), the session check
+before the intent (1), a delete covering only its outbox groups (1) and a
+replace covering only its outbox groups (6 and 1).

@@ -66,8 +66,14 @@
 //   while planning, so a write that cannot be hashed rejects the batch
 //   before any write, and no write is sent without its intent committed.
 //   A write re-sent within one consumeBatch (an E11000 round, a grown batch)
-//   with the image its key last recorded reuses that row: a second row would
-//   wait for an echo that a write changing nothing in Mongo never sends. A
+//   records only the rows its echo cannot match among those already there
+//   (record, below): an update's echo names only the groups it changed, so
+//   a group whose hash its key last recorded keeps that row; a replace's or
+//   delete's names every group it covers, so it keeps every row when it is
+//   re-sent exactly, and otherwise only a row of equal hash that no landed
+//   write has carried, since a landed write's echo has marked that row. A
+//   second row for a write that changes nothing in Mongo would wait for an
+//   echo that never comes; a missing one would make the echo a stray. A
 //   failed write keeps its intent, so the lost-write scan reports it after
 //   60 s. The intent comes before the session check: a process that pauses
 //   past the check and sends its write after another consumer has written a
@@ -86,6 +92,10 @@
 // and UPDATE on sync.mirror_consumer, INSERT (ns, doc_id, field_group,
 // paths_hash) on sync.mirror_writes for the intents), the injected paths
 // hasher, and a Mongo client authenticated as bridge_reverse.
+
+import { createHash } from "node:crypto";
+
+import { BSON } from "mongodb";
 
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import type { ReverseCodec } from "./codec.ts";
@@ -318,7 +328,24 @@ interface PendingDocument {
 /** A document's write and its intent rows: one per group it covers, none without `intents`. */
 interface Planned {
   readonly op: MongoOp;
+  /** The ns and doc_id, which key the document's last sent write in Recorded. */
+  readonly doc: string;
   readonly intents: readonly WriteIntent[];
+  /**
+   * A replace's document bytes as their SHA-256 in hex, or "delete": a
+   * replace or delete re-sent exactly as its document's last one changes
+   * nothing in Mongo once that one has landed. Null for an update, and
+   * without `intents`.
+   */
+  readonly sent: string | null;
+}
+
+/** What one consumeBatch has recorded, across its E11000 rounds and growth attempts (V4). */
+interface Recorded {
+  /** Per intent key, the hash of its last row and whether a write carrying that row has landed since. */
+  readonly rows: Map<string, { readonly hash: string; landed: boolean }>;
+  /** Per document, its last write's Planned.sent: a replace's digest or "delete"; none after an update. */
+  readonly sent: Map<string, string>;
 }
 
 /** A class name such as TypeError: an identifier, never a value. */
@@ -372,6 +399,14 @@ function intentErrorOf(error: unknown, ns: string): ReverseError {
 
 const intentKey = (intent: WriteIntent) => `${intent.ns}\u0000${intent.docId}\u0000${intent.group}`;
 const hexOf = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
+
+/** What Planned.sent compares: a replace's document bytes, as one digest rather than a copy per document. */
+const sentOf = (op: MongoOp) =>
+  op.kind === "update"
+    ? null
+    : op.kind === "replace"
+      ? createHash("sha256").update(BSON.serialize(op.document)).digest("hex")
+      : "delete";
 
 const zero = () => ({ rows: 0, documents: 0, updated: 0, replaced: 0, upserted: 0, deleted: 0, deletedAbsent: 0 });
 
@@ -480,20 +515,49 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
   }
 
   /**
-   * Commits the planned write's intent rows on the intents session, except
-   * a row whose key last recorded the same hash in this consumeBatch: a
-   * write re-sent with the same image keeps the row it has.
+   * Commits the rows of the planned write's intent that its echo needs and
+   * no earlier row of this consumeBatch can give it, on the intents session.
+   * A write re-sent (an E11000 round, a grown batch) keeps a row when:
+   * - it is a replace or a delete sent exactly as its document's last write:
+   *   every row. If that write landed, this one changes nothing in Mongo and
+   *   has no echo; if it was refused, its rows are still unechoed, and this
+   *   one's echo matches them;
+   * - it is an update, and the row's key last recorded an equal hash. Its
+   *   echo names only the groups whose paths it changed, so an equal group
+   *   has none if the last write landed, and matches its unechoed row if
+   *   that was refused;
+   * - it is a changed replace or delete, and the key last recorded an equal
+   *   hash that no landed write has carried. Its echo names every group it
+   *   covers, and a landed write's echo has already marked that row.
    */
-  async function record({ op, intents: rows }: Planned, recorded: Map<string, string>): Promise<void> {
+  async function record({ op, doc, intents: rows, sent }: Planned, recorded: Recorded): Promise<void> {
     if (intents === undefined) return;
-    const fresh = rows.filter((row) => recorded.get(intentKey(row)) !== hexOf(row.hash));
-    if (fresh.length === 0) return;
-    try {
-      await recordIntent(intents.sql, fresh);
-    } catch (error) {
-      throw intentErrorOf(error, op.ns);
+    const resent = sent !== null && recorded.sent.get(doc) === sent;
+    const fresh = resent
+      ? []
+      : rows.filter((row) => {
+          const last = recorded.rows.get(intentKey(row));
+          if (last === undefined || last.hash !== hexOf(row.hash)) return true;
+          return op.kind !== "update" && last.landed;
+        });
+    if (fresh.length > 0) {
+      try {
+        await recordIntent(intents.sql, fresh);
+      } catch (error) {
+        throw intentErrorOf(error, op.ns);
+      }
     }
-    for (const row of fresh) recorded.set(intentKey(row), hexOf(row.hash));
+    for (const row of fresh) recorded.rows.set(intentKey(row), { hash: hexOf(row.hash), landed: false });
+    if (sent === null) recorded.sent.delete(doc);
+    else recorded.sent.set(doc, sent);
+  }
+
+  /** After the planned write landed: its rows are carried, so its echo, if any, marks them. */
+  function landed({ intents: rows }: Planned, recorded: Recorded): void {
+    for (const row of rows) {
+      const last = recorded.rows.get(intentKey(row));
+      if (last !== undefined) last.landed = true;
+    }
   }
 
   async function write(op: MongoOp): Promise<WriteResult> {
@@ -504,7 +568,7 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     }
   }
 
-  async function batch(tx: SqlQueryable, limit: number, recorded: Map<string, string>): Promise<BatchCounts> {
+  async function batch(tx: SqlQueryable, limit: number, recorded: Recorded): Promise<BatchCounts> {
     await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     // SET takes no parameters; idleMs is a checked integer. One bound for
     // every statement (a codec read blocked behind DDL) and every idle gap.
@@ -547,9 +611,11 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
       if (!doc.groups.includes(row.field_group)) doc.groups.push(row.field_group);
     }
     const planned: Planned[] = [];
-    for (const doc of documents.values()) {
+    for (const [id, doc] of documents) {
       const op = await plan(tx, doc, owned);
-      planned.push({ op, intents: intentsOf(doc, op, owned.get(doc.ns) ?? new Set()) });
+      // A replace's document serializes back to exactly the codec's bytes (projectOp).
+      const sent = intents === undefined ? null : sentOf(op);
+      planned.push({ op, doc: id, intents: intentsOf(doc, op, owned.get(doc.ns) ?? new Set()), sent });
     }
 
     const counts = zero();
@@ -588,6 +654,7 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
           refused.push({ entry, error });
           continue;
         }
+        landed(entry, recorded);
         tally(counts, result);
         await hooks?.afterMongoWrite?.(op);
       }
@@ -612,10 +679,10 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
   async function consumeBatch(): Promise<BatchCounts> {
     // At most ceil(log2(maxBatchSize / batchSize)) + 1 transactions, each
     // with a fresh lock, state check and snapshot. The intents they record
-    // outlive each rollback, so a grown batch re-sending an image reuses its
-    // row (V4).
+    // outlive each rollback, and so do the writes that landed, so a grown
+    // batch re-sending a write keeps the rows its echo can still match (V4).
     let limit = batchSize;
-    const recorded = new Map<string, string>();
+    const recorded: Recorded = { rows: new Map(), sent: new Map() };
     for (;;) {
       try {
         return await sql.transaction((tx) => batch(tx, limit, recorded));

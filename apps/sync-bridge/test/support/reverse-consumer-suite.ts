@@ -63,7 +63,7 @@ export type SecondClient = (h: ConsumerHarness) => SqlClient & { end(): Promise<
 export const ID_A = "65d0000000000000000000a1";
 export const ID_B = "65d0000000000000000000b2";
 export const ID_C = "65d0000000000000000000c3";
-const ID_D = "65d0000000000000000000d4";
+export const ID_D = "65d0000000000000000000d4";
 const ID_E = "65d0000000000000000000e5";
 
 /** The top-level Mongo paths each ACCOUNTS_SPEC group's columns hold. */
@@ -547,6 +547,23 @@ function peekingTarget(inner: ReverseTarget, peek: (op: MongoOp) => Promise<void
     async write(op) {
       await peek(op);
       return inner.write(op);
+    },
+  };
+}
+
+/**
+ * A SqlClient that runs `between` once, before its second transaction
+ * begins: a commit that lands between a batch's first attempt and its grown
+ * one, so the grown attempt's snapshot sees it.
+ */
+export function betweenAttempts(inner: SqlClient, between: () => Promise<unknown>): SqlClient {
+  let begun = 0;
+  return {
+    query: (text, params) => inner.query(text, params),
+    async transaction(fn) {
+      begun += 1;
+      if (begun === 2) await between();
+      return inner.transaction(fn);
     },
   };
 }
@@ -1415,6 +1432,96 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
     assert.deepEqual(await matchEchoes(ledger.peer, target.changes, ["profile"]), []);
     assert.deepEqual(await unechoed(ledger), []);
   });
+
+  // A grown batch whose image changed between its attempts: a commit lands
+  // after the first attempt, in which C's write landed and B's was refused.
+  // An update's echo names only the groups it changed, while a replace's
+  // names every group; a landed write's echo has already marked its rows,
+  // and a refused write's rows still wait for one. So a changed update gets
+  // a row for each changed group, a changed replace whose last write landed
+  // a row for every group, and one whose last write was refused a row for
+  // each changed group only. Each case's rows are pinned exactly: one row
+  // fewer is a stray, one more is a false lost-write page.
+  const all = (id: string) => Object.keys(ACCOUNTS_PATHS).map((group) => `${id}/${group}`);
+  const WHOLE = { core: "pg", profile: "pg", links: "pg" } as const;
+  const PROFILE_ONLY = { core: "mongo", profile: "pg", links: "mongo" } as const;
+  const EXTRA_ONLY = `_extra = '{"note": "synthetic"}'::jsonb`;
+  const grownChanges: readonly {
+    readonly name: string;
+    readonly owners: Readonly<Record<string, "mongo" | "pg">>;
+    /** The commit between the attempts. */
+    readonly between: (sql: SqlClient) => Promise<unknown>;
+    /** The ledger's rows as `doc_id/group`, in write order. */
+    readonly rows: readonly string[];
+  }[] = [
+    {
+      name: "C's landed replace changes in one group: a row for every group",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_C, "tier = 'silver'"),
+      rows: [...all(ID_C), ...all(ID_B), ...all(ID_C), ...all(ID_A)],
+    },
+    {
+      // No group's hash changes, and Mongo still emits a replace event.
+      name: "C's landed replace changes only an undeclared key: a row for every group",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_C, EXTRA_ONLY),
+      rows: [...all(ID_C), ...all(ID_B), ...all(ID_C), ...all(ID_A)],
+    },
+    {
+      name: "B's refused replace changes in one group: a row for that group",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_B, "tier = 'silver'"),
+      rows: [...all(ID_C), ...all(ID_B), `${ID_B}/core`, ...all(ID_A)],
+    },
+    {
+      name: "B's refused replace changes only an undeclared key: no new row",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_B, EXTRA_ONLY),
+      rows: [...all(ID_C), ...all(ID_B), ...all(ID_A)],
+    },
+    {
+      name: "C's landed update changes: a row for its group",
+      owners: PROFILE_ONLY,
+      between: (sql) => updateAccount(sql, ID_C, `"displayName" = 'Synthetic C3'`),
+      rows: [`${ID_C}/profile`, `${ID_B}/profile`, `${ID_C}/profile`, `${ID_A}/profile`],
+    },
+    {
+      name: "B's refused update changes: a row for its group",
+      owners: PROFILE_ONLY,
+      between: (sql) => updateAccount(sql, ID_B, `"displayName" = 'Synthetic B3'`),
+      rows: [`${ID_C}/profile`, `${ID_B}/profile`, `${ID_B}/profile`, `${ID_A}/profile`],
+    },
+    {
+      // C's landed update becomes a replace, which writes its tier and so
+      // changes Mongo: its echo names profile again. B's refused update
+      // becomes a replace that keeps its profile row.
+      name: "ownership flips from partial to whole: a landed write's groups again, a refused one's new groups",
+      owners: PROFILE_ONLY,
+      between: (sql) => setOwners(sql, WHOLE),
+      rows: [`${ID_C}/profile`, `${ID_B}/profile`, ...all(ID_C), `${ID_B}/core`, `${ID_B}/links`, ...all(ID_A)],
+    },
+  ];
+  for (const change of grownChanges) {
+    withIntents(`a grown batch re-sends a changed image, ${change.name}; every row is echoed and none is stray`, async ({ sql }, ledger) => {
+      await prepareAccounts(sql);
+      for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic", tier: "gold" });
+      await setOwners(sql, change.owners);
+      // C, then B, which takes a value A releases, then A: A's row lies past the first limit.
+      for (const id of [ID_C, ID_B, ID_A]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+      const target = memoryTarget();
+      target.failWhen(uniqueChain(new Map([[ID_B, ID_A]])), duplicateKey());
+      const batchSql = betweenAttempts(sql, () => change.between(sql));
+
+      await consumerFor(batchSql, target, { batchSize: 2, maxBatchSize: 4, intents: intentsOn(ledger) }).consumeBatch();
+
+      // Limit 2: C lands and B is refused twice. Limit 4: C again, B refused, A, then B.
+      assert.deepEqual(target.log.map(opDoc), [ID_C, ID_B, ID_B, ID_C, ID_B, ID_A, ID_B]);
+      assert.deepEqual(await outboxKeys(sql), []);
+      assert.deepEqual(await matchEchoes(ledger.peer, target.changes, Object.keys(ACCOUNTS_PATHS)), [], "strays");
+      assert.deepEqual(await unechoed(ledger), [], "rows no event marks");
+      assert.deepEqual((await ledgerRows(ledger.peer)).map((row) => row.key), change.rows);
+    });
+  }
 
   withIntents("a kill between intent and write sends nothing; the lost scan reports the intent once, after 60 s", async ({ sql }, ledger) => {
     await prepareAccounts(sql);

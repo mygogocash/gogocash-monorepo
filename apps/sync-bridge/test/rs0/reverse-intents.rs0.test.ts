@@ -9,7 +9,9 @@
 // the batch holds.
 //
 // Profile is the only PG-owned group, and every consumer write here changes
-// it, so each event is matched for profile alone. Each test has its own
+// it, so each event is matched for profile alone, except in the last test,
+// where every group becomes PG-owned and each replace event is matched for
+// every group, as the forward side matches one. Each test has its own
 // Mongo database (dropped with the suite) and its own PGlites. The key and
 // every value are synthetic; nothing here prints one.
 
@@ -29,10 +31,14 @@ import { createMongoReverseTarget } from "../../src/reverse/mongo-writer.ts";
 import type { SqlClient } from "../../src/sql/client.ts";
 import { pgliteSqlClient } from "../support/pglite.ts";
 import {
+  ACCOUNTS_PATHS,
   accountsNamespace,
   ageLedger,
+  betweenAttempts,
   ID_A,
   ID_B,
+  ID_C,
+  ID_D,
   insertAccount,
   intentHasher,
   ledgerRows,
@@ -54,7 +60,8 @@ interface Fixture {
   readonly ns: string;
   readonly sql: SqlClient;
   readonly ledger: IntentLedger;
-  consumer(batchSize?: number): ReverseConsumer;
+  /** A consumer over the fixture's PGlite, or over `sql` when given (a wrapper of it). */
+  consumer(batchSize?: number, sql?: SqlClient): ReverseConsumer;
 }
 
 /** A fresh Mongo database with images on, a PGlite with V1's tables and capture, and a ledger PGlite. */
@@ -73,9 +80,9 @@ async function withFixture(rs: Rs0, prefix: string, fn: (f: Fixture) => Promise<
       ns,
       sql,
       ledger,
-      consumer: (batchSize) =>
+      consumer: (batchSize, batchSql = sql) =>
         createReverseConsumer({
-          sql,
+          sql: batchSql,
           target: createMongoReverseTarget(rs.client, { timeoutMS: TIMEOUT_MS }),
           namespaces: [accountsNamespace(spec)],
           batchSize,
@@ -114,8 +121,15 @@ function docIdOf(event: DecodedEvent): string {
   return (BSON.deserialize(event.documentKey)._id as ObjectId).toHexString();
 }
 
-/** Matches each event for profile, as the forward side will; resolves with the strays and the events' types. */
-async function matchAll(f: Fixture, events: readonly DecodedEvent[]): Promise<{ strays: string[]; types: string[] }> {
+/** A, B, C or D, for the document `docId` names. */
+const label = (docId: string) => ({ [ID_A]: "A", [ID_B]: "B", [ID_C]: "C", [ID_D]: "D" })[docId] ?? "?";
+
+/** Matches each event for `groupsOf` it (profile), as the forward side will; resolves with the strays and the events' types. */
+async function matchAll(
+  f: Fixture,
+  events: readonly DecodedEvent[],
+  groupsOf: (event: DecodedEvent) => readonly string[] = () => ["profile"],
+): Promise<{ strays: string[]; types: string[] }> {
   const strays: string[] = [];
   for (const event of events) {
     let source: EchoSource;
@@ -124,9 +138,9 @@ async function matchAll(f: Fixture, events: readonly DecodedEvent[]): Promise<{ 
       assert.ok(event.fullDocument !== null, `a ${event.operationType} event carries its post-image`);
       source = { kind: "post-image", bytes: event.fullDocument };
     }
-    strays.push(...(await matchEvent(f.ledger.peer, docIdOf(event), ["profile"], source, f.ns)));
+    strays.push(...(await matchEvent(f.ledger.peer, docIdOf(event), groupsOf(event), source, f.ns)));
   }
-  return { strays, types: events.map((event) => `${event.operationType} ${docIdOf(event) === ID_A ? "A" : "B"}`) };
+  return { strays, types: events.map((event) => `${event.operationType} ${label(docIdOf(event))}`) };
 }
 
 /** Seeds A and B through the consumer: profile is PG-owned, both hold a unique email. */
@@ -220,5 +234,63 @@ rs0Test("rs0: refused writes send no change event; a swap's two intents stay une
         [f.ns, "profile"],
       ],
     );
+  });
+});
+
+rs0Test("rs0: a grown batch re-sends replaces: an identical one records nothing, a changed landed one every group, a changed refused one its changed group", async (rs) => {
+  await withFixture(rs, "int_regrow", async (f) => {
+    const start = (await marker(f.db)).at;
+    await seedTwoEmails(f);
+    await insertAccount(f.sql, ID_C, { displayName: "Synthetic C" });
+    await insertAccount(f.sql, ID_D, { displayName: "Synthetic D" });
+    assert.equal((await f.consumer().consumeBatch()).upserted, 2);
+    // Every group PG-owned from here, so each write is a whole-document replace.
+    await setOwners(f.sql, { core: "pg", links: "pg" }, f.ns);
+    // D and C first, then B's move onto A's email: D and C land at limit 3
+    // and B is refused, so the batch grows to 6 and reaches A.
+    await updateAccount(f.sql, ID_D, `"displayName" = 'Synthetic D2'`);
+    await updateAccount(f.sql, ID_C, `"displayName" = 'Synthetic C2'`);
+    await updateAccount(f.sql, ID_B, `"displayName" = 'Synthetic B2'`);
+    await updateAccount(f.sql, ID_A, "email = NULL, email_state = 'missing'");
+    await updateAccount(f.sql, ID_B, "email = 'a@example.invalid'");
+    // Between the attempts D stays as it was, C gains only an undeclared
+    // key, which no group hashes, and B changes its core group.
+    const batchSql = betweenAttempts(f.sql, async () => {
+      await updateAccount(f.sql, ID_C, `_extra = '{"note": "synthetic"}'::jsonb`);
+      await updateAccount(f.sql, ID_B, "tier = 'silver'");
+    });
+
+    const counts = await f.consumer(3, batchSql).consumeBatch();
+    assert.equal(counts.documents, 4);
+    assert.equal(counts.rows, 6);
+
+    const end = await marker(f.db);
+    const events = await eventsOf(f.db, start, f.ns, end.id);
+    const all = Object.keys(ACCOUNTS_PATHS);
+    const { strays, types } = await matchAll(f, events, (event) => (event.operationType === "replace" ? all : ["profile"]));
+    // mongod logs no entry for D's identical replace or B's refused ones,
+    // and one for C's second replace, which changed the document.
+    assert.deepEqual(types, ["insert A", "insert B", "insert C", "insert D", "replace D", "replace C", "replace C", "replace A", "replace B"]);
+    assert.deepEqual(strays, []);
+    const rows = (await ledgerRows(f.ledger.peer)).map((row) => {
+      const [docId, group] = row.key.split("/");
+      return `${label(docId!)}/${group} ${row.echoed}`;
+    });
+    const every = (doc: string) => all.map((group) => `${doc}/${group} true`);
+    assert.deepEqual(rows, [
+      "A/profile true",
+      "B/profile true",
+      "C/profile true",
+      "D/profile true",
+      ...every("D"),
+      ...every("C"),
+      ...every("B"),
+      // The grown attempt: nothing for D, C's three rows again, B's changed core only, then A.
+      ...every("C"),
+      "B/core true",
+      ...every("A"),
+    ]);
+    // B's row from the commit between the attempts lies past the grown batch.
+    assert.deepEqual(await outboxKeys(f.sql), [`${ID_B}/core`]);
   });
 });
