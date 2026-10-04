@@ -206,6 +206,34 @@
       "status": "proposed"
     },
     {
+      "path": "withdraws.solana_consent_message",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_consent_signature",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_attempts.*.wire_base64",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_withdraw_challenges.message",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
       "path": "withdrawmethods.account_no",
       "source": "code",
       "dataClass": "payout-account",
@@ -363,6 +391,111 @@
       "path": "admin_money_operations.preview_token",
       "source": "code",
       "dataClass": "bearer-token",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.customer_snapshot.email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.customer_snapshot.phone",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "coupon_activities.user_email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "sponsor_accounts.billing_email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "sponsor_accounts.billing_phone",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "support_messages.body",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.remarks",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.notes",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.resolution_note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.rejection_reason",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "users.gender",
+      "source": "code",
+      "dataClass": "demographic",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.gender",
+      "source": "code",
+      "dataClass": "demographic",
       "decision": "keep-restricted",
       "status": "proposed"
     }

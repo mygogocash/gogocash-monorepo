@@ -30,6 +30,7 @@ import {
   NOTICE_SECTION6_KEYS,
   NOTICE_SOURCE,
   REGISTER_COLUMNS,
+  REQUIRED_CODE_ROWS,
   REQUIRED_LEGACY_ROWS,
   SENSITIVE_PATH_EXEMPTIONS,
   SENSITIVE_PATH_PATTERNS,
@@ -292,6 +293,108 @@ test("a partner event receipt's external user id is registered without stranding
   assert.match(entry.notes, /[Rr]e-attribution/);
 });
 
+// Review of #3027: fields that hold the member's Solana wallet inside a larger
+// value, and personal data under ordinary names (body, note, email, phone,
+// gender). No pattern can tag either kind by name, so each path has a row or
+// an exemption the register records.
+const SOLANA_EMBEDDED_WALLET_PATHS = [
+  "withdraws.solana_consent_message",
+  "withdraws.solana_consent_signature",
+  "withdraws.solana_attempts.*.wire_base64",
+  "solana_withdraw_challenges.message",
+];
+
+test("the Solana fields that embed the member's wallet have register rows", () => {
+  const reg = committedRegister();
+  const wallet = rowFor(reg, "withdraws.solana_recipient");
+  for (const path of SOLANA_EMBEDDED_WALLET_PATHS) {
+    assert.ok(!tagged(path), `${path} is untagged, so only its row covers it`);
+    const entry = rowFor(reg, path);
+    assert.ok(entry, `${path} must have a register row`);
+    assert.equal(entry.source, "code", path);
+    assert.equal(entry.dataClass, "payout-evidence", path);
+    // The basis of the wallet each one embeds.
+    assert.equal(entry.basis, wallet.basis, path);
+    assert.equal(entry.decision, "keep-restricted", path);
+  }
+});
+
+// Each untagged personal-data path the review registered: its data class and,
+// where the live notice already covers it, the §6 rows it cites. The others
+// stay counsel (#3034) until Counsel decides, so their basis is not pinned.
+const UNTAGGED_PERSONAL_DATA_ROWS = {
+  "support_messages.body": ["free-text", "notice §6 row 5"],
+  "missionorders.customer_snapshot.email": ["contact", "notice §6 rows 2, 5"],
+  "missionorders.customer_snapshot.phone": ["contact", "notice §6 rows 2, 5"],
+  "missionorders.note": ["free-text", "notice §6 rows 2, 5"],
+  "missionorders.remarks": ["free-text", "notice §6 rows 2, 5"],
+  "missionorders.notes": ["free-text", "notice §6 rows 2, 5"],
+  "missionorders.resolution_note": ["free-text", "notice §6 rows 2, 5"],
+  "missionorders.rejection_reason": ["free-text", "notice §6 rows 2, 5"],
+  "usermycashbacks.email": ["contact"],
+  "usermycashbacks.gender": ["demographic"],
+  "usermycashbacks.note": ["free-text"],
+  "users.gender": ["demographic"],
+  "coupon_activities.user_email": ["contact"],
+  "sponsor_accounts.billing_email": ["contact"],
+  "sponsor_accounts.billing_phone": ["contact"],
+};
+
+test("the free-text and contact paths the patterns miss have register rows", () => {
+  const reg = committedRegister();
+  for (const [path, [dataClass, basis]] of Object.entries(
+    UNTAGGED_PERSONAL_DATA_ROWS,
+  )) {
+    assert.ok(!tagged(path), `${path} is untagged, so only its row covers it`);
+    const entry = rowFor(reg, path);
+    assert.ok(entry, `${path} must have a register row`);
+    assert.equal(entry.source, "code", path);
+    assert.equal(entry.dataClass, dataClass, path);
+    if (basis !== undefined) assert.equal(entry.basis, basis, path);
+    // Every one proposes keep-restricted: the most protective keep while a
+    // basis is open, and applyDisposition still copies the value unchanged.
+    assert.equal(entry.decision, "keep-restricted", path);
+  }
+});
+
+test("the push device references are reviewed and left without a row", () => {
+  // Both hold the ObjectId of a pushdevices row, not a device identifier, and
+  // both schemas keep the push token out, so the credential stays in
+  // pushdevices, which has its own rows. The register lists the exemption.
+  const reviewed = readFileSync(REGISTER_FILE, "utf8")
+    .split(/^## /m)
+    .find((section) => section.startsWith("Reviewed without a row\n"));
+  assert.ok(reviewed, "the register has a Reviewed without a row section");
+  const reg = committedRegister();
+  for (const path of [
+    "expo_push_receipts.device_id",
+    "push_outbox.device_id",
+  ]) {
+    assert.ok(!tagged(path), path);
+    assert.equal(rowFor(reg, path), undefined, path);
+    assert.ok(reviewed.includes(`\`${path}\``), `${path} is listed`);
+  }
+  for (const path of ["pushdevices.token", "pushdevices.subscription"]) {
+    assert.ok(rowFor(reg, path), `${path} must have a register row`);
+  }
+});
+
+test("the reviewed rows are required, and each is an untagged contract path", () => {
+  // The lint keeps these rows because no pattern does.
+  assert.deepEqual(
+    [...REQUIRED_CODE_ROWS].sort(),
+    [
+      ...SOLANA_EMBEDDED_WALLET_PATHS,
+      ...Object.keys(UNTAGGED_PERSONAL_DATA_ROWS),
+    ].sort(),
+  );
+  const paths = new Set(contractPaths(committedContracts()));
+  for (const path of REQUIRED_CODE_ROWS) {
+    assert.ok(paths.has(path), `${path} is no longer a contract path`);
+    assert.ok(!tagged(path), `${path} is tagged, so a pattern keeps its row`);
+  }
+});
+
 test("the issue's pre-filled rows carry one of the issue's decisions", () => {
   // Open choices stay open: decision 4 (#3036) picks purge or exclude for the
   // legacy credentials, so either passes; signing a row must not break this.
@@ -427,6 +530,30 @@ test("source, status and data class enums are checked too", () => {
     "source-enum",
     "status-enum",
   ]);
+});
+
+test("contact, free-text and demographic rows lint clean", () => {
+  // The classes for personal data no pattern can tag by name.
+  const contracts = [
+    ...FIXTURE_CONTRACTS,
+    contract("support_messages", "body"),
+    contract("profiles", "gender"),
+  ];
+  const rows = [
+    ...BASELINE_ROWS,
+    row({
+      path: "users.email",
+      "data class": "contact",
+      basis: "notice §6 row 1",
+    }),
+    row({
+      path: "support_messages.body",
+      "data class": "free-text",
+      basis: "notice §6 row 5",
+    }),
+    row({ path: "profiles.gender", "data class": "demographic" }),
+  ];
+  assert.deepEqual(lintRegister(parseRegister(register(rows)), contracts), []);
 });
 
 test("a basis that is neither a notice row nor counsel is a finding", () => {
@@ -597,6 +724,49 @@ test("a signed national-ID or legacy MyCashback credential row needs counsel", (
   );
 });
 
+test("a signed legacy MyCashback row of any field needs counsel", () => {
+  // Plan §3.1: Counsel approves the 1.41M legacy usermycashbacks rows, so
+  // every register row of that collection names counsel, not only the
+  // credentials.
+  const LEDGER = "2026-10-05-usermycashbacks-disposition";
+  const contracts = [
+    ...FIXTURE_CONTRACTS,
+    contract("usermycashbacks", "email", "note"),
+  ];
+  const legacyRows = (approver) => [
+    row({
+      path: "usermycashbacks.email",
+      "data class": "contact",
+      basis: "notice §6 row 14",
+      status: "signed",
+      approver,
+      "ledger id": LEDGER,
+    }),
+    row({
+      path: "usermycashbacks.note",
+      "data class": "free-text",
+      basis: "notice §6 row 14",
+      status: "signed",
+      approver,
+      "ledger id": LEDGER,
+    }),
+  ];
+  const lint = (rows) =>
+    lintRegister(parseRegister(register(rows)), contracts, {
+      ledgerIds: new Set([LEDGER]),
+    });
+  const founder = lint([...BASELINE_ROWS, ...legacyRows("founder")]);
+  assert.deepEqual(rules(founder), [
+    "signed-needs-counsel",
+    "signed-needs-counsel",
+  ]);
+  assert.deepEqual(
+    founder.map((f) => f.path),
+    ["usermycashbacks.email", "usermycashbacks.note"],
+  );
+  assert.deepEqual(lint([...BASELINE_ROWS, ...legacyRows("counsel")]), []);
+});
+
 test("a signed row whose basis is still counsel (#3034) is a finding", () => {
   // The basis is what counsel decides; a signature over an open basis is not
   // a decision.
@@ -742,6 +912,60 @@ test("the legacy national-ID rows are required", () => {
     }),
   ]);
   assert.ok(rules(asCode).includes("legacy-row-missing"));
+});
+
+test("a required code row is a finding while its contract path has no row", () => {
+  // No pattern tags support_messages.body, so without this check deleting
+  // its row would lint clean.
+  const contracts = [
+    ...FIXTURE_CONTRACTS,
+    contract("support_messages", "body", "channel"),
+  ];
+  const lint = (rows) => lintRegister(parseRegister(register(rows)), contracts);
+  const findings = lint(BASELINE_ROWS);
+  assert.deepEqual(rules(findings), ["code-row-missing"]);
+  assert.equal(findings[0].path, "support_messages.body");
+  assert.deepEqual(
+    lint([
+      ...BASELINE_ROWS,
+      row({
+        path: "support_messages.body",
+        "data class": "free-text",
+        basis: "notice §6 row 5",
+      }),
+    ]),
+    [],
+  );
+  // A broader row covers a required path, as it covers a tagged one: one
+  // missionorders.customer_snapshot row keeps both contact copies.
+  const snapshot = [
+    ...FIXTURE_CONTRACTS,
+    contract(
+      "missionorders",
+      "customer_snapshot.email",
+      "customer_snapshot.phone",
+    ),
+  ];
+  const lintSnapshot = (rows) =>
+    lintRegister(parseRegister(register(rows)), snapshot);
+  assert.deepEqual(rules(lintSnapshot(BASELINE_ROWS)), [
+    "code-row-missing",
+    "code-row-missing",
+  ]);
+  assert.deepEqual(
+    lintSnapshot([
+      ...BASELINE_ROWS,
+      row({
+        path: "missionorders.customer_snapshot",
+        "data class": "contact",
+        basis: "notice §6 rows 2, 5",
+      }),
+    ]),
+    [],
+  );
+  // Only a path some contract has is required, and the fixture contracts
+  // have none of the others.
+  assert.deepEqual(lintFixture(BASELINE_ROWS), []);
 });
 
 test("a line directly after the table is a table-structure finding", () => {

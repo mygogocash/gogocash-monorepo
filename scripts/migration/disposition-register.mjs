@@ -33,7 +33,8 @@
  *   - No two rows are equal or overlap (a row covers every path below it),
  *     and no exclude-from-transform row names an array element (`*`).
  *   - A `code` row names a contract path or a prefix of one; a `legacy` row
- *     names a known collection and no code path; REQUIRED_LEGACY_ROWS exist.
+ *     names a known collection and no code path; REQUIRED_LEGACY_ROWS exist,
+ *     and a row covers each REQUIRED_CODE_ROWS path a contract has.
  *   - Every contract path that a SENSITIVE_PATH_PATTERNS entry tags, and no
  *     SENSITIVE_PATH_EXEMPTIONS entry lifts, is covered by a row.
  *
@@ -151,15 +152,13 @@ export const STATUSES = ["proposed", "signed"];
 export const APPROVERS = ["founder", "counsel"];
 
 /**
- * Plan §3.1: Counsel approves the national IDs and the legacy MyCashback
- * credentials, so a signed row of this data class, or covering one of these
- * paths, must name `counsel`.
+ * Plan §3.1: Counsel approves the national IDs, the legacy credentials and
+ * the 1.41M legacy MyCashback rows, so a signed row of this data class, or in
+ * one of these collections, must name `counsel`. The legacy credentials,
+ * `withdrawalPassword` and `buyerToken`, are usermycashbacks paths.
  */
 export const COUNSEL_DATA_CLASSES = ["national-id"];
-export const COUNSEL_PATHS = [
-  "usermycashbacks.withdrawalPassword",
-  "usermycashbacks.buyerToken",
-];
+export const COUNSEL_COLLECTIONS = ["usermycashbacks"];
 
 /**
  * Legacy rows the register must always have. Both fields were removed from
@@ -169,7 +168,44 @@ export const COUNSEL_PATHS = [
  */
 export const REQUIRED_LEGACY_ROWS = ["users.id_card", "users.passport"];
 
-/** One data class per kind of sensitive path the patterns below tag. */
+/**
+ * Code paths a review (#3027) registered although no pattern tags them, so a
+ * row must cover each one while a contract has it: without this list,
+ * deleting one of their rows would lint clean. The Solana fields hold the
+ * member's wallet inside a larger value (the consent message, the signature
+ * over it and each attempt's signed transaction); the rest are personal data
+ * under names too ordinary for a pattern. Paths the same review left without
+ * a row are listed, with their reasons, in the register's "Reviewed without a
+ * row" section.
+ */
+export const REQUIRED_CODE_ROWS = [
+  "withdraws.solana_consent_message",
+  "withdraws.solana_consent_signature",
+  "withdraws.solana_attempts.*.wire_base64",
+  "solana_withdraw_challenges.message",
+  "support_messages.body",
+  "missionorders.customer_snapshot.email",
+  "missionorders.customer_snapshot.phone",
+  "missionorders.note",
+  "missionorders.remarks",
+  "missionorders.notes",
+  "missionorders.resolution_note",
+  "missionorders.rejection_reason",
+  "usermycashbacks.email",
+  "usermycashbacks.gender",
+  "usermycashbacks.note",
+  "users.gender",
+  "coupon_activities.user_email",
+  "sponsor_accounts.billing_email",
+  "sponsor_accounts.billing_phone",
+];
+
+/**
+ * One data class per kind of sensitive path the patterns below tag, then the
+ * classes of personal data no pattern can tag by name, because the names are
+ * ordinary: `contact` (an email address or phone number), `free-text` (text a
+ * member or staff member typed) and `demographic` (gender).
+ */
 export const DATA_CLASSES = [
   "national-id",
   "password",
@@ -180,6 +216,9 @@ export const DATA_CLASSES = [
   "payout-evidence",
   "raw-payload",
   "detection-observation",
+  "contact",
+  "free-text",
+  "demographic",
 ];
 
 /**
@@ -709,9 +748,7 @@ export function parseNoticeSection6(text) {
 function needsCounsel(row) {
   return (
     COUNSEL_DATA_CLASSES.includes(row.dataClass) ||
-    COUNSEL_PATHS.some(
-      (path) => covers(row.path, path) || covers(path, row.path),
-    )
+    COUNSEL_COLLECTIONS.includes(row.path.split(".")[0])
   );
 }
 
@@ -778,7 +815,7 @@ function checkRowValues(row, where, { ledgerIds, noticeRows }, findings) {
   } else if (row.approver !== "counsel" && needsCounsel(row)) {
     push(
       "signed-needs-counsel",
-      "Counsel signs the national IDs and the legacy MyCashback credentials (plan §3.1)",
+      "Counsel signs the national IDs and every legacy MyCashback row, credentials included (plan §3.1)",
       { column: "approver" },
     );
   }
@@ -823,7 +860,7 @@ function checkRowValues(row, where, { ledgerIds, noticeRows }, findings) {
  * `noticeRows` the set of §6 row numbers a basis may cite (the `rows` of
  * parseNoticeSection6);
  * the CLI always passes both. Returns value-free findings, in register order,
- * then missing required legacy rows, then uncovered sensitive paths.
+ * then missing required legacy and code rows, then uncovered sensitive paths.
  */
 export function lintRegister(
   register,
@@ -940,6 +977,20 @@ export function lintRegister(
         "legacy-row-missing",
         { path },
         "a required legacy row is missing; no contract path tags it, so only this check keeps it",
+      ),
+    );
+  }
+
+  // Required only while a contract has the path: once the field leaves the
+  // schema, code-row-unmatched asks for its row to become a legacy row.
+  for (const path of REQUIRED_CODE_ROWS) {
+    if (!paths.includes(path)) continue;
+    if (wellFormed.some((row) => covers(row.path, path))) continue;
+    findings.push(
+      finding(
+        "code-row-missing",
+        { path },
+        "a required code row is missing; no pattern tags this path, so only this check keeps its row",
       ),
     );
   }
