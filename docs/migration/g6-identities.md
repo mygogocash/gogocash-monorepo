@@ -20,16 +20,19 @@ All three are dependency-free apart from the `mongodb` driver the probe uses,
 print names and counts only, and never echo an argument, a connection string or
 a server error message.
 
-| Tool                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/migration/g6-roles.mjs`                   | Generates the role plan (`g6-roles/v1`) from a writer map plus the committed ops-run manifests (`apps/ops-run/manifests`), or a mongosh script that applies it: `createRole` for a role the server lacks, `updateRole` (which replaces the privileges) for one it holds, so a second run changes nothing. Role definitions only: no login identity, no credential, nothing deleted. Prints the role count, collection count, ops-run grant count and the plan digest on stderr; the digest changes whenever a manifest at the checked-out commit changes. |
-| `scripts/migration/mongo-auth-census.mjs --grants` | Reduces the raw `usersInfo` and `rolesInfo` replies to a `mongo-grants-census/v1` document: user and auth database, role bindings, effective roles and each custom role's resources and actions. User ids, mechanisms and credentials are dropped on read; a reply that carries credentials is refused (exit 4). `--grants-summary` prints the counts, the verdict and the SHA-256 of a grants file.                                                                                                                                                      |
-| `scripts/migration/g6-negative-probe.mjs`          | Attempts, as one principal, every write its role must not make, and passes only when each is refused with code 13. Exit 0 PASS, 1 FAIL or INCONCLUSIVE (or a connection failure), 2 usage, 3 no `G6_PROBE_URI`, 4 refused, or an invalid plan or one whose digest does not match its content.                                                                                                                                                                                                                                                             |
+| Tool                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/migration/g6-roles.mjs`                   | Generates the role plan (`g6-roles/v1`) from a writer map plus the committed ops-run manifests (`apps/ops-run/manifests`), or a mongosh script that applies it: `createRole` for a role the server lacks, `updateRole` (which replaces the privileges) for one it holds, so a second run changes nothing. Role definitions only: no login identity, no credential, nothing deleted. Prints the role count, collection count, ops-run grant count and the plan digest on stderr; the digest changes whenever a manifest at the checked-out commit changes. `--format lock` prints the [G6 step 5 plan lock](#g6-step-5-the-plan-lock) instead. |
+| `scripts/migration/mongo-auth-census.mjs --grants` | Reduces the raw `usersInfo` and `rolesInfo` replies to a `mongo-grants-census/v1` document: user and auth database, role bindings, effective roles and each custom role's resources and actions. User ids, mechanisms and credentials are dropped on read; a reply that carries credentials is refused (exit 4). `--grants-summary` prints the counts, the verdict and the SHA-256 of a grants file.                                                                                                                                                                                                                                          |
+| `scripts/migration/g6-negative-probe.mjs`          | Attempts, as one principal, every write its role must not make, and passes only when each is refused with code 13. Exit 0 PASS, 1 FAIL or INCONCLUSIVE (or a connection failure), 2 usage, 3 no `G6_PROBE_URI`, 4 refused, or an invalid plan or one whose digest does not match its content.                                                                                                                                                                                                                                                                                                                                                 |
 
 ```sh
 # The plan for review, and the script that applies it.
 node scripts/migration/g6-roles.mjs --database <db> > g6-plan.json
 node scripts/migration/g6-roles.mjs --database <db> --format mongosh > g6-roles.js
+
+# The committed G6 step 5 lock (collection names, ops-run grants, plan digest).
+node scripts/migration/g6-roles.mjs --database gogocash --format lock > docs/migration/g6-plan.lock.json
 
 # The grants census: pipe one JSON document {"usersInfo": <reply>, "rolesInfo": <reply>}
 # straight from the export into stdin (step 5 below); the raw replies are never saved.
@@ -105,7 +108,8 @@ the same `AppModule`, so both reach every collection. `gogocash_api_rw` and
 `gogocash_worker_rw` are therefore identical for now. They split once D0
 attributes the writes and G0-b shows which principal connects from which
 appName; regenerate the plan then, and whenever a deploy adds a collection
-(G6 step 5).
+(G6 step 5, which the [plan lock](#g6-step-5-the-plan-lock) turns into a CI
+failure).
 
 ### Why the application roles hold DDL actions
 
@@ -162,6 +166,38 @@ guard allows any write besides the five the ops roles model (`update`,
 while no `barrier` step is live.
 A new ops-run step that writes a collection therefore fails a test until the
 grants cover it, instead of failing in production with code 13.
+
+### G6 step 5: the plan lock
+
+Plan G6 step 5 says to regenerate the roles whenever a deploy adds a
+collection. [`g6-plan.lock.json`](./g6-plan.lock.json) makes that a failing
+test instead of a runbook line. It is value-free: the schema
+`g6-plan-lock/v1`, the database the digest is for, the `g6-roles/v1` plan
+digest, the collection names of the interim map (one per code contract in
+`packages/db/contracts/code`) and the `gogocash_ops_rw` grants from
+`apps/ops-run/manifests`. `g6-roles.mjs --format lock` writes it, and refuses
+`--writer-map`, because CI must be able to regenerate the lock from the
+repository alone.
+
+`scripts/migration/test/g6-plan-lock.test.mjs` regenerates the lock at HEAD
+and compares it with the committed file. A code contract or an ops-run manifest
+that adds or removes a collection, a manifest that changes a grant, or a
+change to the role rules in `lib/g6-roles.mjs` fails it with
+`G6 step 5: regenerate and re-apply the roles`, followed by the collections or
+grants that moved, the old and new plan digest, and the regenerate command. CI
+runs it in `npm run test:migration-scripts` (the delivery job) on any change to
+`packages/db`, `scripts`, `apps/ops-run/manifests` or the lock itself, and so
+does pre-push.
+
+The fix in the PR that adds the collection is to regenerate the lock and
+commit it. That makes the change visible in review; it does not change a
+server. The roles on preview and production change only when the founder
+re-applies them (founder step 7 below). The lock is generated for
+`--database gogocash`, a fixed label that may differ from the real database
+name (see UNVERIFIED). Its digest therefore equals the digest of an applied
+plan only when that plan was generated for the same name; otherwise compare
+the collection list, or regenerate the plan for the real name at the same
+commit.
 
 ## The time-boxed ops DDL role (proposed, disabled)
 
@@ -291,6 +327,14 @@ orders: a preview copy of the role split comes before D4-P.
    Record the counts line in the ledger; every principal must be PASS, and its
    `plan=` digest must be the one recorded in step 2. A FAIL names the
    collection and operation the role must lose before G6 passes.
+
+7. **Re-apply when the lock changes (G6 step 5).** Whenever a merged change
+   touches [`g6-plan.lock.json`](./g6-plan.lock.json), a collection or an
+   ops-run grant moved. Before the deploy that ships it reaches an environment
+   whose roles are applied, regenerate the plan and the mongosh script for
+   that environment's database at the merged commit, apply them as in step 2,
+   and probe the changed roles as in step 6. Until then, a role without the new
+   collection gets code 13 on it. Record the new plan digest in the ledger.
 
 Ledger entries follow [TEMPLATE.md](./ledger/TEMPLATE.md), one per step and
 environment, with counts and digests only: the plan digest, users and custom
