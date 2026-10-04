@@ -10,6 +10,7 @@
 
 import pg from "pg";
 
+import { sqlLockSession, type LockSession } from "../state/writer-lock.ts";
 import {
   SqlError,
   sqlErrorOf,
@@ -53,7 +54,7 @@ interface Ran<Row> extends SqlRows<Row> {
 }
 
 async function run<Row extends Record<string, unknown>>(
-  target: pg.Pool | pg.PoolClient,
+  target: pg.Pool | pg.ClientBase,
   text: string,
   params?: readonly SqlParam[],
 ): Promise<Ran<Row>> {
@@ -128,4 +129,83 @@ export function createPgSqlClient(
 
     end: () => pool.end(),
   };
+}
+
+/**
+ * Settings of the writer lock's session (#3020, #3012). Each is a user-level
+ * setting, so any role may set it for its own session.
+ * - TCP keepalives on the server side: a client that vanished without closing
+ *   (a partition) is noticed in about a minute rather than the operating
+ *   system's default (two hours on Linux), so its lock is released. Ignored on
+ *   a Unix socket. Behind a provider's proxy it covers the proxy's hop only
+ *   (UNVERIFIED on PlanetScale).
+ * - No idle-session timeout: the session is idle between confirmations.
+ */
+const LOCK_SESSION_SETTINGS = [
+  "SET tcp_keepalives_idle = 30",
+  "SET tcp_keepalives_interval = 10",
+  "SET tcp_keepalives_count = 3",
+  "SET idle_session_timeout = 0",
+] as const;
+
+/** How long close() waits for the server to end the session before it gives up on the goodbye. */
+const LOCK_END_WAIT_MS = 5_000;
+
+/** client.end() waits for the server's answer; a dead network must not hold the process's exit. */
+async function endWithin(client: pg.Client): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    client.end().catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, LOCK_END_WAIT_MS);
+      timer.unref();
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+/**
+ * The writer lock's session: one dedicated pg.Client, never a pool
+ * connection, so the advisory lock lives exactly as long as this session (a
+ * pool discards the connection of a failed statement, and with it any
+ * session state). It runs only the lock's own statements. `ended` settles on
+ * the client's 'error' or 'end' (the server ended the session, the network
+ * dropped it, or close()); TCP keepalive on the client side notices a dead
+ * server. Failures are SqlErrors carrying the SQLSTATE only.
+ */
+export async function openPgLockSession(options: Omit<PgSqlClientOptions, "max">): Promise<LockSession> {
+  const client = new pg.Client({
+    connectionString: options.connectionString,
+    application_name: options.applicationName,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    types: poolTypes(),
+  });
+  let markEnded: () => void = () => undefined;
+  const ended = new Promise<void>((resolve) => {
+    markEnded = resolve;
+  });
+  // An unheard 'error' event would end the process; a lost session is
+  // reported through `ended` instead.
+  client.on("error", () => markEnded());
+  client.on("end", () => markEnded());
+  try {
+    await client.connect();
+    for (const statement of LOCK_SESSION_SETTINGS) await run(client, statement);
+  } catch (error) {
+    markEnded();
+    await endWithin(client);
+    throw sqlErrorOf(error);
+  }
+  return sqlLockSession(
+    { query: (text, params) => run(client, text, params) },
+    {
+      ended,
+      close: async () => {
+        await endWithin(client);
+        markEnded();
+      },
+    },
+  );
 }

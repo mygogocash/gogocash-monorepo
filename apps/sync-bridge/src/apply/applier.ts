@@ -16,10 +16,23 @@
 //      recorded in sync.image_rebuilds;
 //   4. the group's other expanded events as metadata rows;
 //   5. the group's stream counts into sync.stream_counts;
-//   6. the resume token into sync.checkpoint, refused unless STREAMING, and
-//      one checkpoint_history row.
+//   6. the resume token into sync.checkpoint, refused unless STREAMING (and,
+//      once the fence is armed, unless the stored token is the one this
+//      process last saw), and one checkpoint_history row.
 // Any failure rolls the whole group back and surfaces as a HaltError: there
 // is no per-row skip, and a halt never moves the checkpoint.
+//
+// The single-writer fence (#3020, #3012). main() takes the writer lock
+// (../state/writer-lock.ts) and arms the fence with resumeFrom(token), the
+// checkpoint it resumed from. From then on a group commits only on top of
+// the checkpoint this process last saw: the one it resumed from, then the
+// one each of its groups left. Another process's commit
+// in between refuses the group with checkpoint-fenced, checked under the
+// checkpoint row's lock before any write and again by the checkpoint
+// UPDATE's compare-and-set, so a process that lost its lock without noticing
+// can never commit over the lock holder's work. After a group that was
+// already applied, the token it last saw is the stored one as read under the
+// row lock (after a rewound checkpoint that is not the group's own token).
 
 import { createHash } from "node:crypto";
 
@@ -29,6 +42,7 @@ import type { BridgeFoldResult } from "../capture/fold.ts";
 import type { OpCount } from "../capture/grouper.ts";
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import { StoreError, tsToInt64 } from "../state/store.ts";
+import { FENCED } from "../state/writer-lock.ts";
 import { createBinder, HaltError, type ImageSource } from "./bind.ts";
 import { RebuildError, rebuildImage } from "./delta-rebuild.ts";
 import { haltOf, type NsResolution, type TransformRegistry } from "./transform-registry.ts";
@@ -78,6 +92,13 @@ export interface ApplyOutcome {
 
 export interface Applier {
   apply(group: ApplyGroup): Promise<ApplyOutcome>;
+  /**
+   * Arms the single-writer fence at `token`, the checkpoint this process
+   * resumed from (null before the first group). Until it is called, the
+   * applier commits on top of any checkpoint, as the clear-halt probe (always
+   * rolled back) and the tests that build an applier directly need.
+   */
+  resumeFrom(token: Uint8Array | null): void;
 }
 
 /**
@@ -101,6 +122,14 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && Buffer.compare(a, b) === 0;
 }
 
+/** Equal tokens, with null (no group committed yet) equal only to null. */
+function sameToken(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  return a === null || b === null ? a === b : sameBytes(a, b);
+}
+
+/** The fence: the checkpoint token this process last saw, or undefined while unarmed. */
+type Expected = Uint8Array | null | undefined;
+
 /**
  * Where a group stands against the last committed one (#3018), read under the
  * checkpoint row's lock, so no other writer can move it until this
@@ -110,7 +139,13 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
  *   checkpoint_history row's token (normally the same bytes). The group
  *   committed already: a retry after a COMMIT whose outcome was unknown, or a
  *   stream that delivered it again. Applying it again would add its
- *   stream_counts, unmapped_events and history row a second time.
+ *   stream_counts, unmapped_events and history row a second time. `stored`
+ *   is the checkpoint token as read here, which the fence then expects.
+ * - a HaltError `checkpoint-fenced` (armed fence only): the stored token is
+ *   not the one this process last saw, so another process committed since.
+ *   It comes before the regression check: a process that lost the race must
+ *   report the fence, never a regression main() would mark the store HALTED
+ *   for, because the store is the lock holder's.
  * - a HaltError `group-regressed`: its clusterTime is below the last
  *   committed group's, so the stream is behind the checkpoint (a rewound or
  *   replaced token). It is never replayed silently, even when it touches no
@@ -126,7 +161,10 @@ async function placeOf(
   tx: SqlQueryable,
   token: Uint8Array,
   clusterTime: bigint,
-): Promise<{ readonly kind: "new" } | { readonly kind: "duplicate"; readonly seq: bigint }> {
+  expected: Expected,
+): Promise<
+  { readonly kind: "new" } | { readonly kind: "duplicate"; readonly seq: bigint; readonly stored: Uint8Array | null }
+> {
   const { rows } = await tx.query<{
     state: string;
     resume_token: Uint8Array | null;
@@ -151,8 +189,9 @@ async function placeOf(
   const last = row.last_token;
   if ((stored !== null && sameBytes(stored, token)) || (last !== null && sameBytes(last, token))) {
     if (row.last_seq === null) throw new HaltError("checkpoint-missing", null);
-    return { kind: "duplicate", seq: row.last_seq };
+    return { kind: "duplicate", seq: row.last_seq, stored: stored === null ? null : new Uint8Array(stored) };
   }
+  if (expected !== undefined && !sameToken(stored, expected)) throw new HaltError(FENCED, null);
   if (row.last_ct !== null && clusterTime < row.last_ct) throw new HaltError("group-regressed", null);
   return { kind: "new" };
 }
@@ -169,6 +208,8 @@ export function createApplier(deps: {
 }): Applier {
   const { sql, registry, images, hooks } = deps;
   const binder = createBinder();
+  /** The fence: unarmed until resumeFrom(); then the checkpoint this process last saw. */
+  let expected: Expected;
 
   /** The source post-image disposed into raw.docs and, when contracted, its typed rows. */
   async function writeImage(
@@ -320,6 +361,10 @@ export function createApplier(deps: {
   }
 
   return {
+    resumeFrom(token) {
+      expected = token === null ? null : new Uint8Array(token);
+    },
+
     async apply(group) {
       for (const event of group.expanded) {
         if (HALTING.has(event.operationType)) {
@@ -333,16 +378,20 @@ export function createApplier(deps: {
         throw haltFrom(error, null);
       }
       const token = group.resumeToken;
+      const fence = expected;
+      /** The checkpoint token once this transaction commits: the group's, or the stored one for a duplicate. */
+      let checkpointAfter: Uint8Array | null = token;
 
       try {
-        return await sql.transaction(async (tx) => {
+        const outcome = await sql.transaction(async (tx) => {
           const before = await tx.query<{ lsn: string }>(
             "SELECT pg_current_wal_insert_lsn()::text AS lsn",
           );
           const lsn = before.rows[0]!.lsn;
 
-          const place = await placeOf(tx, token, clusterTime);
+          const place = await placeOf(tx, token, clusterTime, fence);
           if (place.kind === "duplicate") {
+            checkpointAfter = place.stored;
             return { seq: place.seq, upserts: 0, deletes: 0, excluded: 0, rebuilt: [] };
           }
 
@@ -382,20 +431,24 @@ export function createApplier(deps: {
 
           await hooks?.afterRowsWritten?.();
 
+          // The compare-and-set: with the fence armed ($2), the token moves only
+          // from the one this process last saw ($3), whatever placeOf read.
           const advanced = await tx.query<{ last_seq: bigint }>(
             `UPDATE sync.checkpoint SET
                resume_token = $1::bytea,
                last_seq = nextval(pg_get_serial_sequence('sync.checkpoint_history', 'seq')),
                updated_at = now()
              WHERE id = 1 AND state = 'STREAMING'
+               AND (NOT $2::boolean OR resume_token IS NOT DISTINCT FROM $3::bytea)
              RETURNING last_seq`,
-            [token],
+            [token, fence !== undefined, fence ?? null],
           );
           const seq = advanced.rows[0]?.last_seq;
           if (seq === undefined) {
-            const exists = await tx.query("SELECT 1 FROM sync.checkpoint WHERE id = 1");
+            const now = await tx.query<{ state: string }>("SELECT state FROM sync.checkpoint WHERE id = 1");
+            const state = now.rows[0]?.state;
             throw new HaltError(
-              exists.rows.length === 0 ? "checkpoint-missing" : "checkpoint-not-streaming",
+              state === undefined ? "checkpoint-missing" : state !== "STREAMING" ? "checkpoint-not-streaming" : FENCED,
               null,
             );
           }
@@ -414,6 +467,10 @@ export function createApplier(deps: {
             rebuilt: [...rebuilt].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
           };
         });
+        // Committed, or committed already: this process's stream goes on
+        // after this group, on top of the checkpoint as it now stands.
+        if (expected !== undefined) expected = checkpointAfter === null ? null : new Uint8Array(checkpointAfter);
+        return outcome;
       } catch (error) {
         throw haltFrom(error, null);
       }

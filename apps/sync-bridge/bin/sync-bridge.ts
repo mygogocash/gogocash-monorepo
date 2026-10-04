@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Executable entry for sync-bridge (#3020). The only place the real drivers
- * are named: the MongoDB client, the node-postgres pool and the default
- * transform registry. src/connect.ts composes the ports from them, and
+ * are named: the MongoDB client, the node-postgres pool, the writer lock's
+ * dedicated node-postgres session and the default transform registry. src/connect.ts composes the ports from them, and
  * src/main.ts owns the flow and the exit codes; see apps/sync-bridge/README.md.
  *
  * Both connection strings come from the environment through src/config.ts and
@@ -21,7 +21,8 @@ import { connectPorts } from "../src/connect.ts";
 import { EXIT, main } from "../src/main.ts";
 import { OpsConfigError } from "../src/ops/credential-url.ts";
 import { opsFromEnv, type Ops } from "../src/ops/from-env.ts";
-import { createPgSqlClient } from "../src/sql/pg.ts";
+import { createPgSqlClient, openPgLockSession } from "../src/sql/pg.ts";
+import { createWriterLock } from "../src/state/writer-lock.ts";
 
 const now = () => new Date();
 
@@ -31,6 +32,8 @@ const connect = (config: BridgeConfig) =>
     targets: ({ mongo, pg }) => ({
       mongo: new MongoClient(mongo.uri, { appName: "sync-bridge", serverSelectionTimeoutMS: 10_000 }),
       sql: createPgSqlClient({ connectionString: pg.url, applicationName: "sync-bridge", max: 3 }),
+      // Its own session, never the pool's: the lock lives as long as it does.
+      lock: createWriterLock(() => openPgLockSession({ connectionString: pg.url, applicationName: "sync-bridge-lock" })),
     }),
     now,
   });

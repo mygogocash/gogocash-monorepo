@@ -1,8 +1,9 @@
 /**
  * sync-bridge: `init` records the stream bounds from the seeding archive;
- * `run` resumes from the stored token (or starts at the archive start),
- * checks the source before opening the stream, then applies each closed group
- * in stream order through one applier (plan §6.1, §7 and §7.1);
+ * `run` takes the single-writer lock, resumes from the stored token (or
+ * starts at the archive start), checks the source before opening the stream,
+ * then applies each closed group in stream order through one applier (plan
+ * §6.1, §7 and §7.1; the lock and the fence: #3020, #3012);
  * `clear-halt` returns a HALTED store to STREAMING once a read-only check
  * and a rolled-back probe show the cause is gone (plan §7 errors, §7.3), and,
  * on production, only with the plan digest the founder approved.
@@ -31,6 +32,7 @@ import {
 } from "./config.ts";
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
 import type { HaltKind } from "./state/store.ts";
+import { FENCED, WriterLockError } from "./state/writer-lock.ts";
 
 export const EXIT = {
   OK: 0,
@@ -45,6 +47,12 @@ export const EXIT = {
   HALTED: 4,
   /** `run` or `clear-halt` before `init`. */
   NOT_INITIALISED: 5,
+  /**
+   * `run` is not, or is no longer, the single writer: its writer lock was
+   * lost or could not be confirmed, or the checkpoint compare-and-set refused
+   * its group. It marked nothing; a restart waits for the lock and resumes.
+   */
+  NOT_WRITER: 6,
 } as const;
 
 export type StreamStart =
@@ -111,6 +119,19 @@ export interface CheckpointStore {
   clearHalt(clear: { reason: string; operator: string }): Promise<void>;
 }
 
+/**
+ * The single-writer lock (src/state/writer-lock.ts). Only `run` takes it,
+ * before it reads the checkpoint, and holds it until close().
+ */
+export interface WriterLockPort {
+  /** Resolves once this process holds the lock, waiting while another session holds it; `onWait` hears each such attempt. */
+  acquire(onWait: (attempt: number) => void): Promise<void>;
+  /** False once the lock is known lost. */
+  readonly held: boolean;
+  /** One confirmation on the lock's own session; rejects unless it still holds the lock. */
+  confirm(): Promise<void>;
+}
+
 export interface Ports<Batch, Group> {
   readonly store: CheckpointStore;
   preOpen(start: StreamStart, options?: { readonly resumeAt?: OplogTs | null }): Promise<PreOpenResult>;
@@ -120,7 +141,16 @@ export interface Ports<Batch, Group> {
    * batches. `open` is false when no group or split event is pending.
    */
   grouper(t0: OplogTs): { push(batch: Batch): readonly Group[]; readonly open?: boolean };
-  readonly applier: { apply(group: Group): Promise<unknown> };
+  readonly applier: {
+    apply(group: Group): Promise<unknown>;
+    /**
+     * Arms the single-writer fence at the checkpoint the run resumed from:
+     * each group then commits only on top of the checkpoint this process
+     * last saw, or fails with checkpoint-fenced (src/apply/applier.ts).
+     */
+    resumeFrom(token: Uint8Array | null): void;
+  };
+  readonly writerLock: WriterLockPort;
   /**
    * clear-halt only: opens the stream at `start`, applies the first closed
    * group above `t0` in a transaction that is always rolled back, and aborts
@@ -407,6 +437,12 @@ async function initOrRun<Batch, Group>(
   bounds: ArchiveBounds | null,
 ): Promise<number> {
   const { ports, out, err } = context;
+  // The lock comes before the first read: a process that reads the
+  // checkpoint and then waits would resume from a stale token.
+  if (config.command === "run") {
+    const refused = await takeWriterLock(context);
+    if (refused !== null) return refused;
+  }
   let batches = 0;
   let groups = 0;
   const rebuiltPages: RebuiltPages = new Map();
@@ -450,6 +486,7 @@ async function initOrRun<Batch, Group>(
       const code = safeCode(verdict.code);
       // Nothing has beaten yet; stopping first still keeps the rule in one place.
       stopHeartbeat(context);
+      if (!(await stillWriter(context, code, "pre-open check failed"))) return EXIT.NOT_WRITER;
       if (verdict.reseed) return await context.reseed(code, "pre-open check failed; opened no stream");
       await ports.store.markHalted(code, "pre-open");
       err(`pre-open check failed (${code}); marked HALTED and opened no stream`);
@@ -457,14 +494,24 @@ async function initOrRun<Batch, Group>(
       return EXIT.HALTED;
     }
 
+    // Every group from here commits only on top of the checkpoint this
+    // process read under the lock, then on top of its own last group.
+    ports.applier.resumeFrom(state.token);
     out(start.kind === "resume" ? "resuming from the stored token" : `starting at the archive start ${formatTs(start.startAt)}`);
     const grouper = ports.grouper(state.t0);
+    // An idle stream still yields a batch per getMore (about a second), so a
+    // lost lock is acted on within one batch even when nothing is written.
     for await (const batch of ports.stream(start)) {
+      ensureWriter(ports);
       batches += 1;
       const closed = grouper.push(batch);
       for (const group of closed) {
+        ensureWriter(ports);
         const outcome = await ports.applier.apply(group);
         groups += 1;
+        // Committed, but by a process that has since lost the lock: stop
+        // without the beat, so the dead-man hears only the lock holder.
+        ensureWriter(ports);
         // Committed: the checkpoint moved, so the bridge is healthy.
         beat(context);
         for (const ns of rebuiltOf(outcome)) pageRebuilt(context, rebuiltPages, ns);
@@ -480,10 +527,19 @@ async function initOrRun<Batch, Group>(
   } catch (error) {
     // No ping may follow a halt, so the dead-man stops before the mark.
     stopHeartbeat(context);
+    const progress = `after ${batches} batches; ${groups} groups applied`;
+    const notWriter = notWriterCode(error);
+    if (notWriter !== null) {
+      err(
+        `stopped (${notWriter}) ${progress}: ${NOT_WRITER_WHY[notWriter] ?? "this process is not the single writer"}; ` +
+          "the store was not marked; a restart waits for the writer lock and resumes from the stored checkpoint",
+      );
+      return EXIT.NOT_WRITER;
+    }
     const { code, kind, reseed } = classifyError(error);
     const ns = field(error, "ns");
     const where = typeof ns === "string" && NAMESPACE.test(ns) ? ns : null;
-    const progress = `after ${batches} batches; ${groups} groups applied`;
+    if (config.command === "run" && !(await stillWriter(context, code, `stopped ${progress}`))) return EXIT.NOT_WRITER;
     if (reseed) return await context.reseed(code, `the resume point is lost ${progress}`);
     try {
       await ports.store.markHalted(code, kind);
@@ -493,6 +549,84 @@ async function initOrRun<Batch, Group>(
     }
     await context.alert("halt", code, where);
     return EXIT.HALTED;
+  }
+}
+
+/** stderr reports the wait on the first attempt and then every 20th (about every 5 minutes at the 15 s cap). */
+const WAIT_REPORT_EVERY = 20;
+
+/**
+ * `run` only: takes the single-writer lock before anything is read. While
+ * another bridge session holds it, the lock waits with backoff (it never
+ * gives up: a Railway deploy overlap ends when the old process is killed, and
+ * its session with it). Returns null once held, or the exit code: 6 when the
+ * lock cannot be confirmed on its own session (a transaction pooler), 4 when
+ * the lock's connection fails (as a failed connect does; nothing marked).
+ */
+async function takeWriterLock<Batch, Group>(context: Context<Batch, Group>): Promise<number | null> {
+  const { ports, err } = context;
+  let waited = 0;
+  try {
+    await ports.writerLock.acquire((attempt) => {
+      waited = attempt;
+      if (attempt === 1 || attempt % WAIT_REPORT_EVERY === 0) {
+        err(
+          `waiting for the writer lock (attempt ${attempt}): another bridge session holds it; ` +
+            "nothing is read or applied until it is released",
+        );
+      }
+    });
+  } catch (error) {
+    if (field(error, "name") === "WriterLockError" && field(error, "code") === "writer-lock-unconfirmed") {
+      err(
+        "refusing to run (writer-lock-unconfirmed): the advisory lock was granted but pg_locks does not show it on the " +
+          "bridge's own session; SYNC_BRIDGE_PG_URL must be a direct connection, not a transaction pooler; " +
+          "no checkpoint was read or written",
+      );
+      return EXIT.NOT_WRITER;
+    }
+    err(`could not take the writer lock (${errorName(error)}); no checkpoint was read or written`);
+    return EXIT.HALTED;
+  }
+  if (waited > 0) err(`took the writer lock after ${waited} attempt${waited === 1 ? "" : "s"}`);
+  return null;
+}
+
+/** Throws writer-lock-lost once the lock is known lost; checked around every batch and apply. */
+function ensureWriter<Batch, Group>(ports: Ports<Batch, Group>): void {
+  if (!ports.writerLock.held) throw new WriterLockError("writer-lock-lost");
+}
+
+const NOT_WRITER_WHY: Readonly<Record<string, string>> = {
+  "writer-lock-lost": "this process no longer holds the writer lock",
+  [FENCED]: "another process moved the checkpoint since this one last read it",
+};
+
+/** The code of a failure that means this process is not the single writer, or null. */
+function notWriterCode(error: unknown): string | null {
+  const name = field(error, "name");
+  const code = field(error, "code");
+  if (name === "WriterLockError" && typeof code === "string" && CODE.test(code)) return code;
+  if (name === "HaltError" && code === FENCED) return FENCED;
+  return null;
+}
+
+/**
+ * `run` only, before any mark: confirms on the lock's own session that this
+ * process still holds the writer lock. One that lost it marks nothing,
+ * because the store is the next holder's; a real failure recurs there and
+ * the holder marks it.
+ */
+async function stillWriter<Batch, Group>(context: Context<Batch, Group>, code: string, why: string): Promise<boolean> {
+  try {
+    await context.ports.writerLock.confirm();
+    return true;
+  } catch {
+    context.err(
+      `${why} (${safeCode(code)}), but this process no longer holds the writer lock (writer-lock-lost); ` +
+        "the store was not marked; a restart waits for the writer lock and resumes from the stored checkpoint",
+    );
+    return false;
   }
 }
 

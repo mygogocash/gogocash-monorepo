@@ -15,6 +15,7 @@ import {
   type SqlQueryable,
   type SqlRows,
 } from "../../src/sql/client.ts";
+import { createWriterLock, sqlLockSession, type WriterLock } from "../../src/state/writer-lock.ts";
 
 const INT8 = 20;
 
@@ -43,6 +44,21 @@ async function run<Row extends Record<string, unknown>>(
   } catch (error) {
     throw sqlErrorOf(error);
   }
+}
+
+/**
+ * The bridge's writer lock over the PGlite database itself. PGlite has one
+ * session, which the store shares and which outlives every lock, so the lock
+ * is always granted here and close() leaves it to the session: these
+ * composers run the lock's code path (acquire, confirm, heartbeat), not
+ * contention, which test/single-writer.test.ts and the pg tier cover.
+ */
+export function pgliteWriterLock(db: PGlite): WriterLock {
+  const session = sqlLockSession(pgliteSqlClient(db), {
+    ended: new Promise<void>(() => undefined),
+    close: async () => undefined,
+  });
+  return createWriterLock(async () => session);
 }
 
 export function pgliteSqlClient(db: PGlite): SqlClient {

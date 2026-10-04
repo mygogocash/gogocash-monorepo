@@ -29,6 +29,7 @@ import { parseDomains, resolveDomain } from "../../../../packages/db/src/ddl/dom
 import {
   createApplier,
   HaltError,
+  type Applier,
   type ApplierHooks,
   type ApplyGroup,
   type SourceImageReader,
@@ -416,6 +417,43 @@ function recording(inner: SqlClient, log: Recorded[]): SqlClient {
           ) {
             const result = await tx.query<Row>(text, params);
             log.push({ text, rows: result.rows });
+            return result;
+          },
+        }),
+      ),
+  };
+}
+
+/**
+ * Arms an applier's single-writer fence (#3020, #3012) at `token`, the
+ * checkpoint its process resumed from (null before the first group).
+ */
+function fenceAt(applier: Applier, token: Uint8Array | null): Applier {
+  applier.resumeFrom(token);
+  return applier;
+}
+
+/**
+ * A SqlClient whose next apply transaction moves the checkpoint token right
+ * after the applier's place read, inside the same transaction: what a second
+ * writer that got past the row lock would leave for the checkpoint UPDATE.
+ */
+function tokenMovedAfterPlaceOnce(inner: SqlClient, moved: Uint8Array): SqlClient {
+  let armed = true;
+  return {
+    query: (text, params) => inner.query(text, params),
+    transaction: (fn) =>
+      inner.transaction((tx) =>
+        fn({
+          async query<Row extends Record<string, unknown>>(
+            text: string,
+            params?: Parameters<SqlQueryable["query"]>[1],
+          ) {
+            const result = await tx.query<Row>(text, params);
+            if (armed && /FOR UPDATE OF c\s*$/.test(text)) {
+              armed = false;
+              await tx.query("UPDATE sync.checkpoint SET resume_token = $1::bytea WHERE id = 1", [moved]);
+            }
             return result;
           },
         }),
@@ -1263,5 +1301,156 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
       assert.equal(error.ns, error.code === "group-regressed" ? null : NS);
     }
     assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
+  });
+  // ------------------------------------------------------------ single writer
+  // #3020, #3012: numReplicas 1 does not stop two bridges overlapping during a
+  // deploy. Each process arms its applier at the checkpoint it resumed from;
+  // a group commits only on top of the checkpoint its own process last saw.
+
+  withDb("two appliers resumed from the same checkpoint cannot both commit: the second is fenced and writes nothing", async (sql) => {
+    const first = fenceAt(applierFor(sql), null);
+    const second = fenceAt(applierFor(sql), null);
+    await first.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "first"))], [], [{ ns: NS, op: "insert", events: 1 }]));
+    const before = await appliedStateOf(sql);
+    await assert.rejects(
+      second.apply(groupOf(ct(11), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "second"))], [], [{ ns: NS, op: "insert", events: 1 }])),
+      isHalt("checkpoint-fenced", null),
+    );
+    assert.deepEqual(await appliedStateOf(sql), before);
+  });
+
+  withDb("a lagging writer cannot re-apply a group the other committed at the same clusterTime", async (sql) => {
+    // Distinct groups at one clusterTime (an expanded event closes its own
+    // group): the lagging writer's copy of g1 is neither the stored token nor
+    // older than the last group, so only the fence stops it counting twice
+    // and moving the checkpoint back.
+    const ahead = fenceAt(applierFor(sql), null);
+    const behind = fenceAt(applierFor(sql), null);
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "a"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const g2 = groupOf(ct(10), 2, [], [{ operationType: "createIndexes", ns: NS }]);
+    await ahead.apply(g1);
+    await ahead.apply(g2);
+    const before = await appliedStateOf(sql);
+    await assert.rejects(behind.apply(g1), isHalt("checkpoint-fenced", null));
+    assert.deepEqual(await appliedStateOf(sql), before);
+    assert.deepEqual(before.counts, [[NS, "insert", 1n]]);
+  });
+
+  withDb("two appliers racing on one checkpoint: exactly one commits, the other is fenced", async (sql) => {
+    const a = fenceAt(applierFor(sql), null);
+    const b = fenceAt(applierFor(sql), null);
+    const ga = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "a"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const gb = groupOf(ct(11), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "b"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const settled = await Promise.allSettled([a.apply(ga), b.apply(gb)]);
+    const won = settled.flatMap((result, k) => (result.status === "fulfilled" ? [k] : []));
+    const lost = settled.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
+    assert.equal(won.length, 1, "exactly one writer commits");
+    assert.equal(lost.length, 1);
+    isHalt("checkpoint-fenced", null)(lost[0]);
+    const history = await historyOf(sql);
+    assert.equal(history.length, 1);
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(won[0] === 0 ? 1 : 2));
+    assert.deepEqual(await streamCountsOf(sql), [[NS, "insert", 1n]]);
+  });
+
+  withDb("the checkpoint UPDATE is a compare-and-set: a token moved after the place check refuses the group", async (sql) => {
+    const applier = fenceAt(applierFor(tokenMovedAfterPlaceOnce(sql, tokenOf(99))), null);
+    await assert.rejects(
+      applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "x"))], [], [{ ns: NS, op: "insert", events: 1 }])),
+      isHalt("checkpoint-fenced", null),
+    );
+    // The whole transaction rolled back, the moved token with it.
+    assert.equal((await checkpointOf(sql)).resume_token, null);
+    assert.equal((await historyOf(sql)).length, 0);
+    assert.equal((await siweRowsOf(sql)).length, 0);
+    assert.equal((await rawDocsOf(sql)).length, 0);
+    assert.deepEqual(await streamCountsOf(sql), []);
+  });
+  withDb("an armed applier goes on across its own commits and a re-delivered group", async (sql) => {
+    const applier = fenceAt(applierFor(sql), null);
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))]);
+    const g2 = groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))]);
+    const g3 = groupOf(ct(30), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "g3"))]);
+    await applier.apply(g1);
+    await applier.apply(g2);
+    const again = await applier.apply(g2);
+    assert.equal(again.upserts, 0, "the same group again is a no-op, not a fence");
+    await applier.apply(g3);
+    assert.deepEqual((await historyOf(sql)).map((row) => row.token), [tokenOf(1), tokenOf(2), tokenOf(3)]);
+  });
+
+  withDb("a writer armed before another's commit takes that commit as the group it already has, then goes on after it", async (sql) => {
+    // The lock moved while a process committed: the new holder read the
+    // checkpoint first. Its stream from there delivers the same group, which
+    // is now the committed one, so the two never write over each other.
+    const old = fenceAt(applierFor(sql), null);
+    const holder = fenceAt(applierFor(sql), null);
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const g2 = groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    await old.apply(g1);
+    assert.equal((await holder.apply(g1)).upserts, 0);
+    await holder.apply(g2);
+    assert.deepEqual((await historyOf(sql)).map((row) => row.token), [tokenOf(1), tokenOf(2)]);
+    assert.deepEqual(await streamCountsOf(sql), [[NS, "insert", 2n]]);
+    // The old process is now behind the holder.
+    await assert.rejects(
+      old.apply(groupOf(ct(30), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "g3"))])),
+      isHalt("checkpoint-fenced", null),
+    );
+  });
+
+  withDb("the fence is checked before the regression: a writer that lost the race reports checkpoint-fenced, never group-regressed", async (sql) => {
+    // main() marks the store HALTED for group-regressed; a process that is
+    // not the writer must never do that to the holder's store.
+    const holder = fenceAt(applierFor(sql), null);
+    await holder.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))]));
+    const behind = fenceAt(applierFor(sql), tokenOf(1));
+    await holder.apply(groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))]));
+    await holder.apply(groupOf(ct(30), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "g3"))]));
+    const before = await appliedStateOf(sql);
+    // Older than the last group and from a stale checkpoint: both rules apply.
+    await assert.rejects(behind.apply(groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))])), isHalt("checkpoint-fenced", null));
+    assert.deepEqual(await appliedStateOf(sql), before);
+    // An unarmed applier (the clear-halt probe, rolled back anyway) still
+    // reports the regression.
+    await assert.rejects(applierFor(sql).apply(groupOf(ct(20), 4, [])), isHalt("group-regressed", null));
+  });
+
+  withDb("an ambiguous COMMIT that landed is no fence: the retry and a restarted process both take it as already applied", async (sql) => {
+    const applier = fenceAt(applierFor(ackLostOnce(sql)), null);
+    await applier.apply(KILL_GROUP_1).catch(() => undefined);
+    await assertOnlyGroupOne(sql);
+    // The same process retries: the landed group is the stored token.
+    assert.equal((await applier.apply(KILL_GROUP_1)).upserts, 0);
+    await applier.apply(KILL_GROUP_2);
+    await assertGroupTwoOnce(sql);
+
+    // A restart reads the stored token under the lock and arms there.
+    const restarted = fenceAt(applierFor(sql), tokenOf(2));
+    assert.equal((await restarted.apply(KILL_GROUP_2)).upserts, 0);
+    await restarted.apply(groupOf(ct(30), 3, [deleteOf(NS, ID_B)]));
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(3));
+  });
+  withDb("an armed applier after a checkpoint rewound by one row: the re-delivered last group is a no-op and the next group applies", async (sql) => {
+    // The #3018 rewind with the fence armed, as run arms it: at the rewound
+    // token it read. The last group is a duplicate through the history row,
+    // so this process has now seen the stored (rewound) token, not the
+    // group's, and the next group commits on top of it.
+    const first = applierFor(sql);
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const g2 = groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    await first.apply(g1);
+    await first.apply(g2);
+    await sql.query("UPDATE sync.checkpoint SET resume_token = $1::bytea WHERE id = 1", [tokenOf(1)]);
+
+    const restarted = fenceAt(applierFor(sql), tokenOf(1));
+    assert.equal((await restarted.apply(g2)).upserts, 0);
+    await restarted.apply(groupOf(ct(30), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "g3"))], [], [{ ns: NS, op: "update", events: 1 }]));
+    assert.deepEqual((await historyOf(sql)).map((row) => row.token), [tokenOf(1), tokenOf(2), tokenOf(3)]);
+    assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(3));
+    assert.deepEqual(await streamCountsOf(sql), [
+      [NS, "insert", 2n],
+      [NS, "update", 1n],
+    ]);
   });
 }

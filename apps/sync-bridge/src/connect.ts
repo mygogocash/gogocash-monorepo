@@ -1,13 +1,15 @@
 /**
  * Composes the real ports for main() (#3020): the MongoDB client, the Postgres
- * client, the checkpoint store, the capture modules and the applier.
+ * client, the single-writer lock, the checkpoint store, the capture modules
+ * and the applier.
  * bin/sync-bridge.ts passes the real factories; the tests pass fakes.
  *
  * The order keeps a failure from leaving a client open, which would keep the
  * process alive after main() reports its exit code: the transform registry is
- * built first, because it reads files only, then both clients are created,
- * and every step after that runs inside one try that closes both clients
- * before rethrowing.
+ * built first, because it reads files only, then the clients and the lock
+ * are created, and every step after that runs inside one try that closes all
+ * of them before rethrowing. The lock opens its own session only when `run`
+ * acquires it, and close() ends that session, which releases the lock.
  *
  * `init` applies the bridge's own schema (CREATE ... IF NOT EXISTS, then the
  * control columns) before the store is read; `run` and `clear-halt` never run
@@ -30,26 +32,29 @@ import type { BridgeConfig } from "./config.ts";
 import { classifyError, type ProbeResult, type StreamStart } from "./main.ts";
 import type { SqlClient } from "./sql/client.ts";
 import { applySyncSchema, createCheckpointStore, StoreError } from "./state/store.ts";
+import type { WriterLock } from "./state/writer-lock.ts";
 
 export interface Targets {
   /** Created, not yet connected. */
   readonly mongo: MongoClient;
   readonly sql: SqlClient & { end(): Promise<void> };
+  /** The single-writer lock on its own dedicated session, not yet acquired. */
+  readonly lock: WriterLock;
 }
 
 export interface ConnectParts {
   /** Reads the code contracts and builds the transform registry. */
   registry(): TransformRegistry;
-  /** Creates both clients without connecting either. */
+  /** Creates both clients and the lock without connecting any of them. */
   targets(config: BridgeConfig): Targets;
   now(): Date;
 }
 
 export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
   const registry = parts.registry();
-  const { mongo, sql } = parts.targets(config);
+  const { mongo, sql, lock } = parts.targets(config);
   const closeAll = async () => {
-    await Promise.allSettled([mongo.close(), sql.end()]);
+    await Promise.allSettled([mongo.close(), sql.end(), lock.close()]);
   };
   try {
     await mongo.connect();
@@ -63,6 +68,7 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
       stream: (start: StreamStart) => openChangeStream(db, start),
       grouper: (t0: OplogTs) => new Grouper({ t0 }),
       applier: createApplier({ sql, registry, images }),
+      writerLock: lock,
       probe: (start: StreamStart, t0: OplogTs) =>
         probeHalt({ sql, registry, images, stream: (from, options) => openChangeStream(db, from, options) }, start, t0),
       close: closeAll,

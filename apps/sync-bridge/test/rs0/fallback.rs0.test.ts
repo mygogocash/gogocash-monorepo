@@ -18,7 +18,7 @@ import { connectPorts } from "../../src/connect.ts";
 import { EXIT, main, type Alert, type Ports } from "../../src/main.ts";
 import { createCheckpointStore, snapshotSrcTs, tsToInt64 } from "../../src/state/store.ts";
 import { testRegistry } from "../support/applier-suite.ts";
-import { pgliteSqlClient } from "../support/pglite.ts";
+import { pgliteSqlClient, pgliteWriterLock } from "../support/pglite.ts";
 import { operationTimeOf, rs0Test, type Rs0 } from "./harness.ts";
 
 const ledgerCheck = (await import(new URL("../../../../scripts/check-migration-ledger.mjs", import.meta.url).href)) as {
@@ -107,6 +107,7 @@ function bridge(rs: Rs0, database: string, meta: string): Bridge {
               mongo: new MongoClient(target.mongo.uri, { serverSelectionTimeoutMS: 10_000 }),
               // PGlite outlives each run; the test closes it.
               sql: { ...sql, end: async () => undefined },
+              lock: pgliteWriterLock(pg),
             }),
             now: () => new Date(),
           });
@@ -144,6 +145,7 @@ function untilApplied(rs: Rs0, until: OplogTs): (ports: BridgePorts) => BridgePo
           if (compareTs(group.maxClusterTime, until) >= 0) done = true;
           return outcome;
         },
+        resumeFrom: (token) => ports.applier.resumeFrom(token),
       },
       stream: (start) =>
         (async function* () {
