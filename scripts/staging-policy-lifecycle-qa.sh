@@ -256,7 +256,10 @@ const mongoose = require('mongoose');
 const pending = (message) => { console.error(message); process.exitCode = 75; };
 const fail = (message) => { console.error(message); process.exitCode = 2; };
 (async () => {
-  await mongoose.connect(process.env.MONGO_URI, { autoIndex: false });
+  await mongoose.connect(process.env.MONGO_URI, {
+    autoIndex: false,
+    appName: 'gogocash-script-staging-policy-lifecycle-qa',
+  });
   const db = mongoose.connection.db;
   const commands = db.collection('policy_lifecycle_commands');
   const categories = db.collection('categories');

@@ -48,6 +48,7 @@ import {
   SupportRetentionService,
   type SupportRetentionSweepOptions,
 } from '../src/support-inbox/support-retention.service';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type SupportRetentionSweepCliOptions = { apply: boolean };
 
@@ -93,7 +94,10 @@ async function main() {
   log(
     options.apply ? 'mode: APPLY (deletes)' : 'mode: DRY RUN (writes nothing)',
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('support-retention-sweep'),
+  );
 
   const service = new SupportRetentionService(
     modelFor(SupportThread.name, SupportThreadSchema) as never,

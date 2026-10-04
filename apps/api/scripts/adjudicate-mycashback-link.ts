@@ -49,6 +49,7 @@ import {
 } from '../src/user/mycashback-adjudication-observations';
 import { maskTail } from '../src/user/mycashback-backfill-claims';
 import { sumMyCashbackThb } from '../src/user/mycashback-link-gaps';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const TAG = '[adjudicate-mycashback-link]';
 const OBJECT_ID = MYCASHBACK_OBJECT_ID;
@@ -98,7 +99,10 @@ async function main(): Promise<void> {
   }
 
   console.log(`${TAG} connecting (${apply ? 'APPLY' : 'DRY RUN'})…`);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('adjudicate-mycashback-link'),
+  );
 
   const UserModel = (mongoose.models[User.name] ??
     mongoose.model(User.name, UserSchema)) as Model<User>;

@@ -29,6 +29,7 @@ import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { countriesToIso2Tokens } from '../src/utils/country';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export const UNTAGGED_FILTER = {
   $or: [
@@ -73,7 +74,10 @@ async function main() {
   console.log(
     `[backfill-offer-countries] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-offer-countries-thailand'),
+  );
 
   const OfferModel = (mongoose.models[Offer.name] ??
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;

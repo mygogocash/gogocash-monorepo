@@ -14,6 +14,7 @@ import {
   migrateDeeplinkOwnerOfferMerchantIndex,
   type DeeplinkIdentityIndexDatabase,
 } from '../src/involve/deeplink-identity-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -56,7 +57,10 @@ async function main() {
     );
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-deeplink-owner-offer-merchant-index'),
+  );
   await client.connect();
   try {
     const database = client.db();

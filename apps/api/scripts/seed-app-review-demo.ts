@@ -47,6 +47,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../src/withdraw/schemas/conversion.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Stamped on every document this script creates, so it is greppable and reversible. */
 const DEMO_MARKER = 'app-review-demo';
@@ -214,7 +215,10 @@ async function main(): Promise<void> {
     throw new Error('MONGO_URI is required');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-app-review-demo'),
+  );
   const UserModel = (mongoose.models[User.name] ||
     mongoose.model(User.name, UserSchema)) as Model<User>;
   const ConversionModel = (mongoose.models[Conversion.name] ||

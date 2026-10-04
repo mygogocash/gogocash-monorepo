@@ -6063,7 +6063,8 @@ test('legacy MyCashback maintenance writers abort before connecting in apply mod
     const guardIndex = source.indexOf(
       'assertMyCashbackAccountLinkingEnabled();',
     );
-    const connectIndex = source.indexOf('await mongoose.connect(mongoUri);');
+    // The connect call carries the script's appName option (#3015 step 2).
+    const connectIndex = source.search(/await mongoose\.connect\(\s*mongoUri\b/);
 
     assert.ok(guardIndex >= 0, `${file} must retain the source-owned write gate`);
     assert.ok(

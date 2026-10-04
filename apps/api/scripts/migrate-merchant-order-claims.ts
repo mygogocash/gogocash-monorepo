@@ -11,6 +11,7 @@ import {
   type MerchantOrderClaimMigrationDatabase,
   migrateMerchantOrderClaims,
 } from '../src/quest-task-engine/merchant-order-claim.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -42,7 +43,10 @@ async function main() {
     throw new Error(`Apply requires --confirm-target=${target}.`);
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-merchant-order-claims'),
+  );
   await client.connect();
   try {
     const report = await migrateMerchantOrderClaims(

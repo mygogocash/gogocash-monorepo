@@ -21,6 +21,7 @@
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
@@ -33,7 +34,10 @@ async function main() {
   console.log(
     `[backfill-offer-source] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-offer-source'),
+  );
 
   const OfferModel = (mongoose.models[Offer.name] ??
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;

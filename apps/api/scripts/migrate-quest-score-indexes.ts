@@ -27,6 +27,7 @@ import {
   QUEST_PROVISIONAL_SCORE_REQUIRED_INDEXES,
   QuestProvisionalScoreObservedIndex,
 } from '../src/quest-provisional-score/quest-provisional-score.indexes';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const TAG = '[migrate-quest-score-indexes]';
 /** Mongo's "collection does not exist" — expected on a first run, not an error. */
@@ -42,7 +43,10 @@ async function main(): Promise<void> {
   }
 
   console.log(`${TAG} connecting (${apply ? 'APPLY' : 'DRY RUN'})…`);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-quest-score-indexes'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     console.error(`${TAG} no database handle. Aborting.`);

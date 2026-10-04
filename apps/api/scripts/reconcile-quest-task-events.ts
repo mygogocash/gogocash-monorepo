@@ -1,5 +1,4 @@
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from 'src/app.module';
 import { QuestReconciliationService } from 'src/quest-task-engine/quest-reconciliation.service';
 
 function positiveInteger(name: string, fallback: number): number {
@@ -21,6 +20,12 @@ async function main() {
   }
   const limit = positiveInteger('limit', 500);
   const quarantineLimit = positiveInteger('quarantine-limit', 100);
+  // AppModule's MongooseModule.forRoot reads MONGO_APP_NAME when app.module is
+  // first loaded, so name this script's connection before requiring it (#3015).
+  process.env.MONGO_APP_NAME = 'gogocash-script-reconcile-quest-task-events';
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded after the line above
+  const { AppModule } =
+    require('src/app.module') as typeof import('src/app.module');
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn', 'log'],
   });

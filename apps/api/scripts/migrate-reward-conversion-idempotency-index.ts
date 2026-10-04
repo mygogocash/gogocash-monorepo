@@ -14,6 +14,7 @@ import {
   type RewardIdempotencyIndexDatabase,
 } from '../src/withdraw/reward-conversion-idempotency-index.migration';
 import { REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY_FLAG } from '../src/withdraw/schemas/conversion.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -55,7 +56,10 @@ async function main() {
     throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-reward-conversion-idempotency-index'),
+  );
   await client.connect();
   try {
     const database = client.db();

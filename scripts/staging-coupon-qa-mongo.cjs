@@ -162,6 +162,7 @@ function fixtureDocuments(state, now = new Date()) {
 async function withDatabase(mongoUri, action) {
   const client = new MongoClient(mongoUri, {
     serverSelectionTimeoutMS: 15_000,
+    appName: "gogocash-script-staging-coupon-qa-mongo",
   });
   try {
     await client.connect();

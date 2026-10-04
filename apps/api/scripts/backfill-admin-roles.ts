@@ -22,6 +22,7 @@ import {
   type AdminRoleBackfillCollection,
 } from '../src/admin/user-admin/admin-role-backfill.migration';
 import { USER_ADMIN_COLLECTION } from '../src/admin/user-admin/schemas/user-admin.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 async function main() {
   const apply = process.argv.includes('--apply');
@@ -34,7 +35,10 @@ async function main() {
   console.log(
     `[backfill-admin-roles] connecting (${apply ? 'APPLY' : 'DRY RUN'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-admin-roles'),
+  );
 
   try {
     const db = mongoose.connection.db;

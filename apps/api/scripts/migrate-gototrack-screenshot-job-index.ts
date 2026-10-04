@@ -34,6 +34,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 export const SCREENSHOT_JOB_COLLECTION = 'gogosense_screenshot_jobs';
 export const TTL_INDEX_NAME = 'ttl_gototrack_screenshot_job';
@@ -92,7 +93,10 @@ async function main() {
     throw new Error('MONGO_URI is not set');
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('migrate-gototrack-screenshot-job-index'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     throw new Error('mongoose connected without a database handle');

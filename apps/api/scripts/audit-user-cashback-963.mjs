@@ -420,7 +420,10 @@ async function main() {
     process.exit(1);
   }
 
-  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 20_000 });
+  const client = new MongoClient(uri, {
+    serverSelectionTimeoutMS: 20_000,
+    appName: 'gogocash-script-audit-user-cashback-963',
+  });
   await client.connect();
   try {
     const dbName = (() => {

@@ -34,6 +34,7 @@ import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
 import { parseDecisionSheet } from '../src/withdraw/legacy-mycashback-companion-decisions';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -66,7 +67,10 @@ async function main() {
     process.exit(1);
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('reconcile-legacy-mycashback-companions'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     console.error('No database handle after connect. Aborting.');

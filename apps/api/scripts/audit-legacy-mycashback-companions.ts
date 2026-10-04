@@ -39,6 +39,7 @@ import {
   resolveLinkedMyCashbackIds,
   type MyCashbackLinkableUser,
 } from '../src/user/mycashback-link';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Companion rows are exactly those carrying a non-empty `mycashback_id`. */
 const COMPANION_FILTER = {
@@ -91,7 +92,10 @@ async function main() {
   const asJson = process.argv.includes('--json');
   const asCsv = process.argv.includes('--csv');
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('audit-legacy-mycashback-companions'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     console.error('No database handle after connect. Aborting.');

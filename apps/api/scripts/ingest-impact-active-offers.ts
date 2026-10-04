@@ -22,6 +22,7 @@ import {
   type ImpactOfferSeedDoc,
 } from '../src/impact/impact-offer-seed';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
 const CSV_PATH = resolve(
@@ -140,7 +141,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('ingest-impact-active-offers'),
+  );
   const OfferModel = (mongoose.models[Offer.name] ??
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;
   try {

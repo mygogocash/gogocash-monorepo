@@ -27,6 +27,7 @@ import {
   migrateMoneyCollectionIndexes,
   type MoneyCollectionIndexDatabase,
 } from '../src/withdraw/schemas/money-collection-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -69,7 +70,10 @@ async function main() {
     throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-money-collection-indexes'),
+  );
   await client.connect();
   try {
     const database = client.db();

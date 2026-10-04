@@ -12,6 +12,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 const COLLECTION = 'landingrailconfigs';
 const OLD_INDEX_KEY = { railId: 1 } as const;
@@ -23,7 +24,10 @@ async function main() {
     console.error('MONGO_URI is not set. Aborting.');
     process.exit(1);
   }
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-landing-rail-market-index'),
+  );
   const dbName = mongoose.connection.name;
   const collection = mongoose.connection.db!.collection(COLLECTION);
   console.log(`[landing-rail-index] db=${dbName}`);

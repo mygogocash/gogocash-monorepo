@@ -56,6 +56,7 @@ import {
   maskQuarantineRef,
   type QuarantineEvidenceBucket,
 } from '../src/involve/quarantine-evidence';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const QUARANTINE_STATUS = 'quarantined';
 const FLAG_REASON = 'unmatched_attribution';
@@ -72,7 +73,10 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('review-quarantined-attribution'),
+  );
   try {
     const db = mongoose.connection.db;
     const conversions = db.collection('conversions');
