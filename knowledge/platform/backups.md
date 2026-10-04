@@ -74,6 +74,9 @@ What exists in the repository (synthetic and repo-only):
 - `scripts/pg-backup/`: the producer and verifier scripts, the value-free
   manifest and their fake-tool tests. The runbook is
   [scripts/pg-backup/README.md](../../scripts/pg-backup/README.md).
+- `scripts/pg-backup/Dockerfile`: the placement-neutral producer image
+  (non-root, aws-cli 2.22.35, configured only by environment). Only the round
+  trip builds it, and it is never pushed.
 - `pg-backup-roundtrip.yml`: a synthetic dump and restore round trip on two
   digest-pinned `postgres:17` containers, run on PRs that touch the scripts.
 - `pg-restore-drill.yml`: a read-only restore drill. It runs on manual dispatch

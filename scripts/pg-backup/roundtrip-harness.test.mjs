@@ -1,15 +1,17 @@
-// Contract for scripts/pg-backup/synthetic-roundtrip.sh (issue #3023, slice S4).
+// Contract for scripts/pg-backup/synthetic-roundtrip.sh (issue #3023, slices
+// S4 and S6a).
 //
 // The real round trip needs Linux and a Docker daemon, and runs only in
 // pg-backup-roundtrip.yml. This harness runs the real script against fake
 // docker, openssl, timeout and uname on PATH, so its own safety invariants are
-// pinned on every machine: the source network is --internal, the target and
-// the help container have no network, nothing is published, every password
-// reaches a container only as --env NAME, the producer is bounded, and the
-// EXIT trap removes every pgrt-<run id>-* container with its volumes and the
-// network. It also checks that the script's assertions (exact keys, the
-// concurrent-write proof, N1 to N3) fail when the fakes misbehave. No Docker,
-// no Postgres, no network.
+// pinned on every machine: the source network is --internal, the target, the
+// help and the image smoke container have no network, nothing is published,
+// every password reaches a container only as --env NAME, the producer runs
+// from PRODUCER_IMAGE through its baked entrypoint and is bounded, and the EXIT
+// trap removes every pgrt-<run id>-* container with its volumes and the
+// network. It also checks that the script's assertions (the image checks,
+// exact keys, the concurrent-write proof, N1 to N3) fail when the fakes
+// misbehave. No Docker, no Postgres, no network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +25,9 @@ const SCRIPT = resolve(dir, "synthetic-roundtrip.sh");
 
 const DIGEST = "d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f";
 const PG_IMAGE = `postgres:17.11@sha256:${DIGEST}`;
+// A local tag, as pg-backup-roundtrip.yml builds it; never pushed anywhere.
+const PRODUCER_IMAGE = "pgrt-producer:harness-1";
+const INSPECT_FORMAT = "{{.Config.User}}|{{json .Config.Entrypoint}}|{{json .Config.Cmd}}";
 const RUN_ID = "harness-1";
 const PREFIX = `pgrt-${RUN_ID}`;
 // Every value the fake openssl hands out contains this, so a test can prove
@@ -57,13 +62,14 @@ printf 'timeout %s %s\\n' "$1" "$2" >> "$FAKE_LOG"
 shift
 exec "$@"
 `,
-  // One log line per call: docker and every argument in brackets. run and
-  // exec refuse an --env NAME whose variable is unset (docker would forward
-  // nothing) and any option the script is not known to use.
+  // One log line per call: docker and every argument in brackets, with any
+  // newline inside an argument logged as a space. run and exec refuse an
+  // --env NAME whose variable is unset (docker would forward nothing) and any
+  // option the script is not known to use.
   docker: `#!/usr/bin/env bash
 set -euo pipefail
 line=docker
-for a in "$@"; do line="$line [$a]"; done
+for a in "$@"; do line="$line [\${a//$'\\n'/ }]"; done
 printf '%s\\n' "$line" >> "$FAKE_LOG"
 sub="$1"
 shift
@@ -82,9 +88,16 @@ host_path() {
   local volume="$1"
   printf '%s' "\${volume%%:*}"
 }
+sha_of() {
+  { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1
+}
 case "$sub" in
   network | rm) exit 0 ;;
   ps) printf '%s\\n' fake-container-1 fake-container-2; exit 0 ;;
+  image)
+    [ "$1" = inspect ] || { printf 'fake docker: unexpected image command %s\\n' "$1" >&2; exit 2; }
+    printf '%s|%s|%s\\n' "$FAKE_RT_IMAGE_USER" "$FAKE_RT_IMAGE_ENTRYPOINT" "$FAKE_RT_IMAGE_CMD"
+    ;;
   run)
     name='' r2='' work=''
     while [ $# -gt 0 ]; do
@@ -129,6 +142,21 @@ case "$sub" in
         printf '[pg-backup] done\\n'
         ;;
       *-help) printf '  --exclude-extension=PATTERN  do NOT dump the specified extension(s)\\n' ;;
+      *-smoke)
+        # What the image reports about itself; the hashes are of this
+        # checkout unless the test asks for a stale image.
+        printf 'aws=%s\\n' "$FAKE_RT_SMOKE_AWS"
+        printf 'pg_dump=%s\\n' "$FAKE_RT_SMOKE_PG_DUMP"
+        printf 'timeout=%s\\n' "$FAKE_RT_SMOKE_TIMEOUT"
+        printf 'uid=%s\\n' "$FAKE_RT_SMOKE_UID"
+        printf 'ca=%s\\n' "$FAKE_RT_SMOKE_CA"
+        if [ "\${FAKE_RT_SMOKE_STALE:-0}" = 1 ]; then
+          printf 'script_sha256=%064d\\n' 0
+        else
+          printf 'script_sha256=%s\\n' "$(sha_of "$FAKE_PGB_DIR/pg-r2-backup.sh")"
+        fi
+        printf 'manifest_sha256=%s\\n' "$(sha_of "$FAKE_PGB_DIR/manifest.sql")"
+        ;;
       *-target) printf '%s' "$work" > "$FAKE_STATE/target-work"; printf 'fake-target-id\\n' ;;
       *) printf 'fake-container-id\\n' ;;
     esac
@@ -219,7 +247,17 @@ function runRoundTrip(t, { env = {} } = {}) {
     TMPDIR: tmp,
     FAKE_LOG: callLog,
     FAKE_STATE: state,
+    FAKE_PGB_DIR: dir,
+    FAKE_RT_IMAGE_USER: "10001:10001",
+    FAKE_RT_IMAGE_ENTRYPOINT: '["/opt/pg-backup/pg-r2-backup.sh"]',
+    FAKE_RT_IMAGE_CMD: "[]",
+    FAKE_RT_SMOKE_AWS: "aws-cli/2.22.35 Python/3.12.6 Linux/6.8.0-1000 exe/x86_64.debian.13",
+    FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 17.11 (Debian 17.11-1.pgdg13+2)",
+    FAKE_RT_SMOKE_TIMEOUT: "/usr/bin/timeout",
+    FAKE_RT_SMOKE_UID: "10001",
+    FAKE_RT_SMOKE_CA: "ok",
     PG_IMAGE,
+    PRODUCER_IMAGE,
     PGRT_RUN_ID: RUN_ID,
     PGRT_SUMMARY_FILE: summary,
     ...env,
@@ -274,6 +312,7 @@ test("synthetic-roundtrip.sh > a full fake run passes every check and keeps the 
   const run = runRoundTrip(t);
   assert.equal(run.status, 0, run.output);
   for (const line of [
+    /^PASS producer image: user 10001:10001, aws-cli\/2\.22\.35, pg_dump 17\.11, timeout\(1\), CA bundle; the baked pg-r2-backup\.sh and manifest\.sql match this checkout$/m,
     /^PASS producer: exit 0; primary holds exactly the 3 final keys/m,
     /^PASS dead-man: exactly 1 ping, after both copies$/m,
     /^PASS concurrent writes: public\.hot_writes manifest_rows=20 source_rows_after=30$/m,
@@ -296,17 +335,46 @@ test("synthetic-roundtrip.sh > a full fake run passes every check and keeps the 
     assert.ok(line, `no docker run for ${suffix}`);
     assert.deepEqual(flagValues(run, line, "--network"), [`${PREFIX}-net`], `${suffix} joins only the internal network`);
   }
-  for (const suffix of ["target", "help"]) {
+  for (const suffix of ["target", "help", "smoke"]) {
     assert.deepEqual(flagValues(run, run.runOf(suffix), "--network"), ["none"], `${suffix} runs with --network none`);
   }
   const runs = run.docker.filter((line) => line.startsWith("docker [run]"));
-  assert.equal(runs.length, 5, runs.join("\n"));
+  assert.equal(runs.length, 6, runs.join("\n"));
   for (const line of runs) {
     for (const flag of ["-p", "-P", "--publish", "--publish-all", "--privileged", "--network=host", "host"]) {
       assert.ok(!run.args(line).includes(flag), `docker run must not use ${flag}: ${line}`);
     }
     assert.ok(flagValues(run, line, "--name")[0].startsWith(`${PREFIX}-`), `every container is named ${PREFIX}-*`);
-    assert.ok(run.args(line).includes(PG_IMAGE), "every container runs the digest-pinned image");
+  }
+  // The databases and the writer run the digest-pinned postgres image; the
+  // producer, its pg_dump --help and the image smoke run PRODUCER_IMAGE.
+  for (const [suffix, image] of [
+    ["source", PG_IMAGE],
+    ["writer", PG_IMAGE],
+    ["target", PG_IMAGE],
+    ["producer", PRODUCER_IMAGE],
+    ["help", PRODUCER_IMAGE],
+    ["smoke", PRODUCER_IMAGE],
+  ]) {
+    const list = run.args(run.runOf(suffix));
+    const other = image === PG_IMAGE ? PRODUCER_IMAGE : PG_IMAGE;
+    assert.equal(list.filter((value) => value === image).length, 1, `${suffix} runs ${image}`);
+    assert.ok(!list.includes(other), `${suffix} must not run ${other}`);
+  }
+
+  // The image is checked before any database container starts: one value-free
+  // inspect, then a smoke container as the image's own USER, with no
+  // environment and no mount.
+  const inspect = `docker [image] [inspect] [--format] [${INSPECT_FORMAT}] [${PRODUCER_IMAGE}]`;
+  assert.equal(run.docker.filter((line) => line.startsWith("docker [image]")).length, 1);
+  const smoke = run.runOf("smoke");
+  const network = run.docker.findIndex((line) => line.startsWith("docker [network] [create]"));
+  assert.ok(run.docker.indexOf(inspect) !== -1, run.docker.join("\n"));
+  assert.ok(run.docker.indexOf(inspect) < run.docker.indexOf(smoke), "inspect, then smoke");
+  assert.ok(run.docker.indexOf(smoke) < network, "the image checks run before the network and the databases");
+  assert.deepEqual(flagValues(run, smoke, "--entrypoint"), ["/bin/sh"]);
+  for (const flag of ["--user", "--env", "--volume"]) {
+    assert.deepEqual(flagValues(run, smoke, flag), [], `the smoke container takes no ${flag}`);
   }
 
   // Secrets: generated by openssl rand, forwarded only as --env NAME.
@@ -337,11 +405,23 @@ test("synthetic-roundtrip.sh > a full fake run passes every check and keeps the 
   const seed = run.docker.find((line) => line.startsWith("docker [exec] [-i]"));
   assert.deepEqual(flagValues(run, seed, "--env"), ["PGRT_BACKUP_RO_PASSWORD"], "the seed gets the backup_ro password by name");
 
-  // The producer runs the unmodified script, read-only, under a bound.
-  const producerIndex = run.calls.findIndex((line) => line === run.runOf("producer"));
+  // The producer is the script baked into PRODUCER_IMAGE, run through the
+  // image's own entrypoint with no argument, under a bound. Nothing replaces
+  // the entrypoint and no script directory is mounted into it. It runs as the
+  // host uid, so the host can read and remove what the fake R2 wrote.
+  const producer = run.runOf("producer");
+  const producerIndex = run.calls.findIndex((line) => line === producer);
   assert.equal(run.calls[producerIndex - 1], "timeout 600 docker");
-  assert.ok(run.args(run.runOf("producer")).includes(`/pgb/pg-r2-backup.sh`));
-  assert.ok(flagValues(run, run.runOf("producer"), "--volume").some((v) => v.endsWith(":/pgb:ro")));
+  assert.equal(run.args(producer).at(-1), PRODUCER_IMAGE, "the image is the last argument: no command, no script path");
+  assert.deepEqual(flagValues(run, producer, "--entrypoint"), [], "the producer keeps the baked entrypoint");
+  assert.ok(!producer.includes("pg-r2-backup.sh"), "no script path reaches the producer's docker run");
+  assert.deepEqual(
+    flagValues(run, producer, "--volume").map((volume) => volume.split(":").slice(1).join(":")),
+    ["/pgrt-fakebin:ro", "/pgrt-ca:ro", "/r2"],
+    "only the fake tools, the throwaway CA and the fake R2 are mounted",
+  );
+  assert.equal(flagValues(run, producer, "--user").length, 1);
+  assert.ok(flagValues(run, producer, "--env").some((value) => value.startsWith("PATH=/pgrt-fakebin:")));
 
   // The verifier runs with --require-rows and a summary, once per case.
   const verifies = run.docker.filter((line) => line.includes("[/pgb/pg-restore-verify.sh]"));
@@ -354,8 +434,36 @@ test("synthetic-roundtrip.sh > a full fake run passes every check and keeps the 
   }
 
   assert.match(run.summaryText, /^### PG backup synthetic round trip$/m);
-  assert.equal(run.summaryText.split("\n").filter((line) => line.startsWith("- PASS ")).length, 8);
+  assert.equal(run.summaryText.split("\n").filter((line) => line.startsWith("- PASS ")).length, 9);
   assertCleanedUp(run);
+});
+
+test("synthetic-roundtrip.sh > PRODUCER_IMAGE must be a local pgrt-producer tag or an image id", (t) => {
+  for (const image of [
+    undefined,
+    "",
+    "pgrt-producer",
+    "pgrt-producer:",
+    "pgrt-producer:Upper",
+    "pgrt-producer:-lead",
+    "pgrt-producer:a;b",
+    "ghcr.io/mygogocash/pgrt-producer:x",
+    "pgrt-producer@sha256:" + DIGEST,
+    PG_IMAGE,
+    `sha256:${DIGEST.slice(1)}`,
+    `sha256:${DIGEST.toUpperCase()}`,
+  ]) {
+    const run = runRoundTrip(t, { env: { PRODUCER_IMAGE: image } });
+    assert.equal(run.status, 1, `${image}: ${run.output}`);
+    assert.match(
+      run.stderr,
+      /^FAIL PRODUCER_IMAGE must be a local pgrt-producer:<tag> or an image id sha256:<64 lowercase hex>$/m,
+    );
+    assert.deepEqual(run.docker, [], `${image}: no docker call before PRODUCER_IMAGE is checked`);
+  }
+  const byId = runRoundTrip(t, { env: { PRODUCER_IMAGE: `sha256:${DIGEST}` } });
+  assert.equal(byId.status, 0, byId.output);
+  assert.equal(byId.args(byId.runOf("producer")).at(-1), `sha256:${DIGEST}`);
 });
 
 test("synthetic-roundtrip.sh > PG_IMAGE must be postgres:17.N pinned by a lowercase sha256 digest", (t) => {
@@ -416,6 +524,55 @@ for (const [name, env, message] of [
     assert.equal(run.status, 1, run.output);
     assert.match(run.stderr, message);
     assert.doesNotMatch(run.stdout, /all synthetic round-trip checks passed/);
+    assert.match(run.summaryText, /^- FAIL /m);
+    assertCleanedUp(run);
+  });
+}
+
+// A wrong or stale producer image fails in seconds, before the network or any
+// database container exists, and the run still cleans up.
+for (const [name, env, message] of [
+  ["an image that runs as root", { FAKE_RT_IMAGE_USER: "0" }, /^FAIL PRODUCER_IMAGE must run as a dedicated non-root USER, not '0'$/m],
+  ["an image with no USER", { FAKE_RT_IMAGE_USER: "" }, /^FAIL PRODUCER_IMAGE must run as a dedicated non-root USER, not ''$/m],
+  ["an image that runs as postgres", { FAKE_RT_IMAGE_USER: "postgres" }, /^FAIL PRODUCER_IMAGE must run as a dedicated non-root USER, not 'postgres'$/m],
+  [
+    "an image that keeps the postgres entrypoint",
+    { FAKE_RT_IMAGE_ENTRYPOINT: '["docker-entrypoint.sh"]' },
+    /^FAIL PRODUCER_IMAGE entrypoint is not \["\/opt\/pg-backup\/pg-r2-backup\.sh"\]$/m,
+  ],
+  ["an image with a default command", { FAKE_RT_IMAGE_CMD: '["postgres"]' }, /^FAIL PRODUCER_IMAGE must have an empty CMD$/m],
+  [
+    "aws-cli 2.23 or later",
+    { FAKE_RT_SMOKE_AWS: "aws-cli/2.23.0 Python/3.12.6 Linux/6.8.0 exe/x86_64.debian.13" },
+    /^FAIL PRODUCER_IMAGE aws-cli is not the Dockerfile pin 2\.22\.35$/m,
+  ],
+  ["no aws-cli", { FAKE_RT_SMOKE_AWS: "sh: 1: aws: not found" }, /^FAIL PRODUCER_IMAGE aws-cli is not the Dockerfile pin 2\.22\.35$/m],
+  [
+    "a pg_dump minor other than PG_IMAGE's",
+    { FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 17.10 (Debian 17.10-1.pgdg13+1)" },
+    /^FAIL PRODUCER_IMAGE pg_dump is not PostgreSQL 17\.11, the PG_IMAGE minor$/m,
+  ],
+  [
+    "a pg_dump whose minor only starts like PG_IMAGE's",
+    { FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 17.110" },
+    /^FAIL PRODUCER_IMAGE pg_dump is not PostgreSQL 17\.11, the PG_IMAGE minor$/m,
+  ],
+  ["no timeout(1)", { FAKE_RT_SMOKE_TIMEOUT: "" }, /^FAIL PRODUCER_IMAGE has no timeout\(1\), so the dump and manifest bounds would not apply$/m],
+  ["a smoke container that runs as uid 0", { FAKE_RT_SMOKE_UID: "0" }, /^FAIL PRODUCER_IMAGE smoke ran as uid '0', not a non-root uid$/m],
+  ["no CA bundle", { FAKE_RT_SMOKE_CA: "missing" }, /^FAIL PRODUCER_IMAGE has no CA bundle at \/etc\/ssl\/certs\/ca-certificates\.crt$/m],
+  [
+    "a baked script that differs from the checkout",
+    { FAKE_RT_SMOKE_STALE: "1" },
+    /^FAIL the pg-r2-backup\.sh baked into PRODUCER_IMAGE differs from this checkout; rebuild the image$/m,
+  ],
+]) {
+  test(`synthetic-roundtrip.sh > fails on ${name} before any database container, and still cleans up`, (t) => {
+    const run = runRoundTrip(t, { env });
+    assert.equal(run.status, 1, run.output);
+    assert.match(run.stderr, message);
+    assert.doesNotMatch(run.stdout, /^PASS producer image/m);
+    assert.equal(run.runOf("source"), undefined, "no database container starts");
+    assert.ok(!run.docker.some((line) => line.startsWith("docker [network] [create]")), "no network is created");
     assert.match(run.summaryText, /^- FAIL /m);
     assertCleanedUp(run);
   });
