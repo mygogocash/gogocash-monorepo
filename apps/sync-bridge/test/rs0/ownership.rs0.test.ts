@@ -15,7 +15,7 @@ import { BSON, type Db, type Document } from "mongodb";
 
 import { compareTs, type OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 import { createApplier, type ApplyGroup } from "../../src/apply/applier.ts";
-import { pauseForward } from "../../src/apply/ownership.ts";
+import { pauseForward, tokenClusterTime } from "../../src/apply/ownership.ts";
 import { decodeEvent } from "../../src/capture/decode.ts";
 import { changeEventOf, type BridgeChange } from "../../src/capture/fold.ts";
 import { Grouper } from "../../src/capture/grouper.ts";
@@ -220,6 +220,11 @@ rs0Test("after a flip back at T_rb (the bridge's checkpoint), only later events 
     // Rollback step 3: T_rb is recorded once the last mirror write is applied.
     const tRb = (await checkpointOf(bridge.sql)).resume_token;
     assert.ok(tRb !== null);
+    const history = await bridge.sql.query<{ ct: bigint }>(
+      "SELECT group_max_cluster_time AS ct FROM sync.checkpoint_history WHERE resume_token = $1::bytea",
+      [tRb],
+    );
+    assert.equal(tokenClusterTime(tRb), BigInt(history.rows[0]!.ct), "a server token carries its group's clusterTime");
     await setOwner(bridge.sql, "status", "mongo", tRb, bridge.ns);
     await coll.updateOne(filter, { $set: { status: "after" } });
     await bridge.sync();

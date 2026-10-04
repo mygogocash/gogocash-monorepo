@@ -543,7 +543,7 @@ export function createApplier(deps: {
           const owned =
             owner === null || group.results.length === 0
               ? null
-              : await owner.read(tx, [...new Set(group.results.map((result) => result.ns))]);
+              : await owner.read(tx, [...new Set(group.results.map((result) => result.ns))], clusterTime);
 
           const counts = { upsert: 0, delete: 0, excluded: 0, frozen: 0 };
           const rebuilt = new Set<string>();

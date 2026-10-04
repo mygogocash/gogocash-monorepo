@@ -14,8 +14,11 @@
 //   or before T_rb is applied and none after it is lost, whatever the restart
 //   point (rollback step 8, "never resume a pre-flip token"). The rollback
 //   sets T_rb to a token the bridge commits (its checkpoint once the last
-//   mirror write is applied); a token it never commits withholds the group
-//   for good, which errs towards applying nothing.
+//   mirror write is applied). A T_rb that is no group's token (an event's
+//   inside a group, say) would withhold the group for good, so a group later
+//   than T_rb's clusterTime while T_rb is uncommitted halts
+//   (ownership-since-token-missed). A token without a readable clusterTime
+//   (not a server token) cannot be placed and stays withheld.
 // - sync.forward_pause (applyForwardPauseSchema). A paused group is
 //   withheld while Mongo still owns it: plan §8.1 flip step 3, "stop forward
 //   apply for the flipped groups", which comes before the trigger and outbox
@@ -306,8 +309,12 @@ export function createForwardOwner(options: ForwardOwnership, resolve: (ns: stri
   return {
     sink: options.sink,
 
-    /** Reads the withheld groups of `namespaces`; halts on a withheld group no spec places. */
-    async read(tx: SqlQueryable, namespaces: readonly string[]): Promise<GroupOwnership> {
+    /**
+     * Reads the withheld groups of `namespaces` for the group at
+     * `clusterTime`; halts on a withheld group no spec places, and on a T_rb
+     * the bridge has passed without committing it.
+     */
+    async read(tx: SqlQueryable, namespaces: readonly string[], clusterTime: bigint): Promise<GroupOwnership> {
       const { rows } = await tx.query<{
         ns: string;
         field_group: string;
@@ -325,13 +332,19 @@ export function createForwardOwner(options: ForwardOwnership, resolve: (ns: stri
       const done = since.length === 0 ? passed : await sincePassed(tx, since);
       const withheld = new Map<string, Set<string>>();
       for (const row of rows) {
+        const before = row.owner === "mongo" && row.since_token !== null && !done.has(hex(row.since_token));
         // owner NULL is a pause row.
-        const held =
-          row.owner !== "mongo" || (row.since_token !== null && !done.has(hex(row.since_token)));
+        const held = row.owner !== "mongo" || before;
         if (!held) continue;
         const spec = specs.get(row.ns);
         if (spec === undefined) throw new HaltError("ownership-unconfigured", row.ns);
         if (!spec.groups.includes(row.field_group)) throw new HaltError("ownership-group-unknown", row.ns);
+        if (before) {
+          // A group later than T_rb while T_rb is not committed: T_rb is no
+          // group's token, and withholding would lose every later event.
+          const at = tokenClusterTime(row.since_token!);
+          if (at !== null && clusterTime > at) throw new HaltError("ownership-since-token-missed", row.ns);
+        }
         let set = withheld.get(row.ns);
         if (set === undefined) withheld.set(row.ns, (set = new Set()));
         set.add(row.field_group);
@@ -379,6 +392,23 @@ export function createForwardOwner(options: ForwardOwnership, resolve: (ns: stri
       pending.clear();
     },
   };
+}
+
+/**
+ * The clusterTime a server resume token carries, as tsToInt64 encodes it:
+ * the token's _data is a keystring whose first value is that Timestamp
+ * (type byte 0x82, then seconds and increment as 8 bytes big-endian). Null
+ * for a token not in that form.
+ */
+export function tokenClusterTime(token: Uint8Array): bigint | null {
+  let data: unknown;
+  try {
+    data = BSON.deserialize(token, RAW)._data;
+  } catch {
+    return null;
+  }
+  if (typeof data !== "string" || !/^82[0-9A-Fa-f]{16}/.test(data)) return null;
+  return BigInt(`0x${data.slice(2, 18)}`);
 }
 
 /** The group of a Mongo path: its longest declared top-level field, else the extras. */

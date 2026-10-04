@@ -349,6 +349,16 @@ function isHalt(code: string, ns?: string | null) {
   };
 }
 
+/**
+ * A resume token in the server's format: _data is a keystring whose first
+ * value is the event's clusterTime (0x82, then seconds and increment, 8 bytes
+ * big-endian). tokenOf's tokens are too short to carry one.
+ */
+function serverToken(at: { readonly t: number; readonly i: number }): Uint8Array {
+  const hex = (n: number) => n.toString(16).padStart(8, "0").toUpperCase();
+  return new Uint8Array(BSON.serialize({ _data: `82${hex(at.t)}${hex(at.i)}2B0229296E5A1004` }));
+}
+
 /** What a sink event says, without the key and token bytes. */
 const summary = (event: OwnedEvent) => ({ op: event.op, paths: [...event.paths], groups: [...event.groups] });
 
@@ -643,6 +653,28 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     await setOwner(sql, "status", "mongo", tokenOf(5));
     await owned(sql, spec).apply(groupOf(ct(60), 6, [cartUpsert(ID_A, { status: "m-6" })]));
     assert.equal((await cartOf(sql, ID_A))?.status, "m-6");
+  });
+
+  withDb("a T_rb the bridge passes without committing halts instead of withholding the group for good", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    const update = (n: number): ApplyGroup => ({
+      ...groupOf(ct(n * 10), n, [cartUpsert(ID_A, { status: `m-${n}` })]),
+      resumeToken: serverToken(ct(n * 10)),
+    });
+    await applier.apply(update(1));
+    // A valid stream position between two groups, but no group's token.
+    await setOwner(sql, "status", "mongo", serverToken(ct(25)));
+    await applier.apply(update(2));
+    assert.equal((await cartOf(sql, ID_A))?.status, "m-1", "before T_rb");
+    await assert.rejects(applier.apply(update(3)), isHalt("ownership-since-token-missed", CART_NS));
+    assert.deepEqual((await checkpointOf(sql)).resume_token, serverToken(ct(20)));
+
+    // T_rb as the rollback records it: a group's token.
+    await setOwner(sql, "status", "mongo", serverToken(ct(30)));
+    await applier.apply(update(3));
+    assert.equal((await cartOf(sql, ID_A))?.status, "m-1", "at T_rb");
+    await applier.apply(update(4));
+    assert.equal((await cartOf(sql, ID_A))?.status, "m-4", "after T_rb");
   });
 
   withDb("a delete of a split document halts while Postgres still holds the row; an echo of a PG delete applies", async (sql, spec) => {
