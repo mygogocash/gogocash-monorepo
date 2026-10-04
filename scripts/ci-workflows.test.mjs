@@ -5268,13 +5268,35 @@ test('the pg_dump round trip runs in its own lean, secret-free Depot workflow (#
   const images = [...w.matchAll(/\bpostgres:[^\s"']+/g)].map((match) => match[0]);
   assert.deepEqual(images, [PG17_IMAGE], 'the round trip names exactly one postgres image, PG17_IMAGE');
 
-  // The hidden-code scan runs before the image pull and the round trip.
+  // S6a: the producer runs from scripts/pg-backup/Dockerfile, built on this
+  // runner under a run-scoped local tag. It is never pushed, so no login,
+  // registry, cache export or bake applies, and the job stays secret-free.
+  assert.match(
+    job,
+    /^ {6}PRODUCER_IMAGE: pgrt-producer:depot-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/m,
+    'the producer image is a run-scoped local tag in the job env',
+  );
+  assert.match(
+    w,
+    /- name: Build the producer image\n\s+run: docker build --file scripts\/pg-backup\/Dockerfile --tag "\$PRODUCER_IMAGE" \.\n/,
+  );
+  assert.equal([...w.matchAll(/\bdocker build\b/g)].length, 1, 'one image build');
+  assert.doesNotMatch(
+    w,
+    /docker (?:push|login|tag|save)\b|buildx|--push\b|--output\b|--cache-(?:to|from)\b|imagetools|depot (?:build|bake)/,
+    'the producer image never leaves the runner',
+  );
+
+  // The hidden-code scan runs before the image pull, the build and the round
+  // trip: the build executes the Dockerfile's RUN steps.
   const scan = w.indexOf('run: node scripts/check-hidden-code.mjs');
   const pull = w.indexOf('docker pull --quiet "$PG_IMAGE"');
+  const build = w.indexOf('docker build --file scripts/pg-backup/Dockerfile');
   const roundTrip = w.indexOf('bash scripts/pg-backup/synthetic-roundtrip.sh');
   assert.ok(scan > w.indexOf('actions/setup-node@'), 'the hidden-code scan follows setup-node');
   assert.ok(pull > scan, 'the hidden-code scan precedes the image pull');
-  assert.ok(roundTrip > pull, 'the image pull precedes the round trip');
+  assert.ok(build > pull, 'the base image is pulled by digest before the build');
+  assert.ok(roundTrip > build, 'the producer image is built before the round trip');
   assert.match(w, /- name: Hidden code \(before anything executes\)\n\s+run: node scripts\/check-hidden-code\.mjs\n/);
   assert.match(w, /^\s+PGRT_RUN_ID: depot-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/m);
   assert.match(w, /PGRT_SUMMARY_FILE="\$GITHUB_STEP_SUMMARY" bash scripts\/pg-backup\/synthetic-roundtrip\.sh/);
@@ -5728,6 +5750,7 @@ test('the pg-backup fake-tool suites run in the delivery suite; the Docker round
     'scripts/pg-backup/pg-r2-backup.test.mjs',
     'scripts/pg-backup/pg-restore-verify.test.mjs',
     'scripts/pg-backup/roundtrip-harness.test.mjs',
+    'scripts/pg-backup/producer-image.test.mjs',
   ];
   assert.equal(manifest.scripts['test:pg-backup'], `node --test ${files.join(' ')}`);
   const suite = manifest.scripts['test:delivery-scripts'];
