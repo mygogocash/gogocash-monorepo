@@ -85,16 +85,18 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_current_wal_insert_lsn() TO bridge_rw;
 -- only the columns the role holds a privilege on: a column missing here is a
 -- column-not-in-ddl halt for a cell that needs it, and _src_ts or
 -- _image_source missing here would not be written at all (src/apply/bind.ts
--- writes them only when it sees them).
-GRANT SELECT (id, "__v", "address", "createdAt", "nonce", "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra, _src_ts, _image_source),
-  INSERT (id, "__v", "address", "createdAt", "nonce", "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra, _src_ts, _image_source),
-  UPDATE ("__v", "address", "createdAt", "nonce", "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra, _src_ts, _image_source)
+-- writes them only when it sees them). So would a codec column (_extra_bson,
+-- <c>_neg_zero, <c>__subtype, #3026): the binder clears one only when it sees
+-- it, and a missing one would keep a stale value.
+GRANT SELECT (id, "__v", "address", "createdAt", "nonce", "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source),
+  INSERT (id, "__v", "address", "createdAt", "nonce", "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source),
+  UPDATE ("__v", "address", "createdAt", "nonce", "updatedAt", _ttl_expires_at, _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source)
   ON identity.siwenonces TO bridge_rw;
 GRANT DELETE ON identity.siwenonces TO bridge_rw;
 
-GRANT SELECT (id, "__v", "address", "balance_state", "banned", "bannedNote", "binded", "buyerId", "buyerToken", "city", "createdAt", "creditScoreType__t", "creditScoreType", "dateOfBirth", "email", "emailVerified", "facebookIdentity", "firstName", "flags_ejson", "flags", "flags_state", "gender", "instagramIdentity", "isReSeller", "lastName", "lineIdentity", "metadata_ejson", "metadata", "metadata_state", "metadata__firstTimeBonusAmount", "note", "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", "rating__t", "rating", "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra, _src_ts, _image_source),
-  INSERT (id, "__v", "address", "balance_state", "banned", "bannedNote", "binded", "buyerId", "buyerToken", "city", "createdAt", "creditScoreType__t", "creditScoreType", "dateOfBirth", "email", "emailVerified", "facebookIdentity", "firstName", "flags_ejson", "flags", "flags_state", "gender", "instagramIdentity", "isReSeller", "lastName", "lineIdentity", "metadata_ejson", "metadata", "metadata_state", "metadata__firstTimeBonusAmount", "note", "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", "rating__t", "rating", "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra, _src_ts, _image_source),
-  UPDATE ("__v", "address", "balance_state", "banned", "bannedNote", "binded", "buyerId", "buyerToken", "city", "createdAt", "creditScoreType__t", "creditScoreType", "dateOfBirth", "email", "emailVerified", "facebookIdentity", "firstName", "flags_ejson", "flags", "flags_state", "gender", "instagramIdentity", "isReSeller", "lastName", "lineIdentity", "metadata_ejson", "metadata", "metadata_state", "metadata__firstTimeBonusAmount", "note", "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", "rating__t", "rating", "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra, _src_ts, _image_source)
+GRANT SELECT (id, "__v", "address", "balance_state", "banned", "bannedNote", "binded", "buyerId", "buyerToken", "city", "createdAt", "creditScoreType__t", "creditScoreType", "creditScoreType_neg_zero", "dateOfBirth", "email", "emailVerified", "facebookIdentity", "firstName", "flags_ejson", "flags", "flags_state", "gender", "instagramIdentity", "isReSeller", "lastName", "lineIdentity", "metadata_ejson", "metadata", "metadata_state", "metadata__firstTimeBonusAmount", "note", "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", "rating__t", "rating", "rating_neg_zero", "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source),
+  INSERT (id, "__v", "address", "balance_state", "banned", "bannedNote", "binded", "buyerId", "buyerToken", "city", "createdAt", "creditScoreType__t", "creditScoreType", "creditScoreType_neg_zero", "dateOfBirth", "email", "emailVerified", "facebookIdentity", "firstName", "flags_ejson", "flags", "flags_state", "gender", "instagramIdentity", "isReSeller", "lastName", "lineIdentity", "metadata_ejson", "metadata", "metadata_state", "metadata__firstTimeBonusAmount", "note", "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", "rating__t", "rating", "rating_neg_zero", "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source),
+  UPDATE ("__v", "address", "balance_state", "banned", "bannedNote", "binded", "buyerId", "buyerToken", "city", "createdAt", "creditScoreType__t", "creditScoreType", "creditScoreType_neg_zero", "dateOfBirth", "email", "emailVerified", "facebookIdentity", "firstName", "flags_ejson", "flags", "flags_state", "gender", "instagramIdentity", "isReSeller", "lastName", "lineIdentity", "metadata_ejson", "metadata", "metadata_state", "metadata__firstTimeBonusAmount", "note", "phoneNumber", "phoneNumberVerified", "pictureProfile", "publisherId_ejson", "publisherId", "publisherId_state", "rating__t", "rating", "rating_neg_zero", "twitterIdentity", "updatedAt", "withdrawalPassword", "zipCode", _null_present, _extra_ejson, _extra_bson, _extra, _src_ts, _image_source)
   ON money_core.usermycashbacks TO bridge_rw;
 GRANT DELETE ON money_core.usermycashbacks TO bridge_rw;
 
@@ -102,6 +104,6 @@ GRANT DELETE ON money_core.usermycashbacks TO bridge_rw;
 -- and never upserted, so it needs no UPDATE, and SELECT only on the column
 -- the delete reads.
 GRANT SELECT (parent_id),
-  INSERT (parent_id, ordinal, "_id", "amount__t", "amount", "createdAt", "currency", "lastUpdated", "updatedAt", _null_present, _extra_ejson)
+  INSERT (parent_id, ordinal, "_id", "amount__t", "amount", "amount_neg_zero", "createdAt", "currency", "lastUpdated", "updatedAt", _null_present, _extra_ejson, _extra_bson)
   ON money_core.usermycashbacks__balance TO bridge_rw;
 GRANT DELETE ON money_core.usermycashbacks__balance TO bridge_rw;

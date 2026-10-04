@@ -30,9 +30,9 @@
 //
 // Fail closed, before any row is read: every column the model's cells need
 // must exist in its table. A fidelity column the codec can write and the
-// table lacks (ROW_COLUMNS_NOT_IN_DDL in packages/data-model: #3026 adds them
-// to D1, and the loader's target has them) is codec-failed
-// 'fidelity-column-missing', because reading on would drop what it holds.
+// table lacks (a table built before #3026 put them in D1, or one the role
+// holds no privilege on) is codec-failed 'fidelity-column-missing', because
+// reading on would drop what it holds.
 // Any other missing column is 'column-missing', a table with no column the
 // role can see 'table-missing', a type this reader does not know
 // 'column-type', and stored text its type cannot give back 'cell-value'.
