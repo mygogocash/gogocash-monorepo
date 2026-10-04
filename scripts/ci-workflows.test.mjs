@@ -154,6 +154,8 @@ const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
 // The sync-bridge image build and smoke (#3020 packaging).
 const SYNC_BRIDGE_IMAGE = '.depot/workflows/sync-bridge-image.yml';
+// The one publish path for the migration images (#3042 B3, #3020).
+const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
@@ -194,6 +196,7 @@ const ACTIVE_DEPOT = [
   SYNC_BRIDGE_CONFORMANCE,
   OPS_RUN_RS0,
   SYNC_BRIDGE_IMAGE,
+  MIGRATION_IMAGE_PUBLISH,
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
@@ -1653,6 +1656,520 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
     /^\| `sync-bridge-image\.yml` \| PR touching `apps\/sync-bridge\/\*\*`[^|\n]+\+ manual \| [^|\n]+\| none \|$/m,
     'the workflows README must list the sync-bridge image workflow, its trigger and that it has no secrets',
   );
+});
+
+// The one publish path for the migration images (#3042 B3, #3020): a founder
+// dispatch from main with a bake target and a 40-hex main SHA. The image is
+// pushed by digest only, Trivy scans that exact digest, and only then is it
+// tagged; Railway is never touched. The pg-backup producer is not a target
+// until the founder picks "image by digest" for #3023 S6
+// (scripts/pg-backup/producer-image.test.mjs pins that only its round trip
+// builds it).
+const MIGRATION_PUBLISH_TARGETS = {
+  'sync-bridge': 'gogocash-sync-bridge',
+  'ops-run': 'gogocash-ops-run',
+  'migration-loader': 'gogocash-migration-loader',
+};
+const MIGRATION_PUBLISH_VERIFY_STEPS = [
+  'Guard the dispatch inputs',
+  'Check out the main tip with full history',
+  'Set up Node',
+  'Prove the SHA is a main commit',
+  'Hidden code (before anything executes)',
+  'Verify lane commit provenance',
+];
+const MIGRATION_PUBLISH_STEPS = [
+  'Check out the SHA',
+  'Prove the checkout is the SHA',
+  'Set up Node',
+  'Resolve the image repository',
+  'Set up Depot',
+  'Require GHCR_TOKEN for Depot CI',
+  'Login to GHCR',
+  'Refuse a SHA already published for this image',
+  'Install Trivy',
+  'Warm Trivy vulnerability database',
+  'Bake and push by digest (no tag)',
+  'Resolve the pushed digest and its attestations',
+  'Scan the exact digest (HIGH/CRITICAL block)',
+  'Tag the scanned digest',
+  'Print the digest to the step summary',
+  'Logout from GHCR',
+];
+/** One job's raw text, from its key to the next job key or the end. */
+const rawJob = (raw, job) => {
+  const start = raw.indexOf(`\n  ${job}:\n`);
+  assert.notEqual(start, -1, `missing job: ${job}`);
+  const rest = raw.slice(start + 1);
+  const next = rest.slice(1).search(/^ {2}[a-zA-Z0-9_-]+:\s*$/m);
+  return next === -1 ? rest : rest.slice(0, next + 1);
+};
+/** The permissions blocks of a workflow, in order, each with its sorted entries. */
+const permissionBlocksOf = (source) => {
+  const lines = source.split('\n');
+  const blocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    blocks.push({ indent: head[1].length, inline: head[2].trim(), body: body.sort() });
+  });
+  return blocks;
+};
+/** A directory with a fake `docker` on PATH that answers from FAKE_* variables and logs its argv. */
+function fakeDockerSandbox() {
+  const root = mkdtempSync(join(tmpdir(), 'migration-publish-docker-'));
+  mkdirSync(join(root, 'bin'));
+  writeFileSync(
+    join(root, 'bin', 'docker'),
+    [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$*" >> "$FAKE_DOCKER_LOG"',
+      'case "$*" in',
+      '  "buildx imagetools create "*) touch "$FAKE_STATE/created"; exit 0 ;;',
+      '  *"{{json .SBOM}}"*) printf "%s" "$FAKE_SBOM"; exit 0 ;;',
+      '  *"{{json .Provenance}}"*) printf "%s" "$FAKE_PROVENANCE"; exit 0 ;;',
+      'esac',
+      'ref="$4"',
+      'case "$ref" in',
+      '  *@sha256:*) printf \'{"digest":"%s"}\' "$FAKE_SERVED_DIGEST" ;;',
+      '  *)',
+      '    if [ -e "$FAKE_STATE/created" ]; then printf \'{"digest":"%s"}\' "$FAKE_PROMOTED_DIGEST"',
+      '    elif [ "${FAKE_TAG_EXISTS:-0}" = "1" ]; then printf \'{"digest":"%s"}\' "$FAKE_PROMOTED_DIGEST"',
+      '    else echo "not found" >&2; exit 1',
+      '    fi',
+      '    ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(join(root, 'bin', 'docker'), 0o755);
+  mkdirSync(join(root, 'state'));
+  const digest = `sha256:${'d'.repeat(64)}`;
+  const env = {
+    PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+    FAKE_DOCKER_LOG: join(root, 'docker.log'),
+    FAKE_STATE: join(root, 'state'),
+    FAKE_SERVED_DIGEST: digest,
+    FAKE_PROMOTED_DIGEST: digest,
+    FAKE_SBOM: '{"SPDX":{"spdxVersion":"SPDX-2.3"}}',
+    FAKE_PROVENANCE: '{"SLSA":{"buildType":"https://mobyproject.org/buildkit@v1"}}',
+    GITHUB_ENV: join(root, 'github-env'),
+    GITHUB_OUTPUT: join(root, 'github-output'),
+    GITHUB_STEP_SUMMARY: join(root, 'summary'),
+    PUBLISH_REGISTRY: 'ghcr.io/mygogocash',
+    PUBLISH_TARGET: 'sync-bridge',
+    PUBLISH_SHA: 'a'.repeat(40),
+    IMAGE_REPO: 'ghcr.io/mygogocash/gogocash-sync-bridge',
+    IMAGE_DIGEST: digest,
+  };
+  const run = (script, extra = {}) => {
+    for (const file of [env.GITHUB_ENV, env.GITHUB_OUTPUT, env.GITHUB_STEP_SUMMARY, env.FAKE_DOCKER_LOG]) writeFileSync(file, '');
+    rmSync(join(env.FAKE_STATE, 'created'), { force: true });
+    const result = spawnSync('bash', ['-c', script], { cwd: root, encoding: 'utf8', env: { ...env, ...extra } });
+    const out = (file) => readFileSync(file, 'utf8');
+    return { ...result, githubEnv: out(env.GITHUB_ENV), output: out(env.GITHUB_OUTPUT), summary: out(env.GITHUB_STEP_SUMMARY), docker: out(env.FAKE_DOCKER_LOG) };
+  };
+  return { root, env, digest, run };
+}
+
+test('migration images publish only from a founder dispatch on main, never on a push, PR or schedule (#3042, #3020)', () => {
+  const raw = read(MIGRATION_IMAGE_PUBLISH);
+  const w = stripComments(raw);
+  assert.match(w, /^name: Migration Image Publish$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]), ['workflow_dispatch'], 'the only trigger is a manual dispatch');
+  assert.doesNotMatch(
+    w,
+    /^\s+(?:schedule|push|pull_request|pull_request_target|workflow_run|workflow_call|repository_dispatch):/m,
+    'publishing is Gate-2: no push, PR, schedule or chained trigger',
+  );
+  // Two inputs: a target from the fixed list, and the SHA.
+  assert.deepEqual([...on.matchAll(/^ {6}([a-z_]+):\s*$/gm)].map((match) => match[1]), ['target', 'sha']);
+  const input = (name) => new RegExp(`^ {6}${name}:\\n((?: {8}.*\\n)+)`, 'm').exec(on)?.[1] ?? '';
+  assert.match(input('target'), /^ {8}required: true$/m);
+  assert.match(input('target'), /^ {8}type: choice$/m);
+  assert.deepEqual([...input('target').matchAll(/^ {10}- (\S+)$/gm)].map((match) => match[1]), Object.keys(MIGRATION_PUBLISH_TARGETS));
+  assert.match(input('sha'), /^ {8}required: true$/m);
+  assert.match(input('sha'), /^ {8}type: string$/m);
+
+  // Top-level and verify read the repository only; publish alone mints the
+  // Depot OIDC token and holds packages: write.
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['verify', 'publish'],
+  );
+  const top = permissionBlocksOf(w.slice(0, w.search(/^jobs:/m)));
+  assert.deepEqual(top.map((block) => [block.indent, block.inline, block.body]), [[0, '', ['contents: read']]]);
+  const verify = permissionBlocksOf(stripComments(rawJob(raw, 'verify')));
+  assert.deepEqual(verify.map((block) => [block.indent, block.inline, block.body]), [[4, '', ['contents: read']]]);
+  const publish = permissionBlocksOf(stripComments(rawJob(raw, 'publish')));
+  assert.deepEqual(
+    publish.map((block) => [block.indent, block.inline, block.body]),
+    [[4, '', ['contents: read', 'id-token: write', 'packages: write']]],
+  );
+  assert.equal((w.match(/packages:\s*write/g) ?? []).length, 1, 'packages: write appears on the publish job only');
+  assert.doesNotMatch(w, /write-all|permissions:\s*\{/, 'no blanket permissions');
+
+  // Both jobs refuse any ref but main; publish runs only after verify passed.
+  const verifyJob = jobBlock(w, 'verify');
+  const publishJob = jobBlock(w, 'publish');
+  for (const job of [verifyJob, publishJob]) assert.match(job, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(publishJob, /^ {4}needs: verify$/m);
+  assert.match(verifyJob, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
+  assert.match(verifyJob, /^ {4}timeout-minutes: 10$/m);
+  assert.match(publishJob, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
+  assert.match(publishJob, /^ {4}timeout-minutes: 45$/m);
+  // One publish per target at a time, and a queued one is never cancelled.
+  assert.match(w, /^concurrency:\n {2}group: migration-image-publish-\$\{\{ inputs\.target \}\}\n {2}cancel-in-progress: false$/m);
+
+  // The actions images.yml already runs, at the same pins.
+  const images = read(IMAGES);
+  const pinOf = (body, action) => new RegExp(`uses:\\s*${escapeRegExp(action)}@([0-9a-f]{40})`).exec(body)?.[1];
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(
+    [...new Set(uses.map((ref) => ref.split('@')[0]))].sort(),
+    ['actions/checkout', 'actions/setup-node', 'depot/bake-action', 'depot/setup-action', 'docker/login-action'],
+  );
+  for (const ref of uses) {
+    const [action, pin] = ref.split('@');
+    assert.equal(pin, pinOf(images, action), `${action} must use the pin images.yml uses`);
+  }
+  const chunks = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const usingAction = (action) => chunks.filter((step) => new RegExp(`^\\s*uses:\\s*${escapeRegExp(action)}@`, 'm').test(step));
+  assert.equal(usingAction('actions/checkout').length, 2);
+  for (const step of usingAction('actions/checkout')) assert.match(step, /^\s+persist-credentials:\s*false\s*$/m, 'no checkout keeps a token');
+  for (const step of usingAction('actions/setup-node')) {
+    assert.match(step, /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+    assert.match(step, /^\s+package-manager-cache:\s*false\s*$/m);
+  }
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache');
+  assert.doesNotMatch(w, /continue-on-error/, 'no step may be advisory');
+  assert.doesNotMatch(w, /\bnpm (?:ci|install|run|exec)\b|\bnpx\b/, 'the runner installs nothing from npm');
+
+  // Expressions reach shells through env only; elsewhere they feed the
+  // concurrency group, a checkout ref or an action input.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(
+      line,
+      /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|group|ref|targets|username|password):\s|^ {12}\$\{\{ steps\.image\.outputs\.target \}\}\.(?:tags|output)=/,
+      `a workflow expression may only feed env, the group, a checkout ref or an action input: ${line.trim()}`,
+    );
+  }
+
+  // ci.yml and pre-push never publish.
+  for (const file of [CI, PRE_PUSH, IMAGES, DOCKER_CACHE]) {
+    assert.ok(!read(file).includes('migration-image-publish'), `${file} must not run the migration publish`);
+  }
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `migration-image-publish\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| `GHCR_TOKEN`[^|\n]*\|$/m,
+    'the workflows README must list the publish workflow, its trigger and GHCR_TOKEN',
+  );
+});
+
+test('the publish proves the SHA is a main commit and runs the hidden-code and provenance gates before any build, with no secret (#3042)', () => {
+  const raw = read(MIGRATION_IMAGE_PUBLISH);
+  const verify = rawJob(raw, 'verify');
+  const steps = workflowSteps(verify);
+  assert.deepEqual(steps.map((s) => s.name), MIGRATION_PUBLISH_VERIFY_STEPS, 'the verify steps run in this order, with nothing in between');
+  const step = (name) => steps.find((s) => s.name === name).text;
+  assert.doesNotMatch(stripComments(verify), /\bsecrets\./, 'the verify job receives no secret');
+  assert.match(verify, /^ {6}PUBLISH_TARGET: \$\{\{ inputs\.target \}\}$/m);
+  assert.match(verify, /^ {6}PUBLISH_SHA: \$\{\{ inputs\.sha \}\}$/m);
+
+  // The gates run from main's tip, the code this workflow trusts, with every
+  // branch fetched so the SHA can be proven against main's history.
+  const checkout = step('Check out the main tip with full history');
+  assert.match(checkout, /^ {8}uses: actions\/checkout@[0-9a-f]{40} # v[0-9.]+$/m);
+  assert.match(checkout, /^ {10}ref: \$\{\{ github\.sha \}\}$/m);
+  assert.match(checkout, /^ {10}fetch-depth: 0$/m);
+  assert.match(checkout, /^ {10}persist-credentials: false$/m);
+
+  // npm run check:hidden-code and check:provenance, run with node directly:
+  // the scan covers main's tree and the SHA's tree, read from the object
+  // store, and the provenance audit always runs as a dispatch audit.
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(manifest.scripts['check:hidden-code'], 'node scripts/check-hidden-code.mjs');
+  assert.equal(manifest.scripts['check:provenance'], 'node scripts/check-commit-provenance.mjs');
+  assert.deepEqual(
+    stripComments(censusStepScript(verify, 'Hidden code (before anything executes)')).split('\n').map((l) => l.trim()).filter(Boolean),
+    ['set -euo pipefail', 'node scripts/check-hidden-code.mjs', 'node scripts/check-hidden-code.mjs --ref "$PUBLISH_SHA"'],
+  );
+  const provenance = step('Verify lane commit provenance');
+  assert.match(provenance, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+  assert.match(provenance, /^ {10}PROVENANCE_EVENT: workflow_dispatch$/m);
+  assert.match(provenance, /^ {8}run: node scripts\/check-commit-provenance\.mjs$/m);
+  assert.equal((stripComments(raw).match(/github\.token/g) ?? []).length, 1, 'the workflow token reaches the provenance step only');
+
+  // The guard, run as written.
+  const guard = censusStepScript(verify, 'Guard the dispatch inputs');
+  const runGuard = (env) =>
+    spawnSync('bash', ['-c', guard], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '', GITHUB_REF: 'refs/heads/main', PUBLISH_TARGET: 'sync-bridge', PUBLISH_SHA: 'a'.repeat(40), ...env },
+    });
+  for (const target of Object.keys(MIGRATION_PUBLISH_TARGETS)) {
+    const result = runGuard({ PUBLISH_TARGET: target });
+    assert.equal(result.status, 0, `the guard accepts ${target}: ${result.stdout}${result.stderr}`);
+  }
+  for (const [env, why] of [
+    [{ GITHUB_REF: 'refs/heads/feature' }, 'a dispatch from another branch'],
+    [{ PUBLISH_TARGET: 'api' }, 'a target outside the list'],
+    [{ PUBLISH_TARGET: 'pg-backup' }, 'the pg-backup producer, until #3023 S6 picks image by digest'],
+    [{ PUBLISH_TARGET: 'sync-bridge\nops-run' }, 'a multi-line target'],
+    [{ PUBLISH_SHA: 'a'.repeat(39) }, 'a short SHA'],
+    [{ PUBLISH_SHA: 'A'.repeat(40) }, 'an upper-case SHA'],
+    [{ PUBLISH_SHA: `${'a'.repeat(40)}\n${'b'.repeat(40)}` }, 'a multi-line SHA'],
+    [{ PUBLISH_SHA: 'main' }, 'a ref name'],
+  ]) {
+    const result = runGuard(env);
+    assert.equal(result.status, 1, `the guard must refuse ${why}`);
+    assert.match(result.stdout, /^::error::/m, `the refusal of ${why} is an annotated error`);
+  }
+
+  // The main proof, run against a synthetic repository: a SHA main pointed
+  // at passes; a merged branch's own commit and an unknown SHA do not; the
+  // loader also needs main's ledger.
+  const prove = censusStepScript(verify, 'Prove the SHA is a main commit');
+  const root = mkdtempSync(join(tmpdir(), 'migration-publish-main-'));
+  const runner = mkdtempSync(join(tmpdir(), 'migration-publish-runner-'));
+  const env = {
+    PATH: process.env.PATH ?? '',
+    HOME: runner,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Synthetic',
+    GIT_AUTHOR_EMAIL: 'synthetic@example.invalid',
+    GIT_COMMITTER_NAME: 'Synthetic',
+    GIT_COMMITTER_EMAIL: 'synthetic@example.invalid',
+  };
+  try {
+    const git = (...args) => {
+      const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const commit = (file, message) => {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), `${message}\n`);
+      git('add', file);
+      git('commit', '--quiet', '--no-gpg-sign', '-m', message);
+      return git('rev-parse', 'HEAD');
+    };
+    git('init', '--quiet', '--initial-branch=main');
+    const base = commit('docs/migration/ledger/README.md', 'base');
+    git('checkout', '--quiet', '-b', 'side');
+    const side = commit('side.txt', 'side');
+    git('checkout', '--quiet', 'main');
+    git('merge', '--quiet', '--no-ff', '--no-gpg-sign', '-m', 'merge side', 'side');
+    const merge = git('rev-parse', 'HEAD');
+    const ledger = commit('docs/migration/ledger/entries/synthetic.md', 'ledger entry');
+    const after = commit('other.txt', 'after the ledger entry');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const run = (target, sha) =>
+      spawnSync('bash', ['-c', prove], { cwd: root, encoding: 'utf8', env: { ...env, RUNNER_TEMP: runner, PUBLISH_TARGET: target, PUBLISH_SHA: sha } });
+    for (const sha of [base, merge, ledger, after]) {
+      const result = run('sync-bridge', sha);
+      assert.equal(result.status, 0, `a commit main pointed at passes: ${result.stdout}${result.stderr}`);
+    }
+    for (const [sha, why] of [
+      [side, 'a merged branch commit main never pointed at'],
+      ['f'.repeat(40), 'a SHA the repository does not have'],
+    ]) {
+      const result = run('sync-bridge', sha);
+      assert.equal(result.status, 1, `the proof must refuse ${why}`);
+      assert.match(result.stdout, /^::error::/m);
+    }
+    assert.equal(run('migration-loader', after).status, 0, 'the loader from a SHA whose ledger is main\'s');
+    assert.equal(run('migration-loader', ledger).status, 0, 'the ledger entry itself is main\'s ledger');
+    const stale = run('migration-loader', merge);
+    assert.equal(stale.status, 1, 'the loader refuses a SHA whose ledger main has since changed');
+    assert.match(stale.stdout, /^::error::The ledger changed on main after the SHA/m);
+    assert.equal(run('ops-run', merge).status, 0, 'only the loader bakes the ledger');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(runner, { recursive: true, force: true });
+  }
+});
+
+test('the publish pushes by digest, scans that exact digest and only then tags it, never touching Railway (#3020, #3042)', () => {
+  const raw = read(MIGRATION_IMAGE_PUBLISH);
+  const w = stripComments(raw);
+  const publish = rawJob(raw, 'publish');
+  const steps = workflowSteps(publish);
+  assert.deepEqual(steps.map((s) => s.name), MIGRATION_PUBLISH_STEPS, 'the publish steps run in this order, with nothing in between');
+  const step = (name) => steps.find((s) => s.name === name).text;
+  const script = (name) => stripComments(censusStepScript(publish, name));
+  const at = (name) => MIGRATION_PUBLISH_STEPS.indexOf(name);
+
+  // GHCR is the default registry, pending founder decision 3042-F1.
+  assert.match(w, /^env:\n {2}PUBLISH_REGISTRY: ghcr\.io\/mygogocash$/m);
+  for (const line of ['PUBLISH_TARGET: ${{ inputs.target }}', 'PUBLISH_SHA: ${{ inputs.sha }}', 'COMMIT_SHA: ${{ inputs.sha }}']) {
+    assert.ok(publish.includes(`\n      ${line}\n`), `the publish job env sets ${line}`);
+  }
+
+  // The build context is the dispatched SHA, proven.
+  const checkout = step('Check out the SHA');
+  assert.match(checkout, /^ {10}ref: \$\{\{ inputs\.sha \}\}$/m);
+  assert.match(checkout, /^ {10}persist-credentials: false$/m);
+  assert.match(script('Prove the checkout is the SHA'), /^if \[ "\$\(git rev-parse HEAD\)" != "\$PUBLISH_SHA" \]; then$/m);
+
+  // Every step before the logout runs unconditionally; the logout always.
+  for (const s of steps.slice(0, -1)) assert.doesNotMatch(s.text, /^ {8}if:/m, `${s.name} must not be conditional`);
+  assert.match(step('Logout from GHCR'), /^ {8}if: always\(\)$/m);
+
+  // The secrets reach the GHCR guard and login only; nothing names Railway.
+  assert.deepEqual(
+    steps.filter((s) => /\bsecrets\./.test(stripComments(s.text))).map((s) => s.name),
+    ['Require GHCR_TOKEN for Depot CI', 'Login to GHCR'],
+  );
+  assert.deepEqual([...new Set([...w.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]))].sort(), ['GHCR_TOKEN', 'GHCR_USERNAME']);
+  assert.match(step('Login to GHCR'), /^ {10}password: \$\{\{ secrets\.GHCR_TOKEN \}\}$/m);
+  assert.doesNotMatch(w, /GITHUB_TOKEN/, 'the workflow token never logs in to GHCR');
+  assert.doesNotMatch(w, /railway/i, 'no Railway token, CLI, API or service name');
+
+  // Trivy is images.yml's pinned build, installed and warmed before anything
+  // is pushed, so a scanner outage leaves nothing behind.
+  const images = read(IMAGES);
+  for (const name of ['Install Trivy', 'Warm Trivy vulnerability database']) {
+    assert.equal(script(name), stripComments(censusStepScript(images, name)), `${name} is images.yml's step, line for line`);
+    assert.ok(at(name) < at('Bake and push by digest (no tag)'), `${name} runs before the bake`);
+  }
+  assert.ok(at('Refuse a SHA already published for this image') < at('Bake and push by digest (no tag)'));
+
+  // The bake: COMMIT_SHA from the job env, one target, pushed by digest
+  // only (tags is the bare repository, which the exporter takes as its
+  // name), an SBOM and max provenance attached, and no push or save
+  // shorthand (--push would push the target's own tags).
+  const bake = step('Bake and push by digest (no tag)');
+  assert.match(bake, /^ {8}id: bake$/m);
+  assert.match(bake, /^ {8}uses: depot\/bake-action@[0-9a-f]{40} # v[0-9.]+$/m);
+  const withLines = bake.slice(bake.indexOf('\n        with:\n') + '\n        with:\n'.length).split('\n').filter((line) => line.startsWith('          '));
+  assert.deepEqual(
+    withLines.filter((line) => /^ {10}\S/.test(line)).map((line) => line.trim()),
+    [
+      'project: 8jr212srbj',
+      'files: docker-bake.hcl',
+      'targets: ${{ steps.image.outputs.target }}',
+      'sbom: true',
+      'provenance: mode=max',
+      'set: |',
+    ],
+  );
+  assert.deepEqual(
+    withLines.filter((line) => /^ {12}\S/.test(line)).map((line) => line.trim()),
+    [
+      '${{ steps.image.outputs.target }}.tags=${{ steps.image.outputs.repo }}',
+      '${{ steps.image.outputs.target }}.output=type=image,push-by-digest=true,name-canonical=true,push=true',
+    ],
+  );
+
+  // The target maps to its repository; anything else is refused.
+  const sandbox = fakeDockerSandbox();
+  try {
+    for (const [target, image] of Object.entries(MIGRATION_PUBLISH_TARGETS)) {
+      const result = sandbox.run(script('Resolve the image repository'), { PUBLISH_TARGET: target });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.output, `repo=ghcr.io/mygogocash/${image}\ntarget=${target}\n`);
+      assert.equal(result.githubEnv, `IMAGE_REPO=ghcr.io/mygogocash/${image}\n`);
+    }
+    assert.equal(sandbox.run(script('Resolve the image repository'), { PUBLISH_TARGET: 'pg-backup' }).status, 1);
+
+    // A SHA already published for the image is refused before the build.
+    const refuse = script('Refuse a SHA already published for this image');
+    assert.equal(sandbox.run(refuse).status, 0, 'an unpublished SHA proceeds');
+    const taken = sandbox.run(refuse, { FAKE_TAG_EXISTS: '1' });
+    assert.equal(taken.status, 1, 'a published tag is never moved');
+    assert.match(taken.docker, new RegExp(`^buildx imagetools inspect ghcr\\.io/mygogocash/gogocash-sync-bridge:${'a'.repeat(40)}$`, 'm'));
+
+    // The digest comes from the bake metadata, and the registry must serve
+    // it with an SBOM and a provenance attestation.
+    const resolveStep = step('Resolve the pushed digest and its attestations');
+    assert.match(resolveStep, /^ {10}BAKE_METADATA: \$\{\{ steps\.bake\.outputs\.metadata \}\}$/m);
+    const resolveScript = script('Resolve the pushed digest and its attestations');
+    const metadata = (digest) => JSON.stringify({ 'sync-bridge': { 'containerimage.digest': digest }, 'depot.build': { buildID: 'synthetic' } });
+    const ok = sandbox.run(resolveScript, { BAKE_METADATA: metadata(sandbox.digest), IMAGE_DIGEST: '' });
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.equal(ok.githubEnv, `IMAGE_DIGEST=${sandbox.digest}\n`);
+    for (const call of ok.docker.trim().split('\n')) {
+      assert.ok(call.startsWith(`buildx imagetools inspect ghcr.io/mygogocash/gogocash-sync-bridge@${sandbox.digest} --format `), `every check reads the exact digest: ${call}`);
+    }
+    for (const [extra, why] of [
+      [{ BAKE_METADATA: '' }, 'no bake metadata'],
+      [{ BAKE_METADATA: JSON.stringify({ 'ops-run': { 'containerimage.digest': sandbox.digest } }) }, 'metadata for another target'],
+      [{ BAKE_METADATA: metadata('sha256:abc') }, 'a malformed digest'],
+      [{ BAKE_METADATA: metadata(sandbox.digest), FAKE_SERVED_DIGEST: `sha256:${'e'.repeat(64)}` }, 'a registry that serves another digest'],
+      [{ BAKE_METADATA: metadata(sandbox.digest), FAKE_SBOM: 'null' }, 'no SBOM attestation'],
+      [{ BAKE_METADATA: metadata(sandbox.digest), FAKE_SBOM: '{}' }, 'an empty SBOM answer'],
+      [{ BAKE_METADATA: metadata(sandbox.digest), FAKE_PROVENANCE: '' }, 'no provenance attestation'],
+      [{ BAKE_METADATA: metadata(sandbox.digest), FAKE_PROVENANCE: '{"linux/amd64":{}}' }, 'a per-platform answer with no provenance'],
+    ]) {
+      const result = sandbox.run(resolveScript, { IMAGE_DIGEST: '', ...extra });
+      assert.equal(result.status, 1, `the digest step must refuse ${why}`);
+      assert.equal(result.githubEnv, '', `no digest is exported after ${why}`);
+    }
+
+    // The tag is added only to the scanned digest, never moves an existing
+    // tag, and is proven to resolve to that digest.
+    const tag = script('Tag the scanned digest');
+    const tagged = sandbox.run(tag);
+    assert.equal(tagged.status, 0, tagged.stdout + tagged.stderr);
+    assert.match(
+      tagged.docker,
+      new RegExp(`^buildx imagetools create --tag ghcr\\.io/mygogocash/gogocash-sync-bridge:${'a'.repeat(40)} ghcr\\.io/mygogocash/gogocash-sync-bridge@${sandbox.digest}$`, 'm'),
+    );
+    const moved = sandbox.run(tag, { FAKE_TAG_EXISTS: '1' });
+    assert.equal(moved.status, 1, 'a tag that appeared during the run is not moved');
+    assert.doesNotMatch(moved.docker, /imagetools create/);
+    assert.equal(sandbox.run(tag, { FAKE_PROMOTED_DIGEST: `sha256:${'e'.repeat(64)}` }).status, 1, 'a tag that resolves elsewhere fails');
+
+    // The digest, the image and the SHA go to the step summary.
+    const summary = sandbox.run(script('Print the digest to the step summary'));
+    assert.equal(summary.status, 0, summary.stderr);
+    assert.ok(summary.summary.includes(`ghcr.io/mygogocash/gogocash-sync-bridge@${sandbox.digest}`), 'the summary prints the digest reference');
+    assert.ok(summary.summary.includes('a'.repeat(40)), 'the summary names the source SHA');
+  } finally {
+    rmSync(sandbox.root, { recursive: true, force: true });
+  }
+
+  // The gate: one Trivy HIGH/CRITICAL scan of the exact digest, with the
+  // shared exception policy, no --ignore-unfixed, before the only tag.
+  assert.deepEqual(commandArgs(script('Scan the exact digest (HIGH/CRITICAL block)'), 'trivy image'), [
+    '--severity',
+    'CRITICAL,HIGH',
+    '--exit-code',
+    '1',
+    '--cache-dir',
+    '"$TRIVY_CACHE_DIR"',
+    '--skip-db-update',
+    '--ignorefile',
+    '.trivyignore.yaml',
+    '"${IMAGE_REPO}@${IMAGE_DIGEST}"',
+  ]);
+  assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL findings still block the publish');
+  assert.equal((w.match(/\btrivy image --severity/g) ?? []).length, 1, 'one scan');
+  assert.ok(at('Resolve the pushed digest and its attestations') < at('Scan the exact digest (HIGH/CRITICAL block)'));
+  assert.ok(at('Scan the exact digest (HIGH/CRITICAL block)') < at('Tag the scanned digest'), 'the scan precedes the only tag');
+  assert.equal((w.match(/imagetools create/g) ?? []).length, 1, 'only the tag step creates a tag');
+  assert.equal((w.match(/--tag\b/g) ?? []).length, 1, 'only the tag step names a tag');
+  assert.doesNotMatch(w, /docker (?:push|tag)\b|depot push|--push\b/, 'nothing else pushes or tags');
+
+  // The targets stay in no group with no registry tag in docker-bake.hcl;
+  // the publish supplies the repository, so a bare `depot bake` pushes
+  // nothing (the per-target pins are above and in loader-image.test.mjs).
+  const bakeFile = read(DOCKER_BAKE);
+  for (const target of Object.keys(MIGRATION_PUBLISH_TARGETS)) {
+    const block = new RegExp(`^target "${escapeRegExp(target)}" \\{\\n([\\s\\S]*?)^\\}`, 'm').exec(bakeFile);
+    assert.ok(block, `docker-bake.hcl declares target "${target}"`);
+    assert.doesNotMatch(block[1], /ghcr|GHCR_PREFIX|PUBLISH_REGISTRY|output\s*=/i, `${target} has no registry tag or output of its own`);
+  }
 });
 
 test('the capture-probe analyzers and report run in the delivery suite; the probes do not', () => {
