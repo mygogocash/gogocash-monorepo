@@ -25,8 +25,14 @@
 -- - The reverse mirror's roles, bridge_reverse and mirror_fn_owner (zero-loss
 --   plan §8.1, ADR-0002), get their sync and mirrored-table grants, and
 --   bridge_rw its column grants per field-group ownership, from the sync
---   bridge's flip grant generator (apps/sync-bridge/src/flip/grants.ts),
---   applied with the flip; this file only creates the roles.
+--   bridge's grant generator (apps/sync-bridge/src/flip/grants.ts); this file
+--   only creates the roles. The generator first runs at the reverse-mirror
+--   install, with every group Mongo-owned, before the enqueue functions and
+--   the TRUNCATE guard are handed to mirror_fn_owner: from then on every
+--   write to a mirrored table runs them as that role. Until V4's and V5's
+--   sync tables exist, the install runs only the owner's part
+--   (functionOwnerGrantStatements). It runs again at each flip and at
+--   rollback step 5.
 -- - PUBLIC keeps its PostgreSQL 17 defaults on purpose until D1 final
 --   (#3026): CONNECT and TEMPORARY on the database and USAGE on schema
 --   public. PUBLIC already lacks CREATE on both, so the #3024 spec's baseline

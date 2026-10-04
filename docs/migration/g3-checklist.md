@@ -183,8 +183,13 @@ assertion, with the migration-compare checks, before it first connects to
   `pg_backup_ro`; PostgreSQL reserves the `pg_` prefix, so it was renamed;
 - the reverse mirror's consumer role `bridge_reverse` and `mirror_fn_owner`,
   the NOLOGIN owner of its enqueue functions (zero-loss plan §8.1,
-  ADR-0002). Their grants come with the flip, from the sync bridge's flip
-  grant generator, not from this file;
+  ADR-0002). Their grants come from the sync bridge's grant generator
+  ([`grants.ts`](../../apps/sync-bridge/src/flip/grants.ts)), not from this
+  file. It first runs at the reverse-mirror install, with every group
+  Mongo-owned, before the enqueue functions are handed to `mirror_fn_owner`,
+  because every write to a mirrored table then runs them as that role. Until
+  the V4 and V5 sync tables exist, the install runs only the owner's part. It
+  runs again at each flip and at rollback step 5;
 - the NOLOGIN group `domain_usage`, which every other manifest role joins.
   It holds USAGE on the eight D1 draft schemas and nothing else;
 - the eight D1 draft schemas themselves (`app_config`, `content`,
