@@ -4,19 +4,23 @@
 //     --sha256-file <file> --manifest <file> --signature <file> --out <file>
 //     --provider local --snapshot <id> --database <name>
 //     [--register <file> [--register-status signed|any]]
+//     [--evidence-out <file.json> --environment preview|production]
 //
 // --database names the one database the bridge mirrors: the only database
 // compared, and the one every canary must live in. --register applies the
 // disposition register the bridge applies to the truth before the compare
 // (src/disposition.ts); without it the truth is the archive as dumped.
+// --evidence-out also writes the night's D4 exit evidence (d4-compare-night/v1,
+// src/evidence.ts) after a recorded verdict, never after a WAIT or REFUSED
+// night, with the run id from COMPARE_RUN_ID.
 //
 // Connection strings and secrets come only from the environment, read by
 // name and never printed: COMPARE_PG_URL, COMPARE_CANARY_PUBLIC_KEY_FILE,
-// COMPARE_HMAC_KEY_FILE, COMPARE_DEADMAN_URL, COMPARE_FALLBACK_RECHECK and
-// COMPARE_FALLBACK_LEDGER_ENTRY. COMPARE_PG_URL must set sslmode=verify-full
-// (G3, #3024); any other URL is refused with exit 2 before any connection,
-// without echo (src/sql/pg-url.ts). A --*url* flag or any URL-shaped argument
-// is refused without echo. `--provider planetscale` is refused because every
+// COMPARE_HMAC_KEY_FILE, COMPARE_DEADMAN_URL, COMPARE_FALLBACK_RECHECK,
+// COMPARE_FALLBACK_LEDGER_ENTRY and COMPARE_RUN_ID. COMPARE_PG_URL must set
+// sslmode=verify-full (G3, #3024); any other URL is refused with exit 2
+// before any connection, without echo (src/sql/pg-url.ts). A --*url* flag or
+// any URL-shaped argument is refused without echo. `--provider planetscale` is refused because every
 // PlanetScale capability is UNVERIFIED (S4, S5, G3, decision 11), and an
 // enabled fallback flag is refused because the production recheck is not
 // built. Output is value-free: the outcome JSON (names, counts, seq numbers),
@@ -25,6 +29,7 @@
 import { randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { archiveMeta } from "../../../packages/data-model/bin/archive-meta.ts";
 import {
@@ -43,6 +48,14 @@ import {
   loadDisposition,
   type Disposition,
 } from "./disposition.ts";
+import {
+  compareNightEvidence,
+  EVIDENCE_SCHEMA,
+  isCalendarDate,
+  isEvidenceEnvironment,
+  isRunId,
+  type EvidenceEnvironment,
+} from "./evidence.ts";
 import { FallbackError, fallbackAuthorityFromEnv } from "./fallback.ts";
 import { runNight, type NightDeps, type NightOutcome } from "./night.ts";
 import { readHistoryWindow } from "./point/history.ts";
@@ -81,6 +94,8 @@ const FLAGS = [
   "--database",
   "--register",
   "--register-status",
+  "--evidence-out",
+  "--environment",
 ] as const;
 type Flag = (typeof FLAGS)[number];
 /** Optional flags; --snapshot is checked against the provider in main. */
@@ -88,6 +103,8 @@ const OPTIONAL_FLAGS: ReadonlySet<Flag> = new Set([
   "--snapshot",
   "--register",
   "--register-status",
+  "--evidence-out",
+  "--environment",
 ]);
 
 interface Io {
@@ -110,7 +127,8 @@ class UsageError extends Error {
 const USAGE =
   "usage: migration-compare night --archive <file.gz> --archive-key <key> --sha256-file <file> " +
   "--manifest <file> --signature <file> --out <file> --provider local --snapshot <id> " +
-  "--database <name> [--register <file> [--register-status signed|any]]";
+  "--database <name> [--register <file> [--register-status signed|any]] " +
+  "[--evidence-out <file.json> --environment preview|production]";
 
 /** The flag values; every error names a flag or a rule, never a value. */
 function parseArgs(argv: readonly string[]): Map<Flag, string> {
@@ -234,6 +252,44 @@ function dispositionOf(
   }
 }
 
+interface EvidenceTarget {
+  readonly path: string;
+  readonly environment: EvidenceEnvironment;
+  readonly runId: string;
+}
+
+/**
+ * Where the night's exit evidence goes, or null without --evidence-out.
+ * Refused, with a message naming a flag, a variable or a rule and never a
+ * value, when half configured: --evidence-out and --environment go together,
+ * and need a COMPARE_RUN_ID the tracker accepts and a readable --manifest,
+ * whose sha256 the evidence records (a night that could not read it could
+ * not record its FAIL).
+ */
+function evidenceTargetOf(
+  values: ReadonlyMap<Flag, string>,
+  env: Readonly<Record<string, string | undefined>>,
+): EvidenceTarget | null | { readonly refused: string } {
+  const path = values.get("--evidence-out");
+  const environment = values.get("--environment");
+  if (path === undefined) {
+    return environment === undefined ? null : { refused: "--environment needs --evidence-out" };
+  }
+  if (environment === undefined) return { refused: "--evidence-out needs --environment" };
+  if (!isEvidenceEnvironment(environment)) return { refused: "--environment must be preview or production" };
+  if (!path.endsWith(".json")) {
+    return { refused: "--evidence-out must name a .json file; the exit tracker reads no other" };
+  }
+  if (resolve(path) === resolve(values.get("--out")!)) return { refused: "--evidence-out must differ from --out" };
+  const runId = env.COMPARE_RUN_ID;
+  if (runId === undefined || runId === "") return { refused: "COMPARE_RUN_ID is not set; --evidence-out needs it" };
+  if (!isRunId(runId)) return { refused: "COMPARE_RUN_ID is not 1 to 128 of A-Z a-z 0-9 . _ - (not echoed)" };
+  if (readText(values.get("--manifest")!) === null) {
+    return { refused: "--manifest cannot be read; --evidence-out records its sha256" };
+  }
+  return { path, environment, runId };
+}
+
 /** Writes `text` to `path` through a synced temporary file and a rename. */
 async function writeDurably(path: string, text: string): Promise<void> {
   const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
@@ -349,6 +405,12 @@ export async function main(
   // Before any connection, like every other input.
   const disposition = dispositionOf(values, env);
   if (disposition !== null && "refused" in disposition) return usage(disposition.refused);
+  const evidenceConfig = evidenceTargetOf(values, env);
+  if (evidenceConfig !== null && "refused" in evidenceConfig) return usage(evidenceConfig.refused);
+  const evidence: EvidenceTarget | null = evidenceConfig;
+  if (evidence !== null && !isCalendarDate(night)) {
+    return usage("--archive-key does not stamp a real calendar date, which --evidence-out records (not echoed)");
+  }
 
   const shaText = readText(values.get("--sha256-file")!);
   const sha = shaText === null ? null : SHA256_FILE.exec(shaText);
@@ -369,6 +431,8 @@ export async function main(
   const manifestPath = values.get("--manifest")!;
   const signaturePath = values.get("--signature")!;
   const outPath = values.get("--out")!;
+  /** The manifest bytes the night verified, for the evidence's sha256. */
+  let manifestBytes: Uint8Array | null = null;
 
   const deps: NightDeps = {
     archive: () => createReadStream(archivePath),
@@ -388,8 +452,9 @@ export async function main(
     provider: pointProvider,
     manifest(runStartedAtMs) {
       try {
+        manifestBytes = readFileSync(manifestPath);
         return loadCanaryManifest(
-          readFileSync(manifestPath),
+          manifestBytes,
           readFileSync(signaturePath),
           verifier,
           { night, archiveKey, runStartedAtMs, database },
@@ -412,8 +477,26 @@ export async function main(
         { night, archiveKey, registerSha256: disposition?.registerSha256 ?? null },
         outcome,
       );
+      // Built before anything is written, so evidence the tracker would
+      // refuse records nothing. A failed evidence write throws after the
+      // outcome is recorded: the night crashes and the dead-man is not pinged.
+      const nightEvidence =
+        evidence === null || outcome.kind !== "verdict"
+          ? null
+          : compareNightEvidence({
+              environment: evidence.environment,
+              night,
+              runId: evidence.runId,
+              manifestBytes,
+              verdict: outcome.verdict,
+              report: outcome.report,
+            });
       await writeDurably(outPath, text);
       io.stdout(text);
+      if (evidence !== null && nightEvidence !== null) {
+        await writeDurably(evidence.path, JSON.stringify(nightEvidence));
+        io.stderr(`migration-compare: evidence ${EVIDENCE_SCHEMA} ${nightEvidence.verdict} written`);
+      }
     },
     async ping() {
       if (deadmanUrl === undefined || deadmanUrl === "") {
