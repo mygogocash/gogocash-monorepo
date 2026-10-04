@@ -14,6 +14,14 @@
     "./archive": {
       "types": "./src/archive/index.ts",
       "default": "./src/archive/index.ts"
+    },
+    "./bson-walk": {
+      "types": "./src/bson-walk.ts",
+      "default": "./src/bson-walk.ts"
+    },
+    "./equivalence": {
+      "types": "./src/equivalence.ts",
+      "default": "./src/equivalence.ts"
     }
   },
   "scripts": {

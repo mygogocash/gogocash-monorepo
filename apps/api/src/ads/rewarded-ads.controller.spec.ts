@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { RewardedAdsController } from './rewarded-ads.controller';
 import { RewardedAdsService } from './rewarded-ads.service';
@@ -77,5 +81,45 @@ describe('RewardedAdsController', () => {
       'user-1',
       AD_REWARD_PLACEMENT_DAILY_BONUS,
     );
+  });
+
+  it('sends Retry-After with a paused-issuance MAINTENANCE refusal, equal to its retry_after_seconds (#3011)', async () => {
+    process.env.REWARDED_ADS_ENABLED = '1';
+    const refusal = new HttpException(
+      {
+        code: 'MAINTENANCE',
+        message: 'maintenance',
+        retry_after_seconds: 900,
+      },
+      503,
+    );
+    issuePermit.mockRejectedValue(refusal);
+    const res = { setHeader: jest.fn() };
+
+    await expect(
+      controller.issuePermit(
+        { user: { sub: 'user-1' } },
+        { placementId: AD_REWARD_PLACEMENT_DAILY_BONUS },
+        res,
+      ),
+    ).rejects.toBe(refusal);
+    expect(res.setHeader).toHaveBeenCalledWith('Retry-After', '900');
+  });
+
+  it('sends no Retry-After for any other permit refusal', async () => {
+    process.env.REWARDED_ADS_ENABLED = '1';
+    issuePermit.mockRejectedValue(
+      new HttpException({ code: 'REWARDED_ADS_DAILY_CAP' }, 403),
+    );
+    const res = { setHeader: jest.fn() };
+
+    await expect(
+      controller.issuePermit(
+        { user: { sub: 'user-1' } },
+        { placementId: AD_REWARD_PLACEMENT_DAILY_BONUS },
+        res,
+      ),
+    ).rejects.toBeInstanceOf(HttpException);
+    expect(res.setHeader).not.toHaveBeenCalled();
   });
 });

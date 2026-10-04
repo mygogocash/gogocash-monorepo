@@ -4,13 +4,16 @@ import {
   Controller,
   Get,
   HttpCode,
+  HttpException,
   NotFoundException,
   Post,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { isMaintenanceRefusal } from '@gogocash/contracts';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -45,12 +48,22 @@ export class RewardedAdsController {
   async issuePermit(
     @Req() req: { user?: { sub?: string } },
     @Body() body: CreateRewardedAdPermitDto,
+    @Res({ passthrough: true })
+    res?: { setHeader(name: string, value: string): unknown },
   ) {
     this.assertEnabled();
-    return this.rewardedAds.issuePermit(
-      this.requireUserId(req),
-      body.placementId,
-    );
+    try {
+      return await this.rewardedAds.issuePermit(
+        this.requireUserId(req),
+        body.placementId,
+      );
+    } catch (error) {
+      // Paused issuance (#3011) answers the maintenance contract, which
+      // carries Retry-After equal to the body's retry_after_seconds.
+      const retryAfter = maintenanceRetryAfter(error);
+      if (retryAfter !== null) res?.setHeader('Retry-After', retryAfter);
+      throw error;
+    }
   }
 
   @Get('status')
@@ -146,4 +159,18 @@ export class RewardedAdsController {
     }
     return userId;
   }
+}
+
+/** `Retry-After` for a MAINTENANCE refusal, or null for any other error. */
+function maintenanceRetryAfter(error: unknown): string | null {
+  if (!(error instanceof HttpException)) return null;
+  const body = error.getResponse() as {
+    code?: unknown;
+    retry_after_seconds?: unknown;
+  };
+  if (!isMaintenanceRefusal(error.getStatus(), body?.code)) return null;
+  const seconds = body.retry_after_seconds;
+  return Number.isSafeInteger(seconds) && (seconds as number) > 0
+    ? String(seconds)
+    : null;
 }

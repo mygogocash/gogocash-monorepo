@@ -1064,6 +1064,18 @@
     "switch": "TELEGRAM_POLLER_ENABLED",
     "boot_line_key": "telegram"
   },
+  "t_minus_15_settings": {
+    "env": {
+      "REWARDED_ADS_PERMIT_ISSUANCE_PAUSED": "1"
+    },
+    "services": [
+      {
+        "service": "gogocash-api",
+        "apply_env": true,
+        "stopped": false
+      }
+    ]
+  },
   "t0_settings": {
     "env": {
       "CRON_ENABLED": "false",

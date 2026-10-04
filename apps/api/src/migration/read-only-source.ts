@@ -18,6 +18,11 @@ import mongoose from 'mongoose';
  * `find` takes either a projection (a projected read, like the audit facade)
  * or `raw: true` (whole documents as raw BSON for the parity comparison,
  * which must see exact types: `.lean()` would fold an Int32 into a Double).
+ *
+ * An optional `session` must be a snapshot session (`snapshot: true`); every
+ * read is then sent in it, so they all see one point in time: the driver pins
+ * the session to the first read's `atClusterTime` and sends it with each
+ * later read. The every-user parity run reads each side this way.
  */
 export type ReadOnlyFilter = Readonly<Record<string, unknown>>;
 
@@ -75,7 +80,7 @@ const MAX_PIPELINE_DEPTH = 64;
 
 export function readOnlySource(
   db: mongoose.mongo.Db,
-  options: { maxTimeMS: number },
+  options: { maxTimeMS: number; session?: mongoose.mongo.ClientSession },
 ): ReadOnlySource {
   const maxTimeMS = options?.maxTimeMS;
   if (!Number.isSafeInteger(maxTimeMS) || maxTimeMS <= 0) {
@@ -84,7 +89,19 @@ export function readOnlySource(
       'maxTimeMS must be a positive integer.',
     );
   }
-  const readOptions = { readPreference: READ_PREFERENCE, maxTimeMS } as const;
+  const hasSession = options !== null && 'session' in options;
+  const session = options?.session;
+  if (hasSession && session?.snapshotEnabled !== true) {
+    throw new ReadOnlySourceError(
+      'READ_ONLY_CONFIG',
+      'a session must be a snapshot session.',
+    );
+  }
+  const readOptions = {
+    readPreference: READ_PREFERENCE,
+    maxTimeMS,
+    ...(hasSession ? { session } : {}),
+  } as const;
 
   return Object.freeze({
     collection: (name: string): ReadOnlyCollection => {
