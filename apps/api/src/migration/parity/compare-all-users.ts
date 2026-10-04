@@ -1,13 +1,11 @@
 import mongoose, { Types } from 'mongoose';
 
-// Relation v1 and its walker, imported by relative path like every other
-// migration workspace, so the oracle and the D2/D3 verifies share one
-// implementation (plan §0.1).
-import { walkDocument } from '../../../../../packages/data-model/src/bson-walk.ts';
-import {
-  type DiffV1,
-  equivalentV1,
-} from '../../../../../packages/data-model/src/equivalence.ts';
+// Relation v1 and its walker, so the oracle and the D2/D3 verifies share one
+// implementation (plan §0.1). Imported by package specifier, never by a
+// relative path into packages/ (contracts-import-path.sweep.spec.ts), and by
+// subpath: the package root also pulls in the archive and roundtrip code.
+import { walkDocument } from '@gogocash/data-model/bson-walk';
+import { type DiffV1, equivalentV1 } from '@gogocash/data-model/equivalence';
 import { type HmacKey, hmacId } from '../hmac-id';
 import type { ReadOnlySource } from '../read-only-source';
 import {

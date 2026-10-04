@@ -8,6 +8,7 @@ import {
 
 import mongoose from 'mongoose';
 
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 import {
   type ParitySide,
   compareAllUsers,
@@ -39,7 +40,6 @@ import {
  */
 
 const NAME = 'parity-all-users';
-const APP_NAME = 'gogocash-script-parity-all-users';
 const DEFAULT_MAX_TIME_MS = 120_000;
 const MIN_KEY_HEX = 64;
 
@@ -299,7 +299,7 @@ async function openMongoSide(
   const connection = await mongoose
     .createConnection(uri, {
       readPreference: 'secondaryPreferred',
-      appName: APP_NAME,
+      ...scriptMongoAppNameOption('parity-all-users'),
     })
     .asPromise();
   const session = connection.getClient().startSession({ snapshot: true });
