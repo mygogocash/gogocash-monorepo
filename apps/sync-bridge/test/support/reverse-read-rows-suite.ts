@@ -570,12 +570,23 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
       assert.ok(refused(failed), `${String(level)}: ${String(failed)}`);
       assert.equal(texts.length, 1, `${String(level)}: the check is the only statement`);
     }
-    // Outside a transaction, and through the consumer's codec.
-    await assert.rejects(readRows(sql, OID_1), refused);
+    // Through the consumer's codec.
     await assert.rejects(
       sql.transaction((tx) => toMongoCodec(ALL.model, readRows, objectIdKey).read(tx, OID_1)),
       refused,
     );
+    // The pool-level client is no transaction whatever its default level: each
+    // statement on it autocommits under its own snapshot. One whose statements
+    // report REPEATABLE READ (default_transaction_isolation) is refused too,
+    // before any statement, and is not remembered as checked.
+    const outside = refusal("transaction-missing");
+    await assert.rejects(readRows(sql, OID_1), outside);
+    await snapshot(sql, async (tx) => {
+      const texts: string[] = [];
+      const pool: SqlClient = { ...recording(tx, texts), transaction: (fn) => sql.transaction(fn) };
+      for (let k = 0; k < 2; k += 1) await assert.rejects(readRows(pool, OID_1), outside);
+      assert.deepEqual(texts, []);
+    });
 
     // REPEATABLE READ and SERIALIZABLE read, and each transaction is checked once.
     for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
