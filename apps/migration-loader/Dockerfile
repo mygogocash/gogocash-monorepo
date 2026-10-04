@@ -21,7 +21,7 @@
 #   package (apt-get download verifies it against the signed Ubuntu index),
 #   and its fingerprint must equal PGDG_SIGNER_FINGERPRINT before apt trusts it;
 # - npm installs the three workspaces' non-dev packages from the lockfile,
-#   with lifecycle scripts off. That is about 40 packages, more than the
+#   with lifecycle scripts off. That is about 50 packages, more than the
 #   loader's runtime closure, because npm keeps packages that other
 #   workspaces use at runtime (see scripts/migration/lib/install-closure.mjs);
 #   none of them is a compiler, test runner or PGlite.
