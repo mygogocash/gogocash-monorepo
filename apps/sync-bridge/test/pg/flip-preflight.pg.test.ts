@@ -43,6 +43,7 @@ if (BASE_URL === undefined || BASE_URL === "") {
       app: `app_rw_${suffix}`,
       bridge: `bridge_rw_${suffix}`,
       owner: `capture_owner_${suffix}`,
+      via: `capture_via_${suffix}`,
     };
     await admin.query(`CREATE DATABASE ${name}`);
     const url = new URL(BASE_URL);
