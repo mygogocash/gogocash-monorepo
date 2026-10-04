@@ -463,7 +463,7 @@ printed to stderr and, when `SYNC_BRIDGE_PAGE_URL` is set, also posted there.
 | `image-rebuilt`   | A committed group rebuilt a post-image in a namespace: at most once per namespace per hour, the stderr line counting the groups since the last page. Sent without waiting, so paging never adds to apply lag. |
 | `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code).                                   |
 | `margin-low`      | `clear-halt`'s check found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`). |
-| `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. |
+| `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. Expect it every 5 minutes for the whole initial catch-up, and after a restart or redeploy that leaves a backlog over 15 s. It stops within about 5 minutes of the catch-up ending (the `lag:` line shows the stream 0 s behind), once the slow groups have left the window. |
 
 A run that refuses an already `HALTED` or `RESEED_REQUIRED` store at start
 sends nothing: the run that marked it already paged.
@@ -477,12 +477,16 @@ healthy and caught up (plan §7.5, runbook section 8; `src/ops/lag.ts`):
   Mongo's operationTime, and the batch the check runs in arrived at most
   60 s ago, so no closed group has waited longer than that to commit.
   operationTime is the newest one the stream's aggregate and getMore replies
-  reported. The high-water clusterTime is the last committed group's
+  reported; once no reply has carried one for more than 60 s, it counts as
+  unknown. The high-water clusterTime is the last committed group's
   maxClusterTime or, on an idle batch, the clusterTime its
-  postBatchResumeToken encodes. Either one unknown is not caught up, so
-  during a catch-up, or on a source that reports neither, the dead-man stays
-  silent and its provider pages; arm that paging once lag first reaches 0
-  (runbook section 8).
+  postBatchResumeToken encodes. Either one unknown is not caught up.
+- **Catch-up.** During a catch-up, or on a source that reports neither
+  value, the dead-man stays silent and its provider pages; arm that paging
+  once lag first reaches 0 (runbook section 8). `lag-high` is not held back
+  meanwhile: with `SYNC_BRIDGE_PAGE_URL` set it pages every 5 minutes until
+  the catch-up is over (see its row). Keep the URL set anyway, because
+  `halt` and `reseed-required` page through it too.
 - **Rate.** Pings are limited to one per 60 s.
 - **Stop.** The heartbeat is stopped before any mark, when the stream ends,
   and on every exit, and it never pings after a halt, so a halted, stalled,
