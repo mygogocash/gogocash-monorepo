@@ -24,14 +24,18 @@
 //     orphans and unresolvable references included) over the disposed
 //     archive documents the load wrote equals the same scan over the
 //     documents rebuilt from the target, per (namespace, path, relation).
+//   - anomalies (verify-anomalies.ts): the census's money rules over the
+//     disposed archive documents the load wrote against the register on the
+//     target, per (collection, path, residue_class): exact where the census
+//     and toPg read every currency at one scale, bounded by the
+//     currency-unjudged rows where they do not.
 // I2, I3 and I7 come from one merge join per namespace: the disposed archive
 // bytes are spooled to disk keyed by rowKey and read back in key order,
 // beside a cursor over the parent table in the same byte order and a cursor
 // per child table in (parent_id, ordinal) order.
 //
-// The anomaly reconciliation, frozen counts and the media report need the
-// restored mongod or the D0 census, so they are reported SKIPPED with that
-// reason.
+// Frozen counts and the media report need the restored mongod or the D0
+// census, so they are reported SKIPPED with that reason.
 //
 // The report is value-free (plan section 14.1): namespaces, table names,
 // counts, diff kinds, paths and HMAC ids. A path in a namespace with a code
@@ -72,6 +76,7 @@ import {
 } from "./ports/types.ts";
 import { scanTable } from "./read-rows.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
+import { AnomalyCheck, type AnomalyTotals } from "./verify-anomalies.ts";
 import { IndexCheck, IndexLayoutError } from "./verify-indexes.ts";
 import { MoneyCheck, MoneyLayoutError, type NamespaceMoney } from "./verify-money.ts";
 import { CensusSide, compareOrphans, type OrphanTotals } from "./verify-orphans.ts";
@@ -125,12 +130,15 @@ export interface VerifyCheck {
   /** I6 only: the sparse and partial uniques whose counts were compared. */
   readonly indexes?: number;
   /**
-   * I6 and orphans: where the archive-side count comes from, the census
-   * evaluator and not mongod (I6 "archive-evaluator", orphans "census-evaluator").
+   * I6, orphans and anomalies: where the archive-side count comes from, the
+   * census evaluator and not mongod (I6 "archive-evaluator", orphans and
+   * anomalies "census-evaluator").
    */
   readonly oracle?: "archive-evaluator" | "census-evaluator";
   /** orphans only: the archive side's scan 7 totals. */
   readonly totals?: OrphanTotals;
+  /** anomalies only: the reconciliation's counts. */
+  readonly reconciliation?: AnomalyTotals;
   readonly sample: readonly SampleEntry[];
 }
 
@@ -310,10 +318,14 @@ async function runVerify(
   const i6 = new Tally(sampleCap);
   const i7 = new Tally(sampleCap);
   const orphans = new Tally(sampleCap);
+  const anomalies = new Tally(sampleCap);
   let orphanTotals: OrphanTotals | null = null;
+  let anomalyTotals: AnomalyTotals | null = null;
   // Scan 7 over the disposed archive documents and over the rebuilt rows.
   const archiveCensus = new CensusSide(runKey, options.contracts);
   const targetCensus = new CensusSide(runKey, options.contracts);
+  // The census money rules over the same disposed archive documents.
+  const anomalyCheck = new AnomalyCheck(runKey, options.contracts);
   let money: MoneyCheck | null = null;
   let indexCheck: IndexCheck | null = null;
   const rowCounts: Record<string, number> = {};
@@ -407,6 +419,7 @@ async function runVerify(
       }
       indexCheck!.document(ns, disposed);
       archiveCensus.push(ns, disposed);
+      anomalyCheck.push(target, disposed);
       linkOwnersExpected += rows.linkOwners.length;
       anomaliesExpected += rows.anomalies.length;
       await state.spool.add(rowKey(target.model, rows), disposed);
@@ -511,6 +524,7 @@ async function runVerify(
     await money.finish();
     await indexCheck!.finish(port, options.loadReport);
     orphanTotals = compareOrphans(archiveCensus.finish(), targetCensus.finish(), (entries) => orphans.fail(entries));
+    anomalyTotals = await anomalyCheck.finish(port, anomalyTable, (entries) => anomalies.fail(entries));
 
     // I1: the link-owner table and the anomaly register against toPg.
     for (const [table, expected] of [
@@ -564,7 +578,10 @@ async function runVerify(
       oracle: "census-evaluator",
       ...(orphanTotals === null ? {} : { totals: orphanTotals }),
     }),
-    skipped("anomalies"),
+    checkOf("anomalies", anomalies, {
+      oracle: "census-evaluator",
+      ...(anomalyTotals === null ? {} : { reconciliation: anomalyTotals }),
+    }),
     skipped("frozen-counts"),
     skipped("media"),
   ];
