@@ -219,10 +219,15 @@ rs0Test(
       assert.equal(await h.run(["run"]), EXIT.RESEED_REQUIRED, h.output());
       assert.equal((await store.load())?.state, "RESEED_REQUIRED");
       assert.ok((await store.loadControl())?.routeCStaleSince != null, "Route C readers are marked stale");
-      assert.deepEqual(h.alerts, [
-        { kind: "reseed-required", code: "RESUME_TOO_OLD_FOR_IMAGES", ns: null },
-        { kind: "route-c-stale", code: "RESUME_TOO_OLD_FOR_IMAGES", ns: null },
-      ]);
+      // lag-high is the lag gate's own page (#3231), driven by this test's
+      // clock; the restart's pages are the rest.
+      assert.deepEqual(
+        h.alerts.filter((alert) => alert.kind !== "lag-high"),
+        [
+          { kind: "reseed-required", code: "RESUME_TOO_OLD_FOR_IMAGES", ns: null },
+          { kind: "route-c-stale", code: "RESUME_TOO_OLD_FOR_IMAGES", ns: null },
+        ],
+      );
       assert.doesNotMatch(h.output(), /CONTRACTED_COLLECTION_MISSING/);
     } finally {
       await h.pg.close();
@@ -270,7 +275,11 @@ rs0Test(
       }));
       assert.equal(code, EXIT.OK, h.output());
       const kinds = h.alerts.map((alert) => alert.kind);
-      assert.deepEqual(kinds.filter((kind) => kind === "margin-low"), ["margin-low"], `alerts: ${kinds.join(" ")}`);
+      // margin-low pages again only when its code changes (the archive-start
+      // margin, then the stored resume point's), or after an hour.
+      const marginCodes = h.alerts.filter((alert) => alert.kind === "margin-low").map((alert) => alert.code);
+      assert.ok(marginCodes.length >= 1, `alerts: ${kinds.join(" ")}`);
+      assert.equal(new Set(marginCodes).size, marginCodes.length, `no margin-low code repeats within the hour: ${marginCodes.join(" ")}`);
       assert.deepEqual(
         h.alerts.filter((alert) => alert.kind === "images-missing"),
         [{ kind: "images-missing", code: "images-missing", ns: `${db.databaseName}.widgets` }],
