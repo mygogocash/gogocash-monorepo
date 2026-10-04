@@ -242,6 +242,23 @@ describe('BrandService', () => {
         ).rejects.toThrow('This record is outside your assigned markets.');
         expect(policyMediaWrite.execute).not.toHaveBeenCalled();
       });
+
+      it('given the worldwide brand only defaults to TH and its links are MY-only > then even the logo is refused (#3112)', async () => {
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'Malaysia', countries_iso: ['MY'] }]),
+        );
+
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            { logo: [{ originalname: 'logo.webp' } as never] },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow('This record is outside your assigned markets.');
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -712,6 +729,53 @@ describe('BrandService', () => {
           }),
         ).resolves.toEqual({ id: String(brandId), disabled: true });
         expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('deleteWarnings (#2875 slice B)', () => {
+      it('given an applied grouping moved links out of the brand > then it warns, without blocking, that undoing it can no longer restore the brand exactly', async () => {
+        const brandId = new Types.ObjectId();
+        const groupingId = new Types.ObjectId();
+        brandGroupingModel.find.mockReturnValue(
+          makeLeanQuery([
+            {
+              _id: groupingId,
+              country: 'TH',
+              brand_after: { brand_name: 'Shopee' },
+              links: [
+                { offer_id: new Types.ObjectId(), before_brand_id: brandId },
+                { offer_id: new Types.ObjectId(), before_brand_id: brandId },
+                { offer_id: new Types.ObjectId(), before_brand_id: null },
+              ],
+            },
+          ]),
+        );
+
+        await expect(service.deleteWarnings(String(brandId))).resolves.toEqual({
+          warnings: [
+            'Grouping into Shopee (TH) moved 2 links out of this brand. If you delete this brand, undoing that grouping leaves those links in Shopee, so this brand cannot be put back exactly.',
+          ],
+        });
+        // Only groupings that were not undone, and only links that left
+        // this brand.
+        expect(brandGroupingModel.find).toHaveBeenCalledWith(
+          { status: 'applied', 'links.before_brand_id': brandId },
+          '_id country brand_after links',
+        );
+        expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('given no applied grouping moved links out of the brand > then there is nothing to warn about', async () => {
+        await expect(
+          service.deleteWarnings(String(new Types.ObjectId())),
+        ).resolves.toEqual({ warnings: [] });
+      });
+
+      it('given an invalid brand id > then it is refused', async () => {
+        await expect(service.deleteWarnings('nope')).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
       });
     });
 

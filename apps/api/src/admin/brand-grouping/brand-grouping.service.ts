@@ -158,6 +158,14 @@ function restoreUpdate(
   };
 }
 
+/** ", 2 moved from other brands" for the activity summary, or nothing. */
+function movedSummary(moved: number): string {
+  if (!moved) return '';
+  return moved === 1
+    ? ', 1 moved from another brand'
+    : `, ${moved} moved from other brands`;
+}
+
 function isDuplicateKey(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -178,6 +186,12 @@ function isDuplicateKey(error: unknown): boolean {
  *
  * Grouping never uses brand routes: a route write flips `route_mode` and
  * rewrites offer countries, which customers feel.
+ *
+ * A chosen link that belongs to another brand moves (slice B). Only the
+ * link's `brand_id` changes; the brand it leaves is never written or
+ * deleted, so Undo restores it by moving the link back (and only checks it
+ * was not deleted meanwhile). The admin must be allowed to change that brand
+ * too.
  */
 @Injectable()
 export class BrandGroupingService {
@@ -222,6 +236,13 @@ export class BrandGroupingService {
         blockers: preview.blockers,
       });
     }
+    // A move changes another brand too, so it needs the preview that said
+    // what that brand loses.
+    if (preview.changes.moves.length && !dto.plan_hash) {
+      throw new ConflictException(
+        'Moving a link out of another brand needs the preview you approved. Preview again, then Apply.',
+      );
+    }
     // The admin approved one preview; if the data changed since, the result
     // (logo, main link, rate) could differ, so ask for a fresh preview.
     if (dto.plan_hash && dto.plan_hash !== preview.plan_hash) {
@@ -239,6 +260,12 @@ export class BrandGroupingService {
         before_brand_id: offerById.get(id)?.brand_id ?? null,
       }),
     );
+    const movedFrom = links
+      .filter((l) => l.before_brand_id)
+      .map((l) => ({
+        offer_id: String(l.offer_id),
+        brand_id: String(l.before_brand_id),
+      }));
     const media = preview.changes.brand_media;
     const brandBefore = isNew ? null : snapshotOf(target.brand);
     const brandAfter: BrandGroupingBrandSnapshot = {
@@ -337,15 +364,35 @@ export class BrandGroupingService {
         }
 
         for (const link of links) {
+          const shown = preview.links.find(
+            (l) => l.offer_id === String(link.offer_id),
+          );
+          const name = shown?.name ?? String(link.offer_id);
+          if (link.before_brand_id) {
+            // The preview blocked a link a brand route of its brand points
+            // at; a route added since must block it too, or that brand would
+            // route to another brand's link. Counted in the unit, right
+            // before the move.
+            const routed = await this.routeModel
+              .countDocuments({
+                brand_id: link.before_brand_id,
+                integration_id: link.offer_id,
+              })
+              .session(session ?? null)
+              .exec();
+            if (routed > 0) {
+              const from = shown?.move_from?.brand_name || 'its brand';
+              throw new ConflictException(
+                `${name} is now a brand route of ${from}. Preview again.`,
+              );
+            }
+          }
           const res = await this.offerModel.updateOne(
             { _id: link.offer_id, brand_id: link.before_brand_id ?? null },
             { $set: { brand_id: brandId } },
             options,
           );
           if (res.matchedCount !== 1) {
-            const name =
-              preview.links.find((l) => l.offer_id === String(link.offer_id))
-                ?.name ?? String(link.offer_id);
             throw new ConflictException(
               `${name} changed while you were grouping. Preview again.`,
             );
@@ -360,6 +407,27 @@ export class BrandGroupingService {
           );
         }
 
+        if (!isNew) {
+          // The brand must still exist, and not be deleted, once the links
+          // point at it: an Undo may remove it, or a delete switch it off,
+          // after the preview (#3112). A delete only switches a brand off,
+          // so "still there" means not switched off. Writing the brand, not
+          // just reading it, makes a racing delete conflict with this
+          // transaction. Without transactions it runs after the link writes,
+          // so a delete in between is still caught, and Undo looks again
+          // after its delete for the other order.
+          const res = await this.brandModel.updateOne(
+            { _id: brandId, disabled: { $ne: true } },
+            { $set: { updatedAt: new Date() } },
+            options,
+          );
+          if (res.matchedCount !== 1) {
+            throw new ConflictException(
+              `${preview.brand.name} was deleted or switched off while you were grouping. Preview again.`,
+            );
+          }
+        }
+
         const [created] = await this.groupingModel.create([record], options);
         compensate(() => this.groupingModel.deleteOne({ _id: created._id }));
         const groupingId = String(created._id);
@@ -371,12 +439,13 @@ export class BrandGroupingService {
             action: 'brand.grouping.applied',
             entity_type: 'brand',
             entity_id: String(brandId),
-            summary: `Grouped ${links.length} links into ${preview.brand.name} (${country})`,
+            summary: `Grouped ${links.length} links into ${preview.brand.name} (${country})${movedSummary(movedFrom.length)}`,
             metadata: {
               ...activityGeoMetadata([country], access),
               grouping_id: groupingId,
               country,
               offer_ids: links.map((l) => String(l.offer_id)),
+              moved_from: movedFrom,
               brand_created: isNew,
               brand_before: brandBefore,
               brand_after: brandAfter,
@@ -444,6 +513,37 @@ export class BrandGroupingService {
       for (const offer of offers) {
         assertOfferWritable(tokensFromOffer(offer), access);
       }
+      // Undo moves links back into the brands they came from, so the admin
+      // must be allowed to change those brands, as Apply required. Those
+      // links count as the brand's again, as they did when Apply checked: a
+      // brand whose only link in the admin's country was moved out stays
+      // theirs to put back.
+      const offerById = new Map(offers.map((o) => [idOf(o), o]));
+      const returning = new Map<string, GroupingOffer[]>();
+      for (const link of grouping.links) {
+        if (!link.before_brand_id) continue;
+        const offer = offerById.get(String(link.offer_id));
+        if (!offer) continue;
+        const key = String(link.before_brand_id);
+        returning.set(key, [...(returning.get(key) ?? []), offer]);
+      }
+      for (const [sourceId, back] of returning) {
+        const source = (await this.brandModel
+          .findById(oid(sourceId), BRAND_FIELDS)
+          .lean()) as unknown as GroupingBrand | null;
+        if (!source) continue;
+        const members = (await this.offerModel
+          .find({ brand_id: source._id }, 'countries countries_iso')
+          .lean()) as unknown as GroupingOffer[];
+        assertBrandMutable({
+          isGlobal: source.is_global,
+          defaultCountry: source.default_country,
+          variantTokens: [...members, ...back].flatMap((m) =>
+            tokensFromOffer(m),
+          ),
+          access,
+        });
+      }
     }
 
     const brandId = grouping.brand_id;
@@ -451,7 +551,10 @@ export class BrandGroupingService {
       const updated = await this.inOneUnit(async (session, compensate) => {
         const options = session ? { session } : undefined;
         const reverted: string[] = [];
+        // Every link not put back; `sourceDeleted` are the ones among them
+        // that stayed because the brand they came from was deleted.
         const skipped: string[] = [];
+        const sourceDeleted: string[] = [];
         const notes: string[] = [];
         for (const link of grouping.links) {
           const res = await this.offerModel.updateOne(
@@ -461,6 +564,28 @@ export class BrandGroupingService {
               : { $unset: { brand_id: 1 } },
             options,
           );
+          if (res.matchedCount === 1 && link.before_brand_id) {
+            // A moved link goes back only into a brand that is still there:
+            // an emptied brand may have been deleted since, which switches
+            // it off (customers no longer see its links) or removes it.
+            // Writing it makes a racing delete conflict, as in Apply; without
+            // transactions it runs after the link write for the same reason.
+            const back = await this.brandModel.updateOne(
+              { _id: link.before_brand_id, disabled: { $ne: true } },
+              { $set: { updatedAt: new Date() } },
+              options,
+            );
+            if (back.matchedCount !== 1) {
+              await this.offerModel.updateOne(
+                { _id: link.offer_id, brand_id: link.before_brand_id },
+                { $set: { brand_id: brandId } },
+                options,
+              );
+              skipped.push(String(link.offer_id));
+              sourceDeleted.push(String(link.offer_id));
+              continue;
+            }
+          }
           if (res.matchedCount === 1) {
             reverted.push(String(link.offer_id));
             compensate(() =>
@@ -472,6 +597,15 @@ export class BrandGroupingService {
           } else {
             skipped.push(String(link.offer_id));
           }
+        }
+        const sourceGone = sourceDeleted.length;
+        if (sourceGone) {
+          const into = text(grouping.brand_after.brand_name) || 'the brand';
+          notes.push(
+            sourceGone === 1
+              ? `1 link stayed in ${into} because the brand it came from was deleted.`
+              : `${sourceGone} links stayed in ${into} because the brands they came from were deleted.`,
+          );
         }
 
         let brandRemoved = false;
@@ -485,12 +619,35 @@ export class BrandGroupingService {
             .countDocuments({ brand_id: brandId })
             .session(session ?? null)
             .exec();
-          if (remaining > 0) {
+          // A later grouping that moved links out of this brand puts them
+          // back here on its own Undo; removing the brand would leave them
+          // where they are instead.
+          const movedOut = await this.groupingModel
+            .countDocuments({
+              status: 'applied',
+              'links.before_brand_id': brandId,
+            })
+            .session(session ?? null)
+            .exec();
+          // Links that stayed because their old brand was deleted were in
+          // the grouping, not added after it.
+          const added = Math.max(0, remaining - sourceGone);
+          if (added > 0) {
             notes.push(
-              `The brand still has ${remaining} link${remaining === 1 ? '' : 's'} added after grouping, so it was kept.`,
+              `The brand still has ${added} link${added === 1 ? '' : 's'} added after grouping, so it was kept.`,
+            );
+          } else if (remaining > 0) {
+            notes.push(
+              sourceGone === 1
+                ? 'The brand was kept for the link that stayed.'
+                : 'The brand was kept for the links that stayed.',
             );
           } else if (routes > 0) {
             notes.push('The brand has routes now, so it was kept.');
+          } else if (movedOut > 0) {
+            notes.push(
+              'Another grouping moved links out of this brand, so it was kept. Undoing that grouping puts them back here.',
+            );
           } else {
             const brand = await this.brandModel
               .findById(brandId)
@@ -498,12 +655,29 @@ export class BrandGroupingService {
               .lean();
             if (brand) {
               await this.brandModel.deleteOne({ _id: brandId }, options);
-              brandRemoved = true;
-              compensate(() =>
-                this.brandModel.collection.insertOne(
+              // Without transactions an Apply can add a link between the
+              // count and the delete; look again and put the brand back
+              // exactly as it was, so no link points at a removed brand.
+              const joined = await this.offerModel
+                .countDocuments({ brand_id: brandId })
+                .session(session ?? null)
+                .exec();
+              if (joined > 0) {
+                await this.brandModel.collection.insertOne(
                   brand as unknown as Record<string, unknown>,
-                ),
-              );
+                  options,
+                );
+                notes.push(
+                  'A link was added to the brand while it was being undone, so the brand was kept.',
+                );
+              } else {
+                brandRemoved = true;
+                compensate(() =>
+                  this.brandModel.collection.insertOne(
+                    brand as unknown as Record<string, unknown>,
+                  ),
+                );
+              }
             }
           }
         } else if (grouping.brand_before) {
@@ -540,6 +714,7 @@ export class BrandGroupingService {
         const undoResult: BrandGroupingUndoResult = {
           reverted,
           skipped,
+          source_deleted: sourceDeleted,
           brand_removed: brandRemoved,
           media_restored: mediaRestored,
           notes,
@@ -585,6 +760,7 @@ export class BrandGroupingService {
               country: grouping.country,
               reverted,
               skipped,
+              source_deleted: sourceDeleted,
               brand_removed: brandRemoved,
               media_restored: mediaRestored,
               // The undo turns the grouped state back into the earlier one.
@@ -699,11 +875,57 @@ export class BrandGroupingService {
           .filter((id): id is string => Boolean(id) && id !== targetId),
       ),
     ];
+    // Links in another brand move out of it: read that brand, its links and
+    // its routes, so the preview can say what it loses (slice B).
     const others = otherIds.length
       ? ((await this.brandModel
-          .find({ _id: { $in: otherIds.map(oid) } }, '_id brand_name')
+          .find({ _id: { $in: otherIds.map(oid) } }, BRAND_FIELDS)
           .lean()) as unknown as GroupingBrand[])
       : [];
+    const currentMembers = new Map<string, GroupingOffer[]>();
+    const routedLinkIds = new Set<string>();
+    if (otherIds.length) {
+      const members = (await this.offerModel
+        .find({ brand_id: { $in: otherIds.map(oid) } }, OFFER_FIELDS)
+        .lean()) as unknown as GroupingOffer[];
+      for (const member of members) {
+        const key = String(member.brand_id);
+        currentMembers.set(key, [...(currentMembers.get(key) ?? []), member]);
+      }
+      for (const brand of others) {
+        assertBrandMutable({
+          isGlobal: brand.is_global,
+          defaultCountry: brand.default_country,
+          variantTokens: (currentMembers.get(idOf(brand)) ?? []).flatMap((m) =>
+            tokensFromOffer(m),
+          ),
+          access,
+        });
+      }
+      const moving = offers.filter(
+        (o) => o.brand_id && otherIds.includes(String(o.brand_id)),
+      );
+      const routes = (await this.routeModel
+        .find(
+          {
+            brand_id: { $in: otherIds.map(oid) },
+            integration_id: { $in: moving.map((o) => o._id) },
+          },
+          'brand_id integration_id',
+        )
+        .lean()) as unknown as Array<{
+        brand_id: unknown;
+        integration_id: unknown;
+      }>;
+      for (const route of routes) {
+        const offer = moving.find(
+          (o) => idOf(o) === String(route.integration_id),
+        );
+        if (offer && String(offer.brand_id) === String(route.brand_id)) {
+          routedLinkIds.add(idOf(offer));
+        }
+      }
+    }
 
     const preview = planBrandGrouping({
       country,
@@ -711,6 +933,8 @@ export class BrandGroupingService {
       missingIds,
       target,
       currentBrands: new Map(others.map((b) => [idOf(b), b])),
+      currentMembers,
+      routedLinkIds,
       logoOfferId: dto.logo_offer_id,
       coverOfferId: dto.cover_offer_id,
     });

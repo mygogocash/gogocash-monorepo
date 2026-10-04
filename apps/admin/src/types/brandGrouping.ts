@@ -28,8 +28,35 @@ export type BrandGroupingLinkPreview = {
   countries: string[];
   top_brands: boolean;
   already_in_brand: boolean;
+  /**
+   * The link moves out of this brand into the one it is grouped into.
+   * Absent from an API older than slice B.
+   */
+  move_from?: { brand_id: string; brand_name: string } | null;
   before: ShownCard & { brand_id: string | null; brand_name: string | null };
   after: ShownCard;
+};
+
+type LinkRef = { offer_id: string; name: string };
+
+/** A brand the chosen links move out of, and what it loses (slice B). */
+export type BrandGroupingSource = {
+  brand_id: string;
+  name: string;
+  moving: LinkRef[];
+  links_left: number;
+  /** No links left; the brand is kept, never deleted. */
+  becomes_empty: boolean;
+  markets: { before: string[]; after: string[] };
+  /** Only the countries whose main link changes. */
+  main_links: Array<{
+    country: string;
+    before: LinkRef | null;
+    after: LinkRef | null;
+    country_left: boolean;
+  }>;
+  /** The same, said in words. */
+  consequences: string[];
 };
 
 export type BrandGroupingMainLink = {
@@ -61,6 +88,11 @@ export type BrandGroupingPreview = {
   unchanged: string[];
   warnings: string[];
   blockers: string[];
+  /**
+   * Brands the chosen links move out of, and what each loses. Absent from an
+   * API older than slice B.
+   */
+  sources?: BrandGroupingSource[];
   /** The new name is already this brand's: offer to join it instead. */
   join_brand: { _id: string; name: string } | null;
   /** Sent back on Apply; the API refuses if the plan changed since. */
@@ -69,7 +101,13 @@ export type BrandGroupingPreview = {
 
 export type BrandGroupingUndoResult = {
   reverted: string[];
+  /** Every link not put back, including those in `source_deleted`. */
   skipped: string[];
+  /**
+   * The skipped links that stayed because the brand they came from was
+   * deleted (not links that moved since). Absent from an older API.
+   */
+  source_deleted?: string[];
   brand_removed: boolean;
   media_restored: boolean;
   notes: string[];

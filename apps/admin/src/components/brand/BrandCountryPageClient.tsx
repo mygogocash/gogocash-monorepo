@@ -88,6 +88,8 @@ export default function BrandCountryPageClient({
   const deleteBrand = (options: { force: boolean }) =>
     apiClient.deleteBrand(brandId, options);
 
+  const deleteWarnings = () => apiClient.getBrandDeleteWarnings(brandId);
+
   const afterDelete = () => {
     reloadBrand();
     router.push("/brands");
@@ -162,6 +164,7 @@ export default function BrandCountryPageClient({
                 canForce={canEditBrand}
                 onDelete={deleteBrand}
                 onDeleted={afterDelete}
+                loadWarnings={deleteWarnings}
               />
             ) : null}
           </>

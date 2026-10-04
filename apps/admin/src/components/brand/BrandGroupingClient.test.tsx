@@ -9,6 +9,7 @@ import type { BrandListRow } from "@/types/brandPages";
 import type {
   BrandGroupingPreview,
   BrandGroupingRecord,
+  BrandGroupingSource,
 } from "@/types/brandGrouping";
 
 const mocks = vi.hoisted(() => ({
@@ -114,6 +115,7 @@ const PREVIEW: BrandGroupingPreview = {
       countries: ["TH"],
       top_brands: false,
       already_in_brand: false,
+      move_from: null,
       before: {
         name: "Shopee TH (KOL) - CPS",
         logo: "",
@@ -165,8 +167,77 @@ const PREVIEW: BrandGroupingPreview = {
     "Some countries have two or more live links and no main link yet. Pick one on the brand page after grouping.",
   ],
   blockers: [],
+  sources: [],
   join_brand: null,
   plan_hash: "a".repeat(64),
+};
+
+/** Shopee Mall TH - CPS moves out of the Shopee Mall brand (slice B). */
+const MALL_ROW: BrandListRow = {
+  kind: "brand",
+  brand_id: "b-mall",
+  offer_id: null,
+  name: "Shopee Mall",
+  category: "Marketplace",
+  logo: "",
+  programmes: [
+    {
+      offer_id: "o-mall",
+      name: "Shopee Mall TH - CPS",
+      partner: "Involve Asia",
+      state: "live",
+    },
+    {
+      offer_id: "o-mall-kol",
+      name: "Shopee Mall TH (KOL)",
+      partner: "Involve Asia",
+      state: "live",
+    },
+  ],
+  main_link: { offer_id: "o-mall", name: "Shopee Mall TH - CPS" },
+  customer_rate: 2,
+  status: "live",
+  worldwide: false,
+};
+
+const MALL_SOURCE: BrandGroupingSource = {
+  brand_id: "b-mall",
+  name: "Shopee Mall",
+  moving: [{ offer_id: "o-mall", name: "Shopee Mall TH - CPS" }],
+  links_left: 1,
+  becomes_empty: false,
+  markets: { before: ["TH"], after: ["TH"] },
+  main_links: [
+    {
+      country: "TH",
+      before: { offer_id: "o-mall", name: "Shopee Mall TH - CPS" },
+      after: { offer_id: "o-mall-kol", name: "Shopee Mall TH (KOL)" },
+      country_left: false,
+    },
+  ],
+  consequences: ["Shopee Mall TH (KOL) becomes Shopee Mall's main link in TH."],
+};
+
+const MOVE_PREVIEW: BrandGroupingPreview = {
+  ...PREVIEW,
+  links: [
+    PREVIEW.links[0],
+    {
+      ...PREVIEW.links[0],
+      offer_id: "o-mall",
+      name: "Shopee Mall TH - CPS",
+      highest_rate: 2,
+      move_from: { brand_id: "b-mall", brand_name: "Shopee Mall" },
+      before: {
+        name: "Shopee Mall",
+        logo: "",
+        cover: "",
+        brand_id: "b-mall",
+        brand_name: "Shopee Mall",
+      },
+    },
+  ],
+  sources: [MALL_SOURCE],
 };
 
 const RECORD: BrandGroupingRecord = {
@@ -240,13 +311,16 @@ describe("BrandGroupingClient (#2875)", () => {
 
   afterEach(() => cleanup());
 
-  it("given Thailand > then only links with no brand can be chosen, and brands can be joined", async () => {
+  it("given Thailand > then links with no brand and links already in a brand can be chosen, and brands can be joined", async () => {
     renderClient();
 
     expect(
       await screen.findByRole("checkbox", { name: /Shopee TH - CPS/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /Lazada/ })).toBeNull();
+    // A link already in a brand is offered to move, and says which brand.
+    expect(
+      screen.getByRole("checkbox", { name: /Lazada.*in Lazada/ }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Lazada" })).toBeInTheDocument();
     expect(mocks.getBrandPages).toHaveBeenCalledWith(
       expect.objectContaining({ country: "TH" }),
@@ -460,6 +534,174 @@ describe("BrandGroupingClient (#2875)", () => {
 
     expect(await screen.findByText(/Shopee · 2 links/)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+  });
+
+  describe("moving links between brands (slice B)", () => {
+    beforeEach(() => {
+      mocks.getBrandPages.mockResolvedValue({
+        ...LIST,
+        data: [...LIST.data, MALL_ROW],
+        total: 4,
+      });
+    });
+
+    it("given a link in another brand > then it can be chosen and Preview sends it with the rest", async () => {
+      renderClient();
+      await userEvent.click(
+        await screen.findByRole("checkbox", { name: /Shopee TH - CPS/ }),
+      );
+      await userEvent.click(
+        screen.getByRole("checkbox", {
+          name: /Shopee Mall TH - CPS.*in Shopee Mall/,
+        }),
+      );
+      await userEvent.type(screen.getByLabelText("New brand name"), "Shopee");
+      await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+      await waitFor(() =>
+        expect(mocks.previewBrandGrouping).toHaveBeenCalledWith({
+          country: "TH",
+          offer_ids: ["o-cps", "o-mall"],
+          brand_name: "Shopee",
+        }),
+      );
+    });
+
+    it("given the brand to group into is chosen > then its own links are not offered to move", async () => {
+      renderClient();
+      expect(
+        await screen.findByRole("checkbox", {
+          name: /Shopee Mall TH - CPS.*in Shopee Mall/,
+        }),
+      ).toBeInTheDocument();
+
+      await userEvent.selectOptions(
+        screen.getByLabelText("Group into"),
+        screen.getByRole("option", { name: "Shopee Mall" }),
+      );
+
+      expect(
+        screen.queryByRole("checkbox", { name: /Shopee Mall TH - CPS/ }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("checkbox", { name: /Lazada.*in Lazada/ }),
+      ).toBeInTheDocument();
+    });
+
+    it("given a preview that moves a link > then it says Move from that brand and what that brand loses", async () => {
+      mocks.previewBrandGrouping.mockResolvedValue(MOVE_PREVIEW);
+      await chooseTwoAndPreview();
+
+      expect(
+        await screen.findByText(/Move from Shopee Mall/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", {
+          name: "What the brands they leave lose",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Shopee Mall TH (KOL) becomes Shopee Mall's main link in TH.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Shopee Mall: 1 link moves out, 1 link stays/),
+      ).toBeInTheDocument();
+    });
+
+    it("given a source brand whose main links do not change > then the preview says so", async () => {
+      mocks.previewBrandGrouping.mockResolvedValue({
+        ...MOVE_PREVIEW,
+        sources: [{ ...MALL_SOURCE, main_links: [], consequences: [] }],
+      });
+      await chooseTwoAndPreview();
+
+      expect(
+        await screen.findByText("Its main links do not change."),
+      ).toBeInTheDocument();
+    });
+
+    it("given an API from before moves (no sources) > then the preview still shows", async () => {
+      const { sources: _omit, ...older } = PREVIEW;
+      mocks.previewBrandGrouping.mockResolvedValue(older);
+      await chooseTwoAndPreview();
+
+      expect(
+        await screen.findByRole("heading", { name: "What customers will see" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", {
+          name: "What the brands they leave lose",
+        }),
+      ).toBeNull();
+    });
+
+    it("given an undo where a moved link stayed because its brand was deleted > then it is not also counted as moved since", async () => {
+      const moved: BrandGroupingRecord = {
+        ...RECORD,
+        links: [
+          { offer_id: "o-cps", before_brand_id: null },
+          { offer_id: "o-mall", before_brand_id: "b-mall" },
+        ],
+      };
+      mocks.listBrandGroupings.mockResolvedValue({ data: [moved] });
+      mocks.undoBrandGrouping.mockResolvedValue({
+        grouping: {
+          ...moved,
+          status: "undone",
+          undo_result: {
+            reverted: ["o-cps"],
+            skipped: ["o-mall"],
+            source_deleted: ["o-mall"],
+            brand_removed: false,
+            media_restored: false,
+            notes: [
+              "1 link stayed in Shopee because the brand it came from was deleted.",
+              "The brand was kept for the link that stayed.",
+            ],
+          },
+        },
+      });
+      renderClient();
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Undo" }),
+      );
+
+      expect(
+        await screen.findByText(
+          "Undone: 1 link put back. 1 link stayed in Shopee because the brand it came from was deleted. The brand was kept for the link that stayed.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/had moved since/)).toBeNull();
+    });
+
+    it("given an applied move > then the confirmation and the list say how many links moved from other brands", async () => {
+      const moved: BrandGroupingRecord = {
+        ...RECORD,
+        links: [
+          { offer_id: "o-cps", before_brand_id: null },
+          { offer_id: "o-mall", before_brand_id: "b-mall" },
+        ],
+      };
+      mocks.previewBrandGrouping.mockResolvedValue(MOVE_PREVIEW);
+      mocks.applyBrandGrouping.mockResolvedValue({ grouping: moved });
+      mocks.listBrandGroupings.mockResolvedValue({ data: [moved] });
+      await chooseTwoAndPreview();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Apply grouping" }),
+      );
+
+      expect(
+        await screen.findByText(
+          "Grouped 2 links into Shopee (1 moved from another brand).",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Shopee · 2 links (1 moved from another brand)"),
+      ).toBeInTheDocument();
+    });
   });
 
   it("given an admin who is not a superadmin > then the tool is not offered", async () => {

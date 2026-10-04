@@ -26,8 +26,17 @@ export type BrandGroupingBrandSnapshot = {
 export type BrandGroupingUndoResult = {
   /** Links put back to their old brand. */
   reverted: string[];
-  /** Links that had moved since grouping and were left alone. */
+  /**
+   * Links not put back: they had moved since grouping and were left alone,
+   * or are in `source_deleted`.
+   */
   skipped: string[];
+  /**
+   * The links in `skipped` that stayed in the grouped brand because the
+   * brand they came from was deleted. Absent from undos before #2875 slice B
+   * hardening.
+   */
+  source_deleted?: string[];
   /** The brand grouping created was removed (it had no links left). */
   brand_removed: boolean;
   /** The brand's logo and cover were put back. */

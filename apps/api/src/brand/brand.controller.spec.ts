@@ -15,6 +15,15 @@ describe('BrandController merchandising permissions', () => {
     }
   });
 
+  it('asks the same permission to check a delete as to delete (#2875)', () => {
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        BrandController.prototype.deleteWarnings,
+      ),
+    ).toEqual(['brands:manage']);
+  });
+
   it('does not open affiliate-integration writes through brands:manage', () => {
     expect(
       Reflect.getMetadata(
@@ -31,6 +40,7 @@ describe('BrandController delete (#2875)', () => {
       softDelete: jest
         .fn()
         .mockResolvedValue({ id: 'brand-1', disabled: true }),
+      deleteWarnings: jest.fn().mockResolvedValue({ warnings: [] }),
     };
     const adminScope = {
       resolveFromRequest: jest.fn().mockResolvedValue(HQ_ACCESS),
@@ -91,6 +101,17 @@ describe('BrandController delete (#2875)', () => {
       HQ_ACCESS,
       expect.anything(),
       { force: false },
+    );
+  });
+
+  it('delete warnings > checks the brand within the admin scope', async () => {
+    const { controller, brandService } = setup();
+
+    await controller.deleteWarnings('brand-1', request('support'));
+
+    expect(brandService.deleteWarnings).toHaveBeenCalledWith(
+      'brand-1',
+      HQ_ACCESS,
     );
   });
 });
