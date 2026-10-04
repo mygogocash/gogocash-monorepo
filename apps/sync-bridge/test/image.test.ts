@@ -123,20 +123,9 @@ test("the build stage scans for hidden code before npm runs, then installs and p
   const runs = ofOp(build, "RUN");
   const scanAt = build.findIndex((item) => item.op === "RUN" && /\bnode scripts\/check-hidden-code\.mjs\b/.test(item.args));
   assert.notEqual(scanAt, -1, "the build stage runs scripts/check-hidden-code.mjs");
-  assert.deepEqual(words(build[scanAt]!.args), [
-    "node",
-    "scripts/check-hidden-code.mjs",
-    "--dir",
-    "apps/sync-bridge",
-    "--dir",
-    "packages/data-model",
-    "--dir",
-    "packages/db",
-    "--dir",
-    "packages/money",
-    "--dir",
-    "scripts",
-  ]);
+  // apps/ and packages/ hold only what the build stage copied (every
+  // workspace manifest, and the sources of the workspaces the image runs).
+  assert.deepEqual(words(build[scanAt]!.args), ["node", "scripts/check-hidden-code.mjs", "--dir", "apps", "--dir", "packages", "--dir", "scripts"]);
   // Everything taken from the build context is in place before the scan, so
   // every file the runtime later copies out of this stage has been scanned.
   const contextCopies = build.map((item, at) => ({ item, at })).filter(({ item }) => item.op === "COPY" && !item.args.startsWith("--from="));
@@ -147,7 +136,7 @@ test("the build stage scans for hidden code before npm runs, then installs and p
   }
   // Every context path sits under a scanned directory, apart from the three
   // install inputs at the root, which the scan of the repository covers in CI.
-  const scanned = ["apps/sync-bridge", "packages/data-model", "packages/db", "packages/money", "scripts"];
+  const scanned = ["apps", "packages", "scripts"];
   const copied = contextCopies.flatMap(({ item }) => words(item.args).slice(0, -1));
   for (const path of copied) {
     if (["package.json", "package-lock.json", ".npmrc"].includes(path)) continue;
@@ -177,6 +166,51 @@ test("the build stage scans for hidden code before npm runs, then installs and p
     [`npm install --global npm@${JSON.parse(read("package.json")).packageManager.replace(/^npm@/, "")}`],
   );
   assert.ok(build.indexOf(npmRuns[0]!) < build.findIndex((item) => item.op === "COPY"), "npm is bootstrapped before any COPY");
+});
+
+/** The workspace folders package-lock.json records (apps/x, packages/y): every location outside node_modules but the root. */
+function lockfileWorkspaces(): string[] {
+  const lock = JSON.parse(read("package-lock.json")) as { packages: Record<string, unknown> };
+  return Object.keys(lock.packages)
+    .filter((location) => location !== "" && !location.startsWith("node_modules/") && !location.includes("/node_modules/"))
+    .sort();
+}
+
+/** The workspaces whose sources the image runs; every other workspace contributes its manifest only. */
+const IMAGE_WORKSPACES = ["apps/sync-bridge", "packages/data-model", "packages/db", "packages/money"];
+
+test("the build stage copies every workspace manifest before npm ci, so npm installs the closure install-closure computes", () => {
+  // npm ci reads the whole lockfile. A workspace whose folder is missing from
+  // the build context drops out of npm's tree, and with it the runtime edges
+  // that keep packages the selected workspaces reach through devDependencies
+  // out of --omit=dev. With only the sync-bridge, data-model, db and money
+  // manifests, npm 12.0.1 left out 20 of the 51 packages package-lock.json
+  // selects on linux-x64-glibc, and install-closure failed the build
+  // (reproduced without Docker in the #3020 packaging review). The closure
+  // check models the install with every workspace present, so every manifest
+  // is copied; a workspace the image does not run contributes nothing else.
+  const build = buildStage(dockerfile());
+  const scanAt = build.findIndex((item) => item.op === "RUN" && /\bnode scripts\/check-hidden-code\.mjs\b/.test(item.args));
+  const ciAt = build.findIndex((item) => item.op === "RUN" && /\bnpm ci\b/.test(item.args));
+  assert.ok(scanAt !== -1 && ciAt > scanAt, "the hidden-code scan runs, then npm ci");
+  const contextCopies = build.filter((item, at) => item.op === "COPY" && !item.args.startsWith("--from=") && at < scanAt);
+  const sources = contextCopies.flatMap(({ args }) => words(args).slice(0, -1));
+
+  const workspaces = lockfileWorkspaces();
+  assert.ok(workspaces.length > IMAGE_WORKSPACES.length, "the lockfile records the repository's workspaces");
+  for (const dir of IMAGE_WORKSPACES) assert.ok(workspaces.includes(dir), `${dir} is a workspace in package-lock.json`);
+  const missing = workspaces.map((dir) => `${dir}/package.json`).filter((manifest) => !sources.includes(manifest));
+  assert.deepEqual(missing, [], "every workspace manifest in package-lock.json is copied into the build stage before the scan and npm ci");
+  for (const dir of workspaces) {
+    const manifest = `${dir}/package.json`;
+    assert.ok(existsSync(resolve(repoRoot, manifest)), `${manifest} exists, so the COPY cannot fail`);
+    const copy = contextCopies.find(({ args }) => words(args).slice(0, -1).includes(manifest));
+    assert.deepEqual(words(copy!.args), [manifest, `./${manifest}`], `the manifest keeps its repository path: COPY ${copy!.args}`);
+    if (IMAGE_WORKSPACES.includes(dir)) continue;
+    const more = sources.filter((path) => path.startsWith(`${dir}/`) && path !== manifest);
+    assert.deepEqual(more, [], `${dir} is not run by the image: only its manifest is copied`);
+  }
+  for (const path of sources) assert.ok(existsSync(resolve(repoRoot, path)), `${path} is copied from the build context but does not exist`);
 });
 
 test("the runtime ships only scanned build-stage files: the closure, the bridge and the package sources it imports", () => {
@@ -432,9 +466,11 @@ test("railway.json runs one replica that never sleeps and restarts on failure on
   const config = JSON.parse(text) as Record<string, unknown>;
   assert.deepEqual(Object.keys(config).sort(), ["$schema", "deploy"]);
   assert.equal(config.$schema, "https://railway.com/railway.schema.json");
-  // One ordered applier; a sleeping bridge stops streaming while the oplog
-  // window keeps moving; a HALTED or RESEED_REQUIRED store refuses on restart
-  // (exit 4 or 3) without paging, so ON_FAILURE cannot get past the halt latch.
+  // One replica in steady state (it does not stop a deploy from overlapping
+  // the old and new deployment; see below); a sleeping bridge stops streaming
+  // while the oplog window keeps moving; a HALTED or RESEED_REQUIRED store
+  // refuses on restart (exit 4 or 3) without paging, so ON_FAILURE cannot get
+  // past the halt latch.
   assert.deepEqual(config.deploy, {
     numReplicas: 1,
     sleepApplication: false,
@@ -452,5 +488,28 @@ test("railway.json runs one replica that never sleeps and restarts on failure on
   collect(config);
   for (const banned of [/^build$/, /^watchPatterns$/i, /^startCommand$/i, /^cronSchedule$/i, /domain/i, /proxy/i, /^tcp/i, /^port$/i, /healthcheck/i]) {
     assert.ok(!keys.some((key) => banned.test(key)), `railway.json must not set ${banned}`);
+  }
+});
+
+test("numReplicas 1 is not documented as a single-writer guarantee, and the single-writer lock stays a #3012 deploy blocker", () => {
+  // Railway can run the old and the new deployment at the same time during a
+  // deploy, and the old one ignores SIGTERM until it is SIGKILLed. The bridge
+  // takes no advisory lock and its checkpoint update compares no token, so
+  // nothing in the image stops two appliers. The README and the Dockerfile
+  // header must say so, and keep the guarantee as a deploy blocker.
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const readme = flat(read("apps/sync-bridge/README.md"));
+  const header = flat(
+    read(DOCKERFILE)
+      .split("\n")
+      .filter((line) => line.startsWith("#"))
+      .map((line) => line.replace(/^#\s?/, ""))
+      .join(" "),
+  );
+  for (const [name, text] of [["README.md", readme], ["Dockerfile header", header]] as const) {
+    assert.doesNotMatch(text, /because there is one ordered applier/i, `${name} must not claim one replica guarantees one applier`);
+    for (const required of ["numReplicas", "does not prevent", "pg_try_advisory_lock", "#3012 deploy blocker"]) {
+      assert.ok(text.includes(required), `${name} must state ${required}`);
+    }
   }
 });
