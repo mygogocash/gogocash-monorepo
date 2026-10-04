@@ -349,7 +349,13 @@ test("the reader's verdict is right for targets at, before and after a commit, a
 
     // After commit 3 (acknowledged) and at the compare's own target for group 3.
     assert.equal(verdictAt(m3.ackedUs), "MATCH");
-    assert.equal(verdictAt(m4.startUs), "MATCH");
+    // PGlite's clock has millisecond resolution, so marker 4 can start and
+    // commit in the same millisecond. Its commit clock then equals the target
+    // and marker 4 counts as at or before it: UNCERTAIN while its
+    // acknowledgement is later, MISMATCH when that ties too.
+    const atOwnTarget =
+      m4.commitClockUs > m4.startUs ? "MATCH" : m4.startUs < m4.ackedUs ? "UNCERTAIN" : "MISMATCH";
+    assert.equal(verdictAt(m4.startUs), atOwnTarget);
     // Before commit 3: the stand-in holds a commit after the target.
     assert.equal(verdictAt(m2.ackedUs), "MISMATCH");
     // At commit 3: certain only when the commit clock and acknowledgement coincide.
