@@ -42,7 +42,7 @@ export const MONEY_APPROVAL_KEY = 'admin-money-approval:scope';
  * - `route`: every call to the route approves money (approve, mark-paid,
  *   reward and point grants, wallet adjust). RolesGuard enforces it.
  * - `handler`: only some bodies approve money (update-request-withdraw to
- *   approved/paid, cashback-request approve). Multipart bodies are parsed
+ *   approved/paid/returned, cashback-request approve). Multipart bodies are parsed
  *   AFTER guards run, so RolesGuard cannot see the status; the handler calls
  *   `assertMoneyApprover` once the body is known, before any write.
  */

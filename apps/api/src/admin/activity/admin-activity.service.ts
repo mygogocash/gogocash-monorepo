@@ -61,7 +61,12 @@ export type ListActivityQuery = {
 };
 
 /** Payout evidence / media refs must not ship to the activity list UI. */
-const REDACTED_METADATA_KEYS = new Set(['slip_file', 'previous_slip_file']);
+const REDACTED_METADATA_KEYS = new Set([
+  'slip_file',
+  'previous_slip_file',
+  // #3113: bank evidence of a returned transfer.
+  'return_evidence_file',
+]);
 
 @Injectable()
 export class AdminActivityService {

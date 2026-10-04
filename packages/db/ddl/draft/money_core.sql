@@ -1988,6 +1988,8 @@ CREATE TABLE "money_core"."withdrawmethods" (
   "bank_name" text,
   "createdAt" timestamptz(3),
   "is_default" boolean,
+  "needs_update_at" timestamptz(3),
+  "needs_update_reason" text,
   "updatedAt" timestamptz(3),
   "user_id_ejson" json,
   "user_id" jsonb,
@@ -2010,6 +2012,8 @@ BEGIN
   IF NEW."bank_name" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'bank_name'); END IF;
   IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
   IF NEW."is_default" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'is_default'); END IF;
+  IF NEW."needs_update_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'needs_update_at'); END IF;
+  IF NEW."needs_update_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'needs_update_reason'); END IF;
   IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
   RETURN NEW;
 END;
@@ -2101,6 +2105,11 @@ CREATE TABLE "money_core"."withdraws" (
   "rate__t" smallint,
   "rate" numeric,
   "rejection_reason" text,
+  "return_evidence_file" text,
+  "return_fixed_at" timestamptz(3),
+  "return_reason" text,
+  "returned_at" timestamptz(3),
+  "returned_by" text,
   "slip_file" text,
   "solana_amount_atomic_text" text,
   "solana_amount_atomic" numeric(78,0),
@@ -2270,6 +2279,11 @@ BEGIN
   IF NEW."percent_fee" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'percent_fee'); END IF;
   IF NEW."rate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rate'); END IF;
   IF NEW."rejection_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rejection_reason'); END IF;
+  IF NEW."return_evidence_file" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'return_evidence_file'); END IF;
+  IF NEW."return_fixed_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'return_fixed_at'); END IF;
+  IF NEW."return_reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'return_reason'); END IF;
+  IF NEW."returned_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'returned_at'); END IF;
+  IF NEW."returned_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'returned_by'); END IF;
   IF NEW."slip_file" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slip_file'); END IF;
   IF NEW."solana_amount_atomic_text" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_amount_atomic'); END IF;
   IF NEW."solana_ata_sponsored" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'solana_ata_sponsored'); END IF;
