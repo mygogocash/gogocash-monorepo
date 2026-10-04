@@ -47,6 +47,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.stuck_mint_reservations': ['superadmin', 'approver'],
   'ops.affiliate.tracking_hop_hidden_batch': ['superadmin', 'approver'],
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
+  // #3130 — the on-hold digest's audience until the email alert plan (#3127)
+  // names who gets this one.
+  'ops.conversion.untagged_orders': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.

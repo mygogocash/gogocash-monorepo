@@ -112,6 +112,7 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
+import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -442,6 +443,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
     AdminMoneyOperationsController,
+    // #3130 slice C: read-only untagged-order counts; the service comes from
+    // OpsAlertModule, which also runs the alert.
+    UntaggedOrdersAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,

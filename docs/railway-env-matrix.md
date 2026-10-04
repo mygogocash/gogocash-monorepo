@@ -78,6 +78,13 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # because it is the CRON_ENABLED owner. Report only: switching it off loses the email.
 # Off until the owner approves the email; then run:
 # railway variables --set 'OPS_DAILY_REPORT_ENABLED=true' --service gogocash-worker
+# 06:30 Bangkok untagged-order alert (#3130). Opt-in (only `true` sends). Set
+# UNTAGGED_ORDER_ALERT_ENABLED and UNTAGGED_ORDER_WEEKLY_THRESHOLD (default 5 a
+# shop a week) on gogocash-api AND gogocash-worker together: the worker (the
+# CRON_ENABLED owner) sends, the API shows the same values on the admin page.
+# Off until the owner approves the email; then run both:
+# railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=true' --service gogocash-worker
+# railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=true' --service gogocash-api
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api

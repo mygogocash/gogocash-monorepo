@@ -61,6 +61,9 @@ describe('audienceForOpsAlert', () => {
       'ops.affiliate.involve_mint_quota_warn',
       // #2878 — the daily report is the same people's morning queue.
       'ops.daily.report',
+      // #3130 — untagged orders: the same people as the on-hold digest until
+      // the email alert plan (#3127) names its own audience.
+      'ops.conversion.untagged_orders',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }
