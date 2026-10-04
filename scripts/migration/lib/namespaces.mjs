@@ -16,6 +16,12 @@
 // unexpected non-empty database blocks (plan §3 scan 1), as do documents for
 // a namespace the prelude did not list and a namespace type this scan does
 // not know.
+//
+// Canary namespaces (ctx.options.canaryNamespaces: the synthetic documents of
+// the W0 canary scan, lib/canary-scan.mjs) are counted like any other and
+// listed under `canary`, but never raise a blocker: a database that holds
+// nothing else gets the status "canary", and only documents outside them make
+// an unexpected database block. Without the option the section is unchanged.
 
 import { splitNamespace } from "./engine.mjs";
 import { normalizeSegment } from "./walker.mjs";
@@ -163,6 +169,7 @@ export const namespacesScan = Object.freeze({
     "system",
     "expected",
     "unexpected",
+    "canary",
     "collections",
     "views",
     "type",
@@ -202,13 +209,18 @@ export const namespacesScan = Object.freeze({
       finish() {
         const expected = new Set(ctx.options.expectedDatabases ?? []);
         const system = new Set(ctx.options.skipDatabases ?? []);
+        const canary = new Set(ctx.options.canaryNamespaces ?? []);
         const databases = new Map();
+        // Per database, the namespaces and documents outside the canary.
+        const archived = new Map();
         const namespaces = [];
+        const canaryNamespaces = [];
         let withoutMetadata = 0;
         let unknownTypes = 0;
         for (const ns of ctx.namespaceNames()) {
           const totals = ctx.totals(ns);
           const { db } = splitNamespace(ns);
+          const isCanary = canary.has(ns);
           const entry = described.get(ns) ?? {
             type: "no_metadata",
             options: [],
@@ -217,8 +229,12 @@ export const namespacesScan = Object.freeze({
             pre_post_images: "unknown",
             indexes: describeIndexes([]),
           };
-          if (!described.has(ns) && totals.documents > 0) withoutMetadata += 1;
-          if (entry.type === "other") unknownTypes += 1;
+          if (isCanary) {
+            canaryNamespaces.push({ ns, documents: totals.documents });
+          } else {
+            if (!described.has(ns) && totals.documents > 0) withoutMetadata += 1;
+            if (entry.type === "other") unknownTypes += 1;
+          }
           namespaces.push({ ns, documents: totals.documents, ...entry });
 
           let database = databases.get(db);
@@ -231,18 +247,29 @@ export const namespacesScan = Object.freeze({
               documents: 0,
             };
             databases.set(db, database);
+            archived.set(db, { namespaces: 0, documents: 0 });
           }
           if (entry.type === "view") database.views += 1;
           else database.collections += 1;
           database.documents += totals.documents;
+          if (!isCanary) {
+            archived.get(db).namespaces += 1;
+            archived.get(db).documents += totals.documents;
+          }
+        }
+        for (const database of databases.values()) {
+          if (database.status === "unexpected" && archived.get(database.db).namespaces === 0) {
+            database.status = "canary";
+          }
         }
         const listed = [...databases.values()].sort((a, b) => (a.db < b.db ? -1 : 1));
         return {
           databases: listed,
           namespaces,
+          ...(canary.size > 0 ? { canary: canaryNamespaces } : {}),
           blockers: {
             unexpected_nonempty_databases: listed.filter(
-              (d) => d.status === "unexpected" && d.documents > 0,
+              (d) => d.status === "unexpected" && archived.get(d.db).documents > 0,
             ).length,
             namespaces_without_metadata: withoutMetadata,
             unknown_namespace_types: unknownTypes,
