@@ -680,9 +680,12 @@ starts; the interval and the last pages outlive a re-taken lock.
   image-option check failed (MongoServerError Unauthorized); nothing was
   paged and the stream keeps applying`, and never pages, marks or halts; the
   next check tries again. Nothing is retried in between.
-- **Privileges.** Only reads `bridge_cdc` already holds and #3232 proved:
-  `listCollections` on the application database, `getClusterParameter`, and
-  find on `local.oplog.rs`; plus the store's own control read as `bridge_rw`.
+- **Privileges.** Only commands [bridge_cdc privileges](#bridge_cdc-privileges)
+  already covers: `listCollections` on the application database (also the
+  startup assertion's read), `getClusterParameter`, and find on
+  `local.oplog.rs`; plus the store's own control read as `bridge_rw`. The
+  first two need that section's proposed delta: the role as generated holds
+  neither.
 
 ## Missing post-images
 
@@ -1417,8 +1420,8 @@ pending founder decision 3042-F1.
 
 - The recorded 1 h kill-and-resume soak PASS: the harness and the command
   are under [Soak](#soak); the run itself is a main-thread step for #3020.
-- The oplog window metric and the 5-minute check of every namespace's image
-  option.
+- The oplog window metric: the 5-minute window check pages `margin-low` but
+  exports no figure.
 - A procedure that resolves unmapped events: every row of
   `sync.unmapped_events` counts as unresolved.
 - `bridge_rw`'s table grants in the role manifest and their apply on a real
