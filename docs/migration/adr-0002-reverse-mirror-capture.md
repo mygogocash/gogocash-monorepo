@@ -405,15 +405,26 @@ ships no skip at all.
 | `consumer-halted`                                                                                                                                                                                                                                                                                                                                                                                                                 | halted-elsewhere | -          |
 | `mongo-write-failed` with a transient code: HostUnreachable, HostNotFound, NetworkTimeout, ShutdownInProgress, PrimarySteppedDown, ExceededTimeLimit, SocketException, NotWritablePrimary, InterruptedAtShutdown, InterruptedDueToReplStateChange, NotPrimaryNoSecondaryOk, NotPrimaryOrSecondary, WriteConcernTimeout (64), MaxTimeMSExpired                                                                                     | retry            | transient  |
 | `mongo-write-failed` with a transient class: `MongoNetworkError`, `MongoNetworkTimeoutError`, `MongoServerSelectionError`, `MongoOperationTimeoutError`; by inheritance, any error without a server code that extends `MongoNetworkError` (`MongoPoolClearedError`, `PoolClearedOnNetworkError`) or carries the `RetryableWriteError`, `ResetPool` or `PoolRequestedRetry` label, which the writer reports as `MongoNetworkError` | retry            | transient  |
-| `sql-failed` with no SQLSTATE and no transport code (a lost connection), class 08, or 40001, 40P01, 55P03, 57014, 57P01, 57P02, 57P03, 53300, 25P03, or a connection-class transport code (ECONNREFUSED, ECONNRESET, ECONNABORTED, ETIMEDOUT, EPIPE, EHOSTUNREACH, EHOSTDOWN, ENETUNREACH, ENETDOWN, ENETRESET, EAI_AGAIN); a codec read whose connection was lost arrives as `sql-failed` with its namespace                     | retry            | transient  |
+| `sql-failed` with no SQLSTATE and no transport code (a lost connection), class 08, or 40001, 40P01, 55P03, 57014, 57P01, 57P02, 57P03, 53300, 25P03, or a connection-class transport code (ECONNREFUSED, ECONNRESET, ECONNABORTED, ETIMEDOUT, EPIPE, EHOSTUNREACH, EHOSTDOWN, ENETUNREACH, ENETDOWN, ENETRESET, EAI_AGAIN, ENOTFOUND); a codec read whose connection was lost arrives as `sql-failed` with its namespace          | retry            | transient  |
 | `codec-failed` with one of those SQLSTATEs                                                                                                                                                                                                                                                                                                                                                                                        | retry            | transient  |
 | Every other `mongo-write-failed`: 11000, 121, 10334, 17420, 13, `unacknowledged`, no detail, any unknown number or class                                                                                                                                                                                                                                                                                                          | halt             | rejection  |
 | `ns-unconfigured`, `group-unknown`, `group-not-pg-owned`, `extras-group-partial`, `document-not-projectable`, `key-invalid`, `key-ambiguous`, `codec-failed` (any other detail), `outbox-changed`, `consumer-state-missing`                                                                                                                                                                                                       | halt             | refusal    |
-| `consumer-failed`, and `sql-failed` with any other SQLSTATE (42501, 42P01, 42703, ...) or transport code: a certificate that fails verification (DEPTH_ZERO_SELF_SIGNED_CERT, CERT_HAS_EXPIRED, ERR_TLS_CERT_ALTNAME_INVALID, ...), ENOTFOUND, ERR_SSL_WRONG_VERSION_NUMBER, which no wait fixes                                                                                                                                  | halt             | unexpected |
+| `consumer-failed`, and `sql-failed` with any other SQLSTATE (42501, 42P01, 42703, ...) or transport code: a certificate that fails verification (DEPTH_ZERO_SELF_SIGNED_CERT, CERT_HAS_EXPIRED, ERR_TLS_CERT_ALTNAME_INVALID, ...) or ERR_SSL_WRONG_VERSION_NUMBER, which no wait fixes                                                                                                                                           | halt             | unexpected |
 
 A server code wins over a label, so an unknown number still fails closed.
 The transport codes are the value-free `SqlError.transport` of #3229; no
 SQLSTATE class starts with E, so one is never read as the other.
+
+ENOTFOUND on the Postgres side is transient. Once a name has resolved,
+ENOTFOUND is a resolver outage, and the writer lock of #3229 waits it out
+on a re-take for that reason. The runner does not track whether the name
+ever resolved, so a typo in the Postgres URL also retries, then halts as
+`sql-failed` with detail ENOTFOUND, kind `transient`, when the 60 s budget
+runs out (the mark usually fails too, since the database is unreachable;
+the page still goes out). A certificate that fails verification still
+halts at once as unexpected: waiting does not change the certificate or the
+trust store. ENOTFOUND is transient only as a `sql-failed` transport code;
+as a codec or Mongo detail it fails closed like any unknown string.
 
 The transient code numbers are the pinned driver's `MONGODB_ERROR_CODES`
 entries. That table is internal to the driver and not exported from its
@@ -477,11 +488,12 @@ until the next one.
   `clearHalt` compares its reason: `reason` is the halt's code, or its code,
   a dot and its detail when the row holds one (`mongo-write-failed.11000`,
   `sql-failed.ECONNRESET`, `consumer-state-missing`), and `ns` its namespace
-  or null. It matches `halt_code`, `halt_detail` and `halt_ns`, and records
-  `cleared_at`, `cleared_reason`, `cleared_ns`, `cleared_kind` and
-  `cleared_by`. A RUNNING row, the family alone (`mongo-write-failed`
-  against an 11000), another detail, or another namespace (a later halt
-  after an earlier clear) throws `halt-changed`; a badly shaped reason,
+  or null. It matches `state = 'HALTED'`, `halt_code`, `halt_detail` and
+  `halt_ns`, and not `halt_kind` or `halted_at`, and records `cleared_at`,
+  `cleared_reason`, `cleared_ns`, `cleared_kind` and `cleared_by`. A
+  RUNNING row, the family alone (`mongo-write-failed` against an 11000),
+  another detail, or another namespace (a later halt after an earlier
+  clear) throws `halt-changed`; a badly shaped reason,
   namespace or operator is refused before any statement. It waits at most
   5 s for the batch lock, as a mark does.
 
@@ -492,7 +504,11 @@ until the next one.
 (alerts, heartbeat, report), plus `sleep`, `now`, `random`, `retry` and
 `idleMs`. Each `step()` runs one batch:
 
-- **Success** resets the transient budget. An empty batch sleeps `idleMs`.
+- **Success** resets the transient budget. An empty batch sleeps `idleMs`:
+  1 s by default, an integer from 50 ms to 1 h. Anything else is refused at
+  construction with `ReverseSpecError` `idle-ms`, because a busy batch
+  fails at once on `LOCK TABLE ... NOWAIT` and a shorter sleep would spin
+  on the lock.
 - **busy** sleeps `idleMs`, with no page. The budget clock pauses while
   busy: each busy step's time (its call and its sleep) moves the streak's
   start forward, so busy time never counts, and the streak is not reset, so
@@ -540,13 +556,43 @@ Fix forward, then clear, is the only way to remove a kept row.
 **Production clear (decided, founder, 2026-10-04, #3016).** Clearing a
 production halt resumes writes to production Mongo, so it is gated like the
 forward bridge's clear-halt
-([runbook §12](./d4-production-runbook.md#12-halt-and-re-seed)): the command prints the cause
-(reason, kind, namespace, halted at) and a `plan_digest` over it, refuses a
-production clear without the founder's approved digest
-(`--confirm-plan-digest`), and prints a ledger draft for the founder to
-sign. That command lands in the wiring slice, not V3; V3's
-`clearReverseHalt` is shaped for it: a compare-and-set on the exact cause
-the digest covers, with the cleared cause recorded on the row.
+([runbook §12](./d4-production-runbook.md#12-halt-and-re-seed)). That
+command lands in the wiring slice, not V3. V3 provides only the
+compare-and-set, and it covers less than the digest will:
+
+- `clearReverseHalt` compares `state = 'HALTED'`, `halt_code`,
+  `halt_detail` and `halt_ns` (the `reason` and `ns` it is given), and
+  nothing else. It does not compare `halt_kind` or `halted_at`, so the same
+  cause halted again after another clear (the same code, detail and
+  namespace, with a later `halted_at`) still matches.
+- The wiring slice's `plan_digest` covers the printed cause: the reason
+  (`halt_code` and `halt_detail`), the namespace, and also `halt_kind` and
+  `halted_at`, so a re-halt between the printed plan and the clear changes
+  the digest. Since the compare-and-set does not see those two columns, the
+  wiring slice must check them against the row in the clear's own
+  transaction (or add them to the compare-and-set), so that the clear
+  applies only to the halt the founder approved.
+
+The wiring slice must also carry over these parts of the forward
+clear-halt (`clearHalt` in `src/main.ts`):
+
+1. **A cause-persists pre-check** before anything is cleared. The forward
+   command runs the read-only pre-open check and then a rolled-back probe
+   (the first group the stream closes, applied in a transaction that is
+   always rolled back), and refuses with `cause-persists`, leaving the
+   store HALTED. The reverse check, that the kept batch's first write would
+   now be taken, is the wiring slice's to design.
+2. **`--confirm-plan-digest` on production.** Without it the command prints
+   the plan and its `plan_digest` and stops (`confirmation-required`); a
+   confirmed digest that is not the live plan's is refused
+   (`plan-digest-mismatch`). Preview clears without it and checks it when
+   given.
+3. **A `halt-cleared` page** after the clear (an existing alert kind), with
+   `halt-changed` from the compare-and-set reported as a refusal that
+   clears nothing.
+4. **A ledger draft** printed for the founder to fill in and sign, checked
+   against the ledger's rules before anything is touched, so that a draft
+   the ledger would refuse stops the clear rather than following it.
 
 ### Limits (V3)
 
@@ -778,7 +824,8 @@ The rejection halt (V3) has a pure classifier test
   against the pinned driver's table) and class, the SQLSTATE table and the
   transport codes classify as above, with unknown inputs halting; the
   writer reports the driver's own `MongoPoolClearedError` and
-  `PoolClearedOnNetworkError`, and a label-only error, as
+  `PoolClearedOnNetworkError`, a label-only error, and an unlabeled
+  `MongoNetworkError` subclass whose name the classifier does not know, as
   `MongoNetworkError`, keeps a server code over a label, and keeps a
   `MongoTopologyClosedError` (a rejection);
 - the server's own E11000 (a document only Mongo holds owns the
@@ -801,9 +848,12 @@ The rejection halt (V3) has a pure classifier test
   out (on mongod, a connected client whose server becomes unreachable);
   after the fix and a clear the kept rows drain and Mongo converges;
 - a codec read that loses its connection (no SQLSTATE, with or without a
-  transport code) and an outbox read refused with ECONNREFUSED retry and
-  then land; a certificate that fails verification or ENOTFOUND halts at
-  once as `sql-failed` unexpected, with the transport code as the detail;
+  transport code) and an outbox read refused with ECONNREFUSED or failing
+  ENOTFOUND once retry and then land; an outbox read that keeps failing
+  ENOTFOUND retries, then halts as `sql-failed` transient with one page
+  once the 60 s budget runs out; a certificate that fails verification
+  halts at once as `sql-failed` unexpected, with the transport code as the
+  detail;
 - clear-halt is a compare-and-set on the whole cause: it refuses the family
   alone, another detail, another namespace, a RUNNING row, a stale clear
   after a later halt on another namespace, and a badly shaped operator,
@@ -835,7 +885,8 @@ The rejection halt (V3) has a pure classifier test
   failure that may leave its write in flight is at least `inFlightMs`, and
   no floor applies to a write never sent; a mark or a send that throws is
   reported and the runner still stops; the page code falls back to
-  `reverse.<code>` past 64 characters.
+  `reverse.<code>` past 64 characters; an `idleMs` under 50 ms, over 1 h or
+  not an integer is refused with `ReverseSpecError` `idle-ms`.
 
 Run against stubs (a classifier that halts every error as unexpected, state
 functions that mark nothing, a runner that rethrows, and a consumer with no
@@ -853,3 +904,9 @@ pool-cleared classes halted as rejections. A mutant without the growth cap
 (`limit * 2`) reads 5 rows where the new case expects 4, and a mutant that
 resets the streak on busy never halts; both now fail. The postgres:17 cases
 run in the conformance workflow, not locally.
+
+The follow-up of 2026-10-04 was written test first too. Before it, an
+outbox read failing ENOTFOUND once halted at once as unexpected instead of
+retrying, and an `idleMs` of 0 was accepted. A mutant without the writer's
+`instanceof MongoNetworkError` branch passed every test before the
+unlabeled-subclass case was added; it now fails that case.

@@ -553,11 +553,76 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
     });
   });
 
-  test(`${label}: a certificate that fails verification or a host name that does not resolve halts at once as unexpected, value-free`, async () => {
+  test(`${label}: a host name that stops resolving (ENOTFOUND) retries and lands once it resolves; past the 60 s budget it halts as transient and pages once`, async () => {
+    // Once: retried, then the batch lands with no page.
+    await withDb(makeSql, async ({ sql }) => {
+      await twoUpdates(sql);
+      let unresolved = 0;
+      const flaky = interceptor(
+        sql,
+        (text) => unresolved === 0 && /FROM sync\.mirror_outbox ORDER BY/.test(text),
+        async () => {
+          unresolved += 1;
+          throw new SqlError(null, "ENOTFOUND");
+        },
+      );
+      const r = rig(flaky, memoryTarget(), { markSql: sql });
+
+      assert.deepEqual([(await r.runner.step()).kind, (await r.runner.step()).kind], ["retry", "batch"]);
+      assert.match(r.reports[0]!, /reverse\.sql-failed\.ENOTFOUND\), transient; retry 1/);
+      assert.deepEqual(await outboxKeys(sql), []);
+      assert.equal((await loadReverseState(sql)).state, "RUNNING");
+      assert.deepEqual(r.pages, []);
+    });
+
+    // For good: retried within the budget, then one transient halt and one page, every row kept.
+    await withDb(makeSql, async ({ sql }) => {
+      await twoUpdates(sql);
+      const before = await outboxSeqs(sql);
+      const target = memoryTarget();
+      const r = rig(
+        interceptor(
+          sql,
+          (text) => /FROM sync\.mirror_outbox ORDER BY/.test(text),
+          async () => {
+            throw new SqlError(null, "ENOTFOUND");
+          },
+        ),
+        target,
+        { markSql: sql },
+      );
+
+      let step = await r.runner.step();
+      let retries = 0;
+      for (; retries < 50 && step.kind === "retry"; retries += 1) step = await r.runner.step();
+
+      assert.ok(step.kind === "halted");
+      assert.equal(step.code, "sql-failed");
+      assert.equal(step.haltKind, "transient");
+      assert.equal(step.marked, true);
+      assert.ok(retries > 1, `retried first (${retries})`);
+      assert.ok(
+        r.sleeps.reduce((sum, ms) => sum + ms, 0) >= 60_000,
+        `the 60 s budget ran out first (${r.sleeps.join(", ")})`,
+      );
+      const row = await loadReverseState(sql);
+      assert.equal(row.state, "HALTED");
+      assert.equal(row.haltCode, "sql-failed");
+      assert.equal(row.haltKind, "transient");
+      assert.equal(row.haltDetail, "ENOTFOUND");
+      assert.equal(row.haltNs, null);
+      assert.deepEqual(r.pages, [{ kind: "halt", code: "reverse.sql-failed.ENOTFOUND", ns: null }]);
+      assert.deepEqual(target.log, []);
+      assert.deepEqual(await outboxSeqs(sql), before);
+      assertValueFree(row, r);
+    });
+  });
+
+  test(`${label}: a certificate that fails verification halts at once as unexpected, value-free`, async () => {
     for (const [transport, where] of [
       ["CERT_HAS_EXPIRED", "codec"],
       ["DEPTH_ZERO_SELF_SIGNED_CERT", "statement"],
-      ["ENOTFOUND", "statement"],
+      ["ERR_TLS_CERT_ALTNAME_INVALID", "statement"],
     ] as const) {
       await withDb(makeSql, async ({ sql }) => {
         await twoUpdates(sql);
