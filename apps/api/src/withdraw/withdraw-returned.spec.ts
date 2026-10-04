@@ -131,6 +131,24 @@ describe('withdraw-returned (#3113)', () => {
     ).toBe(false);
   });
 
+  // The same +66 phone keeps its trunk 0 ('+66 0812345678') or uses the 00
+  // international prefix ('0066812345678'); both fold to the 10-digit mobile.
+  it('isSamePayoutAccount > given a PromptPay phone as +660… or 0066… > then it is still the same phone', () => {
+    expect(
+      isSamePayoutAccount(promptPay('+660812345678'), promptPay('0812345678')),
+    ).toBe(true);
+    expect(
+      isSamePayoutAccount(promptPay('0066812345678'), promptPay('812345678')),
+    ).toBe(true);
+    expect(
+      isSamePayoutAccount(promptPay('0066812345678'), promptPay('0812345679')),
+    ).toBe(false);
+    // A bank account never takes the phone rule.
+    expect(isSamePayoutAccount(bank('0066812345678'), bank('0812345678'))).toBe(
+      false,
+    );
+  });
+
   it('isSamePayoutAccount > given two bank accounts and one starts with 66 > then the +66 phone rule never applies', () => {
     expect(isSamePayoutAccount(bank('66812345678'), bank('0812345678'))).toBe(
       false,

@@ -146,6 +146,11 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // the admin offers "Switch off" on this code. Only the code passes; the
   // message names what the programme has.
   OFFER_DELETE_BLOCKED,
+  // Returned bank transfer (#3113): the app words "fix the bank details
+  // first" and the ambiguous-correction way out from these codes. Only the
+  // code passes; no account details ride with it.
+  'PAYOUT_ACCOUNT_RETURNED',
+  'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
   // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
   // branch on these codes. Each code also carries the validated extras its
   // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only
