@@ -30,8 +30,15 @@
  * With no target the run is SKIPPED (exit 0), or exit 3 with
  * PROBE_REQUIRE_MONGO=1.
  *
- * CLEANUP. The container name is chosen before `docker run`; a failed run
- * removes it, and SIGINT or SIGTERM remove it before exiting 130 or 143.
+ * TOOLS. Probe 6 (dump under load) runs mongodump and mongorestore with
+ * `docker exec` inside the probe containers, so the tools are the pinned
+ * image's; with --fresh-container it also starts a second throwaway container
+ * to restore into. A PROBE_MONGO_URI target has no tools (`ctx.tools` is
+ * null) and probe 6 is SKIPPED; with --fresh-container a missing tool FAILs.
+ *
+ * CLEANUP. Container names are chosen before `docker run`; a failed run
+ * removes every container started so far, and SIGINT or SIGTERM remove them
+ * before exiting 130 or 143.
  *
  * VALUES. Probes write synthetic documents only. The harness never prints a
  * document, an id, a payload, a connection string or a server error message:
@@ -46,14 +53,14 @@
  *
  * USAGE.
  *   PROBE_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' \
- *     node scripts/migration/capture-probes/harness.mjs --probes 1-5 --out "${TMPDIR:-/tmp}/capture-probes.json"
+ *     node scripts/migration/capture-probes/harness.mjs --probes 1-6 --out "${TMPDIR:-/tmp}/capture-probes.json"
  *   PROBE_IMAGE='mongo:8.0.28@sha256:…' \
- *     node scripts/migration/capture-probes/harness.mjs --fresh-container --probes 1-5
+ *     node scripts/migration/capture-probes/harness.mjs --fresh-container --probes 1-6
  *
  * Exit 0 every probe PASS or SKIPPED, 1 a probe FAIL or INCONCLUSIVE, 2 usage,
  * 3 no target while required, 4 the target was refused.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,26 +74,24 @@ import probe2 from "./probe-2-start-straddle.probe.mjs";
 import probe3 from "./probe-3-insertmany-clustertime.probe.mjs";
 import probe4 from "./probe-4-split-large-event.probe.mjs";
 import probe5 from "./probe-5-expanded-events.probe.mjs";
+import probe6 from "./probe-6-dump-under-load.probe.mjs";
 
-const PROBES = new Map([probe1, probe2, probe3, probe4, probe5].map((probe) => [probe.probe, probe]));
-
-/** Probe 6 (mongodump --oplog under load) is S7: deferred, see README. */
-const DEFERRED = new Map([
-  [
-    6,
-    {
-      name: "dump-under-load",
-      variant: "deferred",
-      control: "needs mongodump and mongorestore in the runner (S7)",
-    },
-  ],
-]);
+const PROBES = new Map(
+  [probe1, probe2, probe3, probe4, probe5, probe6].map((probe) => [probe.probe, probe]),
+);
 
 const IMAGE_REF = /^mongo:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/;
 const LOCAL_BINARY = /^local-binary-[a-z0-9_]+(?:-[a-z0-9_]+)*$/;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const ALLOWED_DATABASES = /^(?:admin|config|local|gogocash-e2e|capture_probes_[a-z0-9_]+)$/;
 const MiB = 1024 * 1024;
+/** Inside a probe container, its own mongod (rs0's member host). */
+const IN_CONTAINER_URI = "mongodb://127.0.0.1:27017/?directConnection=true";
+/** The #3046 archive reader's CLI: one line of archive-meta/v1 for stdin. */
+const ARCHIVE_META = fileURLToPath(
+  new URL("../../../packages/data-model/bin/archive-meta.ts", import.meta.url),
+);
+const ARCHIVE_LIMIT = 512 * MiB;
 
 class HarnessError extends Error {
   constructor(message, exitCode) {
@@ -110,7 +115,7 @@ export function parseProbeList(spec) {
 }
 
 export function parseArgs(argv) {
-  const args = { probes: [1, 2, 3, 4, 5], freshContainer: false, initiate: false, out: null };
+  const args = { probes: [1, 2, 3, 4, 5, 6], freshContainer: false, initiate: false, out: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--probes" && argv[index + 1]) {
@@ -137,6 +142,8 @@ export function createHasher(salt = randomBytes(16)) {
 }
 
 const tsOf = (timestamp) => ({ t: timestamp.t, i: timestamp.i });
+/** A document `_id` as a map key: the synthetic string itself, else canonical EJSON. */
+const idKey = (id) => (typeof id === "string" ? id : BSON.EJSON.stringify(id, { relaxed: false }));
 export const toTimestamp = ({ t, i }) => new Timestamp({ t, i });
 
 /**
@@ -248,10 +255,11 @@ export function stopContainer(name) {
 }
 
 /**
- * Once-only SIGINT / SIGTERM handlers that remove the container and exit 130
- * / 143. Returns a function that uninstalls them.
+ * Once-only SIGINT / SIGTERM handlers that remove every container in `names`
+ * (a Set the caller keeps adding to as it starts containers) and exit 130 /
+ * 143. Returns a function that uninstalls them.
  */
-export function stopOnSignal(name) {
+export function stopOnSignal(names) {
   let fired = false;
   const handlers = [
     ["SIGINT", 130],
@@ -260,8 +268,8 @@ export function stopOnSignal(name) {
     const handler = () => {
       if (fired) return;
       fired = true;
-      console.error(`[capture-probes] ${signal}: removing the probe container`);
-      stopContainer(name);
+      console.error(`[capture-probes] ${signal}: removing the probe containers`);
+      for (const name of names) stopContainer(name);
       process.exit(code);
     };
     process.once(signal, handler);
@@ -269,6 +277,201 @@ export function stopOnSignal(name) {
   });
   return () => {
     for (const [signal, handler] of handlers) process.off(signal, handler);
+  };
+}
+
+/**
+ * A tool's stderr reduced to a class. The text itself is never kept or
+ * printed: mongodump and mongorestore can quote a URI, a namespace or a
+ * document value.
+ */
+function stderrClass(text) {
+  if (!text) return "none";
+  if (/executable file not found|no such file or directory/i.test(text)) return "not-found";
+  if (/no such container|is not running/i.test(text)) return "no-container";
+  if (/server selection|connection refused|no reachable servers|could not connect|failed to connect/i.test(text)) {
+    return "connection";
+  }
+  if (/duplicate key|E11000/.test(text)) return "duplicate-key";
+  return "other";
+}
+
+const STDERR_SAMPLE = 4096;
+
+/**
+ * Run a process without blocking the event loop (probe 6's writers keep
+ * writing while mongodump runs). `input` goes to stdin; stdout is collected
+ * up to `maxStdout` bytes, beyond which the process is killed (`overflow`);
+ * stderr is sampled only to classify it.
+ */
+function runProcess(command, args, { input = null, maxStdout = MiB, timeoutMs = 120_000 } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: [input ? "pipe" : "ignore", "pipe", "pipe"] });
+    const chunks = [];
+    let bytes = 0;
+    let overflow = false;
+    let timedOut = false;
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      if (overflow) return;
+      bytes += chunk.length;
+      if (bytes > maxStdout) {
+        overflow = true;
+        chunks.length = 0;
+        child.kill("SIGKILL");
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (text) => {
+      if (stderr.length < STDERR_SAMPLE) stderr = (stderr + text).slice(0, STDERR_SAMPLE);
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    let settled = false;
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    child.once("error", (error) =>
+      settle({ code: null, signal: null, stdout: Buffer.alloc(0), overflow, timedOut, stderr: "none", spawnError: error.code ?? "failed" }),
+    );
+    child.once("close", (code, signal) =>
+      settle({ code, signal, stdout: Buffer.concat(chunks), overflow, timedOut, stderr: stderrClass(stderr), spawnError: null }),
+    );
+    if (input) {
+      // A tool that exits early closes its stdin; the exit code reports that.
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
+    }
+  });
+}
+
+/** A process result as `{ ok }`, or a value-free reason and stderr class. */
+function toolOutcome(tool, result) {
+  if (result.spawnError) return { ok: false, reason: `${tool}-spawn-failed` };
+  if (result.timedOut) return { ok: false, reason: `${tool}-timeout` };
+  if (result.overflow) return { ok: false, reason: `${tool}-output-over-limit` };
+  if (result.code !== 0) {
+    return { ok: false, reason: `${tool}-exit=${result.code ?? result.signal ?? "unknown"}`, stderr: result.stderr };
+  }
+  return { ok: true };
+}
+
+/**
+ * Run the #3046 reader's CLI on an archive held in memory: one line of
+ * archive-meta/v1 on success, `archive-meta-exit=<code>` otherwise. Its stderr
+ * (a code and an offset) is not kept either.
+ */
+export async function runArchiveMeta(archive) {
+  const result = await runProcess(process.execPath, [ARCHIVE_META, "-"], {
+    input: archive,
+    maxStdout: MiB,
+    timeoutMs: 120_000,
+  });
+  const outcome = toolOutcome("archive-meta", result);
+  return outcome.ok ? { ok: true, text: result.stdout.toString("utf8") } : { ok: false, reason: outcome.reason };
+}
+
+/** Open the restore container's mongod as a single-member rs0 primary. */
+async function openRestoreTarget(port, clientOptions) {
+  const client = new MongoClient(`mongodb://127.0.0.1:${port}/?directConnection=true`, {
+    ...clientOptions,
+    appName: "capture-probes-restore",
+  });
+  assertLoopback(client);
+  await client.connect();
+  await ensureReplicaSet(client, { initiate: true, memberHost: "127.0.0.1:27017", ownContainer: true });
+  return client;
+}
+
+/**
+ * Probe 6's database tools, run with `docker exec` inside the harness's own
+ * containers: mongodump in `source` (the probe target) and mongorestore in
+ * `restore` ({ name, port }), both against their container's own mongod.
+ * The restore target is opened and initiated on first use. Results carry an
+ * archive, an exit-code reason or a stderr class; never stderr text.
+ */
+export function createContainerTools({ source, restore, dbName, clientOptions = {}, openTarget }) {
+  const open = openTarget ?? ((port) => openRestoreTarget(port, clientOptions));
+  let target = null;
+  const targetClient = () => {
+    if (!restore) return Promise.reject(new HarnessError("probe 6 has no restore container", 1));
+    target ??= open(restore.port);
+    return target;
+  };
+  const version = async (container, tool) => {
+    const result = await runProcess("docker", ["exec", container, tool, "--version"], {
+      maxStdout: 64 * 1024,
+      timeoutMs: 60_000,
+    });
+    if (result.code === 126 || result.code === 127 || result.stderr === "not-found") return null;
+    if (result.code !== 0) return { error: toolOutcome(`${tool}-version`, result) };
+    const match = new RegExp(`^${tool} version:\\s*(\\d+\\.\\d+\\.\\d+)\\b`, "m").exec(result.stdout.toString("utf8"));
+    return { version: match ? match[1] : "unknown" };
+  };
+  return {
+    /** Both tools' versions, or `no-database-tools` when the image lacks one. */
+    async versions() {
+      const versions = {};
+      for (const [tool, container] of [
+        ["mongodump", source],
+        ["mongorestore", restore ? restore.name : source],
+      ]) {
+        const found = await version(container, tool);
+        if (found === null) return { ok: false, reason: "no-database-tools" };
+        if (found.error) return found.error;
+        versions[tool] = found.version;
+      }
+      return { ok: true, ...versions };
+    },
+    /** A whole-server `mongodump --archive --gzip --oplog` (--oplog needs the whole server). */
+    async dump() {
+      const result = await runProcess(
+        "docker",
+        ["exec", source, "mongodump", "--archive", "--gzip", "--oplog", "--quiet", `--uri=${IN_CONTAINER_URI}`],
+        { maxStdout: ARCHIVE_LIMIT, timeoutMs: 300_000 },
+      );
+      const outcome = toolOutcome("mongodump", result);
+      return outcome.ok ? { ok: true, archive: result.stdout } : outcome;
+    },
+    /** mongorestore of `archive` from stdin into the restore container. */
+    async restore(archive, { oplogReplay = false } = {}) {
+      await targetClient();
+      const result = await runProcess(
+        "docker",
+        [
+          "exec",
+          "-i",
+          restore.name,
+          "mongorestore",
+          "--archive",
+          "--gzip",
+          "--quiet",
+          ...(oplogReplay ? ["--oplogReplay"] : []),
+          `--uri=${IN_CONTAINER_URI}`,
+        ],
+        { input: archive, maxStdout: MiB, timeoutMs: 300_000 },
+      );
+      return toolOutcome("mongorestore", result);
+    },
+    archiveMeta: runArchiveMeta,
+    /** The run database on the restore target. */
+    async restoreDb() {
+      return (await targetClient()).db(dbName);
+    },
+    async close() {
+      if (!target) return;
+      await target.then(
+        (client) => client.close().catch(() => {}),
+        () => {},
+      );
+    },
   };
 }
 
@@ -374,7 +577,7 @@ export async function assertThrowaway(client) {
  * The probe context: one database per run, a hasher, marker writes, and a raw
  * change-stream reader that records getMore batch boundaries.
  */
-export function createContext({ client, uri, clientOptions, dbName, hash }) {
+export function createContext({ client, uri, clientOptions, dbName, hash, tools = null }) {
   const extras = [];
   const db = client.db(dbName);
   let markerSeq = 0;
@@ -384,6 +587,8 @@ export function createContext({ client, uri, clientOptions, dbName, hash }) {
     db,
     dbName,
     hash,
+    /** Probe 6's database tools (`createContainerTools`), or null: none for this target. */
+    tools,
     /** A second client (its own connection pool and sessions). */
     async connect(options = {}) {
       const other = new MongoClient(uri, { ...clientOptions, ...options });
@@ -532,6 +737,56 @@ export function createContext({ client, uri, clientOptions, dbName, hash }) {
         plain,
       };
     },
+    /**
+     * Every insert into `coll` in the oplog as `{ id, ts }`: plain insert
+     * entries, and inserts nested in applyOps (8.0 writes an insertMany that
+     * way). The id is the document's synthetic `_id`; nothing else is read.
+     */
+    async oplogInserts(coll) {
+      const ns = `${dbName}.${coll}`;
+      const entries = await client
+        .db("local")
+        .collection("oplog.rs")
+        .find(
+          { $or: [{ op: "i", ns }, { op: "c", "o.applyOps": { $elemMatch: { op: "i", ns } } }] },
+          {
+            projection: {
+              ts: 1,
+              op: 1,
+              ns: 1,
+              "o._id": 1,
+              "o.applyOps.op": 1,
+              "o.applyOps.ns": 1,
+              "o.applyOps.o._id": 1,
+            },
+          },
+        )
+        .toArray();
+      const inserts = [];
+      for (const entry of entries) {
+        const ts = tsOf(entry.ts);
+        if (entry.op === "i") {
+          inserts.push({ id: idKey(entry.o?._id), ts });
+          continue;
+        }
+        for (const op of entry.o?.applyOps ?? []) {
+          if (op.op === "i" && op.ns === ns) inserts.push({ id: idKey(op.o?._id), ts });
+        }
+      }
+      return inserts;
+    },
+    /**
+     * id → SHA-256 of each document's raw BSON in `collection` (any client's),
+     * so a restored document is compared with its source byte for byte.
+     */
+    async contentHashes(collection) {
+      const hashes = new Map();
+      for await (const raw of collection.find({}, { raw: true })) {
+        const bytes = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+        hashes.set(idKey(BSON.deserialize(bytes)._id), createHash("sha256").update(bytes).digest("hex"));
+      }
+      return hashes;
+    },
     /** Kernel-reported peak resident memory of this process, in MiB. */
     maxRssMiB() {
       const kib = process.resourceUsage().maxRSS;
@@ -584,22 +839,39 @@ async function main(argv, env) {
   const args = parseArgs(argv);
   if (!args) {
     console.error(
-      "usage: harness.mjs [--probes 1-5] [--fresh-container | --initiate] [--out <results.json>]",
+      "usage: harness.mjs [--probes 1-6] [--fresh-container | --initiate] [--out <results.json>]",
     );
     return 2;
   }
   const runId = runIdFrom(env);
   let container = null;
+  let restoreContainer = null;
+  // Every container started so far: the signal handlers and the cleanup
+  // below remove all of them.
+  const containers = new Set();
+  const removeContainers = () => {
+    for (const name of containers) stopContainer(name);
+  };
   let uninstallSignals = () => {};
   let uri;
   let memberHost;
   if (args.freshContainer) {
     assertImageRef(env.PROBE_IMAGE);
-    const name = containerName(runId);
-    uninstallSignals = stopOnSignal(name);
+    uninstallSignals = stopOnSignal(containers);
     try {
+      const name = containerName(runId);
+      containers.add(name);
       container = startContainer(env.PROBE_IMAGE, name);
+      // Probe 6 restores its dump into a second throwaway container. Started
+      // now, so a signal or a failure removes it like the first; it is
+      // connected and initiated only when probe 6 first restores.
+      if (args.probes.includes(6)) {
+        const restoreName = containerName(`${runId}-restore`);
+        containers.add(restoreName);
+        restoreContainer = startContainer(env.PROBE_IMAGE, restoreName);
+      }
     } catch (error) {
+      removeContainers();
       uninstallSignals();
       throw error;
     }
@@ -629,6 +901,9 @@ async function main(argv, env) {
   const results = [];
   let run;
   let guarded = false;
+  const tools = container
+    ? createContainerTools({ source: container.name, restore: restoreContainer, dbName, clientOptions })
+    : null;
   try {
     assertLoopback(client);
     await client.connect();
@@ -658,12 +933,8 @@ async function main(argv, env) {
       build,
       driver: driverVersion(),
     };
-    const ctx = createContext({ client, uri, clientOptions, dbName, hash: createHasher() });
+    const ctx = createContext({ client, uri, clientOptions, dbName, hash: createHasher(), tools });
     for (const number of args.probes) {
-      if (DEFERRED.has(number)) {
-        results.push({ probe: number, status: "SKIPPED", ...DEFERRED.get(number) });
-        continue;
-      }
       const probe = PROBES.get(number);
       const started = Date.now();
       try {
@@ -694,7 +965,8 @@ async function main(argv, env) {
         .catch(() => {});
     }
     await client.close().catch(() => {});
-    if (container) stopContainer(container.name);
+    await tools?.close();
+    removeContainers();
     uninstallSignals();
   }
 

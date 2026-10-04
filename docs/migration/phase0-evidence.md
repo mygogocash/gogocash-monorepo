@@ -15,12 +15,12 @@ compared by SHA-256. `report.mjs` refuses to render a cell that looks like a
 value. The harness, probes and rules are in
 [scripts/migration/capture-probes/README.md](../../scripts/migration/capture-probes/README.md).
 
-## Status (2026-10-02)
+## Status (2026-10-04)
 
 | Target                                                            | Probes 1–5          | Probe 6               | Source                                                                                   |
 | ----------------------------------------------------------------- | ------------------- | --------------------- | ---------------------------------------------------------------------------------------- |
-| mongod 8.0.28, official macOS arm64 build (`local-binary-macos-arm64`) | 5 PASS              | SKIPPED (S7)          | Local throwaway `rs0`, run `local-20261002-r2`; identical variants and controls in 4 further runs |
-| `mongo:8.0.28@sha256:5351bff2…` (Linux, the `docker-compose.e2e.yml` pin) | 5 PASS              | SKIPPED (S7)          | Depot run `depot-96301432869453-1` of `.depot/workflows/capture-probes.yml` on PR #3137; variants and controls identical to the macOS rows |
+| mongod 8.0.28, official macOS arm64 build (`local-binary-macos-arm64`) | 5 PASS              | SKIPPED (no database tools on the host) | Local throwaway `rs0`, run `local-20261002-r2`; identical variants and controls in 4 further runs |
+| `mongo:8.0.28@sha256:5351bff2…` (Linux, the `docker-compose.e2e.yml` pin) | 5 PASS              | pending the first Depot run | Probes 1–5: Depot run `depot-96301432869453-1` of `.depot/workflows/capture-probes.yml` on PR #3137; variants and controls identical to the macOS rows. Probe 6 runs there with the image's database tools |
 | Production `server_version`                                       | blocked (S9)        | blocked (S9)          | Needs [decision D-0](./zero-loss-plan.md#d-0) and the drill's value-free prelude (#3038) |
 
 The rows below come from both builds. A `.depot/workflows/capture-probes.yml`
@@ -66,7 +66,7 @@ pass trivially when the harness never produced the condition.
 | 3     | §7.1 non-lsid events group by clusterTime      | Every insertMany delivers all events; each clusterTime group is one applyOps entry; two concurrent writers never share a clusterTime.         | The writers interleaved in the stream (else INCONCLUSIVE); a copy with one forced shared clusterTime is flagged.                               | Identical-clusterTime grouping could merge unrelated writes.                    |
 | 4     | §7 stream options; §7.1 split reassembly       | The failed-job reset arrives as ≥ 2 contiguous fragments that reassemble, payload SHA-256 equal in updatedFields and fullDocument; the claim arrives whole. | The same stream without `$changeStreamSplitLargeEvent` fails with BSONObjectTooLarge, so the event exceeds 16 MiB.                         | The bridge cannot carry the spend job, or loses bytes reassembling it.          |
 | 5     | §7.1 expanded-event handlers                   | create, createIndexes, modify, dropIndexes, rename and drop all arrive, with operationDescription on every type the server documents it for. | Without `showExpandedEvents` the create, index and modify events are hidden, and the same window still delivers exactly the `p5_implicit` insert, the rename and the drop. | A DDL change could pass the bridge unseen.                                      |
-| 6     | §6.1 T0 and invariant I4                       | Every write missing from a dump taken under load has ts ≥ the archive's first oplog ts, and restore plus replay equals a snapshot at the last. | Dropping the oplog section makes the bound check fail.                                                                                         | The archive bounds do not cover the dump window; §6.1 needs a new start rule.  |
+| 6     | §6.1 T0 and invariant I4                       | No write the dump's scan missed has ts < the archive's first oplog ts; no scanned write has ts > its last; restore plus `--oplogReplay` equals exactly the writes with ts ≤ the last, byte for byte. | A missed write lies inside the oplog window (else up to 3 dumps, then INCONCLUSIVE); a write lies after it; the dumped count equals the scanned restore's; the bound check flags a first ts moved just past the earliest missed write. | The archive bounds do not cover the dump window, or T0 is not the snapshot point: §6.1 needs a new start rule.  |
 
 ## What 8.0.28 showed, and what the bridge must take from it
 
@@ -127,6 +127,43 @@ These observations hold on both builds: their variant and control strings are id
 | `rename`        | yes      | present              | halt with a written resume path |
 | `drop`          | yes      | absent               | halt with a written resume path |
 
+## Probe 6: what it asserts, and why
+
+§6.1 seeds Postgres from a mongodump archive and opens the change stream at
+the archive's **first** oplog ts, skipping a group only if its max clusterTime
+is ≤ the archive's **last** oplog ts (T0). That rule is sound only if the
+archive behaves like a snapshot at T0:
+
+- every write the collection scan missed is at or after the first oplog ts,
+  so the oplog section (or the stream) still carries it
+  (`missing-before-first=0`);
+- the scan holds no write after T0, so the restored state is not ahead of T0
+  and every event the stream applies after T0 is new to it
+  (`scanned-after-last=0`);
+- restore plus `--oplogReplay` holds exactly the writes at or before T0, each
+  byte-equal to its source (`replay=exact`), so skipping the groups at or
+  before T0 loses nothing: invariant I4 ("no missed writes") for the seed.
+
+Probe 6 produces that condition with 4 writers inserting throughout the dump,
+reads the bounds with the #3046 reader (`archive-meta`), learns what the scan
+held from a restore without `--oplogReplay`, and compares a second restore,
+with `--oplogReplay`, against every insert in the source oplog (inserts nested
+in applyOps included) and the SHA-256 of every source document. Its controls
+show the oplog section mattered: at least one write the scan missed lies
+inside [first, last] (`in-window-missing`), the load outlived the dump
+(`after-last`), and `checkOplogBounds` on the real data flags a first ts moved
+one increment past the earliest such write (`tightened-bound=flagged`). The
+archive's dumped count must equal the scanned restore's (`scan-count=match`).
+
+**Tools version.** CI runs the database tools bundled in the pinned `mongo`
+image (the variant records `mongodump --version`), not the producer's 100.17.0
+(`scripts/backup/Dockerfile`). A PASS therefore proves the server's side of
+the bound (what the oplog holds and when a write becomes visible to a scan)
+and the image's tools' dump and replay; it does not prove that 100.17.0 picks
+the same first and last ts. Closing that needs either the producer's tools in
+this workflow (a download pinned by SHA-256, with a supply-chain review) or
+the drill's value-free prelude of a real archive (#3038).
+
 ## Proposed plan amendments (not applied here)
 
 - §7 stream options: the oversized event is the failed-job reset, which
@@ -144,12 +181,6 @@ These observations hold on both builds: their variant and control strings are id
 
 ## Deferred
 
-- **S7, probe 6** (mongodump `--oplog` under write load, then restore with
-  `--oplogReplay`). The #3046 archive reader is in `@gogocash/data-model`, but
-  mongodump and mongorestore are not installed on the machine that produced
-  these rows, and whether the pinned `mongo` image bundles them is
-  UNVERIFIED. Open: use the image's tools or database tools 100.17.0 (the
-  producer's version) downloaded with a pinned SHA-256.
 - **S9, the production `server_version`.** Needs [decision D-0](./zero-loss-plan.md#d-0)
   and the drill's value-free prelude output (#3038). Then the version is
   pinned by digest in the workflow matrix and probes 1–6 re-run.
