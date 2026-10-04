@@ -557,6 +557,42 @@ test("a lost lock is taken again in process: acquire() after the loss opens a ne
   await lock.close();
 });
 
+test("after this process held the lock, ENOTFOUND on a re-take is waited out: the name resolved before, so it is a resolver outage, not a typo; a certificate failure still rejects (#3020)", async () => {
+  const server = new LockServer();
+  const opened: FakeLockSession[] = [];
+  const lock = createWriterLock(async () => {
+    const session = server.open();
+    opened.push(session);
+    return session;
+  }, FAST);
+  assert.equal(await lock.acquire(), 1n);
+  opened[0]!.kill();
+  await delay(0);
+  assert.equal(lock.held, false);
+
+  server.openFailures.push(sqlErrorOf(transportError("ENOTFOUND")), sqlErrorOf(transportError("ENOTFOUND")));
+  const heard: Array<[LockWaitCause, string | null]> = [];
+  assert.equal(await lock.acquire((_attempt, _next, cause, transport) => heard.push([cause, transport])), 2n);
+  assert.deepEqual(heard, [
+    ["session-failed", "ENOTFOUND"],
+    ["session-failed", "ENOTFOUND"],
+  ]);
+  assert.equal(lock.held, true);
+
+  // Waiting does not change a certificate: still no wait on a re-take.
+  opened[1]!.kill();
+  await delay(0);
+  server.openFailures.push(sqlErrorOf(transportError("DEPTH_ZERO_SELF_SIGNED_CERT")));
+  const waits: number[] = [];
+  await assert.rejects(
+    lock.acquire((attempt) => waits.push(attempt)),
+    (error: unknown) => error instanceof SqlError && error.transport === "DEPTH_ZERO_SELF_SIGNED_CERT",
+  );
+  assert.deepEqual(waits, []);
+  assert.equal(lock.held, false);
+  await lock.close();
+});
+
 test("acquire() from a held lock gives it up first: the session closes, and a new one claims the next epoch; a second acquire() at once is refused", async () => {
   const server = new LockServer();
   const opened: FakeLockSession[] = [];

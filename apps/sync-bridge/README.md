@@ -99,7 +99,7 @@ for the writer lock (a new one each time it takes the lock again).
 | 0    | `init` recorded the bounds; the stream ended (every closed group was applied; a group still open was not committed and replays on the next run); or `clear-halt` cleared the halt. |
 | 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, `init` on an already-initialised store (`already-initialised`), or a `clear-halt` refusal: `not-halted` (the store is `STREAMING`), `reason-mismatch` (the stored code is not `--reason`), `halt-changed` (the store left `HALTED` with that code during the check), `ledger-draft` (the planned draft would be rejected), `confirmation-required` (a production clear without `--confirm-plan-digest`; the plan and its digest were printed) or `plan-digest-mismatch` (the confirmed digest is not the live plan's). Nothing was written; most are refused before connecting. |
 | 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start or resume point unrecoverable and marked it (no stream was opened), the stream or the `clear-halt` probe failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Each mark also sets the Route C stale mark. Re-seed from a fresh archive (plan §7.3). |
-| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
+| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
 | 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` adds the column to an initialised store and then refuses it without writing a row. |
 | 6    | `run` cannot be the single writer and no wait fixes it ([Single writer](#single-writer)): the granted lock, or the session's owner marker, does not show on the bridge's own session (`writer-lock-unconfirmed`, a connection pooler), or a `HALTED` or `RESEED_REQUIRED` mark was refused by the writer epoch (`writer-epoch-fenced`) after the dead-man had already been stopped for it. It marked and paged nothing. A lost lock (`writer-lock-lost`) and a group refused by a fence (`writer-epoch-fenced`, `checkpoint-fenced`) are not exits: `run` takes the lock again in process. |
 | 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else. |
@@ -272,10 +272,13 @@ the lock session will be dropped in normal operation.
   opened after the same backoff (`waiting for the writer lock (attempt n):
   its session could not be opened or was lost`). When the driver gave the
   failure a transport code, the line names it (`(attempt n, cause
-  ECONNREFUSED)`, also `ETIMEDOUT`, `ECONNRESET`), never the host or the
-  message: a refused, timed-out or reset connection is what a failover looks
-  like, and also what a wrong port looks like, so an operator who sees the
-  same code on every 20th attempt should check `SYNC_BRIDGE_PG_URL`. Only
+  ECONNREFUSED)`, also `ECONNRESET` and the operating system's `ETIMEDOUT`),
+  never the host or the message: a refused, timed-out or reset connection is
+  what a failover looks like, and also what a wrong port looks like, so an
+  operator who sees the same code on every 20th attempt should check
+  `SYNC_BRIDGE_PG_URL`. A black-holed host or a wrong IP usually hits the
+  driver's own 10 s connect timeout first, which has no code, so its line
+  names no cause. Only
   what no wait fixes ends `run`: a pooler (exit 6), a store without the
   schema (exit 5), a session refused with SQLSTATE class 28, 3D or 42
   (exit 4), a server certificate that fails verification under
@@ -283,10 +286,12 @@ the lock session will be dropped in normal operation.
   DEPTH_ZERO_SELF_SIGNED_CERT)` or another certificate code such as
   `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE`,
   `CERT_HAS_EXPIRED` or `ERR_TLS_CERT_ALTNAME_INVALID`), or a host name that
-  does not resolve (exit 4, `ENOTFOUND`; a resolver that could not answer,
-  `EAI_AGAIN`, is waited out). Railway restarts on these exits up to its 3
-  `ON_FAILURE` retries, each failing the same way, and the service then stays
-  down until the URL or the certificate is fixed. A failure that carries no
+  does not resolve on the first take (exit 4, `ENOTFOUND`; a resolver that
+  could not answer, `EAI_AGAIN`, is waited out, and so is `ENOTFOUND` on an
+  in-process re-take, since the name has resolved for this process before and
+  a resolver outage should not use up a restart). Railway restarts on these
+  exits up to its 3 `ON_FAILURE` retries, each failing the same way, and the
+  service then stays down until the URL or the certificate is fixed. A failure that carries no
   code is still waited out: node-postgres reports a server that refuses TLS
   (`The server does not support SSL connections`) without one, and the
   bridge never reads a driver message.

@@ -208,7 +208,9 @@ export type FatalTransport = "tls-verify" | "host-not-found";
  *   not change the certificate or the trust store.
  * - `host-not-found`: ENOTFOUND, the resolver's answer that the name does not
  *   exist (a typo in SYNC_BRIDGE_PG_URL). A resolver that could not answer is
- *   EAI_AGAIN, and is waited out.
+ *   EAI_AGAIN, and is waited out. Only before this process first held the
+ *   lock: once the name has resolved, ENOTFOUND on a re-take is a resolver
+ *   outage, and is waited out too (waitable).
  * Every other code, and none, is waited out: ECONNREFUSED, ETIMEDOUT and
  * ECONNRESET are what a failover, resize, upgrade or restart looks like from
  * here (a wrong port refuses the same way), and the waiting line prints the
@@ -224,11 +226,15 @@ export function fatalTransport(transport: string | null): FatalTransport | null 
 /**
  * Whether acquire() waits a failure out: only a SqlError, and only when
  * neither its SQLSTATE class nor its transport code is one no wait can fix.
+ * After this process has held the lock (`retaking`), the host name has
+ * resolved before, so ENOTFOUND is waited out like a failover instead of
+ * spending a Railway ON_FAILURE retry; a certificate failure never is.
  */
-function waitable(error: unknown): boolean {
+function waitable(error: unknown, retaking: boolean): boolean {
   if (!(error instanceof SqlError)) return false;
   if (error.sqlState !== null) return !FATAL_SQLSTATE_CLASSES.has(error.sqlState.slice(0, 2));
-  return fatalTransport(error.transport) === null;
+  const fatal = fatalTransport(error.transport);
+  return fatal === null || (fatal === "host-not-found" && retaking);
 }
 
 export interface WriterLockOptions {
@@ -253,7 +259,8 @@ export interface WriterLock {
    * WriterLockError `writer-lock-unconfirmed` when the claim does not show
    * the lock or the owner marker on the session, with `writer-lock-closed`
    * once close() has run, and with the SqlError of a failure no wait can
-   * fix (a fatal SQLSTATE class or transport code).
+   * fix (a fatal SQLSTATE class or transport code; ENOTFOUND only before the
+   * first acquire() resolved).
    *
    * Runs again after the lock is lost, and from a held lock, which it gives
    * up first: the old session is closed (releasing the lock, if the server
@@ -291,6 +298,8 @@ export function createWriterLock(open: () => Promise<LockSession>, options: Writ
   const confirmTimeoutMs = options.confirmTimeoutMs ?? DEFAULTS.confirmTimeoutMs;
 
   let phase: "idle" | "acquiring" | "held" | "lost" | "closed" = "idle";
+  /** Whether any acquire() has resolved: the host name resolved for this process. */
+  let heldOnce = false;
   let current: Opened | null = null;
   let heartbeat: NodeJS.Timeout | null = null;
   /** Cuts the current backoff wait short (close()). */
@@ -416,13 +425,14 @@ export function createWriterLock(open: () => Promise<LockSession>, options: Writ
             if (!claim.held) throw new WriterLockError("writer-lock-unconfirmed");
             if (entry.ended) throw new SqlError(null);
             phase = "held";
+            heldOnce = true;
             scheduleHeartbeat();
             return claim.epoch;
           }
           cause = "held";
         } catch (error) {
           if (phaseNow() !== "acquiring") throw new WriterLockError("writer-lock-closed");
-          if (error instanceof WriterLockError || !waitable(error)) {
+          if (error instanceof WriterLockError || !waitable(error, heldOnce)) {
             await dropSession();
             phase = "idle";
             throw error;

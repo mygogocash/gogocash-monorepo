@@ -689,7 +689,8 @@ const FATAL_TRANSPORT_WHY: Readonly<Record<FatalTransport, string>> = {
  * claim cannot confirm on its own session (a pooler), 5 for a store without
  * the sync schema or the writer_epoch column, 4 for any other refused session
  * (as a failed connect; nothing marked), a server certificate that fails
- * verification and a host name that does not resolve among them. A failed
+ * verification and a host name that does not resolve (on the first take only;
+ * on a re-take the lock waits ENOTFOUND out) among them. A failed
  * session's transport code is printed with the wait, so a refused, timed-out
  * or reset connection that does not clear can be told apart from a failover.
  */
