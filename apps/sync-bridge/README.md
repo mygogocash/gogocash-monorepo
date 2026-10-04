@@ -243,10 +243,11 @@ spec), `ownership-group-unknown` (a withheld group its spec does not define),
 `ownership-since-token-missed` (a group later than a flip back's `T_rb`
 while `T_rb` is uncommitted), `owned-group-delete` (a delete of a split
 document whose row Postgres still holds), `owned-group-insert` (a new split
-document whose withheld group has a `<f>_state` column) and
+document whose withheld group has a `<f>_state` column),
 `owned-field-in-extras` (a withheld field's Mongo value in the owned
-extras). `ownership-spec-*` codes refuse a split spec when the applier is
-built.
+extras) and `field-in-withheld-extras` (an owned field's value in the
+withheld extras). `ownership-spec-*` codes refuse a split spec when the
+applier is built.
 
 ## Single writer
 
@@ -779,8 +780,8 @@ its namespaces once, after the checkpoint row lock. A group is withheld when:
 A split document is written in its owned groups only: a withheld group's
 columns and child tables are left as stored, and so is its fields'
 `_null_present` membership, so the capture triggers see no change and
-enqueue nothing. A split namespace's `raw.docs` stays forward-written. Two
-writes halt rather than leave the row undecodable:
+enqueue nothing. A split namespace's `raw.docs` stays forward-written.
+Three writes halt rather than leave the row undecodable or wrong:
 
 - a new document (no stored row) while a withheld group has a `<f>_state`
   column, which would stay NULL, and NULL is no D1 state
@@ -790,7 +791,11 @@ writes halt rather than leave the row undecodable:
 - a withheld field whose Mongo value D1 keeps in the extras (a type its slot
   cannot take, or a repeated name), in `_extra_ejson` or in the envelope
   `_extra_bson`, while the extras are Mongo-owned: the row would hold the
-  name typed and in the extras (`owned-field-in-extras`).
+  name typed and in the extras (`owned-field-in-extras`);
+- a Mongo-owned field whose value D1 keeps in the extras while the extras
+  are Postgres-owned: the write would leave it out with them, and Postgres
+  would stop matching Mongo for a field Mongo owns
+  (`field-in-withheld-extras`).
 
 When every group is withheld, no typed row is written and `raw.docs` is left
 as it was (§7.2 freezes it when the last group flips); the outcome counts

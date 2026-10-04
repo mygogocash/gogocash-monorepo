@@ -915,6 +915,30 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.deepEqual(await outboxOf(sql), []);
   });
 
+  withDb("a Mongo-owned field's value that D1 keeps in the PG-owned extras halts instead of being withheld with them", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
+    await setOwner(sql, "core", "pg");
+    const before = await cartText(sql, ID_A);
+    // status is Mongo's. As an int32 it fails its string slot, so D1 keeps it in
+    // _extra_ejson; a repeat of it goes to the envelope. Both are core's, which
+    // the write leaves as stored, so Postgres would lose Mongo's status.
+    const irregular = trailing(cartDoc(ID_A), "status", new Int32(5));
+    for (const doc of [irregular, repeated(cartDoc(ID_A), "status", "repeat")]) {
+      await assert.rejects(
+        applier.apply(groupOf(ct(20), 2, [upsertOf(CART_NS, ID_A, doc)])),
+        isHalt("field-in-withheld-extras", CART_NS),
+      );
+      assert.equal(await cartText(sql, ID_A), before);
+    }
+    // An undeclared field in the extras is core's: withheld, and Mongo's status applies.
+    const undeclared = trailing(cartDoc(ID_A, { status: "paid" }), "note", "withheld");
+    await applier.apply(groupOf(ct(20), 2, [upsertOf(CART_NS, ID_A, undeclared)]));
+    assert.equal((await cartOf(sql, ID_A))?.status, "paid");
+    assert.doesNotMatch((await cartText(sql, ID_A)) ?? "", /note/);
+    assert.deepEqual(await outboxOf(sql), []);
+  });
+
   withDb("the sink runs in the group's transaction: a halt rolls its rows back and a re-delivered group adds none", async (sql, spec) => {
     await setOwner(sql, "status", "pg");
     let fail = true;

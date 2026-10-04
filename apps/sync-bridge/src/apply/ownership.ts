@@ -458,14 +458,17 @@ function groupOfPath(spec: ForwardSpec, path: string): string {
 }
 
 /**
- * Halts a split write that would leave its row undecodable. A withheld
- * field's Mongo value that D1 keeps in the extras (a type it cannot type, or
- * a repeated name) would be written into the owned _extra_ejson, or into the
- * verbatim extras of the owned envelope (_extra_bson), beside Postgres's
- * typed value: owned-field-in-extras. A row this write would create leaves
- * every withheld column NULL, and a NULL <f>_state is no D1 state:
- * owned-group-insert. Who creates documents in a split namespace is a founder
- * question; until it is answered, that insert halts.
+ * Halts a split write that would leave its row undecodable or wrong. A
+ * withheld field's Mongo value that D1 keeps in the extras (a type it cannot
+ * type, or a repeated name) would be written into the owned _extra_ejson, or
+ * into the verbatim extras of the owned envelope (_extra_bson), beside
+ * Postgres's typed value: owned-field-in-extras. The other way round, an
+ * owned field's value that D1 keeps in withheld extras would be left out
+ * with them, and Postgres would stop matching Mongo for a field Mongo owns:
+ * field-in-withheld-extras. A row this write would create leaves every
+ * withheld column NULL, and a NULL <f>_state is no D1 state:
+ * owned-group-insert. Who creates documents in a split namespace is a
+ * founder question; until it is answered, that insert halts.
  */
 export async function checkSplitWrite(
   tx: SqlQueryable,
@@ -475,16 +478,16 @@ export async function checkSplitWrite(
   rows: PgRows,
   documentKey: Uint8Array,
 ): Promise<void> {
-  if (!withheld.has(spec.extrasGroup)) {
-    const cells = rows.parent.cells;
-    const names = [
-      ...extrasByName(ejsonCell(cells._extra_ejson)).keys(),
-      ...extrasByName(envelopeExtras(cells[EXTRA_BSON])).keys(),
-    ];
-    for (const name of names) {
-      const field = spec.fieldByName.get(name);
-      if (field !== undefined && withheld.has(field.group)) throw new HaltError("owned-field-in-extras", spec.ns);
-    }
+  const cells = rows.parent.cells;
+  const extrasHeld = withheld.has(spec.extrasGroup);
+  const names = [
+    ...extrasByName(ejsonCell(cells._extra_ejson)).keys(),
+    ...extrasByName(envelopeExtras(cells[EXTRA_BSON])).keys(),
+  ];
+  for (const name of names) {
+    const field = spec.fieldByName.get(name);
+    if (field === undefined || withheld.has(field.group) === extrasHeld) continue;
+    throw new HaltError(extrasHeld ? "field-in-withheld-extras" : "owned-field-in-extras", spec.ns);
   }
   if (spec.fields.some((field) => field.stateful && withheld.has(field.group))) {
     if (!(await binder.rowExists(tx, spec.ns, spec.target, documentKey))) {
