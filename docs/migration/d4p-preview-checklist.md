@@ -374,6 +374,9 @@ node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out <file>
 # Or let the tool start a container from a digest-pinned image
 # (mongo:<x.y.z>@sha256:<digest>); it initiates rs0 itself:
 WORKLOAD_IMAGE='<image pinned by digest>' node scripts/migration/d4p-workload.mjs --fresh-container --per-op 2 --out <file>
+# Either form also writes the exit tracker's coverage file with
+# --evidence-out <empty dir> (read the warning below first):
+node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out <file> --evidence-out <empty dir>
 ```
 
 | Exit | Meaning                                                                                                                                                                                                                        |
@@ -386,6 +389,16 @@ WORKLOAD_IMAGE='<image pinned by digest>' node scripts/migration/d4p-workload.mj
 
 - [ ] Keep the report out of the repository; attach it to the ledger entry by
       its evidence key.
+- [ ] `--evidence-out <empty dir>` also writes `coverage-workload-preview.json`,
+      the exit tracker's `d4-coverage/v1` file (`environment: preview`,
+      `source: workload`), on a PASS run only. Pass that directory to
+      `d4-exit-status.mjs --evidence` for the preview coverage exit. Despite
+      its labels, the file counts this script's own change stream on the
+      throwaway local replica set, never preview and never the bridge, and
+      under `--env production` the tracker counts it as preview workload
+      counts topping up production coverage. Until the founder decides whether
+      production may count it (#3014), never put it in a production evidence
+      directory.
 - [ ] The 46 real transaction-site journeys are a follow-up.
       [`tx-sites.md`](./tx-sites.md) counts 47 sites, but site 47 is a
       spec-only test double that nothing ports.
