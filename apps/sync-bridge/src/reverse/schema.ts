@@ -2,12 +2,15 @@
 // ADR-0002): sync.ownership, which says per (namespace, field group) whether
 // Mongo or Postgres owns the group, and sync.mirror_outbox, the value-free
 // queue the enqueue triggers (./enqueue-trigger.ts) fill. Plus the shared
-// TRUNCATE guard those triggers attach, since a TRUNCATE fires no row trigger.
+// TRUNCATE guard those triggers attach, since a TRUNCATE fires no row trigger,
+// and sync.mirror_consumer, the one-row table the consumer (./consumer.ts,
+// V2) locks so that only one consumer runs a batch at a time.
 //
 // Every statement is idempotent and stands alone: Postgres prepared
 // statements (node-postgres and PGlite both) take one statement per query,
 // and the guard's plpgsql body holds semicolons, so nothing here is split on
-// `;`. Nothing is wired into the bridge's start-up yet (V2 does that).
+// `;`. Nothing is wired into the bridge's start-up yet (a later slice does
+// that).
 
 import type { SqlClient } from "../sql/client.ts";
 
@@ -62,6 +65,20 @@ END;
 $fn$`,
 
   "REVOKE ALL ON FUNCTION sync.mirror_truncate_guard() FROM PUBLIC",
+
+  // V2: the single-consumer lock. Each batch takes LOCK TABLE ... IN
+  // EXCLUSIVE MODE NOWAIT on this row's table before its first SELECT. LOCK
+  // takes no snapshot, so the batch's REPEATABLE READ snapshot starts after
+  // the lock is held. V3 adds its state columns (HALTED and the like) here.
+  `CREATE TABLE IF NOT EXISTS sync.mirror_consumer (
+  id smallint PRIMARY KEY CHECK (id = 1)
+)`,
+
+  "INSERT INTO sync.mirror_consumer (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+
+  // The consumer role gets UPDATE here, which is what LOCK TABLE ... IN
+  // EXCLUSIVE MODE needs; nobody else gets anything.
+  "REVOKE ALL ON sync.mirror_consumer FROM PUBLIC",
 ];
 
 /** Creates what is missing; safe to run at every start. */
