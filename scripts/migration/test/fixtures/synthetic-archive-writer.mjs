@@ -30,6 +30,17 @@
 // rule), so only a run with the committed contracts can keep them out.
 // Payload bytes are low-entropy on purpose: check:hidden-code and gitleaks
 // scan this file.
+//
+// Indexes, for the index half of scan 8 (lib/index-reconcile.mjs). Beside the
+// live-only indexes (users email_1 and phone_1, withdraws user_id_1 and
+// tx_hash_1, the rate_limit_hits TTL), users holds an exact copy of its code
+// unique uniq_user_referral_code, withdraws holds its code index
+// status_1_createdAt_-1 under another name, and two indexes carry a
+// partial-filter literal that is not in code: withdraws' code index
+// withdraw_mode_1_status_1 with a different filter, and the live-only users
+// index nickname_1. INDEX_CANARIES lists those two literals; they are in the
+// namespace metadata, not in any document, and must never appear in any
+// census output either.
 
 import {
   archiveBytes,
@@ -114,6 +125,9 @@ const HANDLE_KEYS = Object.freeze(["canary_somchai", "canary.ploy", "nok_canary"
 const WITHDRAW_HANDLE_KEYS = Object.freeze(keyed("canary_handle_", 1, 52));
 
 export const CONTRACT_GUARDED_CANARIES = Object.freeze([...HANDLE_KEYS, ...WITHDRAW_HANDLE_KEYS]);
+
+/** Partial-filter literals in the namespace metadata that differ from code. */
+export const INDEX_CANARIES = Object.freeze(["canary-index-mismatch", "canary-index-live-only"]);
 
 export const CANARIES = Object.freeze([
   "canary.person@example.invalid",
@@ -420,6 +434,21 @@ const NAMESPACES = [
           unique: true,
           partialFilterExpression: { phone: { $type: "string" } },
         },
+        // Exactly the code unique: the live contract marks it live.
+        {
+          v: 2,
+          key: { referral_code: 1 },
+          name: "uniq_user_referral_code",
+          unique: true,
+          partialFilterExpression: { referral_code: { $type: "string", $gt: "" } },
+        },
+        // Live-only, with a filter literal the contract must never echo.
+        {
+          v: 2,
+          key: { nickname: 1 },
+          name: "nickname_1",
+          partialFilterExpression: { nickname: { $gt: INDEX_CANARIES[1] } },
+        },
       ],
     },
     docs: users,
@@ -443,6 +472,15 @@ const NAMESPACES = [
           unique: true,
           collation: { locale: "en", strength: 2 },
           partialFilterExpression: { tx_hash: { $type: "string", $gt: "" } },
+        },
+        // The code index status_1_createdAt_-1 under another name.
+        { v: 2, key: { status: 1, createdAt: -1 }, name: "status_created_desc" },
+        // The code index's name with a filter that is not in code.
+        {
+          v: 2,
+          key: { withdraw_mode: 1, status: 1 },
+          name: "withdraw_mode_1_status_1",
+          partialFilterExpression: { withdraw_mode: INDEX_CANARIES[0] },
         },
       ],
     },

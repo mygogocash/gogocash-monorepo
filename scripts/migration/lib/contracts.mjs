@@ -3,7 +3,7 @@
 // each one checked with @gogocash/db's validateContract before it is
 // returned.
 //
-// Inputs. Only the value-free CensusResult (its namespaces and keys
+// Inputs. Only the value-free CensusResult (its namespaces, keys and indexes
 // sections) and the committed code contracts (packages/db/contracts/code).
 // Nothing here reads a document, so a contract can hold nothing the census
 // reporter did not already let through, plus code-derived names.
@@ -12,12 +12,18 @@
 //   - namespace.db and namespace.collection from the archive, and the
 //     run's source, "preview" or "live" (required; "code" is the
 //     generator's);
-//   - code_refs, options, indexes and versions from the collection's code
-//     contract. Indexes keep their `source: "code"`: the live index list is
-//     the index half of scan 8, which runs with the restored mongod. A
-//     namespace no code names gets no refs, no indexes and the options of no
-//     Mongoose model at all (no timestamps, autoIndex, versionKey or strict
-//     mode; the name is taken literally);
+//   - code_refs, options and versions from the collection's code contract.
+//     A namespace no code names gets no refs and the options of no Mongoose
+//     model at all (no timestamps, autoIndex, versionKey or strict mode; the
+//     name is taken literally);
+//   - indexes from the index half of scan 8 (lib/index-reconcile.mjs): every
+//     code index, with the run's source when the archive holds it (a match,
+//     or its definition under another name, which keeps code's name) and
+//     `source: "code"` otherwise (code-only, or a definition mismatch, whose
+//     live options never enter the contract); then each live-only index the
+//     section did not withhold, rebuilt from its value-free row with the
+//     run's source and autoIndex_effective false (no model declares it).
+//     The list is sorted by name;
 //   - one path per observed path, with observed_types and presence counts
 //     from the key census and source set to the run's, joined with its code
 //     path when one exists (declared types, money scale, fidelity, type tag,
@@ -31,8 +37,11 @@
 // validator; without one they are "no", and with one they are "unknown",
 // which the schema refuses for a live contract, so a live run with a
 // validator fails closed until someone evaluates it. Immutable, default-null
-// and ref constraints have no Mongo form: always "no". Anything else (an
-// index-backed unique or ttl) is "unknown" until the index half of scan 8.
+// and ref constraints have no Mongo form: always "no". A unique or ttl is
+// "yes" when the index section lists a single-field live unique or TTL index
+// on its path and "no" when it does not; for a namespace the prelude did not
+// describe the live indexes are not known, so it is "unknown" and a live run
+// fails closed there too.
 
 import { validateContract } from "../../../packages/db/src/validate-contract.ts";
 
@@ -43,6 +52,15 @@ import { loadCodeContracts } from "./writer-map.mjs";
 const CONTRACT_SOURCES = Object.freeze(["preview", "live"]);
 const SCHEMA_ONLY_KINDS = new Set(["required", "enum", "min", "max", "match"]);
 const NEVER_MONGO_KINDS = new Set(["immutable", "default-null"]);
+const INDEX_KINDS = new Set(["unique", "ttl"]);
+/** Index-section directions as contract key values (lib/index-reconcile.mjs). */
+const KEY_VALUES = Object.freeze({
+  ascending: 1,
+  descending: -1,
+  "2dsphere": "2dsphere",
+  hashed: "hashed",
+});
+const CONFIRMED = new Set(["match", "name-mismatch"]);
 const NO_MODEL_OPTIONS = Object.freeze({
   timestamps: false,
   autoIndex: false,
@@ -61,13 +79,79 @@ export class ContractEmitError extends Error {
   }
 }
 
-function mongoEnforced(kind, hasValidator) {
+/**
+ * What the index section says of one namespace: whether its live indexes are
+ * known, the enforced unique and ttl paths as "<kind> <pointer>", and its rows.
+ */
+function liveIndexesOf(entry) {
+  if (entry?.metadata !== "present")
+    return { known: false, enforced: new Set(), rows: [] };
+  return {
+    known: true,
+    enforced: new Set(
+      (entry.enforced ?? []).map((e) => `${e.constraint} ${pointerOf(e.path)}`),
+    ),
+    rows: entry.indexes ?? [],
+  };
+}
+
+function mongoEnforced(kind, pointer, hasValidator, live) {
   if (SCHEMA_ONLY_KINDS.has(kind)) return hasValidator ? "unknown" : "no";
   if (NEVER_MONGO_KINDS.has(kind) || kind.startsWith("ref:")) return "no";
+  if (INDEX_KINDS.has(kind)) {
+    if (!live.known) return "unknown";
+    return live.enforced.has(`${kind} ${pointer}`) ? "yes" : "no";
+  }
   return "unknown";
 }
 
-function pathsOf(observedPaths, declaredPaths, source, hasValidator) {
+/** A live-only row of the index section as a contract index. */
+function liveOnlyIndex(row, source) {
+  const index = {
+    name: row.live_index.segments[0],
+    key: row.fields.map((f) => [f.path.join("."), KEY_VALUES[f.direction]]),
+    unique: row.options.includes("unique"),
+    sparse: row.options.includes("sparse"),
+  };
+  if (row.filter !== undefined) {
+    const filter = {};
+    for (const term of row.filter) {
+      const condition = (filter[term.path.join(".")] ??= {});
+      if (term.exists !== undefined) condition.$exists = term.exists === "yes";
+      if (term.types !== undefined) {
+        condition.$type =
+          term.types.length === 1 ? term.types[0] : [...term.types];
+      }
+    }
+    index.partialFilterExpression = filter;
+  }
+  if (row.expire_after_seconds !== undefined) {
+    index.expireAfterSeconds = row.expire_after_seconds;
+  }
+  return { ...index, source, autoIndex_effective: false };
+}
+
+function indexesOf(codeIndexes, live, source) {
+  const confirmed = new Set(
+    live.rows
+      .filter((row) => CONFIRMED.has(row.status))
+      .map((row) => row.code_index),
+  );
+  const indexes = codeIndexes.map((index) => ({
+    ...structuredClone(index),
+    source: confirmed.has(index.name) ? source : "code",
+  }));
+  for (const row of live.rows) {
+    if (row.status === "live-only" && row.withheld === undefined) {
+      indexes.push(liveOnlyIndex(row, source));
+    }
+  }
+  return indexes.sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+}
+
+function pathsOf(observedPaths, declaredPaths, source, hasValidator, live) {
   const observed = new Map(observedPaths.map((p) => [pointerOf(p.path), p]));
   const declared = new Map(
     declaredPaths.map((p) => [pointerOf(p.segments), p]),
@@ -90,7 +174,7 @@ function pathsOf(observedPaths, declaredPaths, source, hasValidator) {
       money: code?.money ? structuredClone(code.money) : null,
       constraints: (code?.constraints ?? []).map((c) => ({
         kind: c.kind,
-        mongo_enforced: mongoEnforced(c.kind, hasValidator),
+        mongo_enforced: mongoEnforced(c.kind, pointer, hasValidator, live),
         ref: c.ref,
       })),
       source: seen === undefined ? "code" : source,
@@ -98,10 +182,11 @@ function pathsOf(observedPaths, declaredPaths, source, hasValidator) {
   });
 }
 
-function contractFor(entry, code, keys, source) {
+function contractFor(entry, code, keys, indexEntry, source) {
   const { db, collection } = splitNamespace(entry.ns);
   const hasValidator =
     Array.isArray(entry.options) && entry.options.includes("validator");
+  const live = liveIndexesOf(indexEntry);
   return {
     contract_version: code?.contract_version ?? 1,
     transform_version: code?.transform_version ?? 0,
@@ -113,8 +198,14 @@ function contractFor(entry, code, keys, source) {
       code === undefined
         ? { ...NO_MODEL_OPTIONS }
         : structuredClone(code.options),
-    paths: pathsOf(keys?.paths ?? [], code?.paths ?? [], source, hasValidator),
-    indexes: code === undefined ? [] : structuredClone(code.indexes),
+    paths: pathsOf(
+      keys?.paths ?? [],
+      code?.paths ?? [],
+      source,
+      hasValidator,
+      live,
+    ),
+    indexes: indexesOf(code?.indexes ?? [], live, source),
     collection_disposition: "unknown",
   };
 }
@@ -127,6 +218,8 @@ let committed = null;
  * `file` is `<db>.<collection>.json` (plan §3). Throws ContractEmitError when
  * the source is not "preview" or "live", a section is missing, or any
  * contract fails validateContract; nothing is returned in that case.
+ * `codeContracts` replaces the committed code contracts (tests pin their
+ * own; the census's index scan must have joined the same ones).
  */
 export function emitContracts(result, { source, codeContracts } = {}) {
   if (!CONTRACT_SOURCES.includes(source)) {
@@ -137,13 +230,15 @@ export function emitContracts(result, { source, codeContracts } = {}) {
   }
   const namespaces = result?.sections?.namespaces;
   const keys = result?.sections?.keys;
+  const indexes = result?.sections?.indexes;
   if (
     !Array.isArray(namespaces?.namespaces) ||
-    !Array.isArray(keys?.namespaces)
+    !Array.isArray(keys?.namespaces) ||
+    !Array.isArray(indexes?.namespaces)
   ) {
     throw new ContractEmitError(
       "SECTION_MISSING",
-      "the census result needs its namespaces and keys sections",
+      "the census result needs its namespaces, keys and indexes sections",
     );
   }
   if (codeContracts === undefined) {
@@ -152,6 +247,7 @@ export function emitContracts(result, { source, codeContracts } = {}) {
   }
   const code = new Map(codeContracts.map((c) => [c.namespace.collection, c]));
   const keysByNamespace = new Map(keys.namespaces.map((n) => [n.ns, n]));
+  const indexesByNamespace = new Map(indexes.namespaces.map((n) => [n.ns, n]));
   const statusOf = new Map(
     (namespaces.databases ?? []).map((d) => [d.db, d.status]),
   );
@@ -167,6 +263,7 @@ export function emitContracts(result, { source, codeContracts } = {}) {
       entry,
       code.get(collection),
       keysByNamespace.get(entry.ns),
+      indexesByNamespace.get(entry.ns),
       source,
     );
     const checked = validateContract(contract);

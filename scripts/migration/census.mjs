@@ -51,8 +51,8 @@
  * invocation is valid at the pinned commit before it fetches an archive.
  *
  * Scans: 1 namespaces, 2 keys, 3 BSON edges, 4 ids, 5 dates, 6 uniqueness,
- * 7 references, 8 money rules (the index half runs with the restored mongod),
- * 10 writer map.
+ * 7 references, 8 money rules and indexes (live indexes from the archive's
+ * namespace metadata, joined with the code indexes), 10 writer map.
  *
  * Exit 0 written with no blockers, 3 written with blockers (any of the seven
  * counters in result.blockers: malformed_documents,
@@ -102,6 +102,7 @@ import { edgeCensusScan } from "./lib/edge-census.mjs";
 import { CensusError, createCensus } from "./lib/engine.mjs";
 import { createRunKey } from "./lib/hmac-ids.mjs";
 import { dateCensusScan, idCensusScan } from "./lib/id-date-census.mjs";
+import { indexScan } from "./lib/index-reconcile.mjs";
 import { keyCensusScan } from "./lib/key-census.mjs";
 import { moneyRulesScan } from "./lib/money-rules.mjs";
 import { namespacesScan } from "./lib/namespaces.mjs";
@@ -125,6 +126,7 @@ export const SCANS = Object.freeze([
   uniquenessScan,
   referencesScan,
   moneyRulesScan,
+  indexScan,
   writerMapScan,
 ]);
 

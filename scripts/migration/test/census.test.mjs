@@ -53,6 +53,7 @@ const SECTION_IDS = [
   "dates",
   "edges",
   "ids",
+  "indexes",
   "keys",
   "money",
   "namespaces",
