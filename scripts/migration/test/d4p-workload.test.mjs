@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import dns from "node:dns";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,9 +19,11 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { MongoClient } from "mongodb";
 
-import { assertWorkloadThrowaway, main, parseArgs } from "../d4p-workload.mjs";
+import { COVERAGE_OPS, evaluateD4Exit, parseEvidenceFile } from "../d4-exit-status.mjs";
+import { assertWorkloadThrowaway, main, parseArgs, writeReportFiles } from "../d4p-workload.mjs";
 import {
   COVERAGE_SCHEMA,
+  EVIDENCE_FILE,
   CoverageReportError,
   assertCoverageValueFree,
   coverageReport,
@@ -306,10 +308,11 @@ test("arguments parse strictly", () => {
     initiate: false,
     perOp: 1,
     out: null,
+    evidenceOut: null,
   });
   assert.deepEqual(
-    parseArgs(["--fresh-container", "--initiate", "--per-op", "7", "--out", "r.json"]),
-    { freshContainer: true, initiate: true, perOp: 7, out: "r.json" },
+    parseArgs(["--fresh-container", "--initiate", "--per-op", "7", "--out", "r.json", "--evidence-out", "evidence"]),
+    { freshContainer: true, initiate: true, perOp: 7, out: "r.json", evidenceOut: "evidence" },
   );
   for (const bad of [
     ["--unknown"],
@@ -320,8 +323,111 @@ test("arguments parse strictly", () => {
     ["--per-op", "x"],
     ["--per-op", "07"],
     ["--out"],
+    ["--evidence-out"],
   ]) {
     assert.equal(parseArgs(bad), null, bad.join(" "));
+  }
+});
+
+test("--evidence-out needs an existing directory without an earlier evidence file, checked before any target is reached", async (t) => {
+  const printed = [];
+  t.mock.method(console, "error", (...args) => printed.push(args.join(" ")));
+  t.mock.method(console, "log", (...args) => printed.push(args.join(" ")));
+  const dir = mkdtempSync(join(tmpdir(), "d4p-workload-evidence-"));
+  try {
+    // A URI nothing listens on: had the CLI got past the check, it would exit 1 or 4, not 2.
+    const env = { WORKLOAD_MONGO_URI: "mongodb://127.0.0.1:9/?directConnection=true" };
+    const missing = join(dir, "missing-canary");
+    assert.equal(await main(["--evidence-out", missing], env), 2);
+    const file = join(dir, "a-file");
+    writeFileSync(file, "");
+    assert.equal(await main(["--evidence-out", file], env), 2);
+    writeFileSync(join(dir, EVIDENCE_FILE), "earlier\n");
+    assert.equal(await main(["--evidence-out", dir], env), 2);
+    assert.equal(readFileSync(join(dir, EVIDENCE_FILE), "utf8"), "earlier\n");
+
+    const text = printed.join("\n");
+    assert.match(text, /--evidence-out must name an existing directory/);
+    assert.match(text, /--evidence-out already holds coverage-workload-preview\.json; refusing to overwrite it/);
+    assert.ok(!text.includes("canary") && !text.includes(dir), "the path is never echoed");
+
+    // Without a target the run is SKIPPED and writes no evidence.
+    const empty = mkdtempSync(join(dir, "empty-"));
+    assert.equal(await main(["--evidence-out", empty], {}), 0);
+    assert.deepEqual(readdirSync(empty), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test(
+  "--evidence-out must be a directory this process can write, checked before any target is reached",
+  { skip: process.getuid?.() === 0 ? "root writes into a read-only directory" : false },
+  async (t) => {
+    const printed = [];
+    t.mock.method(console, "error", (...args) => printed.push(args.join(" ")));
+    t.mock.method(console, "log", (...args) => printed.push(args.join(" ")));
+    const dir = mkdtempSync(join(tmpdir(), "d4p-workload-evidence-"));
+    const readOnly = join(dir, "read-only-canary");
+    mkdirSync(readOnly, { mode: 0o500 });
+    chmodSync(readOnly, 0o500);
+    try {
+      // A URI nothing listens on: had the CLI got past the check, it would exit 1 or 4, not 2.
+      const env = { WORKLOAD_MONGO_URI: "mongodb://127.0.0.1:9/?directConnection=true" };
+      assert.equal(await main(["--evidence-out", readOnly], env), 2);
+      const text = printed.join("\n");
+      assert.match(text, /--evidence-out must name a directory this process can write/);
+      assert.ok(!text.includes("canary") && !text.includes(dir), "the path is never echoed");
+    } finally {
+      chmodSync(readOnly, 0o700);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test("writeReportFiles writes a PASS run's evidence and its --out report, and a FAIL run's --out report only", () => {
+  const dir = mkdtempSync(join(tmpdir(), "d4p-workload-files-"));
+  try {
+    const passed = coverageReport(small, tallyEvents(fullEvents(small)), RUN);
+    const passDir = join(dir, "pass");
+    mkdirSync(passDir);
+    const passOut = join(dir, "pass.json");
+    assert.equal(writeReportFiles(passed, { out: passOut, evidenceOut: passDir }), true);
+    assert.deepEqual(readdirSync(passDir), [EVIDENCE_FILE]);
+    const parsed = parseEvidenceFile(readFileSync(join(passDir, EVIDENCE_FILE), "utf8"), EVIDENCE_FILE);
+    assert.deepEqual([parsed.kind, parsed.record.environment, parsed.record.source], ["coverage", "preview", "workload"]);
+    assert.deepEqual(JSON.parse(readFileSync(passOut, "utf8")), passed);
+    assert.equal(statSync(passOut).mode & 0o777, 0o600);
+
+    // A FAIL run is not an error here: it writes its report and no evidence.
+    const failed = coverageReport(small, tallyEvents([]), RUN);
+    assert.equal(failed.status, "FAIL");
+    const failDir = join(dir, "fail");
+    mkdirSync(failDir);
+    const failOut = join(dir, "fail.json");
+    assert.equal(writeReportFiles(failed, { out: failOut, evidenceOut: failDir }), false);
+    assert.deepEqual(readdirSync(failDir), []);
+    assert.equal(JSON.parse(readFileSync(failOut, "utf8")).status, "FAIL");
+
+    // Neither flag: nothing is written.
+    assert.equal(writeReportFiles(passed, {}), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("writeReportFiles writes the evidence before the --out report, so a failed evidence write leaves no report saying PASS", () => {
+  const dir = mkdtempSync(join(tmpdir(), "d4p-workload-files-"));
+  try {
+    const passed = coverageReport(small, tallyEvents(fullEvents(small)), RUN);
+    // An evidence file that appeared after the pre-check.
+    writeFileSync(join(dir, EVIDENCE_FILE), "earlier\n");
+    const out = join(dir, "report.json");
+    assert.throws(() => writeReportFiles(passed, { out, evidenceOut: dir }), (error) => error.code === "EEXIST");
+    assert.equal(existsSync(out), false);
+    assert.equal(readFileSync(join(dir, EVIDENCE_FILE), "utf8"), "earlier\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -459,15 +565,17 @@ test("the throwaway guard refuses any database that is not a server database or 
 const URI = process.env.WORKLOAD_MONGO_URI;
 
 test(
-  "an rs0 run covers every cell, writes a 0600 value-free report, and drops its database",
+  "an rs0 run covers every cell, writes a 0600 value-free report and the tracker's evidence file, and drops its database",
   { skip: URI ? false : "WORKLOAD_MONGO_URI is not set", timeout: 140_000 },
   async (t) => {
     t.mock.method(console, "log", () => {});
     const dir = mkdtempSync(join(tmpdir(), "d4p-workload-test-"));
     const out = join(dir, "coverage.json");
+    const evidenceDir = join(dir, "evidence");
+    mkdirSync(evidenceDir);
     const hex = randomBytes(4).toString("hex");
     try {
-      const code = await main(["--per-op", "1", "--out", out], {
+      const code = await main(["--per-op", "1", "--out", out, "--evidence-out", evidenceDir], {
         WORKLOAD_MONGO_URI: URI,
         WORKLOAD_RUN_ID: `t-${hex}`,
       });
@@ -484,6 +592,27 @@ test(
       assert.ok(report.cells.every((cell) => cell.observed === cell.expected));
       assert.deepEqual(report.unexpected, []);
       assert.equal(report.run.id, `t-${hex}`);
+
+      // The tracker's file: one per run directory, under its fixed name, 0600.
+      assert.deepEqual(readdirSync(evidenceDir), [EVIDENCE_FILE]);
+      const evidencePath = join(evidenceDir, EVIDENCE_FILE);
+      assert.equal(statSync(evidencePath).mode & 0o777, 0o600);
+      const parsed = parseEvidenceFile(readFileSync(evidencePath, "utf8"), EVIDENCE_FILE);
+      assert.equal(parsed.kind, "coverage");
+      assert.deepEqual([parsed.record.environment, parsed.record.source], ["preview", "workload"]);
+      const result = evaluateD4Exit({
+        environment: "preview",
+        ledger: { entries: [], ignored: [], cannotVerify: false },
+        evidence: { compareNights: [], bridgeMetrics: [], coverage: [{ file: EVIDENCE_FILE, record: parsed.record }], ignored: [] },
+        coverageMin: 1,
+        expectedCollections: committed,
+        lastApply: null,
+        now: Date.now(),
+      });
+      const pairs = committed.length * COVERAGE_OPS.length;
+      const coverage = result.criteria.find((item) => item.id === "coverage");
+      assert.equal(coverage.status, "MET", coverage.detail);
+      assert.match(coverage.detail, new RegExp(`; ${pairs} of ${pairs} pairs reached N;`));
 
       const client = new MongoClient(URI, { directConnection: true, serverSelectionTimeoutMS: 10_000 });
       try {

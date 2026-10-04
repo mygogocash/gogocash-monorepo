@@ -10,10 +10,22 @@
 // contracts, the four op names, counts, a run id, a server version and a
 // target label. `assertCoverageValueFree` refuses anything else; its error
 // names the path and the rule, never the value it refused.
+//
+// Tracker evidence. The D4 exit tracker (d4-exit-status.mjs) reads only its
+// own `d4-coverage/v1` files, so `workloadEvidence` turns a PASS report into
+// one: environment preview, source workload, and per collection the observed
+// insert, update, replace and delete counts.
 
 import { WORKLOAD_OPS } from "./workload-plan.mjs";
 
 export const COVERAGE_SCHEMA = "d4p-workload-coverage/v1";
+/** The tracker's coverage schema, `EVIDENCE_SCHEMAS.coverage` in d4-exit-status.mjs. */
+export const EVIDENCE_SCHEMA = "d4-coverage/v1";
+/**
+ * The one name the workload's evidence file has: lower-case kebab, so the
+ * tracker can print it, and fixed, so a directory holds one run's file.
+ */
+export const EVIDENCE_FILE = "coverage-workload-preview.json";
 
 const PLAN_SCHEMA = "d4p-workload-plan/v1";
 const BASIS = "reachable-from-code-refs";
@@ -234,4 +246,30 @@ export function renderCoverageTable(report) {
     ),
   ];
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The tracker's `d4-coverage/v1` record for a PASS report: environment
+ * preview, source workload, and one row per planned collection with its
+ * observed count of each op, in the plan's order. A FAIL report is refused
+ * (rule not-pass), so a run with a missing cell or an unexpected event never
+ * counts toward the tracker. Pass a report `assertCoverageValueFree`
+ * accepted: the record copies its collection names and counts and nothing
+ * else.
+ */
+export function workloadEvidence(report) {
+  if (report?.status !== "PASS") throw new CoverageReportError("report.status", "not-pass");
+  const rows = new Map();
+  for (const { collection, op, observed } of report.cells) {
+    if (!rows.has(collection)) {
+      rows.set(collection, { collection, ...Object.fromEntries(WORKLOAD_OPS.map((name) => [name, 0])) });
+    }
+    rows.get(collection)[op] = observed;
+  }
+  return {
+    schema: EVIDENCE_SCHEMA,
+    environment: "preview",
+    source: "workload",
+    collections: [...rows.values()],
+  };
 }

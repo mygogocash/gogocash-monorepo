@@ -7,6 +7,7 @@ import {
   CommandRefusedError,
   classifyCommand,
   createCommandGuard,
+  oplogStorageRead,
 } from "../src/commands.ts";
 import type { CommandDocument, DatabaseName, OpsDb } from "../src/types.ts";
 
@@ -25,6 +26,7 @@ const READS: Array<[DatabaseName, CommandDocument]> = [
   ["admin", { hello: 1 }],
   ["admin", { ping: 1 }],
   ["admin", { getCmdLineOpts: 1 }],
+  ["target", { dbStats: 1 }],
 ];
 
 const WRITES: Array<[DatabaseName, CommandDocument]> = [
@@ -315,4 +317,76 @@ test("the guard sends the oplog-window reads in the read phase, counts them as r
   await assert.rejects(guard.db.command("config", { drop: "system.preimages" }), CommandRefusedError);
   assert.deepEqual(sent, ["find", "find", "find"]);
   assert.deepEqual(guard.sent, { reads: 3, writes: 0 });
+});
+
+// ---- the preimage-storage oplog read on the server's local database (#3014) ----
+
+// Spelled out for the same reason as SERVER_READS: a wider shape must fail.
+const OPLOG_STORAGE_READ: CommandDocument = {
+  aggregate: "oplog.rs",
+  pipeline: [
+    { $collStats: { storageStats: {} } },
+    { $project: { _id: 0, size: "$storageStats.size", maxSize: "$storageStats.maxSize", storageSize: "$storageStats.storageSize" } },
+  ],
+  cursor: {},
+  maxTimeMS: 60000,
+};
+
+/** The oplog storage read with its pipeline or one top-level field replaced, added or removed. */
+function oplogStorageReadWith(change: Record<string, unknown>, drop: string[] = []): CommandDocument {
+  const doc: CommandDocument = { ...OPLOG_STORAGE_READ, ...change };
+  for (const key of drop) delete doc[key];
+  return doc;
+}
+
+test("oplogStorageRead() is exactly the sizes-only $collStats of local.oplog.rs, and classifies as a read on local only", () => {
+  assert.deepEqual(oplogStorageRead(), OPLOG_STORAGE_READ);
+  assert.deepEqual(classifyCommand("local", OPLOG_STORAGE_READ), { kind: "read", name: "aggregate", reason: null });
+  assert.equal(classifyCommand("config", OPLOG_STORAGE_READ).kind, "forbidden");
+  // The oplog-window reads stay allowed beside it.
+  for (const [database, doc] of SERVER_READS) assert.equal(classifyCommand(database, doc).kind, "read", JSON.stringify(doc));
+});
+
+test("any other $collStats on local is refused: the whole storageStats, the host, latency stats, another stage or collection", () => {
+  const [collStats, project] = OPLOG_STORAGE_READ.pipeline as [Record<string, unknown>, { $project: Record<string, unknown> }];
+  const refused: Array<[string, CommandDocument]> = [
+    ["no $project, so the whole storageStats and the host", oplogStorageReadWith({ pipeline: [collStats] })],
+    ["a $project that keeps the host", oplogStorageReadWith({ pipeline: [collStats, { $project: { ...project.$project, host: 1 } }] })],
+    ["a $project of the whole storageStats", oplogStorageReadWith({ pipeline: [collStats, { $project: { _id: 0, storageStats: 1 } }] })],
+    ["latency stats too", oplogStorageReadWith({ pipeline: [{ $collStats: { storageStats: {}, latencyStats: {} } }, project] })],
+    ["an extra stage", oplogStorageReadWith({ pipeline: [collStats, project, { $limit: 1 }] })],
+    ["a $match on the oplog", oplogStorageReadWith({ pipeline: [{ $match: {} }, project] })],
+    ["another local collection", oplogStorageReadWith({ aggregate: "system.replset" })],
+    ["no maxTimeMS", oplogStorageReadWith({}, ["maxTimeMS"])],
+    ["a cursor batch size", oplogStorageReadWith({ cursor: { batchSize: 1 } })],
+    ["the collStats command", { collStats: "oplog.rs" }],
+  ];
+  for (const [label, doc] of refused) {
+    assert.equal(classifyCommand("local", doc).kind, "forbidden", label);
+  }
+});
+
+test("the guard sends the oplog storage read in the read phase, counts it as a read, and refuses a disguised wider one", async () => {
+  const { db, sent } = recordingDb();
+  const guard = createCommandGuard(db);
+  await guard.db.command("local", oplogStorageRead());
+  assert.deepEqual(sent, ["aggregate"]);
+  assert.deepEqual(guard.sent, { reads: 1, writes: 0 });
+
+  const [collStats] = OPLOG_STORAGE_READ.pipeline as [Record<string, unknown>];
+  const disguised = encodesAs(OPLOG_STORAGE_READ, oplogStorageReadWith({ pipeline: [collStats] }));
+  await assert.rejects(guard.db.command("local", disguised), CommandRefusedError);
+  assert.deepEqual(sent, ["aggregate"]);
+});
+
+test("dbStats is a read on the target only: refused on admin, local, config and a listed database", () => {
+  assert.deepEqual(classifyCommand("target", { dbStats: 1 }), { kind: "read", name: "dbStats", reason: null });
+  assert.deepEqual(classifyCommand("admin", { dbStats: 1 }), {
+    kind: "forbidden",
+    name: "dbStats",
+    reason: "runs only on the target database",
+  });
+  for (const database of ["local", "config", "listed:test"] as const) {
+    assert.equal(classifyCommand(database, { dbStats: 1 }).kind, "forbidden", database);
+  }
 });

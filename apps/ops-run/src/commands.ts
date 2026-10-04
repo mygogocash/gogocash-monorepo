@@ -16,8 +16,9 @@
  * copy and sends that copy, so the classified document is the sent document.
  *
  * The server's own `local` and `config` databases get no allowlist of command
- * names at all: only the fixed reads built below, matched byte for byte, so a
- * wider projection, another sort or another collection is refused there. A
+ * names at all: only the fixed reads built below (the oplog-window timestamps
+ * and the preimage-storage oplog sizes), matched byte for byte, so a wider
+ * projection, another sort or another collection is refused there. A
  * listed database (`listed:<name>`, any other non-system database, for the
  * images-coverage check) is held to one such read, `listCollectionsRead()`,
  * so no write, `find` or `aggregate` can reach it in any phase.
@@ -41,7 +42,14 @@ const READ_COMMANDS: ReadonlySet<string> = new Set([
   "hello",
   "ping",
   "getCmdLineOpts",
+  "dbStats",
 ]);
+
+/**
+ * Reads held to one database. preimage-storage sends `dbStats` to the target
+ * only, so admin (or any other database) gets no `dbStats` either.
+ */
+const READ_COMMAND_HOMES: ReadonlyMap<string, DatabaseName> = new Map<string, DatabaseName>([["dbStats", "target"]]);
 
 /** Each write command and the only database it may run on. */
 const WRITE_COMMANDS: ReadonlyMap<string, DatabaseName> = new Map<string, DatabaseName>([
@@ -97,6 +105,25 @@ export function oldestPreImageRead(): CommandDocument {
 }
 
 /**
+ * The oplog's sizes, for the preimage-storage check (#3014): `size` and
+ * `maxSize` are the g5-runbook worksheet's `O_now` and `O_max`, and
+ * `storageSize` is the oplog's bytes on disk. `$collStats` alone would also
+ * return the host name and every WiredTiger statistic, so the `$project`
+ * keeps the three sizes and nothing else.
+ */
+export function oplogStorageRead(): CommandDocument {
+  return {
+    aggregate: "oplog.rs",
+    pipeline: [
+      { $collStats: { storageStats: {} } },
+      { $project: { _id: 0, size: "$storageStats.size", maxSize: "$storageStats.maxSize", storageSize: "$storageStats.storageSize" } },
+    ],
+    cursor: {},
+    maxTimeMS: SERVER_READ_MAX_TIME_MS,
+  };
+}
+
+/**
  * The one command the guard allows on a listed database, for the
  * images-coverage check: every collection with its options (`nameOnly: false`,
  * so `changeStreamPreAndPostImages` is in the reply), whatever the connected
@@ -139,7 +166,7 @@ export function listedDatabase(name: string): ListedDatabase {
 
 /** The encoded form of every command allowed on the server's own databases. */
 const SERVER_DATABASE_READS: ReadonlyMap<string, readonly Uint8Array[]> = new Map([
-  ["local", [oplogEdgeRead(1), oplogEdgeRead(-1)].map((doc) => BSON.serialize(doc, { ignoreUndefined: false }))],
+  ["local", [oplogEdgeRead(1), oplogEdgeRead(-1), oplogStorageRead()].map((doc) => BSON.serialize(doc, { ignoreUndefined: false }))],
   ["config", [BSON.serialize(oldestPreImageRead(), { ignoreUndefined: false })]],
 ]);
 
@@ -210,7 +237,7 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
   if (serverReads !== undefined) {
     return isExactRead(doc, serverReads)
       ? { kind: "read", name, reason: null }
-      : forbidden(name, `only the oplog-window reads may run on the ${database} database`);
+      : forbidden(name, `only the fixed oplog-window and preimage-storage reads may run on the ${database} database`);
   }
   if (typeof database === "string" && database.startsWith(LISTED_PREFIX)) {
     // target.ts validates the name again before selecting the database; this
@@ -225,6 +252,8 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
   if (database !== "target" && database !== "admin") return forbidden(name, "unknown database");
 
   if (READ_COMMANDS.has(name)) {
+    const readHome = READ_COMMAND_HOMES.get(name);
+    if (readHome !== undefined && database !== readHome) return forbidden(name, `runs only on the ${readHome} database`);
     if (name === "aggregate" && pipelineWrites(doc.pipeline)) {
       return forbidden(name, "a pipeline with $out or $merge is a write");
     }
