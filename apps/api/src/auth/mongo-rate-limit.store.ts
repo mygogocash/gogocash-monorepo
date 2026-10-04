@@ -3,12 +3,16 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 
 import {
+  RATE_LIMIT_HITS_COLLECTION,
+  RATE_LIMIT_HITS_TTL_INDEX,
+} from './rate-limit-hits.indexes';
+import {
   RATE_LIMIT_MAX_TRACKED_WINDOW_MS,
   RateLimitConsumeResult,
   RateLimitHitStore,
 } from './rate-limit.store';
 
-export const RATE_LIMIT_HITS_COLLECTION = 'rate_limit_hits';
+export { RATE_LIMIT_HITS_COLLECTION };
 
 type RateLimitHitDoc = {
   _id: string;
@@ -114,7 +118,10 @@ export class MongoRateLimitHitStore implements RateLimitHitStore {
     try {
       await this.connection
         .collection(RATE_LIMIT_HITS_COLLECTION)
-        .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+        .createIndex(
+          { ...RATE_LIMIT_HITS_TTL_INDEX.key },
+          { expireAfterSeconds: RATE_LIMIT_HITS_TTL_INDEX.expireAfterSeconds },
+        );
     } catch (error) {
       this.logger.warn(
         `rate-limit TTL index skipped: ${
