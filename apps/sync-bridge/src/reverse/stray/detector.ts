@@ -50,8 +50,13 @@
 // from the sink in main.ts; running recordLost, sendPages and purge
 // periodically with a dead-man on them; the lost-write recheck against
 // Mongo's current hash (../echo/ledger.ts, "the write that changes nothing
-// in Mongo") before recordLost, so a no-op reverse write does not page; and
-// the dedicated page kind.
+// in Mongo") before recordLost, so a no-op reverse write does not page; the
+// dedicated page kind; and a group flipped back at rollback. inspect reads
+// owner 'pg' only, so once rollback step 5 writes owner 'mongo' with T_rb
+// as since_token, an event at or before T_rb that the forward run handles
+// after the flip (a stray from the last seconds of Postgres ownership) is
+// not checked. The forward owner already knows which groups are withheld
+// as before T_rb; the wiring should have them checked as PG-owned.
 
 import { createHmac, createSecretKey, type KeyObject } from "node:crypto";
 
