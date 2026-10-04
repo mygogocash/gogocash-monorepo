@@ -235,7 +235,8 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
       modelChildren.add(child);
       if (childGroup.get(child) !== group) fail("child");
     }
-    const stateful = slot.shape.kind === "children" || (slot.shape.kind === "structured" && slot.shape.state !== null);
+    const stateful =
+      slot.shape.kind === "children" || (slot.shape.kind === "structured" && slot.shape.state !== null);
     fields.push({ name: slot.name, group, columns: slot.columns, child, stateful });
   }
   for (const table of childGroup.keys()) if (!modelChildren.has(table)) fail("child");
