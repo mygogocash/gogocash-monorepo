@@ -52,6 +52,13 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # railway variables --set 'GOLINK_PREVIEW_REQUIRE_SIGNIN=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
+# Rewarded-ad permit issuance pause, the cutover's issue-vs-redeem gate (#3011).
+# Only 1 pauses: POST /ads/rewarded/permit answers 503 MAINTENANCE with
+# Retry-After, while the SSV callback keeps minting permits already issued
+# (15 min TTL). Unset or any other value changes nothing (read per request).
+# Set at T-15 by the freeze manifest's t_minus_15_settings; unsetting it
+# resumes issuance, and the timed cutover runbook (plan §9.4) owns when.
+# railway variables --set 'REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
 # railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
@@ -324,6 +331,10 @@ else). The freeze manifest's T-0 settings (`docs/migration/freeze-manifest.json`
 in its `boot_line_all_off` list off; the two referral money switches are left as they are. They
 also set `SOLANA_WITHDRAW_ENABLED=false`, which stops the Solana rail status timer: it runs outside
 the cron gate and writes halt causes, and its own `solana-withdraw rail=` boot line reports it.
+Fifteen minutes earlier, its T-15 settings set `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1` on
+`gogocash-api` only: new rewarded-ad permits are refused with MAINTENANCE while issued ones still
+redeem, so none is left to redeem at T-0. The T-0 settings add to the T-15 ones; they do not
+replace them.
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service

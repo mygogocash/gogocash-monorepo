@@ -142,6 +142,15 @@ export interface T0Settings {
   readonly money_switches_outside_all_off: readonly string[];
 }
 
+/**
+ * Settings applied at T-15 (plan §9.4), ahead of the T-0 settings, and held
+ * through the window: the T-0 settings add to them, never replace them.
+ */
+export interface TMinus15Settings {
+  readonly env: Readonly<Record<string, string>>;
+  readonly services: readonly T0ServiceSetting[];
+}
+
 export interface FreezeManifest {
   readonly schema: typeof FREEZE_MANIFEST_SCHEMA;
   readonly scheduler_sites: readonly SchedulerSiteRow[];
@@ -153,6 +162,7 @@ export interface FreezeManifest {
   readonly side_effect_jobs: readonly SideEffectJobRow[];
   readonly r2_reference_reviews: readonly R2ReferenceReview[];
   readonly telegram_poller: TelegramPollerRow | null;
+  readonly t_minus_15_settings: TMinus15Settings;
   readonly t0_settings: T0Settings;
 }
 
@@ -465,6 +475,22 @@ const T0_SETTINGS: T0Settings = {
     'watchdog',
   ],
   money_switches_outside_all_off: ['referral_bonus', 'referral_view_tracking'],
+};
+
+/**
+ * The plan §9.4 T-15 settings: REWARDED_ADS_PERMIT_ISSUANCE_PAUSED, the
+ * issue-vs-redeem gate that the inbound manifest's `stop-issuance` rows for
+ * GET and POST /ads/rewarded/ssv require. New permits are refused with
+ * MAINTENANCE while the SSV callback keeps redeeming the ones already issued,
+ * whose 15-minute TTL ends by T-0; turning rewarded ads off instead would drop
+ * those mints. Only the API serves the permit route, so only it gets the
+ * setting. The ads specs pin it to the runtime gate.
+ */
+const T_MINUS_15_SETTINGS: TMinus15Settings = {
+  env: {
+    REWARDED_ADS_PERMIT_ISSUANCE_PAUSED: '1',
+  },
+  services: [{ service: 'gogocash-api', apply_env: true, stopped: false }],
 };
 
 const TELEGRAM_POLLER: TelegramPollerRow = {
@@ -1165,6 +1191,7 @@ export function buildFreezeSourceSections(
       .sort()
       .map((file) => ({ file, reason: curation.r2ReferenceReviews[file] })),
     telegram_poller: facts.telegramGate ? TELEGRAM_POLLER : null,
+    t_minus_15_settings: T_MINUS_15_SETTINGS,
     t0_settings: T0_SETTINGS,
   };
 }
@@ -1201,6 +1228,7 @@ export function buildFreezeManifest(input: {
     side_effect_jobs: sections.side_effect_jobs,
     r2_reference_reviews: sections.r2_reference_reviews,
     telegram_poller: sections.telegram_poller,
+    t_minus_15_settings: sections.t_minus_15_settings,
     t0_settings: sections.t0_settings,
   };
 }

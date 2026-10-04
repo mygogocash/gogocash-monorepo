@@ -7,6 +7,8 @@ import {
 export const REWARDED_ADS_ENABLED_ENV = 'REWARDED_ADS_ENABLED';
 export const REWARDED_ADS_POINTS_ENV = 'REWARDED_ADS_POINTS';
 export const REWARDED_ADS_DAILY_CAP_ENV = 'REWARDED_ADS_DAILY_CAP';
+const REWARDED_ADS_PERMIT_ISSUANCE_PAUSED_ENV =
+  'REWARDED_ADS_PERMIT_ISSUANCE_PAUSED';
 
 export const AD_REWARD_ACTION = 'ad_reward';
 export const AD_REWARD_PLACEMENT_DAILY_BONUS = 'daily_bonus';
@@ -47,6 +49,21 @@ export function isRewardedAdsEnabled(
   env: NodeJS.Dict<string> = process.env,
 ): boolean {
   return env[REWARDED_ADS_ENABLED_ENV] === '1';
+}
+
+/**
+ * #3011 — the cutover's issue-vs-redeem gate (inbound manifest strategy
+ * `stop-issuance` for GET and POST /ads/rewarded/ssv). Only the literal `"1"`
+ * pauses permit issuance; the SSV callback keeps redeeming permits issued
+ * before the pause until their 15-minute TTL ends. Set at T-15 (the freeze
+ * manifest's `t_minus_15_settings`), it leaves no redeemable permit at T-0
+ * without dropping a mint, which turning REWARDED_ADS_ENABLED off would do.
+ * Read per request; unset or any other value changes nothing.
+ */
+export function isRewardedAdsPermitIssuancePaused(
+  env: NodeJS.Dict<string> = process.env,
+): boolean {
+  return env[REWARDED_ADS_PERMIT_ISSUANCE_PAUSED_ENV] === '1';
 }
 
 function parsePositiveInt(
