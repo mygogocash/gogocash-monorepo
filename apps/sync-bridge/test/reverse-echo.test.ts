@@ -7,15 +7,17 @@
 // Every key is synthetic; nothing here prints a value or a hash.
 
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { test } from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
 import { BSON, Decimal128, Double, Int32, Long, MaxKey, MinKey, ObjectId, Timestamp, type Document } from "mongodb";
 
+import { createDocRefHasher } from "../src/reverse/echo/ledger.ts";
 import { createPathsHasher, EchoError, type EchoSource, type EchoTarget } from "../src/reverse/echo/paths-hash.ts";
 import { projectOp, type MongoOp } from "../src/reverse/project.ts";
 import { pgliteSqlClient } from "./support/pglite.ts";
-import { ACCOUNTS_PATHS, ID_A } from "./support/reverse-consumer-suite.ts";
+import { ACCOUNTS_PATHS, ID_A, ID_B } from "./support/reverse-consumer-suite.ts";
 import { ACCOUNTS_NS } from "./support/reverse-enqueue-suite.ts";
 import { assertValueFree, PLANTED, reverseEchoSuite, SYNTHETIC_KEY } from "./support/reverse-echo-suite.ts";
 
@@ -204,6 +206,32 @@ test("hash: the key is at least 32 bytes and copied; refusals carry codes only",
   key.fill(0);
   assert.equal(hex(keyed.hash(TARGET, doc)), before);
   assert.equal(hex(keyed.hash(TARGET, doc)), hashOf(doc));
+});
+
+test("docRef: 64 hex digits, keyed, bound to the namespace and the doc_id; the key is 32 bytes or more, copied", () => {
+  const refs = createDocRefHasher(SYNTHETIC_KEY);
+  const ref = refs.ref(ACCOUNTS_NS, ID_A);
+  assert.match(ref, /^[0-9a-f]{64}$/);
+  assert.equal(refs.ref(ACCOUNTS_NS, ID_A), ref);
+  assert.equal(createDocRefHasher(new Uint8Array(32).fill(0x5a)).ref(ACCOUNTS_NS, ID_A), ref, "one key, one reference");
+  assert.notEqual(createDocRefHasher(new Uint8Array(32).fill(0x5b)).ref(ACCOUNTS_NS, ID_A), ref);
+  assert.notEqual(refs.ref("gogocash.other", ID_A), ref);
+  assert.notEqual(refs.ref(ACCOUNTS_NS, ID_B), ref);
+  // Length-prefixed: a character moved between the namespace and the doc_id is another reference.
+  assert.notEqual(refs.ref("db.ab", "c"), refs.ref("db.a", "bc"));
+  // Neither the key's text nor a bare HMAC of the doc_id, which another use of the key could produce.
+  assert.ok(!ref.includes(ID_A));
+  assert.notEqual(ref, createHmac("sha256", SYNTHETIC_KEY).update(ID_A).digest("hex"));
+  assert.notEqual(ref, hex(hasher.hash(TARGET, { kind: "delete" })));
+
+  for (const key of [new Uint8Array(31), "a".repeat(64), null, undefined, [1, 2, 3]]) {
+    throwsEcho(() => createDocRefHasher(key as Uint8Array), "key-invalid");
+  }
+  const key = new Uint8Array(32).fill(0x11);
+  const keyed = createDocRefHasher(key);
+  const before = keyed.ref(ACCOUNTS_NS, ID_A);
+  key.fill(0);
+  assert.equal(keyed.ref(ACCOUNTS_NS, ID_A), before);
 });
 
 test("hash: refuses a target, an op or an image it cannot hash exactly, value-free", () => {

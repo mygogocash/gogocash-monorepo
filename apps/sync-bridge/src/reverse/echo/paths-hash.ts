@@ -89,7 +89,8 @@ const DOC_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const GROUP = /^[a-z][a-z0-9_]{0,62}$/;
 /** The length of a paths hash: one HMAC-SHA-256. */
 export const PATHS_HASH_BYTES = 32;
-const MIN_KEY_BYTES = 32;
+/** The shortest HMAC key accepted, here and for the ledger's document reference (./ledger.ts). */
+export const MIN_KEY_BYTES = 32;
 /** Bound into every MAC, so this hash can never equal one made for another purpose with the same key. */
 const DOMAIN = "gogocash/sync-bridge/mirror_writes/paths_hash/v1";
 
