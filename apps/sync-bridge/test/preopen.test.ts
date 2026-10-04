@@ -290,11 +290,12 @@ test("CONTRACTED_COLLECTION_MISSING: a contracted collection the database lacks 
     reseed: false,
     missing: 2,
   });
-  // After the server checks, before any window read: the store is still recoverable by creating them.
+  // Last, once the start's windows have passed: a re-seed verdict is never hidden behind this halt.
   assert.deepEqual(sent, [
     ["admin", "hello"],
     ["admin", "buildInfo"],
     ["admin", "getClusterParameter"],
+    ["local", "find"],
     [APP, "listCollections"],
   ]);
   // A resume start is held to it too.
@@ -331,6 +332,37 @@ test("every contracted collection present passes; collections nobody contracted 
   const { client, sent } = fakeClient();
   assert.deepEqual(await preOpenCheck(client, RESUME, NOW), { ok: true });
   assert.ok(!sent.some(([, verb]) => verb === "listCollections"));
+});
+
+test("a window verdict outranks a missing collection: a lost start or resume point is a re-seed at once, never hidden behind a halt", async () => {
+  const none = { collections: { [APP]: [] } };
+  // An archive start older than the first oplog entry, with every contracted collection missing.
+  assert.deepEqual(await check({ ...none, firstOplog: [NOW_S - DAY, 1] }, archive(NOW_S - 2 * DAY), undefined, CONTRACTED), {
+    ok: false,
+    code: "START_BEFORE_OPLOG",
+    reseed: true,
+  });
+  // clear-halt's resume point past the image window.
+  const resumeAt = { t: NOW_S - 8 * DAY, i: 1 };
+  assert.deepEqual(
+    await preOpenCheck(fakeClient({ ...none, firstOplog: [NOW_S - 9 * DAY, 1] }).client, RESUME, NOW, { resumeAt, contracted: CONTRACTED }),
+    { ok: false, code: "RESUME_TOO_OLD_FOR_IMAGES", reseed: true },
+  );
+  // A window halt outranks it too: images that expire with the oplog leave the archive start's window unchecked.
+  assert.deepEqual(await check({ ...none, clusterParameter: expiryReply("off") }, GOOD, undefined, CONTRACTED), {
+    ok: false,
+    code: "PREIMAGE_EXPIRY_OFF",
+    reseed: false,
+  });
+  // A resume point inside both windows but under the margin still needs the collections; the halt carries no margin-low.
+  const low = { t: NOW_S - 2 * DAY, i: 1 };
+  assert.deepEqual(
+    await preOpenCheck(fakeClient({ ...none, firstOplog: [NOW_S - 2 * DAY - 3600, 1] }).client, RESUME, NOW, {
+      resumeAt: low,
+      contracted: CONTRACTED,
+    }),
+    { ok: false, code: "CONTRACTED_COLLECTION_MISSING", reseed: false, missing: 3 },
+  );
 });
 
 test("the server checks still come first, and a refused listCollections is thrown, never a finding", async () => {

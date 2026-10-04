@@ -31,10 +31,12 @@
 // each of them to exist in the application database (plan §7: the bridge
 // asserts at startup that every contracted collection exists), or the result
 // is CONTRACTED_COLLECTION_MISSING with the count only, never a name. It is
-// checked after the server checks and before the windows, and it is not a
-// re-seed verdict: creating the collections fixes it. contractedCollections()
-// lists them from the code contracts: every contracted collection of the
-// database whose disposition is not exclude-ephemeral.
+// checked last, once the windows have passed, so a lost start or resume
+// point is marked for a re-seed at once, never hidden behind this halt. It
+// is not a re-seed verdict: creating the collections fixes it.
+// contractedCollections() lists them from the code contracts: every
+// contracted collection of the database whose disposition is not
+// exclude-ephemeral.
 //
 // While `run` applies, the 5-minute checks (src/ops/checks.ts) read the same
 // source: windowCheck() applies the resume rules above to the stored resume
@@ -232,9 +234,9 @@ async function missingCollections(
 
 /**
  * Checks that `start` can be streamed from without loss, at time `now`.
- * Reads hello, buildInfo, getClusterParameter, with `contracted` the
- * database's collection names, and, for an archive start or a resume start
- * with `resumeAt`, the first oplog entry. Writes nothing.
+ * Reads hello, buildInfo, getClusterParameter, for an archive start or a
+ * resume start with `resumeAt` the first oplog entry, and, with `contracted`
+ * once the windows pass, the database's collection names. Writes nothing.
  */
 export async function preOpenCheck(
   client: MongoClient,
@@ -254,11 +256,21 @@ export async function preOpenCheck(
   const expiry = await readImageExpiry(client);
   if (expiry === null) return refuse("PREIMAGE_CONFIG_UNREADABLE", false);
 
-  if (options.contracted !== undefined) {
-    const missing = await missingCollections(client, options.contracted);
-    if (missing > 0) return { ok: false, code: "CONTRACTED_COLLECTION_MISSING", reseed: false, missing };
-  }
+  const windows = await windowsVerdict(client, start, expiry, now, options);
+  if (!windows.ok || options.contracted === undefined) return windows;
+  // Last: a lost start or resume point is a re-seed at once, never hidden behind this halt.
+  const missing = await missingCollections(client, options.contracted);
+  return missing > 0 ? { ok: false, code: "CONTRACTED_COLLECTION_MISSING", reseed: false, missing } : windows;
+}
 
+/** The window checks of `start` (see the top of this file), once the server checks have passed. */
+async function windowsVerdict(
+  client: MongoClient,
+  start: StreamStart,
+  expiry: number | "off",
+  now: Date,
+  options: PreOpenOptions,
+): Promise<PreOpenResult> {
   const margin = options.marginSeconds ?? DEFAULT_MARGIN_SECONDS;
   const nowSeconds = Math.floor(now.getTime() / 1000);
 

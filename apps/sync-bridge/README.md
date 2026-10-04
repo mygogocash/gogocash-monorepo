@@ -175,7 +175,8 @@ contracted collection exists. Before any stream opens, `run` (and
 `clear-halt`'s check) lists the application database's collections and
 requires every collection a code contract in `packages/db/contracts/code`
 names for that database, except `exclude-ephemeral` ones (none today, so all
-of them). It runs after the server checks and before the windows. The line
+of them). It runs last, once the windows pass, so a lost start or resume
+point is a re-seed verdict at once, never hidden behind this halt. The line
 gives the count only, for example `pre-open check failed
 (CONTRACTED_COLLECTION_MISSING): 2 contracted collections are missing`, never
 a name; compare the database's `listCollections` with the contracts to find

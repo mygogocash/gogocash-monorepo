@@ -79,7 +79,7 @@ function harness(rs: Rs0, db: Db, startAt: OplogTs, parts: Partial<Pick<ConnectP
   };
 }
 
-rs0Test("the pre-open check counts the contracted collections a real database lacks; a view of the name does not count", async (rs) => {
+rs0Test("the pre-open check counts the contracted collections a real database lacks; a view of the name does not count, and a lost start outranks them", async (rs) => {
   const db = rs.database("checks_contracted");
   await rs.createCollection(db, "present");
   await db.createCollection("shadowed", { viewOn: "present", pipeline: [] });
@@ -91,6 +91,12 @@ rs0Test("the pre-open check counts the contracted collections a real database la
     code: "CONTRACTED_COLLECTION_MISSING",
     reseed: false,
     missing: 3,
+  });
+  // A lost start outranks them: the re-seed verdict, never this halt.
+  assert.deepEqual(await preOpenCheck(rs.client, { kind: "archive", startAt: { t: 1, i: 1 } }, new Date(), { contracted }), {
+    ok: false,
+    code: "START_BEFORE_OPLOG",
+    reseed: true,
   });
   await db.collection("shadowed").drop();
   for (const name of ["absent_a", "absent_b", "shadowed"]) await rs.createCollection(db, name);
@@ -106,12 +112,24 @@ rs0Test("run exits 4 with CONTRACTED_COLLECTION_MISSING through the real ports, 
   const startAt = (await marker(db)).at;
   const contracted = ["widgets", "gadgets", "gizmos"];
   const h = harness(rs, db, startAt, { contracted: (database) => (database === db.databaseName ? contracted : []) });
+  // Margin 0: a set minutes old holds no 24 h of oplog before the archive
+  // start, and the windows are checked before the collections. The composed
+  // check is asked too, on a resume start, which has no window to check.
+  let composed: unknown = null;
+  const marginZero = (ports: BridgePorts) => ({
+    preOpen: async (start: Parameters<BridgePorts["preOpen"]>[0], options?: Parameters<BridgePorts["preOpen"]>[1]) => {
+      composed ??= await ports.preOpen({ kind: "resume", token: new Uint8Array([5, 0, 0, 0, 0]) });
+      return preOpenCheck(rs.client, start, new Date(), {
+        marginSeconds: 0,
+        resumeAt: options?.resumeAt ?? null,
+        contracted: { database: db.databaseName, collections: contracted },
+      });
+    },
+  });
   try {
     assert.equal(await h.run(["init", "--archive-meta", "/evidence/archive.meta.json"]), EXIT.OK, h.output());
-    // The composed pre-open check, with its default 24 h margin: the
-    // collections are checked before the windows, so a set minutes old
-    // still reports them first.
-    assert.equal(await h.run(["run"]), EXIT.HALTED, h.output());
+    assert.equal(await h.run(["run"], marginZero), EXIT.HALTED, h.output());
+    assert.deepEqual(composed, { ok: false, code: "CONTRACTED_COLLECTION_MISSING", reseed: false, missing: 2 });
     assert.match(h.output(), /pre-open check failed \(CONTRACTED_COLLECTION_MISSING\): 2 contracted collections are missing; marked HALTED and opened no stream/);
     for (const name of ["gadgets", "gizmos"]) assert.ok(!h.output().includes(name), `the output names no collection (${name})`);
     assert.deepEqual(h.alerts, [{ kind: "halt", code: "CONTRACTED_COLLECTION_MISSING", ns: null }]);
@@ -121,16 +139,7 @@ rs0Test("run exits 4 with CONTRACTED_COLLECTION_MISSING through the real ports, 
 
     for (const name of ["gadgets", "gizmos"]) await rs.createCollection(db, name);
     const clear = ["clear-halt", "--reason", "CONTRACTED_COLLECTION_MISSING", "--operator", "kunanon", "--environment", "preview"];
-    // Margin 0: a set minutes old holds no 24 h of oplog before the archive start.
-    const clearHalt = await h.run(clear, () => ({
-      preOpen: (start, options) =>
-        preOpenCheck(rs.client, start, new Date(), {
-          marginSeconds: 0,
-          resumeAt: options?.resumeAt ?? null,
-          contracted: { database: db.databaseName, collections: contracted },
-        }),
-    }));
-    assert.equal(clearHalt, EXIT.OK, h.output());
+    assert.equal(await h.run(clear, marginZero), EXIT.OK, h.output());
     assert.match(h.output(), /probe skipped/);
     assert.equal((await store.load())?.state, "STREAMING");
   } finally {
