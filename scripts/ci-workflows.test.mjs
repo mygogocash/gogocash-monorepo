@@ -3961,22 +3961,42 @@ test('the census workflow runs the mongod checks between the restore and the cen
 });
 
 test('the mongod checks step writes the line next to the archive, never prints it, and fails closed (#3029)', () => {
-  // The real step script, with a stand-in docker on PATH that checks how it
-  // is called and answers like mongosh. Nothing the stand-in prints may reach
-  // the step's own output.
+  // The real step script, with stand-ins on PATH that check how they are
+  // called: node answers the census CLI's --mongod-plan and docker answers
+  // like mongosh. This file runs with no install, so the step never reaches
+  // the census CLI, which needs the workspace packages; mongod-checks.test.mjs
+  // proves the plan it prints. Nothing a stand-in prints may reach the step's
+  // own output.
   const raw = read(MIGRATION_CENSUS);
   const script = censusStepScript(raw, MONGOD_CHECKS_STEP);
   const root = mkdtempSync(join(tmpdir(), 'census-mongod-step-'));
   try {
     const bin = join(root, 'bin');
     mkdirSync(bin);
+    const plan = '{"schema":"census-mongod-plan/v1","databases":["gogocash"],"code_uniques":[]}';
+    const dockerCalls = join(root, 'docker-calls');
+    writeFileSync(
+      join(bin, 'node'),
+      [
+        '#!/usr/bin/env bash',
+        'set -u',
+        '[ "$*" = "scripts/migration/census.mjs --mongod-plan --expect-db gogocash" ] || { echo "bad node args: $*" >&2; exit 92; }',
+        'case "${FAKE_PLAN:-ok}" in',
+        `  ok) printf '%s\\n' '${plan}' ;;`,
+        "  big) head -c 100001 /dev/zero | tr '\\0' x ;;",
+        'esac',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'node'), 0o755);
     writeFileSync(
       join(bin, 'docker'),
       [
         '#!/usr/bin/env bash',
         'set -u',
+        `echo call >> '${dockerCalls}'`,
         '[ "$*" = "exec --env CENSUS_MONGOD_PLAN census-test mongosh --quiet --file /census/mongod-checks/checks.mongosh.js" ] || { echo "bad args: $*" >&2; exit 90; }',
-        'case "$CENSUS_MONGOD_PLAN" in \'{"schema":"census-mongod-plan/v1","databases":["gogocash"],\'*) ;; *) echo "bad plan" >&2; exit 91 ;; esac',
+        `[ "$CENSUS_MONGOD_PLAN" = '${plan}' ] || { echo "bad plan" >&2; exit 91; }`,
         'case "${FAKE_MONGOSH:-ok}" in',
         '  ok) echo "Notice: canary-notice"; echo \'{"schema":"census-mongod-checks/v1","canary":"canary-line-value"}\' ;;',
         '  fail) echo "canary-server-message dup key" >&2; exit 3 ;;',
@@ -3988,7 +4008,7 @@ test('the mongod checks step writes the line next to the archive, never prints i
     chmodSync(join(bin, 'docker'), 0o755);
     const work = join(root, 'work');
     mkdirSync(work);
-    const step = (mode) =>
+    const step = (mode, planMode = 'ok') =>
       spawnSync('bash', ['-c', script], {
         cwd: repoRoot,
         encoding: 'utf8',
@@ -3998,6 +4018,7 @@ test('the mongod checks step writes the line next to the archive, never prints i
           CENSUS_WORK_DIR: work,
           MONGO_CONTAINER_NAME: 'census-test',
           FAKE_MONGOSH: mode,
+          FAKE_PLAN: planMode,
         },
         timeout: 120_000,
       });
@@ -4018,6 +4039,14 @@ test('the mongod checks step writes the line next to the archive, never prints i
     assert.equal(result.status, 1);
     assert.match(result.stdout, /^::error::The mongod checks wrote 0 result lines, not one$/m);
     assert.equal(leaked(result), false);
+
+    // A plan too large for one environment string stops the step before
+    // docker runs.
+    rmSync(dockerCalls, { force: true });
+    result = step('ok', 'big');
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^::error::The mongod checks plan is 100001 bytes, too large to pass through the environment$/m);
+    assert.equal(exists(dockerCalls), false, 'docker ran with an oversized plan');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
