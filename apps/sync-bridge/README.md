@@ -558,8 +558,10 @@ npm run typecheck -w @gogocash/sync-bridge
 # drill through main() with the real ports and PGlite.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
-# or against a running replica set (the harness initiates it when asked):
+# or against a running replica set (the harness initiates it when asked), plus
+# a fresh auth-enabled one for the bridge_cdc privilege test (below):
 SYNC_BRIDGE_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' \
+  SYNC_BRIDGE_TEST_AUTH_MONGO_URI='mongodb://127.0.0.1:27018/?directConnection=true' \
   SYNC_BRIDGE_TEST_MONGO_INITIATE=1 SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 
 # Postgres engine: against a disposable Postgres 17, including the
@@ -677,6 +679,72 @@ database on `SYNC_BRIDGE_TEST_PG_URL` (a loopback Postgres, never argv) for
 the real-engine variant. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
 result (verdict, kills, diffs) is recorded on #3020.
 
+### bridge_cdc privileges
+
+[`test/rs0/bridge-cdc-privileges.rs0.test.ts`](test/rs0/bridge-cdc-privileges.rs0.test.ts)
+(#3020, #3015) checks the G6 `bridge_cdc` role that
+`scripts/migration/lib/g6-roles.mjs` generates against everything the bridge
+reads, on a replica set with access control on. It applies the whole role
+plan with the generator's own commands, creates a user holding `bridge_cdc`,
+and runs the bridge's read paths as that user: the pre-open check, the change
+stream with the §7 options and `$changeStreamSplitLargeEvent` (an update with
+a post-image, one without, an expanded `create` event and an event split
+over 16 MiB), the snapshot read that proves a rebuilt post-image, and the
+`listCollections` scan of `export-evidence`. The driver's command monitor
+records every command those paths send, and the test prints a value-free
+table of them: step, command, database class, and `PASS` or the server's
+code. It also checks that the role still cannot write, run
+`setClusterParameter` or read another database.
+
+On mongod 8.0.28 the role as generated lacks two of the privileges:
+
+| Step              | Command                                                | Privilege it needs                           | In the G6 plan | As generated                                                                             |
+| ----------------- | ------------------------------------------------------ | -------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------- |
+| `pre-open`        | `hello`, `buildInfo`                                   | none                                         | n/a            | PASS                                                                                     |
+| `pre-open`        | `getClusterParameter` (`changeStreamOptions`)          | `getClusterParameter` on `{ cluster: true }` | no             | FAIL 13: the check refuses with `PREIMAGE_CONFIG_UNREADABLE`, so the bridge cannot start |
+| `pre-open`        | `find` on `local.oplog.rs`                             | `find` on `local.oplog.rs`                   | yes            | not reached (PASS with the delta)                                                        |
+| `stream`          | `aggregate`, `getMore`, `killCursors`                  | `changeStream` and `find` on the database    | yes            | PASS                                                                                     |
+| `image-read`      | `find` with readConcern `snapshot` and `atClusterTime` | `find` on the database                       | yes            | PASS                                                                                     |
+| `export-evidence` | `listCollections` (`nameOnly: false`)                  | `listCollections` on the database            | no             | FAIL 13: the export exits 4 (`scan-failed`) and writes nothing                           |
+
+This settles two reads left UNVERIFIED elsewhere: the `changeStreamOptions`
+read of the production runbook's credentials table (section 9) and the
+`listCollections` of #3214's open question 3. The generated role grants
+neither. No bridge code path sends `serverStatus` or `replSetGetStatus`. The
+oplog window metric, for which the plan names `clusterMonitor` or `find` on
+`local.oplog.rs`, is [out of scope](#out-of-scope).
+
+The proposed delta for #3015 follows. It is not applied to `g6-roles.mjs`,
+whose rule is that no role reaches the cluster, so adding the cluster
+privilege is the G6 owner's decision:
+
+```json
+{
+  "role": "bridge_cdc",
+  "add": [
+    { "resource": { "cluster": true }, "actions": ["getClusterParameter"] },
+    { "resource": { "db": "<app database>", "collection": "" }, "actions": ["listCollections"] }
+  ]
+}
+```
+
+The test reads this block. The plan alone must fail exactly the commands the
+added actions name, with code 13, and the plan plus this delta must pass
+every command. So a grant added to `g6-roles.mjs`, or a new bridge command
+the role lacks, fails the test until this block matches. `getClusterParameter`
+reads only; it does not include `setClusterParameter`, which the test checks
+stays refused. `listCollections` with `authorizedCollections` would need no
+grant only with `nameOnly: true`, which leaves out the `options` the scan
+reads.
+
+With `SYNC_BRIDGE_TEST_MONGOD` the test starts its own mongod with `--auth` and
+a random keyFile. Otherwise `SYNC_BRIDGE_TEST_AUTH_MONGO_URI` names a loopback
+mongod started with `--replSet rs0 --auth --keyFile` that holds no user yet:
+over the localhost exception the harness initiates rs0 and creates a
+break-glass root user whose random password stays in the test process, so
+each run needs a fresh server. Without either it skips, and with
+`SYNC_BRIDGE_REQUIRE_MONGO=1` it fails.
+
 ### Conformance workflow
 
 [`.depot/workflows/sync-bridge-conformance.yml`](../../.depot/workflows/sync-bridge-conformance.yml)
@@ -692,7 +760,12 @@ and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
 the runner's loopback, after the hidden-code scan and `npm ci
 --ignore-scripts`. It sets both `REQUIRE` variables, has `contents: read` and
 no secrets, uploads no artifact, and removes the containers with
-`docker rm -f -v` under `if: always()`. After the Postgres tier it runs the
+`docker rm -f -v` under `if: always()`. For the
+[bridge_cdc privilege test](#bridge_cdc-privileges) it also starts the same
+image with `--auth` and a keyFile made inside the container, on the host
+network bound to `127.0.0.1:27018`, because a published port does not reach
+the localhost exception; the rs0 tier names it in
+`SYNC_BRIDGE_TEST_AUTH_MONGO_URI`. After the Postgres tier it runs the
 e2e crash tier against both engines with both `REQUIRE` variables (job
 timeout 30 minutes). `scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
 means changing the pin in the same review. The pin cannot prove a digest is

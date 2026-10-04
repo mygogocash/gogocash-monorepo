@@ -14,21 +14,32 @@
  *
  * Collections are created with changeStreamPreAndPostImages enabled unless a
  * caller asks otherwise. Documents are synthetic; nothing here prints a value.
+ *
+ * openAuthRs0() opens one with access control on, for the bridge_cdc privilege
+ * test (#3020, #3015): the binary above started with --auth and a random
+ * keyFile, or SYNC_BRIDGE_TEST_AUTH_MONGO_URI, a loopback mongod started with
+ * --replSet rs0, --auth and a keyFile that holds no user yet. Over the
+ * localhost exception it initiates rs0 when needed and creates a break-glass
+ * root user with a random password; every later client authenticates with
+ * SCRAM. Passwords and the keyFile stay in this process and its temporary
+ * directory; nothing prints them, and mongod's own output is never read.
  */
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MongoClient, MongoServerError, type Db, type Document } from "mongodb";
+import { MongoClient, MongoServerError, type Db, type Document, type MongoClientOptions } from "mongodb";
 
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 
 export const MONGOD = process.env.SYNC_BRIDGE_TEST_MONGOD;
 export const URI = process.env.SYNC_BRIDGE_TEST_MONGO_URI;
+export const AUTH_URI = process.env.SYNC_BRIDGE_TEST_AUTH_MONGO_URI;
 const INITIATE = process.env.SYNC_BRIDGE_TEST_MONGO_INITIATE === "1";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 /** NotYetInitialized. */
@@ -64,9 +75,21 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function startMongod(binary: string): Promise<{ process: Process; uri: string; host: string }> {
+/**
+ * Starts mongod as a fresh rs0 member. With `auth`, access control is on and
+ * members authenticate with a random keyFile (mode 0600) in the temporary
+ * directory.
+ */
+async function startMongod(binary: string, options: { readonly auth?: boolean } = {}): Promise<{ process: Process; uri: string; host: string }> {
   const dir = mkdtempSync(join(tmpdir(), "sync-bridge-rs0-"));
   const port = await freePort();
+  const auth: string[] = [];
+  if (options.auth === true) {
+    // mongod accepts only the standard base64 alphabet in a keyFile.
+    const keyFile = join(dir, "keyfile");
+    writeFileSync(keyFile, randomBytes(48).toString("base64"), { mode: 0o600 });
+    auth.push("--auth", "--keyFile", keyFile);
+  }
   const child = spawn(
     binary,
     [
@@ -87,11 +110,15 @@ async function startMongod(binary: string): Promise<{ process: Process; uri: str
       // by default. 1 s keeps the PBRT-close test short.
       "--setParameter",
       "periodicNoopIntervalSecs=1",
+      ...auth,
     ],
     { stdio: "ignore" },
   );
-  // A crashed test run must not leave the server behind.
-  process.once("exit", () => child.kill("SIGKILL"));
+  // A crashed test run must not leave the server, or its keyFile, behind.
+  process.once("exit", () => {
+    child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
   const host = `127.0.0.1:${port}`;
   return { process: { child, dir }, uri: `mongodb://${host}/?directConnection=true`, host };
 }
@@ -116,8 +143,16 @@ async function ensurePrimary(client: MongoClient, host: string, initiate: boolea
     if (!(error instanceof MongoServerError) || error.code !== NOT_YET_INITIALIZED || !initiate) throw error;
     await admin.command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host }] } });
   }
-  // Awaitable hello: the server answers when its topology changes, so this
-  // waits for the election without a client-side sleep.
+  await awaitWritablePrimary(client);
+}
+
+/**
+ * Awaitable hello: the server answers when its topology changes, so this
+ * waits for the election without a client-side sleep. hello needs no
+ * authentication, so it also runs over the localhost exception.
+ */
+async function awaitWritablePrimary(client: MongoClient): Promise<void> {
+  const admin = client.db("admin");
   const deadline = Date.now() + 60_000;
   let topologyVersion: Document | undefined;
   while (Date.now() < deadline) {
@@ -197,6 +232,133 @@ export async function openRs0(): Promise<Rs0> {
         if (expiryChanged) await setExpiry(originalExpiry);
       } finally {
         await client.close();
+        if (owned) await stopMongod(owned);
+      }
+    },
+  };
+}
+
+/** Unauthorized. */
+const UNAUTHORIZED = 13;
+const BREAKGLASS = "sb_breakglass";
+
+const randomPassword = (): string => randomBytes(24).toString("base64url");
+
+export interface AuthRs0 {
+  /** The break-glass root client: roles, users, data and server settings. */
+  readonly admin: MongoClient;
+  /** A fresh database name for one test file; close() drops the database. */
+  databaseName(prefix: string): string;
+  /**
+   * Creates a user holding `role` (defined in admin) with a random name and
+   * password, and returns a client authenticated as that user.
+   */
+  connectAsRole(role: string, options?: MongoClientOptions): Promise<MongoClient>;
+  close(): Promise<void>;
+}
+
+/**
+ * Refuses, before anything is written, a server without access control, where
+ * every command passes and the role checks would prove nothing. On mongod
+ * 8.0.28 the localhost exception lets a client without credentials run
+ * hello, replSetInitiate and the first createUser, but not getCmdLineOpts, so
+ * Unauthorized here means access control is on. The reply, which holds the
+ * server's options, is never read.
+ */
+async function assertAccessControl(boot: MongoClient): Promise<void> {
+  try {
+    await boot.db("admin").command({ getCmdLineOpts: 1 });
+  } catch (error) {
+    if (error instanceof MongoServerError && error.code === UNAUTHORIZED) return;
+    throw error;
+  }
+  assert.fail("the mongod does not enforce access control; start it with --auth and a keyFile");
+}
+
+/**
+ * Opens the auth-enabled replica set the environment names: the
+ * SYNC_BRIDGE_TEST_MONGOD binary started with --auth, else
+ * SYNC_BRIDGE_TEST_AUTH_MONGO_URI. Throws when it names neither.
+ */
+export async function openAuthRs0(): Promise<AuthRs0> {
+  if (!MONGOD && !AUTH_URI) throw new Error("neither SYNC_BRIDGE_TEST_MONGOD nor SYNC_BRIDGE_TEST_AUTH_MONGO_URI is set");
+  let owned: Process | null = null;
+  let uri: string;
+  let host: string;
+  if (MONGOD) {
+    const started = await startMongod(MONGOD, { auth: true });
+    owned = started.process;
+    uri = started.uri;
+    host = started.host;
+  } else {
+    uri = AUTH_URI!;
+    host = assertLoopback(uri);
+    // assert.ok, not assert.equal: a failed equal reports the actual value.
+    assert.ok(new MongoClient(uri).options.credentials === undefined, "SYNC_BRIDGE_TEST_AUTH_MONGO_URI must carry no credentials");
+  }
+
+  const clients: MongoClient[] = [];
+  const connect = async (options: MongoClientOptions): Promise<MongoClient> => {
+    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 30_000, ...options });
+    clients.push(client);
+    await client.connect();
+    return client;
+  };
+  const connectAs = (username: string, password: string, options: MongoClientOptions = {}) =>
+    connect({ ...options, auth: { username, password }, authSource: "admin" });
+  const closeClients = async () => {
+    await Promise.allSettled(clients.map((client) => client.close()));
+  };
+
+  let admin: MongoClient;
+  try {
+    // The localhost exception: until the first user exists, a loopback
+    // client needs no credentials; it initiates the set and creates that user.
+    const boot = await connect({});
+    await assertAccessControl(boot);
+    const hello = await boot.db("admin").command({ hello: 1 });
+    if (typeof hello.setName !== "string") {
+      await boot.db("admin").command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host }] } });
+    }
+    await awaitWritablePrimary(boot);
+    const password = randomPassword();
+    try {
+      await boot.db("admin").command({ createUser: BREAKGLASS, pwd: password, roles: [{ role: "root", db: "admin" }] });
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === UNAUTHORIZED) {
+        throw new Error("the auth-enabled mongod already holds a user, so the localhost exception is closed; start a fresh one");
+      }
+      throw error;
+    }
+    await boot.close();
+    admin = await connectAs(BREAKGLASS, password);
+  } catch (error) {
+    await closeClients();
+    if (owned) await stopMongod(owned);
+    throw error;
+  }
+
+  const created = new Set<string>();
+  let seq = 0;
+  return {
+    admin,
+    databaseName(prefix) {
+      seq += 1;
+      const name = `sb_${prefix}_${process.pid}_${seq}`;
+      created.add(name);
+      return name;
+    },
+    async connectAsRole(role, options = {}) {
+      const username = `sb_${role}_${randomBytes(3).toString("hex")}`;
+      const password = randomPassword();
+      await admin.db("admin").command({ createUser: username, pwd: password, roles: [{ role, db: "admin" }] });
+      return connectAs(username, password, options);
+    },
+    async close() {
+      try {
+        for (const name of created) await admin.db(name).dropDatabase();
+      } finally {
+        await closeClients();
         if (owned) await stopMongod(owned);
       }
     },
