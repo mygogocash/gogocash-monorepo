@@ -215,6 +215,16 @@ function snapshot<T>(sql: SqlClient, fn: (tx: SqlQueryable) => Promise<T>, setup
   });
 }
 
+/** `tx`, recording the text of each statement it runs into `texts`. */
+function recording(tx: SqlQueryable, texts: string[]): SqlQueryable {
+  return {
+    query: (text, params) => {
+      texts.push(text);
+      return tx.query(text, params);
+    },
+  };
+}
+
 /** A ReverseError codec-failed whose whole message is the code and the data-model code. */
 function refusal(detail: string) {
   return (error: unknown) =>
@@ -538,5 +548,100 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
     await sql.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${quoteIdent(SCHEMA)} TO ${quoteIdent(role)}`);
     const read = await snapshot(sql, (tx) => createReadRows(ALL)(tx, OID_1), [`SET LOCAL ROLE ${quoteIdent(role)}`]);
     assert.ok(read !== null && sameBytes(toMongo(ALL.model, read), DOC_1));
+  });
+
+  withDb("a transaction below REPEATABLE READ is refused at its first read, before any other statement; the check runs once per transaction", async ({ sql }) => {
+    await write(sql, ALL, toPg(ALL.model, DOC_1));
+    const readRows = createReadRows(ALL);
+    const refused = refusal("isolation-below-repeatable-read");
+    // READ COMMITTED (the default) and READ UNCOMMITTED take a snapshot per
+    // statement: the parent row and its child rows could come from different commits.
+    for (const level of [null, "READ COMMITTED", "READ UNCOMMITTED"]) {
+      const texts: string[] = [];
+      const failed = await sql
+        .transaction(async (tx) => {
+          if (level !== null) await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+          return readRows(recording(tx, texts), OID_1);
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      assert.ok(refused(failed), `${String(level)}: ${String(failed)}`);
+      assert.equal(texts.length, 1, `${String(level)}: the check is the only statement`);
+    }
+    // Through the consumer's codec.
+    await assert.rejects(
+      sql.transaction((tx) => toMongoCodec(ALL.model, readRows, objectIdKey).read(tx, OID_1)),
+      refused,
+    );
+    // The pool-level client is no transaction whatever its default level: each
+    // statement on it autocommits under its own snapshot. One whose statements
+    // report REPEATABLE READ (default_transaction_isolation) is refused too,
+    // before any statement, and is not remembered as checked.
+    const outside = refusal("transaction-missing");
+    await assert.rejects(readRows(sql, OID_1), outside);
+    await snapshot(sql, async (tx) => {
+      const texts: string[] = [];
+      const pool: SqlClient = { ...recording(tx, texts), transaction: (fn) => sql.transaction(fn) };
+      for (let k = 0; k < 2; k += 1) await assert.rejects(readRows(pool, OID_1), outside);
+      assert.deepEqual(texts, []);
+    });
+
+    // REPEATABLE READ and SERIALIZABLE read, and each transaction is checked once.
+    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
+      const texts: string[] = [];
+      const reads = await sql.transaction(async (tx) => {
+        await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+        const seen = recording(tx, texts);
+        return [await readRows(seen, OID_1), await readRows(seen, OID_2), await readRows(seen, OID_1)];
+      });
+      assert.ok(reads[0] !== null && sameBytes(toMongo(ALL.model, reads[0]), DOC_1), level);
+      assert.equal(reads[1], null, level);
+      assert.equal(texts.filter((text) => text.includes("transaction_isolation")).length, 1, level);
+    }
+  });
+
+  withDb("child rows come back by ordinal when the heap holds them out of order", async ({ sql }) => {
+    await write(sql, ALL, toPg(ALL.model, DOC_1));
+    // Each child table's rows stored again, highest ordinal first.
+    for (const name of ["d2_all_types__lines", "d2_all_types__vals"]) {
+      await sql.transaction(async (tx) => {
+        await tx.query(`CREATE TEMP TABLE kept ON COMMIT DROP AS SELECT * FROM ${table(name)}`);
+        await tx.query(`DELETE FROM ${table(name)}`);
+        await tx.query(`INSERT INTO ${table(name)} SELECT * FROM kept ORDER BY ordinal DESC`);
+      });
+    }
+    // A sequential scan only (PGlite's default turns enable_seqscan off), so
+    // a statement without ORDER BY returns the heap order.
+    const heapOrder = [
+      "SET LOCAL enable_seqscan = on",
+      "SET LOCAL enable_indexscan = off",
+      "SET LOCAL enable_indexonlyscan = off",
+      "SET LOCAL enable_bitmapscan = off",
+    ];
+    for (const name of ["d2_all_types__lines", "d2_all_types__vals"]) {
+      const scan = `SELECT ordinal FROM ${table(name)} WHERE parent_id = $1::text`;
+      const heap = await snapshot(
+        sql,
+        async (tx) => (await tx.query<{ ordinal: number }>(scan, [OID_1])).rows.map((row) => row.ordinal),
+        heapOrder,
+      );
+      assert.deepEqual(heap, [2, 1, 0], `${name}: the heap holds the rows out of ordinal order`);
+    }
+    const read = await snapshot(sql, (tx) => createReadRows(ALL)(tx, OID_1), heapOrder);
+    assert.ok(read !== null);
+    assert.deepEqual(
+      read.children.map((row) => [row.table, row.cells.ordinal]),
+      [
+        ["d2_all_types__lines", 0],
+        ["d2_all_types__lines", 1],
+        ["d2_all_types__lines", 2],
+        ["d2_all_types__vals", 0],
+        ["d2_all_types__vals", 1],
+        ["d2_all_types__vals", 2],
+      ],
+    );
+    assert.ok(sameBytes(toMongo(ALL.model, read), DOC_1));
   });
 }

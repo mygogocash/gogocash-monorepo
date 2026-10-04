@@ -52,7 +52,9 @@
 import { BSON } from "mongodb";
 
 import type { ChangeOp, PgRows, TransformModel } from "../../../../packages/data-model/src/index.ts";
-import { decodeElementsFidelity } from "../../../../packages/data-model/src/transform/fidelity.ts";
+import { readEnvelope } from "../../../../packages/data-model/src/transform/codec.ts";
+import { decodeElementsFidelity, type FidelityCell } from "../../../../packages/data-model/src/transform/fidelity.ts";
+import { EXTRA_BSON, negZeroCell, subtypeCell } from "../../../../packages/data-model/src/transform/model.ts";
 import type { MirrorSpec } from "../reverse/enqueue-trigger.ts";
 import type { SqlClient, SqlQueryable } from "../sql/client.ts";
 import { HaltError, type Binder, type FieldColumns, type TypedTarget, type WriteScope } from "./bind.ts";
@@ -115,7 +117,14 @@ export async function resumeForward(sql: SqlClient, ns: string, groups: readonly
 /** One event on a namespace that has a field group forward apply does not write. */
 export interface OwnedEvent {
   readonly ns: string;
-  /** The document key as the stream gave it, raw BSON `{ _id }`: what an HMAC is taken over. */
+  /**
+   * The document key as the stream gave it, raw BSON `{ _id }`. V5 names the
+   * document by the echo ledger's docRef (../reverse/echo/ledger.ts
+   * createDocRefHasher), taken over the namespace and the doc_id: the key
+   * column's cell in toPg(model, documentKey).parent, the text the capture
+   * trigger enqueues. Never an HMAC of these bytes, so a lost write and a
+   * stray write of one document carry one reference.
+   */
   readonly documentKey: Uint8Array;
   /** The change's operation; null when the group carried folded documents only. */
   readonly op: ChangeOp | null;
@@ -150,6 +159,7 @@ export interface ForwardOwnership {
 interface FieldOwner {
   readonly name: string;
   readonly group: string;
+  /** Its parent columns: the slot's, and the codec columns (-0 flag, subtype) the spec lists for them. */
   readonly columns: readonly string[];
   /** The child table of an array kept in rows. */
   readonly child: string | null;
@@ -163,17 +173,27 @@ export interface ForwardSpec {
   readonly target: TypedTarget;
   readonly groups: readonly string[];
   readonly columnGroup: ReadonlyMap<string, string>;
+  /**
+   * The codec columns no group lists, by the group that owns them: the
+   * extras' group for _extra_bson, the group of the column it is named after
+   * for a -0 flag or a subtype. D1 has carried the codec columns since
+   * #3026, and V1's column-unassigned check makes an installed spec list
+   * every live column, so a name here is one the table lacks, unless the
+   * applier's mirrors differ from the installed trigger spec.
+   */
+  readonly codecGroup: ReadonlyMap<string, string>;
   /** The declared fields, _id excepted, in layout order. */
   readonly fields: readonly FieldOwner[];
   readonly fieldByName: ReadonlyMap<string, FieldOwner>;
-  /** The group of _extra_ejson and _extra: undeclared fields live there. */
+  /** The group of _extra_ejson, _extra and _extra_bson: undeclared fields live there. */
   readonly extrasGroup: string;
   /** The group whose date field _ttl_expires_at is derived from. */
   readonly ttlGroup: string | null;
 }
 
 const TTL_COLUMN = "_ttl_expires_at";
-const EXTRAS = ["_extra_ejson", "_extra"];
+/** The undeclared fields' columns: their EJSON, its derived jsonb, and the envelope (irregular extras, key order). */
+const EXTRAS = ["_extra_ejson", "_extra", EXTRA_BSON];
 
 type Slot = TransformModel["slots"][number];
 
@@ -193,8 +213,15 @@ function nullTracked(slot: Slot): boolean {
  * a forward write can never miss a column: every column of a field must be in
  * one group, an array kept in rows must belong to the group of its state
  * column, the extras must share a group, and a group's presence names must be
- * its own fields and include every one of them _null_present records. Throws
- * a HaltError coded ownership-spec-*.
+ * its own fields and include every one of them _null_present records. The D2
+ * codec's columns (packages/data-model transform/model.ts) go with what they
+ * carry: a -0 flag or a subtype with the column it is named after, and
+ * _extra_bson with the extras. One the spec lists elsewhere is refused, and
+ * one it does not list is given that group (codecGroup), so no codec column
+ * is ever unowned or written by the side that does not own its value. The
+ * names are the codec's rule over every model column, as the binder clears
+ * them; a name a Mongo field holds is that field's own column. Throws a
+ * HaltError coded ownership-spec-*.
  */
 function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSpec {
   const ns = spec.ns;
@@ -223,12 +250,22 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
 
   const fields: FieldOwner[] = [];
   const modelChildren = new Set<string>();
+  const modelColumns = new Set(model.slots.flatMap((slot) => slot.columns));
+  const codecGroup = new Map<string, string>();
   for (const slot of model.slots) {
     const owners = new Set(slot.columns.map((column) => columnGroup.get(column)));
     if (owners.has(undefined)) fail("column-unassigned");
     if (owners.size !== 1) fail("field-split");
-    if (slot.shape.kind === "id") continue;
     const group = [...owners][0]!;
+    const listed: string[] = [];
+    for (const codec of slot.columns.flatMap((column) => [negZeroCell(column), subtypeCell(column)])) {
+      if (modelColumns.has(codec)) continue;
+      const at = columnGroup.get(codec);
+      if (at === undefined) codecGroup.set(codec, group);
+      else if (at === group) listed.push(codec);
+      else fail("field-split");
+    }
+    if (slot.shape.kind === "id") continue;
     let child: string | null = null;
     if (slot.shape.kind === "children") {
       child = slot.shape.child.table;
@@ -237,7 +274,7 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
     }
     const stateful =
       slot.shape.kind === "children" || (slot.shape.kind === "structured" && slot.shape.state !== null);
-    fields.push({ name: slot.name, group, columns: slot.columns, child, stateful });
+    fields.push({ name: slot.name, group, columns: [...slot.columns, ...listed], child, stateful });
   }
   for (const table of childGroup.keys()) if (!modelChildren.has(table)) fail("child");
   const fieldByName = new Map(fields.map((field) => [field.name, field]));
@@ -245,6 +282,7 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
   const extras = new Set(EXTRAS.flatMap((column) => (columnGroup.has(column) ? [columnGroup.get(column)!] : [])));
   if (extras.size !== 1) fail("extras");
   const extrasGroup = [...extras][0]!;
+  if (!columnGroup.has(EXTRA_BSON)) codecGroup.set(EXTRA_BSON, extrasGroup);
 
   const claimed = new Set<string>();
   for (const group of spec.groups) {
@@ -263,7 +301,7 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
   if (model.ttl?.kind === "field") {
     ttlGroup = fieldByName.get(model.ttl.segments[0]!)?.group ?? extrasGroup;
   }
-  return { ns, target: resolved, groups, columnGroup, fields, fieldByName, extrasGroup, ttlGroup };
+  return { ns, target: resolved, groups, columnGroup, codecGroup, fields, fieldByName, extrasGroup, ttlGroup };
 }
 
 /** How the forward applier writes one namespace in one group transaction. */
@@ -372,7 +410,9 @@ export function createForwardOwner(options: ForwardOwnership, resolve: (ns: stri
       if (cached !== undefined) return cached;
       const columns = new Set<string>();
       const held = new Set<string>();
-      for (const [column, group] of spec.columnGroup) (withheld.has(group) ? held : columns).add(column);
+      for (const [column, group] of [...spec.columnGroup, ...spec.codecGroup]) {
+        (withheld.has(group) ? held : columns).add(column);
+      }
       if (spec.ttlGroup !== null) (withheld.has(spec.ttlGroup) ? held : columns).add(TTL_COLUMN);
       const children = new Set(
         spec.fields.flatMap((field) => (field.child !== null && !withheld.has(field.group) ? [field.child] : [])),
@@ -428,12 +468,16 @@ function groupOfPath(spec: ForwardSpec, path: string): string {
 }
 
 /**
- * Halts a split write that would leave its row undecodable. A withheld
- * field's Mongo value that D1 keeps in the extras (a type it cannot type, or
- * a repeated name) would be written into the owned _extra_ejson beside
- * Postgres's typed value: owned-field-in-extras. A row this write would
- * create leaves every withheld column NULL, and a NULL <f>_state is no D1
- * state: owned-group-insert. Who creates documents in a split namespace is a
+ * Halts a split write that would leave its row undecodable or wrong. A
+ * withheld field's Mongo value that D1 keeps in the extras (a type it cannot
+ * type, or a repeated name) would be written into the owned _extra_ejson, or
+ * into the verbatim extras of the owned envelope (_extra_bson), beside
+ * Postgres's typed value: owned-field-in-extras. The other way round, an
+ * owned field's value that D1 keeps in withheld extras would be left out
+ * with them, and Postgres would stop matching Mongo for a field Mongo owns:
+ * field-in-withheld-extras. A row this write would create leaves every
+ * withheld column NULL, and a NULL <f>_state is no D1 state:
+ * owned-group-insert. Who creates documents in a split namespace is a
  * founder question; until it is answered, that insert halts.
  */
 export async function checkSplitWrite(
@@ -444,12 +488,16 @@ export async function checkSplitWrite(
   rows: PgRows,
   documentKey: Uint8Array,
 ): Promise<void> {
-  if (!withheld.has(spec.extrasGroup)) {
-    const cell = rows.parent.cells._extra_ejson;
-    for (const name of extrasByName(typeof cell === "string" ? cell : null).keys()) {
-      const field = spec.fieldByName.get(name);
-      if (field !== undefined && withheld.has(field.group)) throw new HaltError("owned-field-in-extras", spec.ns);
-    }
+  const cells = rows.parent.cells;
+  const extrasHeld = withheld.has(spec.extrasGroup);
+  const names = [
+    ...extrasByName(ejsonCell(cells._extra_ejson)).keys(),
+    ...extrasByName(envelopeExtras(cells[EXTRA_BSON])).keys(),
+  ];
+  for (const name of names) {
+    const field = spec.fieldByName.get(name);
+    if (field === undefined || withheld.has(field.group) === extrasHeld) continue;
+    throw new HaltError(extrasHeld ? "field-in-withheld-extras" : "owned-field-in-extras", spec.ns);
   }
   if (spec.fields.some((field) => field.stateful && withheld.has(field.group))) {
     if (!(await binder.rowExists(tx, spec.ns, spec.target, documentKey))) {
@@ -513,11 +561,21 @@ export function descriptionFields(
   return names;
 }
 
-/** The extras' elements by field name, from an _extra_ejson text (raw element bytes, as hex). */
-function extrasByName(text: string | null): Map<string, string[]> {
+/** An _extra_ejson cell's text as a fidelity cell; null when there is none. */
+const ejsonCell = (cell: unknown): FidelityCell | null =>
+  typeof cell === "string" ? { ejson: cell, bson: null } : null;
+
+/** The verbatim extras of an _extra_bson envelope (toPg's own) as a fidelity cell; null when it holds none. */
+function envelopeExtras(cell: unknown): FidelityCell | null {
+  const extras = cell instanceof Uint8Array ? readEnvelope(cell, "").extras : undefined;
+  return extras === undefined ? null : { ejson: null, bson: extras };
+}
+
+/** The extras' elements by field name (raw element bytes, as hex). */
+function extrasByName(cell: FidelityCell | null): Map<string, string[]> {
   const byName = new Map<string, string[]>();
-  if (text === null) return byName;
-  for (const element of decodeElementsFidelity({ ejson: text, bson: null })) {
+  if (cell === null) return byName;
+  for (const element of decodeElementsFidelity(cell)) {
     const end = element.indexOf(0, 1);
     const name = Buffer.from(element.subarray(1, end)).toString("utf8");
     const list = byName.get(name) ?? [];
@@ -552,8 +610,8 @@ export async function imageFields(
   const names = declared.filter((_, k) => changed[k] === true).map((field) => field.name);
   if (extrasHeld && changed[declared.length] === true) {
     const cell = rows.parent.cells._extra_ejson;
-    const before = extrasByName(extras);
-    const after = extrasByName(typeof cell === "string" ? cell : null);
+    const before = extrasByName(ejsonCell(extras));
+    const after = extrasByName(ejsonCell(cell));
     for (const name of new Set([...before.keys(), ...after.keys()])) {
       if ((before.get(name) ?? []).join() !== (after.get(name) ?? []).join()) names.push(name);
     }

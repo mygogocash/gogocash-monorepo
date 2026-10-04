@@ -5,9 +5,21 @@
 // Inside the caller's transaction (the consumer's REPEATABLE READ snapshot)
 // the parent row is read by its key column, then each child table's rows by
 // parent_id in ordinal order, child tables in layout order (PgRows'
-// documented order; toMongo groups child rows by table). Each table's
-// columns and types come from information_schema once and are cached for the
-// life of the reader, as the binder caches them.
+// documented order; toMongo groups child rows by table). The snapshot is
+// checked, not assumed. The reader must be given a transaction's
+// SqlQueryable: a SqlClient (the pool, the one with transaction()) is
+// codec-failed 'transaction-missing' before any statement, since each
+// statement on it autocommits under its own snapshot whatever
+// default_transaction_isolation says. The first read in each transaction
+// runs current_setting('transaction_isolation') before any other statement,
+// and anything below REPEATABLE READ is codec-failed
+// 'isolation-below-repeatable-read', since READ COMMITTED takes a snapshot
+// per statement and the parent and its child rows could come from different
+// commits. A transaction is told apart by its SqlQueryable, which both
+// adapters make once per transaction; its level cannot change once a
+// statement has run. Each table's columns and types come from
+// information_schema once and are cached for the life of the reader, as the
+// binder caches them.
 // Every cell is selected as text through an expression whose output depends
 // on neither the driver nor a session setting, and is decoded here into the
 // JS type toPg used:
@@ -52,11 +64,13 @@ import {
 } from "../../../../packages/data-model/src/transform/model.ts";
 import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import type { TypedTarget } from "../apply/bind.ts";
-import type { SqlQueryable } from "../sql/client.ts";
+import type { SqlClient, SqlQueryable } from "../sql/client.ts";
 import type { ReadRows } from "./codec.ts";
 import { ReverseError } from "./project.ts";
 
 const ORDINAL = "ordinal";
+/** The isolation levels whose one snapshot covers the whole transaction. */
+const SNAPSHOT_LEVELS: ReadonlySet<string> = new Set(["repeatable read", "serializable"]);
 
 /** A codec-failed refusal with a data-model code as its detail. */
 function refuse(code: string): never {
@@ -227,6 +241,8 @@ export function createReadRows(target: TypedTarget): ReadRows {
   const idShape = model.slots[0]?.shape;
   const children = model.slots.flatMap((slot) => (slot.shape.kind === "children" ? [slot.shape.child] : []));
   const plans = new Map<string, TablePlan>();
+  /** The transactions whose isolation level has been checked. */
+  const snapshots = new WeakSet<SqlQueryable>();
 
   async function planOf(
     tx: SqlQueryable,
@@ -277,6 +293,15 @@ export function createReadRows(target: TypedTarget): ReadRows {
   return async (tx, docId) => {
     if (idShape?.kind !== "id") return refuse("id-missing");
     if (typeof docId !== "string") throw new ReverseError("key-invalid");
+    if (typeof (tx as Partial<SqlClient>).transaction === "function") refuse("transaction-missing");
+    if (!snapshots.has(tx)) {
+      const { rows } = await tx.query<{ level: unknown }>(
+        "SELECT pg_catalog.current_setting('transaction_isolation') AS level",
+      );
+      const level = rows[0]?.level;
+      if (typeof level !== "string" || !SNAPSHOT_LEVELS.has(level)) refuse("isolation-below-repeatable-read");
+      snapshots.add(tx);
+    }
     // Every table is checked before any row is read, so a missing fidelity
     // column refuses a gone row too.
     const parentPlan = await planOf(

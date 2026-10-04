@@ -6,7 +6,8 @@
 //
 //   recordIntent  the consumer, as bridge_reverse, before its Mongo write
 //   matchEcho     the forward bridge, as bridge_rw, for a flipped group's event
-//   findLost      rows still unechoed after 60 s, each reported at most once
+//   findLost      rows still unechoed after 60 s, each reported at most once,
+//                 its document named by a keyed reference (createDocRefHasher)
 //   purge         echoed rows, and reported rows older than 1 h (§11.2)
 //
 // - Write-ahead. recordIntent is one INSERT statement on its own, committed
@@ -52,8 +53,10 @@
 //   characters) is refused even on a direct INSERT (23514). The doc_id CHECK
 //   cannot tell a key from a value, though: a string _id that is itself a
 //   plain ASCII username or phone number is stored as it is, as the outbox's
-//   doc_id already stores it. Reports carry the key fields, never the hash.
-//   Errors are an EchoError (a code and a namespace) or the adapter's
+//   doc_id already stores it. So a report never carries the doc_id, nor the
+//   hash: it names the document by docRef, an HMAC-SHA-256 of the namespace
+//   and the doc_id under an injected key (plan §8.2 keeps HMAC(_id), not the
+//   _id). Errors are an EchoError (a code and a namespace) or the adapter's
 //   SqlError (a SQLSTATE).
 //
 // Grants (#3015 creates the roles; nothing here grants):
@@ -82,18 +85,30 @@
 //   reported lost after 60 s unless a newer row of its key matches first.
 //   Before paging, compare each lost row with Mongo's current hash of the
 //   group (the same hash()) and page only when they differ; that also
-//   settles the second row of a no-op retry, which the match rule leaves;
+//   settles the second row of a no-op retry, which the match rule leaves.
+//   The recheck needs the row's doc_id, which no report carries: it reads it
+//   by write_seq in the scan's transaction (bridge_rw holds SELECT) and keeps
+//   it in memory;
 // - findLost inside a transaction committed after the pager accepts the
 //   page (above);
 // - pages and logs carry the namespace, the group and counts only. A
-//   report's docId is for that recheck against Mongo, never for a page or a
-//   log line (plan §8.2 keeps HMAC(_id), not the _id, in stray_writes);
+//   report's docRef is for joining with the stray-write record (plan §8.2
+//   stores HMAC(_id) in sync.stray_writes) and for on-call lookup, never
+//   for a page or a log line;
+// - the stray-write detector (V5) names its document by the same docRef,
+//   so a lost write and a stray write of one document carry one reference.
+//   Its doc_id is the text the capture trigger enqueues, the parent row's
+//   key column (MirrorSpec.idColumn) as text: for a forward event, that
+//   column's cell in toPg(model, documentKey).parent, never an HMAC of the
+//   documentKey bytes;
 // - a dead-man alert when sync.mirror_writes_take_lost has not run for N
 //   minutes, since the purge keeps unreported rows until it does, or else
 //   the retention exception recorded in ADR-0002.
 
+import { createHmac, createSecretKey, type KeyObject } from "node:crypto";
+
 import type { SqlClient, SqlQueryable } from "../../sql/client.ts";
-import { checkKey, EchoError, PATHS_HASH_BYTES, type EchoKey } from "./paths-hash.ts";
+import { checkKey, EchoError, MIN_KEY_BYTES, PATHS_HASH_BYTES, type EchoKey } from "./paths-hash.ts";
 
 /** The DDL, one statement per entry, in order, every one idempotent. Nothing has been installed anywhere yet. */
 const MIRROR_WRITES_STATEMENTS: readonly string[] = [
@@ -192,13 +207,53 @@ export interface EchoMatch {
 }
 
 /**
- * A row still unechoed 60 s after it was written: no hash, no value. Its
- * docId is for the recheck against Mongo's current hash only; a page or a
- * log line carries the namespace, the group and counts, never the docId.
+ * A row still unechoed 60 s after it was written: no hash, no value, and no
+ * doc_id. Its docRef may be stored (plan §8.2) but never paged or logged: a
+ * page or a log line carries the namespace, the group and counts only.
  */
-export interface LostWrite extends EchoKey {
+export interface LostWrite {
+  readonly ns: string;
+  readonly group: string;
+  /** The document, as its keyed reference (DocRefHasher.ref): 64 hex digits. */
+  readonly docRef: string;
   readonly writeSeq: bigint;
   readonly writtenAt: Date;
+}
+
+/** Names a document without its key: what a report or a stored stray-write row carries, never a page or a log line. */
+export interface DocRefHasher {
+  /** HMAC-SHA-256 of the namespace and the doc_id under the hasher's key, as 64 lower-case hex digits. */
+  ref(ns: string, docId: string): string;
+}
+
+/** Bound into every reference, so it never equals a paths hash or another MAC made with the same key. */
+const DOC_REF_DOMAIN = "gogocash/sync-bridge/mirror_writes/doc_ref/v1";
+const UTF8 = new TextEncoder();
+
+/**
+ * A DocRefHasher holding `key`, at least 32 bytes, copied now. The key is
+ * injected, as the paths hasher's is (its custody is founder item
+ * 3016-FD-KEYS); nothing here generates, stores or logs one. Throws EchoError
+ * key-invalid.
+ */
+export function createDocRefHasher(key: Uint8Array): DocRefHasher {
+  if (!(key instanceof Uint8Array) || key.length < MIN_KEY_BYTES) throw new EchoError("key-invalid");
+  // A KeyObject holds its own copy of the bytes.
+  const secret: KeyObject = createSecretKey(key);
+  return {
+    ref(ns, docId) {
+      const mac = createHmac("sha256", secret);
+      // Length-prefixed, so no two (namespace, doc_id) pairs encode the same bytes.
+      for (const part of [DOC_REF_DOMAIN, ns, docId]) {
+        const bytes = UTF8.encode(part);
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(bytes.length);
+        mac.update(length);
+        mac.update(bytes);
+      }
+      return mac.digest("hex");
+    },
+  };
 }
 
 const DEFAULT_LOST_LIMIT = 1_000;
@@ -278,8 +333,9 @@ interface LostRow extends Record<string, unknown> {
 /**
  * The rows unechoed 60 s or more and not reported before, oldest first, at
  * most `limit` (default 1_000, at most 10_000); each is marked lost and
- * returned at most once. Needs EXECUTE on
- * sync.mirror_writes_take_lost(integer).
+ * returned at most once, its document named by `refs`. Needs EXECUTE on
+ * sync.mirror_writes_take_lost(integer). A bad limit (limit-invalid) or no
+ * hasher (key-invalid) is refused before any statement runs.
  *
  * Run it inside a transaction and commit only after the pager has accepted
  * the page, so a failed page rolls back and the rows are reported again. On
@@ -287,17 +343,23 @@ interface LostRow extends Record<string, unknown> {
  * The rows stay locked until the transaction ends, so a late matchEcho on
  * one of them waits until then.
  */
-export async function findLost(q: SqlQueryable, options: { readonly limit?: number } = {}): Promise<LostWrite[]> {
+export async function findLost(
+  q: SqlQueryable,
+  refs: DocRefHasher,
+  options: { readonly limit?: number } = {},
+): Promise<LostWrite[]> {
   const { limit = DEFAULT_LOST_LIMIT } = options;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LOST_LIMIT) throw new EchoError("limit-invalid");
+  // Checked before the scan, which marks the rows it returns: a throw after it loses them on the pool.
+  if (typeof (refs as Partial<DocRefHasher> | null | undefined)?.ref !== "function") throw new EchoError("key-invalid");
   const { rows } = await q.query<LostRow>(
     "SELECT ns, doc_id, field_group, write_seq, written_ms FROM sync.mirror_writes_take_lost($1::int4)",
     [limit],
   );
   return rows.map((row) => ({
     ns: row.ns,
-    docId: row.doc_id,
     group: row.field_group,
+    docRef: refs.ref(row.ns, row.doc_id),
     writeSeq: row.write_seq,
     writtenAt: new Date(Number(row.written_ms)),
   }));

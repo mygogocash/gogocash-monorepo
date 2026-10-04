@@ -373,6 +373,47 @@ function trailing(doc: Uint8Array, name: string, value: unknown): Uint8Array {
   return new Uint8Array(BSON.serialize(fields));
 }
 
+/** `doc` with a second `name` element at the end: Mongo stores a repeated name; D1 keeps the repeat in _extra_bson. */
+function repeated(doc: Uint8Array, name: string, value: unknown): Uint8Array {
+  const element = BSON.serialize({ [name]: value }).subarray(4, -1);
+  const out = new Uint8Array(doc.length + element.length);
+  out.set(doc.subarray(0, -1));
+  out.set(element, doc.length - 1);
+  new DataView(out.buffer).setInt32(0, out.length, true);
+  return out;
+}
+
+/**
+ * The cart's codec columns (the D2 codec's -0 flag beside the tagged
+ * subtotal, and the envelope), present since #3026; ADD COLUMN IF NOT EXISTS
+ * keeps a pre-#3026 table working. The split spec V1 builds from the live
+ * columns, and the same spec with every codec column left out.
+ */
+async function cartCodecSpecs(sql: SqlClient): Promise<{ listed: MirrorSpec; unlisted: MirrorSpec }> {
+  await sql.query(
+    `ALTER TABLE ${CART} ADD COLUMN IF NOT EXISTS subtotal_amount_neg_zero boolean,
+       ADD COLUMN IF NOT EXISTS _extra_bson bytea`,
+  );
+  const listed = cartSpec((await readTableColumns(sql, CART_SCHEMA, [CART_TABLE])).get(CART_TABLE)!);
+  const codec = (column: string) => column === "_extra_bson" || /(_neg_zero|__subtype)$/.test(column);
+  assert.deepEqual(
+    listed.groups.map((group) => [group.name, group.columns.filter(codec)]),
+    [["core", ["_extra_bson"]], ["status", []], ["totals", ["subtotal_amount_neg_zero"]], ["items", []]],
+  );
+  const groups = listed.groups.map((group) => ({ ...group, columns: group.columns.filter((c) => !codec(c)) }));
+  return { listed, unlisted: { ...listed, groups } };
+}
+
+/** The cart's codec cells as stored: the -0 flag, and the envelope's hex. */
+async function cartCodecOf(sql: SqlQueryable, idHex: string) {
+  const { rows } = await sql.query<{ neg_zero: boolean | null; envelope: string | null }>(
+    `SELECT subtotal_amount_neg_zero AS neg_zero, encode(_extra_bson, 'hex') AS envelope
+     FROM ${CART} WHERE id = $1::text`,
+    [idHex],
+  );
+  return { negZero: rows[0]!.neg_zero, envelope: rows[0]!.envelope };
+}
+
 /** What a sink event says, without the key and token bytes. */
 const summary = (event: OwnedEvent) => ({ op: event.op, paths: [...event.paths], groups: [...event.groups] });
 
@@ -874,6 +915,30 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.deepEqual(await outboxOf(sql), []);
   });
 
+  withDb("a Mongo-owned field's value that D1 keeps in the PG-owned extras halts instead of being withheld with them", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
+    await setOwner(sql, "core", "pg");
+    const before = await cartText(sql, ID_A);
+    // status is Mongo's. As an int32 it fails its string slot, so D1 keeps it in
+    // _extra_ejson; a repeat of it goes to the envelope. Both are core's, which
+    // the write leaves as stored, so Postgres would lose Mongo's status.
+    const irregular = trailing(cartDoc(ID_A), "status", new Int32(5));
+    for (const doc of [irregular, repeated(cartDoc(ID_A), "status", "repeat")]) {
+      await assert.rejects(
+        applier.apply(groupOf(ct(20), 2, [upsertOf(CART_NS, ID_A, doc)])),
+        isHalt("field-in-withheld-extras", CART_NS),
+      );
+      assert.equal(await cartText(sql, ID_A), before);
+    }
+    // An undeclared field in the extras is core's: withheld, and Mongo's status applies.
+    const undeclared = trailing(cartDoc(ID_A, { status: "paid" }), "note", "withheld");
+    await applier.apply(groupOf(ct(20), 2, [upsertOf(CART_NS, ID_A, undeclared)]));
+    assert.equal((await cartOf(sql, ID_A))?.status, "paid");
+    assert.doesNotMatch((await cartText(sql, ID_A)) ?? "", /note/);
+    assert.deepEqual(await outboxOf(sql), []);
+  });
+
   withDb("the sink runs in the group's transaction: a halt rolls its rows back and a re-delivered group adds none", async (sql, spec) => {
     await setOwner(sql, "status", "pg");
     let fail = true;
@@ -960,6 +1025,104 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     );
     assert.throws(build({ ...spec, groups: groups((_, columns) => columns.filter((column) => column !== "currency")) }), isHalt("ownership-spec-column-unassigned", CART_NS));
     assert.throws(() => createApplier({ sql, registry, ownership: { mirrors: [spec, spec] } }), isHalt("ownership-spec-duplicate", CART_NS));
+  });
+
+  withDb("a codec column listed apart from its field's group, or _extra_bson apart from the extras, is refused when the applier is built", async (sql, spec) => {
+    const registry = ownershipRegistry();
+    const build = (mirror: MirrorSpec) => () => createApplier({ sql, registry, ownership: { mirrors: [mirror] } });
+    /** The spec with `column` listed in `group` only, or in no group. */
+    const listing = (column: string, group: string | null): MirrorSpec => ({
+      ...spec,
+      groups: spec.groups.map((g) => {
+        const columns = g.columns.filter((c) => c !== column);
+        return { ...g, columns: g.name === group ? [...columns, column] : columns };
+      }),
+    });
+    // Forward apply would write totals' -0 flag beside Postgres's subtotal,
+    // or the envelope (key order, irregular extras) from a group the extras
+    // are not in.
+    assert.throws(build(listing("subtotal_amount_neg_zero", "core")), isHalt("ownership-spec-field-split", CART_NS));
+    assert.throws(build(listing("subtotal_amount__t_neg_zero", "status")), isHalt("ownership-spec-field-split", CART_NS));
+    assert.throws(build(listing("_extra_bson", "status")), isHalt("ownership-spec-extras", CART_NS));
+    // Listed with their own groups, or not at all, they are accepted.
+    build(listing("subtotal_amount_neg_zero", "totals"))();
+    build(listing("subtotal_amount_neg_zero", null))();
+    build(listing("_extra_bson", "core"))();
+    build(listing("_extra_bson", null))();
+  });
+
+  withDb("a codec cell follows its field's group, listed or not: a withheld one is left as stored and an owned one is written", async (sql) => {
+    const specs = await cartCodecSpecs(sql);
+    let n = 0;
+    const apply = (applier: Applier, idHex: string, doc: Uint8Array) => {
+      n += 1;
+      return applier.apply(groupOf(ct(n * 10), n, [upsertOf(CART_NS, idHex, doc)]));
+    };
+    for (const [id, mirror] of [[ID_A, specs.unlisted], [ID_B, specs.listed]] as const) {
+      await sql.query("DELETE FROM sync.ownership");
+      const applier = owned(sql, mirror);
+      await apply(applier, id, cartDoc(id, { subtotal: 300 }));
+
+      // Totals is PG-owned: Mongo's -0 neither halts nor sets the flag beside Postgres's subtotal.
+      await setOwner(sql, "totals", "pg");
+      await apply(applier, id, cartDoc(id, { subtotal: new Double(-0), currency: "USD" }));
+      assert.deepEqual([(await cartOf(sql, id))?.subtotal, (await cartOf(sql, id))?.currency], ["300", "USD"]);
+      assert.deepEqual(await cartCodecOf(sql, id), { negZero: null, envelope: null });
+
+      // Totals and core are Mongo's: the flag and the envelope a field order needs are written.
+      await setOwner(sql, "totals", "mongo");
+      await setOwner(sql, "status", "pg");
+      await apply(applier, id, trailing(cartDoc(id, { subtotal: new Double(-0) }), "currency", "EUR"));
+      const written = await cartCodecOf(sql, id);
+      assert.equal((await cartOf(sql, id))?.subtotal, "0");
+      assert.equal(written.negZero, true);
+      assert.ok(written.envelope !== null);
+
+      // Core, the extras' group, is PG-owned: another field order leaves the stored envelope.
+      await setOwner(sql, "core", "pg");
+      await apply(applier, id, trailing(cartDoc(id, { subtotal: 7 }), "__v", new Int32(0)));
+      assert.deepEqual([(await cartOf(sql, id))?.subtotal, (await cartOf(sql, id))?.currency], ["7", "EUR"]);
+      assert.equal((await cartCodecOf(sql, id)).envelope, written.envelope);
+    }
+  });
+
+  withDb("a PG-owned field's repeat that D1 keeps in _extra_bson halts instead of reaching the owned envelope", async (sql) => {
+    const specs = await cartCodecSpecs(sql);
+    let n = 0;
+    const apply = (applier: Applier, idHex: string, doc: Uint8Array) => {
+      n += 1;
+      return applier.apply(groupOf(ct(n * 10), n, [upsertOf(CART_NS, idHex, doc)]));
+    };
+    for (const [id, mirror] of [[ID_A, specs.unlisted], [ID_B, specs.listed]] as const) {
+      await sql.query("DELETE FROM sync.ownership");
+      const applier = owned(sql, mirror);
+      await apply(applier, id, cartDoc(id));
+      await setOwner(sql, "status", "pg");
+      const before = await cartText(sql, id);
+      await assert.rejects(
+        apply(applier, id, repeated(cartDoc(id, { currency: "USD" }), "status", "repeat")),
+        isHalt("owned-field-in-extras", CART_NS),
+      );
+      assert.equal(await cartText(sql, id), before);
+      // A repeated undeclared field is core's, and applies.
+      await apply(applier, id, repeated(trailing(cartDoc(id), "note", "first"), "note", "second"));
+      assert.ok((await cartCodecOf(sql, id)).envelope !== null);
+    }
+  });
+
+  withDb("the sink compares a withheld field's listed -0 flag: Mongo's 0 turned -0 is a change", async (sql) => {
+    const { listed } = await cartCodecSpecs(sql);
+    const { sink, events } = memorySink();
+    const applier = owned(sql, listed, { sink });
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A, { subtotal: new Double(0) })]));
+    await setOwner(sql, "totals", "pg");
+    await applier.apply(groupOf(ct(20), 2, [cartUpsert(ID_A, { subtotal: new Double(0) })]));
+    await applier.apply(groupOf(ct(30), 3, [cartUpsert(ID_A, { subtotal: new Double(-0) })]));
+    assert.deepEqual(events.map(summary), [
+      { op: null, paths: [], groups: [] },
+      { op: null, paths: ["subtotal_amount"], groups: ["totals"] },
+    ]);
+    assert.deepEqual(await cartCodecOf(sql, ID_A), { negZero: null, envelope: null });
   });
 }
 

@@ -19,10 +19,12 @@ import { BSON, ObjectId } from "mongodb";
 import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import {
   applyMirrorWritesSchema,
+  createDocRefHasher,
   findLost,
   matchEcho,
   purge,
   recordIntent,
+  type DocRefHasher,
   type WriteIntent,
 } from "../../src/reverse/echo/ledger.ts";
 import { createPathsHasher, EchoError, type EchoTarget } from "../../src/reverse/echo/paths-hash.ts";
@@ -46,6 +48,8 @@ export type MakeEchoSql = () => Promise<EchoHarness>;
 export const PLANTED = "synthetic-planted-value@example.invalid";
 /** A synthetic HMAC key: 32 bytes, never a real one. */
 export const SYNTHETIC_KEY = new Uint8Array(32).fill(0x5a);
+/** Lost-write reports name their documents through it. */
+const refs = createDocRefHasher(SYNTHETIC_KEY);
 
 const ID_D = "65d0000000000000000000d4";
 const MINUTE = 60;
@@ -212,7 +216,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       // Nothing unmatched: well past 60 s, the scan finds no lost write.
       await age(sql, v1, 2 * MINUTE);
       await age(sql, v1 + 1n, 2 * MINUTE);
-      assert.deepEqual(await findLost(sql), []);
+      assert.deepEqual(await findLost(sql, refs), []);
     });
   });
 
@@ -263,7 +267,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
 
       await age(sql, retry, 61);
       assert.deepEqual(
-        (await findLost(sql)).map((row) => row.writeSeq),
+        (await findLost(sql, refs)).map((row) => row.writeSeq),
         [retry],
       );
     });
@@ -323,8 +327,8 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       // document's unechoed write is lost.
       for (const row of await ledger(sql)) await age(sql, row.write_seq, 2 * MINUTE);
       assert.deepEqual(
-        (await findLost(sql)).map((row) => row.docId),
-        [ID_B],
+        (await findLost(sql, refs)).map((row) => row.docRef),
+        [refs.ref(ACCOUNTS_NS, ID_B)],
       );
     });
   });
@@ -374,38 +378,47 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       assert.equal((await matchEcho(sql, intent(ID_C, h(3)))).matched, true);
       await age(sql, done, 61);
 
-      const found = await findLost(sql);
+      const found = await findLost(sql, refs);
       assert.equal(found.length, 1);
       const [only] = found;
-      assert.deepEqual(Object.keys(only!).sort(), ["docId", "group", "ns", "writeSeq", "writtenAt"]);
-      assert.deepEqual([only!.ns, only!.docId, only!.group, only!.writeSeq], [ACCOUNTS_NS, ID_B, "profile", lost]);
+      assert.deepEqual(Object.keys(only!).sort(), ["docRef", "group", "ns", "writeSeq", "writtenAt"]);
+      assert.deepEqual(
+        [only!.ns, only!.docRef, only!.group, only!.writeSeq],
+        [ACCOUNTS_NS, refs.ref(ACCOUNTS_NS, ID_B), "profile", lost],
+      );
       assert.ok(only!.writtenAt instanceof Date);
       assert.ok(Math.abs(Date.now() - only!.writtenAt.getTime() - 61_000) < 30_000);
-      assert.deepEqual(await findLost(sql), [], "a lost write is reported once");
+      assert.deepEqual(await findLost(sql, refs), [], "a lost write is reported once");
 
       await age(sql, young, 61);
       assert.deepEqual(
-        (await findLost(sql)).map((row) => row.writeSeq),
+        (await findLost(sql, refs)).map((row) => row.writeSeq),
         [young],
       );
-      assert.deepEqual(await findLost(sql), []);
+      assert.deepEqual(await findLost(sql, refs), []);
 
       // The echo arrives late, inside 10 minutes: it still matches.
       assert.deepEqual(await matchEcho(sql, intent(ID_B, h(2))), { matched: true, marked: 1 });
 
       for (const docId of [ID_A, ID_B, ID_C]) await age(sql, await record(sql, docId, h(7)), 2 * MINUTE);
-      assert.equal((await findLost(sql, { limit: 2 })).length, 2);
-      assert.equal((await findLost(sql, { limit: 2 })).length, 1);
-      assert.deepEqual(await findLost(sql, { limit: 2 }), []);
-      for (const limit of [0, -1, 1.5, 10_001, Number.NaN]) await rejectsEcho(findLost(sql, { limit }), "limit-invalid");
+      assert.equal((await findLost(sql, refs, { limit: 2 })).length, 2);
+      assert.equal((await findLost(sql, refs, { limit: 2 })).length, 1);
+      assert.deepEqual(await findLost(sql, refs, { limit: 2 }), []);
+      for (const limit of [0, -1, 1.5, 10_001, Number.NaN]) {
+        await rejectsEcho(findLost(sql, refs, { limit }), "limit-invalid");
+      }
 
       // A scan whose transaction rolls back (its page failed) reports its rows again.
       const retried = await record(sql, ID_A, h(6), "core");
       await age(sql, retried, 61);
+      // No hasher is refused before the scan marks a row: the next scan still reports it.
+      for (const missing of [undefined, null, {}, { ref: "not a function" }]) {
+        await rejectsEcho(findLost(sql, missing as unknown as DocRefHasher), "key-invalid");
+      }
       await assert.rejects(
         sql.transaction(async (tx) => {
           assert.deepEqual(
-            (await findLost(tx)).map((row) => row.writeSeq),
+            (await findLost(tx, refs)).map((row) => row.writeSeq),
             [retried],
           );
           throw new Error("synthetic page failure");
@@ -413,7 +426,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
         /synthetic page failure/,
       );
       assert.deepEqual(
-        (await findLost(sql)).map((row) => row.writeSeq),
+        (await findLost(sql, refs)).map((row) => row.writeSeq),
         [retried],
       );
 
@@ -423,7 +436,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       const taken = await sql.transaction(async (tx) => {
         await age(tx, at59, 59);
         await age(tx, at60, 60);
-        return (await findLost(tx)).map((row) => row.writeSeq);
+        return (await findLost(tx, refs)).map((row) => row.writeSeq);
       });
       assert.deepEqual(taken, [at60]);
     });
@@ -442,7 +455,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       await age(sql, await record(sql, ID_A, h(5), "core"), 59 * MINUTE);
       // Unechoed and older than 1 h, once reported: purged.
       await age(sql, await record(sql, ID_B, h(6), "core"), 61 * MINUTE);
-      assert.equal((await findLost(sql)).length, 4);
+      assert.equal((await findLost(sql, refs)).length, 4);
       // Echoed long ago: purged.
       const oldEchoed = await record(sql, ID_C, h(7), "core");
       assert.equal((await matchEcho(sql, intent(ID_C, h(7), "core"))).matched, true);
@@ -465,7 +478,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       );
       assert.equal(await purge(sql), 0);
       assert.deepEqual(
-        (await findLost(sql)).map((row) => row.writeSeq),
+        (await findLost(sql, refs)).map((row) => row.writeSeq),
         [unreported],
       );
       assert.equal(await purge(sql), 1);
@@ -492,9 +505,16 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
 
       const unechoed = await record(sql, ID_B, hasher.hash({ ...target, docId: ID_B }, { kind: "op", op: { ...op, key: ID_B } }));
       await age(sql, unechoed, 61);
-      const report = await findLost(sql);
+      const report = await findLost(sql, refs);
       assert.equal(report.length, 1);
-      assertNoPlanted(JSON.stringify(report, (_key, value: unknown) => (typeof value === "bigint" ? String(value) : value)), "report");
+      const shown = JSON.stringify(report, (_key, value: unknown) =>
+        typeof value === "bigint" ? String(value) : value,
+      );
+      assertNoPlanted(shown, "report");
+      // A report names its document by a keyed reference, never by its key (plan §8.2 keeps HMAC(_id)).
+      assert.ok(!shown.includes(ID_B), "a report carries no doc_id");
+      assert.deepEqual(Object.keys(report[0]!).sort(), ["docRef", "group", "ns", "writeSeq", "writtenAt"]);
+      assert.equal(report[0]!.docRef, refs.ref(ACCOUNTS_NS, ID_B));
 
       // Refusals before any statement, and a CHECK refusal from the server, carry no value.
       const before = (await ledger(sql)).length;
@@ -596,12 +616,12 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       await asRole(sql, roles.reverse, () => rejectsSql(sql.query("UPDATE sync.mirror_writes SET echoed_at = now()"), "42501"));
       await asRole(sql, roles.reverse, () => rejectsSql(sql.query("DELETE FROM sync.mirror_writes"), "42501"));
       await asRole(sql, roles.reverse, () => rejectsSql(matchEcho(sql, intent(ID_A, h(1))), "42501"));
-      await asRole(sql, roles.reverse, () => rejectsSql(findLost(sql), "42501"));
+      await asRole(sql, roles.reverse, () => rejectsSql(findLost(sql, refs), "42501"));
       await asRole(sql, roles.reverse, () => rejectsSql(purge(sql), "42501"));
 
       assert.deepEqual(await asRole(sql, roles.forward, () => matchEcho(sql, intent(ID_A, h(1)))), { matched: true, marked: 1 });
       await age(sql, (await ledger(sql))[1]!.write_seq, 61);
-      assert.equal((await asRole(sql, roles.forward, () => findLost(sql))).length, 1);
+      assert.equal((await asRole(sql, roles.forward, () => findLost(sql, refs))).length, 1);
       assert.equal(await asRole(sql, roles.forward, () => purge(sql)), 1);
       await asRole(sql, roles.forward, () => rejectsSql(recordIntent(sql, [intent(ID_C, h(3))]), "42501"));
       await asRole(sql, roles.forward, () => rejectsSql(sql.query("DELETE FROM sync.mirror_writes"), "42501"));
