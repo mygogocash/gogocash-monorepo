@@ -463,17 +463,50 @@ printed to stderr and, when `SYNC_BRIDGE_PAGE_URL` is set, also posted there.
 | `image-rebuilt`   | A committed group rebuilt a post-image in a namespace: at most once per namespace per hour, the stderr line counting the groups since the last page. Sent without waiting, so paging never adds to apply lag. |
 | `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code).                                   |
 | `margin-low`      | `clear-halt`'s check found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`). |
+| `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. Expect it every 5 minutes for the whole initial catch-up, and after a restart or redeploy that leaves a backlog over 15 s. It stops within about 5 minutes of the catch-up ending (the `lag:` line shows the stream 0 s behind), once the slow groups have left the window. |
 
 A run that refuses an already `HALTED` or `RESEED_REQUIRED` store at start
 sends nothing: the run that marked it already paged.
 
 The dead-man (`SYNC_BRIDGE_DEADMAN_URL`) is pinged only when the bridge is
-healthy: after a committed group, or after a batch that closed no group while
-nothing is pending (idle and healthy). Pings are limited to one per 60 s. The
-heartbeat is stopped before any mark, when the stream ends, and on every exit,
-and it never pings after a halt, so a halted, stalled or killed bridge goes
-silent and the provider pages. The other plan §7.5 conditions (outbox and
-derive lag) belong to services that do not exist yet.
+healthy and caught up (plan §7.5, runbook section 8; `src/ops/lag.ts`):
+
+- **When.** After a committed group, or after a batch that closed no group
+  while nothing is pending (idle).
+- **Caught up.** Only while the high-water clusterTime is within 60 s of
+  Mongo's operationTime, and the batch the check runs in arrived at most
+  60 s ago, so no closed group has waited longer than that to commit.
+  operationTime is the newest one the stream's aggregate and getMore replies
+  reported; once no reply has carried one for more than 60 s, it counts as
+  unknown. The high-water clusterTime is the last committed group's
+  maxClusterTime or, on an idle batch, the clusterTime its
+  postBatchResumeToken encodes. Either one unknown is not caught up.
+- **Catch-up.** During a catch-up, or on a source that reports neither
+  value, the dead-man stays silent and its provider pages; arm that paging
+  once lag first reaches 0 (runbook section 8). `lag-high` is not held back
+  meanwhile: with `SYNC_BRIDGE_PAGE_URL` set it pages every 5 minutes until
+  the catch-up is over (see its row). Keep the URL set anyway, because
+  `halt` and `reseed-required` page through it too.
+- **Rate.** Pings are limited to one per 60 s.
+- **Stop.** The heartbeat is stopped before any mark, when the stream ends,
+  and on every exit, and it never pings after a halt, so a halted, stalled,
+  killed or lagging bridge goes silent and the provider pages.
+
+The other two plan §7.5 conditions are left to the services that measure
+them: the outbox lag (the oldest `mirror_outbox` row under 60 s) to the
+reverse mirror, #3016, and the derive lag to #3019.
+
+**Lag metrics.** Each committed group adds its apply lag (commit time minus
+its maxClusterTime) to a rolling 5-minute histogram of fixed buckets, kept in
+10 s slots. A clusterTime counts whole seconds, so a sample can read up to
+1 s high, and a bridge clock ahead of Mongo's adds its skew. One bucket
+bound is exactly 15 s, so whether the p99 (nearest rank) exceeds it is
+exact. Every 5 minutes `run` prints one stdout line with the groups
+committed in the window, the p50 and p99 buckets and how many seconds the
+stream is behind operationTime, for example `lag: 412 groups committed in
+the last 5 min, apply lag p50 at most 250 ms and p99 at most 2 s; the stream
+is 0 s behind operationTime`. The histogram and the last page outlive a
+re-taken lock; the stream position does not. Durations and counts only.
 
 ## Missing post-images
 
@@ -554,8 +587,10 @@ npm run test -w @gogocash/sync-bridge
 npm run typecheck -w @gogocash/sync-bridge
 
 # rs0: against a throwaway local mongod 8.0.28 replica set, including the
-# empty-oplog fallback, a real clear-halt probe and the §7.3 Timestamp(1,1)
-# drill through main() with the real ports and PGlite.
+# empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
+# drill and the dead-man's lag gate on a backlog over 60 s old (it waits
+# about a minute on the server's clock) through main() with the real ports
+# and PGlite.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked):

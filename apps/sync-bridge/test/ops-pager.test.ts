@@ -12,7 +12,7 @@ const SECRET_PARTS = ["hook-user", "Sentinel-Pa55word", "sentinel-host", "SENTIN
 /** The URL a page is sent to: the username and password travel as Basic authorization instead. */
 const REQUEST_URL = "https://sentinel-host.example.invalid/hooks/SENTINEL-TOKEN-9f1c?key=SENTINEL-QUERY";
 const AT = new Date("2026-10-03T01:02:03.004Z");
-const KINDS: readonly AlertKind[] = ["halt", "reseed-required", "route-c-stale", "image-rebuilt", "halt-cleared", "margin-low"];
+const KINDS: readonly AlertKind[] = ["halt", "reseed-required", "route-c-stale", "image-rebuilt", "halt-cleared", "margin-low", "lag-high"];
 
 function assertValueFree(text: string, label: string): void {
   for (const part of SECRET_PARTS) assert.equal(text.includes(part), false, `${label} leaks a credential part`);
