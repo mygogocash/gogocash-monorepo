@@ -25,7 +25,9 @@ import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
 import {
   assertCashbackAllowedAnswered,
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_UNANSWERED,
+  cashbackAllowedAnswerToSave,
 } from '../offer/cashback-allowed';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
@@ -285,6 +287,29 @@ describe('SanitisedExceptionFilter', () => {
       code: CASHBACK_ALLOWED_UNANSWERED,
       message:
         'Answer "Partner allows cashback" (Yes or No) before this programme can be approved or switched on.',
+      timestamp: expect.any(String),
+      path: '/admin/offer/abc/approve',
+    });
+  });
+
+  // #3112 review M1: approve refuses to change a stored answer and points the
+  // admin to the brand page. Only the code and message pass.
+  it('given a go-live write with a different answer than the stored one > then surfaces only its code and message', () => {
+    let refusal: unknown;
+    try {
+      cashbackAllowedAnswerToSave(false, true);
+    } catch (error) {
+      refusal = error;
+    }
+
+    const { status, body } = invoke(refusal, '/admin/offer/abc/approve');
+
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: CASHBACK_ALLOWED_ALREADY_ANSWERED,
+      message:
+        'Change "Partner allows cashback" on the brand page. Approving or attaching cannot change an answer that is already saved.',
       timestamp: expect.any(String),
       path: '/admin/offer/abc/approve',
     });

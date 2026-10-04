@@ -162,7 +162,11 @@ import {
 } from 'src/offer/safe-tracking-link';
 import { checkShopNowUrl } from 'src/affiliate/shop-now-url';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
-import { assertCashbackAllowedAnswered } from 'src/offer/cashback-allowed';
+import {
+  assertCashbackAllowedAnswered,
+  cashbackAllowedAlreadyAnsweredConflict,
+  cashbackAllowedAnswerToSave,
+} from 'src/offer/cashback-allowed';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import {
   bestPercentFromPartnerRates,
@@ -3533,7 +3537,10 @@ export class AdminService {
    * rejection reason so an un-reject / re-approve cycle leaves a clean record.
    *
    * #3112: approval needs "Partner allows cashback" answered, either already
-   * on the row or sent with this approval (saved in the same write).
+   * on the row or sent with this approval (saved in the same write). A sent
+   * answer is saved only while the row is unanswered; a different stored
+   * Yes/No answers 409 and nothing is written, because changing it is a brand
+   * page (Super Admin) edit, not an approver's (review M1).
    */
   async approveOffer(
     offerId: string,
@@ -3549,27 +3556,38 @@ export class AdminService {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
-    const answer =
-      typeof options.cashbackAllowed === 'boolean'
-        ? options.cashbackAllowed
-        : undefined;
+    const answer = cashbackAllowedAnswerToSave(
+      existing.cashback_allowed,
+      options.cashbackAllowed,
+    );
     assertCashbackAllowedAnswered(answer ?? existing.cashback_allowed);
-    const updated = await this.offerModel
-      .findByIdAndUpdate(
-        offerId,
-        {
-          $set: {
-            status: 'approved',
-            reviewed_by: adminId,
-            reviewed_at: new Date(),
-            ...(answer !== undefined ? { cashback_allowed: answer } : {}),
-          },
-          $unset: { rejection_reason: '' },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const update = {
+      $set: {
+        status: 'approved',
+        reviewed_by: adminId,
+        reviewed_at: new Date(),
+        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+      },
+      $unset: { rejection_reason: '' },
+    };
+    // Saving the answer matches only a row that is still unanswered (`null`
+    // also matches a missing field), so an answer stored meanwhile wins.
+    const updated =
+      answer !== undefined
+        ? await this.offerModel
+            .findOneAndUpdate(
+              { _id: offerId, cashback_allowed: null },
+              update,
+              {
+                returnDocument: 'after',
+              },
+            )
+            .exec()
+        : await this.offerModel
+            .findByIdAndUpdate(offerId, update, { returnDocument: 'after' })
+            .exec();
     if (!updated) {
+      if (answer !== undefined) throw cashbackAllowedAlreadyAnsweredConflict();
       throw new HttpException('Offer not found', 404);
     }
     await this.adminActivity.append({

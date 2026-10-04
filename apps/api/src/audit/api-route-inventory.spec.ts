@@ -651,7 +651,10 @@ describe('API route inventory', () => {
     //   optional `cashback_allowed` boolean), PATCH /admin/update-offer/{id}
     //   when it switches a link on (also takes `cashback_allowed`), POST
     //   /brand/{id}/integrations and PATCH /brand/{id}/integrations/
-    //   {integrationId}. Same guards and roles. No count moves.
+    //   {integrationId}. Same guards and roles. No count moves. Approve and
+    //   POST /brand/{id}/integrations (managed attach, also an optional
+    //   `cashback_allowed`) save the answer only while none is stored, and
+    //   answer 409 CASHBACK_ALLOWED_ALREADY_ANSWERED for a different one.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).

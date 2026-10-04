@@ -2,7 +2,9 @@ import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import { ConflictException } from '@nestjs/common';
 import {
   assertCashbackAllowedAnswered,
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_CLAUSE,
+  cashbackAllowedAnswerToSave,
   CASHBACK_ALLOWED_UNANSWERED,
   isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
@@ -83,6 +85,46 @@ describe('cashback_allowed guard (#2874)', () => {
     expect(() => assertCashbackAllowedAnswered(true)).not.toThrow();
     expect(() => assertCashbackAllowedAnswered(false)).not.toThrow();
   });
+
+  // #3112 review M1: approve and attach may record the answer only while
+  // none is stored. Changing a stored Yes/No is a brand page edit.
+  it.each([
+    [true, null, true],
+    [false, null, false],
+    [true, undefined, true],
+    [true, true, undefined],
+    [false, false, undefined],
+    [undefined, null, undefined],
+    [undefined, false, undefined],
+    ['true', null, undefined],
+  ])(
+    'given the answer %p sent and %p stored > then it saves %p',
+    (sent, stored, saved) => {
+      expect(cashbackAllowedAnswerToSave(stored, sent)).toBe(saved);
+    },
+  );
+
+  it.each([
+    [true, false],
+    [false, true],
+  ])(
+    'given the answer %p sent and a different %p stored > then it refuses with 409 and points to the brand page',
+    (sent, stored) => {
+      let thrown: unknown;
+      try {
+        cashbackAllowedAnswerToSave(stored, sent);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConflictException);
+      expect((thrown as ConflictException).getResponse()).toEqual({
+        statusCode: 409,
+        code: CASHBACK_ALLOWED_ALREADY_ANSWERED,
+        message:
+          'Change "Partner allows cashback" on the brand page. Approving or attaching cannot change an answer that is already saved.',
+      });
+    },
+  );
 
   it('keeps a disallowed link out of the multi-link auto-pick groups', () => {
     const base = {

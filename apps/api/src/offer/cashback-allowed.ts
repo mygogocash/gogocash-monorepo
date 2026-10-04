@@ -68,6 +68,46 @@ export function assertCashbackAllowedAnswered(value: unknown): void {
   });
 }
 
+/** Error code the admin reads when a go-live write sends a different answer. */
+export const CASHBACK_ALLOWED_ALREADY_ANSWERED =
+  'CASHBACK_ALLOWED_ALREADY_ANSWERED';
+
+/**
+ * #3112: the answer a go-live write (approve, managed attach) may save.
+ *
+ * Those writes can record "Partner allows cashback" only while it is
+ * unanswered (`null` or missing). Approving is an approver action, while
+ * changing a stored Yes/No is a brand page edit (Super Admin), so approve must
+ * never become a way to flip the #2874 guard, e.g. to switch a programme
+ * stored No back to Yes.
+ *
+ * Returns the answer to save, or `undefined` when there is nothing to save
+ * (no answer sent, or the same answer is already stored). Throws 409
+ * `CASHBACK_ALLOWED_ALREADY_ANSWERED` when a different Yes/No is stored.
+ * Callers that save the answer must also make the write match only a row that
+ * is still unanswered (`{ cashback_allowed: null }`), so an answer saved
+ * between their read and their write is never overwritten.
+ */
+export function cashbackAllowedAnswerToSave(
+  stored: unknown,
+  sent: unknown,
+): boolean | undefined {
+  if (!isCashbackAllowedAnswered(sent)) return undefined;
+  if (!isCashbackAllowedAnswered(stored)) return sent;
+  if (stored === sent) return undefined;
+  throw cashbackAllowedAlreadyAnsweredConflict();
+}
+
+/** The 409 for a go-live write whose answer differs from the stored one. */
+export function cashbackAllowedAlreadyAnsweredConflict(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: CASHBACK_ALLOWED_ALREADY_ANSWERED,
+    message:
+      'Change "Partner allows cashback" on the brand page. Approving or attaching cannot change an answer that is already saved.',
+  });
+}
+
 /**
  * Programmes we know the partner does not allow cashback on. The code does not
  * act on this list: the guard reads `cashback_allowed` on the row, and the

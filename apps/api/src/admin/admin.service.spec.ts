@@ -7743,27 +7743,35 @@ describe('AdminService', () => {
         },
       );
 
-      it.each([true, false])(
-        'given a null row and the answer %p in the request > then it saves the answer with the approval and logs it',
-        async (answer) => {
+      it.each([
+        [true, 'null', { cashback_allowed: null }],
+        [false, 'null', { cashback_allowed: null }],
+        [true, 'missing', {}],
+      ])(
+        'given the answer %p in the request and a stored answer that is %s > then it saves the answer with the approval, only while still unanswered, and logs it',
+        async (answer, _label, stored) => {
           const offerId = new Types.ObjectId().toString();
           offerModel.findById.mockReturnValue(
             makeQuery({
               _id: offerId,
               countries_iso: ['TH'],
               status: 'pending_review',
-              cashback_allowed: null,
+              ...stored,
             }),
           );
-          offerModel.findByIdAndUpdate.mockReturnValue(
-            makeQuery({ _id: offerId, status: 'approved' }),
-          );
+          offerModel.findOneAndUpdate = jest
+            .fn()
+            .mockReturnValue(makeQuery({ _id: offerId, status: 'approved' }));
 
           await service.approveOffer(offerId, 'admin-3', undefined, {
             cashbackAllowed: answer,
           });
 
-          const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
+          // The write matches only a row that is still unanswered (null or
+          // missing), so an answer saved meanwhile is never overwritten.
+          const [filter, update] = offerModel.findOneAndUpdate.mock.calls[0];
+          expect(filter).toEqual({ _id: offerId, cashback_allowed: null });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
           expect(update.$set).toMatchObject({
             status: 'approved',
             cashback_allowed: answer,
@@ -7776,6 +7784,109 @@ describe('AdminService', () => {
           );
         },
       );
+
+      // #3112 review M1: approve is an approver action. It may save the
+      // answer only while none is stored; changing a stored Yes/No is a
+      // brand page (superadmin) edit, so approve can never flip the #2923
+      // guard, e.g. re-enable a live programme stored No.
+      it.each([
+        [true, false],
+        [false, true],
+      ])(
+        'given the answer %p in the request and a stored answer of %p > then it refuses with 409 and writes nothing',
+        async (answer, stored) => {
+          const offerId = new Types.ObjectId().toString();
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              countries_iso: ['TH'],
+              status: 'approved',
+              disabled: false,
+              cashback_allowed: stored,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId, status: 'approved' }),
+          );
+          offerModel.findOneAndUpdate = jest
+            .fn()
+            .mockReturnValue(makeQuery({ _id: offerId, status: 'approved' }));
+
+          const failure = await service
+            .approveOffer(offerId, 'admin-1', undefined, {
+              cashbackAllowed: answer,
+            })
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getStatus()).toBe(409);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'CASHBACK_ALLOWED_ALREADY_ANSWERED',
+            message: expect.stringContaining(
+              'Change "Partner allows cashback" on the brand page',
+            ),
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.append).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([true, false])(
+        'given the stored answer %p sent again > then it approves without rewriting or logging the answer',
+        async (answer) => {
+          const offerId = new Types.ObjectId().toString();
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              countries_iso: ['TH'],
+              status: 'pending_review',
+              cashback_allowed: answer,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId, status: 'approved' }),
+          );
+
+          await service.approveOffer(offerId, 'admin-3', undefined, {
+            cashbackAllowed: answer,
+          });
+
+          const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
+          expect(update.$set.status).toBe('approved');
+          expect(update.$set).not.toHaveProperty('cashback_allowed');
+          const activity = adminActivity.append.mock.calls[0][0];
+          expect(activity.metadata).not.toHaveProperty('cashback_allowed');
+        },
+      );
+
+      it('given the row is answered between the read and the write > then it refuses with 409 and logs nothing', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            countries_iso: ['TH'],
+            status: 'pending_review',
+            cashback_allowed: null,
+          }),
+        );
+        // The guarded write matches nothing: someone saved an answer first.
+        offerModel.findOneAndUpdate = jest
+          .fn()
+          .mockReturnValue(makeQuery(null));
+
+        const failure = await service
+          .approveOffer(offerId, 'admin-1', undefined, {
+            cashbackAllowed: true,
+          })
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'CASHBACK_ALLOWED_ALREADY_ANSWERED',
+        });
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      });
 
       it('given a row already answered No > then it approves without rewriting the answer', async () => {
         const offerId = new Types.ObjectId().toString();
