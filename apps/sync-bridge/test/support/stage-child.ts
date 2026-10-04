@@ -28,6 +28,21 @@
 //   SYNC_BRIDGE_E2E_TRACE         a file every cut appends one value-free line to
 //   SYNC_BRIDGE_E2E_BATCH_SIZE    the stream's batchSize (default: the bridge's own)
 //   SYNC_BRIDGE_E2E_DEADLINE_MS   exit 14 after this long
+//   SYNC_BRIDGE_E2E_PAGE_URL      a loopback https paging webhook (./https-stub.ts):
+//                                 alerts go there through the real pager
+//                                 (src/ops/pager.ts, built by opsFromEnv)
+//   SYNC_BRIDGE_E2E_DEADMAN_URL   a loopback https dead-man: the real heartbeat
+//                                 (src/ops/deadman.ts) pings it on every beat
+//   SYNC_BRIDGE_E2E_DEADMAN_INTERVAL_MS  that heartbeat's least interval
+//                                 (default: the bridge's own 60 s)
+//   SYNC_BRIDGE_E2E_CONTRACTS_DIR the code contracts the registry reads
+//                                 (default: testRegistry()'s)
+//
+// The ops URLs use test-only names, never SYNC_BRIDGE_PAGE_URL or
+// SYNC_BRIDGE_DEADMAN_URL, so a shell that holds a real one cannot page from a
+// test, and each must name a loopback host. The child trusts the stub's test
+// CA through NODE_EXTRA_CA_CERTS; no certificate check is turned off. With a
+// dead-man URL, every heartbeat stop is traced as `heartbeat-stop <n>`.
 //
 // The pre-open check runs with a 0 s margin, because a replica set minutes
 // old holds no 24 h of oplog; everything else is the production composition.
@@ -43,11 +58,15 @@ import { MongoClient } from "mongodb";
 
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 import { compareTs } from "../../../../packages/data-model/src/archive/oplog.ts";
+import { createTransformRegistry } from "../../src/apply/transform-registry.ts";
 import type { TxnGroup } from "../../src/capture/grouper.ts";
 import { preOpenCheck } from "../../src/capture/preopen.ts";
 import { openChangeStream, type StreamBatch } from "../../src/capture/stream.ts";
 import { connectPorts } from "../../src/connect.ts";
 import { main, type Ports } from "../../src/main.ts";
+import { OpsConfigError, parseCredentialUrl } from "../../src/ops/credential-url.ts";
+import { createDeadman } from "../../src/ops/deadman.ts";
+import { opsFromEnv, type Ops } from "../../src/ops/from-env.ts";
 import type { SqlClient } from "../../src/sql/client.ts";
 import { createPgSqlClient, openPgLockSession } from "../../src/sql/pg.ts";
 import { createWriterLock, type WriterLock } from "../../src/state/writer-lock.ts";
@@ -101,6 +120,29 @@ function parseTs(text: string): OplogTs {
 const until = env.SYNC_BRIDGE_E2E_UNTIL === undefined ? null : parseTs(env.SYNC_BRIDGE_E2E_UNTIL);
 const batchSize = env.SYNC_BRIDGE_E2E_BATCH_SIZE === undefined ? undefined : Number(env.SYNC_BRIDGE_E2E_BATCH_SIZE);
 const tracePath = env.SYNC_BRIDGE_E2E_TRACE;
+const contractsDir = env.SYNC_BRIDGE_E2E_CONTRACTS_DIR;
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** A test-only ops URL, or undefined when unset; refused unless it names a loopback host. Never echoed. */
+function loopbackUrl(name: string): string | undefined {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return undefined;
+  let host: string;
+  try {
+    host = new URL(raw).hostname;
+  } catch {
+    usage(`${name} is not a URL`);
+  }
+  if (!LOOPBACK.has(host)) usage(`${name} must name a loopback host`);
+  return raw;
+}
+const pageUrl = loopbackUrl("SYNC_BRIDGE_E2E_PAGE_URL");
+const deadmanUrl = loopbackUrl("SYNC_BRIDGE_E2E_DEADMAN_URL");
+const deadmanIntervalMs = env.SYNC_BRIDGE_E2E_DEADMAN_INTERVAL_MS === undefined ? undefined : Number(env.SYNC_BRIDGE_E2E_DEADMAN_INTERVAL_MS);
+if (deadmanIntervalMs !== undefined && !(Number.isInteger(deadmanIntervalMs) && deadmanIntervalMs > 0)) {
+  usage("SYNC_BRIDGE_E2E_DEADMAN_INTERVAL_MS is not a positive integer");
+}
 
 if (env.SYNC_BRIDGE_E2E_DEADLINE_MS !== undefined) {
   setTimeout(() => {
@@ -109,12 +151,40 @@ if (env.SYNC_BRIDGE_E2E_DEADLINE_MS !== undefined) {
   }, Number(env.SYNC_BRIDGE_E2E_DEADLINE_MS)).unref();
 }
 
+// Synchronous, so a line written just before a SIGKILL is never lost.
+const trace = tracePath === undefined ? undefined : (line: string) => appendFileSync(tracePath, `${command} ${process.pid} ${line}\n`);
 const cuts = new Cuts({
   ...(options.kill === undefined ? {} : { kill: options.kill }),
   ...(options.fault === undefined ? {} : { fault: options.fault }),
-  // Synchronous, so a line written just before a SIGKILL is never lost.
-  ...(tracePath === undefined ? {} : { trace: (line: string) => appendFileSync(tracePath, `${command} ${process.pid} ${line}\n`) }),
+  ...(trace === undefined ? {} : { trace }),
 });
+
+/** Value-free lines, as bin/sync-bridge.ts reports them. */
+const report = (line: string) => {
+  process.stderr.write(`sync-bridge: ${line}\n`);
+};
+
+/**
+ * The real ops ports on the test URLs: the pager as opsFromEnv builds it, and
+ * the dead-man with the interval the test asks for (opsFromEnv's own, 60 s,
+ * when it asks for none).
+ */
+function realOps(): Ops {
+  try {
+    const ops = opsFromEnv(
+      { SYNC_BRIDGE_PAGE_URL: pageUrl, SYNC_BRIDGE_DEADMAN_URL: deadmanIntervalMs === undefined ? deadmanUrl : undefined },
+      { fetch: globalThis.fetch, now: () => new Date(), report },
+    );
+    const url = deadmanIntervalMs === undefined ? null : parseCredentialUrl(deadmanUrl, "deadman");
+    if (url === null || deadmanIntervalMs === undefined) return ops;
+    const heartbeat = createDeadman({ url, fetch: globalThis.fetch, now: () => performance.now(), minIntervalMs: deadmanIntervalMs, report });
+    return { ...ops, heartbeat };
+  } catch (error) {
+    usage(error instanceof OpsConfigError ? error.code : "the ops URLs were refused");
+  }
+}
+const ops = realOps();
+let heartbeatStops = 0;
 
 function baseTargets(): { sql: SqlClient & { end(): Promise<void> }; lock: WriterLock } {
   if (pgUrl !== undefined) {
@@ -136,7 +206,7 @@ async function connect(config: Parameters<typeof connectPorts>[0]): Promise<Brid
   const target = baseTargets();
   const sql = stagedSql(target.sql, cuts, () => command === "run");
   const real: BridgePorts = await connectPorts(config, {
-    registry: () => testRegistry(),
+    registry: () => (contractsDir === undefined ? testRegistry() : createTransformRegistry({ contractsDir })),
     targets: () => ({ mongo, sql, lock: target.lock }),
     now: () => new Date(),
   });
@@ -196,6 +266,18 @@ const code = await main<StreamBatch, TxnGroup>(bridgeArgv, {
   },
   now: () => new Date(),
   connect,
-  heartbeat: { beat: () => cuts.port("after-beat"), stop: () => undefined },
+  ...(ops.alerts === undefined ? {} : { alerts: ops.alerts }),
+  heartbeat: {
+    beat: () => {
+      ops.heartbeat?.beat();
+      cuts.port("after-beat");
+    },
+    stop: () => {
+      if (ops.heartbeat === undefined) return;
+      heartbeatStops += 1;
+      trace?.(`heartbeat-stop ${heartbeatStops}`);
+      ops.heartbeat.stop();
+    },
+  },
 });
 process.exit(cuts.killArmed ? KILL_MISSED : code);
