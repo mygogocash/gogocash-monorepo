@@ -40,6 +40,12 @@ export interface TransformRegistry {
    * with a register, the input itself without one. Throws a HaltError.
    */
   dispose(ns: string, doc: Uint8Array): Uint8Array;
+  /**
+   * True when dispose may rewrite the namespace's post-images, so raw.docs
+   * holds a disposed image rather than the source's. Optional: a registry
+   * without it is treated as disposing, which forbids a raw.docs rebuild base.
+   */
+  disposes?(ns: string): boolean;
 }
 
 export interface TransformRegistryOptions {
@@ -197,6 +203,8 @@ export function createTransformRegistry(
       resolved.set(ns, resolution);
       return resolution;
     },
+
+    disposes: () => register !== null,
 
     dispose(ns, doc) {
       if (register === null) return doc;

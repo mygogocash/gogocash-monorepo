@@ -89,8 +89,11 @@ function copy(bytes: Uint8Array, el: BsonElement): Uint8Array {
   return new Uint8Array(bytes.subarray(el.valueStart, el.valueEnd));
 }
 
-/** The raw `cursor` document of a command reply returned under `raw: true`. */
-function cursorBytes(reply: unknown): Uint8Array {
+/**
+ * The raw `cursor` document of a command reply returned under `raw: true`.
+ * Shared with the snapshot read of ./image-read.ts.
+ */
+export function cursorBytes(reply: unknown): Uint8Array {
   if (reply instanceof Uint8Array) {
     // A whole raw reply: find its top-level `cursor` document.
     const el = find(reply, elementsOf(reply), "cursor");

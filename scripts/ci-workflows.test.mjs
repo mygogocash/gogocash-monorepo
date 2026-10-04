@@ -655,7 +655,9 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
   // mongodb driver closures in package-lock.json (pg's own dependencies are
   // caret ranges), the D2 transforms (packages/data-model), the D1 DDL
   // (packages/db) and the money codec (packages/money). A PR touching any of
-  // them runs the tiers too.
+  // them runs the tiers too. So does the migration scripts' code the bridge
+  // imports: the archive-age helper (scripts/migration/lib) and the ledger
+  // checker, which the rs0 clear-halt drill runs through main().
   const w = stripComments(read(SYNC_BRIDGE_CONFORMANCE));
   const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
@@ -671,6 +673,8 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
     'packages/data-model/**',
     'packages/db/**',
     'packages/money/**',
+    'scripts/migration/lib/**',
+    'scripts/check-migration-ledger.mjs',
   ]) {
     assert.ok(paths.includes(required), `sync-bridge conformance must run on a PR touching ${required}`);
   }
@@ -3085,6 +3089,12 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   // test/pg-url-copy.test.ts pins the bridge's copy of the migration-compare
   // Postgres URL rules (#3024), so a change to that file runs it too.
   assert.match(filter[1], /- 'apps\/migration-compare\/src\/sql\/pg-url\.ts'/);
+  // The bridge imports the archive-age helper (scripts/migration/lib), its
+  // evidence test feeds the D4 exit tracker, which imports the ledger
+  // checker, so a change to any of them runs the bridge's tests too.
+  assert.match(filter[1], /- 'scripts\/migration\/d4-exit-status\.mjs'/);
+  assert.match(filter[1], /- 'scripts\/migration\/lib\/\*\*'/);
+  assert.match(filter[1], /- 'scripts\/check-migration-ledger\.mjs'/);
 
   const job = jobBlock(ci, 'sync-bridge');
   assert.match(job, /name: sync-bridge · typecheck \+ tests/);
@@ -3116,6 +3126,9 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
     "touched '^packages/db/' && SYNC_BRIDGE=1",
     "touched '^packages/money/' && SYNC_BRIDGE=1",
     "touched '^packages/tsconfig/' && SYNC_BRIDGE=1",
+    "touched '^scripts/migration/d4-exit-status\\.mjs$' && SYNC_BRIDGE=1",
+    "touched '^scripts/migration/lib/' && SYNC_BRIDGE=1",
+    "touched '^scripts/check-migration-ledger\\.mjs$' && SYNC_BRIDGE=1",
     'touched "$ROOT_CONFIG" && SYNC_BRIDGE=1',
   ]) {
     const at = hook.indexOf(`\n${rule}\n`);
@@ -3127,11 +3140,12 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   );
   assert.doesNotMatch(hook, /test:(?:rs0|pg) -w @gogocash\/sync-bridge/);
 
-  // knip enters at the binary and the tests. kill-child.ts is spawned as a
-  // child process, never imported, so it is an entry of its own.
+  // knip enters at the two binaries (the bridge and its evidence export) and
+  // the tests. kill-child.ts is spawned as a child process, never imported,
+  // so it is an entry of its own.
   const knip = JSON.parse(read('knip.json'));
   assert.deepEqual(knip.workspaces['apps/sync-bridge'], {
-    entry: ['bin/sync-bridge.ts', 'test/**/*.test.ts', 'test/support/kill-child.ts'],
+    entry: ['bin/export-evidence.ts', 'bin/sync-bridge.ts', 'test/**/*.test.ts', 'test/support/kill-child.ts'],
     project: ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts'],
   });
 });

@@ -7,12 +7,15 @@ one ordered applier: each closed group (a transaction, or one batched write) is
 folded per document and written, with the resume token and a checkpoint
 history row, in one Postgres transaction.
 
-**Status:** not deployed. No Railway service, credential or heartbeat exists,
-and none is created by this workspace. Slices S0 to S3 are built here: the
-scaffold and config guards, the grouper and split reassembly, the sync schema
-and one-transaction applier, and stream open, resume, the T0 rule and the
-pre-open checks. Everything from S4 on is out of scope (see the end of this
-page).
+**Status:** not deployed. No Railway service, credential, paging route or
+dead-man check exists, and none is created by this workspace. Slices S0 to S3
+built the scaffold and config guards, the grouper and split reassembly, the
+sync schema and one-transaction applier, and stream open, resume, the T0 rule
+and the pre-open checks. S4 adds the empty-oplog fallback start, halt kinds,
+`clear-halt` with its rolled-back probe, the Route C stale mark, the paging and
+dead-man hooks, the delta rebuild of a missing post-image, and the evidence
+exports for the D4 exit tracker. What is still out of scope is listed at the
+end of this page.
 
 ## Usage
 
@@ -25,24 +28,40 @@ hidden prompt and export it:
 ```bash
 read -rs SYNC_BRIDGE_MONGO_URI && export SYNC_BRIDGE_MONGO_URI
 read -rs SYNC_BRIDGE_PG_URL && export SYNC_BRIDGE_PG_URL
+# Optional, and credentials too (see the variables below):
+read -rs SYNC_BRIDGE_PAGE_URL && export SYNC_BRIDGE_PAGE_URL
+read -rs SYNC_BRIDGE_DEADMAN_URL && export SYNC_BRIDGE_DEADMAN_URL
 
 # Once per seeding archive: create the bridge's schema and record the start
 # and T0 from the archive's archive-meta/v1 file (packages/data-model
-# bin/archive-meta.ts).
-node bin/sync-bridge.ts init --archive-meta <path to archive-meta.json>
+# bin/archive-meta.ts). Add --archive-key only when the archive's oplog is
+# empty (the fallback below).
+node bin/sync-bridge.ts init --archive-meta <path to archive-meta.json> [--archive-key <final object key>]
 
 # Then, and after every restart: resume from the stored token, or start at
 # the archive start when no group has been committed yet.
 node bin/sync-bridge.ts run
 
-# Afterwards, drop both from the shell.
-unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL
+# After a halt, once the cause is fixed: the first run checks, probes and
+# prints the plan and its plan_digest. On production it stops there (exit 2)
+# until the founder approves that plan_digest (runbook section 12); then rerun
+# with the approved digest. Preview clears on the first run.
+node bin/sync-bridge.ts clear-halt --reason <stored halt code> --operator <name> --environment <preview|production>
+node bin/sync-bridge.ts clear-halt --reason <stored halt code> --operator <name> --environment production --confirm-plan-digest <plan_digest>
+
+# The D4 exit tracker's evidence, at least daily (read-only):
+node bin/export-evidence.ts --environment <preview|production> --out <dir>
+
+# Afterwards, drop all of them from the shell.
+unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_DEADMAN_URL
 ```
 
-| Command                        | What it does                                                                                                                                                                                                                                                                                 |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `init --archive-meta <path>`   | Reads the file and refuses it before connecting unless it is archive-meta/v1 with non-null `oplog.first_ts` and `oplog.last_ts`, first ≤ last. Then applies the bridge's schema (`CREATE ... IF NOT EXISTS` only), refuses an already-initialised store, and records `first_ts` as the inclusive stream start and `last_ts` as T0. |
-| `run`                          | Never runs DDL. Refuses an uninitialised, `RESEED_REQUIRED` or `HALTED` store without opening a stream. Otherwise it runs the pre-open checks, opens the stream at the stored token or the archive start, and applies every closed group in stream order. A transaction group whose max clusterTime is ≤ T0 is skipped whole (§6.1). |
+| Command | What it does |
+| ------- | ------------ |
+| `init --archive-meta <path> [--archive-key <key>]` | Reads the file and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns), refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0. The key is never printed. |
+| `run` | Never runs DDL. Refuses an uninitialised, `RESEED_REQUIRED` or `HALTED` store without opening a stream or paging. Otherwise it runs the pre-open checks, opens the stream at the stored token or the archive start, and applies every closed group in stream order. A transaction group whose max clusterTime is ≤ T0 is skipped whole (§6.1). |
+| `clear-halt --reason <code> --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` store to `STREAMING` once a read-only check and a rolled-back probe show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Never runs DDL, and never clears `RESEED_REQUIRED`. See [Clearing a halt](#clearing-a-halt). |
+| `bin/export-evidence.ts --environment <env> --out <dir>` | A separate, read-only command: writes the two evidence files of [Evidence exports](#evidence-exports). |
 
 There is no start flag. Any argument beginning with `--start` (for example
 `--start now`) is refused with `START_NOW_REFUSED`: the bridge starts only from
@@ -52,6 +71,17 @@ its stored resume token or the archive-derived start (plan §7.3).
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SYNC_BRIDGE_MONGO_URI` | The MongoDB connection string, from the environment only. It must name the application database (`/<db>`); `admin`, `local` and `config` are refused, and so is a URI with no database, because the driver's default (`test`) is a real database name on preview. |
 | `SYNC_BRIDGE_PG_URL`    | The Postgres connection string, from the environment only: `postgres://` or `postgresql://`, one host, an explicit database, and `sslmode=verify-full` exactly once, written as is. Other query parameters are refused except `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, because node-postgres would let `host`, `port`, `user` or `database` in the query override the URL; each name must be written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused (`PG_TLS_VERIFY_DISABLED`) because it turns off certificate checks. Any refusal exits 2 before any connection, value not echoed. These are the same rules as `COMPARE_PG_URL` in `apps/migration-compare` (`src/sql/pg-url.ts`), kept as a separate copy in `src/config.ts`. |
+| `SYNC_BRIDGE_PAGE_URL`  | Optional. The paging webhook: one JSON POST per alert, body exactly `{source, kind, code, ns, at}`. No paging vendor is named; choosing one is a Gate-1 item. Unset or blank, alerts are only printed to stderr. |
+| `SYNC_BRIDGE_DEADMAN_URL` | Optional. The dead-man check, the same provider as `BACKUP_DEADMAN_URL` and `OPS_HEARTBEAT_PING_URL` (plan §7.5). Unset or blank, nothing is pinged. |
+
+Both ops URLs are credentials: a token can sit in the userinfo, path or query.
+Each must be `https` (`PAGE_URL_NOT_HTTPS`, `DEADMAN_URL_NOT_HTTPS`) and a URL
+(`PAGE_URL_INVALID`, `DEADMAN_URL_INVALID`); a refusal exits 2 before anything
+connects. A URL is never logged, printed, put in an error or a report, and a
+request never follows a redirect, so a 3xx is a failed delivery and the
+credential is never replayed to another host. A username and password in the
+URL are sent as Basic authorization. A failed page or ping is reported as one
+value-free line and never stops the bridge.
 
 A connection string passed as an argument is refused, unechoed. The MongoDB
 client connects with appName `sync-bridge`, and the Postgres pool with
@@ -59,34 +89,257 @@ client connects with appName `sync-bridge`, and the Postgres pool with
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                                                                                                                 |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `init` recorded the bounds, or the stream ended (every closed group was applied; a group still open was not committed and replays on the next run).                                                                     |
-| 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, or `init` on an already-initialised store (`already-initialised`). Nothing was written; most are refused before connecting.         |
-| 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start unrecoverable and marked it (no stream was opened), or the stream failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Re-seed from a fresh archive (plan §7.3). |
-| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, which marks nothing. Fix the cause before clearing the halt.             |
-| 5    | `run` before `init`.                                                                                                                                                                                                    |
-| 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else.                                                                                                              |
+| Code | Meaning |
+| ---- | ------- |
+| 0    | `init` recorded the bounds; the stream ended (every closed group was applied; a group still open was not committed and replays on the next run); or `clear-halt` cleared the halt. |
+| 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, `init` on an already-initialised store (`already-initialised`), or a `clear-halt` refusal: `not-halted` (the store is `STREAMING`), `reason-mismatch` (the stored code is not `--reason`), `halt-changed` (the store left `HALTED` with that code during the check), `ledger-draft` (the planned draft would be rejected), `confirmation-required` (a production clear without `--confirm-plan-digest`; the plan and its digest were printed) or `plan-digest-mismatch` (the confirmed digest is not the live plan's). Nothing was written; most are refused before connecting. |
+| 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start or resume point unrecoverable and marked it (no stream was opened), the stream or the `clear-halt` probe failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Each mark also sets the Route C stale mark. Re-seed from a fresh archive (plan §7.3). |
+| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, which marks nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
+| 5    | `run` or `clear-halt` before `init`. |
+| 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else. |
 
 Configuration refusal codes (exit 2): `MONGO_URI_MISSING`, `MONGO_URI_INVALID`,
 `MONGO_URI_NO_DATABASE`, `MONGO_URI_SERVER_DATABASE`, `PG_URL_MISSING`,
 `PG_URL_INVALID`, `PG_URL_SSLMODE`, `PG_TLS_VERIFY_DISABLED`, `START_NOW_REFUSED`,
-`ARCHIVE_META_INVALID`, `ARCHIVE_OPLOG_EMPTY` and `USAGE`.
+`ARCHIVE_META_INVALID` (also half-null bounds, or null bounds with a non-zero
+entry count), `ARCHIVE_OPLOG_EMPTY` (null bounds without `--archive-key`; the
+message names the flag), `ARCHIVE_KEY_UNEXPECTED` (a key for an archive with
+oplog bounds), `ARCHIVE_KEY_INVALID` (not an exact final backup key with a real
+UTC time), `USAGE` (also a `--confirm-plan-digest` that is not 16 lowercase hex
+characters), and the four ops URL codes above. No refusal echoes the
+value it refused.
+
+### Halt codes and halt kinds
 
 The halt code stored by `markHalted` is the error's `code` when it is a
 `HaltError` or `CaptureError` with a string code, the server's `codeName` for a
-`MongoServerError`, and `unexpected-error` for anything else. A code is stored
+`MongoServerError`, `network-error` for the driver's transient failures
+(`MongoNetworkError`, `MongoNetworkTimeoutError` and
+`MongoServerSelectionError`: the server was unreachable or did not answer),
+and `unexpected-error` for anything else. A code is stored
 and printed only if it matches `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. The three
 plan §7.3 triggers are the exception: a `MongoServerError` whose `codeName` is
 `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError`
 means the stored resume point can never resume, so `markReseedRequired`
 stores that codeName and the run exits 3 instead of 4.
 
+Every halt also records its kind in `sync.checkpoint.halt_kind`, which
+`clear-halt` reads to decide what the probe must show:
+
+| Kind         | Source                                                                      | The probe must                    |
+| ------------ | --------------------------------------------------------------------------- | --------------------------------- |
+| `pre-open`   | A pre-open verdict that is not a re-seed (for example `PREIMAGE_EXPIRY_OFF`) | not run; the check alone decides  |
+| `server`     | A `MongoServerError`, or a transient driver failure (`network-error`)       | open the stream; a group is optional |
+| `capture`    | A `CaptureError` (malformed event, split, grouping)                         | apply a group                     |
+| `apply`      | A `HaltError` from the applier                                              | apply a group                     |
+| `unexpected` | Anything else                                                               | apply a group                     |
+
+A halt marked before these columns existed has no kind and is treated like
+`server`.
+
+Pre-open codes. Re-seed verdicts (exit 3): `START_BEFORE_OPLOG`,
+`START_MARGIN_TOO_SMALL`, `START_TOO_OLD_FOR_IMAGES`, and, for `clear-halt`'s
+check of the resume point, `RESUME_BEFORE_OPLOG` (the resume point is before
+the live oplog's first entry) and `RESUME_TOO_OLD_FOR_IMAGES` (now minus the
+resume point reaches `expireAfterSeconds`). Halt verdicts (exit 4, fixed by
+server configuration): `NOT_A_REPLICA_SET`, `SERVER_VERSION_UNSUPPORTED`,
+`PREIMAGE_CONFIG_UNREADABLE` and `PREIMAGE_EXPIRY_OFF`. A resume point inside
+both windows but under the 24 h margin on either passes with a `margin-low`
+page.
+
+Delta-rebuild halt codes (see [Missing post-images](#missing-post-images)):
+`image-missing` (no update description to rebuild from),
+`image-rebuild-base-missing`, `image-rebuild-disposed`,
+`image-rebuild-malformed`, `image-rebuild-path-missing`,
+`image-rebuild-path-conflict`, `image-rebuild-array-gap`,
+`image-rebuild-truncate` and `image-rebuild-duplicate-field` (the description
+or base cannot be replayed), `image-rebuild-mismatch` (the replay differs from
+the source's document at the group's clusterTime) and
+`image-rebuild-unverified` (that document could not be read: the read failed,
+found nothing, or the snapshot is older than the server keeps). Each means the
+image cannot be proven exact, so the group halts instead of writing it.
+
+## The empty-oplog fallback
+
+An archive taken while nothing was written has an empty oplog: archive-meta
+reports `oplog.first_ts` and `oplog.last_ts` as null. Plan §6.1 and runbook
+section 5 step 3 then start at the archive key's time minus 10 minutes:
+
+- `init --archive-meta <path> --archive-key <key>` takes the key's UTC stamp
+  (`archiveStampFromKey` in `scripts/migration/lib/archive-age.mjs`, the same
+  parser the archive rule uses) and sets the start and T0 to
+  `Timestamp(stamp_seconds - 600, 0)`. The key must be the exact final object
+  key, `mongo/<label>-<YYYY-MM-DDTHHMMSSZ>.archive.gz`, never a `.incoming/`
+  key.
+- T0 equal to the start skips nothing the stream can deliver: every real oplog
+  entry has an increment of at least 1. The 10 minutes cover the gap between
+  the backup host's clock and the cluster time.
+- The store records `start_mode = 'empty-oplog-fallback'`, and `init` prints
+  the mode and the start.
+- The loader (#3022) gives every snapshot row `_src_ts` = the start, and the
+  raw.docs row the same `cluster_time`; `snapshotSrcTs` in
+  `src/state/store.ts` is that value. The first streamed group, at a
+  clusterTime after the start, applies over them without `src-ts-regressed`.
+- No unique constraint is built and no verify runs until the checkpoint passes
+  the dump's end time. That gate belongs to the loader and the verify, not to
+  this workspace.
+
+## Clearing a halt
+
+`clear-halt` follows plan §7 errors (resume only after a fix and inside the
+retention margin, otherwise `RESEED_REQUIRED`) and runbook section 12
+(resuming needs the founder). In order:
+
+1. **Ledger draft check.** The draft it would print is built from the planned
+   values and checked against `validateEntry` from
+   `scripts/check-migration-ledger.mjs` before anything connects; a draft the
+   ledger would reject exits 2.
+2. **State.** Exit 5 before `init`; exit 3 on `RESEED_REQUIRED`, which this
+   command never clears; exit 2 on `STREAMING` (`not-halted`) or when the
+   stored code is not `--reason` (`reason-mismatch`).
+3. **Read-only check.** The pre-open check of the stored start, with the
+   resume point (the `group_max_cluster_time` of the last
+   `sync.checkpoint_history` row). A re-seed verdict marks `RESEED_REQUIRED`
+   (with the Route C stale mark and both pages) and exits 3; any other failure
+   exits 4 and writes nothing. Under the 24 h margin it pages `margin-low` and
+   goes on.
+4. **The probe**, unless the halt kind is `pre-open`. It opens the stream at
+   the stored start, reads batches into a new grouper with the stored T0, and
+   applies the first closed group with the bridge's own applier (source check
+   of a rebuilt post-image included), inside a transaction that first sets
+   the row back to `STREAMING` and is always rolled back. It gives up after
+   30 batches only while no group is open; a group the grouper still holds is
+   read to its end (or to the grouper's own size limits), as the run loop
+   would. Rows, raw.docs, the token, the history row and
+   the state are left exactly as they were; the stream is always aborted.
+   Success is judged by a flag set once the applier's work has finished, never
+   by the error the rollback raises. An `apply`, `capture` or `unexpected`
+   halt needs a group to apply (`probe-no-group` otherwise, exit 4); a
+   `server` halt, or one with no kind, only needs the stream to open. A probe
+   that fails with one of the three §7.3 server codes marks `RESEED_REQUIRED`
+   and exits 3; any other failure exits 4 with `cause-persists (<code>)` and
+   writes nothing.
+5. **The plan and its digest.** One stdout line names the environment, the
+   code, the halt kind, the resume point, the probe outcome and the margin,
+   and the next prints `plan_digest`: 16 hex of sha256 over those values, both
+   targets' fingerprints, the start and T0 (as `apps/ops-run` digests its
+   plans). Runbook section 12 says resuming production needs the founder, so
+   on `--environment production` a run without `--confirm-plan-digest` stops
+   here with exit 2 (`confirmation-required`), having written nothing: the
+   founder approves that `plan_digest`, and the operator reruns with
+   `--confirm-plan-digest <plan_digest>`. A confirmed digest that is not the
+   live plan's (the resume point moved, the probe or margin changed, another
+   environment or target) exits 2 (`plan-digest-mismatch`). Preview clears
+   without one and checks it when given.
+6. **The clear.** A compare-and-set from `HALTED` with exactly `--reason` to
+   `STREAMING`, which nulls the reason and the halt kind and records
+   `cleared_at`, `cleared_reason` and `cleared_by` (the operator). If the row
+   changed in the meantime it exits 2 (`halt-changed`). It pages
+   `halt-cleared`.
+7. **The ledger draft.** Printed to stdout: step `d4-clear-halt`, the
+   front matter of `docs/migration/ledger/TEMPLATE.md` in order plus
+   `applied_at` and the confirmed `plan_digest` (`none` without one), the
+   approval fields and the run id left as founder placeholders, and a body
+   with the cleared code, the halt kind and the probe outcome only. The founder fills it, saves it under
+   `docs/migration/ledger/entries/` and signs it. The next `run` resumes from
+   the stored token.
+
+`clear-halt` never marks `HALTED` itself: the store already is, and a new code
+would make the operator's `--reason` stale.
+
+## Route C stale mark
+
+Every `RESEED_REQUIRED` mark sets, in the same `UPDATE`,
+`sync.checkpoint.route_c_stale_since = COALESCE(route_c_stale_since, now())`
+and `route_c_stale_reason` (the first code), so the time and cause of the
+first loss are kept (plan §7.3: mark Route C readers stale). A halt never sets
+them, and `clear-halt` never touches them. Only a re-seed clears them, because
+a re-seed builds a new target with a new checkpoint.
+
+## Alerts and the dead-man
+
+Alerts are value-free: a kind, a code and a namespace or null. Each is always
+printed to stderr and, when `SYNC_BRIDGE_PAGE_URL` is set, also posted there.
+
+| Kind              | When                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `halt`            | This run marked `HALTED` (with the code and, when known, the namespace).                 |
+| `reseed-required` | This run, or `clear-halt`, marked `RESEED_REQUIRED`.                                     |
+| `route-c-stale`   | Sent with every `reseed-required`: Route C readers are stale.                            |
+| `image-rebuilt`   | A committed group rebuilt a post-image in a namespace: at most once per namespace per hour, the stderr line counting the groups since the last page. Sent without waiting, so paging never adds to apply lag. |
+| `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code).                                   |
+| `margin-low`      | `clear-halt`'s check found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`). |
+
+A run that refuses an already `HALTED` or `RESEED_REQUIRED` store at start
+sends nothing: the run that marked it already paged.
+
+The dead-man (`SYNC_BRIDGE_DEADMAN_URL`) is pinged only when the bridge is
+healthy: after a committed group, or after a batch that closed no group while
+nothing is pending (idle and healthy). Pings are limited to one per 60 s. The
+heartbeat is stopped before any mark, when the stream ends, and on every exit,
+and it never pings after a halt, so a halted, stalled or killed bridge goes
+silent and the provider pages. The other plan §7.5 conditions (outbox and
+derive lag) belong to services that do not exist yet.
+
+## Missing post-images
+
+With `fullDocument: 'whenAvailable'`, an update on a collection without
+`changeStreamPreAndPostImages` carries no post-image. The applier rebuilds it
+from a base (the group's own earlier post-image, else the raw.docs row) and
+each update description, in stream order (plan §7.1). A description the
+replay cannot apply halts with one of the delta-rebuild codes above.
+
+A replay can still be wrong in a way no description shows. On mongod 8.0.28 a
+pipeline update that moves a field to the end of its document (for example
+`[{$unset: "a"}, {$set: {a: 5}}]`) is logged as an insert, which appends the
+field, but the change stream reports it in `updatedFields` exactly as an
+in-place `$set`, so the replay keeps the field where it was. So every rebuilt
+image is checked before it is written (plan §7.1, re-verify): a read-only
+`find` by the documentKey on the source, with readConcern `snapshot` at the
+group's commit clusterTime (`src/capture/image-read.ts`), must return the same
+bytes. A difference halts with `image-rebuild-mismatch`; a read that fails or
+finds nothing halts with `image-rebuild-unverified`. Only a proven row is
+written, with `_image_source = 'delta'`, recorded in `sync.image_rebuilds`
+(namespace, id and clusterTime only) and paged as `image-rebuilt`.
+
+The snapshot exists only inside the server's `minSnapshotHistoryWindowInSeconds`
+(300 s by default). A rebuild applied later than that, for example after a
+restart with a backlog, cannot be proven and halts with
+`image-rebuild-unverified`, and `clear-halt` cannot clear it, because the
+probe meets the same group. Both halts mean the namespace needs images:
+enable `changeStreamPreAndPostImages` for it (through ops-run, #3042) and
+re-seed. A namespace without images is already a D4 exit blocker.
+
+## Evidence exports
+
+The applier adds each group's CRUD events per (namespace, operation) to
+`sync.stream_counts` in the group's own transaction. `node
+bin/export-evidence.ts --environment <preview|production> --out <dir>` reads
+the store (and `listCollections` on the source) read-only and writes two files
+in exactly the schemas `scripts/migration/d4-exit-status.mjs` accepts
+(runbook section 10):
+
+- `bridge-metrics-<environment>.json`, `d4-bridge-metrics/v1`: dead letters,
+  namespaces without images and unresolved unmapped events;
+- `coverage-stream-<environment>.json`, `d4-coverage/v1` with source `stream`:
+  the cumulative counts per collection and operation.
+
+The names are fixed, so each export replaces the last: the tracker sums every
+coverage file it reads, and a stale copy beside a new one would count twice.
+A `RESEED_REQUIRED` store still gets both files, with one dead letter, and the
+export exits 3, so an earlier export from before the resume point was lost
+never stays the newest. If an export of a store that is not `STREAMING` fails
+(exit 4), it removes the earlier `bridge-metrics-<environment>.json` instead,
+so the tracker finds no metrics rather than a stale zero.
+Files are written in full to a temporary name and renamed into place, with
+mode 600. They hold names and counts only.
+
 ## Value safety
 
-Logs and errors carry codes, namespaces, counts and archive timestamps only:
-never a document value, a document id, a connection string, a host, a user or a
-password, and never a driver error message (an E11000 message quotes the
+Logs and errors carry codes, namespaces, counts, operator names and archive
+timestamps only: never a document value, a document id, a connection string, a
+host, a user or a password, an archive key, a paging or dead-man URL, and never
+a driver error message (an E11000 message quotes the
 duplicate key). The parsed connection strings are non-enumerable, so
 `JSON.stringify` and `util.inspect` of the config never show them. Each target
 is identified by a `fingerprint`: 16 hex characters of sha256 over the scheme,
@@ -105,7 +358,9 @@ Three tiers. Only the first runs in `ci.yml` and pre-push.
 npm run test -w @gogocash/sync-bridge
 npm run typecheck -w @gogocash/sync-bridge
 
-# rs0: against a throwaway local mongod 8.0.28 replica set.
+# rs0: against a throwaway local mongod 8.0.28 replica set, including the
+# empty-oplog fallback, a real clear-halt probe and the §7.3 Timestamp(1,1)
+# drill through main() with the real ports and PGlite.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked):
@@ -133,7 +388,9 @@ through `SYNC_BRIDGE_PG_URL`.
 runs the rs0 and Postgres tiers on a PR that touches this workspace, the
 workflow, `package-lock.json` (the pg and mongodb driver closures),
 `packages/data-model`, `packages/db` or `packages/money` (the D2 transforms,
-the D1 DDL and the money codec the applier binds against), and on manual
+the D1 DDL and the money codec the applier binds against),
+`scripts/migration/lib` or `scripts/check-migration-ledger.mjs` (the
+archive-age helper and the ledger checker the bridge imports), and on manual
 dispatch; it has no schedule. It starts the
 `docker-compose.e2e.yml` mongod pin (`mongo:8.0.28@sha256:5351bff2…`) as `rs0`
 and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
@@ -146,16 +403,14 @@ means changing the pin in the same review. The pin cannot prove a digest is
 real offline: this one is the `postgres:17` index digest Docker Hub reported
 on 2026-10-03.
 
-## Out of scope (S4 and later)
+## Out of scope
 
-- Halt and `RESEED_REQUIRED` handling beyond marking the store (paging, the
-  Route C stale mark and the §7.3 real-server CI drill), the clear-halt
-  procedure, and the delta rebuild of a missing post-image.
-- The dead-man heartbeat, the image-option and window metrics, and the 1 h
-  kill-and-resume soak.
-- The Dockerfile, `railway.json`, the drift and lane-check contracts, and any
-  Railway service, credential or heartbeat (G2, G7/#3035).
-- The `changeStreamPreAndPostImages` collMod (through ops-run, #3042) and any
-  real data.
-- The empty-oplog fallback start (archive key time minus 10 minutes, plan
-  §6.1): `init` refuses such an archive with `ARCHIVE_OPLOG_EMPTY`.
+- The Dockerfile and `railway.json` service packaging.
+- The 1 h kill-and-resume soak.
+- The oplog window metric and the 5-minute check of every namespace's image
+  option.
+- A procedure that resolves unmapped events: every row of
+  `sync.unmapped_events` counts as unresolved.
+- Every Railway or real-database step: the service, its credentials, the
+  paging route and dead-man check, the `changeStreamPreAndPostImages` collMod
+  (through ops-run, #3042) and any real data.

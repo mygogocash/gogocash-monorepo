@@ -155,4 +155,11 @@ rs0Test("an update on a collection without images gives image-missing", async (r
     plain[0]!.results.map((result) => result.kind),
     ["image-missing"],
   );
+  // S4: the result carries its rebuild chain, from the raw.docs base (the
+  // insert came before the stream start) through the one update description.
+  const [missing] = plain[0]!.results;
+  assert.ok(missing?.kind === "image-missing" && missing.rebuild, "a rebuild chain is attached");
+  assert.equal(missing.rebuild.base, null);
+  assert.equal(missing.rebuild.deltas.length, 1);
+  assert.deepEqual(plain[0]!.opCounts, [{ ns: `${db.databaseName}.plain`, op: "update", events: 1 }]);
 });

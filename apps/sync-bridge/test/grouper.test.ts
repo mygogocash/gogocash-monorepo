@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { BridgeFoldResult, ImageRebuild } from "../src/capture/fold.ts";
 import { Grouper, type TxnGroup } from "../src/capture/grouper.ts";
 import {
   assertBytes,
@@ -14,6 +15,7 @@ import {
   pastToken,
   splitFragments,
   txnEvent,
+  updateDescriptionOf,
 } from "./support/events.ts";
 
 function only(groups: readonly TxnGroup[]): TxnGroup {
@@ -296,4 +298,102 @@ test("errors other than CaptureError are not swallowed or converted", () => {
   const hostile = { events: null, postBatchResumeToken: null } as unknown as Parameters<Grouper["push"]>[0];
   assert.throws(() => grouper.push(hostile), TypeError);
   assert.equal(grouper.push(batch([event({ ct: [1, 1] })], "past")).length, 1);
+});
+
+// ------------------------------------------------------- the rebuild chain
+
+/** The rebuild attached to the group's only image-missing result. */
+function rebuildOf(group: TxnGroup): ImageRebuild | null | undefined {
+  const missing = group.results.filter(
+    (result): result is Extract<BridgeFoldResult, { kind: "image-missing" }> => result.kind === "image-missing",
+  );
+  assert.equal(missing.length, 1, "expected exactly one image-missing result");
+  return missing[0]!.rebuild;
+}
+
+function assertRebuild(actual: ImageRebuild | null | undefined, base: Uint8Array | null, deltas: readonly Uint8Array[]) {
+  assert.ok(actual, "a rebuild chain is attached");
+  if (base === null) assert.equal(actual.base, null);
+  else assertBytes(actual.base, base, "rebuild base");
+  assert.equal(actual.deltas.length, deltas.length, "delta count");
+  deltas.forEach((delta, k) => assertBytes(actual.deltas[k], delta, `delta ${k}`));
+}
+
+test("an update without an image carries its updateDescription and no base", () => {
+  const update = event({ op: "update", full: null, id: "q" });
+  const group = only(new Grouper().push(batch([update], "past")));
+  assertRebuild(rebuildOf(group), null, [updateDescriptionOf(update)]);
+});
+
+test("after an insert in the same group the base is the insert's image, then each delta in stream order", () => {
+  const events = [
+    txnEvent(9, 1, { op: "insert", id: "r", full: 1 }),
+    txnEvent(9, 1, { op: "update", id: "r", full: null, updatedFields: [["v", "first"]] }),
+    txnEvent(9, 1, { op: "update", id: "other", full: 4 }),
+    txnEvent(9, 1, { op: "update", id: "r", full: null, updatedFields: [["v", "second"]] }),
+  ];
+  const group = only(new Grouper().push(batch(events, "past")));
+  assertRebuild(rebuildOf(group), docBytes("r", 1), [updateDescriptionOf(events[1]!), updateDescriptionOf(events[3]!)]);
+});
+
+test("an update that carries an image resets the base and clears the deltas", () => {
+  const events = [
+    txnEvent(9, 2, { op: "update", id: "s", full: null, updatedFields: [["v", "dropped"]] }),
+    txnEvent(9, 2, { op: "update", id: "s", full: 6 }),
+    txnEvent(9, 2, { op: "update", id: "s", full: null, updatedFields: [["v", "kept"]] }),
+  ];
+  const group = only(new Grouper().push(batch(events, "past")));
+  assertRebuild(rebuildOf(group), docBytes("s", 6), [updateDescriptionOf(events[2]!)]);
+});
+
+test("rebuild null: an update without an updateDescription, an update after a delete, a replace or insert without an image", () => {
+  const cases: Uint8Array[][] = [
+    [event({ op: "update", full: null, id: "u", updateDescription: false })],
+    [txnEvent(3, 1, { op: "delete", id: "u" }), txnEvent(3, 1, { op: "update", id: "u", full: null })],
+    [txnEvent(3, 2, { op: "update", id: "u", full: null }), txnEvent(3, 2, { op: "replace", id: "u", full: null })],
+    [txnEvent(3, 3, { op: "insert", id: "u", full: null })],
+    // A chain broken by an update without a description stays broken.
+    [
+      txnEvent(3, 4, { op: "insert", id: "u", full: 1 }),
+      txnEvent(3, 4, { op: "update", id: "u", full: null, updateDescription: false }),
+      txnEvent(3, 4, { op: "update", id: "u", full: null }),
+    ],
+  ];
+  for (const events of cases) {
+    const group = only(new Grouper().push(batch(events, "past")));
+    assert.equal(rebuildOf(group), null);
+  }
+});
+
+test("documents keep separate chains: the same id in another namespace is another document", () => {
+  const events = [
+    txnEvent(4, 1, { op: "insert", coll: "x", id: "1", full: 2 }),
+    txnEvent(4, 1, { op: "update", coll: "y", id: "1", full: null }),
+  ];
+  const group = only(new Grouper().push(batch(events, "past")));
+  assertRebuild(rebuildOf(group), null, [updateDescriptionOf(events[1]!)]);
+});
+
+test("opCounts are the CRUD events before the fold, sorted by ns then op", () => {
+  const events = [
+    txnEvent(5, 1, { op: "insert", coll: "y", id: "1" }),
+    txnEvent(5, 1, { op: "update", coll: "y", id: "1" }),
+    txnEvent(5, 1, { op: "update", coll: "y", id: "1" }),
+    txnEvent(5, 1, { op: "create", coll: "z", id: null }),
+    txnEvent(5, 1, { op: "delete", coll: "x", id: "2" }),
+    txnEvent(5, 1, { op: "replace", coll: "y", id: "3" }),
+    txnEvent(5, 1, { op: "delete", coll: "y", id: "1" }),
+  ];
+  const group = only(new Grouper().push(batch(events, "past")));
+  assert.equal(group.results.length, 3, "the fold leaves one result per document");
+  assert.deepEqual(group.opCounts, [
+    { ns: "d.x", op: "delete", events: 1 },
+    { ns: "d.y", op: "delete", events: 1 },
+    { ns: "d.y", op: "insert", events: 1 },
+    { ns: "d.y", op: "replace", events: 1 },
+    { ns: "d.y", op: "update", events: 2 },
+  ]);
+  // An expanded-only group counts nothing.
+  const ddl = only(new Grouper().push(batch([event({ op: "create", id: null })], "past")));
+  assert.deepEqual(ddl.opCounts, []);
 });

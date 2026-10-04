@@ -3,7 +3,20 @@ import { test } from "node:test";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
 import type { BridgeConfig } from "../src/config.ts";
-import { EXIT, main, type CheckpointState, type Deps, type Ports, type PreOpenResult, type StreamStart } from "../src/main.ts";
+import {
+  EXIT,
+  main,
+  type Alert,
+  type CheckpointState,
+  type ControlState,
+  type Deps,
+  type Ports,
+  type PreOpenResult,
+  type ProbeResult,
+  type StreamStart,
+} from "../src/main.ts";
+import type { HaltKind } from "../src/state/store.ts";
+import { MongoNetworkError, MongoNetworkTimeoutError, MongoServerSelectionError } from "mongodb";
 
 // Every value a fake hands back that must never reach stdout or stderr.
 const SENTINEL = "SENTINEL";
@@ -28,7 +41,17 @@ type Group = string;
 
 interface Options {
   state?: CheckpointState | null;
+  control?: Partial<ControlState>;
   preOpen?: PreOpenResult;
+  /** The probe's result, or a value it throws. */
+  probe?: ProbeResult | { throws: unknown };
+  clearHaltThrows?: unknown;
+  /** grouper.open after each batch, by batch index; undefined leaves `open` off the grouper. */
+  open?: readonly boolean[];
+  /** What the applier returns for a group. */
+  outcome?: (group: Group) => unknown;
+  /** The alert sink and the heartbeat throw on every call. */
+  sinksThrow?: boolean;
   batches?: readonly Batch[];
   /** Thrown by the applier when it reaches this group. */
   applyThrows?: { group: Group; error: unknown };
@@ -43,9 +66,16 @@ interface Options {
 class Fake {
   readonly calls: string[] = [];
   readonly applied: Group[] = [];
-  readonly inits: Array<{ startAt: OplogTs; t0: OplogTs }> = [];
+  readonly inits: Array<{ startAt: OplogTs; t0: OplogTs; mode?: string }> = [];
   readonly reseeds: string[] = [];
   readonly halts: string[] = [];
+  readonly haltKinds: Array<HaltKind | undefined> = [];
+  readonly clears: Array<{ reason: string; operator: string }> = [];
+  readonly probes: Array<[StreamStart, OplogTs]> = [];
+  readonly alerts: Alert[] = [];
+  /** Applies, heartbeat calls, marks, clears and alerts, in order. */
+  readonly log: string[] = [];
+  readonly preOpenOptions: unknown[] = [];
   readonly preOpens: StreamStart[] = [];
   readonly streams: StreamStart[] = [];
   readonly grouperT0s: OplogTs[] = [];
@@ -61,7 +91,24 @@ class Fake {
   }
 
   deps(overrides: Partial<Deps<Batch, Group>> = {}): Deps<Batch, Group> {
+    const sinksThrow = this.options.sinksThrow === true;
     return {
+      alerts: {
+        send: async (alert: Alert) => {
+          this.log.push(`alert:${alert.kind}`);
+          this.alerts.push(alert);
+          if (sinksThrow) throw new Error(SENTINEL);
+        },
+      },
+      heartbeat: {
+        beat: () => {
+          this.log.push("beat");
+          if (sinksThrow) throw new Error(SENTINEL);
+        },
+        stop: () => {
+          this.log.push("stop");
+        },
+      },
       env: ENV,
       stdout: { write: (chunk: string) => (this.stdout += chunk) },
       stderr: { write: (chunk: string) => (this.stderr += chunk) },
@@ -92,21 +139,44 @@ class Fake {
           if (options.loadThrows !== undefined) throw options.loadThrows;
           return state;
         },
+        loadControl: async () => {
+          this.calls.push("loadControl");
+          return state === null
+            ? null
+            : { startMode: "archive-oplog", haltKind: null, resumeAt: null, routeCStaleSince: null, ...options.control };
+        },
         markReseedRequired: async (code) => {
           this.calls.push("markReseedRequired");
+          this.log.push("markReseedRequired");
           this.reseeds.push(code);
           if (options.markReseedRequiredThrows !== undefined) throw options.markReseedRequiredThrows;
         },
-        markHalted: async (code) => {
+        markHalted: async (code, kind) => {
           this.calls.push("markHalted");
+          this.log.push("markHalted");
           this.halts.push(code);
+          this.haltKinds.push(kind);
           if (options.markHaltedThrows !== undefined) throw options.markHaltedThrows;
         },
+        clearHalt: async (clear) => {
+          this.calls.push("clearHalt");
+          this.log.push("clearHalt");
+          this.clears.push(clear);
+          if (options.clearHaltThrows !== undefined) throw options.clearHaltThrows;
+        },
       },
-      preOpen: async (start) => {
+      preOpen: async (start, preOpenOptions) => {
         this.calls.push("preOpen");
         this.preOpens.push(start);
+        if (preOpenOptions !== undefined) this.preOpenOptions.push(preOpenOptions);
         return options.preOpen ?? { ok: true };
+      },
+      probe: async (start, t0) => {
+        this.calls.push("probe");
+        this.probes.push([start, t0]);
+        const probe = options.probe ?? { ok: true, applied: true };
+        if ("throws" in probe) throw probe.throws;
+        return probe;
       },
       stream: (start) => {
         this.calls.push("stream");
@@ -121,13 +191,25 @@ class Fake {
       grouper: (t0) => {
         this.calls.push("grouper");
         this.grouperT0s.push(t0);
-        return { push: (batch: Batch) => batch };
+        const openFlags = options.open;
+        if (openFlags === undefined) return { push: (batch: Batch) => batch };
+        let pushed = 0;
+        return {
+          push: (batch: Batch) => {
+            pushed += 1;
+            return batch;
+          },
+          get open() {
+            return openFlags[pushed - 1] ?? false;
+          },
+        };
       },
       applier: {
         apply: async (group) => {
           if (options.applyThrows?.group === group) throw options.applyThrows.error;
           this.applied.push(group);
-          return { rows: 1 };
+          this.log.push(`apply:${group}`);
+          return options.outcome === undefined ? { rows: 1 } : options.outcome(group);
         },
       },
       close: async () => {
@@ -185,7 +267,7 @@ test("init records the archive-meta start and T0 on an empty store", async () =>
   assert.deepEqual(fake.reads, ["/evidence/a.meta.json"]);
   assert.equal(fake.connects.length, 1);
   assert.equal(fake.connects[0]!.command, "init");
-  assert.deepEqual(fake.inits, [{ startAt: START_AT, t0: T0 }]);
+  assert.deepEqual(fake.inits, [{ startAt: START_AT, t0: T0, mode: "archive-oplog" }]);
   assert.deepEqual(fake.calls, ["load", "init"]);
   assert.equal(fake.closed, 1);
   assertValueFree(fake);
@@ -315,7 +397,8 @@ test("the halt code comes from CaptureError, MongoServerError, or is unexpected-
     [new TypeError(SENTINEL), "unexpected-error"],
     [Object.assign(new Error(SENTINEL), { name: "HaltError", code: 42 }), "unexpected-error"],
     [Object.assign(new Error(SENTINEL), { name: "HaltError", code: `${SENTINEL} {"a": 1}` }), "unexpected-error"],
-    [Object.assign(new Error(SENTINEL), { name: "MongoNetworkError", codeName: "HostUnreachable" }), "unexpected-error"],
+    // Only a MongoServerError's codeName is stored; a network error is network-error whatever it carries.
+    [Object.assign(new Error(SENTINEL), { name: "MongoNetworkError", codeName: "HostUnreachable" }), "network-error"],
     [SENTINEL, "unexpected-error"],
     [null, "unexpected-error"],
   ] as const) {
@@ -324,6 +407,7 @@ test("the halt code comes from CaptureError, MongoServerError, or is unexpected-
     assert.deepEqual(fake.halts, [code]);
     assert.deepEqual(fake.applied, ["g1"]);
     assertValueFree(fake);
+    assert.ok(!fake.output().includes("HostUnreachable"), "a codeName outside a MongoServerError is never printed");
     assert.equal(fake.closed, 1);
   }
 });
@@ -425,5 +509,485 @@ test("a failed connect exits 4 without echoing the error", async () => {
   );
   assert.equal(code, EXIT.HALTED);
   assert.match(fake.stderr, /MongoServerSelectionError/);
+  assertValueFree(fake);
+});
+
+// ------------------------------------------------------------------ S4: empty-oplog fallback
+
+const KEY = "mongo/sentinelkeylabel-2026-10-03T030000Z.archive.gz";
+const KEY_START: OplogTs = { t: Date.UTC(2026, 9, 3, 3, 0, 0) / 1000 - 600, i: 0 };
+const EMPTY_META = JSON.stringify({ schema: "archive-meta/v1", namespaces: [], oplog: { entries: 0, first_ts: null, last_ts: null } });
+
+test("init with an empty-oplog archive and --archive-key records the fallback start and mode, never the key", async () => {
+  const fake = new Fake({ state: null });
+  const code = await main(["init", "--archive-meta", "/a.json", "--archive-key", KEY], fake.deps({ readFile: async () => EMPTY_META }));
+  assert.equal(code, EXIT.OK);
+  assert.deepEqual(fake.inits, [{ startAt: KEY_START, t0: KEY_START, mode: "empty-oplog-fallback" }]);
+  assert.match(fake.stdout, /empty-oplog-fallback/);
+  assert.match(fake.stdout, new RegExp(`Timestamp\\(${KEY_START.t}, 0\\)`));
+  assert.match(fake.stdout, /_src_ts/);
+  assert.ok(!fake.output().includes("sentinelkeylabel"), "the key is never printed");
+  assertValueFree(fake);
+});
+
+test("init with oplog bounds records mode archive-oplog; a key there, or a bad key, is refused before connecting", async () => {
+  const fake = new Fake({ state: null });
+  assert.equal(await main(["init", "--archive-meta", "/a.json"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.inits, [{ startAt: START_AT, t0: T0, mode: "archive-oplog" }]);
+  assert.match(fake.stdout, /archive-oplog/);
+
+  for (const [meta, key, refusal] of [
+    [META, KEY, "ARCHIVE_KEY_UNEXPECTED"],
+    [EMPTY_META, "mongo/.incoming/sentinelkeylabel-2026-10-03T030000Z.archive.gz", "ARCHIVE_KEY_INVALID"],
+  ] as const) {
+    const refused = new Fake({ state: null });
+    const exit = await main(["init", "--archive-meta", "/a.json", "--archive-key", key], refused.deps({ readFile: async () => meta }));
+    assert.equal(exit, EXIT.USAGE, refusal);
+    assert.match(refused.stderr, new RegExp(refusal));
+    assert.equal(refused.connects.length, 0);
+    assert.ok(!refused.output().includes("sentinelkeylabel"));
+  }
+});
+
+// ------------------------------------------------------------------ S4: heartbeat and alerts in run
+
+test("the heartbeat beats after each committed group and after an idle healthy batch, and stops when the stream ends", async () => {
+  const fake = new Fake({ state: streaming(TOKEN), batches: [["g1", "g2"], [], [], ["g3"]], open: [false, false, true, false] });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.log, [
+    "apply:g1",
+    "beat",
+    "apply:g2",
+    "beat",
+    // An empty batch with no open group: idle and healthy.
+    "beat",
+    // An empty batch while a group is still open: no beat.
+    "apply:g3",
+    "beat",
+    "stop",
+    "stop",
+  ]);
+  assert.deepEqual(fake.alerts, []);
+});
+
+test("without grouper.open an empty batch never beats, and run works with no heartbeat or alert sink", async () => {
+  const fake = new Fake({ state: streaming(TOKEN), batches: [[], ["g1"], []] });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.log, ["apply:g1", "beat", "stop", "stop"]);
+
+  const bare = new Fake({ state: streaming(TOKEN), batches: [["g1"]], applyThrows: { group: "g1", error: new Error(SENTINEL) } });
+  assert.equal(await main(["run"], bare.deps({ heartbeat: undefined, alerts: undefined })), EXIT.HALTED);
+  assert.match(bare.stderr, /alert halt \(unexpected-error\)/, "the alert is printed even without a sink");
+});
+
+test("a halt stops the heartbeat before the mark and never beats again; the halt alert carries code and ns", async () => {
+  const error = Object.assign(new Error(SENTINEL), { name: "HaltError", code: "image-missing", ns: "db.c" });
+  const fake = new Fake({ state: streaming(TOKEN), batches: [["g1", "g2", "g3"]], open: [false], applyThrows: { group: "g2", error } });
+  assert.equal(await main(["run"], fake.deps()), EXIT.HALTED);
+  assert.deepEqual(fake.log, ["apply:g1", "beat", "stop", "markHalted", "alert:halt", "stop"]);
+  assert.deepEqual(fake.alerts, [{ kind: "halt", code: "image-missing", ns: "db.c" }]);
+  assert.deepEqual(fake.haltKinds, ["apply"]);
+  assert.match(fake.stderr, /alert halt \(image-missing\) in db\.c/);
+  assertValueFree(fake);
+});
+
+test("the halt kind follows the error: HaltError apply, CaptureError capture, MongoServerError server, else unexpected", async () => {
+  for (const [error, code, kind] of [
+    [Object.assign(new Error(SENTINEL), { name: "HaltError", code: "transform-failed" }), "transform-failed", "apply"],
+    [Object.assign(new Error(SENTINEL), { name: "CaptureError", code: "malformed-event" }), "malformed-event", "capture"],
+    [Object.assign(new Error(SENTINEL), { name: "MongoServerError", code: 11000, codeName: "DuplicateKey" }), "DuplicateKey", "server"],
+    [Object.assign(new Error(SENTINEL), { name: "MongoServerError", code: 1 }), "unexpected-error", "server"],
+    [new TypeError(SENTINEL), "unexpected-error", "unexpected"],
+    [SENTINEL, "unexpected-error", "unexpected"],
+  ] as const) {
+    const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]], streamThrows: error });
+    assert.equal(await main(["run"], fake.deps()), EXIT.HALTED, code);
+    assert.deepEqual(fake.halts, [code]);
+    assert.deepEqual(fake.haltKinds, [kind], code);
+    assert.deepEqual(fake.alerts, [{ kind: "halt", code, ns: null }]);
+    assertValueFree(fake);
+  }
+});
+
+test("a transient driver failure (network, network timeout, server selection) halts as kind server with network-error", async () => {
+  // A server halt needs the clear-halt probe only to open the stream, which
+  // is exactly what proves a network blip is over.
+  for (const error of [
+    new MongoNetworkError(SENTINEL),
+    new MongoNetworkTimeoutError(SENTINEL),
+    new MongoServerSelectionError(SENTINEL, {} as never),
+  ]) {
+    const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]], streamThrows: error });
+    assert.equal(await main(["run"], fake.deps()), EXIT.HALTED, error.name);
+    assert.deepEqual(fake.halts, ["network-error"], error.name);
+    assert.deepEqual(fake.haltKinds, ["server"], error.name);
+    assert.deepEqual(fake.alerts, [{ kind: "halt", code: "network-error", ns: null }]);
+    assertValueFree(fake);
+  }
+});
+
+test("a pre-open verdict marks with kind pre-open, stops the heartbeat first and alerts", async () => {
+  const halted = new Fake({ state: streaming(null), preOpen: { ok: false, code: "PREIMAGE_EXPIRY_OFF", reseed: false } });
+  assert.equal(await main(["run"], halted.deps()), EXIT.HALTED);
+  assert.deepEqual(halted.haltKinds, ["pre-open"]);
+  assert.deepEqual(halted.log, ["stop", "markHalted", "alert:halt", "stop"]);
+  assert.deepEqual(halted.alerts, [{ kind: "halt", code: "PREIMAGE_EXPIRY_OFF", ns: null }]);
+
+  const reseed = new Fake({ state: streaming(null), preOpen: { ok: false, code: "START_BEFORE_OPLOG", reseed: true } });
+  assert.equal(await main(["run"], reseed.deps()), EXIT.RESEED_REQUIRED);
+  assert.deepEqual(reseed.log, ["stop", "markReseedRequired", "alert:reseed-required", "alert:route-c-stale", "stop"]);
+  assert.deepEqual(reseed.alerts, [
+    { kind: "reseed-required", code: "START_BEFORE_OPLOG", ns: null },
+    { kind: "route-c-stale", code: "START_BEFORE_OPLOG", ns: null },
+  ]);
+  assert.match(reseed.stderr, /alert route-c-stale/);
+});
+
+test("a lost resume point alerts reseed-required and route-c-stale after the mark, and never beats after it", async () => {
+  const error = Object.assign(new Error(SENTINEL), { name: "MongoServerError", code: 286, codeName: "ChangeStreamHistoryLost" });
+  const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]], open: [false], streamThrows: error });
+  assert.equal(await main(["run"], fake.deps()), EXIT.RESEED_REQUIRED);
+  assert.deepEqual(fake.log, ["apply:g1", "beat", "stop", "markReseedRequired", "alert:reseed-required", "alert:route-c-stale", "stop"]);
+  assert.deepEqual(fake.alerts.map((alert) => [alert.kind, alert.code]), [
+    ["reseed-required", "ChangeStreamHistoryLost"],
+    ["route-c-stale", "ChangeStreamHistoryLost"],
+  ]);
+});
+
+test("refusing a stored HALTED or RESEED_REQUIRED store at start sends no alert and never beats", async () => {
+  for (const stored of ["HALTED", "RESEED_REQUIRED"] as const) {
+    const fake = new Fake({ state: { ...streaming(TOKEN), state: stored, reason: "image-missing" } });
+    await main(["run"], fake.deps());
+    assert.deepEqual(fake.alerts, [], stored);
+    assert.ok(!fake.log.includes("beat"));
+    assert.ok(!fake.stderr.includes("alert"));
+  }
+});
+
+test("outcome.rebuilt alerts image-rebuilt once per valid namespace and prints nothing else of it", async () => {
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1", "g2"]],
+    open: [false],
+    outcome: (group) => (group === "g1" ? { rebuilt: ["db.c", `db.${SENTINEL} {"x":1}`, 5, "db.d"] } : { rebuilt: "db.c" }),
+  });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.alerts, [
+    { kind: "image-rebuilt", code: "image-rebuilt", ns: "db.c" },
+    { kind: "image-rebuilt", code: "image-rebuilt", ns: "db.d" },
+  ]);
+  // The batch closed groups, so it is not an idle beat.
+  assert.deepEqual(fake.log, ["apply:g1", "beat", "alert:image-rebuilt", "alert:image-rebuilt", "apply:g2", "beat", "stop", "stop"]);
+  assertValueFree(fake);
+});
+
+test("image-rebuilt pages at most once per namespace per hour with a count, and the apply loop never waits for a page", async () => {
+  let clock = Date.parse("2026-10-03T00:00:00.000Z");
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1", "g2", "g3"], ["g4"]],
+    open: [false, false],
+    outcome: (group) => {
+      // g4 commits an hour and a minute after the first page.
+      if (group === "g4") clock += 61 * 60_000;
+      return { rebuilt: group === "g2" ? ["db.c", "db.d"] : ["db.c"] };
+    },
+  });
+  const sent: Alert[] = [];
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const deps = fake.deps({
+    now: () => new Date(clock),
+    // A paging endpoint that never answers while the run lasts.
+    alerts: {
+      send: async (alert: Alert) => {
+        sent.push(alert);
+        await blocked;
+      },
+    },
+  });
+  const outcome = await Promise.race([
+    main(["run"], deps),
+    new Promise((resolve) => setTimeout(() => resolve("waited for the page"), 2_000)),
+  ]);
+  release();
+  assert.equal(outcome, EXIT.OK);
+  assert.deepEqual(fake.applied, ["g1", "g2", "g3", "g4"]);
+  assert.deepEqual(
+    sent.map((alert) => [alert.kind, alert.ns]),
+    [
+      ["image-rebuilt", "db.c"],
+      ["image-rebuilt", "db.d"],
+      ["image-rebuilt", "db.c"],
+    ],
+  );
+  // The second page for db.c counts the three groups since the first.
+  assert.match(fake.stderr, /alert image-rebuilt \(image-rebuilt\) in db\.c; 1 rebuilt group since the last page for it/);
+  assert.match(fake.stderr, /alert image-rebuilt \(image-rebuilt\) in db\.c; 3 rebuilt groups since the last page for it/);
+  assertValueFree(fake);
+});
+
+test("a throwing heartbeat or alert sink never halts the run and is reported by error name only", async () => {
+  const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]], open: [false], outcome: () => ({ rebuilt: ["db.c"] }), sinksThrow: true });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.applied, ["g1"]);
+  assert.deepEqual(fake.halts, []);
+  assert.match(fake.stderr, /heartbeat failed \(Error\)/);
+  assert.match(fake.stderr, /alert sink failed \(Error\)/);
+  assertValueFree(fake);
+});
+
+// ------------------------------------------------------------------ S4: clear-halt
+
+const CLEAR = ["clear-halt", "--reason", "transform-failed", "--operator", "kunanon", "--environment", "preview"];
+const RESUME_AT: OplogTs = { t: 1_700_000_200, i: 3 };
+
+function halted(reason: string | null = "transform-failed", token: Uint8Array | null = TOKEN): CheckpointState {
+  return { ...streaming(token), state: "HALTED", reason };
+}
+
+const ledgerCheck = (await import(new URL("../../../scripts/check-migration-ledger.mjs", import.meta.url).href)) as {
+  validateEntry(text: string): string[];
+};
+
+/** The ledger draft clear-halt printed, from its front matter on. */
+function draftOf(fake: Fake): string {
+  const at = fake.stdout.indexOf("---\nstep_id:");
+  assert.ok(at >= 0, "clear-halt prints a ledger draft");
+  return fake.stdout.slice(at);
+}
+
+test("clear-halt: before init exits 5; RESEED_REQUIRED exits 3; neither writes or probes", async () => {
+  const none = new Fake({ state: null });
+  assert.equal(await main(CLEAR, none.deps()), EXIT.NOT_INITIALISED);
+  assert.deepEqual(none.calls, ["load"]);
+
+  const reseed = new Fake({ state: { ...halted(), state: "RESEED_REQUIRED", reason: "transform-failed" } });
+  assert.equal(await main(CLEAR, reseed.deps()), EXIT.RESEED_REQUIRED);
+  assert.deepEqual(reseed.calls, ["load"]);
+  assert.match(reseed.stderr, /RESEED_REQUIRED/);
+  assert.match(reseed.stderr, /re-seed/);
+  assert.deepEqual(reseed.alerts, []);
+});
+
+test("clear-halt: STREAMING exits 2 not-halted, and a different stored reason exits 2 reason-mismatch", async () => {
+  const running = new Fake({ state: streaming(TOKEN) });
+  assert.equal(await main(CLEAR, running.deps()), EXIT.USAGE);
+  assert.match(running.stderr, /not-halted/);
+  assert.deepEqual(running.calls, ["load"]);
+
+  for (const reason of ["image-missing", null, `${SENTINEL} {"_id": 1}`]) {
+    const other = new Fake({ state: halted(reason) });
+    assert.equal(await main(CLEAR, other.deps()), EXIT.USAGE);
+    assert.match(other.stderr, /reason-mismatch/);
+    assert.deepEqual(other.calls, ["load"]);
+    assertValueFree(other);
+  }
+});
+
+test("clear-halt: a passing check and an applied probe clear the halt, alert halt-cleared and print a valid ledger draft", async () => {
+  const fake = new Fake({ state: halted(), control: { haltKind: "apply", resumeAt: RESUME_AT } });
+  assert.equal(await main(CLEAR, fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.calls, ["load", "loadControl", "preOpen", "probe", "clearHalt"]);
+  assert.deepEqual(fake.preOpens, [{ kind: "resume", token: TOKEN }]);
+  assert.deepEqual(fake.preOpenOptions, [{ resumeAt: RESUME_AT }]);
+  assert.deepEqual(fake.probes, [[{ kind: "resume", token: TOKEN }, T0]]);
+  assert.deepEqual(fake.clears, [{ reason: "transform-failed", operator: "kunanon" }]);
+  assert.deepEqual(fake.alerts, [{ kind: "halt-cleared", code: "transform-failed", ns: null }]);
+  assert.deepEqual(fake.reseeds, []);
+  assert.deepEqual(fake.halts, []);
+  const draft = draftOf(fake);
+  assert.deepEqual(ledgerCheck.validateEntry(draft), []);
+  assert.match(draft, /^step_id: d4-clear-halt$/m);
+  assert.match(draft, /^environment: preview$/m);
+  assert.match(draft, /^operator: kunanon$/m);
+  assert.match(draft, /^applied_at: 2026-10-03T00:00:00Z$/m);
+  assert.match(draft, /applied one group and rolled it back/);
+  assert.equal(fake.closed, 1);
+  assertValueFree(fake);
+});
+
+test("clear-halt: without a stored token the check and the probe use the archive start", async () => {
+  const fake = new Fake({ state: halted("transform-failed", null), control: { haltKind: "capture" } });
+  assert.equal(await main(CLEAR, fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.preOpens, [{ kind: "archive", startAt: START_AT }]);
+  assert.deepEqual(fake.preOpenOptions, [{ resumeAt: null }]);
+  assert.deepEqual(fake.probes, [[{ kind: "archive", startAt: START_AT }, T0]]);
+});
+
+test("clear-halt: a pre-open halt skips the probe once the check passes", async () => {
+  const argv = ["clear-halt", "--reason", "PREIMAGE_EXPIRY_OFF", "--operator", "kunanon", "--environment", "production"];
+  const options = { state: halted("PREIMAGE_EXPIRY_OFF"), control: { haltKind: "pre-open" as const } };
+  const plan = new Fake(options);
+  assert.equal(await main(argv, plan.deps()), EXIT.USAGE);
+  const fake = new Fake(options);
+  assert.equal(await main([...argv, "--confirm-plan-digest", digestOf(plan)], fake.deps()), EXIT.OK);
+  assert.ok(!fake.calls.includes("probe"));
+  assert.deepEqual(fake.clears, [{ reason: "PREIMAGE_EXPIRY_OFF", operator: "kunanon" }]);
+  assert.match(draftOf(fake), /did not run/);
+  assert.match(draftOf(fake), /^environment: production$/m);
+});
+
+const CLEAR_PRODUCTION = ["clear-halt", "--reason", "transform-failed", "--operator", "kunanon", "--environment", "production"];
+
+/** The plan_digest a clear-halt run printed. */
+function digestOf(fake: Fake): string {
+  const match = /^sync-bridge: plan_digest: ([0-9a-f]{16})$/m.exec(fake.stdout);
+  assert.ok(match, "clear-halt prints its plan digest");
+  return match[1]!;
+}
+
+test("clear-halt on production: without --confirm-plan-digest it checks and probes, prints the plan digest and clears nothing", async () => {
+  const fake = new Fake({ state: halted(), control: { haltKind: "apply", resumeAt: RESUME_AT } });
+  assert.equal(await main(CLEAR_PRODUCTION, fake.deps()), EXIT.USAGE);
+  assert.deepEqual(fake.calls, ["load", "loadControl", "preOpen", "probe"]);
+  assert.match(fake.stderr, /confirmation-required/);
+  assert.match(fake.stderr, /founder/);
+  digestOf(fake);
+  assert.deepEqual(fake.clears, []);
+  assert.deepEqual(fake.halts, []);
+  assert.deepEqual(fake.reseeds, []);
+  assert.deepEqual(fake.alerts, []);
+  assert.ok(!fake.stdout.includes("step_id"), "no ledger draft before the clear");
+  assertValueFree(fake);
+});
+
+test("clear-halt on production: the printed digest clears; one from another state, environment or target does not", async () => {
+  const options = { state: halted(), control: { haltKind: "apply" as const, resumeAt: RESUME_AT } };
+  const plan = new Fake(options);
+  await main(CLEAR_PRODUCTION, plan.deps());
+  const digest = digestOf(plan);
+
+  const confirmed = new Fake(options);
+  assert.equal(await main([...CLEAR_PRODUCTION, "--confirm-plan-digest", digest], confirmed.deps()), EXIT.OK);
+  assert.deepEqual(confirmed.clears, [{ reason: "transform-failed", operator: "kunanon" }]);
+  assert.match(draftOf(confirmed), new RegExp(`^plan_digest: ${digest}$`, "m"));
+  assert.deepEqual(ledgerCheck.validateEntry(draftOf(confirmed)), []);
+
+  // The digest binds what the founder approved: a moved resume point, another
+  // probe outcome, the preview plan or another target all refuse.
+  const preview = new Fake(options);
+  await main(CLEAR, preview.deps());
+  const previewDigest = /^sync-bridge: plan_digest: ([0-9a-f]{16})$/m.exec(preview.stdout)?.[1];
+  assert.ok(previewDigest !== undefined && previewDigest !== digest);
+  const otherTarget = {
+    ...ENV,
+    SYNC_BRIDGE_PG_URL: ENV.SYNC_BRIDGE_PG_URL.replace("/gogocash?", "/gogocash_other?"),
+  };
+  for (const [label, fake, argv, env] of [
+    ["resume point", new Fake({ ...options, control: { ...options.control, resumeAt: { t: RESUME_AT.t + 1, i: 1 } } }), [...CLEAR_PRODUCTION, "--confirm-plan-digest", digest], ENV],
+    ["probe", new Fake({ ...options, probe: { ok: true, applied: false }, control: { haltKind: "server" as const, resumeAt: RESUME_AT } }), [...CLEAR_PRODUCTION, "--confirm-plan-digest", digest], ENV],
+    ["environment", new Fake(options), [...CLEAR_PRODUCTION, "--confirm-plan-digest", previewDigest], ENV],
+    ["target", new Fake(options), [...CLEAR_PRODUCTION, "--confirm-plan-digest", digest], otherTarget],
+  ] as const) {
+    assert.equal(await main(argv, fake.deps({ env })), EXIT.USAGE, label);
+    assert.match(fake.stderr, /plan-digest-mismatch/, label);
+    assert.deepEqual(fake.clears, [], label);
+    assert.deepEqual(fake.alerts, [], label);
+    assertValueFree(fake);
+  }
+});
+
+test("clear-halt: a probe with no closed group is enough only for a server or unrecorded halt", async () => {
+  for (const [haltKind, exit] of [
+    ["server", EXIT.OK],
+    [null, EXIT.OK],
+    ["apply", EXIT.HALTED],
+    ["capture", EXIT.HALTED],
+    ["unexpected", EXIT.HALTED],
+  ] as const) {
+    const fake = new Fake({ state: halted(), control: { haltKind }, probe: { ok: true, applied: false } });
+    assert.equal(await main(CLEAR, fake.deps()), exit, String(haltKind));
+    if (exit === EXIT.OK) {
+      assert.deepEqual(fake.clears.length, 1);
+      assert.match(draftOf(fake), /closed no group/);
+    } else {
+      assert.match(fake.stderr, /probe-no-group/);
+      assert.deepEqual(fake.clears, []);
+      assert.deepEqual(fake.halts, [], "nothing is written");
+      assert.deepEqual(fake.alerts, []);
+    }
+  }
+});
+
+test("clear-halt: a pre-open failure that is not a re-seed exits 4 cause-persists and writes nothing", async () => {
+  const fake = new Fake({ state: halted(), control: { haltKind: "apply" }, preOpen: { ok: false, code: "PREIMAGE_CONFIG_UNREADABLE", reseed: false } });
+  assert.equal(await main(CLEAR, fake.deps()), EXIT.HALTED);
+  assert.match(fake.stderr, /cause-persists \(PREIMAGE_CONFIG_UNREADABLE\)/);
+  assert.deepEqual(fake.calls, ["load", "loadControl", "preOpen"]);
+  assert.deepEqual(fake.alerts, []);
+});
+
+test("clear-halt: a re-seed verdict from the check or the probe marks RESEED_REQUIRED, alerts and exits 3", async () => {
+  for (const options of [
+    { preOpen: { ok: false, code: "RESUME_BEFORE_OPLOG", reseed: true } as const },
+    { preOpen: { ok: false, code: "RESUME_TOO_OLD_FOR_IMAGES", reseed: true } as const },
+    { probe: { ok: false, code: "ChangeStreamHistoryLost", reseed: true } as const },
+    { probe: { throws: Object.assign(new Error(SENTINEL), { name: "MongoServerError", code: 260, codeName: "InvalidResumeToken" }) } },
+  ]) {
+    const fake = new Fake({ state: halted(), control: { haltKind: "apply", resumeAt: RESUME_AT }, ...options });
+    assert.equal(await main(CLEAR, fake.deps()), EXIT.RESEED_REQUIRED, JSON.stringify(Object.keys(options)));
+    assert.equal(fake.reseeds.length, 1);
+    assert.deepEqual(fake.alerts.map((alert) => alert.kind), ["reseed-required", "route-c-stale"]);
+    assert.deepEqual(fake.clears, []);
+    assertValueFree(fake);
+  }
+});
+
+test("clear-halt: a failing probe exits 4 cause-persists with its code and writes nothing", async () => {
+  for (const [probe, code] of [
+    [{ ok: false, code: "transform-failed", reseed: false }, "transform-failed"],
+    [{ ok: false, code: `${SENTINEL} {"a": 1}`, reseed: false }, "unexpected-error"],
+    [{ throws: new Error(SENTINEL) }, "unexpected-error"],
+  ] as const) {
+    const fake = new Fake({ state: halted(), control: { haltKind: "apply" }, probe });
+    assert.equal(await main(CLEAR, fake.deps()), EXIT.HALTED, code);
+    assert.match(fake.stderr, new RegExp(`cause-persists \\(${code}\\)`));
+    assert.deepEqual(fake.clears, []);
+    assert.deepEqual(fake.halts, []);
+    assert.deepEqual(fake.reseeds, []);
+    assert.deepEqual(fake.alerts, []);
+    assertValueFree(fake);
+  }
+});
+
+test("clear-halt: a resume point under the margin alerts margin-low and still clears", async () => {
+  const fake = new Fake({ state: halted(), control: { haltKind: "server" }, preOpen: { ok: true, marginLow: true } });
+  assert.equal(await main(CLEAR, fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.alerts.map((alert) => alert.kind), ["margin-low", "halt-cleared"]);
+  assert.match(draftOf(fake), /under the 24 h margin/);
+});
+
+test("clear-halt: a halt that changed under the clear exits 2 and alerts nothing", async () => {
+  const changed = Object.assign(new Error("halt-changed"), { name: "StoreError", code: "halt-changed" });
+  const fake = new Fake({ state: halted(), control: { haltKind: "apply" }, clearHaltThrows: changed });
+  assert.equal(await main(CLEAR, fake.deps()), EXIT.USAGE);
+  assert.match(fake.stderr, /halt-changed/);
+  assert.deepEqual(fake.alerts, []);
+  assert.ok(!fake.stdout.includes("step_id"));
+});
+
+test("clear-halt: planned values the ledger would reject are refused before connecting", async () => {
+  for (const argv of [
+    ["clear-halt", "--reason", "0123456789abcdef01234567", "--operator", "kunanon", "--environment", "preview"],
+    ["clear-halt", "--reason", "transform-failed", "--operator", "bridge.railway.internal", "--environment", "preview"],
+  ]) {
+    const fake = new Fake({ state: halted() });
+    assert.equal(await main(argv, fake.deps()), EXIT.USAGE);
+    assert.equal(fake.connects.length, 0);
+    assert.match(fake.stderr, /ledger/);
+    assert.ok(!fake.stderr.includes("0123456789abcdef01234567") && !fake.stderr.includes("railway.internal"), "never echoed");
+  }
+});
+
+test("clear-halt never marks HALTED: an unexpected store error exits 4 and writes nothing", async () => {
+  const fake = new Fake({ state: halted(), control: { haltKind: "apply" }, clearHaltThrows: new Error(SENTINEL) });
+  assert.equal(await main(CLEAR, fake.deps()), EXIT.HALTED);
+  assert.deepEqual(fake.halts, []);
+  assert.deepEqual(fake.reseeds, []);
+  assert.deepEqual(fake.alerts, []);
+  assert.equal(fake.closed, 1);
   assertValueFree(fake);
 });

@@ -195,6 +195,24 @@ test("the upsert touches only the cells' columns, plus _src_ts and _image_source
   await db.close();
 });
 
+test("_image_source is what the caller names: 'delta' for a rebuilt image; any other value halts", async () => {
+  const { db, sql } = await probeDb();
+  const binder = createBinder();
+  await sql.transaction((tx) =>
+    binder.writeRows(tx, NS, PROBE, rowsOf({ id: "p1", n: 2 }), 7n, "delta"),
+  );
+  assert.deepEqual(await one(sql, "n, _src_ts, _image_source"), { n: 2, _src_ts: 7n, _image_source: "delta" });
+  await assert.rejects(
+    sql.transaction((tx) =>
+      binder.writeRows(tx, NS, PROBE, rowsOf({ id: "p1", n: 3 }), 8n, "guess" as "delta"),
+    ),
+    (error: unknown) =>
+      error instanceof HaltError && error.code === "image-source-invalid" && error.ns === NS,
+  );
+  assert.deepEqual(await one(sql, "n, _image_source"), { n: 2, _image_source: "delta" });
+  await db.close();
+});
+
 test("a cell with no column halts column-not-in-ddl; link owners halt link-owner-pending", async () => {
   const { db, sql } = await probeDb();
   const binder = createBinder();

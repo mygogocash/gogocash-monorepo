@@ -62,6 +62,9 @@ test("parses run and init, keeping the connection strings off every printable su
   assert.equal(run.pg.url, PG_URL);
   assert.deepEqual(Object.keys(run.mongo).sort(), ["database", "fingerprint"]);
   assert.deepEqual(Object.keys(run.pg).sort(), ["fingerprint"]);
+  // The export bin (A) reads exactly these; the control fields stay null for run.
+  assert.equal(run.archiveKey, null);
+  assert.equal(run.clearHalt, null);
   for (const text of [JSON.stringify(run), inspect(run), inspect(run, { depth: null }), String(run.mongo.fingerprint), String(run.pg.fingerprint)]) {
     for (const sentinel of SENTINELS) assert.ok(!text.includes(sentinel), "a printed config must not carry a connection-string part");
   }
@@ -70,6 +73,104 @@ test("parses run and init, keeping the connection strings off every printable su
   assert.equal(init.command, "init");
   assert.equal(init.archiveMetaPath, "/evidence/archive.meta.json");
   assert.equal(parseConfig(["init", "--archive-meta=/evidence/a.json"], ENV).archiveMetaPath, "/evidence/a.json");
+  assert.equal(init.archiveKey, null);
+  assert.equal(init.clearHalt, null);
+});
+
+const KEY = "mongo/gogocash-prod-2026-10-03T030000Z.archive.gz";
+/** The key's UTC stamp in seconds. */
+const KEY_S = Date.UTC(2026, 9, 3, 3, 0, 0) / 1000;
+/** A label that must never reach an error. */
+const KEY_LABEL = "sentinelkeylabel";
+
+test("init takes --archive-key, as a separate value or after =", () => {
+  for (const argv of [
+    ["init", "--archive-meta", "/m.json", "--archive-key", KEY],
+    ["init", `--archive-key=${KEY}`, "--archive-meta=/m.json"],
+  ]) {
+    const config = parseConfig(argv, ENV);
+    assert.equal(config.command, "init");
+    assert.equal(config.archiveMetaPath, "/m.json");
+    assert.equal(config.archiveKey, KEY);
+  }
+});
+
+test("--archive-key is refused outside init, twice, empty, or without --archive-meta, and never echoed", () => {
+  const key = `mongo/${KEY_LABEL}-2026-10-03T030000Z.archive.gz`;
+  for (const argv of [
+    ["run", "--archive-key", key],
+    ["run", `--archive-key=${key}`],
+    ["clear-halt", "--reason", "x", "--operator", "op", "--environment", "preview", "--archive-key", key],
+    ["init", "--archive-key", key],
+    ["init", "--archive-meta", "/m.json", "--archive-key", key, "--archive-key", key],
+    ["init", "--archive-meta", "/m.json", "--archive-key"],
+    ["init", "--archive-meta", "/m.json", "--archive-key="],
+  ]) {
+    const error = refusal(() => parseConfig(argv, ENV));
+    assert.equal(error.code, "USAGE", `${argv.length} arguments`);
+    assert.ok(!error.message.includes(KEY_LABEL), "the key is never echoed");
+  }
+});
+
+test("clear-halt takes --reason, --operator and --environment", () => {
+  const config = parseConfig(["clear-halt", "--reason", "image-missing", "--operator", "kunanon", "--environment", "preview"], ENV);
+  assert.equal(config.command, "clear-halt");
+  assert.deepEqual(config.clearHalt, { reason: "image-missing", operator: "kunanon", environment: "preview" });
+  assert.equal(config.archiveMetaPath, null);
+  assert.equal(config.archiveKey, null);
+  const equals = parseConfig(["clear-halt", "--environment=production", "--operator=ops.bot-1", "--reason=ChangeStreamFatalError"], ENV);
+  assert.deepEqual(equals.clearHalt, { reason: "ChangeStreamFatalError", operator: "ops.bot-1", environment: "production" });
+  // The connection strings stay off the printable surface here too.
+  for (const sentinel of SENTINELS) assert.ok(!JSON.stringify(config).includes(sentinel));
+});
+
+test("clear-halt takes an optional --confirm-plan-digest of exactly 16 lowercase hex characters", () => {
+  const base = ["clear-halt", "--reason", "image-missing", "--operator", "kunanon", "--environment", "production"];
+  const config = parseConfig([...base, "--confirm-plan-digest", "0123456789abcdef"], ENV);
+  assert.deepEqual(config.clearHalt, {
+    reason: "image-missing",
+    operator: "kunanon",
+    environment: "production",
+    confirmPlanDigest: "0123456789abcdef",
+  });
+  for (const digest of ["0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "0123456789abcdeg", `${PASSWORD}`]) {
+    assert.equal(configCode([...base, "--confirm-plan-digest", digest], ENV), "USAGE", digest.length.toString());
+    assert.ok(!refusal(() => parseConfig([...base, "--confirm-plan-digest", digest], ENV)).message.includes(PASSWORD));
+  }
+  assert.equal(configCode([...base, "--confirm-plan-digest", "0123456789abcdef", "--confirm-plan-digest", "0123456789abcdef"], ENV), "USAGE");
+  assert.equal(configCode(["run", "--confirm-plan-digest", "0123456789abcdef"], ENV), "USAGE");
+});
+
+test("clear-halt refuses a missing, repeated or malformed value without echoing it", () => {
+  const ok = { reason: "image-missing", operator: "kunanon", environment: "preview" };
+  const argvOf = (values: Record<string, string>) => ["clear-halt", ...Object.entries(values).flatMap(([name, value]) => [`--${name}`, value])];
+  const cases: Array<readonly string[]> = [
+    argvOf({ operator: ok.operator, environment: ok.environment }),
+    argvOf({ reason: ok.reason, environment: ok.environment }),
+    argvOf({ reason: ok.reason, operator: ok.operator }),
+    [...argvOf(ok), "--reason", "image-missing"],
+    argvOf({ ...ok, reason: `${PASSWORD} x` }),
+    argvOf({ ...ok, reason: `${MONGO_USER}@example` }),
+    argvOf({ ...ok, reason: "x".repeat(65) }),
+    argvOf({ ...ok, operator: PG_USER.toUpperCase() }),
+    argvOf({ ...ok, operator: `${PG_USER} two` }),
+    argvOf({ ...ok, operator: "o".repeat(65) }),
+    argvOf({ ...ok, environment: "staging" }),
+    [...argvOf(ok), "--archive-meta", "/m.json"],
+    [...argvOf(ok), "extra"],
+    ["clear-halt", "--reason", "--operator", "kunanon", "--environment", "preview"],
+  ];
+  for (const argv of cases) {
+    assert.equal(configCode(argv, ENV), "USAGE", `${argv.length} arguments`);
+    const error = refusal(() => parseConfig(argv, ENV));
+    for (const sentinel of [PASSWORD, MONGO_USER, PG_USER, PG_USER.toUpperCase()]) {
+      assert.ok(!error.message.includes(sentinel), "a clear-halt value is never echoed");
+    }
+  }
+  // run and init take none of the clear-halt flags.
+  for (const argv of [["run", "--reason", "x"], ["init", "--archive-meta", "/m.json", "--operator", "kunanon"]]) {
+    assert.equal(configCode(argv, ENV), "USAGE", JSON.stringify(argv));
+  }
 });
 
 test("the fingerprints identify the target without naming it", () => {
@@ -378,21 +479,64 @@ test("archive-meta/v1 oplog bounds become the start and T0", () => {
   assert.deepEqual(parseArchiveMeta(meta({ first_ts: { t: 1_700_000_000, i: 4 }, last_ts: { t: 1_700_000_090, i: 1 } })), {
     startAt: { t: 1_700_000_000, i: 4 },
     t0: { t: 1_700_000_090, i: 1 },
+    mode: "archive-oplog",
   });
   // A one-entry oplog: the start is T0.
   assert.deepEqual(parseArchiveMeta(meta({ first_ts: { t: 5, i: 1 }, last_ts: { t: 5, i: 1 } })), {
     startAt: { t: 5, i: 1 },
     t0: { t: 5, i: 1 },
+    mode: "archive-oplog",
   });
 });
 
-test("an archive with an empty oplog is refused: its fallback is out of scope", () => {
+const EMPTY_OPLOG = { entries: 0, first_ts: null, last_ts: null };
+
+test("an empty archive oplog with its key starts at the key's time minus 10 minutes, and T0 is that start (plan §6.1)", () => {
+  const start = { t: KEY_S - 600, i: 0 };
+  assert.deepEqual(parseArchiveMeta(meta(EMPTY_OPLOG), KEY), { startAt: start, t0: start, mode: "empty-oplog-fallback" });
+  // An archive-meta without an entries count is read the same way.
+  assert.deepEqual(parseArchiveMeta(meta({ entries: undefined, first_ts: null, last_ts: null }), KEY).startAt, start);
+});
+
+test("an empty archive oplog without a key is ARCHIVE_OPLOG_EMPTY, naming --archive-key", () => {
+  const error = refusal(() => parseArchiveMeta(meta(EMPTY_OPLOG)));
+  assert.equal(error.code, "ARCHIVE_OPLOG_EMPTY");
+  assert.match(error.message, /--archive-key/);
+});
+
+test("a key with oplog bounds is ARCHIVE_KEY_UNEXPECTED, and the key is never echoed", () => {
+  const key = `mongo/${KEY_LABEL}-2026-10-03T030000Z.archive.gz`;
+  const error = refusal(() => parseArchiveMeta(meta({ first_ts: { t: 5, i: 1 }, last_ts: { t: 6, i: 1 } }), key));
+  assert.equal(error.code, "ARCHIVE_KEY_UNEXPECTED");
+  assert.ok(!error.message.includes(KEY_LABEL));
+});
+
+test("a key that is not an exact final backup key with a usable time is ARCHIVE_KEY_INVALID, never echoed", () => {
+  for (const key of [
+    `mongo/.incoming/${KEY_LABEL}-2026-10-03T030000Z.archive.gz`,
+    `mongo/${KEY_LABEL}-2026-02-30T030000Z.archive.gz`,
+    `mongo/${KEY_LABEL}-2026-10-03T030000Z.archive`,
+    `${KEY_LABEL}/x-2026-10-03T030000Z.archive.gz`,
+    `mongo/${KEY_LABEL.toUpperCase()}-2026-10-03T030000Z.archive.gz`,
+    // Ten minutes before the key's time would be before 1970.
+    `mongo/${KEY_LABEL}-1970-01-01T000500Z.archive.gz`,
+    "",
+  ]) {
+    const error = refusal(() => parseArchiveMeta(meta(EMPTY_OPLOG), key));
+    assert.equal(error.code, "ARCHIVE_KEY_INVALID", `key of ${key.length} characters`);
+    assert.ok(!error.message.includes(KEY_LABEL) && !error.message.includes(KEY_LABEL.toUpperCase()), "the key is never echoed");
+  }
+});
+
+test("half-empty bounds, or null bounds with entries, are ARCHIVE_META_INVALID with or without a key", () => {
   for (const oplog of [
     { first_ts: null, last_ts: { t: 5, i: 1 } },
     { first_ts: { t: 5, i: 1 }, last_ts: null },
-    { entries: 0, first_ts: null, last_ts: null },
+    { entries: 3, first_ts: null, last_ts: null },
   ]) {
-    assert.equal(refusal(() => parseArchiveMeta(meta(oplog))).code, "ARCHIVE_OPLOG_EMPTY", JSON.stringify(oplog));
+    for (const key of [null, KEY]) {
+      assert.equal(refusal(() => parseArchiveMeta(meta(oplog), key)).code, "ARCHIVE_META_INVALID", JSON.stringify(oplog));
+    }
   }
 });
 
