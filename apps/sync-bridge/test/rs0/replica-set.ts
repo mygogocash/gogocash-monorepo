@@ -1,0 +1,221 @@
+/**
+ * A disposable single-node replica set for the bridge's real-engine tests
+ * (#3020 S3, #3018, #3020 S5), with no node:test hooks, so the soak CLI can
+ * open one too. test/rs0/harness.ts shares one per suite file.
+ *
+ * - SYNC_BRIDGE_TEST_MONGOD names a mongod binary (8.0.28 locally:
+ *   ~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod).
+ *   It is started as `mongod --replSet rs0 --dbpath <mkdtemp> --port
+ *   <random> --bind_ip 127.0.0.1`, rs0 is initiated through the driver, and
+ *   close() kills the process and removes the directory.
+ * - Otherwise SYNC_BRIDGE_TEST_MONGO_URI names a loopback replica set (for
+ *   example the e2e rs0). With SYNC_BRIDGE_TEST_MONGO_INITIATE=1 a set that
+ *   reports NotYetInitialized is initiated first.
+ *
+ * Collections are created with changeStreamPreAndPostImages enabled unless a
+ * caller asks otherwise. Documents are synthetic; nothing here prints a value.
+ */
+
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { MongoClient, MongoServerError, type Db, type Document } from "mongodb";
+
+import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
+
+export const MONGOD = process.env.SYNC_BRIDGE_TEST_MONGOD;
+export const URI = process.env.SYNC_BRIDGE_TEST_MONGO_URI;
+const INITIATE = process.env.SYNC_BRIDGE_TEST_MONGO_INITIATE === "1";
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+/** NotYetInitialized. */
+const NOT_YET_INITIALIZED = 94;
+
+export interface Rs0 {
+  readonly client: MongoClient;
+  /** A fresh database for one test; dropped by close(). */
+  database(prefix: string): Db;
+  /** Creates `name`, with changeStreamPreAndPostImages unless `images` is false. */
+  createCollection(db: Db, name: string, options?: { readonly images?: boolean }): Promise<void>;
+  /** Sets preAndPostImages.expireAfterSeconds; the suite restores the original value. */
+  setImageExpiry(value: number | "off"): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface Process {
+  readonly child: ChildProcess;
+  readonly dir: string;
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => {
+        if (address !== null && typeof address === "object") resolve(address.port);
+        else reject(new Error("no port"));
+      });
+    });
+  });
+}
+
+async function startMongod(binary: string): Promise<{ process: Process; uri: string; host: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "sync-bridge-rs0-"));
+  const port = await freePort();
+  const child = spawn(
+    binary,
+    [
+      "--replSet",
+      "rs0",
+      "--dbpath",
+      dir,
+      "--port",
+      String(port),
+      "--bind_ip",
+      "127.0.0.1",
+      "--logpath",
+      join(dir, "mongod.log"),
+      "--wiredTigerCacheSizeGB",
+      "0.25",
+      // On an idle set the postBatchResumeToken only moves past the last
+      // event when the oplog advances; the no-op writer does that every 10 s
+      // by default. 1 s keeps the PBRT-close test short.
+      "--setParameter",
+      "periodicNoopIntervalSecs=1",
+    ],
+    { stdio: "ignore" },
+  );
+  // A crashed test run must not leave the server behind.
+  process.once("exit", () => child.kill("SIGKILL"));
+  const host = `127.0.0.1:${port}`;
+  return { process: { child, dir }, uri: `mongodb://${host}/?directConnection=true`, host };
+}
+
+async function stopMongod({ child, dir }: Process): Promise<void> {
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    child.kill("SIGTERM");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    await exited;
+    clearTimeout(timer);
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
+/** Waits for a writable primary, initiating rs0 first when asked. */
+async function ensurePrimary(client: MongoClient, host: string, initiate: boolean): Promise<void> {
+  const admin = client.db("admin");
+  try {
+    await admin.command({ replSetGetStatus: 1 });
+  } catch (error) {
+    if (!(error instanceof MongoServerError) || error.code !== NOT_YET_INITIALIZED || !initiate) throw error;
+    await admin.command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host }] } });
+  }
+  // Awaitable hello: the server answers when its topology changes, so this
+  // waits for the election without a client-side sleep.
+  const deadline = Date.now() + 60_000;
+  let topologyVersion: Document | undefined;
+  while (Date.now() < deadline) {
+    // promoteLongs off: topologyVersion.counter must go back as an int64.
+    const hello = await admin.command(
+      topologyVersion ? { hello: 1, topologyVersion, maxAwaitTimeMS: 1000 } : { hello: 1 },
+      { promoteLongs: false },
+    );
+    if (hello.isWritablePrimary === true) return;
+    topologyVersion = hello.topologyVersion as Document | undefined;
+  }
+  assert.fail("the replica set did not elect a primary in time");
+}
+
+function assertLoopback(uri: string): string {
+  const client = new MongoClient(uri);
+  const hosts = client.options.hosts;
+  const first = hosts[0];
+  assert.ok(first !== undefined && hosts.every((h) => h.socketPath === undefined && LOOPBACK.has(h.host ?? "")),
+    "SYNC_BRIDGE_TEST_MONGO_URI must name loopback hosts only");
+  return `${first.host}:${first.port}`;
+}
+
+/** Opens the replica set the environment names; throws when it names none. */
+export async function openRs0(): Promise<Rs0> {
+  if (!MONGOD && !URI) throw new Error("neither SYNC_BRIDGE_TEST_MONGOD nor SYNC_BRIDGE_TEST_MONGO_URI is set");
+  let owned: Process | null = null;
+  let uri: string;
+  let host: string;
+  if (MONGOD) {
+    const started = await startMongod(MONGOD);
+    owned = started.process;
+    uri = started.uri;
+    host = started.host;
+  } else {
+    uri = URI!;
+    host = assertLoopback(uri);
+  }
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 30_000 });
+  try {
+    await client.connect();
+    await ensurePrimary(client, host, owned !== null || INITIATE);
+  } catch (error) {
+    await client.close();
+    if (owned) await stopMongod(owned);
+    throw error;
+  }
+
+  const admin = client.db("admin");
+  const original = (await admin.command({ getClusterParameter: "changeStreamOptions" })) as Document;
+  const originalExpiry: unknown = original.clusterParameters?.[0]?.preAndPostImages?.expireAfterSeconds ?? "off";
+  let expiryChanged = false;
+  const created = new Set<string>();
+  let seq = 0;
+
+  const setExpiry = (value: unknown) =>
+    admin.command({ setClusterParameter: { changeStreamOptions: { preAndPostImages: { expireAfterSeconds: value } } } });
+
+  return {
+    client,
+    database(prefix) {
+      seq += 1;
+      const name = `sb_${prefix}_${process.pid}_${seq}`;
+      created.add(name);
+      return client.db(name);
+    },
+    async createCollection(db, name, options = {}) {
+      await db.createCollection(name, options.images === false ? {} : { changeStreamPreAndPostImages: { enabled: true } });
+    },
+    async setImageExpiry(value) {
+      expiryChanged = true;
+      await setExpiry(value);
+    },
+    async close() {
+      try {
+        for (const name of created) await client.db(name).dropDatabase();
+        if (expiryChanged) await setExpiry(originalExpiry);
+      } finally {
+        await client.close();
+        if (owned) await stopMongod(owned);
+      }
+    },
+  };
+}
+
+/** The operationTime of a write: a stream opened at it sees that write (inclusive). */
+export function operationTimeOf(reply: Document): OplogTs {
+  const time = reply.operationTime as { t: number; i: number } | undefined;
+  assert.ok(time, "the reply carries an operationTime");
+  return { t: time.t, i: time.i };
+}
+
+let markerSeq = 0;
+
+/** Inserts a marker document outside any session; returns its operationTime and _id. */
+export async function marker(db: Db): Promise<{ at: OplogTs; id: string }> {
+  markerSeq += 1;
+  const id = `marker-${markerSeq}`;
+  const reply = await db.command({ insert: "_markers", documents: [{ _id: id }] });
+  return { at: operationTimeOf(reply), id };
+}

@@ -147,6 +147,25 @@ server configuration): `NOT_A_REPLICA_SET`, `SERVER_VERSION_UNSUPPORTED`,
 both windows but under the 24 h margin on either passes with a `margin-low`
 page.
 
+Ordering halt codes. Each group's transaction first reads the checkpoint row
+(under its lock) and the last `checkpoint_history` row (#3018):
+
+- a group whose resume token is the stored checkpoint token, or the last
+  history row's token, committed already (a retry after a COMMIT whose
+  outcome was unknown, or a stream that delivered it again). It is a no-op:
+  no row, `raw.docs`, `stream_counts`, `unmapped_events` or history row is
+  written a second time, and the apply reports the committed `seq`;
+- `group-regressed`: the group's clusterTime is below the last committed
+  group's, so the stream is behind the checkpoint (a rewound or replaced
+  token). It halts instead of replaying, even when the group touches no
+  document a newer group touched;
+- an equal clusterTime with another token is a new group and applies: the
+  grouper closes distinct groups at one clusterTime (an expanded event is a
+  group of its own);
+- `src-ts-regressed`: a document's `raw.docs` row is newer than the group,
+  which only a row written outside the stream can be once the group passed
+  the check above.
+
 Delta-rebuild halt codes (see [Missing post-images](#missing-post-images)):
 `image-missing` (no update description to rebuild from),
 `image-rebuild-base-missing`, `image-rebuild-disposed`,
@@ -351,7 +370,7 @@ stderr.
 
 ## Tests
 
-Three tiers. Only the first runs in `ci.yml` and pre-push.
+Four tiers. Only the first runs in `ci.yml` and pre-push.
 
 ```bash
 # Unit: config guards, exit codes and fakes; the applier on in-process PGlite.
@@ -370,6 +389,12 @@ SYNC_BRIDGE_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConn
 # Postgres engine: against a disposable Postgres 17.
 SYNC_BRIDGE_TEST_PG_URL='postgres://postgres@127.0.0.1:5432/postgres' \
   SYNC_BRIDGE_REQUIRE_PG=1 npm run test:pg -w @gogocash/sync-bridge
+
+# e2e crash tier (#3018): kill -9 at every stage on rs0 and a file-backed
+# PGlite, or on Postgres 17 when SYNC_BRIDGE_TEST_PG_URL is set (the
+# terminate cases need it and are skipped on PGlite). A few minutes.
+SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
+  SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:e2e -w @gogocash/sync-bridge
 ```
 
 `SYNC_BRIDGE_TEST_MONGOD` names the mongod binary. The rs0 harness starts it
@@ -381,6 +406,99 @@ Postgres suites skip; with `SYNC_BRIDGE_REQUIRE_MONGO=1` or
 `SYNC_BRIDGE_REQUIRE_PG=1` a missing target is a failure, so a run cannot pass
 by skipping. The test URLs are for disposable local engines only and never pass
 through `SYNC_BRIDGE_PG_URL`.
+
+### e2e crash tier
+
+`test/e2e/` runs the bridge as separate processes
+(`test/support/stage-child.ts`: `main()` with the real `connectPorts`
+composition, and a 0 s pre-open margin because a test replica set holds no
+24 h of oplog), kills them with SIGKILL and restarts them on the same
+targets. No fault-injection path ships in `src/`: the cut points come from
+the seams `main()` already has (`test/support/stages.ts`).
+
+| Stage                | Where the process dies                                                   |
+| -------------------- | ------------------------------------------------------------------------ |
+| `after-preopen`      | the pre-open check passed; no stream is open                             |
+| `after-batch`        | a batch arrived; the grouper has not seen it                             |
+| `after-group-closed` | a group closed; it is not applied                                        |
+| `tx-stmt-<k>`        | after statement k of a group's transaction (every k of every group)      |
+| `before-commit`      | after the transaction's last statement, before COMMIT                    |
+| `commit-ack-lost`    | after COMMIT returned, before the applier sees it                        |
+| `after-apply`        | after apply() returned, before the dead-man beat                         |
+| `after-beat`         | after the beat                                                           |
+| `after-halt-mark`    | after the store was marked HALTED, before the page                       |
+| `after-probe`        | `clear-halt`: after the rolled-back probe, before the clear              |
+| `after-clear`        | `clear-halt`: after the clear landed, before the page and ledger draft   |
+
+The in-transaction stages are numbered by statement, so a statement the
+applier adds later is killed after too. The walk test kills after every
+statement of every group, one group at a time, learning each transaction's
+length by reaching past it (the child exits 13 before COMMIT when the
+statement it should die after never comes). Its completeness check is a
+traced dry run on a second store over the same database: the walk must match
+the dry run's statements group for group, and the dry run (with one halt and
+one `clear-halt`) must reach every port stage, each of which has its own kill
+test.
+
+The workload is synthetic and covers 3 updates in one transaction, insert
+then update, insert then delete, an unordered `insertMany` batch,
+`updateMany`, replace, delete, `createIndexes`, a collection created inside a
+transaction, the siwenonces contract (typed rows), an exclude-ephemeral
+collection and a collection without images (every update rebuilt from its
+delta). After every restart the oracle compares the backend with the source
+as of the last committed group: `raw.docs` bytes equal a raw snapshot `find`
+at that clusterTime, typed rows match `raw.docs`, every delete is in
+`delete_log`, `stream_counts` equal the per-(ns, op) counts of an
+independent change-stream read, `unmapped_events` hold each expanded event
+once, `checkpoint_history` never goes back or repeats a token, and the
+checkpoint is at the last history row's token. The same file covers an
+ambiguous COMMIT that landed (`ack-lost`), one that never landed and a
+backend lost mid-group (Postgres only: `pg_terminate_backend` of the bridge's
+own session, the direct-connection half of a primary failover), every group
+delivered twice, and a checkpoint rewound to an older history row.
+`checkpoint_history.seq` may have gaps after a kill: `nextval` is not
+rolled back and crash recovery skips cached values, so the oracle checks
+order and tokens, not contiguous numbers.
+
+### Soak
+
+The kill-and-resume soak (#3020 S5, done-when "a 1 h kill-and-resume is
+proven on rs0") reuses the e2e stage child and oracle
+(`test/soak/soak.ts`). A seeded synthetic workload writes continuously
+(`test/soak/workload.ts`: inserts, unordered batches, `$set`, `$unset`,
+`$inc` and `$push` updates, replaces, deletes, small `updateMany` bursts and
+2-5-op transactions, on a collection with images, one without, the
+siwenonces contract and an excluded collection), while one bridge process is
+SIGKILLed from outside at seeded random times and restarted at once. At the
+end the writes stop, an end marker is written, the bridge is killed a last
+time, and a fresh one must catch up to the marker and exit 0. The verdict
+(`test/soak/plan.ts`) is PASS only with 0 diffs (byte for byte, and under
+`equivalentV1`), nothing missing or extra, matching typed rows, the oracle's
+history and count checks, at least one delta rebuild, the store `STREAMING`,
+no halt or re-seed exit, a restart after every kill, at least the planned
+minimum of kills (`floor(duration / kill-max)`), and no failed write. The
+report is value-free (an allowlist of keys; codes, counts and namespace
+names only) and is written with mode `0600`.
+
+A 40 s soak and a tampered-row negative run in the rs0 tier
+(`test/rs0/soak.rs0.test.ts`). The command is short by default and is never
+part of pre-push, `ci.yml` or the conformance workflow:
+
+```bash
+# A few minutes (defaults: --duration 180 --kill-min-s 10 --kill-max-s 40 --rate 20).
+SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
+  npm run soak -w @gogocash/sync-bridge -- --seed 1
+
+# The 1 h done-when run: a kill every 1 to 12 minutes (at least 5).
+SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
+  npm run soak -w @gogocash/sync-bridge -- --duration 3600 --seed <n> \
+  --kill-min-s 60 --kill-max-s 720 --out "$TMPDIR/soak-3020.json"
+```
+
+The store is a file-backed PGlite under the temp directory, or a fresh
+database on `SYNC_BRIDGE_TEST_PG_URL` (a loopback Postgres, never argv) for
+the real-engine variant. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
+result (verdict, kills, diffs) is recorded on #3020.
 
 ### Conformance workflow
 
@@ -397,8 +515,9 @@ and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
 the runner's loopback, after the hidden-code scan and `npm ci
 --ignore-scripts`. It sets both `REQUIRE` variables, has `contents: read` and
 no secrets, uploads no artifact, and removes the containers with
-`docker rm -f -v` under `if: always()`. `scripts/ci-workflows.test.mjs` pins
-all of it, including the exact Postgres image string, so changing the digest
+`docker rm -f -v` under `if: always()`. After the Postgres tier it runs the
+e2e crash tier against both engines with both `REQUIRE` variables (job
+timeout 30 minutes). `scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
 means changing the pin in the same review. The pin cannot prove a digest is
 real offline: this one is the `postgres:17` index digest Docker Hub reported
 on 2026-10-03.
@@ -406,7 +525,8 @@ on 2026-10-03.
 ## Out of scope
 
 - The Dockerfile and `railway.json` service packaging.
-- The 1 h kill-and-resume soak.
+- The recorded 1 h kill-and-resume soak PASS: the harness and the command
+  are under [Soak](#soak); the run itself is a main-thread step for #3020.
 - The oplog window metric and the 5-minute check of every namespace's image
   option.
 - A procedure that resolves unmapped events: every row of
