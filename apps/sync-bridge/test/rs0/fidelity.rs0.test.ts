@@ -7,7 +7,7 @@
 // - raw path: a collection with no contract; raw.docs holds the bytes
 //   written, which are the bytes mongod stores;
 // - typed path: each entry's values as extra fields of a siwenonces document;
-//   the typed row is exact (its _extra_ejson decodes back to the same bytes)
+//   the typed row is exact (its _extra_ejson or _extra_bson decodes back to the same bytes)
 //   or the group halts with the code the corpus names, never anything else;
 // - delta rebuild: a collection without images; an update of every document
 //   arrives without a post-image, is rebuilt from the raw.docs base and
@@ -25,6 +25,7 @@ import type { Db } from "mongodb";
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 import { BSON_TYPE, validateDocument, walkDocument } from "../../../../packages/data-model/src/bson-walk.ts";
 import { toPg } from "../../../../packages/data-model/src/index.ts";
+import { readEnvelope } from "../../../../packages/data-model/src/transform/codec.ts";
 import { decodeElementsFidelity } from "../../../../packages/data-model/src/transform/fidelity.ts";
 import { doc } from "../../../../packages/data-model/test/fixtures/raw-bson-writer.ts";
 import { createApplier, HaltError, type ApplyOutcome } from "../../src/apply/applier.ts";
@@ -97,7 +98,9 @@ test("the corpus has every BSON type, binary subtypes 0-8 and 0x80, the named ed
   for (const bits of ["0000000000000080", "000000000000f87f", "010000000000f87f", "000000000000f8ff", "010000000000f07f"]) {
     assert.ok(doubles.has(bits), `the double with little-endian bits ${bits}`);
   }
-  assert.ok(FIDELITY_CORPUS.some((entry) => entry.typed === "exact") && FIDELITY_CORPUS.some((entry) => entry.typed !== "exact"));
+  // Since #3026 the table has _extra_bson, so every entry is exact; the typed
+  // test below checks that some of them do go through _extra_bson.
+  assert.ok(FIDELITY_CORPUS.every((entry) => entry.typed === "exact"));
 });
 
 // ---------------------------------------------------------------- helpers
@@ -210,7 +213,7 @@ rs0Test(
 );
 
 rs0Test(
-  "typed path: each corpus entry is exact through _extra_ejson or halts with the code the corpus names",
+  "typed path: each corpus entry is exact through _extra_ejson or _extra_bson, or halts with the code the corpus names",
   async (rs) => {
     const db = rs.database("fid_typed");
     await rs.createCollection(db, "siwenonces");
@@ -249,10 +252,11 @@ rs0Test(
       const stored = await storedDocs(db, "siwenonces");
       const mirrored = await rawDocs(sql, ns);
       const problems: string[] = [];
+      let viaBson = 0;
       for (const t of typed) {
         const key = storedKeyOf(t.doc);
-        const { rows } = await sql.query<{ nonce: string; extra: string | null }>(
-          `SELECT nonce, _extra_ejson::text AS extra FROM "${resolution.schema}".siwenonces WHERE id = $1::text`,
+        const { rows } = await sql.query<{ nonce: string; extra: string | null; extra_bson: Uint8Array | null }>(
+          `SELECT nonce, _extra_ejson::text AS extra, _extra_bson AS extra_bson FROM "${resolution.schema}".siwenonces WHERE id = $1::text`,
           [t.idHex],
         );
         if (t.entry.typed !== "exact") {
@@ -265,15 +269,26 @@ rs0Test(
           problems.push(`${t.entry.label}: no typed row`);
           continue;
         }
-        const expected = toPg(resolution.model, t.doc).parent.cells._extra_ejson ?? null;
+        const cells = toPg(resolution.model, t.doc).parent.cells;
+        const expected = cells._extra_ejson ?? null;
         if (row.extra !== expected) problems.push(`${t.entry.label}: _extra_ejson is not the text toPg wrote (${row.extra?.length ?? "null"} vs ${typeof expected === "string" ? expected.length : "null"})`);
+        const expectedBson = (cells._extra_bson ?? null) as Uint8Array | null;
+        if ((row.extra_bson === null) !== (expectedBson === null) || (row.extra_bson !== null && !same(row.extra_bson, expectedBson ?? undefined))) {
+          problems.push(`${t.entry.label}: _extra_bson is not the bytes toPg wrote`);
+        }
         if (t.entry.extras.length === 0) continue;
-        const decoded = row.extra === null ? [] : decodeElementsFidelity({ ejson: row.extra, bson: null });
+        // The extras are in exactly one of the two cells: canonical EJSON text,
+        // or verbatim bytes in the _extra_bson envelope's x field.
+        const bson = row.extra_bson === null ? null : (readEnvelope(row.extra_bson, t.entry.label).extras ?? null);
+        if (bson !== null) viaBson += 1;
+        const decoded =
+          row.extra !== null ? decodeElementsFidelity({ ejson: row.extra, bson: null }) : bson !== null ? decodeElementsFidelity({ ejson: null, bson }) : [];
         if (decoded.length !== t.entry.extras.length || decoded.some((element, i) => !same(element, t.entry.extras[i]))) {
-          problems.push(`${t.entry.label}: _extra_ejson does not decode to the source elements`);
+          problems.push(`${t.entry.label}: the extras cells do not decode to the source elements`);
         }
       }
       assert.deepEqual(problems, []);
+      assert.ok(viaBson > 0, "some corpus entries are exact only through _extra_bson");
     } finally {
       await close();
     }
