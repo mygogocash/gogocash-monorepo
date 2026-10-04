@@ -246,6 +246,14 @@ await client.patch(`/admin/update-offer/${offerId}`, fd, {
 
 `DELETE /offer/:id` is guarded by `AuthAdminGuard` + `RolesGuard` with `@Roles('superadmin', 'approver')` and `@RequirePermission('brands:manage')`; an authenticated viewer is rejected with 403.
 
+A line with history cannot be deleted (#3112). While it has orders
+(`conversions`), Shop now taps (`tracking_taps`, or a saved link in
+`deeplinks`) or missing-order claims (`missionorders`), the API answers 409
+with `code: "OFFER_DELETE_BLOCKED"` and a `message` naming what it has, and
+deletes nothing. Switch the line Off instead (the Live switch in its editor).
+The Brands table shows that message in a dialog and, for a Super Admin, an
+"Open to switch off" button.
+
 ```typescript
 const { deleteOffer } = useApi();
 const result = await deleteOffer("offer_id");
