@@ -17,8 +17,11 @@ dead-man hooks, the delta rebuild of a missing post-image, and the evidence
 exports for the D4 exit tracker. The writer lock, the writer epoch and the
 checkpoint fence keep two overlapping bridge processes from both writing the
 store, and a lock connection ended by a failover is taken again in process
-([Single writer](#single-writer)). What is still out of scope is listed at the
-end of this page.
+([Single writer](#single-writer)). The read-only `status` command reports the
+state and the lag and holds the runbook's lag-0 and empty-oplog waits, and
+`init --archive-meta -` takes the archive-meta line on stdin
+([Status and waits](#status-and-waits)). What is still out of scope is listed
+at the end of this page.
 
 ## Usage
 
@@ -41,6 +44,10 @@ read -rs SYNC_BRIDGE_DEADMAN_URL && export SYNC_BRIDGE_DEADMAN_URL
 # owner applies the schema first (see Least privilege below). Add
 # --archive-key only when the archive's oplog is empty (the fallback below).
 node bin/sync-bridge.ts init --archive-meta <path to archive-meta.json> [--archive-key <final object key>]
+# Or pipe the archive-meta/v1 line in, without writing a file in the
+# container; init prints the line's sha256 for the ledger once it recorded the
+# bounds.
+<archive-meta/v1 line> | node bin/sync-bridge.ts init --archive-meta - [--archive-key <final object key>]
 
 # Then, and after every restart: resume from the stored token, or start at
 # the archive start when no group has been committed yet.
@@ -56,16 +63,24 @@ node bin/sync-bridge.ts clear-halt --reason <stored halt code> --operator <name>
 # The D4 exit tracker's evidence, at least daily (read-only):
 node bin/export-evidence.ts --environment <preview|production> --out <dir>
 
+# Where the bridge stands (read-only), and the runbook's waits: lag 0
+# (section 8), and past the dump's end time under the empty-oplog fallback
+# (section 5 step 3). Each wait needs --timeout and exits 7 when it runs out.
+node bin/sync-bridge.ts status [--json]
+node bin/sync-bridge.ts status --wait-lag-zero --timeout <seconds>
+node bin/sync-bridge.ts status --wait-past 'Timestamp(<t>, <i>)' --timeout <seconds>
+
 # Afterwards, drop all of them from the shell.
 unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_DEADMAN_URL
 ```
 
 | Command | What it does |
 | ------- | ------------ |
-| `init --archive-meta <path> [--archive-key <key>]` | Reads the file and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns) only if one of its schemas, tables or columns is missing, and otherwise runs no DDL, so `bridge_rw` can init on the schema the owner created ([Least privilege](#least-privilege)). Then it refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0. The key is never printed. |
+| `init --archive-meta <path\|-> [--archive-key <key>]` | Reads the file, or stdin for `-` (a terminal on stdin is refused, `StdinIsATerminal`), and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns) only if one of its schemas, tables or columns is missing, and otherwise runs no DDL, so `bridge_rw` can init on the schema the owner created ([Least privilege](#least-privilege)). Then it refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0, then the sha256 of the exact bytes it read (as `sha256sum` prints for a saved copy) for the ledger. The key and the file's content are never printed. |
 | `run` | Never runs DDL. Takes the writer lock before it reads anything, waiting while another process holds it or its connection fails, and takes it again in process after losing it ([Single writer](#single-writer)). Refuses an uninitialised, `RESEED_REQUIRED` or `HALTED` store without opening a stream or paging. Otherwise it runs the pre-open checks, opens the stream at the stored token or the archive start, and applies every closed group in stream order. A transaction group whose max clusterTime is ≤ T0 is skipped whole (§6.1). |
 | `clear-halt --reason <code> --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` store to `STREAMING` once a read-only check and a rolled-back probe show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Never runs DDL, and never clears `RESEED_REQUIRED`. See [Clearing a halt](#clearing-a-halt). |
 | `bin/export-evidence.ts --environment <env> --out <dir>` | A separate, read-only command: writes the two evidence files of [Evidence exports](#evidence-exports). |
+| `status [--json] [--wait-lag-zero] [--wait-past <clusterTime>] [--timeout <seconds>]` | Read-only: prints the state, the halt code and kind, the writer epoch, the checkpoint's clusterTime and its age, the lag against Mongo's operationTime, the Route C stale mark, the last history seq and the stream-count totals, and waits for lag 0 or for a clusterTime to be passed. Never writes, takes the writer lock, pages or pings the dead-man. See [Status and waits](#status-and-waits). |
 
 There is no start flag. Any argument beginning with `--start` (for example
 `--start now`) is refused with `START_NOW_REFUSED`: the bridge starts only from
@@ -103,6 +118,7 @@ for the writer lock (a new one each time it takes the lock again).
 | 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect (for `init` as `bridge_rw`, also a part of the bridge's schema it may not create: SQLSTATE 42501, [Least privilege](#least-privilege)), or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
 | 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` as the schema owner adds the column to an initialised store and then refuses it without writing a row (as `bridge_rw` it exits 4: the owner applies the column, [Least privilege](#least-privilege)). |
 | 6    | `run` cannot be the single writer and no wait fixes it ([Single writer](#single-writer)): the granted lock, or the session's owner marker, does not show on the bridge's own session (`writer-lock-unconfirmed`, a connection pooler), or a `HALTED` or `RESEED_REQUIRED` mark was refused by the writer epoch (`writer-epoch-fenced`) after the dead-man had already been stopped for it. It marked and paged nothing. A lost lock (`writer-lock-lost`) and a group refused by a fence (`writer-epoch-fenced`, `checkpoint-fenced`) are not exits: `run` takes the lock again in process. |
+| 7    | `status` only: a wait whose condition did not hold before `--timeout` ([Status and waits](#status-and-waits), which lists `status`'s other exits). |
 | 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else. |
 
 Configuration refusal codes (exit 2): `MONGO_URI_MISSING`, `MONGO_URI_INVALID`,
@@ -389,8 +405,95 @@ section 5 step 3 then start at the archive key's time minus 10 minutes:
   `src/state/store.ts` is that value. The first streamed group, at a
   clusterTime after the start, applies over them without `src-ts-regressed`.
 - No unique constraint is built and no verify runs until the checkpoint passes
-  the dump's end time. That gate belongs to the loader and the verify, not to
-  this workspace.
+  the dump's end time. That gate belongs to the loader and the verify; they
+  hold it with `status --wait-past` ([Status and waits](#status-and-waits)).
+
+## Status and waits
+
+`status` (`src/status/`) answers two questions the runbook asks and no other
+command does: is the mirror at **lag 0** (section 8: wait for lag 0, then the
+exact verify), and has the checkpoint **passed the dump's end time** (section
+5 step 3 and plan §6.1: under the empty-oplog fallback no unique constraint
+is built and no verify runs until then). `bin/sync-bridge.ts` dispatches it
+before `main()` and builds no paging or dead-man hooks for it; `main()`
+itself refuses `status` as a usage error. It reads the same two variables,
+under the same rules, as the other commands, and opens one Postgres
+connection (`application_name` `sync-bridge-status`) and one MongoDB client
+(appName `sync-bridge-status`).
+
+**What it reads.** One `SELECT` over `sync.checkpoint`, its last
+`sync.checkpoint_history` row and `sync.stream_counts`, all of which
+`bridge_rw` may read ([Least privilege](#least-privilege)), and the bridge's
+own change stream on the application database, which `bridge_cdc` may open.
+No DDL, no write, no writer lock.
+
+**The lag.** The checkpoint alone cannot say whether the bridge is caught up:
+on an idle source it stays at the last group while operationTime moves on
+with the server's periodic no-op writes. So `status` opens the change stream
+the way `run` would resume it (after the stored token, or just after T0
+before the first group, because a group at or before T0 is never applied)
+and reads one event per batch:
+
+- an event is the first change event after the checkpoint, not yet
+  committed. The lag is operationTime minus its clusterTime, in whole
+  seconds, as the run loop's lag line counts it;
+- an empty batch whose postBatchResumeToken has reached the operationTime of
+  the stream's first reply means every change event up to that token is
+  committed: the lag is 0 s;
+- neither within 10 batches (about 10 s on an idle stream), or a failure, is
+  an unknown lag with a value-free code (`source-scan-incomplete`,
+  `operation-time-unknown`, `network-error`, a server codeName such as
+  `ChangeStreamHistoryLost`). A plain `status` still prints the rest and
+  exits 0; a wait goes on reading.
+
+**The waits.** `--wait-lag-zero` returns once the lag is 0 s.
+`--wait-past <clusterTime>` returns once every change event at or before
+that clusterTime is committed and the stream has reached it: the first
+uncommitted event is after it, or nothing is uncommitted and the
+postBatchResumeToken is at or after it. The clusterTime is written
+`Timestamp(<t>, <i>)`, as the bridge prints it, or `<t>:<i>`; for the
+empty-oplog rule pass the dump's end time rounded up to the next whole
+second as `Timestamp(<epoch seconds>, 0)`. Both may be given; then both must
+hold. Each needs `--timeout <seconds>` (1 to 604800), reads again every 5 s,
+prints a progress line on stderr at its first read and then at most once a
+minute, and prints the report once it ends. A read of the checkpoint that
+fails after the first one (a failover) is reported and retried. The timeout
+is checked between reads, so a wait can end up to one read late: about 30 s
+at most, because each driver gives up connecting after 10 s and the source
+probe reads for about 10 s at most.
+
+| Exit | `status` |
+| ---- | -------- |
+| 0    | The report was printed (whatever the state), or the wait's condition holds. |
+| 2    | A usage or configuration refusal: a wait without `--timeout`, `--timeout` without a wait, a malformed clusterTime or timeout, or an environment refusal. Nothing was read. |
+| 3    | A wait found the store `RESEED_REQUIRED`: only a re-seed recovers, so the wait stops at once. |
+| 4    | The checkpoint could not be read (the first read of a wait included; `could not read the checkpoint (SqlError <SQLSTATE or transport code>)`), or a wait found the store `HALTED`: the bridge applies nothing until `clear-halt`, so the wait stops at once. |
+| 5    | Not initialised: no checkpoint row, or no `sync.checkpoint` table or a column `init` adds (42P01, 42703). |
+| 7    | The wait's condition did not hold before `--timeout`. The last report is printed. |
+
+**Output.** Text lines on stdout, or with `--json` one object
+(`"schema": "sync-bridge-status/v1"`) on stdout and every other line on
+stderr: `state`, `reason`, `halt_kind`, `writer_epoch`, `start_mode`,
+`start_at`, `t0`, `checkpoint` (`cluster_time`, `age_seconds`, `committed_at`,
+`history_seq`), `source` (`operation_time`, `lag_seconds`, `first_pending`,
+`scanned_to`, `code`), `route_c_stale_since`, `stream_counts` (`events`,
+`namespaces` and per operation), and for a wait `wait` (`lag_zero`, `past`,
+`past_reached`, `timeout_seconds`, `outcome`: `met`, `timed-out`, `halted` or
+`reseed-required`). States, codes, kinds, counts, clusterTimes, UTC times and
+the writer epoch only: never a connection string, a host, the resume token
+(it embeds document ids) or a document value. A stored reason or a source
+code that is not code-shaped is printed as `(reason not printable)` or
+`unexpected-error`.
+
+**`init --archive-meta -`.** The founder can pipe the line
+`npm run archive:meta` printed into `init` inside the service container
+(runbook section 5 step 2), so no metadata file is written there. `init`
+reads stdin to its end (at most 16 MiB), refuses a terminal on stdin
+(`cannot read the archive-meta file (StdinIsATerminal)`), and, once it has
+recorded the bounds, prints `archive-meta sha256 <hex> (<n> bytes from
+stdin; record it in the ledger)`: the sha256 of the exact bytes read, which
+equals `sha256sum` of a saved copy of the same line. A file path prints the
+same line. Neither prints the content.
 
 ## Clearing a halt
 
@@ -821,8 +924,9 @@ npm run typecheck -w @gogocash/sync-bridge
 # empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
 # drill, the dead-man's lag gate on a backlog over 60 s old (it waits
 # about a minute on the server's clock) and the lag-0 barrier wait
-# through main() with the real ports and PGlite, and the raw-BSON fidelity
-# corpus (below).
+# through main() with the real ports and PGlite, status on a backlog (its
+# lag, a timed-out wait, and --wait-lag-zero and --wait-past returning only
+# after the bridge committed it), and the raw-BSON fidelity corpus (below).
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus
@@ -1179,9 +1283,9 @@ publishes it (see the deploy steps below).
   `ENTRYPOINT ["node", "/app/apps/sync-bridge/bin/sync-bridge.ts"]` and
   `CMD ["run"]`, both exec form. No `EXPOSE`, `HEALTHCHECK` or `VOLUME`: the
   bridge listens on nothing, the dead-man ping is its liveness signal and all
-  state is in Postgres. `init`, `clear-halt` and `export-evidence` are
-  one-off commands with the same image and variables, run by the founder at
-  deploy time (#3012).
+  state is in Postgres. `init`, `clear-halt`, `status` and `export-evidence`
+  are one-off commands with the same image and variables, run by the founder
+  at deploy time (#3012).
 - **Stopping.** Railway sends SIGTERM to node as PID 1, which sets no
   listener, so the signal has no effect and Railway SIGKILLs the process after
   its stop timeout. That is safe: each group commits in one transaction with
@@ -1220,12 +1324,14 @@ or runs (every workspace's `package.json` included), the lockfile or
 exposed port, entry and command), uid 10001, exit 2 for no environment,
 `--start now` and a connection string as an argument, exit 4 with no value
 echoed for well-formed targets on closed loopback ports, the transform
-registry loading every contract, `export-evidence` usage, no test files,
-lockfile or compiler in the image, and nothing under `/app` writable by the
-bridge user. It then scans the local image with Trivy for HIGH/CRITICAL
-findings and writes them to the step summary. That scan is report-only until
-the founder decides whether findings block PRs; the publish scan below
-blocks.
+registry loading every contract, `export-evidence` usage, the operator
+commands (`status` without `--timeout` exits 2, `status` against the closed
+targets exits 4 with nothing echoed, `init --archive-meta -` reads stdin), no
+test files, lockfile or compiler in the image, and nothing under `/app`
+writable by the bridge user. It then scans the local image with Trivy for
+HIGH/CRITICAL findings and writes them to the step summary. That scan is
+report-only until the founder decides whether findings block PRs; the publish
+scan below blocks.
 
 Deploy steps under #3012, none done here: publishing a digest-pinned image,
 creating the Railway service from that digest, setting its variables, and
