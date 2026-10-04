@@ -4,9 +4,11 @@
 // no tool exports its ledger step ids, so this file is their source: a step the
 // runbook renames, drops or adds without this list fails here. So does a lost
 // section anchor (issues and later runbooks link them), a missing abort-by or
-// point-of-no-return line, a step without an executor, an abort path run out
-// of order, or a line that names Neon as anything but the fallback
-// (Amendment A1).
+// point-of-no-return line, a step without an executor or without its Gate-2
+// marking, a step list run out of order (the T-60 verify, T+0, the abort, the
+// reopen and the Route B rollback), a withdrawal reopen that cannot keep
+// settlements shut while requests reopen, or a line that names Neon as
+// anything but the fallback (Amendment A1).
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -195,6 +197,43 @@ function executorProblem(cell) {
   return null;
 }
 
+/** The ledger step ids a table cell names. */
+function stepIdsIn(cell) {
+  return [...(cell ?? "").matchAll(/`([a-z0-9-]+)`/g)].map((m) => m[1]);
+}
+
+/**
+ * A timeline row's executor says Gate 2 exactly when the row runs a Gate-2
+ * step, so a Gate-2 step cannot lose its marking in the timeline while the
+ * ledger table keeps it.
+ */
+function gate2Problem(executor, stepCell) {
+  const runsGate2 = stepIdsIn(stepCell).some((id) => GATE_2_STEP_IDS.has(id));
+  if (runsGate2 === /\bGate 2\b/.test(executor)) return null;
+  return runsGate2 ? "runs a Gate-2 step without saying Gate 2" : "says Gate 2";
+}
+
+/** The first line of every numbered step in `text`, joined in order. */
+function numberedSteps(text) {
+  return text
+    .split("\n")
+    .filter((line) => /^\d+\. /.test(line))
+    .join("\n");
+}
+
+/** Asserts that every `[name, pattern]` occurs in `text`, in the listed order. */
+function assertInOrder(text, order, label) {
+  const found = order.map(([name, pattern]) => [name, text.search(pattern)]);
+  const missing = found.filter(([, at]) => at < 0).map(([name]) => name);
+  assert.deepEqual(missing, [], `${label}: steps missing`);
+  const positions = found.map(([, at]) => at);
+  assert.deepEqual(
+    positions,
+    [...positions].sort((a, b) => a - b),
+    `${label}: steps out of order`,
+  );
+}
+
 test("the runbook has every section anchor, in order", () => {
   const present = headings(readRunbook()).map((heading) => heading.slug);
   assert.deepEqual(
@@ -247,14 +286,47 @@ test("the Route B timeline runs T-7 d to After in the plan's order, each row wit
     .filter(([, problem]) => problem !== null)
     .map(([time, problem]) => `${time}: ${problem}`);
   assert.deepEqual(wrong, [], "timeline rows with a wrong executor cell");
+  const gate2 = rows
+    .map((cells) => [cells[0], gate2Problem(cells[2] ?? "", cells[3])])
+    .filter(([, problem]) => problem !== null)
+    .map(([time, problem]) => `${time}: ${problem}`);
+  assert.deepEqual(gate2, [], "timeline rows with a wrong Gate-2 marking");
   for (const cells of rows) {
-    const ids = [...(cells[3] ?? "").matchAll(/`([a-z0-9-]+)`/g)].map(
-      (m) => m[1],
-    );
-    for (const id of ids) {
+    for (const id of stepIdsIn(cells[3])) {
       assert.ok(STEP_IDS.includes(id), `${cells[0]} names unknown step ${id}`);
     }
   }
+});
+
+test("the Route B T+0 and T+75 rows keep the plan's sub-step order", () => {
+  const rows = tableRows(
+    section(readRunbook(), "4-route-b-the-one-shot-timeline"),
+    /^T\+(?:0|75)$/,
+  );
+  const cell = (time) => rows.find((cells) => cells[0] === time)?.[1] ?? "";
+  assertInOrder(
+    cell("T+0"),
+    [
+      ["hold", /\bHold on\b/],
+      ["edge rule", /maintenance edge rule on/],
+      ["settings", /§9\.3 settings/],
+      ["worker down", /`railway down` on the worker/],
+      ["api down", /then the api/],
+    ],
+    "the T+0 row",
+  );
+  assertInOrder(
+    cell("T+75"),
+    [
+      ["maintenance off", /Maintenance off/],
+      ["drain", /drain the hold/],
+      ["crons", /then crons/],
+      ["withdraw requests", /then withdraw requests/],
+      ["settlements", /then settlements/],
+      ["worker", /the worker last/],
+    ],
+    "the T+75 row",
+  );
 });
 
 test("the Route A table names an executor and known ledger steps on every row", () => {
@@ -269,9 +341,9 @@ test("the Route A table names an executor and known ledger steps on every row", 
   for (const cells of rows) {
     const problem = executorProblem(cells[2] ?? "");
     if (problem !== null) wrong.push(`${cells[0]}: ${problem}`);
-    const ids = [...(cells[3] ?? "").matchAll(/`([a-z0-9-]+)`/g)].map(
-      (m) => m[1],
-    );
+    const gate2 = gate2Problem(cells[2] ?? "", cells[3]);
+    if (gate2 !== null) wrong.push(`${cells[0]}: ${gate2}`);
+    const ids = stepIdsIn(cells[3]);
     if (ids.length === 0) wrong.push(`${cells[0]}: no ledger step`);
     for (const id of ids) {
       if (!STEP_IDS.includes(id)) wrong.push(`${cells[0]}: unknown step ${id}`);
@@ -303,28 +375,69 @@ test("the abort-by time and the point of no return are explicit, abort-by first"
     "the T+15–45 row has no abort-by",
   );
   assert.match(cell("T+50"), /Point of no return/, "the T+50 row has no PONR");
+  // The app role has no live client before the Postgres-backed api boots at
+  // T+50, so T+50 is the earliest the first write can come, never the latest.
+  const switchSection = flat(
+    section(text, "9-the-switch-and-the-point-of-no-return"),
+  );
+  assert.match(switchSection, /T\+50 at the earliest/);
+  assert.doesNotMatch(switchSection, /at the latest/);
+});
+
+test("the abort is never stretched, and covers a failure since T+0, a partial T+0 and a failed switch", () => {
+  const abort = flat(section(readRunbook(), "8-the-abort-path-by-t45"));
+  assert.match(abort, /The window is never stretched past T\+45/);
+  assert.match(abort, /any step since T\+0 failed/);
+  assert.doesNotMatch(abort, /since T-15/);
+  assert.match(abort, /\*\*From a partial T\+0\.\*\*/);
+  assert.match(abort, /\*\*From a failed switch\.\*\*/);
+  assert.match(abort, /restart it for every group from its checkpoint/);
 });
 
 test("the abort path unfences before the redeploy and reopens in the plan's order", () => {
-  const steps = section(readRunbook(), "8-the-abort-path-by-t45")
-    .split("\n")
-    .filter((line) => /^\d+\. /.test(line))
-    .join("\n");
-  const order = [
-    ["unfence", /\*\*Unfence Mongo\b/],
-    ["redeploy", /\*\*Redeploy the recorded api deployment id\b/],
-    ["boot line", /\*\*Check the boot line\b/],
-    ["maintenance off", /\*\*Maintenance off\b/],
-    ["drain", /\*\*Drain the hold\b/],
-    ["crons", /\*\*Crons back on\b/],
-  ].map(([name, pattern]) => [name, steps.search(pattern)]);
-  const missing = order.filter(([, at]) => at < 0).map(([name]) => name);
-  assert.deepEqual(missing, [], "abort steps missing from the numbered list");
-  const positions = order.map(([, at]) => at);
-  assert.deepEqual(
-    positions,
-    [...positions].sort((a, b) => a - b),
-    "abort steps out of order",
+  const steps = numberedSteps(
+    section(readRunbook(), "8-the-abort-path-by-t45"),
+  );
+  assertInOrder(
+    steps,
+    [
+      ["unfence", /\*\*Unfence Mongo\b/],
+      ["redeploy", /\*\*Redeploy the api's T\+0 deployment id\b/],
+      ["boot line", /\*\*Check the boot line\b/],
+      ["maintenance off", /\*\*Maintenance off\b/],
+      ["drain", /\*\*Drain the hold\b/],
+      ["crons and withdrawals", /\*\*Crons and withdrawals back on\b/],
+    ],
+    "the abort path",
+  );
+});
+
+test("the abort redeploys the T+0 ids, never the T-15 ones, and takes a wrong boot down at once", () => {
+  const abort = section(readRunbook(), "8-the-abort-path-by-t45");
+  const steps = abort.slice(abort.search(/^1\. /m));
+  assert.match(steps, /`api_t0_deployment_id`/);
+  assert.match(steps, /`worker_t0_deployment_id`/);
+  assert.doesNotMatch(
+    steps,
+    /`(?:api|worker)_deployment_id`/,
+    "the abort path redeploys a T-15 id, whose variables are the pre-window ones",
+  );
+  assert.match(
+    flat(steps),
+    /If the boot line reads anything else, `railway down` the api at once/,
+  );
+  // The reopen inside the abort keeps settlements shut while requests reopen.
+  assertInOrder(
+    flat(steps),
+    [
+      ["crons", /crons first/],
+      [
+        "requests",
+        /`WITHDRAWAL_SETTLEMENTS_ENABLED=false` still set, so the boot line reads `withdrawal_requests=on withdrawal_settlements=off`/,
+      ],
+      ["settlements", /then settlements/],
+    ],
+    "the abort's reopen",
   );
 });
 
@@ -339,18 +452,41 @@ test("the date rules cover the PlanetScale update policy, quest grace, month-end
   assert.match(
     rules,
     /24 h or more from the end of any quest grace period/,
-    "no quest grace rule",
+    "no 24 h quest grace rule",
   );
-  assert.match(rules, /month-end/, "no month-end rule");
+  assert.match(rules, /24 h or more from month-end/, "no 24 h month-end rule");
   assert.match(rules, /past its SLA date/, "no withdrawal SLA rule");
 });
 
-test("the T-60 verify is a point-in-time restore to a barrier at least 5 minutes old", () => {
-  const verify = flat(section(readRunbook(), "3-the-t-60-full-verify"));
+test("the T-60 verify is a point-in-time restore to a point at least 5 minutes old, in order", () => {
+  const text = section(readRunbook(), "3-the-t-60-full-verify");
+  const verify = flat(text);
   assert.match(verify, /point-in-time restore/);
   assert.match(verify, /at least 5 minutes old/);
   assert.match(verify, /spike S4/);
   assert.match(verify, /`sync-barrier`/);
+  // The 5 minutes run from the restore point (the applying group's commit),
+  // which trails the barrier's write by the bridge lag.
+  assert.match(
+    verify,
+    /from that group's commit, not from the barrier's write/,
+  );
+  assert.match(verify, /open question 2 is answered as recommended/);
+  assertInOrder(
+    numberedSteps(text),
+    [
+      ["barrier", /\*\*Write the barrier\b/],
+      ["lag 0", /\*\*Wait for lag 0\b/],
+      [
+        "5 minutes",
+        /\*\*Wait until the restore point is at least 5 minutes old\b/,
+      ],
+      ["restore", /\*\*Restore\b/],
+      ["suite", /\*\*Run the full suite\b/],
+      ["delete", /\*\*Delete the restored branch\b/],
+    ],
+    "the T-60 verify",
+  );
 });
 
 test("T-15 records both deployment ids, and T+0 takes the worker down before the api and checks REMOVED", () => {
@@ -369,12 +505,90 @@ test("T-15 records both deployment ids, and T+0 takes the worker down before the
   assert.match(t0, /`REMOVED`/, "no REMOVED confirmation");
 });
 
+test("T+0 runs hold, edge rule, settings, the T+0 ids, then the services down, in that order", () => {
+  const t0 = section(readRunbook(), "6-t0-the-founder-takes-the-services-down");
+  assertInOrder(
+    numberedSteps(t0),
+    [
+      ["hold", /\*\*Hold on\b/],
+      ["edge rule", /\*\*Maintenance edge rule on\b/],
+      ["settings", /\*\*The §9\.3 settings\b/],
+      ["T+0 ids", /\*\*Record the T\+0 deployment ids\b/],
+      ["services down", /\*\*Take the worker down, then the api\b/],
+      ["removed", /\*\*Confirm `REMOVED`/],
+    ],
+    "T+0",
+  );
+  const body = flat(t0);
+  assert.match(body, /`api_t0_deployment_id`/);
+  assert.match(body, /`worker_t0_deployment_id`/);
+});
+
+test("T+0 turns both split withdrawal switches off, so the reopen can bring requests back before settlements", () => {
+  const text = readRunbook();
+  // withdraw-gate.ts: requests and settlements are each the master AND their
+  // own switch, so restoring the master alone reopens both in one redeploy.
+  const t0 = flat(section(text, "6-t0-the-founder-takes-the-services-down"));
+  assert.match(t0, /`WITHDRAWAL_REQUESTS_ENABLED=false`/);
+  assert.match(t0, /`WITHDRAWAL_SETTLEMENTS_ENABLED=false`/);
+  assert.match(t0, /`PRODUCTION_CLOSED_TEST_MODE=false`/);
+  assert.match(t0, /pre-window state of every variable this change sets/);
+  const reopen = section(text, "10-reopening-at-t75-and-after");
+  assertInOrder(
+    numberedSteps(reopen),
+    [
+      ["maintenance off", /\*\*Maintenance off\b/],
+      ["drain", /\*\*Drain the hold\b/],
+      ["crons", /\*\*Crons back on\b/],
+      ["withdraw requests", /\*\*Withdraw requests back on\b/],
+      ["settlements", /\*\*Settlements back on\b/],
+      ["worker", /\*\*The worker last\b/],
+      ["ssv", /\*\*SSV issuance resumed\b/],
+    ],
+    "the reopen",
+  );
+  assert.match(
+    flat(reopen),
+    /`WITHDRAWAL_SETTLEMENTS_ENABLED=false` still set\. [^.]*`withdrawal_requests=on withdrawal_settlements=off`/,
+  );
+  const wave = flat(section(text, "11-route-a-the-per-wave-variant"));
+  assert.match(wave, /`WITHDRAWAL_SETTLEMENTS_ENABLED=false`/);
+  const notBuilt = flat(section(text, "what-is-not-built-or-proven-yet"));
+  assert.match(notBuilt, /`apps\/api\/src\/audit\/freeze-manifest\.ts`/);
+});
+
 test("the rollback points to #3016 V6c and the plan's §8 rollback steps", () => {
   const rollback = flat(section(readRunbook(), "12-rollback-within-30-days"));
   assert.match(rollback, /#3016 V6c/);
   assert.match(
     rollback,
     /\]\(\.\/zero-loss-plan\.md#8-route-a-per-domain-flip-the-approved-strangler-default\)/,
+  );
+});
+
+test("the Route B rollback holds and takes the services down before it fences Postgres", () => {
+  const text = readRunbook();
+  // §8 step 1 fences Postgres; with the Postgres-backed api still serving,
+  // every write would fail with a permission error instead of the maintenance
+  // contract, and an edge-held postback could be lost.
+  assertInOrder(
+    numberedSteps(section(text, "12-rollback-within-30-days")),
+    [
+      ["hold", /\*\*Hold on\b/],
+      ["maintenance", /\*\*Maintenance on\b/],
+      [
+        "services down",
+        /\*\*Take the Postgres-backed worker down, then the api\b/,
+      ],
+      ["fence", /\*\*Fence Postgres\b/],
+      ["mongo deploy", /\*\*Deploy the Mongo build\b/],
+      ["reopen", /\*\*Reopen\b/],
+    ],
+    "the Route B rollback",
+  );
+  assert.match(
+    flat(section(text, "open-founder-questions")),
+    /\*\*The Route B rollback order\.\*\*/,
   );
 });
 
@@ -400,13 +614,18 @@ test("the runbook targets PlanetScale and names Neon only as the fallback", () =
   const offending = text
     .split("\n")
     .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => /\bneon/i.test(line) && !/fallback/i.test(line))
+    .filter(
+      ({ line }) =>
+        /\bneon/i.test(line) &&
+        (!/fallback/i.test(line) || /\b(?:target|primary)\b/i.test(line)),
+    )
     .map(({ number }) => number);
   assert.deepEqual(
     offending,
     [],
-    "lines that name Neon without calling it the fallback",
+    "lines that name Neon without calling it the fallback, or beside the target",
   );
+  assert.match(flat(text), /Neon is only the fallback\./);
 });
 
 test("the runbook holds no URL, hostname, IP address, email or reference variable", () => {
@@ -415,7 +634,7 @@ test("the runbook holds no URL, hostname, IP address, email or reference variabl
     ["railway host", /railway\.(?:app|internal)/i],
     [
       "hostname",
-      /\b(?:[a-z0-9-]+\.)+(?:com|co|net|org|io|dev|app|cloud|ai|tech|th)\b(?!\.)/i,
+      /\b(?:[a-z0-9-]+\.)+(?:com|co|net|org|io|dev|app|cloud|ai|tech|th)\b(?!\.[a-z0-9])/i,
     ],
     ["ip address", /\b\d{1,3}(?:\.\d{1,3}){3}\b|\blocalhost\b/i],
     ["email", /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/i],

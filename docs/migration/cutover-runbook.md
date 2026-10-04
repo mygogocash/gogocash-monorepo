@@ -55,7 +55,8 @@ records a result. Documentation is not a measurement.
 | The erasure ledger replay (I9)                                                                                             | Rollback step 9                                    | Not built, and no #3009 child owns it yet (#3016 FD-ERASURE)                                                                                                                                                                           |
 | Railway: `railway down` removes the live deployment, and the deployment list then shows it as `REMOVED`                    | T+0                                                | UNVERIFIED. Read `railway down --help`; prove it in a rehearsal                                                                                                                                                                        |
 | Railway: whether a variable change on a service with no deployment starts one, and how to stage a change without deploying | T+0 to T+50, the abort path                        | UNVERIFIED. On a running service a variable change redeploys it (`apps/api/src/common/maintenance-mode.ts`)                                                                                                                            |
-| Railway: redeploying a recorded deployment id after `railway down`, and whether it takes the service's current variables   | The abort path                                     | UNVERIFIED; prove it in a rehearsal. The boot-line check catches a wrong variable set                                                                                                                                                  |
+| Railway: redeploying a recorded deployment id after `railway down`, and whether it takes the service's current variables   | The abort path                                     | UNVERIFIED; prove it in a rehearsal. Railway's deployment-actions docs say a Rollback restores the variables with the image, so the abort redeploys only the T+0 ids (section 6), whose variables are the T+0 set either way           |
+| The split withdrawal switches and the closed-test mode in the generated `t0_settings`                                      | T+0, the abort path, section 10                    | Not generated: `t0_settings` sets only `WITHDRAWALS_ENABLED`, so section 6 adds the rest by hand. Follow-up for the freeze manifest generator, `apps/api/src/audit/freeze-manifest.ts`                                                 |
 | PlanetScale: the restore time and granularity of a point-in-time restore                                                   | T-60                                               | UNVERIFIED, spike S4                                                                                                                                                                                                                   |
 | PlanetScale: how updates are applied to the production database                                                            | The date rules                                     | UNVERIFIED until the G3 checklist (#3024) records it. Maintenance windows are currently disabled for Postgres (A1)                                                                                                                     |
 | PlanetScale: the error window of a primary failover or a resize                                                            | The whole window                                   | UNVERIFIED, spike S2                                                                                                                                                                                                                   |
@@ -73,36 +74,37 @@ never hostnames, connection strings, document values or document ids.
 - Add `applied_at` (UTC, ISO 8601, ending in `Z`) to every entry, and
   `scope`: `all` for Route B, `w1` to `w7` for a Route A wave.
 - `cutover-deployment-ids` adds `api_deployment_id` and
-  `worker_deployment_id`. A rehearsal entry adds `rehearsal: 1` or
-  `rehearsal: 2`.
+  `worker_deployment_id`; `cutover-services-down` adds
+  `api_t0_deployment_id` and `worker_t0_deployment_id`. A rehearsal entry
+  adds `rehearsal: 1` or `rehearsal: 2`.
 - Until the founder registers the signing key, the ledger reads
   `Fingerprint: PENDING-FOUNDER` and no entry passes. That alone blocks every
   step here.
 - `scripts/migration/test/cutover-runbook.test.mjs` pins this table. #3011 RB2
   moves each id to the tool that writes its entry.
 
-| Step id                      | Route | When                                    | Executor                       | What the entry records                                                                                                |
-| ---------------------------- | ----- | --------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `cutover-go`                 | Both  | T-7 d                                   | Founder (signed)               | The preconditions of section 1 with their evidence ids, and the window checked against the date rules of section 2    |
-| `cutover-t60-verify`         | Both  | T-60 min                                | Automation (`compare`)         | The run id, the expected checkpoint seq, the restore verdict and the suite verdict                                    |
-| `cutover-deployment-ids`     | B     | T-15 min                                | Founder (signed)               | The api and worker deployment ids the abort path redeploys                                                            |
-| `cutover-precheck`           | B     | T-15 min                                | Founder (read-only run)        | The precheck's counts and verdict per check                                                                           |
-| `cutover-services-down`      | B     | T+0                                     | Founder (Gate 2)               | Hold on, edge rule on, the T-0 settings with the boot-line verdict, then the worker and the api `REMOVED`, with times |
-| `cutover-mongo-fence`        | Both  | T+10 (Route A: T+0)                     | Founder via `ops-run` (Gate 2) | The revoked privileges as a plan digest, and the canary result per principal                                          |
-| `sync-barrier`               | Both  | T-60 min and T+15 (Route A: the window) | Founder via `ops-run` (Gate 2) | The step `ops-run` already drafts: the barrier insert. The lag-0 wait's verdict joins it                              |
-| `cutover-delta-verify`       | Both  | T+15–45                                 | Automation                     | The run id and the verdict, value-free                                                                                |
-| `cutover-parity`             | Both  | T+15–45                                 | Automation                     | The run id, the snapshot points and the verdict, members as HMAC ids only                                             |
-| `cutover-abort`              | Both  | By T+45, only if taken                  | Founder (Gate 2)               | The reason code and the time of each abort step                                                                       |
-| `cutover-switch`             | Both  | T+45                                    | Founder (Gate 2)               | `T_switch`, the flipped scope, the preflight verdict and the fence canary                                             |
-| `cutover-postgres-deploy`    | B     | T+50                                    | Founder (Gate 2)               | The new api deployment id, its boot line verdict and the consumer start: the point of no return                       |
-| `cutover-smoke`              | B     | T+60                                    | Founder (signed)               | The smoke results on the tagged synthetic account                                                                     |
-| `cutover-reopen`             | B     | T+75                                    | Founder (Gate 2)               | Maintenance off, held = ingested counts, and the time each switch came back on                                        |
-| `wave-driver-fence-report`   | A     | T-7 d                                   | Founder (Gate 2)               | The report-mode deploy and, after 7 days, the count of read paths that write                                          |
-| `wave-driver-fence-enforce`  | A     | T+0                                     | Founder (Gate 2)               | The enforce-mode deploy                                                                                               |
-| `wave-soak-exit`             | A     | 14 or 30 days after T+0                 | Founder (signed)               | The soak result, including 0 unmatched flipped-path events for a field-group flip                                     |
-| `cutover-rollback`           | Both  | Within 30 days, only if run             | Founder (Gate 2)               | `T_rb`, each rollback step's verdict and the forward restart or re-seed                                               |
-| `cutover-rehearsal-forward`  | Both  | Before `cutover-go`, twice              | Founder (signed)               | The run ids and each step's clock time against the abort-by time and the point of no return                           |
-| `cutover-rehearsal-rollback` | Both  | Before `cutover-go`, twice              | Founder (signed)               | The run ids, each rollback step's time, and the reverse kill-and-resume result                                        |
+| Step id                      | Route | When                                    | Executor                       | What the entry records                                                                                                                                                                                       |
+| ---------------------------- | ----- | --------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cutover-go`                 | Both  | T-7 d                                   | Founder (signed)               | The preconditions of section 1 with their evidence ids, and the window checked against the date rules of section 2                                                                                           |
+| `cutover-t60-verify`         | Both  | T-60 min                                | Automation (`compare`)         | The run id, the expected checkpoint seq, the restore verdict and the suite verdict                                                                                                                           |
+| `cutover-deployment-ids`     | B     | T-15 min                                | Founder (signed)               | The api and worker deployment ids live before the window                                                                                                                                                     |
+| `cutover-precheck`           | B     | T-15 min                                | Founder (read-only run)        | The precheck's counts and verdict per check                                                                                                                                                                  |
+| `cutover-services-down`      | B     | T+0                                     | Founder (Gate 2)               | Hold on, edge rule on, the T-0 settings with each variable's pre-window state and the boot-line verdicts, the T+0 deployment ids the abort path redeploys, then the worker and the api `REMOVED`, with times |
+| `cutover-mongo-fence`        | Both  | T+10 (Route A: T+0)                     | Founder via `ops-run` (Gate 2) | The revoked privileges as a plan digest, and the canary result per principal                                                                                                                                 |
+| `sync-barrier`               | Both  | T-60 min and T+15 (Route A: the window) | Founder via `ops-run` (Gate 2) | The step `ops-run` already drafts: the barrier insert. The lag-0 wait's verdict joins it                                                                                                                     |
+| `cutover-delta-verify`       | Both  | T+15–45                                 | Automation                     | The run id and the verdict, value-free                                                                                                                                                                       |
+| `cutover-parity`             | Both  | T+15–45                                 | Automation                     | The run id, the snapshot points and the verdict, members as HMAC ids only                                                                                                                                    |
+| `cutover-abort`              | Both  | By T+45, only if taken                  | Founder (Gate 2)               | The reason code and the time of each abort step                                                                                                                                                              |
+| `cutover-switch`             | Both  | T+45                                    | Founder (Gate 2)               | `T_switch`, the flipped scope, the preflight verdict and the fence canary                                                                                                                                    |
+| `cutover-postgres-deploy`    | B     | T+50                                    | Founder (Gate 2)               | The new api deployment id, its boot line verdict and the consumer start: the point of no return                                                                                                              |
+| `cutover-smoke`              | B     | T+60                                    | Founder (signed)               | The smoke results on the tagged synthetic account                                                                                                                                                            |
+| `cutover-reopen`             | B     | T+75                                    | Founder (Gate 2)               | Maintenance off, held = ingested counts, and the time each switch came back on                                                                                                                               |
+| `wave-driver-fence-report`   | A     | T-7 d                                   | Founder (Gate 2)               | The report-mode deploy and, after 7 days, the count of read paths that write                                                                                                                                 |
+| `wave-driver-fence-enforce`  | A     | T+0                                     | Founder (Gate 2)               | The enforce-mode deploy                                                                                                                                                                                      |
+| `wave-soak-exit`             | A     | 14 or 30 days after T+0                 | Founder (signed)               | The soak result, including 0 unmatched flipped-path events for a field-group flip                                                                                                                            |
+| `cutover-rollback`           | Both  | Within 30 days, only if run             | Founder (Gate 2)               | `T_rb`, each rollback step's verdict and the forward restart or re-seed                                                                                                                                      |
+| `cutover-rehearsal-forward`  | Both  | Before `cutover-go`, twice              | Founder (signed)               | The run ids and each step's clock time against the abort-by time and the point of no return                                                                                                                  |
+| `cutover-rehearsal-rollback` | Both  | Before `cutover-go`, twice              | Founder (signed)               | The run ids, each rollback step's time, and the reverse kill-and-resume result                                                                                                                               |
 
 ## 1. Preconditions
 
@@ -182,15 +184,21 @@ that applied a barrier, and the restore has to finish inside the window.
    ([the lag-0 barrier wait](../../apps/sync-bridge/README.md#the-lag-0-barrier-wait);
    command lands in #3016 V6/W1). Record the `sync.checkpoint_history` seq of
    the group that applied it as the expected seq.
-3. **Wait until the barrier is at least 5 minutes old.** A point-in-time
-   restore cannot target the last 5 minutes (A1).
+3. **Wait until the restore point is at least 5 minutes old.** A
+   point-in-time restore cannot target the last 5 minutes (A1). The restore
+   point comes after the commit of the group that applied the barrier, which
+   trails the barrier's write by the bridge lag, so time the 5 minutes from
+   that group's commit, not from the barrier's write.
 4. **Restore** to a point after that group and before the next one, chosen
    from `sync.checkpoint_history` the way the nightly compare chooses its
    point ([migration-compare](../../apps/migration-compare/README.md)). Refuse
    unless the restored `max(seq)` equals the expected seq, so a wrong restore
-   point stops the verify instead of producing false diffs. Set the
-   `verify_ro` password on the restored branch, because a restore resets role
-   passwords.
+   point stops the verify instead of producing false diffs. If open question 2
+   is answered as recommended, the restore point is the one the archive's T0
+   selects instead, and the expected seq is that group's seq rather than the
+   barrier group's; the 5-minute wait then runs from that group's commit. Set
+   the `verify_ro` password on the restored branch, because a restore resets
+   role passwords.
 5. **Run the full suite**
    ([plan §6](./zero-loss-plan.md#6-stage-d3-full-backfill-rehearsals--2--3-ew-repeatable)
    step 3: I1, I2, I3, I6, I7, orphans, the anomaly reconciliation and frozen
@@ -199,9 +207,11 @@ that applied a barrier, and the restore has to finish inside the window.
 6. **Delete the restored branch** the same day
    ([data inventory](./data-inventory.md), note 8).
 
-**Timing.** Spike S4's exit is that the restore time fits the T-60 verify and
-that the barrier is at least 5 minutes old when the restore starts. Until S4
-runs, whether the T-60 slot is long enough is UNVERIFIED.
+**Timing.** Spike S4's exit is that the restore time fits the T-60 verify, to
+a barrier at least 5 minutes old (erratum 10). This runbook applies the limit
+to the restore point, the stricter reading, since every restore point must be
+at least 5 minutes old. Until S4 runs, whether the T-60 slot is long enough is
+UNVERIFIED.
 
 **Go rule.** The verify's PASS is required before T+0. A FAIL, or a verify
 still running at T-15, is a no-go: the window is postponed with nothing
@@ -219,7 +229,7 @@ window.
 | T-24 h   | The TH and EN inbox message and push saying what pauses, the support macro and the app-open popup; LINE redelivery on (decision 15); the second withdrawal SLA check; dry-runs for the window's `ops-run` steps                       | Founder                                                                                   | —                                                         |
 | T-60 min | The barrier, then the full verify on a point-in-time restore (section 3)                                                                                                                                                              | Founder via `ops-run` (Gate 2) writes the barrier; Automation (`compare`) runs the verify | `sync-barrier`, `cutover-t60-verify`                      |
 | T-15 min | The T-15 settings in effect; the api and worker deployment ids recorded; the precheck: hold canary 200, outboxes drained, leases free, 0 `broadcast` withdrawals, 0 `provider_started` reservations, SSV issuance stopped (section 5) | Founder                                                                                   | `cutover-deployment-ids`, `cutover-precheck`              |
-| T+0      | Hold on, then the maintenance edge rule on, then the §9.3 settings, then `railway down` on the worker and then the api, each confirmed `REMOVED` (section 6)                                                                          | Founder (Gate 2)                                                                          | `cutover-services-down`                                   |
+| T+0      | Hold on, then the maintenance edge rule on, then the §9.3 settings and the T+0 deployment ids recorded, then `railway down` on the worker and then the api, each confirmed `REMOVED` (section 6)                                      | Founder (Gate 2)                                                                          | `cutover-services-down`                                   |
 | T+10     | G6 fence through `ops-run`; canary writes fail for every principal except `ops_barrier` (`sync_barrier` only) and `bridge_reverse` (flipped collections)                                                                              | Founder via `ops-run` (Gate 2)                                                            | `cutover-mongo-fence`                                     |
 | T+15     | `sync_barrier` written; lag 0 means the barrier is applied (section 7)                                                                                                                                                                | Founder via `ops-run` (Gate 2)                                                            | `sync-barrier`                                            |
 | T+15–45  | The delta verify since the T-60 barrier, plus §9.5 parity for every user. **Abort by T+45** if either has not passed (section 8)                                                                                                      | Automation runs the verifies; Founder (Gate 2) runs any abort                             | `cutover-delta-verify`, `cutover-parity`, `cutover-abort` |
@@ -248,9 +258,12 @@ window.
 
   Take the id of each service's live deployment (status `SUCCESS`, or
   `SLEEPING`) and ledger the two in `cutover-deployment-ids` as
-  `api_deployment_id` and `worker_deployment_id`. The abort path redeploys
-  exactly these. The T+0 settings redeploy both services once more on the
-  same build, and the build is what the abort path needs from the ids.
+  `api_deployment_id` and `worker_deployment_id`: the record of what ran
+  before the window. The abort path does not redeploy these. They carry the
+  pre-window variables (maintenance off, crons and withdrawals on), and
+  Railway's Rollback restores a deployment's variables along with its image.
+  The T+0 settings redeploy both services once more on the same build, and
+  section 6 records those ids for the abort path.
 
 - **The precheck**, pending (#3011 PRE): read-only and value-free, through the
   read-only source facade in the api container. Each check is PASS, FAIL or
@@ -282,16 +295,38 @@ One Gate-2 step, `cutover-services-down`, in this order:
    serves the maintenance contract on the Cloudflare hosts: 503 for writes and
    504 for the mint and click-out family, with code `MAINTENANCE`
    ([maintenance contract](./maintenance-contract.md)).
-3. **The §9.3 settings** on both services: `t0_settings` in the freeze
-   manifest (`CRON_ENABLED=false`, `WITHDRAWALS_ENABLED=false` and the rest),
-   plus `MAINTENANCE_MODE_ENABLED=1` in the same change, so any api deployment
-   started in this window, by the abort path or at T+50, boots with the guard
-   on
-   ([plan §9.3](./zero-loss-plan.md#93-freeze-manifest-generated)). The api's
-   `scheduler-ownership` boot line must read off for every key in
-   `boot_line_all_off`: that is the §9.3 PASS, and it proves the settings
+3. **The §9.3 settings** on both services, in one change: `t0_settings` in
+   the freeze manifest (`CRON_ENABLED=false`, `WITHDRAWALS_ENABLED=false` and
+   the rest)
+   ([plan §9.3](./zero-loss-plan.md#93-freeze-manifest-generated)), plus:
+   - `WITHDRAWAL_REQUESTS_ENABLED=false` and
+     `WITHDRAWAL_SETTLEMENTS_ENABLED=false`. The request and settlement gates
+     are each the master switch and their own switch
+     (`apps/api/src/withdraw/withdraw-gate.ts`), so with only the master off,
+     restoring it would reopen both in one redeploy, and section 10 could not
+     bring requests back before settlements;
+   - `PRODUCTION_CLOSED_TEST_MODE=false`, if it is `true`. Closed-test mode
+     refuses to boot either service unless `WITHDRAWALS_ENABLED` and
+     `WITHDRAWAL_REQUESTS_ENABLED` are `true`
+     (`assertProductionClosedWithdrawalContainment`, in the boot preflight
+     both entry points share);
+   - `MAINTENANCE_MODE_ENABLED=1`, so any api deployment started in this
+     window, by the abort path or at T+50, boots with the guard on.
+
+   Record the pre-window state of every variable this change sets (its value,
+   or unset) in the entry: the reopen and the abort restore exactly those.
+   Each service's `scheduler-ownership` boot line must read off for every key
+   in `boot_line_all_off`: that is the §9.3 PASS, and it proves the settings
    every later boot in the window starts with.
-4. **Take the worker down, then the api.** The worker goes first: it runs the
+
+4. **Record the T+0 deployment ids** once that change has converged and both
+   boot lines have passed: each service's new live deployment, as
+   `api_t0_deployment_id` and `worker_t0_deployment_id`. Their variables are
+   the T+0 set with maintenance on, so the abort path can redeploy them
+   whether a redeploy takes the deployment's own variables or the service's
+   current ones (section 8). They are recorded before either service goes
+   down, so a removed service always has a safe id to come back on.
+5. **Take the worker down, then the api.** The worker goes first: it runs the
    schedulers and the side-effect jobs.
 
    ```sh
@@ -303,11 +338,12 @@ One Gate-2 step, `cutover-services-down`, in this order:
    railway deployment list --service gogocash-api --environment production
    ```
 
-5. **Confirm `REMOVED`.** Each list shows the latest deployment as `REMOVED`
+6. **Confirm `REMOVED`.** Each list shows the latest deployment as `REMOVED`
    and no deployment in `SUCCESS` or `SLEEPING`. Only then is the step PASS.
 
-The entry records each sub-step's time, the boot-line verdict and both
-`REMOVED` confirmations, with `dashboard` for the hold and the edge rule.
+The entry records each sub-step's time, the pre-window state of each variable,
+the boot-line verdicts, the T+0 deployment ids and both `REMOVED`
+confirmations, with `dashboard` for the hold and the edge rule.
 
 ## 7. T+10 to T+45: fence, barrier and the in-window verify
 
@@ -340,10 +376,11 @@ The entry records each sub-step's time, the boot-line verdict and both
 
 **Abort-by time: T+45.** Until the switch, Mongo is still the system of record
 and the app role has written nothing to Postgres, so the abort only undoes the
-window. If the in-window verify has not passed by T+45, or any step since T-15
-failed, the founder aborts. The window is never stretched past T+45 to let a
-verify finish. After the switch the abort path no longer applies: going back
-is the rollback (section 12).
+window. If the in-window verify has not passed by T+45, or any step since T+0
+failed, the founder aborts. A failure between T-15 and T+0 is not an abort:
+the window is postponed with nothing stopped (section 5). The window is never
+stretched past T+45 to let a verify finish. After the switch the abort path no
+longer applies: going back is the rollback (section 12).
 
 `cutover-abort` (Founder, Gate 2) records each step's time:
 
@@ -354,38 +391,60 @@ is the rollback (section 12).
    ([plan §9.3](./zero-loss-plan.md#93-freeze-manifest-generated)); the freeze
    manifest lists 10 data-write and 11 index-ddl boot hooks. The §9.4 table
    puts the unfence after the boot line; see open question 1.
-2. **Redeploy the recorded api deployment id** (`api_deployment_id`) with
-   `MAINTENANCE_MODE_ENABLED=1` and the T-0 settings still set. The worker
-   stays down.
+2. **Redeploy the api's T+0 deployment id** (`api_t0_deployment_id`,
+   section 6 step 4). Its own variables and the service's current ones are
+   the same T+0 set with `MAINTENANCE_MODE_ENABLED=1`, so it boots with
+   maintenance on and everything off whichever set the redeploy takes. The
+   T-15 ids are never redeployed here (section 5). The worker stays down.
 3. **Check the boot line**: `maintenance=on`, every `boot_line_all_off` key
-   off, and `db_backend=mongo`.
-4. **Maintenance off**: unset `MAINTENANCE_MODE_ENABLED` (a variable change
-   redeploys; the boot line then reads `maintenance=off`) and turn the
-   maintenance edge rule off.
+   off, and `db_backend=mongo`. If the boot line reads anything else,
+   `railway down` the api at once and confirm `REMOVED`, set the service's
+   variables back to the T+0 set with maintenance on, and repeat step 2.
+4. **Maintenance off**: unset `MAINTENANCE_MODE_ENABLED` on the api (a
+   variable change redeploys; the boot line then reads `maintenance=off`) and
+   turn the maintenance edge rule off.
 5. **Drain the hold** into Mongo: FIFO per provider, deduplicated by capture
    id, through the unchanged handler, until held = ingested (#3011 X5c). Then
    turn the hold off. What happens to calls that arrive during the drain is
    decided with the hold (decision 14).
-6. **Crons back on**: restore the pre-window value of each T-0 setting in the
-   T+75 order (crons, then withdraw requests, then settlements), unset
-   `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED`, redeploy the recorded worker
-   deployment id (`worker_deployment_id`) last, and check that both boot lines
-   read their pre-window state.
+6. **Crons and withdrawals back on, as in section 10 steps 3 to 5.** Each is
+   an api variable change back to the pre-window state `cutover-services-down`
+   recorded, checked on the boot line, in this order: crons first; then
+   withdraw requests, with `WITHDRAWAL_SETTLEMENTS_ENABLED=false` still set,
+   so the boot line reads `withdrawal_requests=on withdrawal_settlements=off`;
+   then settlements. Then unset `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED`, bring the
+   worker back last (redeploy `worker_t0_deployment_id`, which boots all-off,
+   then restore its pre-window variables, which redeploys it), and check that
+   both boot lines read their pre-window state.
 
-The forward bridge keeps running throughout and nothing in Postgres changes.
-Send the "service restored" message, delete the T-60 restore, and re-plan the
-window.
+**From a partial T+0.** Start from the state T+0 left, and skip every step
+that undoes something T+0 never did. Nothing is fenced before T+10, so step 1
+is skipped. An api that is still running keeps its deployment: skip steps 2
+and 3, and steps 4 to 6 restore only what the T+0 change set. A worker that is
+still running is restored in step 6 by its pre-window variables alone.
+
+**From a failed switch.** If the switch fails before its one transaction
+(section 9, step 5) commits, ownership has not flipped and this abort path
+still applies, but forward apply was stopped at switch step 3: restart it for
+every group from its checkpoint before step 1, so the writes Mongo takes after
+the unfence reach Postgres. Once that transaction has committed, going back is
+the rollback (section 12).
+
+The forward bridge keeps running throughout, or runs again from its restart
+after a failed switch, and the app role writes nothing to Postgres. Send the
+"service restored" message, delete the T-60 restore, and re-plan the window.
 
 ## 9. The switch and the point of no return
 
 **Point of no return: the app role's first Postgres write.** It falls at T+50
-at the latest: once the Postgres-backed api boots, its boot hooks can write
-(today's freeze manifest classifies 10 of them as data-write) and it serves
-the smoke tests. From then on Postgres holds writes that reach Mongo only
-through the reverse mirror, so the only way back is the rollback
-(section 12). Between T+45 and T+50 ownership has already flipped: going back
-is also the rollback, with an empty outbox, so its drain step has nothing to
-send.
+at the earliest, so treat T+50 as the point of no return. The app role has no
+live client until the Postgres-backed api boots at T+50. The first write is
+then one of its boot hooks (today's freeze manifest classifies 10 of them as
+data-write) or, failing that, the T+60 smoke tests. From then on Postgres
+holds writes that reach Mongo only through the reverse mirror, so the only way
+back is the rollback (section 12). Between T+45 and T+50 ownership has already
+flipped: going back is also the rollback, with an empty outbox, so its drain
+step has nothing to send.
 
 **T+45, the switch** (`cutover-switch`, Founder, Gate 2; the flip planner,
 command lands in #3016 V6/W1), in the
@@ -414,18 +473,32 @@ never a member's account.
 
 ## 10. Reopening at T+75 and after
 
-`cutover-reopen` (Founder, Gate 2), in this order:
+`cutover-reopen` (Founder, Gate 2), in this order. Steps 1 and 3 to 5 are api
+variable changes (each a redeploy) checked on the boot line, and each restores
+the pre-window state `cutover-services-down` recorded:
 
-1. Maintenance off: unset `MAINTENANCE_MODE_ENABLED` (a redeploy; the boot
-   line reads `maintenance=off db_backend=postgres`) and turn the edge rule
-   off.
-2. Drain the hold: FIFO per provider, deduplicated, through the unchanged
+1. **Maintenance off**: unset `MAINTENANCE_MODE_ENABLED` (the boot line reads
+   `maintenance=off db_backend=postgres`) and turn the edge rule off.
+2. **Drain the hold**: FIFO per provider, deduplicated, through the unchanged
    handler, until held = ingested.
-3. Crons back on, checked on the boot line (`legacy_crons`).
-4. Withdraw requests back on (`withdrawal_requests`).
-5. Settlements back on (`withdrawal_settlements`).
-6. The worker last, on the Route B build with `DB_BACKEND=postgres`.
-7. SSV issuance resumed: unset `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED`.
+3. **Crons back on**: `CRON_ENABLED` and every other T+0 setting except
+   `WITHDRAWALS_ENABLED`, `WITHDRAWAL_REQUESTS_ENABLED`,
+   `WITHDRAWAL_SETTLEMENTS_ENABLED`, `SOLANA_WITHDRAW_ENABLED` and
+   `PRODUCTION_CLOSED_TEST_MODE`. The boot line reads `legacy_crons` and the
+   other keys at their pre-window state, and still
+   `withdrawals=off withdrawal_requests=off withdrawal_settlements=off`.
+4. **Withdraw requests back on**: `WITHDRAWALS_ENABLED` and
+   `WITHDRAWAL_REQUESTS_ENABLED`, with `WITHDRAWAL_SETTLEMENTS_ENABLED=false`
+   still set. The master alone gates nothing else, so the boot line reads
+   `withdrawal_requests=on withdrawal_settlements=off` (when requests were on
+   before the window).
+5. **Settlements back on**: `WITHDRAWAL_SETTLEMENTS_ENABLED`,
+   `SOLANA_WITHDRAW_ENABLED` and `PRODUCTION_CLOSED_TEST_MODE`. The boot line
+   reads `withdrawal_settlements` at its pre-window state, which is `off` in
+   closed-test mode.
+6. **The worker last**, on the Route B build with `DB_BACKEND=postgres` and
+   its pre-window variables, checked on its own boot line.
+7. **SSV issuance resumed**: unset `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED`.
 
 After the window:
 
@@ -466,12 +539,15 @@ carry `scope: w1` to `w7`.
 - **Timebox.** W7, the money cluster, flips once, last, in under 30 minutes in
   the approved slot, rehearsed twice on clones
   ([W7 freeze](./approved-program.md#w7-freeze)). It also takes Route B's
-  money controls: edge brakes on and `WITHDRAWALS_ENABLED=false`, money jobs
-  disabled per job, an unconditional postback hold, a per-user reconcile with
-  0 diffs, and the staged unfreeze (postbacks, then crons, then withdraw
-  requests, then settlements). For the other waves the approved wave loop
-  rehearses each reverse runbook at about 15 minutes. Each wave's abort-by
-  time comes from its rehearsals and is recorded in its `cutover-go`.
+  money controls: edge brakes on and `WITHDRAWALS_ENABLED=false` with
+  `WITHDRAWAL_REQUESTS_ENABLED=false` and
+  `WITHDRAWAL_SETTLEMENTS_ENABLED=false` (section 6), money jobs disabled per
+  job, an unconditional postback hold, a per-user reconcile with 0 diffs, and
+  the staged unfreeze (postbacks, then crons, then withdraw requests, then
+  settlements, each switch restored as in section 10). For the other waves the
+  approved wave loop rehearses each reverse runbook at about 15 minutes. Each
+  wave's abort-by time comes from its rehearsals and is recorded in its
+  `cutover-go`.
 - **Budget.** `T_etl + T_verify ≤ 1/3 of the freeze window`, which is 30
   minutes for W7 (plan §6 step 4).
 - **What customers see.** What a wave's routes answer while the fence is
@@ -484,11 +560,10 @@ The rollback window is 30 days in production and for W7, and 14 days on
 preview ([approved rollback windows](./approved-program.md#s14-rollback-windows)).
 Within it, the rollback follows the
 [plan §8 rollback steps](./zero-loss-plan.md#8-route-a-per-domain-flip-the-approved-strangler-default),
-the inverse of the §8.1 flip order. For Route B, a stop-start back to Mongo in
-reverse order follows them
-([plan §9.4](./zero-loss-plan.md#94-timed-cutover-runbook)). The executor is
-the #3016 V6c rollback planner (command lands in #3016 V6/W1); its own runbook
-lands with it. Ledger `cutover-rollback` (Founder, Gate 2), with `T_rb`.
+the inverse of the §8.1 flip order. For Route B, a stop-start back to Mongo
+wraps them (below). The executor is the #3016 V6c rollback planner (command
+lands in #3016 V6/W1); its own runbook lands with it. Ledger
+`cutover-rollback` (Founder, Gate 2), with `T_rb`.
 
 What the steps wait on:
 
@@ -504,11 +579,37 @@ What the steps wait on:
   Never resume a pre-flip token.
 - **Step 9** replays the erasure ledger (I9), which is not built
   (#3016 FD-ERASURE).
-- **Route B's stop-start** runs section 4 backwards: maintenance on (the edge
-  rule and `MAINTENANCE_MODE_ENABLED=1`), the hold on, the Postgres-backed
-  services down with `railway down` and confirmed `REMOVED`, a Mongo build
-  deployed with `DB_BACKEND=mongo`, then the reopening order of section 10.
-  Its exact commands land with V6c and #3011 RB2.
+
+**Route B: the stop-start wraps the §8 steps.**
+[Plan §9.4](./zero-loss-plan.md#94-timed-cutover-runbook) runs the §8 steps
+"then a stop-start back to Mongo". Read that way, §8 step 1 fences Postgres
+while the Postgres-backed api still serves, so every customer and inbound
+write fails with a permission error instead of the maintenance contract, and
+an edge-held affiliate postback or a LINE webhook (unless redelivery is on)
+can be lost. This runbook puts the hold, maintenance and `railway down` first,
+as at T+0 (open question 7):
+
+1. **Hold on** for every hold-listed path on every ingress (section 6 step 1).
+2. **Maintenance on**: the edge rule, then `MAINTENANCE_MODE_ENABLED=1` and
+   the T+0 switches of section 6 step 3 on both services in one change,
+   recording each variable's state before it, so the Mongo build boots with
+   the guard on and everything off.
+3. **Take the Postgres-backed worker down, then the api**, each with
+   `railway down` and confirmed `REMOVED`.
+4. **Fence Postgres**, then the rest of §8 steps 1 to 6: the outbox drained to
+   0, `T_rb` recorded and the consumer stopped, the TTL purges off, ownership
+   flipped back, and Mongo unfenced with a canary.
+5. **Deploy the Mongo build** with `DB_BACKEND=mongo`, maintenance still on:
+   §8 step 7, with the routes, side-effect jobs and R2-deleting jobs back on
+   Mongo. Its boot line reads `db_backend=mongo maintenance=on` with every
+   `boot_line_all_off` key off.
+6. **§8 steps 8 and 9** with maintenance still on: forward CDC restarted at
+   `T_rb` or the per-group re-seed, then the erasure replay, whose dual-store
+   scan must pass before writes reopen (I9).
+7. **Reopen** in the section 10 order, restoring the state step 2 recorded,
+   with the worker on the Mongo build and `DB_BACKEND=mongo`.
+
+Its exact commands land with V6c and #3011 RB2.
 
 The G8 person must have run this rollback in a rehearsal before the first
 production flip.
@@ -579,3 +680,11 @@ or the production database.
 6. **The withdrawal SLA count.** No command counts pending withdrawals past
    their SLA date. Recommended: add it to the T-15 precheck (#3011 PRE) as a
    read-only, value-free count, and run it at T-7 d and T-24 h as well.
+7. **The Route B rollback order.** Plan §9.4 runs the §8 rollback steps, then
+   a stop-start back to Mongo. Taken literally, Postgres is fenced while the
+   Postgres-backed api still serves: writes fail with a permission error, not
+   the maintenance contract, and held postbacks and LINE webhooks can be lost.
+   Recommended: the stop-start wraps the §8 steps (section 12): the hold,
+   maintenance and both services down first, then §8 steps 1 to 6, the Mongo
+   deploy as step 7, and the reopening only after steps 8 and 9. A rollback
+   rehearsal records the time it takes.
