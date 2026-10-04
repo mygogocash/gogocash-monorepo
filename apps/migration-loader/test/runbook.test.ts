@@ -82,10 +82,10 @@ function verifyReport(t_verify_ms: unknown = 4 * MINUTE): VerifyReport {
     checks: [
       { id: "I1", result: "PASS", reason: null, failures: 0, sample: [] },
       { id: "I2", result: "PASS", reason: null, failures: 0, sample: [] },
-      skipped("I3"),
-      skipped("I6"),
+      { id: "I3", result: "PASS", reason: null, failures: 0, sample: [] },
+      { id: "I6", result: "PASS", reason: null, failures: 0, sample: [] },
       { id: "I7", result: "PASS", reason: null, failures: 0, sample: [] },
-      skipped("orphans"),
+      { id: "orphans", result: "PASS", reason: null, failures: 0, sample: [] },
       skipped("anomalies"),
       skipped("frozen-counts"),
       skipped("media"),
@@ -186,7 +186,7 @@ test("the record carries the timings, the budget line, the results and the const
   // Plan section 6 step 3 needs the whole suite: a skipped check is not clean.
   assert.match(
     text,
-    /^- Clean rehearsal: \*\*no\*\* \(6 verify checks SKIPPED: I3, I6, orphans, anomalies, frozen-counts, media\)$/m,
+    /^- Clean rehearsal: \*\*no\*\* \(3 verify checks SKIPPED: anomalies, frozen-counts, media\)$/m,
   );
   assert.ok(text.endsWith("\n"));
 });
@@ -251,7 +251,7 @@ test("a load or verify FAIL is never a clean rehearsal, and the failure is named
   assert.match(text, /\| Load result \| FAIL \|/);
   assert.match(text, /copy-failed/);
   assert.match(text, /23505/);
-  assert.match(text, /^- Clean rehearsal: \*\*no\*\* \(load FAIL; 6 verify checks SKIPPED/m);
+  assert.match(text, /^- Clean rehearsal: \*\*no\*\* \(load FAIL; 3 verify checks SKIPPED/m);
 });
 
 test("PGlite timings are labelled synthetic and never count as budget evidence", () => {

@@ -20,14 +20,18 @@
 //     among the disposed archive documents the load wrote.
 //   - I7, id sets: an archive key with no row is `missing`, a row with no
 //     archive document is `extra`.
+//   - orphans (verify-orphans.ts): the census's scan 7 (the user-key map,
+//     orphans and unresolvable references included) over the disposed
+//     archive documents the load wrote equals the same scan over the
+//     documents rebuilt from the target, per (namespace, path, relation).
 // I2, I3 and I7 come from one merge join per namespace: the disposed archive
 // bytes are spooled to disk keyed by rowKey and read back in key order,
 // beside a cursor over the parent table in the same byte order and a cursor
 // per child table in (parent_id, ordinal) order.
 //
-// Orphans, the anomaly reconciliation, frozen counts and the media report
-// need the restored mongod or the D0 census, so they are reported SKIPPED
-// with that reason.
+// The anomaly reconciliation, frozen counts and the media report need the
+// restored mongod or the D0 census, so they are reported SKIPPED with that
+// reason.
 //
 // The report is value-free (plan section 14.1): namespaces, table names,
 // counts, diff kinds, paths and HMAC ids. A path in a namespace with a code
@@ -70,6 +74,7 @@ import { scanTable } from "./read-rows.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
 import { IndexCheck, IndexLayoutError } from "./verify-indexes.ts";
 import { MoneyCheck, MoneyLayoutError, type NamespaceMoney } from "./verify-money.ts";
+import { CensusSide, compareOrphans, type OrphanTotals } from "./verify-orphans.ts";
 import {
   planTarget,
   type NamespaceTarget,
@@ -119,8 +124,13 @@ export interface VerifyCheck {
   readonly values?: number;
   /** I6 only: the sparse and partial uniques whose counts were compared. */
   readonly indexes?: number;
-  /** I6 only: where the archive-side count comes from (the census evaluator, not mongod). */
-  readonly oracle?: "archive-evaluator";
+  /**
+   * I6 and orphans: where the archive-side count comes from, the census
+   * evaluator and not mongod (I6 "archive-evaluator", orphans "census-evaluator").
+   */
+  readonly oracle?: "archive-evaluator" | "census-evaluator";
+  /** orphans only: the archive side's scan 7 totals. */
+  readonly totals?: OrphanTotals;
   readonly sample: readonly SampleEntry[];
 }
 
@@ -299,6 +309,11 @@ async function runVerify(
   const i3 = new Tally(sampleCap);
   const i6 = new Tally(sampleCap);
   const i7 = new Tally(sampleCap);
+  const orphans = new Tally(sampleCap);
+  let orphanTotals: OrphanTotals | null = null;
+  // Scan 7 over the disposed archive documents and over the rebuilt rows.
+  const archiveCensus = new CensusSide(runKey, options.contracts);
+  const targetCensus = new CensusSide(runKey, options.contracts);
   let money: MoneyCheck | null = null;
   let indexCheck: IndexCheck | null = null;
   const rowCounts: Record<string, number> = {};
@@ -391,6 +406,7 @@ async function runVerify(
         bump(tableKey({ schema: target.schema, table: child.table }), 1);
       }
       indexCheck!.document(ns, disposed);
+      archiveCensus.push(ns, disposed);
       linkOwnersExpected += rows.linkOwners.length;
       anomaliesExpected += rows.anomalies.length;
       await state.spool.add(rowKey(target.model, rows), disposed);
@@ -484,6 +500,7 @@ async function runVerify(
         i2,
         i7,
         money: nsMoney,
+        onRebuilt: (rebuilt) => targetCensus.push(ns, rebuilt),
         onChecked: (same) => {
           checked += 1;
           if (same) equal += 1;
@@ -493,6 +510,7 @@ async function runVerify(
     }
     await money.finish();
     await indexCheck!.finish(port, options.loadReport);
+    orphanTotals = compareOrphans(archiveCensus.finish(), targetCensus.finish(), (entries) => orphans.fail(entries));
 
     // I1: the link-owner table and the anomaly register against toPg.
     for (const [table, expected] of [
@@ -542,7 +560,10 @@ async function runVerify(
     checkOf("I3", i3, { values: money?.values ?? 0 }),
     checkOf("I6", i6, { indexes: indexCheck?.indexes ?? 0, oracle: "archive-evaluator" }),
     checkOf("I7", i7),
-    skipped("orphans"),
+    checkOf("orphans", orphans, {
+      oracle: "census-evaluator",
+      ...(orphanTotals === null ? {} : { totals: orphanTotals }),
+    }),
     skipped("anomalies"),
     skipped("frozen-counts"),
     skipped("media"),
@@ -573,6 +594,8 @@ interface MergeInput {
   readonly i7: Tally;
   /** I3 for this namespace; null when its model has no money cell. */
   readonly money: NamespaceMoney | null;
+  /** Each document rebuilt from a parent row, matched to the archive or not. */
+  readonly onRebuilt: (rebuilt: Uint8Array) => void;
   readonly onChecked: (equal: boolean) => void;
 }
 
@@ -696,6 +719,11 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
       if (order > 0) {
         money?.targetOnly(rowKeyText!, row!, rowChildren);
         i7.fail([{ ns, id: keyId(rowKeyText!), path: "_id", kind: "extra" }]);
+        try {
+          input.onRebuilt(toMongo(model, rowsOf({ table: model.table, cells: row! }, rowChildren)));
+        } catch {
+          // I7 already fails the row; one toMongo cannot rebuild is not counted.
+        }
         continue;
       }
       await archive.take();
@@ -733,6 +761,7 @@ async function mergeNamespace(input: MergeInput): Promise<void> {
         input.onChecked(false);
         continue;
       }
+      input.onRebuilt(rebuilt);
       const result = equivalentV1(a!.payload, rebuilt);
       input.onChecked(result.equal);
       if (!result.equal) {

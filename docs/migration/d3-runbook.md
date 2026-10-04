@@ -67,9 +67,20 @@ older than 7 days.
      count on the restored copy belongs to the census mongod slice (#3029).
    - **I7**: the id sets. An archive id with no row is `missing` (its HMAC
      id); a row with no archive document is `extra` (an HMAC of its key).
-   - **SKIPPED for now**: orphans against the D0 census, the anomaly
-     reconciliation, frozen counts and the media-reference report. They need
-     the restored mongod or the D0 census and are a #3022 follow-up.
+   - **orphans**: the census's scan 7 (`scripts/migration/lib/references.mjs`,
+     the user-key map) runs over the disposed archive documents the load
+     wrote and again over the documents rebuilt from the target, extra rows
+     included. For each (namespace, path, relation) the two sides must agree
+     on the target collection's status and on references, resolvable,
+     matched, orphans, orphan_targets and unresolvable. A difference fails
+     as `<relation>:<field>`, and a source on one side only as
+     `<relation>:archive-only` or `<relation>:target-only`. An orphan that
+     is in the archive and on the target is not a failure. The report
+     carries the archive side's totals and `oracle: "census-evaluator"`. No
+     mongod is needed, because scan 7 reads only the documents.
+   - **SKIPPED for now**: the anomaly reconciliation, frozen counts and the
+     media-reference report. They need the restored mongod or the D0 census
+     and are a #3022 follow-up.
 
    It writes `verify-report.json`. Exit 0 means every check that ran passed.
 
