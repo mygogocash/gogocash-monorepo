@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import dns from "node:dns";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ import test from "node:test";
 import { MongoClient } from "mongodb";
 
 import { COVERAGE_OPS, evaluateD4Exit, parseEvidenceFile } from "../d4-exit-status.mjs";
-import { assertWorkloadThrowaway, main, parseArgs } from "../d4p-workload.mjs";
+import { assertWorkloadThrowaway, main, parseArgs, writeReportFiles } from "../d4p-workload.mjs";
 import {
   COVERAGE_SCHEMA,
   EVIDENCE_FILE,
@@ -355,6 +355,77 @@ test("--evidence-out needs an existing directory without an earlier evidence fil
     const empty = mkdtempSync(join(dir, "empty-"));
     assert.equal(await main(["--evidence-out", empty], {}), 0);
     assert.deepEqual(readdirSync(empty), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test(
+  "--evidence-out must be a directory this process can write, checked before any target is reached",
+  { skip: process.getuid?.() === 0 ? "root writes into a read-only directory" : false },
+  async (t) => {
+    const printed = [];
+    t.mock.method(console, "error", (...args) => printed.push(args.join(" ")));
+    t.mock.method(console, "log", (...args) => printed.push(args.join(" ")));
+    const dir = mkdtempSync(join(tmpdir(), "d4p-workload-evidence-"));
+    const readOnly = join(dir, "read-only-canary");
+    mkdirSync(readOnly, { mode: 0o500 });
+    chmodSync(readOnly, 0o500);
+    try {
+      // A URI nothing listens on: had the CLI got past the check, it would exit 1 or 4, not 2.
+      const env = { WORKLOAD_MONGO_URI: "mongodb://127.0.0.1:9/?directConnection=true" };
+      assert.equal(await main(["--evidence-out", readOnly], env), 2);
+      const text = printed.join("\n");
+      assert.match(text, /--evidence-out must name a directory this process can write/);
+      assert.ok(!text.includes("canary") && !text.includes(dir), "the path is never echoed");
+    } finally {
+      chmodSync(readOnly, 0o700);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test("writeReportFiles writes a PASS run's evidence and its --out report, and a FAIL run's --out report only", () => {
+  const dir = mkdtempSync(join(tmpdir(), "d4p-workload-files-"));
+  try {
+    const passed = coverageReport(small, tallyEvents(fullEvents(small)), RUN);
+    const passDir = join(dir, "pass");
+    mkdirSync(passDir);
+    const passOut = join(dir, "pass.json");
+    assert.equal(writeReportFiles(passed, { out: passOut, evidenceOut: passDir }), true);
+    assert.deepEqual(readdirSync(passDir), [EVIDENCE_FILE]);
+    const parsed = parseEvidenceFile(readFileSync(join(passDir, EVIDENCE_FILE), "utf8"), EVIDENCE_FILE);
+    assert.deepEqual([parsed.kind, parsed.record.environment, parsed.record.source], ["coverage", "preview", "workload"]);
+    assert.deepEqual(JSON.parse(readFileSync(passOut, "utf8")), passed);
+    assert.equal(statSync(passOut).mode & 0o777, 0o600);
+
+    // A FAIL run is not an error here: it writes its report and no evidence.
+    const failed = coverageReport(small, tallyEvents([]), RUN);
+    assert.equal(failed.status, "FAIL");
+    const failDir = join(dir, "fail");
+    mkdirSync(failDir);
+    const failOut = join(dir, "fail.json");
+    assert.equal(writeReportFiles(failed, { out: failOut, evidenceOut: failDir }), false);
+    assert.deepEqual(readdirSync(failDir), []);
+    assert.equal(JSON.parse(readFileSync(failOut, "utf8")).status, "FAIL");
+
+    // Neither flag: nothing is written.
+    assert.equal(writeReportFiles(passed, {}), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("writeReportFiles writes the evidence before the --out report, so a failed evidence write leaves no report saying PASS", () => {
+  const dir = mkdtempSync(join(tmpdir(), "d4p-workload-files-"));
+  try {
+    const passed = coverageReport(small, tallyEvents(fullEvents(small)), RUN);
+    // An evidence file that appeared after the pre-check.
+    writeFileSync(join(dir, EVIDENCE_FILE), "earlier\n");
+    const out = join(dir, "report.json");
+    assert.throws(() => writeReportFiles(passed, { out, evidenceOut: dir }), (error) => error.code === "EEXIST");
+    assert.equal(existsSync(out), false);
+    assert.equal(readFileSync(join(dir, EVIDENCE_FILE), "utf8"), "earlier\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

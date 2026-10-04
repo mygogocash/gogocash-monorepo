@@ -49,10 +49,20 @@
  * report above; it reads `d4-coverage/v1` files. `--evidence-out <dir>` also
  * writes one, `coverage-workload-preview.json` (environment preview, source
  * workload, each planned collection's observed insert, update, replace and
- * delete counts), mode 0600, into an existing directory. A file of that name
- * already there is never overwritten: the run is refused (exit 2) before any
- * target is reached. Only a PASS run writes it, so a run with a missing cell
- * or an unexpected event never counts toward the tracker's coverage.
+ * delete counts), mode 0600, into an existing directory this process can
+ * write. A file of that name already there is never overwritten: the run is
+ * refused (exit 2) before any target is reached. Only a PASS run writes it,
+ * so a run with a missing cell or an unexpected event never counts toward the
+ * tracker's coverage. It is written before the `--out` report, so a failed
+ * evidence write leaves no `--out` report saying PASS for a run that exits 1.
+ *
+ * PROVENANCE. Despite its labels, the file records this script's own change
+ * stream on the throwaway loopback replica set above, never preview and never
+ * the bridge. The tracker counts it toward the preview coverage exit, and
+ * under `--env production` as preview workload counts topping up production
+ * coverage (d4-production-runbook.md §10). Until the founder decides whether
+ * production may count a local run's file (#3014), never put it in a
+ * production `--evidence` directory.
  *
  * USAGE.
  *   WORKLOAD_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' \
@@ -65,7 +75,7 @@
  * required, 4 the target was refused.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MongoClient, ObjectId } from "mongodb";
@@ -183,9 +193,9 @@ function clientFor(uri) {
 }
 
 /**
- * Refuse an `--evidence-out` that is not an existing directory, or that
- * already holds an evidence file, before any target is reached. Neither
- * message echoes the path.
+ * Refuse an `--evidence-out` that is not an existing directory, that this
+ * process cannot create a file in, or that already holds an evidence file,
+ * before any target is reached. No message echoes the path.
  */
 function assertEvidenceDir(dir) {
   let isDirectory = false;
@@ -195,6 +205,12 @@ function assertEvidenceDir(dir) {
     // Reported below without the path.
   }
   if (!isDirectory) throw new WorkloadError("--evidence-out must name an existing directory", 2);
+  try {
+    // Creating a file needs write and search permission on the directory.
+    accessSync(dir, constants.W_OK | constants.X_OK);
+  } catch {
+    throw new WorkloadError("--evidence-out must name a directory this process can write", 2);
+  }
   if (existsSync(join(dir, EVIDENCE_FILE))) {
     throw new WorkloadError(`--evidence-out already holds ${EVIDENCE_FILE}; refusing to overwrite it`, 2);
   }
@@ -213,6 +229,26 @@ export function writeWorkloadEvidence(dir, report) {
   // `mode` is subject to the umask; the file is ours, so set it exactly.
   chmodSync(path, 0o600);
   return path;
+}
+
+/**
+ * Write a checked report's files and return whether the tracker evidence was
+ * written: the evidence when `evidenceOut` is set and the report PASSed, then
+ * the `--out` report when `out` is set. A FAIL report writes no evidence and
+ * is not an error. The evidence goes first, so a failed evidence write
+ * (EEXIST after the pre-check, EACCES) leaves no `--out` report saying PASS
+ * for a run that exits 1; a failed `--out` write after it leaves the evidence
+ * of a run that did PASS.
+ */
+export function writeReportFiles(report, { out = null, evidenceOut = null } = {}) {
+  const wroteEvidence = evidenceOut !== null && report.status === "PASS";
+  if (wroteEvidence) writeWorkloadEvidence(evidenceOut, report);
+  if (out) {
+    writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
+    // `mode` applies only when the file is created.
+    chmodSync(out, 0o600);
+  }
+  return wroteEvidence;
 }
 
 const workloadDbName = (runId) =>
@@ -341,18 +377,13 @@ async function run(argv, env) {
     assertCoverageValueFree(report, {
       collections: contracts.map((contract) => contract.namespace.collection),
     });
-    if (args.out) {
-      writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
-      // `mode` applies only when the file is created.
-      chmodSync(args.out, 0o600);
-    }
+    const wroteEvidence = writeReportFiles(report, args);
     if (args.evidenceOut !== null) {
-      if (report.status === "PASS") {
-        writeWorkloadEvidence(args.evidenceOut, report);
-        console.error(`${LOG} evidence: wrote ${EVIDENCE_FILE} (d4-coverage/v1, preview, workload)`);
-      } else {
-        console.error(`${LOG} evidence: none written; only a PASS run writes ${EVIDENCE_FILE}`);
-      }
+      console.error(
+        wroteEvidence
+          ? `${LOG} evidence: wrote ${EVIDENCE_FILE} (d4-coverage/v1, preview, workload)`
+          : `${LOG} evidence: none written; only a PASS run writes ${EVIDENCE_FILE}`,
+      );
     }
     const { cells, covered, missing, unexpected } = report.totals;
     console.log(renderCoverageTable(report));
