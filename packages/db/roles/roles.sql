@@ -22,6 +22,17 @@
 --   created here with IF NOT EXISTS, as the D1 draft DDL does, so the grants
 --   apply to an empty database. sync and raw are not D1 draft schemas yet, so
 --   no role has USAGE on them. The applying role owns the schemas it creates.
+-- - The reverse mirror's roles, bridge_reverse and mirror_fn_owner (zero-loss
+--   plan §8.1, ADR-0002), get their sync and mirrored-table grants, and
+--   bridge_rw its column grants per field-group ownership, from the sync
+--   bridge's grant generator (apps/sync-bridge/src/flip/grants.ts); this file
+--   only creates the roles. The generator first runs at the reverse-mirror
+--   install, with every group Mongo-owned, before the enqueue functions and
+--   the TRUNCATE guard are handed to mirror_fn_owner: from then on every
+--   write to a mirrored table runs them as that role. Until V4's and V5's
+--   sync tables exist, the install runs only the owner's part
+--   (functionOwnerGrantStatements). It runs again at each flip and at
+--   rollback step 5.
 -- - PUBLIC keeps its PostgreSQL 17 defaults on purpose until D1 final
 --   (#3026): CONNECT and TEMPORARY on the database and USAGE on schema
 --   public. PUBLIC already lacks CREATE on both, so the #3024 spec's baseline
@@ -61,6 +72,8 @@
 -- jobs_rw          service      LOGIN    domain_usage  gogocash-jobs Worker: schedulers, queues, workflows (§3, §4)
 -- signer_ro        service      LOGIN    domain_usage  gogocash-signer Worker, SELECT-only (§3, §4)
 -- bridge_rw        service      LOGIN    domain_usage  Sync bridge (approved program §4; zero-loss plan §7)
+-- bridge_reverse   service      LOGIN    domain_usage  Reverse-mirror consumer, Postgres to Mongo (zero-loss plan §8.1; ADR-0002, consumer role grants)
+-- mirror_fn_owner  owner        NOLOGIN  domain_usage  Owner of the reverse-mirror enqueue functions: INSERT (and SELECT on its ON CONFLICT key) on sync.mirror_outbox, SELECT on sync.ownership (ADR-0002)
 -- shadow_ro        service      LOGIN    domain_usage  Live shadow of safe reads (approved program §4, P3-P9)
 -- ops_ro           service      LOGIN    domain_usage  ops-run, read-only (approved program §4, script path)
 -- ops_break_glass  break-glass  NOLOGIN  domain_usage  Time-boxed ops-run break-glass; LOGIN only during a ledgered break-glass
@@ -93,6 +106,12 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'bridge_rw') THEN
     CREATE ROLE bridge_rw LOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'bridge_reverse') THEN
+    CREATE ROLE bridge_reverse LOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'mirror_fn_owner') THEN
+    CREATE ROLE mirror_fn_owner NOLOGIN NOINHERIT;
   END IF;
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'shadow_ro') THEN
     CREATE ROLE shadow_ro LOGIN NOINHERIT;
@@ -133,6 +152,8 @@ BEGIN
       ('jobs_rw', true),
       ('signer_ro', true),
       ('bridge_rw', true),
+      ('bridge_reverse', true),
+      ('mirror_fn_owner', false),
       ('shadow_ro', true),
       ('ops_ro', true),
       ('ops_break_glass', false),
@@ -162,6 +183,8 @@ GRANT domain_usage TO ingress_rw WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO jobs_rw WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO signer_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO bridge_rw WITH INHERIT TRUE, SET FALSE;
+GRANT domain_usage TO bridge_reverse WITH INHERIT TRUE, SET FALSE;
+GRANT domain_usage TO mirror_fn_owner WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO shadow_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO ops_ro WITH INHERIT TRUE, SET FALSE;
 GRANT domain_usage TO ops_break_glass WITH INHERIT TRUE, SET FALSE;

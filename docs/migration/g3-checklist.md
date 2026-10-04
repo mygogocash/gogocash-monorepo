@@ -181,6 +181,15 @@ assertion, with the migration-compare checks, before it first connects to
 - the zero-loss plan's loader and verify roles, `etl_loader` and `verify_ro`;
 - `backup_ro` for the nightly `pg_dump`. The #3024 plan named it
   `pg_backup_ro`; PostgreSQL reserves the `pg_` prefix, so it was renamed;
+- the reverse mirror's consumer role `bridge_reverse` and `mirror_fn_owner`,
+  the NOLOGIN owner of its enqueue functions (zero-loss plan §8.1,
+  ADR-0002). Their grants come from the sync bridge's grant generator
+  ([`grants.ts`](../../apps/sync-bridge/src/flip/grants.ts)), not from this
+  file. It first runs at the reverse-mirror install, with every group
+  Mongo-owned, before the enqueue functions are handed to `mirror_fn_owner`,
+  because every write to a mirrored table then runs them as that role. Until
+  the V4 and V5 sync tables exist, the install runs only the owner's part. It
+  runs again at each flip and at rollback step 5;
 - the NOLOGIN group `domain_usage`, which every other manifest role joins.
   It holds USAGE on the eight D1 draft schemas and nothing else;
 - the eight D1 draft schemas themselves (`app_config`, `content`,
@@ -202,7 +211,8 @@ psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
       re-running before you apply it a second time.
 - [ ] Set no password at G3. A login role stays unusable until its service
       exists and its credential is issued through the secure workflow: the
-      loader and compare roles at #3022 and #3017, the bridge at #3020. When
+      loader and compare roles at #3022 and #3017, the bridge at #3020, the
+      reverse-mirror consumer with the reverse-mirror wiring (#3016). When
       that happens, psql's `\password <role>` prompts without echo and sends
       a SCRAM verifier, not the password; whether PlanetScale accepts it for
       SQL-created roles is UNVERIFIED.
