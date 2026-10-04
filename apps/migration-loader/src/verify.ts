@@ -33,13 +33,18 @@
 //     report, the archive read again, the parent count(*) at verify start
 //     and the parent count(*) after the last check agree, and so does a
 //     --frozen-counts file when one is given.
+//   - media (verify-media.ts), non-gating: per (namespace, field) of the
+//     api's stored-media fields, the target holds no more dangling values
+//     (neither empty nor a canonical R2 ref) than the archive, nor with
+//     --previous-verify than the previous report's target.
 // I2, I3 and I7 come from one merge join per namespace: the disposed archive
 // bytes are spooled to disk keyed by rowKey and read back in key order,
 // beside a cursor over the parent table in the same byte order and a cursor
 // per child table in (parent_id, ordinal) order.
 //
-// The media report needs the restored mongod or the D0 census, so it is
-// reported SKIPPED with that reason.
+// No check is SKIPPED. The report's result is FAIL when a gating check
+// fails: every check but media, which is gating:false, printed and never
+// part of the result.
 //
 // The report is value-free (plan section 14.1): namespaces, table names,
 // counts, diff kinds, paths and HMAC ids. A path in a namespace with a code
@@ -88,6 +93,7 @@ import {
   type FrozenTotals,
 } from "./verify-frozen.ts";
 import { IndexCheck, IndexLayoutError } from "./verify-indexes.ts";
+import { MediaCheck, type MediaReport, type PreviousMedia } from "./verify-media.ts";
 import { MoneyCheck, MoneyLayoutError, type NamespaceMoney } from "./verify-money.ts";
 import { CensusSide, compareOrphans, type OrphanTotals } from "./verify-orphans.ts";
 import {
@@ -98,8 +104,6 @@ import {
 } from "./target.ts";
 import { monotonicClock, timed, type Clock } from "./timing.ts";
 
-export const FOLLOW_UP_REASON =
-  "follow-up: needs the restored mongod or the D0 census (#3022)";
 const DEFAULT_SAMPLE_CAP = 100;
 /** Diffs sampled per failing document; `failures` counts documents. */
 const DIFF_CAP = 5;
@@ -117,6 +121,7 @@ export type CheckId =
   | "anomalies"
   | "frozen-counts"
   | "media";
+/** SKIPPED is only in reports written before every check landed; the verify writes none. */
 export type CheckResult = "PASS" | "FAIL" | "SKIPPED";
 
 export interface SampleEntry {
@@ -151,6 +156,10 @@ export interface VerifyCheck {
   readonly reconciliation?: AnomalyTotals;
   /** frozen-counts only: what was compared. */
   readonly frozen?: FrozenTotals;
+  /** media only: false, a non-gating check that never fails the result. */
+  readonly gating?: false;
+  /** media only: the per-field counts on each side. */
+  readonly media?: MediaReport;
   readonly sample: readonly SampleEntry[];
 }
 
@@ -188,6 +197,8 @@ export interface VerifyOptions {
   readonly scope?: PlanTargetInput["scope"];
   /** --frozen-counts: namespace to documents, compared when given. */
   readonly frozenCounts?: FrozenCounts;
+  /** --previous-verify: the previous report's media counts, compared when given. */
+  readonly previousMedia?: PreviousMedia;
 }
 
 export type VerifyErrorCode =
@@ -329,9 +340,11 @@ async function runVerify(
   const orphans = new Tally(sampleCap);
   const anomalies = new Tally(sampleCap);
   const frozen = new Tally(sampleCap);
+  const media = new Tally(sampleCap);
   let orphanTotals: OrphanTotals | null = null;
   let anomalyTotals: AnomalyTotals | null = null;
   let frozenTotals: FrozenTotals | null = null;
+  let mediaReport: MediaReport | null = null;
   // Frozen counts: every archive namespace's documents, and each loaded
   // namespace's parent table with its count(*) at verify start.
   const seen = new Map<string, number>();
@@ -342,6 +355,8 @@ async function runVerify(
   const targetCensus = new CensusSide(runKey, options.contracts);
   // The census money rules over the same disposed archive documents.
   const anomalyCheck = new AnomalyCheck(runKey, options.contracts);
+  // The stored-media kinds on the same two sides.
+  const mediaCheck = new MediaCheck(options.expectDb);
   let money: MoneyCheck | null = null;
   let indexCheck: IndexCheck | null = null;
   const rowCounts: Record<string, number> = {};
@@ -448,6 +463,7 @@ async function runVerify(
       indexCheck!.document(ns, disposed);
       archiveCensus.push(ns, disposed);
       anomalyCheck.push(target, disposed);
+      mediaCheck.archive(ns, disposed);
       linkOwnersExpected += rows.linkOwners.length;
       anomaliesExpected += rows.anomalies.length;
       await state.spool.add(rowKey(target.model, rows), disposed);
@@ -541,7 +557,10 @@ async function runVerify(
         i2,
         i7,
         money: nsMoney,
-        onRebuilt: (rebuilt) => targetCensus.push(ns, rebuilt),
+        onRebuilt: (rebuilt) => {
+          targetCensus.push(ns, rebuilt);
+          mediaCheck.target(ns, rebuilt);
+        },
         onChecked: (same) => {
           checked += 1;
           if (same) equal += 1;
@@ -553,6 +572,7 @@ async function runVerify(
     await indexCheck!.finish(port, options.loadReport);
     orphanTotals = compareOrphans(archiveCensus.finish(), targetCensus.finish(), (entries) => orphans.fail(entries));
     anomalyTotals = await anomalyCheck.finish(port, anomalyTable, (entries) => anomalies.fail(entries));
+    mediaReport = mediaCheck.finish(options.previousMedia ?? null, (entries) => media.fail(entries));
 
     // I1: the link-owner table and the anomaly register against toPg.
     for (const [table, expected] of [
@@ -601,13 +621,6 @@ async function runVerify(
     ...extra,
     sample: tally.sample,
   });
-  const skipped = (id: CheckId): VerifyCheck => ({
-    id,
-    result: "SKIPPED",
-    reason: FOLLOW_UP_REASON,
-    failures: 0,
-    sample: [],
-  });
   const sortedRows = Object.fromEntries(
     Object.entries(rowCounts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
@@ -626,12 +639,12 @@ async function runVerify(
       ...(anomalyTotals === null ? {} : { reconciliation: anomalyTotals }),
     }),
     checkOf("frozen-counts", frozen, frozenTotals === null ? {} : { frozen: frozenTotals }),
-    skipped("media"),
+    checkOf("media", media, { gating: false, ...(mediaReport === null ? {} : { media: mediaReport }) }),
   ];
   return {
     version: 1,
     relation: RELATION_V1,
-    result: checks.some((check) => check.result === "FAIL") ? "FAIL" : "PASS",
+    result: checks.some((check) => check.result === "FAIL" && check.gating !== false) ? "FAIL" : "PASS",
     documents,
     checked,
     equal,

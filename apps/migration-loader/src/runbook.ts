@@ -50,6 +50,13 @@ export interface RehearsalRecord {
 }
 
 const BUDGET_LINE = "T_etl + T_verify ≤ 1/3 of the freeze window";
+/**
+ * Only the media report is non-gating (founder decision on #3022,
+ * 2026-10-04). Any other check marked gating:false is judged as gating, so an
+ * edited report cannot hide a failure that way.
+ */
+const isNonGating = (check: VerifyReport["checks"][number]) =>
+  check.gating === false && check.id === "media";
 const RESULTS = new Set(["PASS", "FAIL"]);
 const STEP_RESULTS = ["PASS", "FAIL", "SKIPPED"] as const;
 
@@ -261,15 +268,18 @@ export function renderRehearsalRecord(record: RehearsalRecord): string {
 
   push("## Verify", "");
   push(
-    "| Check | Result | Failures | Reason |",
-    "| --- | --- | --- | --- |",
+    "| Check | Result | Failures | Gating | Reason |",
+    "| --- | --- | --- | --- | --- |",
   );
   for (const check of verify.checks) {
     push(
-      `| ${code(check.id)} | ${check.result} | ${check.failures} | ${check.reason === null || check.reason === undefined ? "" : cell(check.reason)} |`,
+      `| ${code(check.id)} | ${check.result} | ${check.failures} | ${isNonGating(check) ? "no" : "yes"} | ${check.reason === null || check.reason === undefined ? "" : cell(check.reason)} |`,
     );
   }
   push("");
+  // The non-gating media report is printed, never judged.
+  const gating = verify.checks.filter((check) => !isNonGating(check));
+  const nonGating = verify.checks.filter(isNonGating);
 
   push("## Outcome", "");
   if (synthetic || record.rehearsal === "synthetic") {
@@ -278,8 +288,10 @@ export function renderRehearsalRecord(record: RehearsalRecord): string {
     // Plan section 6: a clean rehearsal is a PASS load (every constraint
     // step included; a failed step fails the load in S1, and it is checked
     // here too so an edited report cannot read as clean) and a PASS verify
-    // of the whole step-3 suite, so a SKIPPED check is not clean. Section 13a
-    // lists the budget as its own criterion, so it is reported apart.
+    // of every gating check of the step-3 suite (likewise checked one by
+    // one), so a SKIPPED check is not clean. The non-gating media report is
+    // left out (founder decision on #3022, 2026-10-04). Section 13a lists
+    // the budget as its own criterion, so it is reported apart.
     const reasons: string[] = [];
     if (load.result !== "PASS") reasons.push("load FAIL");
     if (counts.FAIL > 0) {
@@ -287,8 +299,13 @@ export function renderRehearsalRecord(record: RehearsalRecord): string {
         `${counts.FAIL} constraint step${counts.FAIL === 1 ? "" : "s"} FAIL`,
       );
     }
-    if (verify.result !== "PASS") reasons.push("verify FAIL");
-    const skipped = verify.checks
+    if (
+      verify.result !== "PASS" ||
+      gating.some((check) => check.result === "FAIL")
+    ) {
+      reasons.push("verify FAIL");
+    }
+    const skipped = gating
       .filter((check) => check.result === "SKIPPED")
       .map((check) => cell(String(check.id)));
     if (skipped.length > 0) {
@@ -300,6 +317,15 @@ export function renderRehearsalRecord(record: RehearsalRecord): string {
       reasons.length === 0
         ? "- Clean rehearsal: **yes**"
         : `- Clean rehearsal: **no** (${reasons.join("; ")})`,
+    );
+  }
+  for (const check of nonGating) {
+    const failures =
+      check.failures > 0
+        ? `${check.failures} failure${check.failures === 1 ? "" : "s"}; `
+        : "";
+    push(
+      `- Non-gating ${code(String(check.id))}: **${cell(String(check.result))}** (${failures}not part of the clean decision)`,
     );
   }
   push(`- Budget: **${budget.result}**${synthetic ? " (not evidence)" : ""}`);
