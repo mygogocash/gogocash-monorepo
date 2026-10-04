@@ -2,45 +2,77 @@
 // sections 8.2 and 11.2): one row per stray write the detector found and per
 // lost reverse write the ledger's lost scan reported (./detector.ts).
 //
-// - Value-free by default. A row holds the namespace, a keyed HMAC of the
-//   document key, the forward group's resume token (a stray's only), the
-//   top-level field names (declared names, or `$undeclared` for every field
-//   the spec does not declare), its kind, the detector's mode and two times.
-//   Plan §8.2 allows the stray's values too, encrypted with a 30-day TTL "if
-//   kept"; none are kept, because their encryption key is founder item
-//   3016-FD-KEYS. Every column is under a CHECK of its shape, so free text
-//   (a space, an @, a comma, non-ASCII) is refused even on a direct INSERT
-//   (23514). The token is plan-listed metadata, like sync.checkpoint's, and
-//   like it embeds the key of the group's last document (§11.2: "Tokens
-//   (embed document ids)"); it is what a replay of the stray starts from.
+// - No field values, but not pseudonymous. A row holds the namespace, a
+//   keyed HMAC of the document key, the forward group's resume token (a
+//   stray's only), the top-level field names (declared names, or
+//   `$undeclared` for every field the spec does not declare), its kind, the
+//   detector's mode and two times. Plan §8.2 allows the stray's values too,
+//   encrypted with a 30-day TTL "if kept"; none are kept, because their
+//   encryption key is founder item 3016-FD-KEYS. The token is plan-listed
+//   metadata, like sync.checkpoint's, and like it embeds the document key of
+//   the group's last event in readable form (§11.2: "Tokens (embed document
+//   ids)"; an ObjectId appears as plain hex, a string key hex-encoded); it
+//   is what a replay of the stray starts from. So while the full token is
+//   kept, anyone who can read the table can recover the key id_hmac stands
+//   for, and id_hmac is a stable key for erasure and joins, not a shield.
+//   Whether to keep the full token or only a part that cannot identify the
+//   document is a founder question under 3016-FD-KEYS and §8.2.
+// - Shape CHECKs. Every column but the token's content is under a CHECK of
+//   its shape, so free text (a space, an @, a comma, non-ASCII) is refused
+//   even on a direct INSERT (23514). The token is checked as one BSON frame
+//   only (its length prefix and final NUL): a frame around chosen text
+//   passes, so the token CHECK refuses bare free text, not every value.
 // - Stamped. A BEFORE INSERT trigger sets detected_at to now() and paged_at
 //   to NULL whatever the INSERT names, so the inserting role (bridge_rw,
 //   whose grant from src/flip/grants.ts is table-wide) can neither backdate
 //   a row out of the exit counter's window or into the purge's nor mark it
 //   paged before the pager has seen it.
-// - Paged once. sync.stray_writes_take_unpaged(limit) marks paged_at on the
-//   unpaged rows it returns, oldest first, in one statement, holding them
-//   locked until the caller's transaction ends; a rollback returns them to
-//   the next call. A concurrent call skips the rows another holds.
+// - Paged once per committed take. sync.stray_writes_take_unpaged(limit)
+//   marks paged_at on the unpaged rows it returns, oldest first, in one
+//   statement, holding them locked until the caller's transaction ends; a
+//   rollback returns them to the next call. A concurrent call skips the rows
+//   another holds. Whoever may EXECUTE it can read (seq, ns, kind) of the
+//   unpaged rows and mark every row paged without sending a page, which
+//   suppresses those pages: the pager runs as bridge_rw, as the ledger's
+//   take_lost does, so bridge_rw can. Grant it to a separate ops role if
+//   the pager is split out of the forward process.
 // - 30 days (§11.2). sync.stray_writes_purge() deletes paged rows found more
 //   than 30 days ago. An unpaged row stays until it pages, so no stray is
-//   purged before anyone hears of it (as the ledger keeps unreported lost
-//   writes); the cost is that retention then depends on the pager scan
-//   running.
+//   purged before a page or a report line has gone out (as the ledger keeps
+//   unreported lost writes); the cost is that retention then depends on the
+//   pager scan running.
 // - The exit counter. sync.stray_writes_count(ns, paths, since) counts the
 //   strays (not the lost writes) of a namespace whose paths overlap `paths`
-//   since `since`: a field-group flip exits its soak only at 0. A window
-//   that starts before the 30-day purge horizon could miss purged rows, so
-//   it raises 22023 instead of counting.
+//   found since `since`: a field-group flip exits its soak only at 0. A
+//   window that starts before the 30-day purge horizon could miss purged
+//   rows, so it raises 22023 instead of counting. It filters on
+//   detected_at, when the forward run handled the event, not when the event
+//   happened, so it is read only after barrier lag zero (status
+//   --wait-lag-zero); else a stray still in the forward backlog is not
+//   counted yet.
+// - The retention equals the production soak. §11.2 keeps a row 30 days
+//   and §8 step 5 soaks a production flip 30 days, so one count cannot cover
+//   a production soak: at the exit, since = T_switch is outside the
+//   retention and raises 22023. Until a founder decision (Gate 1: keep kind
+//   'stray' rows longer than the longest soak, which changes §11.2, or a
+//   value-free per-(ns, path, day) count the purge keeps), the procedure is
+//   two counts, each after lag zero: before day 30, since = T_switch; at the
+//   exit, since = a time inside the first count's window. Both must be 0.
+//   The 22023 guard stays until one of those lands.
 //
-// Grants (#3015 creates the roles; nothing here grants): bridge_rw holds
-// USAGE ON SCHEMA sync and INSERT on the table (src/flip/grants.ts), and
-// EXECUTE on sync.stray_writes_take_unpaged(integer) and
-// sync.stray_writes_purge(), so it can record and page but never read,
-// change or remove a row. The count is for the flip-exit check's reader
-// (on-call, §11.2) and is granted with the install. The three functions are
-// SECURITY DEFINER with fixed windows and a pinned search_path. Erasure by
-// document (§11.2 "Delete by _id or user") is V7's.
+// Grants (#3015 creates the roles; nothing here grants). bridge_rw holds
+// USAGE ON SCHEMA sync and INSERT on the table (src/flip/grants.ts). It
+// also needs EXECUTE on sync.stray_writes_take_unpaged(integer) and
+// sync.stray_writes_purge(), which nothing grants yet: the install step
+// must add them (next to swapping the flip grants suite's stand-in table
+// for this DDL), or sendPages and purge fail with 42501. With them it can
+// record, page (and so mark rows paged, above) and purge what the 30-day
+// rule allows, but never SELECT, UPDATE or DELETE a row directly. The count
+// is for the flip-exit check's reader (on-call, §11.2) and is granted with
+// the install. The three functions are SECURITY DEFINER with fixed windows
+// and a pinned search_path. Erasure by document (§11.2 "Delete by _id or
+// user") is V7's, and must clear or delete the row's token as well as match
+// id_hmac.
 
 import type { SqlClient } from "../../sql/client.ts";
 
