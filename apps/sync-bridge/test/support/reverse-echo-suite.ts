@@ -24,6 +24,7 @@ import {
   matchEcho,
   purge,
   recordIntent,
+  type DocRefHasher,
   type WriteIntent,
 } from "../../src/reverse/echo/ledger.ts";
 import { createPathsHasher, EchoError, type EchoTarget } from "../../src/reverse/echo/paths-hash.ts";
@@ -410,6 +411,10 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       // A scan whose transaction rolls back (its page failed) reports its rows again.
       const retried = await record(sql, ID_A, h(6), "core");
       await age(sql, retried, 61);
+      // No hasher is refused before the scan marks a row: the next scan still reports it.
+      for (const missing of [undefined, null, {}, { ref: "not a function" }]) {
+        await rejectsEcho(findLost(sql, missing as unknown as DocRefHasher), "key-invalid");
+      }
       await assert.rejects(
         sql.transaction(async (tx) => {
           assert.deepEqual(

@@ -327,7 +327,8 @@ interface LostRow extends Record<string, unknown> {
  * The rows unechoed 60 s or more and not reported before, oldest first, at
  * most `limit` (default 1_000, at most 10_000); each is marked lost and
  * returned at most once, its document named by `refs`. Needs EXECUTE on
- * sync.mirror_writes_take_lost(integer).
+ * sync.mirror_writes_take_lost(integer). A bad limit (limit-invalid) or no
+ * hasher (key-invalid) is refused before any statement runs.
  *
  * Run it inside a transaction and commit only after the pager has accepted
  * the page, so a failed page rolls back and the rows are reported again. On
@@ -342,6 +343,8 @@ export async function findLost(
 ): Promise<LostWrite[]> {
   const { limit = DEFAULT_LOST_LIMIT } = options;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LOST_LIMIT) throw new EchoError("limit-invalid");
+  // Checked before the scan, which marks the rows it returns: a throw after it loses them on the pool.
+  if (typeof (refs as Partial<DocRefHasher> | null | undefined)?.ref !== "function") throw new EchoError("key-invalid");
   const { rows } = await q.query<LostRow>(
     "SELECT ns, doc_id, field_group, write_seq, written_ms FROM sync.mirror_writes_take_lost($1::int4)",
     [limit],
