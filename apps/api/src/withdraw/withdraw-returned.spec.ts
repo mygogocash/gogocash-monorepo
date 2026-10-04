@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import {
   isPayoutAccountNumberChanged,
+  isPlainPayoutAccountNumber,
   isSamePayoutAccount,
   isUnfixedReturnedParent,
   payoutAccountKey,
@@ -106,6 +107,66 @@ describe('withdraw-returned (#3113)', () => {
     ).toBe(false);
     expect(isSamePayoutAccount(promptPay(''), promptPay('0'))).toBe(false);
   });
+
+  // A PromptPay phone can also be written the international way: +66 and the
+  // nine digits after the trunk 0.
+  it('isSamePayoutAccount > given a PromptPay phone written with +66 > then it is the same phone as the mobile and the 9-digit code', () => {
+    expect(
+      isSamePayoutAccount(promptPay('+66812345678'), promptPay('0812345678')),
+    ).toBe(true);
+    expect(
+      isSamePayoutAccount(promptPay('+66 81 234 5678'), promptPay('812345678')),
+    ).toBe(true);
+    expect(
+      isSamePayoutAccount(promptPay('66812345678'), bank('0812345678')),
+    ).toBe(true);
+    expect(
+      isSamePayoutAccount(promptPay('+66812345678'), promptPay('0812345679')),
+    ).toBe(false);
+    expect(
+      isPayoutAccountNumberChanged(
+        promptPay('0812345678'),
+        promptPay('+66812345678'),
+      ),
+    ).toBe(false);
+  });
+
+  it('isSamePayoutAccount > given two bank accounts and one starts with 66 > then the +66 phone rule never applies', () => {
+    expect(isSamePayoutAccount(bank('66812345678'), bank('0812345678'))).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ['ASCII digits', '0812345678'],
+    ['spaces and dashes', '081-234 5678'],
+    ['dots and a slash', '081.234/5678'],
+    ['Thai digits', '\u0E50\u0E58\u0E51\u0E52'],
+    ['full-width digits', '\uFF10\uFF18\uFF11\uFF12'],
+    ['a leading +66', '+66 81 234 5678'],
+  ])(
+    'isPlainPayoutAccountNumber > given %s > then every character is a digit or a separator',
+    (_label, written) => {
+      expect(isPlainPayoutAccountNumber(written)).toBe(true);
+    },
+  );
+
+  // Fail closed: a letter that looks like a digit is dropped by the account
+  // key, so 'O012345678' would key as another account than '0012345678'.
+  it.each([
+    ['a capital O for a zero', 'O012345678'],
+    ['a lower-case l for a one', 'l234567890'],
+    ['a plus that is not a leading +66', '001+2345678'],
+    ['another country code', '+1 2345678'],
+    ['brackets', '(001) 234 5678'],
+    ['an en dash', '001\u20132345678'],
+    ['nothing', ''],
+  ])(
+    'isPlainPayoutAccountNumber > given %s > then it is not plain',
+    (_label, written) => {
+      expect(isPlainPayoutAccountNumber(written)).toBe(false);
+    },
+  );
 
   it('isSamePayoutAccount > given two bank accounts that differ only by a leading 0 > then they are different accounts', () => {
     expect(isSamePayoutAccount(bank('812345678'), bank('0812345678'))).toBe(
@@ -307,6 +368,59 @@ describe('withdraw-returned (#3113)', () => {
       rewrite: ['plain'],
       unflagOnly: ['dashed'],
       stayFlagged: [],
+    });
+  });
+
+  // `{user_id, account_no}` is unique. When the member already saved the
+  // corrected account as another method, moving a corrected copy onto it
+  // fails (WITHDRAW_METHOD_DUPLICATE) and blocks the fix, so nothing moves:
+  // the method already holding the account is the fixed one.
+  it('planSavedMethodCorrection > given the new number is already saved as another method > then nothing is rewritten; that method is fixed and the corrected copies keep their numbers', () => {
+    const plan = planSavedMethodCorrection(
+      [
+        { _id: 'a-plain', account_no: '1111111111' },
+        { _id: 'a-dashed', account_no: '111-111-1111' },
+        { _id: 'saved-new', account_no: '999-999-9999' },
+        { _id: 'other', account_no: '3333333333' },
+      ],
+      [corrected('1111111111', ['1111111111'])],
+      bank('9999999999'),
+    );
+
+    expect(plan).toEqual({
+      rewrite: [],
+      unflagOnly: ['saved-new'],
+      stayFlagged: ['a-plain', 'a-dashed'],
+    });
+  });
+
+  it('planSavedMethodCorrection > given the new PromptPay phone is already saved as the 9-digit code > then nothing is rewritten and that method is fixed', () => {
+    const plan = planSavedMethodCorrection(
+      [
+        {
+          _id: 'returned',
+          account_no: '0812345678',
+          bank_name: 'PromptPay (Phone)',
+        },
+        {
+          _id: 'saved-new',
+          account_no: '898765432',
+          bank_name: 'PromptPay (Phone)',
+        },
+      ],
+      [
+        {
+          account: promptPay('0812345678'),
+          snapshots: new Set(['0812345678']),
+        },
+      ],
+      promptPay('0898765432'),
+    );
+
+    expect(plan).toEqual({
+      rewrite: [],
+      unflagOnly: ['saved-new'],
+      stayFlagged: ['returned'],
     });
   });
 

@@ -90,6 +90,7 @@ import {
 } from './withdraw-status';
 import {
   type PayoutAccountRef,
+  isPlainPayoutAccountNumber,
   isSamePayoutAccount,
   isUnfixedReturnedParent,
   payoutAccountKey,
@@ -4846,27 +4847,34 @@ export class WithdrawService {
         // replay lookup so a retried earlier command still resolves. Compared
         // by `isSamePayoutAccount` on BOTH sides: the stored snapshot keeps
         // what the member typed, so '123-4-56789-0' and '1234567890' are one
-        // account, and so are a PromptPay phone's '812345678' and
-        // '0812345678'. Read inside the serialized transaction, parent rows
-        // only.
-        const unfixedReturns = await this.withdrawModel
-          .find(unfixedReturnedTransferFilter(new Types.ObjectId(user._id)), {
-            account_number: 1,
-            bank_name: 1,
-            parent_withdraw_id: 1,
-            return_fixed_at: 1,
-            status: 1,
-          })
-          .session(session)
-          .exec();
-        const returnedToAccount = unfixedReturns.some(
-          (row) =>
-            isUnfixedReturnedParent(row) &&
-            isSamePayoutAccount(withdrawRowAccount(row), {
-              accountNumber,
-              bankName,
-            }),
-        );
+        // account, and so are a PromptPay phone's '812345678', '0812345678'
+        // and '+66812345678'. Read inside the serialized transaction, parent
+        // rows only.
+        const unfixedReturns = (
+          await this.withdrawModel
+            .find(unfixedReturnedTransferFilter(new Types.ObjectId(user._id)), {
+              account_number: 1,
+              bank_name: 1,
+              parent_withdraw_id: 1,
+              return_fixed_at: 1,
+              status: 1,
+            })
+            .session(session)
+            .exec()
+        ).filter(isUnfixedReturnedParent);
+        // Fails closed: the comparison keys on digits only, so a number with
+        // any other character ('O012345678' for '0012345678') could name the
+        // returned account and still key as another. While a return is
+        // outstanding, such a number is refused rather than guessed at.
+        const returnedToAccount =
+          unfixedReturns.length > 0 &&
+          (!isPlainPayoutAccountNumber(accountNumber) ||
+            unfixedReturns.some((row) =>
+              isSamePayoutAccount(withdrawRowAccount(row), {
+                accountNumber,
+                bankName,
+              }),
+            ));
         if (returnedToAccount) {
           throw new ConflictException({
             statusCode: 409,
@@ -5443,6 +5451,26 @@ export class WithdrawService {
             isSamePayoutAccount(account, withdrawRowAccount(row)),
           ),
         );
+        // The createBankTransfer block by another door: a held withdrawal
+        // moved onto an account whose returned transfer is still unfixed
+        // would be paid to the account the bank refused. A return this call
+        // fixes is not counted: it is fixed by changing what it flagged
+        // (assertFlaggedFieldsChanged below), so a flagged number already
+        // has to change, and a name-only fix may keep it.
+        const submittedAccount = { accountNumber, bankName };
+        const returnedElsewhere = unfixedReturns.some(
+          (row) =>
+            !returnedRows.includes(row) &&
+            isSamePayoutAccount(withdrawRowAccount(row), submittedAccount),
+        );
+        if (returnedElsewhere) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'PAYOUT_ACCOUNT_RETURNED',
+            message:
+              'Your bank returned the last transfer to this account. Update that account first, or use a different account.',
+          });
+        }
         if (!rows.length && !returnedRows.length) {
           throw new NotFoundException(
             'No withdrawal is waiting for updated bank details.',
@@ -5612,10 +5640,12 @@ export class WithdrawService {
         } else if (correctedAccounts.length > 0) {
           // Saved methods are matched the way the admin flagged them when the
           // transfer came back (`isSamePayoutAccount`). At most ONE method
-          // takes the new number, or the unique {user_id, account_no} index
-          // refuses the fix (E11000); every other matched copy keeps its
-          // number but takes the corrected name, bank and bank code, and
-          // keeps its flag while its number is still the one replaced.
+          // takes the new number, and none when another method already holds
+          // it, or the unique {user_id, account_no} index refuses the fix
+          // (E11000). A copy whose number already is the corrected account
+          // takes the corrected name, bank and bank code and loses its flag;
+          // a copy still holding a replaced number is left as it is, flag
+          // included.
           const savedMethods = (await this.withdrawMethodModel
             .find(mongoFilter({ user_id: ownerId }), {
               account_no: 1,
@@ -5647,7 +5677,6 @@ export class WithdrawService {
                 needs_update_reason: null,
               },
             ],
-            [plan.stayFlagged, copyPatch],
           ];
           let modified = 0;
           try {

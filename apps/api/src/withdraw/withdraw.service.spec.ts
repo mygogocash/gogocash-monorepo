@@ -2674,6 +2674,21 @@ describe('WithdrawService', () => {
         '0812345678',
         '812345678',
       ],
+      [
+        'stored as the mobile and requested with +66',
+        '0812345678',
+        '+66812345678',
+      ],
+      [
+        'stored with +66 and requested as the mobile',
+        '+66 81 234 5678',
+        '0812345678',
+      ],
+      [
+        'stored as the 9-digit code and requested with +66',
+        '812345678',
+        '+66 81-234-5678',
+      ],
     ])(
       'createBankTransfer > given a returned PromptPay phone %s > then it is refused',
       async (_label, stored, requested) => {
@@ -2702,6 +2717,55 @@ describe('WithdrawService', () => {
         expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
       },
     );
+
+    // Fail closed (#3113): the account key drops every non-digit, so a letter
+    // that looks like a digit ('O' for 0, 'l' for 1) would key the returned
+    // account as a different one. With a return outstanding, an account
+    // number holding anything but digits and typed separators is refused.
+    it.each([
+      ['a capital O for the zero', '0012345678', 'O012345678'],
+      ['a lower-case l for the one', '1234567890', 'l234567890'],
+      ['a plus that is not a leading +66', '0012345678', '001+2345678'],
+      ['an unrelated return and a capital O', '5555555555', 'O012345678'],
+    ])(
+      'createBankTransfer > given an unfixed return and an account number with %s > then it is refused',
+      async (_label, returned, requested) => {
+        arrangeBankCreate();
+        storeRows([returnedParent(returned)]);
+
+        await expect(
+          mocks.service.createBankTransfer(
+            { ...bankBody, account_number: requested } as never,
+            VALID_USER_ID,
+            'idem-returned-lookalike',
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'PAYOUT_ACCOUNT_RETURNED',
+          }),
+        });
+
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createBankTransfer > given an unfixed return to another account and a PromptPay phone written with +66 > then the withdrawal is created', async () => {
+      arrangeBankCreate();
+      storeRows([returnedParent('5555555555')]);
+
+      await mocks.service.createBankTransfer(
+        {
+          ...bankBody,
+          account_number: '+66 81 234 5678',
+          bank_name: 'PromptPay (Phone)',
+        } as never,
+        VALID_USER_ID,
+        'idem-returned-plus66',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+    });
 
     it('createBankTransfer > given a returned bank account and a request to a PromptPay phone with the same digits but the leading 0 > then it is refused', async () => {
       arrangeBankCreate();
@@ -2955,6 +3019,67 @@ describe('WithdrawService', () => {
         expect(methodFilter._id.$in).toEqual([holdMethod]);
       });
 
+      // The createBankTransfer block by another door: a held withdrawal moved
+      // onto an account whose returned transfer is still unfixed would be paid
+      // to the account the bank refused.
+      it.each([
+        ['written the same way', '5555555555', '5555555555', 'Krungthai'],
+        ['written with separators', '555-555-5555', '5555555555', 'Krungthai'],
+        [
+          'a PromptPay phone returned as the 9-digit code',
+          '812345678',
+          '0812345678',
+          'PromptPay (Phone)',
+        ],
+      ])(
+        'given a hold on one account and an unfixed return to the account it is corrected to, %s > then it is refused with PAYOUT_ACCOUNT_RETURNED and nothing is written',
+        async (_label, returnedNumber, correctedNumber, bankName) => {
+          const hold = {
+            ...returnedRow,
+            _id: new Types.ObjectId(),
+            status: 'awaiting_payout_details',
+            account_number: '1111111111',
+          };
+          storeRows([
+            hold,
+            {
+              ...returnedRow,
+              account_number: returnedNumber,
+              bank_name: bankName,
+            },
+          ]);
+          writesSucceed();
+          savedMethods([
+            { _id: new Types.ObjectId(), account_no: '1111111111' },
+            {
+              _id: new Types.ObjectId(),
+              account_no: returnedNumber,
+              bank_name: bankName,
+            },
+          ]);
+
+          await expect(
+            mocks.service.correctPayoutDetails(VALID_USER_ID, {
+              account_number: correctedNumber,
+              account_name: 'Kanapuchr',
+              bank_name: bankName,
+            } as never),
+          ).rejects.toMatchObject({
+            status: 409,
+            response: expect.objectContaining({
+              code: 'PAYOUT_ACCOUNT_RETURNED',
+            }),
+          });
+
+          expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+          expect(mocks.withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+          expect(
+            mocks.withdrawMethodModel.findOneAndUpdate,
+          ).not.toHaveBeenCalled();
+        },
+      );
+
       it('given a named saved method and a return to another account > then only the return to that method account is fixed', async () => {
         const methodId = new Types.ObjectId();
         const sameAccount = {
@@ -3159,14 +3284,16 @@ describe('WithdrawService', () => {
             needs_update_at: null,
             needs_update_reason: null,
           });
-          // The copy keeps the refused number, so it takes the corrected
-          // name and bank but stays flagged until the member fixes it.
+          // The copy keeps the refused number, so it is left exactly as it
+          // was: the corrected name and bank never go onto a number the
+          // correction replaced, and it stays flagged until the member fixes
+          // it.
           expect(byId(duplicate)).toMatchObject({
             account_no: rewritten === 'plain' ? '777-777-7777' : '7777777777',
-            account_name: 'Kanapuchr',
-            bank_name: 'Krungthai',
+            account_name: 'Old',
             needs_update_reason: 'transfer_returned',
           });
+          expect(byId(duplicate)).not.toHaveProperty('bank_name');
           expect(byId(duplicate)?.needs_update_at).toBeInstanceOf(Date);
           expect(byId(unrelated)).toMatchObject({
             account_no: '5555555555',
@@ -3332,7 +3459,7 @@ describe('WithdrawService', () => {
       // At most ONE saved method takes the new number in total. Two methods
       // rewritten to the same number break the unique {user_id, account_no}
       // index (E11000) and fail the member's only way to fix the hold.
-      it('given a held row whose account is saved twice > then one copy takes the new number; the other takes the name and bank, keeps its number and stays flagged', async () => {
+      it('given a held row whose account is saved twice > then one copy takes the new number; the other is left as it was and stays flagged', async () => {
         storeRows([
           {
             ...returnedRow,
@@ -3374,11 +3501,11 @@ describe('WithdrawService', () => {
         });
         expect(byId(dashed)).toMatchObject({
           account_no: '777-777-7777',
-          account_name: 'Kanapuchr',
-          bank_name: 'Krungthai',
-          bank_code: '006',
+          account_name: 'Old',
+          bank_name: 'Old Bank',
           needs_update_reason: 'transfer_returned',
         });
+        expect(byId(dashed)).not.toHaveProperty('bank_code');
         expect(byId(dashed)?.needs_update_at).toBeInstanceOf(Date);
       });
 
@@ -3416,10 +3543,10 @@ describe('WithdrawService', () => {
         });
         expect(byId(methodB)).toMatchObject({
           account_no: '2222222222',
-          account_name: 'Kanapuchr',
-          bank_name: 'Krungthai',
+          account_name: 'Old',
           needs_update_reason: 'transfer_returned',
         });
+        expect(byId(methodB)).not.toHaveProperty('bank_name');
       });
 
       // A held row for the new number itself: that account's copy is the
@@ -3459,10 +3586,68 @@ describe('WithdrawService', () => {
         });
         expect(byId(methodA)).toMatchObject({
           account_no: '1111111111',
-          account_name: 'Kanapuchr Srisuk',
+          account_name: 'Old',
           needs_update_reason: 'transfer_returned',
         });
       });
+
+      // The member already saved the corrected account as another method.
+      // `{user_id, account_no}` is unique, so moving the returned copy onto
+      // it fails (WITHDRAW_METHOD_DUPLICATE) and blocks the only fix. Nothing
+      // moves: the method already holding the account takes the corrected
+      // name and bank and loses its flag.
+      it.each([
+        ['written the same way', '1234567890'],
+        ['written with dashes', '123-456-7890'],
+      ])(
+        'given the corrected number is already saved as another method, %s > then no number is rewritten; that method is fixed and the returned copy is left as it was',
+        async (_label, savedNumber) => {
+          storeRows([{ ...returnedRow, account_number: '7777777777' }]);
+          writesSucceedOnRows();
+          const returnedCopy = new Types.ObjectId();
+          const alreadySaved = new Types.ObjectId();
+          const { byId } = storeSavedMethods([
+            {
+              _id: returnedCopy,
+              account_no: '7777777777',
+              account_name: 'Old',
+              bank_name: 'Old Bank',
+            },
+            {
+              _id: alreadySaved,
+              account_no: savedNumber,
+              account_name: 'Old',
+              bank_name: 'Old Bank',
+            },
+          ]);
+
+          const result = await mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            { ...correctionBody, bank_code: '006' } as never,
+          );
+
+          expect(result.data).toMatchObject({
+            returned_fixed: 1,
+            method_updated: true,
+          });
+          expect(byId(alreadySaved)).toMatchObject({
+            account_no: savedNumber,
+            account_name: 'Kanapuchr',
+            bank_name: 'Krungthai',
+            bank_code: '006',
+            needs_update_at: null,
+            needs_update_reason: null,
+          });
+          expect(byId(returnedCopy)).toMatchObject({
+            account_no: '7777777777',
+            account_name: 'Old',
+            bank_name: 'Old Bank',
+            needs_update_reason: 'transfer_returned',
+          });
+          expect(byId(returnedCopy)).not.toHaveProperty('bank_code');
+          expect(byId(returnedCopy)?.needs_update_at).toBeInstanceOf(Date);
+        },
+      );
 
       it('given the returned account saved once > then that method takes every corrected field and is unflagged, as before', async () => {
         storeRows([{ ...returnedRow, account_number: '7777777777' }]);
