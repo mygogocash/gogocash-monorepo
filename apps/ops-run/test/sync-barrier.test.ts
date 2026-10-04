@@ -43,6 +43,8 @@ interface FakeOptions {
   exists?: boolean;
   /** Whether hello names a replica set; true by default. */
   replicaSet?: boolean;
+  /** Replaces listCollections' firstBatch. */
+  listed?: Array<Record<string, unknown>>;
   /** Replaces the insert reply. */
   insertReply?: () => CommandReply;
 }
@@ -66,7 +68,11 @@ function barrierMongo(options: FakeOptions = {}) {
         case "listCollections":
           return {
             ok: 1,
-            cursor: { id: 0, ns: "gogocash.$cmd.listCollections", firstBatch: exists ? [{ name: "sync_barrier", type: "collection" }] : [] },
+            cursor: {
+              id: 0,
+              ns: "gogocash.$cmd.listCollections",
+              firstBatch: options.listed ?? (exists ? [{ name: "sync_barrier", type: "collection" }] : []),
+            },
           };
         case "insert": {
           inserted.push(...(doc.documents as Array<Record<string, unknown>>));
@@ -213,6 +219,13 @@ test("sync-barrier: plan sends hello and one authorized-only listCollections for
   assert.equal(missing.collection_exists, false);
   const standalone = await fixedStep().plan({ ...ctx, db: createCommandGuard(barrierMongo({ replicaSet: false }).inner).db });
   assert.equal(standalone.replica_set, false);
+  // A view named sync_barrier is not the collection: an insert into it fails,
+  // and the bridge mirrors no view. Apply refuses it as CollectionMissing.
+  const view = await fixedStep().plan({
+    ...ctx,
+    db: createCommandGuard(barrierMongo({ listed: [{ name: "sync_barrier", type: "view" }] }).inner).db,
+  });
+  assert.equal(view.collection_exists, false);
 });
 
 test("sync-barrier: the step is in the real registry, is not flagged irreversible and takes no dump", () => {
