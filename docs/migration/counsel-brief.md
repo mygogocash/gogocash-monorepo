@@ -248,7 +248,10 @@ disclosed with their own windows? In particular:
    recovery and residual copies are UNVERIFIED.
 5. `sync.delete_log` and the erasure ledger, kept for the longest backup window
    plus 7 days and never deleted per user: ids, times and keyed HMACs only,
-   kept so that a restore can re-apply erasures (invariant I9).
+   kept so that a restore can re-apply erasures (invariant I9). No erasure
+   ledger exists yet and no restore runbook replays one, so the addendum
+   carries the restore promise and the deletion-records row only as
+   placeholder P14.
 
 **Plan default.** [§11.1](./zero-loss-plan.md#111-retention-budget): every copy
 lives at most 60 days after the purge unless G1 discloses a longer window, with
