@@ -12,8 +12,9 @@
  *   caught up while the high-water mark is within maxBehindSeconds of
  *   operationTime and the batch the check runs in arrived at most
  *   maxGroupWaitMs ago, so no closed group has waited longer than that to
- *   commit and the operationTime compared against is that fresh. Either side
- *   unknown is not caught up.
+ *   commit. Either side unknown is not caught up, and an operationTime no
+ *   reply has carried for more than maxGroupWaitMs counts as unknown, so a
+ *   stale one is never compared against a fresh high-water mark.
  * - Apply lag. Each committed group adds commit time minus its maxClusterTime
  *   to a histogram of fixed buckets, kept per 10 s slot (windowMs / 30) for
  *   the last windowMs. A clusterTime counts whole seconds, so a sample can be
@@ -29,7 +30,7 @@ import { compareTs, type OplogTs } from "../../../../packages/data-model/src/arc
 export interface LagLimits {
   /** The dead-man is pinged only while the high-water mark is within this many seconds of operationTime (60). */
   readonly maxBehindSeconds: number;
-  /** ... and while the batch the groups closed in arrived at most this long ago (60 s). */
+  /** ... and while the batch the groups closed in, and the last reply that carried an operationTime, arrived at most this long ago (60 s). */
   readonly maxGroupWaitMs: number;
   /** `lag-high` pages when the apply-lag p99 over the window exceeds this (15 s). */
   readonly p99LimitMs: number;
@@ -87,6 +88,8 @@ export class LagMonitor {
   readonly #slotMs: number;
   readonly #slots: Slot[] = [];
   #operationTime: OplogTs | null = null;
+  /** When a reply last carried an operationTime, on the caller's clock. */
+  #observedAt: number | null = null;
   #highWater: OplogTs | null = null;
   #pagedAt: number | null = null;
   #reportedAt: number;
@@ -107,12 +110,18 @@ export class LagMonitor {
   /** Forgets the stream position (a new pass opens a new stream); the histogram and the page and line times stay. */
   restart(): void {
     this.#operationTime = null;
+    this.#observedAt = null;
     this.#highWater = null;
   }
 
-  /** A reply's operationTime; null (none, or not a timestamp) leaves the highest seen. */
-  observe(operationTime: OplogTs | null): void {
+  /**
+   * A reply's operationTime, from a batch that arrived at `at`. Any one
+   * carried refreshes when one was last seen; the highest is kept. Null
+   * (none, or not a timestamp) leaves both.
+   */
+  observe(operationTime: OplogTs | null, at: number): void {
     if (operationTime === null) return;
+    this.#observedAt = at;
     if (this.#operationTime === null || compareTs(operationTime, this.#operationTime) > 0) this.#operationTime = operationTime;
   }
 
@@ -141,8 +150,10 @@ export class LagMonitor {
 
   /** Whether the dead-man may be pinged at `at`, for a batch that arrived at `batchAt`. */
   caughtUp(at: number, batchAt: number): boolean {
+    const { maxBehindSeconds, maxGroupWaitMs } = this.limits;
     const behind = this.behindSeconds();
-    return behind !== null && behind <= this.limits.maxBehindSeconds && at - batchAt <= this.limits.maxGroupWaitMs;
+    if (behind === null || this.#observedAt === null || behind > maxBehindSeconds) return false;
+    return at - batchAt <= maxGroupWaitMs && at - this.#observedAt <= maxGroupWaitMs;
   }
 
   /**

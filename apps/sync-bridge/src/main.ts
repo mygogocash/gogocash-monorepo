@@ -645,7 +645,7 @@ async function onePass<Batch, Group>(
       ensureWriter(ports);
       progress.batches += 1;
       const batchAt = deps.now().getTime();
-      lag.observe(tsField(batch, "operationTime"));
+      lag.observe(tsField(batch, "operationTime"), batchAt);
       const closed = grouper.push(batch);
       for (const group of closed) {
         ensureWriter(ports);

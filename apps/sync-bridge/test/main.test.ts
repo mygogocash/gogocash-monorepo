@@ -971,6 +971,23 @@ test("a re-taken lock learns the new stream's position from its own replies: the
   }
 });
 
+test("an operationTime the replies stopped carrying is unknown 60 s after the last reply that did: the dead-man goes silent", async () => {
+  let clock = RUN_AT;
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [[], [], []],
+    open: [false, false, false],
+    // Only the first reply carries an operationTime; each token keeps up with the clock.
+    lag: { operationTime: (batch) => (batch === 0 ? tsAt(clock) : null) },
+    beforeBatch: (batch) => {
+      clock += [0, 60_000, 1_000][batch]!;
+    },
+  });
+  assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
+  // 0 s and 60 s after the first batch: pinged; 61 s after it: silent.
+  assert.deepEqual(fake.log, ["beat", "beat", "stop", "stop"]);
+});
+
 test("a closed group that waited more than 60 s since its batch arrived keeps the dead-man silent until a fresh batch", async () => {
   for (const [waited, beats] of [
     [61_000, false],

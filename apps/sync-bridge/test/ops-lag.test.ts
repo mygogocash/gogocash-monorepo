@@ -16,7 +16,7 @@ const tsAt = (ms: number): OplogTs => ({ t: Math.floor(ms / 1000), i: 1 });
 /** A monitor whose stream is at `operationTime` and whose high-water mark is `behind` seconds before it. */
 function positioned(behind: number): LagMonitor {
   const lag = new LagMonitor(T0);
-  lag.observe(tsAt(T0));
+  lag.observe(tsAt(T0), T0);
   lag.consumedTo(tsAt(T0 - behind * SECOND));
   return lag;
 }
@@ -40,7 +40,7 @@ test("caught up only while the high-water mark is within 60 s of operationTime",
   assert.equal(positioned(61).behindSeconds(), 61);
   // A high-water mark past operationTime (an older reply's) is not behind.
   const ahead = new LagMonitor(T0);
-  ahead.observe(tsAt(T0));
+  ahead.observe(tsAt(T0), T0);
   ahead.consumedTo(tsAt(T0 + 5 * SECOND));
   assert.equal(ahead.behindSeconds(), 0);
 });
@@ -50,12 +50,12 @@ test("either side unknown is not caught up", () => {
   assert.equal(none.behindSeconds(), null);
   assert.equal(none.caughtUp(T0, T0), false);
   const noHighWater = new LagMonitor(T0);
-  noHighWater.observe(tsAt(T0));
+  noHighWater.observe(tsAt(T0), T0);
   noHighWater.consumedTo(null);
   noHighWater.committed(null, T0);
   assert.equal(noHighWater.caughtUp(T0, T0), false);
   const noOperationTime = new LagMonitor(T0);
-  noOperationTime.observe(null);
+  noOperationTime.observe(null, T0);
   noOperationTime.consumedTo(tsAt(T0));
   assert.equal(noOperationTime.caughtUp(T0, T0), false);
 });
@@ -69,9 +69,9 @@ test("a closed group that waited more than 60 s since its batch arrived is not c
 
 test("operationTime and the high-water mark keep the highest seen, and restart() forgets both", () => {
   const lag = new LagMonitor(T0);
-  lag.observe({ t: 100, i: 2 });
-  lag.observe({ t: 90, i: 1 });
-  lag.observe(null);
+  lag.observe({ t: 100, i: 2 }, T0);
+  lag.observe({ t: 90, i: 1 }, T0);
+  lag.observe(null, T0);
   lag.consumedTo({ t: 50, i: 5 });
   lag.committed({ t: 40, i: 1 }, T0);
   lag.consumedTo(null);
@@ -79,6 +79,21 @@ test("operationTime and the high-water mark keep the highest seen, and restart()
   lag.restart();
   assert.equal(lag.behindSeconds(), null);
   assert.equal(lag.caughtUp(T0, T0), false);
+});
+
+test("an operationTime no reply has carried for more than 60 s is unknown, so not caught up", () => {
+  const lag = new LagMonitor(T0);
+  lag.observe(tsAt(T0), T0);
+  // Later replies carry none, while the token keeps the high-water mark up with the clock.
+  lag.observe(null, T0 + 60 * SECOND);
+  lag.consumedTo(tsAt(T0 + 60 * SECOND));
+  assert.equal(lag.caughtUp(T0 + 60 * SECOND, T0 + 60 * SECOND), true, "60 s after the last one is within the limit");
+  lag.observe(null, T0 + 61 * SECOND);
+  lag.consumedTo(tsAt(T0 + 61 * SECOND));
+  assert.equal(lag.caughtUp(T0 + 61 * SECOND, T0 + 61 * SECOND), false);
+  // A reply that carries one again, even a lower one than the highest seen, is fresh.
+  lag.observe(tsAt(T0 - SECOND), T0 + 62 * SECOND);
+  assert.equal(lag.caughtUp(T0 + 62 * SECOND, T0 + 62 * SECOND), true);
 });
 
 test("lag-high is due when the window's p99 apply lag exceeds 15 s, and never at exactly 15 s", () => {
@@ -156,7 +171,7 @@ test("the lag line is due once per window, the first one window after the start,
   commit(lag, T0 + 6 * MINUTE, 0, 2);
   commit(lag, T0 + 6 * MINUTE + 200, 1_200);
   commit(lag, T0 + 6 * MINUTE, 4 * SECOND);
-  lag.observe(tsAt(T0 + 6 * MINUTE + 3 * SECOND));
+  lag.observe(tsAt(T0 + 6 * MINUTE + 3 * SECOND), T0 + 6 * MINUTE);
   assert.equal(lag.reportDue(T0 + 6 * MINUTE), null, "one line per window");
   const report = lag.reportDue(T0 + 10 * MINUTE);
   assert.deepEqual(report, { groups: 4, p50: { atMostMs: 100 }, p99: { atMostMs: 5_000 }, behindSeconds: 3 });
@@ -192,7 +207,7 @@ test("other limits: a p99 limit between the fixed buckets is a bucket bound of i
     lagHighNote(lag, { p99: { atMostMs: 10_000 }, groups: 2, over: 1 }),
     "the apply-lag p99 over the last 1 min is above 7 s (at most 10 s): 1 of 2 groups took longer from clusterTime to commit",
   );
-  lag.observe(tsAt(T0));
+  lag.observe(tsAt(T0), T0);
   lag.consumedTo(tsAt(T0 - 6 * SECOND));
   assert.equal(lag.caughtUp(T0, T0), false);
 });
