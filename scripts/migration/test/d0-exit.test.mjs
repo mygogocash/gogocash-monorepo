@@ -626,6 +626,24 @@ test("duplicates and orphans the census left out of its tickets fail closed", ()
     { criterion: "orphans-ticketed", status: "not_met", count: 4, reason: "groups-left-out" },
   );
 
+  // Missing targets the census counted but listed no ticket for, with
+  // tickets_omitted 0, are left out too.
+  const untold = metInputs();
+  Object.assign(untold.census.sections.references.user_key_map[0], {
+    references: 3,
+    orphans: 3,
+    orphan_targets: 3,
+    tickets: [],
+    tickets_omitted: 0,
+  });
+  const { report: second, drafts } = evaluateD0Exit(untold);
+  assert.deepEqual(
+    second.criteria.find((c) => c.criterion === "orphans-ticketed"),
+    { criterion: "orphans-ticketed", status: "not_met", count: 3, reason: "groups-left-out" },
+  );
+  assert.equal(second.tickets.groups_left_out, 3);
+  assert.deepEqual(drafts.map((d) => d.file), ["orphan-001.md"]);
+  assert.match(drafts[0].text, /The census left 3 more groups out of its tickets/);
 });
 
 // What uniqueness.mjs (reportCheck) emits for a unique it could not
@@ -696,6 +714,58 @@ test("a unique check the census could not evaluate keeps the exit not met (exit 
     () => evaluateD0Exit(odd),
     /^D0ExitError: CENSUS_SHAPE sections\.uniqueness\.namespaces\[0\]\.checks\[0\]\.status$/,
   );
+});
+
+test("each recorded criterion fails on its own when the census lacks what it records", () => {
+  const criterionOf = (inputs, id) => evaluateD0Exit(inputs).report.criteria.find((c) => c.criterion === id);
+
+  const noUserKeyMap = metInputs();
+  noUserKeyMap.census.sections.references.user_key_map = [];
+  assert.deepEqual(criterionOf(noUserKeyMap, "user-key-map-recorded"), {
+    criterion: "user-key-map-recorded",
+    status: "not_met",
+    count: 0,
+    reason: "missing",
+  });
+
+  const noReconciliation = metInputs();
+  delete noReconciliation.census.sections.writer_map.code_collections;
+  assert.deepEqual(criterionOf(noReconciliation, "reconciled-count-recorded"), {
+    criterion: "reconciled-count-recorded",
+    status: "not_met",
+    count: 0,
+    reason: "missing",
+  });
+
+  // A namespace no code names, and no contract for it.
+  const unnamed = metInputs();
+  unnamed.census.sections.writer_map.namespaces.push({ ns: "test.extra", status: "unknown", documents: 1 });
+  const report = evaluateD0Exit(unnamed).report;
+  assert.deepEqual(report.criteria.find((c) => c.criterion === "namespaces-have-contracts"), {
+    criterion: "namespaces-have-contracts",
+    status: "not_met",
+    count: 1,
+    reason: "namespaces-without-contract",
+  });
+  assert.deepEqual(report.namespaces_without_contract, [{ ns: "test.extra" }]);
+  assert.deepEqual(report.unknown_namespaces, [{ ns: "test.extra" }]);
+
+  const undecided = metInputs();
+  undecided.contracts[0].contract.collection_disposition = "unknown";
+  assert.deepEqual(criterionOf(undecided, "usermycashbacks-disposition-recorded"), {
+    criterion: "usermycashbacks-disposition-recorded",
+    status: "not_met",
+    count: 1,
+    reason: "undecided",
+  });
+  const noContract = metInputs();
+  noContract.contracts = [];
+  assert.deepEqual(criterionOf(noContract, "usermycashbacks-disposition-recorded"), {
+    criterion: "usermycashbacks-disposition-recorded",
+    status: "not_met",
+    count: 0,
+    reason: "no-contract",
+  });
 });
 
 test("usage errors, a refused --out and an unreadable census exit 2 and write nothing", async (t) => {

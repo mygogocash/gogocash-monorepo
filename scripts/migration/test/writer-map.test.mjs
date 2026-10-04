@@ -295,6 +295,63 @@ test("the join reads value imports only and resolves relative and src/ specifier
   assert.deepEqual(out.collections[0].scheduler_sites, ["other/b.service.ts#B.run", "things/a.cron.ts#A.run"]);
 });
 
+test("a file lands in a field group only when it names one of its fields as a whole identifier or string", () => {
+  const dir = "apps/api/src/things";
+  const contract = {
+    namespace: { db: null, collection: "things" },
+    code_refs: [
+      { file: `${dir}/schemas/thing.schema.ts`, symbol: "ThingSchema", kind: "createForClass" },
+      ...["near", "quoted", "whole"].map((name) => ({
+        file: `${dir}/${name}.service.ts`,
+        symbol: "THINGS_COLLECTION",
+        kind: "raw-collection",
+      })),
+    ],
+    options: { collection_resolution: "explicit" },
+    paths: ["address", "email", "withdraw_lock_seq"].map((field) => ({ segments: [field] })),
+  };
+  const sources = {
+    [`${dir}/schemas/thing.schema.ts`]: "@Prop() email: string;\n",
+    // Each field only inside a longer identifier: no group.
+    [`${dir}/near.service.ts`]:
+      "const email_address = row.ipAddress;\nconst addresses = [];\nrow.withdraw_lock_seq_x += 1;\nrow.$address = 1;\n",
+    [`${dir}/quoted.service.ts`]: "update({ $set: { \"withdraw_lock_seq\": 1 } }, row.email);\n",
+    [`${dir}/whole.service.ts`]: "const update = { address: dto.address };\n",
+  };
+  const scan = writerMapScanFor([contract], {
+    manifest: { lifecycle_hooks: [], r2_delete_jobs: [], side_effect_jobs: [], scheduler_sites: [] },
+    domains: {
+      version: 1,
+      schemas: {},
+      modules: {},
+      collections: { things: "identity" },
+      splits: { things: { money_core: ["address", "withdraw_lock_seq"] } },
+    },
+    readSource: (file) => {
+      if (!(file in sources)) throw new Error("ENOENT");
+      return sources[file];
+    },
+  });
+  const out = scan.create({ options: {}, namespaceNames: () => [], totals: () => null }).finish();
+  assert.deepEqual(
+    out.field_groups.map((g) => [g.group, g.fields, g.files_naming_a_field, g.files_naming_no_field]),
+    [
+      [
+        "identity",
+        ["email"],
+        [`${dir}/quoted.service.ts`, `${dir}/schemas/thing.schema.ts`],
+        [`${dir}/near.service.ts`],
+      ],
+      [
+        "money_core",
+        ["address", "withdraw_lock_seq"],
+        [`${dir}/quoted.service.ts`, `${dir}/whole.service.ts`],
+        [`${dir}/near.service.ts`],
+      ],
+    ],
+  );
+});
+
 test("a manifest row whose source cannot be read, or whose key could break the report, is refused", () => {
   const options = (key, readSource = () => "") => ({
     manifest: { lifecycle_hooks: [], r2_delete_jobs: [key], side_effect_jobs: [], scheduler_sites: [] },
