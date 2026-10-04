@@ -6,21 +6,32 @@
 // For the three roles of packages/db/roles/roles.sql that the reverse path
 // uses, generated from the MirrorSpecs and the ownership rows:
 //
-// - bridge_rw, the forward bridge, on each mirrored table: INSERT and
-//   SELECT on the key, the Mongo-owned groups' columns and the metadata it
-//   writes (the upsert's ON CONFLICT DO UPDATE reads every column it sets);
-//   UPDATE on the same minus the key, which no one updates (an UPDATE of the
-//   key is a different document, ADR-0002); DELETE only while no group of
-//   the namespace is PG-owned, since a delete removes every group. A child
-//   table, whose rows the binder replaces, gets INSERT, DELETE and SELECT on
-//   its parent column only while its group is Mongo-owned. Every group
-//   PG-owned leaves nothing. This is the shape of the #3020 least-privilege
-//   fixture (test/support/bridge-rw-grants.sql, #3233), which proves the forward
-//   run on it: _migrated_at and _row_hash belong to the loader and the
-//   compare, not the bridge. _null_present holds every group's presence
-//   names, so no column grant can split it: while any group is Mongo-owned
-//   bridge_rw may write it, and keeping the PG-owned names is the forward
-//   binder's job.
+// - bridge_rw, the forward bridge, on each mirrored table: SELECT on every
+//   column but _migrated_at and _row_hash, whoever owns the groups. Forward
+//   ownership (#3016 F1) reads the table's shape from information_schema,
+//   which hides the columns a role holds no privilege on, compares the stored
+//   PG-owned columns and child rows for echo matching and stray detection,
+//   and checks that a row exists before a split delete. INSERT on the key,
+//   the Mongo-owned groups' columns and the metadata it writes; UPDATE on the
+//   same minus the key, which no one updates (an UPDATE of the key is a
+//   different document, ADR-0002); DELETE only while no group of the
+//   namespace is PG-owned, since a delete removes every group. A child
+//   table, whose rows the binder replaces, gets SELECT on its parent column,
+//   INSERT and DELETE while its group is Mongo-owned, and SELECT on its
+//   columns once it is PG-owned. Where bridge_rw may write nothing on a table
+//   (every group PG-owned, or a PG-owned child table) it gets REFERENCES on
+//   the key column: information_schema's table_constraints leaves out a table
+//   whose reader holds only SELECT on it, and the binder reads the primary
+//   key there. REFERENCES reads and writes nothing; it lets its holder add a
+//   foreign key to the table from a table the holder owns, and bridge_rw
+//   owns no table, may create none, and a temporary table cannot reference a
+//   permanent one. With every group Mongo-owned this is the shape of the
+//   #3020 least-privilege fixture (test/support/bridge-rw-grants.sql, #3233),
+//   which proves the forward run on it: _migrated_at and _row_hash belong to
+//   the loader and the compare, not the bridge. _null_present holds every
+//   group's presence names, so no column grant can split it: while any group
+//   is Mongo-owned bridge_rw may write it, and keeping the PG-owned names is
+//   the forward binder's job.
 // - bridge_reverse, the consumer, on each mirrored table: SELECT on every
 //   column, and nothing else, so it cannot write an app table.
 // - mirror_fn_owner, the owner of the SECURITY DEFINER enqueue functions:
@@ -46,7 +57,19 @@
 // grants made by the applying role, or by the owner when a superuser
 // applies; apply as the tables' owner. Nothing here grants a privilege to
 // PUBLIC, an app role or a group: a table privilege granted to domain_usage
-// would reach every manifest role, the function owner included.
+// would reach every manifest role, the function owner included. So
+// applyFlipGrants then reads the roles' effective privileges, inherited and
+// PUBLIC ones included, and fails the transaction (grant-not-effective) if
+// any is more than the ownership allows.
+//
+// When it runs: at the install, with every group Mongo-owned, before the
+// enqueue functions and the TRUNCATE guard are handed to the function owner
+// (ALTER FUNCTION ... OWNER TO), since from that moment every write to a
+// mirrored table runs them as the owner, and they read sync.ownership first;
+// then at each flip and at rollback step 5, in the transaction that writes
+// the ownership rows. The whole set needs V4's and V5's tables, so until they
+// exist the install runs functionOwnerGrantStatements, the owner's part
+// alone, which names neither.
 //
 // Columns are the tables' columns as `columns` gives them (readTableColumns),
 // checked by the capture's own spec check first, so the grants cover exactly
@@ -56,9 +79,9 @@
 //
 // Domain-table grants for the Workers wait for D1 final (#3026). The forward
 // state's own tables (sync.checkpoint and the rest, raw.docs) are not here.
-// Handing the enqueue functions to the function owner (ALTER FUNCTION ...
-// OWNER TO) is the install's step, not this file's: a non-superuser can do
-// it only if it may SET ROLE to the owner and the owner has CREATE on sync.
+// The hand-off itself is the install's step, not this file's: a
+// non-superuser can do it only if it may SET ROLE to the owner and the owner
+// has CREATE on sync.
 
 import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import type { SqlQueryable } from "../sql/client.ts";
@@ -106,7 +129,8 @@ export type GrantSpecErrorCode =
   | "table-duplicate"
   | "ownership-owner"
   | "ownership-duplicate"
-  | "ownership-unknown";
+  | "ownership-unknown"
+  | "grant-not-effective";
 
 /** Input the generator refuses. The message is the code and identifiers only. */
 export class GrantSpecError extends Error {
@@ -203,6 +227,7 @@ function namespaceStatements(
   const idColumn = spec.idColumn ?? DEFAULT_ID;
   const mongoColumns = new Set(spec.groups.filter((group) => !pgOwned.has(group.name)).flatMap((group) => group.columns));
   // Table order, so the statements are deterministic.
+  const readable = parentColumns.filter((column) => !FOREIGN_METADATA.has(column));
   const writable =
     mongoColumns.size === 0
       ? []
@@ -212,10 +237,11 @@ function namespaceStatements(
     `REVOKE ALL ON ${parent} FROM ${all}`,
     ...grant(
       [
-        ["SELECT", writable],
+        ["SELECT", readable],
         ["INSERT", writable],
         ["UPDATE", writable.filter((column) => column !== idColumn)],
         ...(pgOwned.size === 0 ? [["DELETE", null] as const] : []),
+        ...(writable.length === 0 ? [["REFERENCES", [idColumn]] as const] : []),
       ],
       parent,
       forward,
@@ -225,30 +251,55 @@ function namespaceStatements(
   for (const child of spec.children ?? []) {
     const childColumns = columns.get(child.table)!;
     const target = relation(spec.schema, child.table);
-    const childWritable = pgOwned.has(child.group) ? [] : childColumns.filter((column) => !FOREIGN_METADATA.has(column));
+    const parentColumn = child.parentColumn ?? DEFAULT_PARENT;
+    const childOwn = childColumns.filter((column) => !FOREIGN_METADATA.has(column));
     statements.push(
       `REVOKE ALL ON ${target} FROM ${all}`,
-      ...(childWritable.length === 0
-        ? []
-        : grant(
-            [
-              ["SELECT", [child.parentColumn ?? DEFAULT_PARENT]],
-              ["INSERT", childWritable],
+      ...grant(
+        pgOwned.has(child.group)
+          ? [
+              ["SELECT", childOwn],
+              ["REFERENCES", [parentColumn]],
+            ]
+          : [
+              ["SELECT", [parentColumn]],
+              ["INSERT", childOwn],
               ["DELETE", null],
             ],
-            target,
-            forward,
-          )),
+        target,
+        forward,
+      ),
       ...grant([["SELECT", childColumns]], target, reverse),
     );
   }
   return statements;
 }
 
+/** The function owner's grant on the outbox: INSERT, and SELECT on the ON CONFLICT arbiter. */
+const ownerOutboxGrant = (owner: string) =>
+  `GRANT INSERT, SELECT (ns, doc_id, field_group, xid) ON sync.mirror_outbox TO ${owner}`;
+
+/**
+ * What the function owner needs from the moment it owns the enqueue
+ * functions and the TRUNCATE guard, whoever owns the groups: every write to a
+ * mirrored table runs them, and they read sync.ownership first. The install
+ * runs these before its ALTER FUNCTION ... OWNER TO. They only add, so a
+ * second run changes nothing, and they name none of V4's and V5's tables, so
+ * the hand-off need not wait for them. flipGrantStatements grants the same.
+ */
+export function functionOwnerGrantStatements(roles: GrantRoles = MANIFEST_ROLES): string[] {
+  const { functionOwner: owner } = checkRoles(roles);
+  return [
+    `GRANT USAGE ON SCHEMA sync TO ${owner}`,
+    `GRANT SELECT ON sync.ownership TO ${owner}`,
+    ownerOutboxGrant(owner),
+  ];
+}
+
 /**
  * The grant SQL for the reverse path under `ownership`, one statement per
- * entry, to run in one transaction with the ownership rows it reflects (a
- * flip, or rollback step 5). `namespaces` must hold every mirrored namespace,
+ * entry, to run in one transaction with the ownership rows it reflects (the
+ * install, a flip, or rollback step 5). `namespaces` must hold every mirrored namespace,
  * each with every column of its tables (readTableColumns); an ownership row
  * that names a namespace or group no spec defines is refused. Needs the
  * sync tables of V1 to V5.
@@ -280,7 +331,7 @@ export function flipGrantStatements(
     `GRANT USAGE ON SCHEMA sync TO ${all}`,
     `REVOKE ALL ON ${SYNC_TABLES.join(", ")} FROM ${all}`,
     `GRANT SELECT ON sync.ownership TO ${all}`,
-    `GRANT INSERT, SELECT (ns, doc_id, field_group, xid) ON sync.mirror_outbox TO ${owner}`,
+    ownerOutboxGrant(owner),
     `GRANT SELECT, DELETE ON sync.mirror_outbox TO ${reverse}`,
     `GRANT SELECT, UPDATE ON sync.mirror_consumer TO ${reverse}`,
     `GRANT INSERT ON sync.mirror_writes TO ${reverse}`,
@@ -296,7 +347,9 @@ export function flipGrantStatements(
  * Applies the grants for the ownership sync.ownership holds in `tx`, with
  * each table's live columns read in the same transaction. Run it in the
  * transaction that writes the ownership rows, so the two never disagree.
- * `specs` must be every mirrored namespace.
+ * `specs` must be every mirrored namespace. Then checks the roles' effective
+ * privileges (checkEffective) and throws grant-not-effective, which rolls the
+ * transaction back, if a grant it does not control gives one more.
  */
 export async function applyFlipGrants(
   tx: SqlQueryable,
@@ -313,4 +366,65 @@ export async function applyFlipGrants(
   );
   const ownership = rows.map((row) => ({ ns: row.ns, fieldGroup: row.field_group, owner: row.owner }));
   for (const statement of flipGrantStatements(namespaces, ownership, roles)) await tx.query(statement);
+  await checkEffective(tx, namespaces, pgOwnedGroups(namespaces, ownership), roles);
+}
+
+/**
+ * What the roles can now do on each mirrored table, inherited and PUBLIC
+ * privileges included (has_*_privilege), must be no more than the ownership
+ * allows: bridge_rw writes no PG-owned column but the key (which it may
+ * insert, never update) and deletes or truncates nothing in a namespace with
+ * a PG-owned group; the consumer and the function owner write nothing; the
+ * function owner reads nothing. REVOKE ALL takes back only the applying
+ * role's own grants, so a grant to domain_usage, to PUBLIC or by another
+ * grantor would survive it. Throws grant-not-effective with the table, which
+ * rolls the caller's transaction back.
+ */
+async function checkEffective(
+  tx: SqlQueryable,
+  namespaces: readonly GrantNamespace[],
+  pgOwned: ReadonlyMap<string, ReadonlySet<string>>,
+  roles: GrantRoles,
+): Promise<void> {
+  for (const { spec, columns } of namespaces) {
+    const owned = pgOwned.get(spec.ns)!;
+    const idColumn = spec.idColumn ?? DEFAULT_ID;
+    const pgColumns = spec.groups.filter((group) => owned.has(group.name)).flatMap((group) => group.columns);
+    const tables = [
+      {
+        table: spec.table,
+        insert: pgColumns.filter((column) => column !== idColumn),
+        update: pgColumns,
+        whole: owned.size > 0,
+      },
+      ...(spec.children ?? []).map((child) => {
+        const pgChild = owned.has(child.group);
+        const held = pgChild ? columns.get(child.table)! : [];
+        return { table: child.table, insert: held, update: held, whole: pgChild };
+      }),
+    ];
+    for (const { table, insert, update, whole } of tables) {
+      const { rows } = await tx.query<{ excess: boolean }>(
+        `SELECT EXISTS (SELECT FROM unnest($3::text[]) AS c
+                         WHERE has_column_privilege($1::text::name, $2::text::regclass, c, 'INSERT'))
+             OR EXISTS (SELECT FROM unnest($4::text[]) AS c
+                         WHERE has_column_privilege($1::text::name, $2::text::regclass, c, 'UPDATE'))
+             OR ($5::boolean AND has_table_privilege($1::text::name, $2::text::regclass, 'DELETE, TRUNCATE'))
+             OR EXISTS (SELECT FROM unnest($6::text[]) AS r
+                         WHERE has_any_column_privilege(r::name, $2::text::regclass, 'INSERT, UPDATE')
+                            OR has_table_privilege(r::name, $2::text::regclass, 'DELETE, TRUNCATE'))
+             OR has_any_column_privilege($7::text::name, $2::text::regclass, 'SELECT') AS excess`,
+        [
+          roles.forward,
+          relation(spec.schema, table),
+          insert,
+          update,
+          whole,
+          [roles.reverse, roles.functionOwner],
+          roles.functionOwner,
+        ],
+      );
+      if (rows[0]?.excess !== false) throw new GrantSpecError("grant-not-effective", `${spec.schema}.${table}`);
+    }
+  }
 }

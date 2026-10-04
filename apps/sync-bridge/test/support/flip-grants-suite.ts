@@ -24,7 +24,7 @@ import { BSON, ObjectId } from "mongodb";
 
 import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import { createApplier } from "../../src/apply/applier.ts";
-import { applyFlipGrants, type GrantRoles } from "../../src/flip/grants.ts";
+import { applyFlipGrants, functionOwnerGrantStatements, type GrantRoles } from "../../src/flip/grants.ts";
 import {
   installEnqueueTriggers,
   MIRROR_METADATA_COLUMNS,
@@ -171,6 +171,33 @@ function as(sql: SqlClient, role: string, text: string, params?: readonly SqlPar
   });
 }
 
+/**
+ * `table` as `role` finds it in information_schema, with the forward binder's
+ * own two queries (src/apply/bind.ts): its columns, and its primary key, which
+ * table_constraints shows only to a role holding more than SELECT there.
+ */
+function shapeAs(sql: SqlClient, role: string, table: string): Promise<{ columns: string[]; key: string[] }> {
+  const [schema, name] = table.split(".");
+  return sql.transaction(async (tx) => {
+    await tx.query(`SET LOCAL ROLE ${quoteIdent(role)}`);
+    const columns = await tx.query<{ column_name: string }>(
+      `SELECT column_name::text FROM information_schema.columns
+       WHERE table_schema = $1::text AND table_name = $2::text ORDER BY ordinal_position`,
+      [schema, name],
+    );
+    const key = await tx.query<{ column_name: string }>(
+      `SELECT k.column_name::text FROM information_schema.table_constraints c
+       JOIN information_schema.key_column_usage k
+         ON k.constraint_schema = c.constraint_schema AND k.constraint_name = c.constraint_name
+        AND k.table_schema = c.table_schema AND k.table_name = c.table_name
+       WHERE c.constraint_type = 'PRIMARY KEY' AND c.table_schema = $1::text AND c.table_name = $2::text
+       ORDER BY k.ordinal_position`,
+      [schema, name],
+    );
+    return { columns: columns.rows.map((row) => row.column_name), key: key.rows.map((row) => row.column_name) };
+  });
+}
+
 async function rejectsWith(promise: Promise<unknown>, sqlState: string, label: string): Promise<void> {
   await assert.rejects(
     promise,
@@ -251,6 +278,22 @@ async function enqueueFunctions(sql: SqlQueryable): Promise<string[]> {
   return rows.map((row) => row.fn);
 }
 
+/** TRUNCATE of the mirrored tables, with every group set back to Mongo, succeeds; both are rolled back. */
+async function truncatesWhileMongoOwned(sql: SqlClient): Promise<void> {
+  const rollback = new Error("rollback");
+  await assert.rejects(
+    sql.transaction(async (tx) => {
+      await tx.query("UPDATE sync.ownership SET owner = 'mongo'");
+      await tx.query(`TRUNCATE ${PARENT}, ${CHILD}`);
+      throw rollback;
+    }),
+    (error: unknown) => error === rollback,
+    "TRUNCATE while Mongo-owned",
+  );
+  const { rows } = await sql.query<{ pg: string }>("SELECT count(*)::text AS pg FROM sync.ownership WHERE owner = 'pg'");
+  assert.notEqual(rows[0]?.pg, "0", "the ownership change was rolled back");
+}
+
 async function outboxKeys(sql: SqlQueryable): Promise<string[]> {
   const { rows } = await sql.query<{ key: string }>(
     "SELECT doc_id || '/' || field_group AS key FROM sync.mirror_outbox ORDER BY 1",
@@ -327,7 +370,7 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
     });
   });
 
-  test(`${label}: after a flip, bridge_rw's UPDATE of a PG-owned column is refused (42501) while a Mongo-owned column succeeds`, async () => {
+  test(`${label}: after a flip, bridge_rw's UPDATE of a PG-owned column is refused (42501) while a Mongo-owned column succeeds, and it still reads every mirrored column`, async () => {
     await withDb(makeSql, async (h) => {
       const { sql, roles } = h;
       await prepare(h);
@@ -338,10 +381,19 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
 
       const mongoOwned = without(FORWARD_COLUMNS, PROFILE);
       assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), [
-        `SELECT(${list(mongoOwned)})`,
+        `SELECT(${list(FORWARD_COLUMNS)})`,
         `INSERT(${list(mongoOwned)})`,
         `UPDATE(${list(without(mongoOwned, ["id"]))})`,
       ]);
+      // What forward ownership reads (#3016 F1): the table's shape, the
+      // stored PG-owned columns and child rows its change detection compares,
+      // and whether the row exists before a split delete.
+      assert.deepEqual(await shapeAs(sql, roles.forward, PARENT), { columns: FORWARD_COLUMNS, key: ["id"] });
+      assert.equal(await as(sql, roles.forward, `SELECT 1 FROM ${PARENT} WHERE id = $1::text`, [ID_A]), 1);
+      assert.equal(
+        await as(sql, roles.forward, `SELECT "displayName", email, email_state, prefs, tags, _null_present FROM ${PARENT} WHERE id = $1::text`, [ID_A]),
+        1,
+      );
 
       assert.equal(await as(sql, roles.forward, `UPDATE ${PARENT} SET tier = 'silver' WHERE id = $1::text`, [ID_A]), 1);
       await refused(sql, roles.forward, `UPDATE ${PARENT} SET email = 'other@example.invalid' WHERE id = $1::text`, [ID_A]);
@@ -373,19 +425,31 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       assert.deepEqual(row.rows, [{ tier: "platinum", email: "synthetic@example.invalid" }]);
 
       // The links group still belongs to Mongo, so its child rows are
-      // writable; once it flips they are read-only.
+      // writable; once it flips they are read-only. REFERENCES on the parent
+      // column keeps the table's primary key visible to the binder.
       assert.equal(await as(sql, roles.forward, `DELETE FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]), 1);
       await own(sql, { links: "pg" });
       await grant(h);
-      assert.deepEqual(await privilegesOf(sql, roles.forward, CHILD), []);
+      await sql.query(`INSERT INTO ${CHILD} (parent_id, ordinal, url) VALUES ($1::text, 0, 'https://example.invalid/c')`, [ID_A]);
+      assert.deepEqual(await privilegesOf(sql, roles.forward, CHILD), [`SELECT(${list(LINKS_COLUMNS)})`, "REFERENCES(parent_id)"]);
+      assert.deepEqual(await shapeAs(sql, roles.forward, CHILD), { columns: LINKS_COLUMNS, key: ["parent_id", "ordinal"] });
+      assert.equal(await as(sql, roles.forward, `SELECT * FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]), 1);
       await refused(sql, roles.forward, `INSERT INTO ${CHILD} (parent_id, ordinal, url) VALUES ($1::text, 1, 'https://example.invalid/b')`, [ID_A]);
+      await refused(sql, roles.forward, `UPDATE ${CHILD} SET url = 'https://example.invalid/d' WHERE parent_id = $1::text`, [ID_A]);
       await refused(sql, roles.forward, `DELETE FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]);
 
-      // Every group PG-owned: the forward bridge holds nothing on the table.
+      // Every group PG-owned: the forward bridge writes nothing on the table
+      // but still reads it, and still finds its shape and key.
       await own(sql, { core: "pg" });
       await grant(h);
-      assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), []);
+      assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), [`SELECT(${list(FORWARD_COLUMNS)})`, "REFERENCES(id)"]);
+      assert.deepEqual(await shapeAs(sql, roles.forward, PARENT), { columns: FORWARD_COLUMNS, key: ["id"] });
+      assert.equal(await as(sql, roles.forward, `SELECT 1 FROM ${PARENT} WHERE id = $1::text`, [ID_A]), 1);
       await refused(sql, roles.forward, `UPDATE ${PARENT} SET tier = 'gold' WHERE id = $1::text`, [ID_A]);
+      await refused(sql, roles.forward, `UPDATE ${PARENT} SET _null_present = '{}' WHERE id = $1::text`, [ID_A]);
+      await refused(sql, roles.forward, `INSERT INTO ${PARENT} (id) VALUES ($1::text)`, [ID_B]);
+      await refused(sql, roles.forward, `DELETE FROM ${PARENT} WHERE id = $1::text`, [ID_A]);
+      await refused(sql, roles.forward, `SELECT _row_hash FROM ${PARENT}`);
     });
   });
 
@@ -411,8 +475,18 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       await refused(sql, roles.reverse, `DELETE FROM ${PARENT} WHERE id = $1::text`, [ID_A]);
       await refused(sql, roles.reverse, `INSERT INTO ${CHILD} (parent_id, ordinal) VALUES ($1::text, 1)`, [ID_A]);
       await refused(sql, roles.reverse, `DELETE FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]);
-      await refused(sql, roles.reverse, `TRUNCATE ${CHILD}`);
       await refused(sql, roles.reverse, `SELECT * FROM ${UNMIRRORED}`);
+      // With every group back to Mongo inside the probe's transaction the
+      // TRUNCATE guard lets it through, so this 42501 is the missing privilege.
+      await rejectsWith(
+        sql.transaction(async (tx) => {
+          await tx.query("UPDATE sync.ownership SET owner = 'mongo'");
+          await tx.query(`SET LOCAL ROLE ${quoteIdent(roles.reverse)}`);
+          await tx.query(`TRUNCATE ${CHILD}`);
+        }),
+        "42501",
+        "bridge_reverse TRUNCATE of a Mongo-owned table",
+      );
 
       // Its sync rows: it deletes what it mirrored, never enqueues or flips.
       assert.equal(await as(sql, roles.reverse, "DELETE FROM sync.mirror_outbox WHERE ns = $1::text", [ACCOUNTS_NS]), 0);
@@ -455,6 +529,10 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       assert.equal(await as(sql, h.app, `INSERT INTO ${CHILD} (parent_id, ordinal) VALUES ($1::text, 0)`, [ID_A]), 1);
       assert.deepEqual(await outboxKeys(sql), [`${ID_A}/profile`]);
       await rejectsWith(sql.transaction((tx) => tx.query(`TRUNCATE ${PARENT}`)), "42501", "TRUNCATE while PG-owned");
+      // The guard reads sync.ownership as its owner: with every group back to
+      // Mongo the same TRUNCATE goes through (and is rolled back here), so the
+      // refusal above was the guard's own, not a grant the owner lacks.
+      await truncatesWhileMongoOwned(sql);
     });
   });
 
@@ -463,8 +541,16 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       const { sql, roles } = h;
       await prepare(h);
       const appBefore = await privilegesOf(sql, h.app, PARENT);
+      // Broader grants from before: the first apply narrows them to exactly
+      // the generated set, on the sync tables and the mirrored ones alike.
+      await sql.query(`GRANT DELETE, UPDATE ON sync.mirror_writes TO ${quoteIdent(roles.forward)}`);
+      await sql.query(`GRANT SELECT ON sync.stray_writes TO ${quoteIdent(roles.functionOwner)}`);
+      await sql.query(`GRANT UPDATE ON ${PARENT} TO ${quoteIdent(roles.reverse)}`);
 
       await grant(h);
+      assert.deepEqual(await privilegesOf(sql, roles.forward, "sync.mirror_writes"), ["SELECT", "UPDATE(echoed_at)"]);
+      assert.deepEqual(await privilegesOf(sql, roles.functionOwner, "sync.stray_writes"), []);
+      assert.deepEqual(await privilegesOf(sql, roles.reverse, PARENT), [`SELECT(${list(ACCOUNTS_COLUMNS)})`]);
       const mongoOwned = await aclSnapshot(sql);
       await grant(h);
       assert.deepEqual(await aclSnapshot(sql), mongoOwned);
@@ -491,6 +577,45 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
     });
   });
 
+  test(`${label}: at install, before V4's and V5's tables exist, the function owner's own grants let it capture and guard TRUNCATE`, async () => {
+    await withDb(makeSql, async (h) => {
+      const { sql, roles } = h;
+      await prepare(h, false);
+      await sql.transaction(async (tx) => {
+        for (const statement of functionOwnerGrantStatements(h.roles)) await tx.query(statement);
+      });
+      for (const fn of await enqueueFunctions(sql)) {
+        await sql.query(`ALTER FUNCTION ${fn} OWNER TO ${quoteIdent(roles.functionOwner)}`);
+      }
+      assert.deepEqual(await privilegesOf(sql, roles.functionOwner, "sync.ownership"), ["SELECT"]);
+      assert.deepEqual(await privilegesOf(sql, roles.functionOwner, "sync.mirror_outbox"), [
+        "SELECT(ns,doc_id,field_group,xid)",
+        "INSERT",
+      ]);
+      for (const table of await appTables(sql)) {
+        assert.deepEqual(await privilegesOf(sql, roles.functionOwner, table), [], table);
+      }
+
+      // Every group Mongo-owned: an app write enqueues nothing, and TRUNCATE
+      // passes the guard. A PG-owned group: the write is captured, and
+      // TRUNCATE is refused.
+      assert.equal(await as(sql, h.app, `INSERT INTO ${PARENT} (id, "displayName") VALUES ($1::text, 'Synthetic')`, [ID_A]), 1);
+      assert.deepEqual(await outboxKeys(sql), []);
+      await own(sql, { profile: "pg" });
+      assert.equal(await as(sql, h.app, `UPDATE ${PARENT} SET "displayName" = 'Other' WHERE id = $1::text`, [ID_A]), 1);
+      assert.deepEqual(await outboxKeys(sql), [`${ID_A}/profile`]);
+      await rejectsWith(sql.transaction((tx) => tx.query(`TRUNCATE ${PARENT}`)), "42501", "TRUNCATE while PG-owned");
+      await truncatesWhileMongoOwned(sql);
+
+      // The statements only add: run again, they change nothing.
+      const before = await aclSnapshot(sql);
+      await sql.transaction(async (tx) => {
+        for (const statement of functionOwnerGrantStatements(h.roles)) await tx.query(statement);
+      });
+      assert.deepEqual(await aclSnapshot(sql), before);
+    });
+  });
+
   test(`${label}: before V4's and V5's tables exist the grant step fails (42P01) and changes nothing`, async () => {
     await withDb(makeSql, async (h) => {
       const { sql } = h;
@@ -498,6 +623,43 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       const before = await aclSnapshot(sql);
       await rejectsWith(grant(h), "42P01", "grant without sync.mirror_writes");
       assert.deepEqual(await aclSnapshot(sql), before);
+    });
+  });
+
+  test(`${label}: a privilege that reaches the roles through a group or PUBLIC fails the grant step (grant-not-effective) and changes nothing`, async () => {
+    await withDb(makeSql, async (h) => {
+      const { sql, roles } = h;
+      await prepare(h);
+      await grant(h);
+      const notEffective = async (table: string, label: string) => {
+        const before = await aclSnapshot(sql);
+        await assert.rejects(
+          grant(h),
+          (error: unknown) => error instanceof Error && error.message === `grant-not-effective ${table}`,
+          label,
+        );
+        assert.deepEqual(await aclSnapshot(sql), before, label);
+      };
+
+      // REVOKE ALL takes back only the applying role's grants. UPDATE given
+      // to the usage group reaches bridge_reverse and the function owner.
+      await sql.query(`GRANT UPDATE ON ${PARENT} TO ${quoteIdent(h.usage)}`);
+      await notEffective(PARENT, "usage group UPDATE");
+      await sql.query(`REVOKE UPDATE ON ${PARENT} FROM ${quoteIdent(h.usage)}`);
+
+      // PUBLIC's SELECT would let the function owner read an app table.
+      await sql.query(`GRANT SELECT ON ${CHILD} TO PUBLIC`);
+      await notEffective(CHILD, "PUBLIC SELECT");
+      await sql.query(`REVOKE SELECT ON ${CHILD} FROM PUBLIC`);
+
+      // bridge_rw inheriting the app role's table DML: harmless while Mongo
+      // owns every group, refused once a group is PG-owned.
+      await sql.query(`GRANT ${quoteIdent(h.app)} TO ${quoteIdent(roles.forward)} WITH INHERIT TRUE, SET FALSE`);
+      await grant(h);
+      await own(sql, { profile: "pg" });
+      await notEffective(PARENT, "bridge_rw inherits UPDATE on a PG-owned group");
+      await sql.query(`REVOKE ${quoteIdent(h.app)} FROM ${quoteIdent(roles.forward)}`);
+      await grant(h);
     });
   });
 

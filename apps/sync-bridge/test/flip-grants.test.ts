@@ -11,6 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 import {
   flipGrantStatements,
+  functionOwnerGrantStatements,
   GrantSpecError,
   MANIFEST_ROLES,
   type GrantNamespace,
@@ -99,14 +100,21 @@ test("with every group Mongo-owned the generator emits exactly the reverse path'
 });
 
 test("the statements are deterministic, one per entry, and grant nothing beyond the listed privileges", () => {
-  const ownership = [pg("profile")];
-  const statements = flipGrantStatements([ACCOUNTS], ownership);
-  assert.deepEqual(flipGrantStatements([ACCOUNTS], ownership), statements);
-  for (const statement of statements) {
-    assert.doesNotMatch(statement, /;\s*$/);
-    assert.match(statement, /^(GRANT|REVOKE ALL) /);
-    assert.doesNotMatch(statement, /\b(TRUNCATE|REFERENCES|TRIGGER|MAINTAIN|PUBLIC|GRANT OPTION|ALL PRIVILEGES)\b/);
-    assert.doesNotMatch(statement, /^GRANT ALL\b/);
+  const ownerships = [[], [pg("profile")], [pg("links")], [pg("core"), pg("profile"), pg("links")]];
+  for (const ownership of ownerships) {
+    const statements = flipGrantStatements([ACCOUNTS], ownership);
+    assert.deepEqual(flipGrantStatements([ACCOUNTS], ownership), statements);
+    for (const statement of statements) {
+      assert.doesNotMatch(statement, /;\s*$/);
+      assert.match(statement, /^(GRANT|REVOKE ALL) /);
+      assert.doesNotMatch(statement, /\b(TRUNCATE|TRIGGER|MAINTAIN|PUBLIC|GRANT OPTION|ALL PRIVILEGES)\b/);
+      assert.doesNotMatch(statement, /^GRANT ALL\b/);
+      // REFERENCES only on a key, only to bridge_rw, only where it may not write.
+      for (const [, columns] of statement.matchAll(/REFERENCES \(([^)]*)\)/g)) {
+        assert.ok(['"id"', '"parent_id"'].includes(columns!), statement);
+        assert.ok(statement.endsWith(' TO "bridge_rw"') && !/\b(INSERT|UPDATE|DELETE)\b/.test(statement), statement);
+      }
+    }
   }
   // Ownership rows that say mongo are the same as no row.
   assert.deepEqual(
@@ -119,9 +127,11 @@ test("a PG-owned group's columns leave bridge_rw's INSERT and UPDATE, the key st
   const profile = ["displayName", "email", "email_state", "prefs", "tags"];
   const mongoOwned = FORWARD_COLUMNS.filter((column) => !profile.includes(column));
   const statements = flipGrantStatements([ACCOUNTS], [pg("profile")]);
+  // It still reads every column it read before: forward ownership compares
+  // the stored PG-owned columns (#3016 F1).
   assert.ok(
     statements.includes(
-      `GRANT SELECT (${quoted(mongoOwned)}), INSERT (${quoted(mongoOwned)}), UPDATE (${quoted(mongoOwned.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
+      `GRANT SELECT (${quoted(FORWARD_COLUMNS)}), INSERT (${quoted(mongoOwned)}), UPDATE (${quoted(mongoOwned.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
     ),
   );
   // The child table belongs to links, still Mongo-owned.
@@ -138,27 +148,50 @@ test("a PG-owned group's columns leave bridge_rw's INSERT and UPDATE, the key st
   );
   assert.ok(
     keyFlipped.includes(
-      `GRANT SELECT (${quoted(coreless)}), INSERT (${quoted(coreless)}), UPDATE (${quoted(coreless.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
+      `GRANT SELECT (${quoted(FORWARD_COLUMNS)}), INSERT (${quoted(coreless)}), UPDATE (${quoted(coreless.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
     ),
   );
 });
 
-test("every group PG-owned leaves bridge_rw nothing on the tables; a PG-owned child table is out of its reach too", () => {
+test("every group PG-owned leaves bridge_rw reads only, with REFERENCES on the key; a PG-owned child table likewise", () => {
   const statements = flipGrantStatements([ACCOUNTS], [pg("core"), pg("profile"), pg("links")]);
-  // What bridge_rw alone is granted: its V4 and V5 rows, nothing on the tables.
+  // SELECT for the reads forward ownership makes, and REFERENCES on the key
+  // so information_schema still shows the table's primary key; no write.
   assert.deepEqual(
     statements.filter((statement) => statement.endsWith(' TO "bridge_rw"')),
     [
       `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO "bridge_rw"`,
       `GRANT INSERT ON sync.stray_writes TO "bridge_rw"`,
+      `GRANT SELECT (${quoted(FORWARD_COLUMNS)}), REFERENCES ("id") ON "app"."accounts" TO "bridge_rw"`,
+      `GRANT SELECT (${quoted(CHILD_COLUMNS)}), REFERENCES ("parent_id") ON "app"."accounts__links" TO "bridge_rw"`,
     ],
   );
   // Only links flipped: its child table is read-only, and the parent keeps
   // INSERT and UPDATE but loses DELETE, which would remove the links group.
   const childOnly = flipGrantStatements([ACCOUNTS], [pg("links")]);
-  assert.equal(childOnly.filter((statement) => statement.endsWith('ON "app"."accounts__links" TO "bridge_rw"')).length, 0);
+  assert.deepEqual(
+    childOnly.filter((statement) => statement.endsWith('ON "app"."accounts__links" TO "bridge_rw"')),
+    [`GRANT SELECT (${quoted(CHILD_COLUMNS)}), REFERENCES ("parent_id") ON "app"."accounts__links" TO "bridge_rw"`],
+  );
   const parentWrite = childOnly.find((statement) => statement.endsWith('ON "app"."accounts" TO "bridge_rw"'));
   assert.ok(parentWrite !== undefined && parentWrite.includes("INSERT (") && !parentWrite.includes("DELETE"));
+  assert.ok(!parentWrite.includes("REFERENCES"));
+});
+
+test("the function owner's install-time grants name no V4 or V5 table and are a subset of the flip's", () => {
+  const install = functionOwnerGrantStatements();
+  assert.deepEqual(install, [
+    `GRANT USAGE ON SCHEMA sync TO "mirror_fn_owner"`,
+    `GRANT SELECT ON sync.ownership TO "mirror_fn_owner"`,
+    `GRANT INSERT, SELECT (ns, doc_id, field_group, xid) ON sync.mirror_outbox TO "mirror_fn_owner"`,
+  ]);
+  assert.ok(!install.join("\n").match(/mirror_writes|stray_writes|REVOKE/));
+  const flip = flipGrantStatements([ACCOUNTS], []);
+  assert.ok(flip.includes(install[2]!));
+  assert.throws(
+    () => functionOwnerGrantStatements({ ...MANIFEST_ROLES, functionOwner: "Owner" }),
+    (error: unknown) => error instanceof GrantSpecError && error.code === "role-name",
+  );
 });
 
 test("role names are parameters, quoted, and must be distinct lower-case identifiers", () => {
