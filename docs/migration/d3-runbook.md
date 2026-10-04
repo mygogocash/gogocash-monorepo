@@ -98,13 +98,66 @@ older than 7 days.
      fails as `<class>`, `<class>:unjudged-bound`, `total:unjudged-bound`,
      `non-finite`, `register-only` or `unknown-class`. The report carries
      `oracle: "census-evaluator"` and the counts in `reconciliation`.
-   - **SKIPPED for now**: frozen counts and the media-reference report. They
-     need the restored mongod or the D0 census and are a #3022 follow-up.
+   - **frozen-counts**: the counts recorded at load, asserted again at the
+     end of the verify ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0);
+     founder decision on #3022, 2026-10-04, option B). Per loaded namespace
+     these must be equal: the load report's `archive_documents` and the
+     parent rows it says the load copied, the archive documents the verify
+     reads again, the parent table's `count(*)` at verify start (before the
+     first document is read), and the parent table's `count(*)` read again
+     after the last check. The last one proves that no loaded namespace's
+     parent-table row count changed while the verify ran. It does not see an
+     UPDATE, a delete balanced by an insert, or a write to any other table (a
+     child table, a table of a namespace nothing was loaded from, the
+     link-owner table or the anomaly register). A difference fails as
+     `load-report`, `load-rows`, `target-start` or `target-end`. With
+     `--frozen-counts <file>`, a value-free `{"<db>.<collection>": count}` of
+     the archive's raw documents, each loaded namespace must also match the
+     file, and a namespace the file names that nothing was loaded from must
+     match the archive's own documents in it; a difference fails as
+     `frozen-file`. Count a mongod restored from the same archive **without**
+     `--oplogReplay` (for example with mongosh in rehearsal 3's image); when
+     the archive's oplog is empty, either restore gives the same counts. A
+     restore with `--oplogReplay`, which is what `migration-census.yml`
+     makes, holds the state at the dump's end, while the load writes the
+     archive's raw documents and the stream replays the dump-window oplog
+     later ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)). So any
+     namespace written during the dump fails `frozen-file` against such a
+     file. A file that is not such an object is refused with exit 2. The
+     countDocuments cross-check on a restored mongod belongs to the census
+     mongod slice (#3029), and the rehearsal workflow does not change. The
+     report carries the compared namespaces and documents in `frozen`.
+   - **media** (non-gating): the media-reference report, in which dangling
+     references must not increase (founder decision on #3022, 2026-10-04).
+     It covers the stored-media fields of the api's
+     `STORED_MEDIA_TARGET_SPECS` (`apps/api/scripts/stored-media-targets.ts`),
+     which the loader mirrors in `src/media-targets.ts` with a drift test
+     against the api, so the loader imports nothing from `apps/api` at run
+     time. Each value is classified as the api's `classifyStoredMediaValue`
+     classifies it (`empty`, `gcs`, `local`, `drive_id`, `other`), with a
+     canonical R2 ref split out of `other` as `r2`: a URL under
+     `https://media.gogocash.co/` whose object key has no backslash and no
+     `.` or `..` segment. Dangling means anything but `empty` and `r2`, so a
+     `media-staging.gogocash.co` URL counts as `other`. The kinds are counted
+     per (namespace, field) over the disposed archive documents the load
+     wrote and over the documents rebuilt from the target. A field fails as
+     `dangling-increase` when the target has more dangling values than the
+     archive. With `--previous-verify <verify-report.json>` from the previous
+     rehearsal, it also fails as `dangling-increase:previous` when the target
+     has more than that report's target. The check is `gating: false`: it
+     never changes the verify's result or exit code, the rehearsal record
+     prints it but leaves it out of the clean decision, and it is never
+     SKIPPED. Whether each R2 object exists is not checked, because that
+     needs a media-bucket list credential (a founder step). The report
+     carries the per-field counts in `media`.
 
-   It writes `verify-report.json`. Exit 0 means every check that ran passed.
+   No check is SKIPPED. It writes `verify-report.json`. Exit 0 means every
+   gating check passed.
 
 3. **Record** (`migration-loader runbook`). It renders the rehearsal record
-   from both reports. It refuses to render without T_etl and T_verify.
+   from both reports, with a Gating column for the verify checks and a line
+   for the non-gating media report. It refuses to render without T_etl and
+   T_verify.
 
 ## Ledger entries the workflow requires
 
@@ -300,9 +353,9 @@ agent or MCP server ever gets access to the branch.
 
 **3 consecutive clean rehearsals**, with this page's timing record filled
 from their rehearsal records (plan §6 step 5). A rehearsal is clean when the
-load and every constraint step pass and every verify check passes; a SKIPPED
-check is not clean, so the follow-up checks must land first. A failed
-rehearsal resets the count. The budget is judged separately for the route
+load and every constraint step pass and every gating verify check passes; a
+SKIPPED check is not clean. The non-gating media report is printed and left
+out of the decision. A failed rehearsal resets the count. The budget is judged separately for the route
 decision ([§13a](./zero-loss-plan.md#13a-route-decision-criteria-decided-at-the-d3-exit)
 criterion 1).
 

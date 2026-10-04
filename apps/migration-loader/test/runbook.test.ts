@@ -66,13 +66,6 @@ function loadReport(timings: Partial<LoadReport["timings"]> = {}): LoadReport {
 }
 
 function verifyReport(t_verify_ms: unknown = 4 * MINUTE): VerifyReport {
-  const skipped = (id: string) => ({
-    id,
-    result: "SKIPPED",
-    reason: "follow-up: needs the restored mongod or the D0 census (#3022)",
-    failures: 0,
-    sample: [],
-  });
   return {
     version: 1,
     relation: "v1",
@@ -87,8 +80,8 @@ function verifyReport(t_verify_ms: unknown = 4 * MINUTE): VerifyReport {
       { id: "I7", result: "PASS", reason: null, failures: 0, sample: [] },
       { id: "orphans", result: "PASS", reason: null, failures: 0, sample: [] },
       { id: "anomalies", result: "PASS", reason: null, failures: 0, sample: [] },
-      skipped("frozen-counts"),
-      skipped("media"),
+      { id: "frozen-counts", result: "PASS", reason: null, failures: 0, sample: [] },
+      { id: "media", result: "PASS", reason: null, failures: 0, gating: false, sample: [] },
     ],
     timings: { t_verify_ms },
   } as unknown as VerifyReport;
@@ -180,15 +173,48 @@ test("the record carries the timings, the budget line, the results and the const
   assert.match(text, /\| Constraint steps FAIL \| 0 \|/);
   assert.match(text, /\| Constraint steps SKIPPED \| 2 \|/);
   assert.match(text, /\| Recipes deferred to the flip \| 17 \|/);
-  assert.match(text, /\| `I2` \| PASS \| 0 \|/);
-  assert.match(text, /\| `media` \| SKIPPED \| 0 \| follow-up: needs the restored mongod or the D0 census \(#3022\) \|/);
+  assert.match(text, /^\| Check \| Result \| Failures \| Gating \| Reason \|$/m);
+  assert.match(text, /^\| `I2` \| PASS \| 0 \| yes \|  \|$/m);
+  assert.match(text, /^\| `frozen-counts` \| PASS \| 0 \| yes \|  \|$/m);
+  assert.match(text, /^\| `media` \| PASS \| 0 \| no \|  \|$/m);
   assert.match(text, /\| `gogocash\.users` \| contract \| keep \| 4 \| `identity\.mycashback_link_owner` 3, `identity\.users` 4 \|/);
-  // Plan section 6 step 3 needs the whole suite: a skipped check is not clean.
+  // With frozen counts and the media report in, no check is SKIPPED: clean.
+  assert.match(text, /^- Clean rehearsal: \*\*yes\*\*$/m);
+  assert.match(text, /^- Non-gating `media`: \*\*PASS\*\* \(not part of the clean decision\)$/m);
+  assert.ok(text.endsWith("\n"));
+});
+
+test("a non-gating media FAIL is shown and never flips the clean decision; a gating FAIL or SKIPPED check does", () => {
+  const withCheck = (id: string, change: Record<string, unknown>): VerifyReport => {
+    const full = verifyReport();
+    return {
+      ...full,
+      checks: full.checks.map((check) => (check.id === id ? { ...check, ...change } : check)),
+    } as unknown as VerifyReport;
+  };
+  const mediaFail = renderRehearsalRecord(record({ verify: withCheck("media", { result: "FAIL", failures: 2 }) }));
+  assert.match(mediaFail, /^\| `media` \| FAIL \| 2 \| no \|  \|$/m);
+  assert.match(mediaFail, /^- Clean rehearsal: \*\*yes\*\*$/m);
+  assert.match(mediaFail, /^- Non-gating `media`: \*\*FAIL\*\* \(2 failures; not part of the clean decision\)$/m);
+
+  // A gating check that failed is never clean, even when an edited report
+  // says PASS or marks that check gating:false: only media is non-gating.
+  const edited = renderRehearsalRecord(record({ verify: withCheck("I2", { result: "FAIL", failures: 1 }) }));
+  assert.match(edited, /^- Clean rehearsal: \*\*no\*\* \(verify FAIL\)$/m);
+  const relabelled = renderRehearsalRecord(record({ verify: withCheck("I2", { result: "FAIL", failures: 1, gating: false }) }));
+  assert.match(relabelled, /^\| `I2` \| FAIL \| 1 \| yes \|  \|$/m);
+  assert.match(relabelled, /^- Clean rehearsal: \*\*no\*\* \(verify FAIL\)$/m);
+  // A report from before frozen counts and the media report landed: not clean.
+  const skipped = { result: "SKIPPED", reason: "follow-up: needs the restored mongod or the D0 census (#3022)" };
+  const older = withCheck("frozen-counts", skipped);
+  const olderMedia = {
+    ...older,
+    checks: older.checks.map((check) => (check.id === "media" ? { ...check, ...skipped, gating: undefined } : check)),
+  } as unknown as VerifyReport;
   assert.match(
-    text,
+    renderRehearsalRecord(record({ verify: olderMedia })),
     /^- Clean rehearsal: \*\*no\*\* \(2 verify checks SKIPPED: frozen-counts, media\)$/m,
   );
-  assert.ok(text.endsWith("\n"));
 });
 
 test("a rehearsal is clean only when the load, every constraint and every verify check pass", () => {
@@ -251,7 +277,9 @@ test("a load or verify FAIL is never a clean rehearsal, and the failure is named
   assert.match(text, /\| Load result \| FAIL \|/);
   assert.match(text, /copy-failed/);
   assert.match(text, /23505/);
-  assert.match(text, /^- Clean rehearsal: \*\*no\*\* \(load FAIL; 2 verify checks SKIPPED/m);
+  assert.match(text, /^- Clean rehearsal: \*\*no\*\* \(load FAIL\)$/m);
+  const verifyFailed = renderRehearsalRecord(record({ verify: { ...verifyReport(), result: "FAIL" } as unknown as VerifyReport }));
+  assert.match(verifyFailed, /^- Clean rehearsal: \*\*no\*\* \(verify FAIL\)$/m);
 });
 
 test("PGlite timings are labelled synthetic and never count as budget evidence", () => {

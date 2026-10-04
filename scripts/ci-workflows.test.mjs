@@ -3498,6 +3498,13 @@ test('ci.yml, pre-push and knip gate the migration-loader workspace (#3022)', ()
     'scripts/migration/lib/archive-age.mjs',
     'scripts/migration/test/fixtures/**',
     'scripts/check-migration-ledger.mjs',
+    // The media report's drift tests read the api's stored-media spec and
+    // classifier and the production media origin, so an api-only change to
+    // any of them must re-run the loader job that pins them.
+    'apps/api/scripts/stored-media-targets.ts',
+    'apps/api/src/media/stored-media.util.ts',
+    'apps/api/src/media/media-folders.config.ts',
+    'packages/contracts/src/production-domains.ts',
   ]) {
     assert.match(filter[1], new RegExp(`^\\s+- '${escapeRegExp(path)}'$`, 'm'), `${path} must trigger the loader job`);
   }
@@ -3538,6 +3545,10 @@ test('ci.yml, pre-push and knip gate the migration-loader workspace (#3022)', ()
     "touched '^packages/db/' && MIGRATION_LOADER=1",
     "touched '^docs/migration/disposition-register\\.json$' && MIGRATION_LOADER=1",
     "touched '^scripts/migration/lib/archive-age\\.mjs$' && MIGRATION_LOADER=1",
+    "touched '^apps/api/scripts/stored-media-targets\\.ts$' && MIGRATION_LOADER=1",
+    "touched '^apps/api/src/media/stored-media\\.util\\.ts$' && MIGRATION_LOADER=1",
+    "touched '^apps/api/src/media/media-folders\\.config\\.ts$' && MIGRATION_LOADER=1",
+    "touched '^packages/contracts/src/production-domains\\.ts$' && MIGRATION_LOADER=1",
     'touched "$ROOT_CONFIG" && MIGRATION_LOADER=1',
     "touched '^apps/migration-loader/' && MIGRATION_SCRIPTS=1",
     "touched '^docker-bake\\.hcl$' && MIGRATION_SCRIPTS=1",

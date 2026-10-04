@@ -16,7 +16,7 @@ import { main } from "../src/cli.ts";
 import { loadInputs } from "../src/inputs.ts";
 import { loadArchive, type LoadReport } from "../src/load.ts";
 import { pglitePort } from "../src/ports/pglite.ts";
-import { FOLLOW_UP_REASON, verifyLoad, type VerifyReport } from "../src/verify.ts";
+import { verifyLoad, type VerifyReport } from "../src/verify.ts";
 import {
   archiveOf,
   assertNoCanary,
@@ -108,12 +108,12 @@ const check = (report: VerifyReport, id: string) => {
   return found;
 };
 
-test("a clean load verifies PASS: I1, I2, I3, I6, I7, orphans and anomalies pass and every document is compared", async () => {
+test("a clean load verifies PASS: every check passes, none is SKIPPED, and every document is compared", async () => {
   const report = await verifyAfter();
   assert.equal(report.version, 1);
   assert.equal(report.relation, "v1");
   assert.equal(report.result, "PASS", JSON.stringify(report.checks.filter((c) => c.result === "FAIL")));
-  for (const id of ["I1", "I2", "I3", "I6", "I7", "orphans", "anomalies"]) {
+  for (const id of ["I1", "I2", "I3", "I6", "I7", "orphans", "anomalies", "frozen-counts"]) {
     assert.equal(check(report, id).result, "PASS", id);
     assert.equal(check(report, id).failures, 0, id);
     assert.deepEqual(check(report, id).sample, [], id);
@@ -143,10 +143,20 @@ test("a clean load verifies PASS: I1, I2, I3, I6, I7, orphans and anomalies pass
     currency_unjudged: 0,
     untyped: 0,
   });
-  for (const id of ["frozen-counts", "media"]) {
-    assert.equal(check(report, id).result, "SKIPPED", id);
-    assert.equal(check(report, id).reason, FOLLOW_UP_REASON);
-  }
+  // Frozen counts: every loaded namespace, with no --frozen-counts file
+  // (verify-frozen.test.ts).
+  assert.deepEqual(check(report, "frozen-counts").frozen, {
+    namespaces: loadReport.namespaces.filter((entry) => entry.kind === "contract" || entry.kind === "raw-only").length,
+    documents: loaded,
+    file: false,
+  });
+  // The media report is non-gating and never SKIPPED (verify-media.test.ts).
+  assert.equal(check(report, "media").result, "PASS");
+  assert.equal(check(report, "media").gating, false);
+  assert.deepEqual(
+    report.checks.map((entry) => [entry.id, entry.result]),
+    ["I1", "I2", "I3", "I6", "I7", "orphans", "anomalies", "frozen-counts", "media"].map((id) => [id, "PASS"]),
+  );
   // I1 records each table's count(*), including the link owners and anomalies.
   const rows = check(report, "I1").rows!;
   assert.equal(rows["identity.mycashback_link_owner"], expected.linkOwners);
@@ -397,7 +407,7 @@ test("verify on the CLI: load to a PGlite dir, verify it, write verify-report.js
   const report = JSON.parse(text) as VerifyReport;
   assert.equal(report.result, "PASS");
   assert.equal(report.checked, report.documents);
-  assert.match(verify.out, /^verify: PASS \(I1 PASS, I2 PASS, I3 PASS, I6 PASS, I7 PASS, orphans PASS, anomalies PASS; 2 SKIPPED; \d+ documents, \d+ checked\)/m);
+  assert.match(verify.out, /^verify: PASS \(I1 PASS, I2 PASS, I3 PASS, I6 PASS, I7 PASS, orphans PASS, anomalies PASS, frozen-counts PASS; media PASS \(non-gating\); 0 SKIPPED; \d+ documents, \d+ checked\)/m);
   for (const [where, body] of [["verify-report.json", text], ["the CLI output", `${load.out}\n${load.err}\n${verify.out}\n${verify.err}`]]) {
     assertNoCanary(body!, where!);
   }
@@ -429,7 +439,8 @@ test("verify refuses a missing or invalid --load-report with exit 2, and a plant
   await db.close();
   const verify = await cli(["verify", ...common, "--load-report", join(dir, "load", "load-report.json"), "--out", join(dir, "verify")]);
   assert.equal(verify.code, 1, verify.err);
-  // No scan 7 source references the deleted user, so orphans stays PASS.
-  assert.match(verify.out, /^verify: FAIL \(I1 FAIL, I2 PASS, I3 PASS, I6 PASS, I7 FAIL, orphans PASS, anomalies PASS; 2 SKIPPED;/m);
+  // No scan 7 source references the deleted user, so orphans stays PASS;
+  // the users table no longer holds the archive's count at verify start.
+  assert.match(verify.out, /^verify: FAIL \(I1 FAIL, I2 PASS, I3 PASS, I6 PASS, I7 FAIL, orphans PASS, anomalies PASS, frozen-counts FAIL; media PASS \(non-gating\); 0 SKIPPED;/m);
   assertNoCanary(`${verify.out}\n${verify.err}`, "the CLI output");
 });
