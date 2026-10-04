@@ -8,7 +8,7 @@
 // Every output is scanned for the fixture's canaries.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +36,7 @@ import {
   fixtureDocuments,
   fixtureNamespaces,
 } from "./fixtures/synthetic-archive-writer.mjs";
+import { plantCanary, readCanaryToken } from "../lib/canary-scan.mjs";
 import { UNDECLARED_SEGMENT } from "../lib/walker.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -236,6 +237,75 @@ async function captured(fn) {
     console.error = error;
   }
 }
+
+// The CLI imports the archive-age guard and the W0 canary reader from
+// scripts/migration/lib (#3025), so this suite, which runs on every change
+// under scripts/, proves both through main() on the synthetic archive.
+test("the CLI refuses a stale archive key and round-trips the W0 canary on the synthetic archive", async () => {
+  const snapshot = join(dir, "canary.archive.gz");
+  writeFileSync(snapshot, gzip(wellFormedArchive()));
+  const canaryDir = join(dir, "canary");
+  plantCanary(canaryDir);
+  const token = readCanaryToken(canaryDir);
+  const ledger = (name, appliedAt) => {
+    const entries = join(dir, `ledger-${name}`, "entries");
+    mkdirSync(entries, { recursive: true });
+    writeFileSync(
+      join(entries, "2026-10-01-purge-identity-documents.md"),
+      `---\nstep_id: purge-identity-documents\napplied_at: ${appliedAt}\nresult: PASS\n---\n\nRecorded.\n`,
+    );
+    return entries;
+  };
+  const argv = [
+    "--snapshot",
+    snapshot,
+    "--relation",
+    "v1",
+    "--archive-key",
+    "mongo/railway-2026-10-01T044029Z.archive.gz",
+    "--canary-file",
+    join(canaryDir, "canary.bson"),
+  ];
+
+  const stale = await captured(() =>
+    main(argv, { ledgerEntriesDir: ledger("stale", "2026-10-01T04:40:29Z") }),
+  );
+  assert.equal(stale.result, 2);
+  assert.deepEqual(stale.out, []);
+  assert.match(
+    stale.err.join("\n"),
+    /^roundtrip: ARCHIVE_NOT_NEWER_THAN_LAST_APPLY /,
+  );
+
+  const fresh = await captured(() =>
+    main(argv, { ledgerEntriesDir: ledger("fresh", "2026-10-01T04:40:28Z") }),
+  );
+  for (const text of [...fresh.out, ...fresh.err]) {
+    assert.equal(
+      text.includes(token),
+      false,
+      "the output holds the canary token",
+    );
+    assertNoCanary(text, "output");
+  }
+  assert.equal(fresh.result, 0, fresh.err.join("\n"));
+  const report = JSON.parse(fresh.out[0]);
+  assert.equal(report.failures, 0);
+  assert.equal(report.canary_documents, 3);
+  assert.equal(report.checked, report.documents);
+  assert.deepEqual(
+    report.namespaces.filter(({ ns }) => ns.startsWith("sync_canary.")),
+    [
+      {
+        ns: "sync_canary.roundtrip_w0",
+        model: "raw-only",
+        documents: 3,
+        failures: 0,
+        key_check_rejects: 0,
+      },
+    ],
+  );
+});
 
 test("the report's undeclared token is the census's", () => {
   assert.equal(REPORT_UNDECLARED, UNDECLARED_SEGMENT);

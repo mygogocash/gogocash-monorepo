@@ -29,6 +29,14 @@
 // declared ObjectId is carried through the envelope, yet its key text fails
 // CHECK (id ~ '^[0-9a-f]{24}$'). It is not a relation failure (#3025 open
 // question 1 decides it), so it is reported beside the failures, not in them.
+//
+// `canary` takes the W0 canary documents (#3029, scripts/migration/lib/
+// canary-scan.mjs): synthetic documents carrying a per-run token. They are
+// checked after the archive, exactly like archive documents, in their own
+// namespace sync_canary.roundtrip_w0, which no code contract names, so they
+// take the raw-only model and count in every total; `canary_documents` names
+// how many. An archive that already holds that namespace is refused. The
+// workflow then scans every sink for the token.
 
 import type { Contract } from "../../../db/src/contract.ts";
 import { archiveSource, readArchive } from "../archive/index.ts";
@@ -58,6 +66,9 @@ const SYSTEM_DATABASES: ReadonlySet<string> = new Set([
   "local",
 ]);
 const DEFAULT_SAMPLE_CAP = 100;
+/** Where the W0 canary documents are checked; no code contract names it. */
+const CANARY_DB = "sync_canary";
+const CANARY_COLLECTION = "roundtrip_w0";
 /** Diffs kept per sampled failure; `diff_count` is the total. */
 const DIFF_CAP = 20;
 
@@ -104,6 +115,8 @@ export interface RoundtripOptions<Model = unknown, Row = unknown> {
   readonly transform?: RoundtripTransform<Model, Row>;
   /** Failures kept in the sample; default 100. */
   readonly sampleCap?: number;
+  /** The W0 canary documents, checked after the archive (see the header). */
+  readonly canary?: readonly Uint8Array[];
 }
 
 export type RoundtripFailureKind =
@@ -114,7 +127,10 @@ export interface RoundtripFailure {
   readonly ns: string;
   /** `hmac:<64 hex>` of the source `_id`; null when there is none to read. */
   readonly id: string | null;
-  /** The document's byte offset in the decompressed archive. */
+  /**
+   * The document's byte offset in the decompressed archive; for a canary
+   * document, its index in the canary file.
+   */
   readonly offset: number;
   /** A transform error's code; null for the other kinds. */
   readonly code: string | null;
@@ -147,6 +163,8 @@ export interface RoundtripReport {
   readonly failure_kinds: Readonly<Record<RoundtripFailureKind, number>>;
   /** Documents whose row key the D1 DDL's key CHECK refuses; not failures. */
   readonly key_check_rejects: number;
+  /** W0 canary documents checked; they are in every other count too. */
+  readonly canary_documents: number;
   readonly oplog_entries: number;
   readonly namespaces: readonly RoundtripNamespaceReport[];
   readonly system_skipped: readonly {
@@ -163,7 +181,8 @@ export type RoundtripInputErrorCode =
   | "contracts-unreadable"
   | "contract-unreadable"
   | "contract-invalid"
-  | "contract-duplicate";
+  | "contract-duplicate"
+  | "canary-namespace-in-archive";
 
 /** A bad option or contract. The message holds a code and a file name only. */
 export class RoundtripInputError extends Error {
@@ -280,27 +299,20 @@ export async function runRoundtrip<Model, Row>(
     if (sample.length < sampleCap) sample.push(failure);
   };
 
-  for await (const event of readArchive(archiveSource(input))) {
-    if (event.kind === "oplog") {
-      oplogEntries += 1;
-      continue;
-    }
-    if (event.kind !== "document") continue;
-    if (SYSTEM_DATABASES.has(event.db)) {
-      const ns = `${event.db}.${event.collection}`;
-      systemSkipped.set(ns, (systemSkipped.get(ns) ?? 0) + 1);
-      continue;
-    }
-    const state = stateOf(event.db, event.collection);
+  const check = (
+    db: string,
+    collection: string,
+    raw: Uint8Array,
+    offset: number,
+  ) => {
+    const state = stateOf(db, collection);
     state.documents += 1;
     documents += 1;
     if (state.kind === "excluded") {
       excluded += 1;
-      continue;
+      return;
     }
-    const raw = event.bytes;
     const { ns } = state;
-    const { offset } = event;
     try {
       validateDocument(raw);
     } catch {
@@ -313,7 +325,7 @@ export async function runRoundtrip<Model, Row>(
         diffs: [],
         diff_count: 0,
       });
-      continue;
+      return;
     }
     const id = idOf(raw);
     let rebuilt: Uint8Array;
@@ -343,13 +355,13 @@ export async function runRoundtrip<Model, Row>(
         diffs: [{ path: known.path, kind: known.code }],
         diff_count: 1,
       });
-      continue;
+      return;
     }
     checked += 1;
     const result = equivalentV1(raw, rebuilt);
     if (result.equal) {
       equal += 1;
-      continue;
+      return;
     }
     const { declared } = state;
     record(state, {
@@ -364,6 +376,36 @@ export async function runRoundtrip<Model, Row>(
       })),
       diff_count: result.diffs.length,
     });
+  };
+
+  const canary = options.canary ?? null;
+  const isCanary = (db: string, collection: string) =>
+    canary !== null && db === CANARY_DB && collection === CANARY_COLLECTION;
+
+  for await (const event of readArchive(archiveSource(input))) {
+    if (event.kind === "prelude") {
+      if (event.prelude.namespaces.some((n) => isCanary(n.db, n.collection))) {
+        throw new RoundtripInputError("canary-namespace-in-archive");
+      }
+      continue;
+    }
+    if (event.kind === "oplog") {
+      oplogEntries += 1;
+      continue;
+    }
+    if (event.kind !== "document") continue;
+    if (isCanary(event.db, event.collection)) {
+      throw new RoundtripInputError("canary-namespace-in-archive");
+    }
+    if (SYSTEM_DATABASES.has(event.db)) {
+      const ns = `${event.db}.${event.collection}`;
+      systemSkipped.set(ns, (systemSkipped.get(ns) ?? 0) + 1);
+      continue;
+    }
+    check(event.db, event.collection, event.bytes, event.offset);
+  }
+  for (const [index, raw] of (canary ?? []).entries()) {
+    check(CANARY_DB, CANARY_COLLECTION, raw, index);
   }
 
   return {
@@ -377,6 +419,7 @@ export async function runRoundtrip<Model, Row>(
     failures,
     failure_kinds: failureKinds,
     key_check_rejects: keyCheckRejects,
+    canary_documents: canary?.length ?? 0,
     oplog_entries: oplogEntries,
     namespaces: [...namespaces.values()].map((state) => ({
       ns: state.ns,
