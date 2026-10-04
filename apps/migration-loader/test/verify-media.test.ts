@@ -18,7 +18,6 @@ import { pathToFileURL } from "node:url";
 
 import { PGlite } from "@electric-sql/pglite";
 
-import { PRODUCTION_ORIGINS } from "../../../packages/contracts/src/production-domains.ts";
 import { archiveBytes, type ArchiveBlock } from "../../../packages/data-model/test/fixtures/archive-writer.ts";
 import { arr, doc, int32, nul, objectId, str } from "../../../packages/data-model/test/fixtures/raw-bson-writer.ts";
 import { main } from "../src/cli.ts";
@@ -454,15 +453,16 @@ async function importSource(source: string): Promise<Record<string, unknown>> {
   return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
 }
 
-const apiSource = (rel: string) => readFileSync(join(REPO_ROOT, rel), "utf8");
+const repoSource = (rel: string) => readFileSync(join(REPO_ROOT, rel), "utf8");
 const API_SPECS = "apps/api/scripts/stored-media-targets.ts";
 const API_FOLDERS = "apps/api/src/media/media-folders.config.ts";
 const API_UTIL = "apps/api/src/media/stored-media.util.ts";
+const CONTRACTS_DOMAINS = "packages/contracts/src/production-domains.ts";
 const asJson = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 /** The api's STORED_MEDIA_TARGET_SPECS evaluated from `specSource`, MEDIA_FOLDER inlined from its config. */
 async function apiSpecs(specSource: string): Promise<unknown> {
-  const folders = /^export const MEDIA_FOLDER = \{[\s\S]*?^\} as const;$/m.exec(apiSource(API_FOLDERS))?.[0];
+  const folders = /^export const MEDIA_FOLDER = \{[\s\S]*?^\} as const;$/m.exec(repoSource(API_FOLDERS))?.[0];
   assert.ok(folders, "MEDIA_FOLDER in the api config");
   const inlined = specSource.replace(/^import \{ MEDIA_FOLDER \} from .*;$/m, folders.replace("export const", "const"));
   assert.notEqual(inlined, specSource, "the api spec imports MEDIA_FOLDER");
@@ -470,11 +470,11 @@ async function apiSpecs(specSource: string): Promise<unknown> {
 }
 
 test("drift: the loader's stored-media fields equal the api's STORED_MEDIA_TARGET_SPECS", async () => {
-  assert.deepEqual(await apiSpecs(apiSource(API_SPECS)), asJson(STORED_MEDIA_TARGET_SPECS));
+  assert.deepEqual(await apiSpecs(repoSource(API_SPECS)), asJson(STORED_MEDIA_TARGET_SPECS));
 });
 
 test("drift: the comparison fails when the api spec gains a field", async () => {
-  const source = apiSource(API_SPECS);
+  const source = repoSource(API_SPECS);
   const gained = source.replace("fields: ['avatar_url']", "fields: ['avatar_url', 'cover_url']");
   assert.notEqual(gained, source, "the users spec is where the test expects it");
   assert.notDeepEqual(await apiSpecs(gained), asJson(STORED_MEDIA_TARGET_SPECS));
@@ -488,7 +488,7 @@ interface ApiClassifier {
 
 /** The api's classifier and the R2 helpers, evaluated from stored-media.util.ts. */
 async function apiClassifier(): Promise<ApiClassifier> {
-  const source = apiSource(API_UTIL);
+  const source = repoSource(API_UTIL);
   const pick = (pattern: RegExp, what: string) => {
     const found = pattern.exec(source)?.[0];
     assert.ok(found, `${what} in the api source`);
@@ -507,6 +507,18 @@ async function apiClassifier(): Promise<ApiClassifier> {
   )) as unknown as ApiClassifier;
 }
 
+/**
+ * PRODUCTION_ORIGINS.media, read from the contracts source like the api
+ * files: importing it would make Node warn that the package has no `type`.
+ */
+function productionMediaOrigin(): string {
+  const origins = /^export const PRODUCTION_ORIGINS = \{([\s\S]*?)^\} as const;$/m.exec(repoSource(CONTRACTS_DOMAINS))?.[1];
+  assert.ok(origins, "PRODUCTION_ORIGINS in packages/contracts");
+  const media = /^ +media: "([^"]+)",$/m.exec(origins)?.[1];
+  assert.ok(media, "PRODUCTION_ORIGINS.media in packages/contracts");
+  return media;
+}
+
 const CORPUS: readonly unknown[] = [
   null, undefined, "", "   ", "\n\t",
   GCS, ` ${GCS} `, GCS_2, "https://storage.googleapis.com/bucket-only", "https://storage.googleapis.com/",
@@ -521,11 +533,12 @@ const CORPUS: readonly unknown[] = [
 
 test("drift: the loader's classifier matches the api's, and its r2 split matches parseR2PublicUrl and isCanonicalObjectKey", async () => {
   const api = await apiClassifier();
+  const origin = productionMediaOrigin();
   for (const value of CORPUS) {
     assert.equal(classifyStoredMediaValue(value), api.classifyStoredMediaValue(value), JSON.stringify(value));
     if (typeof value !== "string") continue;
     const kind = api.classifyStoredMediaValue(value);
-    const parsed = api.parseR2PublicUrl(value, PRODUCTION_ORIGINS.media);
+    const parsed = api.parseR2PublicUrl(value, origin);
     const r2 = kind === "other" && parsed !== null && api.isCanonicalObjectKey(parsed.objectKey);
     assert.equal(mediaKindOf(value), r2 ? "r2" : kind, JSON.stringify(value));
   }
@@ -535,13 +548,13 @@ test("drift: the loader's classifier matches the api's, and its r2 split matches
 });
 
 test("drift: the api's StoredMediaKind union and the production media origin", () => {
-  const union = /^export type StoredMediaKind = ([^;]+);$/m.exec(apiSource(API_UTIL))?.[1];
+  const union = /^export type StoredMediaKind = ([^;]+);$/m.exec(repoSource(API_UTIL))?.[1];
   assert.ok(union, "StoredMediaKind in the api source");
   assert.deepEqual(
     [...union.matchAll(/'([^']+)'/g)].map((match) => match[1]),
     [...STORED_MEDIA_KINDS],
   );
-  assert.equal(R2_MEDIA_ORIGIN, PRODUCTION_ORIGINS.media);
+  assert.equal(R2_MEDIA_ORIGIN, productionMediaOrigin());
 });
 
 // ---------------------------------------------------------------- the CLI

@@ -158,7 +158,10 @@ jobs:
             # path, reads the disposition register, the ledger and the archive
             # rule, its verify's I6 runs the census evaluator
             # (scripts/migration/lib/uniqueness.mjs and its imports), and its
-            # tests load the synthetic archive fixtures.
+            # tests load the synthetic archive fixtures. Its media report's
+            # drift tests read the api's stored-media spec, folders and
+            # classifier and the production media origin, so an api-only
+            # change to one of those re-runs it too.
             migrationLoader:
               - 'apps/migration-loader/**'
               - 'packages/data-model/**'
@@ -171,6 +174,10 @@ jobs:
               - 'scripts/migration/lib/**'
               - 'scripts/migration/test/fixtures/**'
               - 'scripts/check-migration-ledger.mjs'
+              - 'apps/api/scripts/stored-media-targets.ts'
+              - 'apps/api/src/media/stored-media.util.ts'
+              - 'apps/api/src/media/media-folders.config.ts'
+              - 'packages/contracts/src/production-domains.ts'
             packages:
               - 'packages/**'
             mcp:

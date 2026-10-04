@@ -198,7 +198,9 @@ touched '^\.npmrc$' && MIGRATION_SCRIPTS=1
 # packages/db by relative path, reads the disposition register, the ledger
 # and the archive rule, and its verify's I6 runs the census evaluator
 # (scripts/migration/lib/uniqueness.mjs and its imports), so a change to any
-# of them re-runs it too.
+# of them re-runs it too. So does a change to a file its media report's drift
+# tests read: the api's stored-media spec, folders and classifier, and the
+# production media origin.
 MIGRATION_LOADER=0
 touched '^apps/migration-loader/' && MIGRATION_LOADER=1
 touched '^packages/data-model/' && MIGRATION_LOADER=1
@@ -211,6 +213,10 @@ touched '^scripts/migration/lib/archive-age\.mjs$' && MIGRATION_LOADER=1
 touched '^scripts/migration/lib/' && MIGRATION_LOADER=1
 touched '^scripts/migration/test/fixtures/' && MIGRATION_LOADER=1
 touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_LOADER=1
+touched '^apps/api/scripts/stored-media-targets\.ts$' && MIGRATION_LOADER=1
+touched '^apps/api/src/media/stored-media\.util\.ts$' && MIGRATION_LOADER=1
+touched '^apps/api/src/media/media-folders\.config\.ts$' && MIGRATION_LOADER=1
+touched '^packages/contracts/src/production-domains\.ts$' && MIGRATION_LOADER=1
 touched "$ROOT_CONFIG" && MIGRATION_LOADER=1
 
 # The promote guard and the Railway secrets guard stand between a mistyped
