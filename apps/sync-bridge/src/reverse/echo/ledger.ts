@@ -125,15 +125,19 @@ const MIRROR_WRITES_STATEMENTS: readonly string[] = [
   `CREATE OR REPLACE FUNCTION sync.mirror_writes_take_lost(p_limit integer)
 RETURNS TABLE (ns text, doc_id text, field_group text, write_seq bigint, written_ms bigint)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
-  WITH taken AS (
+  -- The pick is a materialized CTE, not an IN (SELECT ... LIMIT) in the
+  -- UPDATE: Postgres may evaluate such a subquery more than once, and then
+  -- marks more than p_limit rows (PGlite does not show it).
+  WITH pick AS MATERIALIZED (
+    SELECT l.write_seq FROM sync.mirror_writes AS l
+    WHERE l.echoed_at IS NULL AND l.lost_at IS NULL AND l.written_at <= now() - interval '60 seconds'
+    ORDER BY l.write_seq
+    LIMIT greatest(1, least(p_limit, 10000))
+    FOR UPDATE SKIP LOCKED
+  ), taken AS (
     UPDATE sync.mirror_writes AS w SET lost_at = now()
-    WHERE w.write_seq IN (
-      SELECT l.write_seq FROM sync.mirror_writes AS l
-      WHERE l.echoed_at IS NULL AND l.lost_at IS NULL AND l.written_at <= now() - interval '60 seconds'
-      ORDER BY l.write_seq
-      LIMIT greatest(1, least(p_limit, 10000))
-      FOR UPDATE SKIP LOCKED
-    )
+    FROM pick
+    WHERE w.write_seq = pick.write_seq
     AND w.echoed_at IS NULL AND w.lost_at IS NULL
     RETURNING w.ns, w.doc_id, w.field_group, w.write_seq, w.written_at
   )
