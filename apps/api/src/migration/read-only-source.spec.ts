@@ -327,4 +327,63 @@ describe('readOnlySource (#3011)', () => {
       expect(spy).not.toHaveBeenCalled();
     }
   });
+
+  describe('snapshot session (#3011, the every-user parity run)', () => {
+    const snapshotSession = () =>
+      ({ snapshotEnabled: true }) as unknown as mongoose.mongo.ClientSession;
+
+    it('sends every read in the given snapshot session', async () => {
+      const session = snapshotSession();
+      const pinned = readOnlySource(fake.db, {
+        maxTimeMS: 5_000,
+        session,
+      }).collection('points');
+
+      await pinned.find({}, { projection: { _id: 1 } });
+      await pinned.find({}, { raw: true });
+      await pinned.countDocuments({});
+      await pinned.aggregate([{ $match: {} }]);
+
+      expect(fake.calls.map((call) => call.method)).toEqual([
+        'find',
+        'find',
+        'countDocuments',
+        'aggregate',
+      ]);
+      for (const call of fake.calls) {
+        expect(call.args[1]).toMatchObject({
+          session,
+          readPreference: 'secondaryPreferred',
+          maxTimeMS: 5_000,
+        });
+      }
+    });
+
+    it('sends no session when none is given', async () => {
+      await collection.find({}, { raw: true });
+      await collection.countDocuments({});
+      for (const call of fake.calls) {
+        expect('session' in (call.args[1] as object)).toBe(false);
+      }
+    });
+
+    it('refuses a session that is not a snapshot session, before any read', () => {
+      for (const session of [
+        {},
+        { snapshotEnabled: false },
+        { snapshotEnabled: 'true' },
+        null,
+      ]) {
+        const error = thrown(() =>
+          readOnlySource(fake.db, {
+            maxTimeMS: 5_000,
+            session: session as unknown as mongoose.mongo.ClientSession,
+          }),
+        );
+        expect(error).toBeInstanceOf(ReadOnlySourceError);
+        expect(error.code).toBe('READ_ONLY_CONFIG');
+      }
+      expect(fake.calls).toEqual([]);
+    });
+  });
 });
