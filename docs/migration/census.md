@@ -81,21 +81,38 @@ index is left out on both sides. Each index gets one status:
 - `code-only` and `live-only`: no counterpart.
 
 A definition compares the key (field order and direction), unique, sparse,
-the partial filter (numbers by value, key order ignored), the TTL, the
-collation (on the fields code sets, the rest against ICU's defaults; the
-simple locale is no collation) and the text options.
+the partial filter (numbers by value, key order ignored, a `$type` operand by
+its sorted type names), the TTL, the collation (on the fields code sets, the
+rest against ICU's root defaults, which are the `en` ones; the simple locale
+is no collation) and the text options. A locale whose own defaults differ,
+such as `th` (alternate `shifted`), and a semantic equal spelled differently,
+such as a redundant `$exists: true` beside `$type`, report a
+`definition-mismatch` even when Mongo would treat both sides the same. That
+fails safe: the code index keeps `source: "code"`.
 
 Rows stay value-free. Code index names are code. A live-only row prints its
 normalised name and key paths, its option names, a TTL that is a count, and
 its partial filter only when every term is a `$type` or `$exists` test. A
 live-only index that a contract cannot hold that way is `withheld`, with the
-reason: `name` or `field` (normalised to a token), `key` (a key kind the
-contract schema has no value for, such as `text` or `2d`), `partial_filter`
-(a literal or another operator), `collation` (its locale is a literal) or
-`ttl` (not a count). Each namespace also lists `enforced`, the paths with a
-single-field live unique or TTL index. The section counts statuses and
-withheld indexes. Mismatches are reported, not blocking: scan 6 re-checks
-every live and code unique over the documents.
+reason: `name` or `field` (normalised to a token), `key` (a key kind a
+contract cannot hold value-free: `text`, whose weights and language options
+have no contract field, or `2d` and `geoHaystack`), `partial_filter` (a
+literal or another operator), `collation` (its locale is a literal) or `ttl`
+(not a count). Each namespace also lists `enforced`: the paths with a
+single-field live unique or TTL index that has no partial filter, since a
+partial one guards only the documents its filter selects. A namespace with
+no prelude entry, or with an entry that lists no index at all (not even
+`_id_`, which the archive reader cannot tell from absent index metadata), is
+reported as `metadata: missing`. The section counts statuses and withheld
+indexes. Mismatches are reported, not blocking: scan 6 re-checks every live
+and code unique over the documents.
+
+A withheld index is in no contract, so it is not in the D1 DDL either, and
+`deferred-constraints.md` does not list it. Before D1 is reviewed, check every
+withheld `live-only` row whose `options` include `unique` or `ttl`: Mongo
+enforces it, and the DDL alone will not show it. In the synthetic fixture,
+`withdraws` `tx_hash_1` (a case-insensitive partial unique) is such a row,
+and its code counterpart `uniq_withdraw_tx_hash_ci` is `code-only`.
 
 ### Writer map (scan 10)
 
@@ -143,9 +160,10 @@ validator, Mongo enforces none of `required`, `enum`, `min`, `max` and
 `match`, so they are `no`. With a validator they are `unknown`, which the
 schema refuses for a live contract, so a live run fails closed until someone
 evaluates the validator. A `unique` or `ttl` constraint is `yes` when its
-path has a single-field live unique or TTL index (`enforced`) and `no`
-otherwise. For a namespace without prelude metadata it is `unknown`, so a
-live run fails closed there too.
+path has a single-field live unique or TTL index without a partial filter
+(`enforced`) and `no` otherwise, so a partial live unique gives `no`. For a
+namespace whose index metadata is missing it is `unknown`, so a live run
+fails closed there too.
 
 ## Run it on the synthetic fixture
 

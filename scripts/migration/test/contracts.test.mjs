@@ -349,6 +349,7 @@ const THINGS = {
     constrained(["code"], "string", "unique", "code_1"),
     constrained(["expires"], "date", "ttl", "expires_1"),
     constrained(["handle"], "string", "unique", "handle_1"),
+    constrained(["slug"], "string", "unique", "slug_1"),
   ],
   indexes: [
     codeIndex("code_1", "code", { unique: true }),
@@ -361,7 +362,12 @@ const THINGS = {
 /** The same collection in a database the prelude never listed. */
 const UNLISTED = "archive.things";
 
-function thingsCensus({ withoutMetadata = false } = {}) {
+/**
+ * `unlisted` adds archive.things with documents and either no prelude entry
+ * ("no-entry") or an entry that lists no index ("no-indexes"): either way
+ * Mongo's indexes there are unknown.
+ */
+function thingsCensus({ unlisted = null } = {}) {
   const codeContracts = [THINGS];
   const census = createCensus({
     runKey: new Uint8Array(32).fill(4),
@@ -375,14 +381,26 @@ function thingsCensus({ withoutMetadata = false } = {}) {
       { v: 2, key: { _id: 1 }, name: "_id_" },
       { v: 2, key: { code: 1 }, name: "code_1", unique: true },
       { v: 2, key: { expires: 1 }, name: "expires_1", expireAfterSeconds: 60 },
+      // The code unique's name and key, not unique live.
+      { v: 2, key: { handle: 1 }, name: "handle_1" },
+      // A live unique on the filtered documents only.
+      {
+        v: 2,
+        key: { slug: 1 },
+        name: "slug_1",
+        unique: true,
+        partialFilterExpression: { slug: { $type: "string" } },
+      },
     ],
   });
   census.push(
     `${FIXTURE_DB}.things`,
     doc(objectId("_id", new Uint8Array(12).fill(2)), str("code", "canary-code")),
   );
-  if (withoutMetadata) {
-    // Documents and no prelude entry: Mongo's indexes there are unknown.
+  if (unlisted === "no-indexes") {
+    census.namespace(UNLISTED, { type: "collection", options: {}, indexes: [] });
+  }
+  if (unlisted !== null) {
     census.push(UNLISTED, doc(objectId("_id", new Uint8Array(12).fill(3))));
   }
   return { census: census.finish(), codeContracts };
@@ -401,53 +419,66 @@ test("mongo_enforced for unique and ttl constraints comes from the live indexes"
   const { census, codeContracts } = thingsCensus();
   const [things] = emitContracts(census, { source: "live", codeContracts });
   assert.ok(validateContract(things.contract).ok);
+  // handle_1 is not unique live; slug_1 is unique on the filtered documents only.
   assert.deepEqual(enforcedOf(things.contract), [
     ["/code", "unique:yes"],
     ["/expires", "ttl:yes"],
     ["/handle", "unique:no"],
+    ["/slug", "unique:no"],
   ]);
+  // A code unique whose live index is not unique stays code, so generate-ddl
+  // defers it as [unique-not-live] (packages/db/src/ddl/emit.ts defers every
+  // unique whose source is not live).
   assert.deepEqual(
-    things.contract.indexes.map((index) => [index.name, index.source]),
+    things.contract.indexes.map((index) => [index.name, index.source, index.unique]),
     [
-      ["code_1", "live"],
-      ["expires_1", "live"],
-      ["handle_1", "code"],
+      ["code_1", "live", true],
+      ["expires_1", "live", false],
+      ["handle_1", "code", true],
+      ["slug_1", "live", true],
     ],
   );
   assert.ok(!things.json.includes("canary"));
 });
 
-test("without the namespace's metadata, unique and ttl enforcement is unknown: live fails closed, preview records it", () => {
-  const { census, codeContracts } = thingsCensus({ withoutMetadata: true });
-  let failure = null;
-  try {
-    emitContracts(census, { source: "live", codeContracts });
-  } catch (error) {
-    failure = error;
-  }
-  assert.ok(failure instanceof ContractEmitError, "live must refuse unknown enforcement");
-  assert.equal(failure.code, "CONTRACT_INVALID");
-  for (const f of failure.failures) {
-    assert.equal(f.ns, UNLISTED);
-    assert.ok(
-      /^\/paths\/\d+\/constraints\/0\/mongo_enforced$/.test(f.at) ||
-        (f.at === "/" && f.rule === "if"),
-      `${f.at} ${f.rule}`,
-    );
-  }
+test("without the namespace's index metadata, unique and ttl enforcement is unknown: live fails closed, preview records it", () => {
+  for (const unlisted of ["no-entry", "no-indexes"]) {
+    const { census, codeContracts } = thingsCensus({ unlisted });
+    let failure = null;
+    try {
+      emitContracts(census, { source: "live", codeContracts });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof ContractEmitError, `${unlisted}: live must refuse unknown enforcement`);
+    assert.equal(failure.code, "CONTRACT_INVALID");
+    for (const f of failure.failures) {
+      assert.equal(f.ns, UNLISTED);
+      assert.ok(
+        /^\/paths\/\d+\/constraints\/0\/mongo_enforced$/.test(f.at) ||
+          (f.at === "/" && f.rule === "if"),
+        `${unlisted}: ${f.at} ${f.rule}`,
+      );
+    }
 
-  const preview = emitContracts(census, { source: "preview", codeContracts });
-  assert.deepEqual(
-    enforcedOf(contractOf(`${FIXTURE_DB}.things`, preview))[0],
-    ["/code", "unique:yes"],
-  );
-  const contract = contractOf(UNLISTED, preview);
-  assert.deepEqual(enforcedOf(contract), [
-    ["/code", "unique:unknown"],
-    ["/expires", "ttl:unknown"],
-    ["/handle", "unique:unknown"],
-  ]);
-  assert.ok(contract.indexes.every((index) => index.source === "code"));
+    const preview = emitContracts(census, { source: "preview", codeContracts });
+    assert.deepEqual(
+      enforcedOf(contractOf(`${FIXTURE_DB}.things`, preview))[0],
+      ["/code", "unique:yes"],
+    );
+    const contract = contractOf(UNLISTED, preview);
+    assert.deepEqual(
+      enforcedOf(contract),
+      [
+        ["/code", "unique:unknown"],
+        ["/expires", "ttl:unknown"],
+        ["/handle", "unique:unknown"],
+        ["/slug", "unique:unknown"],
+      ],
+      unlisted,
+    );
+    assert.ok(contract.indexes.every((index) => index.source === "code"), unlisted);
+  }
 });
 
 test("a declared path the census never saw stays, marked as code with nothing observed", () => {

@@ -39,9 +39,12 @@
 // validator fails closed until someone evaluates it. Immutable, default-null
 // and ref constraints have no Mongo form: always "no". A unique or ttl is
 // "yes" when the index section lists a single-field live unique or TTL index
-// on its path and "no" when it does not; for a namespace the prelude did not
-// describe the live indexes are not known, so it is "unknown" and a live run
-// fails closed there too.
+// without a partial filter on its path (`enforced`) and "no" when it does
+// not, so a partial one, which guards only the documents its filter
+// selects, gives "no". For a namespace whose index metadata is missing (no
+// prelude entry, or an entry that lists no index) the live indexes are not
+// known, so it is "unknown" and a live run fails closed there too. (A
+// constraint's `ref` is its schema's source reference, not an index name.)
 
 import { validateContract } from "../../../packages/db/src/validate-contract.ts";
 

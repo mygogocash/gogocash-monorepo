@@ -11,10 +11,15 @@
 //   - what is left is "code-only" (code) or "live-only" (live).
 // A definition is the key (field order and direction; a numeric direction by
 // its sign; a text index by its fields), unique, sparse, the partial filter
-// (numbers by value, key order ignored), expireAfterSeconds, the collation
-// and the text options. A collation is compared on the fields code sets, the
-// rest against ICU's defaults, and the simple locale is no collation;
-// `version` and `hidden` are not compared.
+// (numbers by value, key order ignored, a $type operand by its sorted type
+// names), expireAfterSeconds, the collation and the text options. A
+// collation is compared on the fields code sets, the rest against ICU's
+// root defaults (COLLATION_DEFAULTS; a locale whose own defaults differ,
+// such as th with alternate "shifted", reports a definition mismatch even
+// when both sides agree), and the simple locale is no collation; `version`
+// and `hidden` are not compared. A semantic equal spelled differently (a
+// redundant `$exists: true` beside `$type`, say) is a mismatch too: the code
+// index then keeps `source: "code"`, which fails safe.
 //
 // Value-free (plan §14.1). A row names a code index by its name, which is
 // code and joins the scan's vocabulary when the scan is built (a name the
@@ -26,16 +31,23 @@
 // only when every term is a $type or $exists test on a field the walker
 // prints as itself. Anything a contract could not hold that way is
 // "withheld", with the reasons: a name or a key field that normalises to a
-// token, a key kind the contract schema has no value for, a partial filter
-// with a literal or an operator beyond $type and $exists, any collation
-// other than simple (its locale is a literal) and a TTL that is not a count.
+// token, a key kind a contract cannot hold value-free (`text`, whose weights
+// and language options have no contract field, or `2d` and `geoHaystack`),
+// a partial filter with a literal or an operator beyond $type and $exists,
+// any collation other than simple (its locale is a literal) and a TTL that
+// is not a count.
 // lib/contracts.mjs builds live contracts from these rows only, so a
 // withheld index stays out of every contract.
 //
-// `enforced` lists the paths Mongo enforces a unique or a TTL on: a
-// single-field live index that is unique, or has expireAfterSeconds,
-// whatever else it says (partial, sparse, hidden, withheld or mismatched).
-// The contracts set mongo_enforced for unique and ttl constraints from it.
+// `enforced` lists the paths Mongo enforces a unique or a TTL on for every
+// document: a single-field live index that is unique, or has
+// expireAfterSeconds, and has no partial filter (which narrows it to the
+// documents the filter selects). Sparse, hidden, a collation, withheld or
+// mismatched do not matter: none of them lets Mongo accept a duplicate value
+// or keep an expired document. The contracts set mongo_enforced for unique
+// and ttl constraints from it. A namespace whose metadata lists no index,
+// not even `_id_`, is reported like one without metadata: the archive reader
+// reads absent index metadata as an empty list.
 //
 // Index mismatches are reported, not blocking: the unique checks (scan 6)
 // already re-check every live and code unique over the documents.
@@ -85,7 +97,7 @@ const DIRECTIONS = Object.freeze(["ascending", "descending", ...KEY_KINDS, "othe
 /** The directions the contract schema's index key can hold. */
 const CONTRACT_DIRECTIONS = new Set(["ascending", "descending", "2dsphere", "hashed"]);
 
-/** ICU defaults for the collation fields code may leave out. */
+/** ICU's root defaults (the "en" ones) for the collation fields code may leave out. */
 const COLLATION_DEFAULTS = Object.freeze({
   strength: 3,
   caseLevel: false,
@@ -159,11 +171,12 @@ function flag(value) {
 
 /**
  * A stable spelling of a value for comparison: numbers by value, keys
- * sorted, and a $type operand by its type names, so 2 and "string" agree.
+ * sorted, and a $type operand by its sorted type names, so 2 and "string"
+ * agree, and so do [2, 10] and ["null", "string"].
  */
 function canonical(value, key = null) {
   const types = key === "$type" ? typeNamesOf(value) : null;
-  return types === null ? stable(value) : JSON.stringify(types);
+  return types === null ? stable(value) : JSON.stringify([...types].sort());
 }
 
 function stable(value) {
@@ -376,12 +389,15 @@ function liveOnlyRow(spec) {
   return row;
 }
 
-/** Paths with a single-field live unique or TTL index: what Mongo enforces. */
+/**
+ * Paths with a single-field live unique or TTL index that is not partial:
+ * what Mongo enforces on every document of the path.
+ */
 function enforcedOf(specs) {
   const found = new Map();
   for (const { raw } of specs) {
     const pairs = pairsOf(raw.key);
-    if (pairs.length !== 1) continue;
+    if (pairs.length !== 1 || raw.partialFilterExpression !== undefined) continue;
     const [field, value] = pairs[0];
     const direction = directionOf(value);
     if (direction !== "ascending" && direction !== "descending") continue;
@@ -525,7 +541,10 @@ export function createIndexScan({ codeContracts } = {}) {
             const { db, collection } = splitNamespace(ns);
             const entry = metadata.get(ns);
             if (skipped.has(db) || entry?.type === "view") continue;
-            if (entry === undefined) {
+            // No prelude entry, or one that lists no index at all (not even
+            // _id_): the archive reader reads absent index metadata as an
+            // empty list, so neither says which indexes are live.
+            if (entry === undefined || entry.indexes.length === 0) {
               namespaces.push({ ns, metadata: "missing" });
               continue;
             }
