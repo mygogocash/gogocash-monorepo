@@ -178,6 +178,7 @@ test("inputs the planner refuses carry a code and nothing else", () => {
     ],
     ["created-at-invalid", { manifest: { archiveKey: ARCHIVE_KEY, createdAtMs: Number.NaN } }],
     ["created-at-invalid", { manifest: { archiveKey: ARCHIVE_KEY, createdAtMs: 8.64e15 } }],
+    ["created-at-invalid", { manifest: { archiveKey: ARCHIVE_KEY, createdAtMs: 9e15 } }],
   ];
   for (const [code, over] of cases) {
     assert.equal(codeOf(() => planCanaries({ ...INPUT, ...over })), code, JSON.stringify(over));
