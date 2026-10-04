@@ -29,9 +29,10 @@
 // namespace with a withheld group (PG-owned, paused, or flipped back at a
 // T_rb not yet passed) is written only in the groups forward apply owns; when
 // every group is withheld, no typed row is written and raw.docs is left as it
-// was, but for deletes (./ownership.ts). The owned-event sink, when given, then hears each of
-// those events in the same transaction. Without the option nothing of this
-// runs; with it and no ownership rows, the writes are the same.
+// was, but for deletes (./ownership.ts). The owned-event sink, when given,
+// then hears each of those events in the same transaction. Without the option
+// nothing of this runs; with it and no ownership rows, the writes are the
+// same.
 //
 // The single-writer fences (#3020, #3012). main() takes the writer lock
 // (../state/writer-lock.ts), whose acquisition claims writer_epoch + 1 on the
