@@ -482,6 +482,9 @@ function eofBlock(db, collection, documents) {
 /**
  * The gzipped mongodump archive of `docsPerCollection` documents for each
  * contract in database `db`, and its value-free summary.
+ *
+ * @param {readonly unknown[]} contracts
+ * @param {{ seed: number, docsPerCollection?: number, db?: string }} [options]
  */
 export function buildSeedArchive(contracts, { seed, docsPerCollection = 3, db = "test" } = {}) {
   assertSeed(seed);
