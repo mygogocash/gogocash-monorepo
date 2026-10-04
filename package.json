@@ -100,7 +100,7 @@
     "check:migration-sql": "node scripts/check-migration-sql.mjs",
     "test:migration-sql": "node --test scripts/check-migration-sql.test.mjs",
     "test:migration-scripts": "node --test scripts/migration/test/*.test.mjs",
-    "test:g6-rs0": "node --test --test-concurrency=1 scripts/migration/test/rs0/*.rs0.test.mjs",
+    "test:g6-rs0": "node --test --test-concurrency=1 scripts/migration/test/rs0/g6-*.rs0.test.mjs",
     "test:census-rs0": "node --test --test-concurrency=1 scripts/migration/test/rs0/census-mongod.rs0.test.mjs",
     "test:pg-backup": "node --test scripts/pg-backup/pg-r2-backup.test.mjs scripts/pg-backup/pg-restore-verify.test.mjs scripts/pg-backup/roundtrip-harness.test.mjs scripts/pg-backup/producer-image.test.mjs",
     "security:sweep-hidden-payload": "node scripts/security/sweep-hidden-payload.mjs",

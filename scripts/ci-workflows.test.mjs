@@ -2789,11 +2789,13 @@ test('the D0 census engine tests run in CI delivery and in pre-push (#3029)', ()
 test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#3015)', () => {
   // The suite starts its own mongod with --auth and a keyFile to prove code 13,
   // so it runs by hand only; ci.yml stays lean, the same rule as the ops-run
-  // rs0 tier. test:migration-scripts does not recurse into test/rs0.
+  // rs0 tier. test:migration-scripts does not recurse into test/rs0. The glob
+  // names the G6 files only, so a G6 run never reports the census mongod
+  // tier (test:census-rs0, #3029) as skipped.
   const manifest = JSON.parse(read('package.json'));
   assert.equal(
     manifest.scripts['test:g6-rs0'],
-    'node --test --test-concurrency=1 scripts/migration/test/rs0/*.rs0.test.mjs',
+    'node --test --test-concurrency=1 scripts/migration/test/rs0/g6-*.rs0.test.mjs',
   );
   assert.equal(manifest.scripts['test:migration-scripts'], 'node --test scripts/migration/test/*.test.mjs');
   assert.doesNotMatch(read(CI), /test:g6-rs0/);
