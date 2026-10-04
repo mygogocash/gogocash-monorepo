@@ -522,9 +522,76 @@ means changing the pin in the same review. The pin cannot prove a digest is
 real offline: this one is the `postgres:17` index digest Docker Hub reported
 on 2026-10-03.
 
+## Image and Railway config
+
+[`Dockerfile`](Dockerfile) builds the bridge image from the monorepo root;
+nothing publishes or deploys it. `docker-bake.hcl` has a `sync-bridge` target
+in no group with no GHCR tag, so only an explicit `depot bake sync-bridge`
+builds it, into the Depot Registry.
+
+- **Base and install.** Both stages are the `node:26.5.1-slim` digest
+  `apps/admin/Dockerfile` pins. The build stage scans every copied file with
+  `scripts/check-hidden-code.mjs` before npm runs, then runs `npm ci
+  --ignore-scripts --omit=dev` for `@gogocash/sync-bridge`,
+  `@gogocash/data-model` and `@gogocash/db` (the mongodb, pg, bson and ajv
+  closures) and proves the installed tree exact with
+  `scripts/migration/install-closure.mjs`: no compiler, test runner, PGlite or
+  install script.
+- **Layout.** The runtime copies, root-owned and from the scanned build stage
+  only, `node_modules`, this workspace's `package.json`, `bin` and `src`, the
+  `package.json` and `src` of `packages/data-model`, `packages/db` and
+  `packages/money`, `packages/db/contracts/contract.schema.json`,
+  `packages/db/contracts/code`, `packages/db/ddl/domains.json`,
+  `scripts/check-migration-ledger.mjs` and
+  `scripts/migration/lib/archive-age.mjs`, each at its repository path under
+  `/app`, because the sources import and read each other by relative path
+  (the transform registry finds the contracts four levels above
+  `src/apply`). No `test/`, tsconfig, `.npmrc` or lockfile.
+  [`test/image.test.ts`](test/image.test.ts) walks the imports and file reads
+  of both entries and fails when a reached file is not copied.
+- **User and command.** uid and gid 10001 (`syncbridge`, a system account with
+  no home and no login shell), workdir `/app/apps/sync-bridge`,
+  `ENTRYPOINT ["node", "/app/apps/sync-bridge/bin/sync-bridge.ts"]` and
+  `CMD ["run"]`, both exec form. No `EXPOSE`, `HEALTHCHECK` or `VOLUME`: the
+  bridge listens on nothing, the dead-man ping is its liveness signal and all
+  state is in Postgres. `init`, `clear-halt` and `export-evidence` are
+  one-off commands with the same image and variables, run by the founder at
+  deploy time (#3012).
+- **Stopping.** Railway sends SIGTERM to node as PID 1, which sets no
+  listener, so the signal has no effect and Railway SIGKILLs the process after
+  its stop timeout. That is safe: each group commits in one transaction with
+  its resume token, so a kill loses at most an uncommitted group, which
+  replays on the next start (`test/applier-kill.test.ts`).
+
+[`railway.json`](railway.json) sets only `deploy`: one replica, no sleep, and
+restart `ON_FAILURE` with at most 3 retries. One replica, because there is one
+ordered applier. No sleep, because a sleeping bridge stops streaming while the
+oplog window keeps moving. Restarting on failure cannot get past the halt
+latch: a `HALTED` or `RESEED_REQUIRED` store refuses on restart without paging
+(exit 4 or 3), while a failed connect (exit 4, nothing marked) or an
+out-of-memory kill recovers on restart, resuming after the last committed
+group. There is
+no `build` block, watch path or start command, because the service's source
+is the image by digest; no domain, TCP proxy or health check either.
+
+[`.depot/workflows/sync-bridge-image.yml`](../../.depot/workflows/sync-bridge-image.yml)
+builds the image on a PR that touches this workspace, a file the image copies
+or runs, the lockfile or `.npmrc`, never pushes it, and smoke-tests it with
+`--network none` and synthetic values only: the image config (user, no
+exposed port, entry and command), uid 10001, exit 2 for no environment,
+`--start now` and a connection string as an argument, exit 4 with no value
+echoed for well-formed targets on closed loopback ports, the transform
+registry loading every contract, `export-evidence` usage, no test files,
+lockfile or compiler in the image, and nothing under `/app` writable by the
+bridge user.
+
+Deploy steps under #3012, none done here: publishing a digest-pinned image
+(with a Trivy image scan at publish time), creating the Railway service from
+that digest, setting its variables, and registering it in
+`scripts/railway-config-drift.mjs` and `scripts/railway-lane-check.mjs`.
+
 ## Out of scope
 
-- The Dockerfile and `railway.json` service packaging.
 - The recorded 1 h kill-and-resume soak PASS: the harness and the command
   are under [Soak](#soak); the run itself is a main-thread step for #3020.
 - The oplog window metric and the 5-minute check of every namespace's image
