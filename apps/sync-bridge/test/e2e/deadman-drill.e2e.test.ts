@@ -25,7 +25,7 @@ import assert from "node:assert/strict";
 
 import type { Document } from "mongodb";
 
-import { startHttpsStub, type HttpsStub, type StubEvent } from "../support/https-stub.ts";
+import { assertValueFree, startHttpsStub, type HttpsStub, type StubEvent } from "../support/https-stub.ts";
 import { assertExit, openScenario, type ChildProcessHandle, type Scenario } from "./harness.ts";
 import { e2eTest } from "./e2e-test.ts";
 
@@ -114,13 +114,6 @@ async function stopAndWatch(stub: HttpsStub, stop: () => void): Promise<StopVerd
   if (missed === null) problems.push(`no missed-heartbeat page within ${PAGE_BOUND_MS} ms of the stop`);
   if (pingsWhileStopped > 0) problems.push(`${pingsWhileStopped} pings while stopped`);
   return { pageAfterMs: missed === null ? null : missed.at - stoppedAt, pingsWhileStopped, problems };
-}
-
-/** No forbidden string in any text; the message names the text, never the string. */
-function assertValueFree(texts: Readonly<Record<string, string>>, forbidden: readonly string[]): void {
-  for (const [where, text] of Object.entries(texts)) {
-    forbidden.forEach((value, index) => assert.ok(!text.includes(value), `${where} holds forbidden string #${index}`));
-  }
 }
 
 e2eTest("the dead-man drill: SIGSTOP pages within the scaled 10 minutes, SIGCONT resumes the pings, a halt pages value-free and stays silent", async (rs) => {

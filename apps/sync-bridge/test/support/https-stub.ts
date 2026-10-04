@@ -15,6 +15,7 @@
 // parsed body (which the bridge limits to {source, kind, code, ns, at});
 // never a path, a host, a header or a raw body.
 
+import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
@@ -50,6 +51,17 @@ export interface HttpsStub {
   /** The first event of `kind` recorded at or after `from`, or null once `timeoutMs` has passed. */
   waitFor(kind: StubEventKind, from: number, timeoutMs: number): Promise<StubEvent | null>;
   close(): Promise<void>;
+}
+
+/**
+ * No forbidden string (a stub's `forbidden`, a document value) in any of the
+ * texts: a child's output, the stub's log or its records. The message names
+ * the text and the string's index, never the string.
+ */
+export function assertValueFree(texts: Readonly<Record<string, string>>, forbidden: readonly string[]): void {
+  for (const [where, text] of Object.entries(texts)) {
+    forbidden.forEach((value, index) => assert.ok(!text.includes(value), `${where} holds forbidden string #${index}`));
+  }
 }
 
 /** A page body larger than this is not read: the bridge's is about 120 bytes. */

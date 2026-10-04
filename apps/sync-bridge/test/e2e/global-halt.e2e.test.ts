@@ -38,7 +38,7 @@ import { compareTs } from "../../../../packages/data-model/src/archive/oplog.ts"
 import { emitContract, validateContract } from "../../../../packages/db/src/index.ts";
 import type { SqlClient } from "../../src/sql/client.ts";
 import { statementsOf } from "../support/applier-suite.ts";
-import { startHttpsStub, type HttpsStub } from "../support/https-stub.ts";
+import { assertValueFree, startHttpsStub, type HttpsStub } from "../support/https-stub.ts";
 import { operationTimeOf } from "../rs0/harness.ts";
 import {
   assertExit,
@@ -68,6 +68,7 @@ const CODE = "id-ambiguous";
 const SHARED_HEX = "a1b2c3d4e5f6a1b2c3d4e5f6";
 const SEED_ID = new ObjectId(SHARED_HEX);
 const POISON_NONCE = "global-halt-nonce-sentinel";
+const ADDRESS = "0xsynthetic-global-halt";
 /** The collections the workload writes: A, B and the markers. */
 const COLLECTIONS = ["siwenonces", "docs", "_markers"];
 
@@ -77,7 +78,7 @@ type Nonce = { _id: ObjectId | string } & Document;
 /** A siwenonces document in the contract's column order. */
 function nonce(id: ObjectId | string, value: string): Nonce {
   const createdAt = new Date(1_759_000_000_000);
-  return { _id: id, __v: 0, address: "0xsynthetic-global-halt", createdAt, nonce: value, updatedAt: new Date(createdAt.getTime() + 1) };
+  return { _id: id, __v: 0, address: ADDRESS, createdAt, nonce: value, updatedAt: new Date(createdAt.getTime() + 1) };
 }
 
 interface HaltWorkload {
@@ -229,10 +230,11 @@ async function globalHaltProblems(
   if (report.resumeAt === null || compareTs(report.resumeAt, workload.beforePoison) !== 0) problems.push("the checkpoint is not at group k-1");
   problems.push(...(await writtenFromK(scenario)));
 
+  // Halt pages only: a lag-high page (a slow runner's apply lag) is not the halt's concern.
   const ns = `${scenario.db.databaseName}.siwenonces`;
-  const pages = stub.events.filter((event) => event.kind === "page");
-  const halts = pages.filter((event) => event.page?.kind === "halt" && event.page.code === CODE && event.page.ns === ns);
-  if (halts.length !== 1 || pages.length !== 1) problems.push(`${halts.length} halt pages for A of ${pages.length} pages`);
+  const haltPages = stub.events.filter((event) => event.kind === "page" && event.page?.kind === "halt");
+  const halts = haltPages.filter((event) => event.page?.code === CODE && event.page.ns === ns);
+  if (halts.length !== 1 || haltPages.length !== 1) problems.push(`${halts.length} halt pages for A of ${haltPages.length} halt pages`);
 
   // The dead-man stops before the store is marked, and never pings after the page.
   const stages = trace.split("\n").map((line) => line.split(" ")[2]);
@@ -285,7 +287,8 @@ e2eTest("a global halt: a document the D2 codec refuses in A stops A and B at gr
     await applyFixDdl(scenario);
     const fixed = { ...env, SYNC_BRIDGE_E2E_CONTRACTS_DIR: writeFixedContracts(mkdtempSync(join(dir, "contracts-"))) };
     const pagesBefore = stub.events.filter((event) => event.kind === "page").length;
-    assertExit(await scenario.run(clearHalt, { env: fixed }), 0, "clear-halt on preview after the fix");
+    const clearedRun = await scenario.run(clearHalt, { env: fixed });
+    assertExit(clearedRun, 0, "clear-halt on preview after the fix");
     const cleared = stub.events.filter((event) => event.kind === "page").slice(pagesBefore);
     assert.deepEqual(
       cleared.map((event) => [event.page?.kind, event.page?.code]),
@@ -295,11 +298,8 @@ e2eTest("a global halt: a document the D2 codec refuses in A stops A and B at gr
 
     // The poison group now applies: A's typed row keyed (string, hex), its raw.docs bytes the source's.
     // One event per batch, so the run stops right after group k+1, before the poison is deleted.
-    assertExit(
-      await scenario.run(["run"], { env: fixed, until: workload.afterPoison, batchSize: 1, timeoutMs: CHILD_TIMEOUT_MS }),
-      0,
-      "the run through group k+1",
-    );
+    const throughK1 = await scenario.run(["run"], { env: fixed, until: workload.afterPoison, batchSize: 1, timeoutMs: CHILD_TIMEOUT_MS });
+    assertExit(throughK1, 0, "the run through group k+1");
     const poisonKey = new Uint8Array(BSON.serialize({ _id: SHARED_HEX }));
     const source = (await sourceAt(scenario.db, "siwenonces", workload.afterPoison)).get(Buffer.from(poisonKey).toString("hex"));
     assert.ok(source !== undefined, "the source held the poison at group k+1");
@@ -317,9 +317,24 @@ e2eTest("a global halt: a document the D2 codec refuses in A stops A and B at gr
     });
 
     // To the end: both namespaces exact.
-    assertExit(await scenario.run(["run"], { env: fixed, until: workload.end, timeoutMs: CHILD_TIMEOUT_MS }), 0, "the run to the end");
+    const toEnd = await scenario.run(["run"], { env: fixed, until: workload.end, timeoutMs: CHILD_TIMEOUT_MS });
+    assertExit(toEnd, 0, "the run to the end");
     const final = await assertOracle(scenario, reference, "after the fix", { final: workload.end, collections: COLLECTIONS });
     assert.ok(final.compared > 0);
+
+    // No run printed the poison's or the seed's values, and the stub recorded none.
+    assertValueFree(
+      {
+        "the halted run's output": result.output,
+        "the refused clear-halt's output": refused.output,
+        "the clear-halt's output": clearedRun.output,
+        "the run through group k+1's output": throughK1.output,
+        "the run to the end's output": toEnd.output,
+        "the stub's log": stub.log.join("\n"),
+        "the stub's records": JSON.stringify(stub.events),
+      },
+      [...stub.forbidden, SHARED_HEX, POISON_NONCE, ADDRESS],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
     await scenario.close();
@@ -346,7 +361,7 @@ e2eTest("control: without the halt (the fixed contract from the start) the globa
       "the checkpoint is not at group k-1",
       "B holds b-3, written from group k on",
       "A's seed row moved past group k-1",
-      "0 halt pages for A of 0 pages",
+      "0 halt pages for A of 0 halt pages",
       "the dead-man was not stopped before a halt mark",
     ]) {
       assert.ok(problems.includes(expected), `the control fails "${expected}"; it reported ${JSON.stringify(problems)}`);
