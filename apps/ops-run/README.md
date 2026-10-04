@@ -32,6 +32,7 @@ step's `--apply` exits 2 before that, until a
 | `backfill-gototrack-detection-retention` | D0.5, on `gogosense_detection_events`: two `update`s with `multi: true`, the redaction (unset `package_name`, `url` and `notification_text` on unmatched rows), then the stamp (set the 90-day `expires_at` on rows that lack it), from the manifest in `manifests/`, which is pinned to `apps/api/scripts/backfill-gototrack-detection-retention.ts`. The TTL index deletes every stamped row already past its 90 days within about a minute, and ops-run waits for those deletions before it takes `applied_at`. The plan has no total and counts those rows against the start of the UTC day; see below. Needs MongoDB 7.0 or later. | **Yes**: needs `--pre-apply-dump` and a [dump location](#pre-apply-dumps) |
 | `oplog-window`             | **A read-only check, with no apply** (#3013). It reports the G5 retention horizon as two verdicts, `config` and `window`, and PASS or FAIL; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `images-coverage`          | **A read-only check, with no apply** (#3012). It proves `changeStreamPreAndPostImages.enabled: true` on every regular collection in every non-system database, the plan §7 exit's zero namespaces without images; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
+| `preimage-storage`         | **A read-only check, with no apply** (#3014). It records D4-P's collMod storage impact: pre-image totals, oplog size and maximum, filesystem headroom and each regular collection's sizes and `avgObjSize`, once before `images-on` and once with `--post-apply` after it; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 
 `oplog-retention` reads the minimum retention in effect from
 `serverStatus().oplogTruncation.oplogMinRetentionHours`, and the startup flag
@@ -120,7 +121,7 @@ subcommand was not added: it would duplicate the target parsing, appName,
 guard and digest wiring that a registered step already gets.
 
 `--post-apply` is accepted only by a check that declares
-`acceptsPostApply: true` (today, `oplog-window`); on any other step or check it
+`acceptsPostApply: true` (today, `oplog-window` and `preimage-storage`); on any other step or check it
 exits 2 before connecting. The check records the mode in its report, so the
 mode is printed and bound into the `plan_digest`.
 
@@ -209,6 +210,82 @@ naming that database, each ledgered as its own `images-on` entry. Then run
 no namespace lacks images. Run it again before the stream opens, because a
 collection created after the apply starts without images.
 
+### The `preimage-storage` check
+
+D4-P's scope (plan §7.6) lists the collMod storage impact: what turning change
+stream pre- and post-images on costs in storage. `preimage-storage` records it,
+read-only, from the sources of the
+[g5-runbook](../../docs/migration/g5-runbook.md) §4 worksheet. It is a check
+like `oplog-window`: same output, exit 0 on PASS and 6 on FAIL, no `--apply`
+(exit 2 before connecting), and it accepts `--post-apply`. Run it twice on
+preview, with `OPS_RUN_MONGO_URI` naming the database `images-on` changes:
+
+1. Before `images-on`, without flags: the baseline (`mode: baseline`).
+2. After `images-on` and a sample of updates, replaces or deletes, with
+   `--post-apply` (`mode: post-apply`).
+
+The difference between the two records is the impact. ops-run keeps no state
+between runs, so the two printed records, each with its own `plan_digest`, are
+the evidence; the check does not subtract them. It sends only reads:
+
+- `replSetGetStatus` on admin, for the member count. Every figure is the
+  connected member's (the primary); each member has its own oplog.
+- `serverStatus` on admin: `changeStreamPreImages.numDocs`, `totalBytes` (the
+  worksheet's `P_now`) and `storageSize`, the server's own totals for
+  `config.system.preimages`, so no pre-image is ever read.
+- `dbStats` on the target: `fsTotalSize` (`V`), `fsUsedSize` (`U`) and
+  `dataSize` (two readings give `G`).
+- One fixed aggregate on local, matched byte for byte by the guard: `$collStats`
+  of `local.oplog.rs` projected to `size` (`O_now`), `maxSize` (`O_max`) and
+  `storageSize`, so neither the host name nor any WiredTiger statistic is read.
+- `listCollections` on the target, with the images steps' skips (`system.*`,
+  views and time-series; an unknown type or a second batch halts), then one
+  `$collStats` aggregate per regular collection, projected to `count`, `size`,
+  `avgObjSize` (the worksheet's `s`) and `storageSize`.
+
+Every local and target aggregate is bounded by `maxTimeMS` 60000. `$collStats`
+reads the storage engine's statistics, not documents. The report holds names,
+sizes in bytes and counts only:
+
+| Field                                                                     | Meaning                                                                                                                     |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `replica_set_members`                                                     | The oplog and filesystem figures are the connected member's.                                                                |
+| `mode`                                                                    | `baseline` (the default) or `post-apply`.                                                                                   |
+| `filesystem.total_bytes`, `used_bytes`, `headroom_bytes`                  | `V`, `U` and the headroom `H = V - U`.                                                                                      |
+| `oplog.size_bytes`, `max_size_bytes`, `storage_bytes`                     | `O_now`, `O_max` and the oplog's bytes on disk.                                                                             |
+| `oplog.below_max`                                                         | The oplog is below `O_max`, so its size change between two runs is the bytes written (how the worksheet measures `e`).      |
+| `pre_images.documents`, `total_bytes`, `storage_bytes`                    | The server's pre-image totals across every database; `total_bytes` is `P_now`.                                              |
+| `database.name`, `data_bytes`, `eligible`, `with_images`                  | The target, its `dataSize`, its regular collections and how many have images.                                               |
+| `collections[]`                                                           | Per regular collection, in code-unit order: `name`, `images_enabled`, `documents`, `data_bytes`, `avg_obj_bytes` (`s`, 0 for an empty collection) and `storage_bytes`. |
+
+The verdict says whether a run is the record it claims to be, never whether
+the impact is acceptable: an alert threshold needs the largest bulk script's
+dry run and a founder margin (the worksheet's `N`, `e` and `M`), which no read
+supplies. A baseline PASSes when no regular collection in the target has
+images yet; a `--post-apply` run PASSes when every one has them. Each miss is
+one reason naming `<db>.<collection>`. Two `check: note:` lines qualify a
+verdict without changing it: an oplog at or above `O_max`, whose size change is
+then not the bytes written, and a `--post-apply` run with no pre-image stored
+yet. A reply the check cannot read halts it with exit 1, including a `dbStats`
+`fsTotalSize` of 0, which the server returns for a database with no storage
+yet.
+
+The pre-image totals cover every database on the server, so writes to another
+database between the two runs are in the delta too; take both runs while only
+the D4-P sample writes. The counts (`fs_*_bytes`, `oplog_*`,
+`pre_images_*`, `database_data_bytes`, `collections_eligible`,
+`collections_with_images`, `post_apply_mode`, `replica_set_members`) fit a
+ledger entry's `pre_counts` (the baseline) and `post_counts` (the
+`--post-apply` run); a unit test renders both through `validateEntry`. Whether
+the record is a signed entry of its own, and its `step_id` and `run_id`, is
+the founder decision the g5-runbook already records for the weekly
+`oplog-window` record. The credential needs the `dbStats` action on the
+target and `collStats` on its collections and on `local.oplog.rs`, as well as
+the admin reads; the smallest built-in role is UNVERIFIED, as for
+`oplog-window`. The proposed `gogocash_ops_ddl` role (#3015) holds neither
+action yet ([g6-identities.md](../../docs/migration/g6-identities.md)), so as
+a user holding only that role the check halts with exit 1 and writes nothing.
+
 ## Usage
 
 ```bash
@@ -234,6 +311,11 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts oplog-window --environment preview --p
 
 # The read-only §7 check across every non-system database. Exit 0 is PASS, 6 is FAIL.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-coverage --environment preview
+
+# The read-only D4-P storage-impact record: before images-on, then after it
+# and a sample of writes. Exit 0 is PASS, 6 is FAIL; it has no --apply.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview --post-apply
 ```
 
 The digest binds `--environment`, `--pre-apply-dump` and, for an irreversible
@@ -338,7 +420,7 @@ first.
 | 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs including the dump parts and retention days, G4 run, environment or pre-apply dump key). Zero writes and no dump; the fresh digest is printed. |
 | 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
 | 5    | Verify failed after apply, the dump does not hold every document the apply changed, or deletions the apply armed were still pending at the bound. The target was changed; record the run in the ledger as FAIL with the printed `applied_at` (`ops-run: applied_at: <time> (record it in this run's FAIL ledger entry ...)`), or follow the `applied_at withheld` line. |
-| 6    | Check FAIL: a read-only check (`oplog-window` or `images-coverage`) ran and a verdict or target it requires is not met. Zero writes; the reasons are printed. |
+| 6    | Check FAIL: a read-only check (`oplog-window`, `images-coverage` or `preimage-storage`) ran and a verdict or target it requires is not met. Zero writes; the reasons are printed. |
 
 For `purge-identity-documents`, exit 5 has distinct reasons:
 
@@ -409,17 +491,20 @@ or a write is classified as what the server receives.
   `aggregate` (refused if any `$out` or `$merge` stage appears), `find` (only
   with a non-empty projection), `usersInfo`, `rolesInfo`,
   `getClusterParameter`, `getParameter`, `serverStatus`, `replSetGetStatus`,
-  `hello`, `ping`, `getCmdLineOpts`.
+  `hello`, `ping`, `getCmdLineOpts`, `dbStats`.
 - Writes, allowed only after the digest and G4 checks pass and only until
   `apply` returns (never in `plan` or `verify`): `collMod` and `update` on the
   target database (never on `system.*`), `replSetResizeOplog` and
   `setClusterParameter` on `admin`.
-- On the server's own `local` and `config` databases, three fixed reads and
+- On the server's own `local` and `config` databases, four fixed reads and
   nothing else, matched byte for byte against the wire copy: the first and
   last `local.oplog.rs` entry and the oldest `config.system.preimages` entry,
   each a `find` with an empty filter, a timestamp-only projection, one sort,
-  `limit: 1`, `singleBatch: true` and `maxTimeMS: 60000`. A wider projection,
-  another sort, a filter or any other command there is refused in every phase.
+  `limit: 1`, `singleBatch: true` and `maxTimeMS: 60000`; and, for
+  `preimage-storage`, one `aggregate` of `local.oplog.rs` with `$collStats`
+  `storageStats` projected to `size`, `maxSize` and `storageSize`, an empty
+  `cursor` and `maxTimeMS: 60000`. A wider projection, another sort, another
+  stage, a filter or any other command there is refused in every phase.
 - On a listed database (`listed:<name>`, any other non-system database, used
   only by `images-coverage`), exactly `listCollections {nameOnly: false,
   authorizedCollections: false}`, matched byte for byte. Any other command

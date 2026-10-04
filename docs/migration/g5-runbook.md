@@ -183,9 +183,13 @@ is assumed here. Measure at the weekly peak, on preview first.
 | `G`        | Data growth over the alert horizon, bytes                                                | Two `dbStats().dataSize` readings, scaled to the horizon                                                 |
 | `M`        | Safety margin, bytes                                                                     | Founder decision                                                                                         |
 
-The `$collStats` and `dbStats` sources are founder reads in the MongoDB service
-shell; ops-run's guard does not allow them. `mongosh` was not available
-locally, so the `mongosh` spelling of each is UNVERIFIED.
+ops-run's read-only `preimage-storage` check (#3014) reads `V`, `U`, `O_max`,
+`O_now`, `P_now`, `s` for every regular collection of the target and the
+`dataSize` for `G`, value-free; see the
+[ops-run README](../../apps/ops-run/README.md#the-preimage-storage-check). Outside
+it, the `$collStats` and `dbStats` sources are founder reads in the MongoDB
+service shell. `mongosh` was not available locally, so the `mongosh` spelling
+of each is UNVERIFIED.
 
 ```text
 Oplog bytes per hour at peak     r_o = O_now / W

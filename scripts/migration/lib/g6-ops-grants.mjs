@@ -157,6 +157,7 @@ export const OPS_RUN_STEP_CLASSES = Object.freeze({
   "images-on": "ddl",
   "oplog-retention": "ddl",
   "oplog-window": "check",
+  "preimage-storage": "check",
   "purge-identity-documents": "dml",
 });
 

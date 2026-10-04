@@ -948,7 +948,7 @@ test("the registry refuses duplicate ids and malformed steps", () => {
   assert.equal(registry.get("missing"), undefined);
 });
 
-test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013 and the images-coverage check of #3012", async () => {
+test("the real registry lists exactly the steps of #3042 and #3027, the oplog-window check of #3013, the images-coverage check of #3012 and the preimage-storage check of #3014", async () => {
   const { registry } = await import("../src/steps/index.ts");
   assert.deepEqual(registry.ids, [
     "backfill-gototrack-detection-retention",
@@ -957,10 +957,12 @@ test("the real registry lists exactly the steps of #3042 and #3027, the oplog-wi
     "images-on",
     "oplog-retention",
     "oplog-window",
+    "preimage-storage",
     "purge-identity-documents",
   ]);
   assert.equal((registry.get("oplog-window") as { kind?: unknown } | undefined)?.kind, "check");
   assert.equal((registry.get("images-coverage") as { kind?: unknown } | undefined)?.kind, "check");
+  assert.equal((registry.get("preimage-storage") as { kind?: unknown } | undefined)?.kind, "check");
 });
 
 test("the registry refuses a check that could write or cannot judge", () => {
@@ -1016,6 +1018,15 @@ test("bin: --apply on images-coverage exits 2 before connecting", () => {
   });
   assert.equal(status, EXIT.USAGE);
   assert.match(stderr, /Refusing to apply: images-coverage is a read-only check and has no apply/);
+  assertValueFree(stderr);
+});
+
+test("bin: --apply on preimage-storage exits 2 before connecting", () => {
+  const { status, stderr } = spawnBin(["preimage-storage", "--apply", "--operator", "kunanon", "--environment", "preview"], {
+    OPS_RUN_MONGO_URI: URI,
+  });
+  assert.equal(status, EXIT.USAGE);
+  assert.match(stderr, /Refusing to apply: preimage-storage is a read-only check and has no apply/);
   assertValueFree(stderr);
 });
 

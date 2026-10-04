@@ -52,6 +52,7 @@ const READS = new Set([
   "hello",
   "ping",
   "getCmdLineOpts",
+  "dbStats",
 ]);
 
 /**

@@ -137,6 +137,7 @@ test("1. the constants: find and update only, and a class for every step", () =>
     "images-on": "ddl",
     "oplog-retention": "ddl",
     "oplog-window": "check",
+    "preimage-storage": "check",
     "purge-identity-documents": "dml",
   });
   assert.ok(OPS_RUN_MANIFESTS instanceof URL);

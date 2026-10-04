@@ -162,8 +162,9 @@ sends `replSetResizeOplog` and `setClusterParameter`, and the read-only checks
 oplog and the pre-image collection. Those cluster and DDL actions stay out of
 `gogocash_ops_rw`, which is a standing service credential.
 `buildOpsDdlRolePlan` (`scripts/migration/lib/g6-ops-ddl-role.mjs`) proposes
-them as a separate role, `gogocash_ops_ddl`, for those five steps, with exactly
-these privileges:
+them as a separate role, `gogocash_ops_ddl`, for those five steps and the
+read-only `preimage-storage` check (not yet covered; see the first note below),
+with exactly these privileges:
 
 | Resource                                           | Actions                                                                                                                                   | Sent by                                                                                                                                                       |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -173,6 +174,13 @@ these privileges:
 | `{ db: "<database>", collection: "" }`             | `collMod`                                                                                                                                 | images-on and images-off                                                                                                                                      |
 | `{ db: "local", collection: "oplog.rs" }`          | `find`                                                                                                                                    | oplog-window: the first and last oplog timestamps only                                                                                                        |
 
+- **`preimage-storage` is not covered yet.** The check (#3014) is classified
+  `check`, so the plan lists it among the role's steps, but it also sends
+  `dbStats` on the target and `$collStats` on the target's collections and on
+  `local.oplog.rs`, which need the `dbStats` and `collStats` actions. The
+  proposed privileges hold neither, so as a user holding only this role the
+  check halts with code 13 and writes nothing. Whether to add them is open,
+  with the credential model.
 - **Outside the plan and the mongosh script.** The role has its own schema
   (`g6-ops-ddl-role/v1`), the status `proposed-disabled` and `enabled: false`.
   It is not part of the `g6-roles/v1` plan, so `g6-roles.mjs` never prints it
