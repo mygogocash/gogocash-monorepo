@@ -216,7 +216,7 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
     });
   });
 
-  test(`${label}: the match is the last of the oldest run of equal hashes: a flap marks each write, a retry marks both`, async () => {
+  test(`${label}: the match is the oldest unechoed row with an equal hash: a flap marks each write, a no-op retry is left`, async () => {
     await withDb(makeSql, async ({ sql }) => {
       // A, B, A on one document: each echo marks its own write and nothing newer.
       await record(sql, ID_A, h(1));
@@ -227,14 +227,23 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
       assert.deepEqual(await matchEcho(sql, intent(ID_A, h(1))), { matched: true, marked: 1 });
       assert.deepEqual(await matchEcho(sql, intent(ID_A, h(1))), { matched: false, marked: 0 });
 
-      // A retried as A: Mongo emits at most one event, and it marks both.
+      // A, then A again with a stray B between them in Mongo: the stray matches
+      // nothing, and each A echo marks its own write.
       await record(sql, ID_B, h(1));
       await record(sql, ID_B, h(1));
-      assert.deepEqual(await matchEcho(sql, intent(ID_B, h(1))), { matched: true, marked: 2 });
+      assert.deepEqual(await matchEcho(sql, intent(ID_B, h(1))), { matched: true, marked: 1 });
+      assert.deepEqual(await matchEcho(sql, intent(ID_B, h(2))), { matched: false, marked: 0 });
+      assert.deepEqual(await matchEcho(sql, intent(ID_B, h(1))), { matched: true, marked: 1 });
+
+      // A retried as A, the retry changing nothing in Mongo: the one event
+      // marks the first row only; the second is left for the lost scan.
+      await record(sql, ID_C, h(1));
+      const retry = await record(sql, ID_C, h(1));
+      assert.deepEqual(await matchEcho(sql, intent(ID_C, h(1))), { matched: true, marked: 1 });
 
       // A hash no write carries matches nothing and marks nothing.
-      await record(sql, ID_C, h(3));
-      assert.deepEqual(await matchEcho(sql, intent(ID_C, h(4))), { matched: false, marked: 0 });
+      await record(sql, ID_D, h(3));
+      assert.deepEqual(await matchEcho(sql, intent(ID_D, h(4))), { matched: false, marked: 0 });
 
       // The key is (ns, doc_id, field_group): another group or document is untouched.
       await record(sql, ID_D, h(5), "core");
@@ -246,9 +255,77 @@ export function reverseEchoSuite(makeSql: MakeEchoSql, label: string): void {
         [ID_A, true],
         [ID_B, true],
         [ID_B, true],
+        [ID_C, true],
         [ID_C, false],
         [ID_D, false],
+        [ID_D, false],
       ]);
+
+      await age(sql, retry, 61);
+      assert.deepEqual(
+        (await findLost(sql)).map((row) => row.writeSeq),
+        [retry],
+      );
+    });
+  });
+
+  test(`${label}: two whole-document replaces before either echo, one group alike in both: each event matches every group`, async () => {
+    await withDb(makeSql, async ({ sql }) => {
+      // A replace writes every group, so the consumer records one row per
+      // group, and with no pre-image the forward side matches every group of
+      // the replace event. V1 and V2 differ in core only.
+      const hasher = createPathsHasher(SYNTHETIC_KEY);
+      const id = ObjectId.createFromHexString(ID_A);
+      const groups = Object.keys(ACCOUNTS_PATHS);
+      const targetOf = (group: string): EchoTarget => ({ ns: ACCOUNTS_NS, docId: ID_A, group, paths: ACCOUNTS_PATHS[group]! });
+      const version = (tier: string) =>
+        new Map<string, unknown>([
+          ["_id", id],
+          ["tier", tier],
+          ["displayName", "Synthetic A"],
+          ["email", "a@example.invalid"],
+          ["links", ["https://example.invalid/a"]],
+        ]);
+      const versions = [version("silver"), version("gold")];
+      const written: string[][] = [];
+      for (const [i, doc] of versions.entries()) {
+        const op = projectOp({ ns: ACCOUNTS_NS, key: id, bytes: BSON.serialize(doc), paths: "all" });
+        assert.equal(op.kind, "replace");
+        const hashes = groups.map((group) => hasher.hash(targetOf(group), { kind: "op", op }));
+        await recordIntent(
+          sql,
+          groups.map((group, g) => ({ ns: ACCOUNTS_NS, docId: ID_A, group, hash: hashes[g]! })),
+        );
+        written.push(hashes.map((hash) => Buffer.from(hash).toString("hex")));
+        // Another document's write lands between the two.
+        if (i === 0) await record(sql, ID_B, h(1));
+      }
+      assert.deepEqual(
+        groups.map((_, g) => written[0]![g] === written[1]![g]),
+        groups.map((group) => group !== "core"),
+      );
+
+      // The two events, in Mongo's order, each matched group by group.
+      const results: Record<string, unknown>[] = [];
+      for (const doc of versions) {
+        const bytes = BSON.serialize(doc);
+        const result: Record<string, unknown> = {};
+        for (const group of groups) {
+          const hash = hasher.hash(targetOf(group), { kind: "post-image", bytes });
+          result[group] = await matchEcho(sql, { ns: ACCOUNTS_NS, docId: ID_A, group, hash });
+        }
+        results.push(result);
+      }
+      const every = Object.fromEntries(groups.map((group) => [group, { matched: true, marked: 1 }]));
+      assert.deepEqual(results, [every, every]);
+
+      // Nothing of ID_A is left unmatched: past 60 s, only the other
+      // document's unechoed write is lost.
+      for (const row of await ledger(sql)) await age(sql, row.write_seq, 2 * MINUTE);
+      assert.deepEqual(
+        (await findLost(sql)).map((row) => row.docId),
+        [ID_B],
+      );
     });
   });
 

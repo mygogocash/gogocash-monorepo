@@ -13,17 +13,22 @@
 //   before the Mongo write is sent, so an echo that arrives at once always
 //   finds its row. It never runs inside the consumer's batch transaction,
 //   which commits only after every write is acknowledged.
-// - Which row an echo matches. Among the key's unechoed rows written in the
-//   last 10 minutes, the oldest with an equal hash is the candidate; the
-//   match is the last row of the run of equal hashes that starts there (the
-//   rows up to the next row with another hash), and that row and every
-//   older row for the key are marked echoed. Events for one document arrive
-//   in Mongo's order, so:
+// - Which row an echo matches (§8.1). Among the key's unechoed rows written
+//   in the last 10 minutes, the oldest with an equal hash is the match; that
+//   row and every older row for the key are marked echoed, and no newer row
+//   is. Events for one document arrive in Mongo's order, so:
 //     - V1, then V2 before V1's echo: V1's echo marks only V1, V2's marks V2;
-//     - A, B, A (a value flapping back within the echo delay): each echo
-//       marks its own write, so the B echo is never left unmatched;
-//     - A, A (a retry or replay of one image): Mongo changes the group's
-//       paths at most once, so the one echo marks both.
+//     - a whole-document replace records a row for every group, and with no
+//       pre-image (fullDocumentBeforeChange is off) the forward side matches
+//       every group of the event: a group two replaces write alike is
+//       matched once by each event, so neither leaves a stray;
+//     - A, B, A (a value flapping back within the echo delay), or A, a stray
+//       B, A: each A echo marks its own write, and only the stray is
+//       unmatched;
+//     - A, A where the second write changes nothing in Mongo (a retry or a
+//       replay of one image): the one event marks the first row, and the
+//       second is left for the lost scan and the wiring slice's recheck
+//       (below).
 //   A match outside the 10-minute window fails; such a row is still marked
 //   when a newer row of its key matches.
 // - Found once. The lost scan marks lost_at on each row it returns, in the
@@ -59,7 +64,7 @@
 // findLost returns, and the write that changes nothing in Mongo. Such a
 // write (a replay of an image Mongo already holds, or a delete of an absent
 // document) writes no oplog entry, so the stream never echoes it, and its
-// row is reported lost after 60 s unless an earlier echo marked it.
+// row is reported lost after 60 s unless a newer row of its key matches first.
 
 import type { SqlClient, SqlQueryable } from "../../sql/client.ts";
 import { checkKey, EchoError, PATHS_HASH_BYTES, type EchoKey } from "./paths-hash.ts";
@@ -210,21 +215,12 @@ export async function recordIntent(sql: SqlClient, intents: readonly WriteIntent
 export async function matchEcho(q: SqlQueryable, seen: EchoSeen): Promise<EchoMatch> {
   const hash = hexOf(seen);
   const { rows } = await q.query(
-    `WITH candidate AS (
+    `WITH matched AS (
        SELECT c.write_seq FROM sync.mirror_writes AS c
        WHERE c.ns = $1::text AND c.doc_id = $2::text AND c.field_group = $3::text
          AND c.echoed_at IS NULL AND c.paths_hash = decode($4::text, 'hex')
          AND c.written_at >= now() - interval '10 minutes'
        ORDER BY c.write_seq LIMIT 1
-     ), run_end AS (
-       SELECT min(r.write_seq) AS write_seq FROM sync.mirror_writes AS r, candidate
-       WHERE r.ns = $1::text AND r.doc_id = $2::text AND r.field_group = $3::text
-         AND r.write_seq > candidate.write_seq AND r.paths_hash <> decode($4::text, 'hex')
-     ), matched AS (
-       SELECT max(m.write_seq) AS write_seq FROM sync.mirror_writes AS m, candidate, run_end
-       WHERE m.ns = $1::text AND m.doc_id = $2::text AND m.field_group = $3::text
-         AND m.write_seq >= candidate.write_seq
-         AND (run_end.write_seq IS NULL OR m.write_seq < run_end.write_seq)
      )
      UPDATE sync.mirror_writes AS w SET echoed_at = now()
      FROM matched
