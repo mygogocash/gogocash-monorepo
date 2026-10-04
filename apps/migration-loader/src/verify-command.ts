@@ -6,9 +6,12 @@
 //
 // It takes the load command's flags, with the same values the load used
 // (the archive, --expect-db, the register, the HMAC key file and --scope
-// decide what the load wrote), plus --load-report <file>. The order is the
-// load command's: arguments, the archive rule and --out, the inputs and the
-// load report, then for --check-args a one-line OK and nothing else.
+// decide what the load wrote), plus --load-report <file> and, optionally,
+// --frozen-counts <file>: a value-free {ns: count}, for example a restored
+// mongod's counts, which the frozen-counts check compares when given. The
+// order is the load command's: arguments, the archive rule and --out, the
+// inputs, the load report and the counts file, then for --check-args a
+// one-line OK and nothing else.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
@@ -28,16 +31,18 @@ import { InputError, loadInputs } from "./inputs.ts";
 import { EXIT, type Io } from "./io.ts";
 import type { LoadReport } from "./load.ts";
 import { asPortError } from "./ports/types.ts";
+import { parseFrozenCounts, type FrozenCounts } from "./verify-frozen.ts";
 import { verifyLoad, type VerifyReport } from "./verify.ts";
 
 export const REPORT_FILE = "verify-report.json";
 const LOAD_REPORT_FLAG = "--load-report";
+const FROZEN_COUNTS_FLAG = "--frozen-counts";
 
 const USAGE =
   "usage: migration-loader verify --archive <path|-> --expect-db <db> --target pglite|psql " +
   "--load-report <file> --out <dir> [--archive-key <key>] [--pglite-dir <dir>] [--psql <binary>] " +
   "[--register <file>] [--register-status signed|any] [--hmac-key-file <file>] " +
-  "[--scope all|present] [--check-args]";
+  "[--scope all|present] [--frozen-counts <file>] [--check-args]";
 
 export interface VerifyCommandDeps extends ArgsDeps {
   /** Where the spool's private directory is made; default the OS temp directory. */
@@ -69,12 +74,25 @@ function readLoadReport(path: string): LoadReport {
   return report as LoadReport;
 }
 
+/** The --frozen-counts file: reportable namespaces to non-negative integer counts. */
+function readFrozenCounts(path: string): FrozenCounts {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    throw new UsageError("frozen-counts-unreadable", FROZEN_COUNTS_FLAG);
+  }
+  const counts = parseFrozenCounts(text);
+  if (counts === null) throw new UsageError("frozen-counts-invalid", FROZEN_COUNTS_FLAG);
+  return counts;
+}
+
 function summary(report: VerifyReport): string {
   const result = (id: string) => report.checks.find((check) => check.id === id)?.result ?? "missing";
   const skipped = report.checks.filter((check) => check.result === "SKIPPED").length;
   return (
     `verify: ${report.result} (I1 ${result("I1")}, I2 ${result("I2")}, I3 ${result("I3")}, I6 ${result("I6")}, I7 ${result("I7")}, ` +
-    `orphans ${result("orphans")}, anomalies ${result("anomalies")}; ` +
+    `orphans ${result("orphans")}, anomalies ${result("anomalies")}, frozen-counts ${result("frozen-counts")}; ` +
     `${skipped} SKIPPED; ${report.documents} documents, ${report.checked} checked) ` +
     `in ${Math.round(report.timings.t_verify_ms)} ms`
   );
@@ -87,7 +105,7 @@ export async function run(
 ): Promise<number> {
   let parsed;
   try {
-    parsed = parseCommonArgs(argv, [LOAD_REPORT_FLAG]);
+    parsed = parseCommonArgs(argv, [LOAD_REPORT_FLAG, FROZEN_COUNTS_FLAG]);
     if (parsed.rest[LOAD_REPORT_FLAG] === undefined) {
       throw new UsageError("flag-required", LOAD_REPORT_FLAG);
     }
@@ -106,6 +124,8 @@ export async function run(
       ...(common.hmacKeyFile === null ? {} : { hmacKeyFile: common.hmacKeyFile }),
     });
     const loadReport = readLoadReport(parsed.rest[LOAD_REPORT_FLAG]!);
+    const frozenFile = parsed.rest[FROZEN_COUNTS_FLAG];
+    const frozenCounts = frozenFile === undefined ? undefined : readFrozenCounts(frozenFile);
     if (common.checkArgs) {
       io.out("verify: arguments ok");
       return EXIT.PASS;
@@ -136,6 +156,7 @@ export async function run(
         runKey: new Uint8Array(randomBytes(32)),
         loadReport,
         scope: common.scope,
+        ...(frozenCounts === undefined ? {} : { frozenCounts }),
       });
     } finally {
       await port.close();

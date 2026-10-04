@@ -29,13 +29,17 @@
 //     target, per (collection, path, residue_class): exact where the census
 //     and toPg read every currency at one scale, bounded by the
 //     currency-unjudged rows where they do not.
+//   - frozen counts (verify-frozen.ts): per loaded namespace, the load
+//     report, the archive read again, the parent count(*) at verify start
+//     and the parent count(*) after the last check agree, and so does a
+//     --frozen-counts file when one is given.
 // I2, I3 and I7 come from one merge join per namespace: the disposed archive
 // bytes are spooled to disk keyed by rowKey and read back in key order,
 // beside a cursor over the parent table in the same byte order and a cursor
 // per child table in (parent_id, ordinal) order.
 //
-// Frozen counts and the media report need the restored mongod or the D0
-// census, so they are reported SKIPPED with that reason.
+// The media report needs the restored mongod or the D0 census, so it is
+// reported SKIPPED with that reason.
 //
 // The report is value-free (plan section 14.1): namespaces, table names,
 // counts, diff kinds, paths and HMAC ids. A path in a namespace with a code
@@ -69,7 +73,6 @@ import { compareKeys, rowKey } from "./keys.ts";
 import type { LoadReport } from "./load.ts";
 import {
   qualifiedName,
-  quoteTable,
   type CatalogTable,
   type LoaderPort,
   type QualifiedTable,
@@ -77,6 +80,13 @@ import {
 import { scanTable } from "./read-rows.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
 import { AnomalyCheck, type AnomalyTotals } from "./verify-anomalies.ts";
+import {
+  compareFrozen,
+  countParents,
+  countRows,
+  type FrozenCounts,
+  type FrozenTotals,
+} from "./verify-frozen.ts";
 import { IndexCheck, IndexLayoutError } from "./verify-indexes.ts";
 import { MoneyCheck, MoneyLayoutError, type NamespaceMoney } from "./verify-money.ts";
 import { CensusSide, compareOrphans, type OrphanTotals } from "./verify-orphans.ts";
@@ -139,6 +149,8 @@ export interface VerifyCheck {
   readonly totals?: OrphanTotals;
   /** anomalies only: the reconciliation's counts. */
   readonly reconciliation?: AnomalyTotals;
+  /** frozen-counts only: what was compared. */
+  readonly frozen?: FrozenTotals;
   readonly sample: readonly SampleEntry[];
 }
 
@@ -174,6 +186,8 @@ export interface VerifyOptions {
   readonly clock?: Clock;
   /** Must match the load's scope; default 'all', as for the load. */
   readonly scope?: PlanTargetInput["scope"];
+  /** --frozen-counts: namespace to documents, compared when given. */
+  readonly frozenCounts?: FrozenCounts;
 }
 
 export type VerifyErrorCode =
@@ -283,11 +297,6 @@ async function presentCatalog(
   return out;
 }
 
-async function countRows(port: LoaderPort, table: QualifiedTable): Promise<number> {
-  const rows = await port.query(`SELECT count(*)::text AS n FROM ${quoteTable(table)}`);
-  return Number(rows[0]?.n ?? Number.NaN);
-}
-
 /**
  * Verifies a load against its archive. Throws a VerifyError when it cannot
  * reach a result (no prelude, a target whose key order disagrees with the
@@ -319,8 +328,15 @@ async function runVerify(
   const i7 = new Tally(sampleCap);
   const orphans = new Tally(sampleCap);
   const anomalies = new Tally(sampleCap);
+  const frozen = new Tally(sampleCap);
   let orphanTotals: OrphanTotals | null = null;
   let anomalyTotals: AnomalyTotals | null = null;
+  let frozenTotals: FrozenTotals | null = null;
+  // Frozen counts: every archive namespace's documents, and each loaded
+  // namespace's parent table with its count(*) at verify start.
+  const seen = new Map<string, number>();
+  const parents = new Map<string, QualifiedTable>();
+  let startCounts = new Map<string, number | null>();
   // Scan 7 over the disposed archive documents and over the rebuilt rows.
   const archiveCensus = new CensusSide(runKey, options.contracts);
   const targetCensus = new CensusSide(runKey, options.contracts);
@@ -357,10 +373,22 @@ async function runVerify(
           if (error instanceof IndexLayoutError) throw new VerifyError("unsupported-layout", error.step);
           throw error;
         }
+        // The verify-start count, before the first document is read: the
+        // parent of every namespace the load report or the prelude names.
+        const named = new Set([
+          ...options.loadReport.namespaces.map((entry) => entry.ns),
+          ...event.prelude.namespaces.map((ns) => `${ns.db}.${ns.collection}`),
+        ]);
+        for (const target of plan.targets) {
+          if (named.has(target.ns)) parents.set(target.ns, { schema: target.schema, table: target.table });
+        }
+        startCounts = await countParents(port, parents);
         continue;
       }
       if (event.kind !== "document") continue;
       if (plan === null) throw new VerifyError("no-prelude");
+      const seenNs = `${event.db}.${event.collection}`;
+      seen.set(seenNs, (seen.get(seenNs) ?? 0) + 1);
       const resolved = plan.resolve(event.db, event.collection);
       if (resolved.kind === "system") {
         systemSkipped += 1;
@@ -545,6 +573,21 @@ async function runVerify(
         i1.fail([{ ns: "*", id: null, path: name, kind: "count-toPg" }]);
       }
     }
+
+    // Frozen counts, last: the parent count(*) read again after every other
+    // check, so a row written while the verify ran is a failure here.
+    frozenTotals = compareFrozen(
+      {
+        loadReport: options.loadReport,
+        archive: new Map([...states].map(([ns, state]) => [ns, state.documents])),
+        seen,
+        parents,
+        start: startCounts,
+        end: await countParents(port, parents),
+        file: options.frozenCounts ?? null,
+      },
+      (entries) => frozen.fail(entries),
+    );
   } finally {
     await Promise.allSettled([...states.values()].map((state) => state.spool.dispose()));
     await rm(spoolRoot, { recursive: true, force: true });
@@ -582,7 +625,7 @@ async function runVerify(
       oracle: "census-evaluator",
       ...(anomalyTotals === null ? {} : { reconciliation: anomalyTotals }),
     }),
-    skipped("frozen-counts"),
+    checkOf("frozen-counts", frozen, frozenTotals === null ? {} : { frozen: frozenTotals }),
     skipped("media"),
   ];
   return {

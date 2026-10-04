@@ -98,8 +98,26 @@ older than 7 days.
      fails as `<class>`, `<class>:unjudged-bound`, `total:unjudged-bound`,
      `non-finite`, `register-only` or `unknown-class`. The report carries
      `oracle: "census-evaluator"` and the counts in `reconciliation`.
-   - **SKIPPED for now**: frozen counts and the media-reference report. They
-     need the restored mongod or the D0 census and are a #3022 follow-up.
+   - **frozen-counts**: the counts recorded at load, asserted again at the
+     end of the verify ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0);
+     founder decision on #3022, 2026-10-04, option B). Per loaded namespace
+     these must be equal: the load report's `archive_documents` and the
+     parent rows it says the load copied, the archive documents the verify
+     reads again, the parent table's `count(*)` at verify start (before the
+     first document is read), and the parent table's `count(*)` read again
+     after the last check. The last one proves that nothing wrote to the
+     target while the verify ran. A difference fails as `load-report`,
+     `load-rows`, `target-start` or `target-end`. With
+     `--frozen-counts <file>`, a value-free `{"<db>.<collection>": count}`
+     (for example rehearsal 3's restored mongod, counted with mongosh), each
+     loaded namespace must also match the file, and a namespace the file
+     names that nothing was loaded from must match the archive's own
+     documents in it; a difference fails as `frozen-file`. A file that is not
+     such an object is refused with exit 2. The countDocuments cross-check on
+     a restored mongod belongs to the census mongod slice (#3029), and the
+     rehearsal workflow does not change. The report carries the compared
+     namespaces and documents in `frozen`.
+   - **SKIPPED for now**: the media-reference report, a #3022 follow-up.
 
    It writes `verify-report.json`. Exit 0 means every check that ran passed.
 
