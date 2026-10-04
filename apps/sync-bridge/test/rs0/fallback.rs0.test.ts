@@ -110,6 +110,8 @@ function bridge(rs: Rs0, database: string, meta: string): Bridge {
               lock: pgliteWriterLock(pg),
             }),
             now: () => new Date(),
+            // The synthetic database holds no contracted collection; test/rs0/checks.rs0.test.ts covers that assertion.
+            contracted: () => [],
           });
           return adjust === undefined ? ports : adjust(ports);
         },

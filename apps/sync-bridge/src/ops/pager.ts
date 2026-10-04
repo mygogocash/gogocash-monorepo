@@ -22,6 +22,7 @@ const KINDS: ReadonlySet<AlertKind> = new Set<AlertKind>([
   "halt-cleared",
   "margin-low",
   "lag-high",
+  "images-missing",
 ]);
 /** The same shapes src/main.ts prints: anything else could carry a value. */
 const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;

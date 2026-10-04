@@ -161,14 +161,44 @@ A halt marked before these columns existed has no kind and is treated like
 `server`.
 
 Pre-open codes. Re-seed verdicts (exit 3): `START_BEFORE_OPLOG`,
-`START_MARGIN_TOO_SMALL`, `START_TOO_OLD_FOR_IMAGES`, and, for `clear-halt`'s
-check of the resume point, `RESUME_BEFORE_OPLOG` (the resume point is before
-the live oplog's first entry) and `RESUME_TOO_OLD_FOR_IMAGES` (now minus the
-resume point reaches `expireAfterSeconds`). Halt verdicts (exit 4, fixed by
-server configuration): `NOT_A_REPLICA_SET`, `SERVER_VERSION_UNSUPPORTED`,
-`PREIMAGE_CONFIG_UNREADABLE` and `PREIMAGE_EXPIRY_OFF`. A resume point inside
-both windows but under the 24 h margin on either passes with a `margin-low`
-page.
+`START_MARGIN_TOO_SMALL`, `START_TOO_OLD_FOR_IMAGES`, and, for the check of
+the stored resume point (the last committed group's clusterTime) that `run`
+makes before it resumes from a stored token and `clear-halt` makes before it
+clears, `RESUME_BEFORE_OPLOG` (the resume point is before the live oplog's
+first entry) and `RESUME_TOO_OLD_FOR_IMAGES` (now minus the resume point
+reaches `expireAfterSeconds`: runbook section 12's 72 h clock). Halt verdicts
+(exit 4): `NOT_A_REPLICA_SET`, `SERVER_VERSION_UNSUPPORTED`,
+`PREIMAGE_CONFIG_UNREADABLE` and `PREIMAGE_EXPIRY_OFF`, fixed by server
+configuration, and `CONTRACTED_COLLECTION_MISSING`, fixed by creating the
+collections. A resume point inside both windows but under the 24 h margin on
+either passes: `clear-halt` pages `margin-low` at once, and `run` leaves the
+page to its first 5-minute window check.
+
+`run` refuses a restart past the 72 h clock even when the stream could still
+resume: on a source idle for longer than `expireAfterSeconds` nothing is lost
+(no event needs an image), but the stored resume point is as old as the last
+write, so the restart is a re-seed. The 5-minute window check pages this
+before it happens.
+
+`CONTRACTED_COLLECTION_MISSING` is the plan §7 startup assertion: every
+contracted collection exists. Before any stream opens, `run` (and
+`clear-halt`'s check) lists the application database's collections and
+requires every collection a code contract in `packages/db/contracts/code`
+names for that database, except `exclude-ephemeral` ones (none today, so all
+of them). It runs last, once the windows pass, so a lost archive start or a
+lost stored resume point is a re-seed verdict at once, never hidden behind
+this halt. A resume start whose store has no history row yet has no resume
+point to check, so only the stream itself can show its token is gone. The line
+gives the count only, for example `pre-open check failed
+(CONTRACTED_COLLECTION_MISSING): 2 contracted collections are missing`, never
+a name; compare the database's `listCollections` with the contracts to find
+them. A view or a time series of a contracted name does not count. Creating
+the collections (through the application, or `createCollection` and then
+`ops-run images-on` so they get images) fixes it, and `clear-halt` then
+clears the `pre-open` halt without a probe. Before production, check this
+against the D0 census: production may hold contracted collections that were
+never created (a model whose collection the application creates only on
+first write), and each one would halt the first `run`.
 
 Ordering halt codes. Each group's transaction first reads the checkpoint row
 (under its lock) and the last `checkpoint_history` row (#3018):
@@ -579,7 +609,8 @@ printed to stderr and, when `SYNC_BRIDGE_PAGE_URL` is set, also posted there.
 | `route-c-stale`   | Sent with every `reseed-required`: Route C readers are stale.                            |
 | `image-rebuilt`   | A committed group rebuilt a post-image in a namespace: at most once per namespace per hour, the stderr line counting the groups since the last page. Sent without waiting, so paging never adds to apply lag. |
 | `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code).                                   |
-| `margin-low`      | `clear-halt`'s check found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`). |
+| `margin-low`      | `clear-halt`'s check, or `run`'s 5-minute window check, found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`); from the 5-minute check also a resume point already outside a window (`RESUME_BEFORE_OPLOG`, `RESUME_TOO_OLD_FOR_IMAGES`), or, before the first commit, the archive start's own refusal (`START_BEFORE_OPLOG`, `START_MARGIN_TOO_SMALL`, `START_TOO_OLD_FOR_IMAGES`, `PREIMAGE_EXPIRY_OFF`). [Source checks](#source-checks-every-5-minutes). |
+| `images-missing`  | `run`'s 5-minute check found regular collections without `changeStreamPreAndPostImages` (`images-missing`, with the namespace when it is the only one). [Source checks](#source-checks-every-5-minutes). |
 | `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. Expect it every 5 minutes for the whole initial catch-up, and after a restart or redeploy that leaves a backlog over 15 s. It stops within about 5 minutes of the catch-up ending (the `lag:` line shows the stream 0 s behind), once the slow groups have left the window. |
 
 A run that refuses an already `HALTED` or `RESEED_REQUIRED` store at start
@@ -624,6 +655,58 @@ stream is behind operationTime, for example `lag: 412 groups committed in
 the last 5 min, apply lag p50 at most 250 ms and p99 at most 2 s; the stream
 is 0 s behind operationTime`. The histogram and the last page outlive a
 re-taken lock; the stream position does not. Durations and counts only.
+
+## Source checks every 5 minutes
+
+While `run` applies, it checks the source every 5 minutes (plan §7, future
+collections, and the §6.1 windows; `src/ops/checks.ts`, with the reads in
+`src/capture/preopen.ts`). The first check comes 5 minutes after `run`
+starts; the interval and the last pages outlive a re-taken lock.
+
+- **Images.** One `listCollections` of the application database: every
+  regular collection must have `changeStreamPreAndPostImages` enabled (views,
+  time series and `system.*` cannot hold it, as `ops-run images-on` skips
+  them). A gap pages `images-missing`; the stderr line counts the namespaces
+  and names up to 10. Updates in such a namespace still apply, by rebuilding
+  each post-image from a delta (`image-rebuilt`, [Missing
+  post-images](#missing-post-images)), but the D4 exit needs 0 namespaces
+  without images: run `ops-run images-on`. A collMod that turns images off,
+  or a new collection created without them, pages within one interval.
+- **Window.** The resume rules of `run`'s and `clear-halt`'s checks, at the
+  stored resume point (the last committed group's clusterTime, read from the
+  store): the live oplog's first entry (`local.oplog.rs`) and
+  `expireAfterSeconds` of the pre/post-images (`getClusterParameter`). Under
+  the 24 h margin on either pages `margin-low` (`RESUME_MARGIN_LOW`), the
+  stderr line giving the hours of oplog before the resume point and until its
+  images expire. A resume point already outside a window pages `margin-low`
+  with `RESUME_BEFORE_OPLOG` or `RESUME_TOO_OLD_FOR_IMAGES`: the open stream
+  keeps applying, but a restart or a `clear-halt` now needs a re-seed. On an
+  idle source the stored resume point stays put while the oplog moves on, so
+  a long quiet spell pages this too. Before the first commit the check
+  applies the archive start's own rules instead, the ones a restart re-runs:
+  they refuse at the margin, so their code pages `margin-low` at once
+  (`START_BEFORE_OPLOG`, `START_MARGIN_TOO_SMALL` or
+  `START_TOO_OLD_FOR_IMAGES`: any restart now re-seeds; `PREIMAGE_EXPIRY_OFF`:
+  any restart now halts). A resume start with no history row has nothing to
+  check.
+- **Rate.** A gap or a low margin that persists pages again at most once an
+  hour; a new namespace without images, or another window code, pages at
+  once. A cleared condition pages nothing, and the next one pages at once.
+- **Off the apply path.** A due check starts after a batch and is never
+  waited for; at most one runs at a time, and each read times out after
+  30 s. Each read also sends that limit as `maxTimeMS`, so the server ends a
+  read the check gave up on instead of holding its connection. A read that
+  fails or times out prints one line, for example `the image-option check
+  failed (MongoServerError Unauthorized); nothing was paged and the stream
+  keeps applying`, and never pages, marks or halts; the next check tries
+  again. Nothing is retried in between. A check still in flight when the run
+  halts, marks `RESEED_REQUIRED` or ends reports nothing: no check page
+  follows a halt page.
+- **Privileges.** The commands in [bridge_cdc privileges](#bridge_cdc-privileges),
+  whose test runs these reads as `bridge_cdc`: `listCollections` on the
+  application database, `getClusterParameter`, and find on `local.oplog.rs`;
+  plus the store's own control read as `bridge_rw`. The first two need that
+  section's proposed delta: the role as generated holds neither.
 
 ## Missing post-images
 
@@ -923,10 +1006,12 @@ npm run typecheck -w @gogocash/sync-bridge
 # rs0: against a throwaway local mongod 8.0.28 replica set, including the
 # empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
 # drill, the dead-man's lag gate on a backlog over 60 s old (it waits
-# about a minute on the server's clock) and the lag-0 barrier wait
-# through main() with the real ports and PGlite, status on a backlog (its
-# lag, a timed-out wait, and --wait-lag-zero and --wait-past returning only
-# after the bridge committed it), and the raw-BSON fidelity corpus (below).
+# about a minute on the server's clock), the lag-0 barrier wait and the
+# source checks (the contracted-collection assertion, and the 5-minute image
+# and window checks on a clock that moves a minute per batch) through main()
+# with the real ports and PGlite, status on a backlog (its lag, a timed-out
+# wait, and --wait-lag-zero and --wait-past returning only after the bridge
+# committed it), and the raw-BSON fidelity corpus (below).
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus
@@ -1065,11 +1150,13 @@ result (verdict, kills, diffs) is recorded on #3020.
 `scripts/migration/lib/g6-roles.mjs` generates against everything the bridge
 reads, on a replica set with access control on. It applies the whole role
 plan with the generator's own commands, creates a user holding `bridge_cdc`,
-and runs the bridge's read paths as that user: the pre-open check, the change
-stream with the §7 options and `$changeStreamSplitLargeEvent` (an update with
-a post-image, one without, an expanded `create` event and an event split
-over 16 MiB), the snapshot read that proves a rebuilt post-image, and the
-`listCollections` scan of `export-evidence`. The driver's command monitor
+and runs the bridge's read paths as that user: the pre-open check with the
+contracted-collection assertion, the change stream with the §7 options and
+`$changeStreamSplitLargeEvent` (an update with a post-image, one without, an
+expanded `create` event and an event split over 16 MiB), the snapshot read
+that proves a rebuilt post-image, the 5-minute checks' window and
+image-option reads (with `maxTimeMS`), and the `listCollections` scan of
+`export-evidence`. The driver's command monitor
 records every command those paths send, and the test prints a value-free
 table of them: step, command, database class, and `PASS` or the server's
 code. It also checks that the role still cannot write, run
@@ -1082,8 +1169,12 @@ On mongod 8.0.28 the role as generated lacks two of the privileges:
 | `pre-open`        | `hello`, `buildInfo`                                   | none                                         | n/a            | PASS                                                                                     |
 | `pre-open`        | `getClusterParameter` (`changeStreamOptions`)          | `getClusterParameter` on `{ cluster: true }` | no             | FAIL 13: the check refuses with `PREIMAGE_CONFIG_UNREADABLE`, so the bridge cannot start |
 | `pre-open`        | `find` on `local.oplog.rs`                             | `find` on `local.oplog.rs`                   | yes            | not reached (PASS with the delta)                                                        |
+| `pre-open`        | `listCollections` (`nameOnly: true`): the assertion    | `listCollections` on the database            | no             | not reached (PASS with the delta)                                                        |
 | `stream`          | `aggregate`, `getMore`, `killCursors`                  | `changeStream` and `find` on the database    | yes            | PASS                                                                                     |
 | `image-read`      | `find` with readConcern `snapshot` and `atClusterTime` | `find` on the database                       | yes            | PASS                                                                                     |
+| `checks`          | `getClusterParameter` (`changeStreamOptions`)          | `getClusterParameter` on `{ cluster: true }` | no             | FAIL 13: the window check prints a failure line (`PREIMAGE_CONFIG_UNREADABLE`)           |
+| `checks`          | `find` on `local.oplog.rs`                             | `find` on `local.oplog.rs`                   | yes            | not reached (PASS with the delta)                                                        |
+| `checks`          | `listCollections` (`nameOnly: false`)                  | `listCollections` on the database            | no             | FAIL 13: the image-option check prints a failure line                                    |
 | `export-evidence` | `listCollections` (`nameOnly: false`)                  | `listCollections` on the database            | no             | FAIL 13: the export exits 4 (`scan-failed`) and writes nothing                           |
 
 This settles two reads left UNVERIFIED elsewhere: the `changeStreamOptions`
@@ -1114,7 +1205,10 @@ the role lacks, fails the test until this block matches. `getClusterParameter`
 reads only; it does not include `setClusterParameter`, which the test checks
 stays refused. `listCollections` with `authorizedCollections` would need no
 grant only with `nameOnly: true`, which leaves out the `options` the scan
-reads.
+reads. The startup assertion's `nameOnly` read does not send it either: the
+image-option check and the export need the grant anyway, and without it the
+assertion's refused read halts `run` at start (`Unauthorized`, kind
+`server`), so a missing grant shows before the first 5-minute check.
 
 With `SYNC_BRIDGE_TEST_MONGOD` the test starts its own mongod with `--auth` and
 a random keyFile. Otherwise `SYNC_BRIDGE_TEST_AUTH_MONGO_URI` names a loopback
@@ -1356,8 +1450,8 @@ pending founder decision 3042-F1.
 
 - The recorded 1 h kill-and-resume soak PASS: the harness and the command
   are under [Soak](#soak); the run itself is a main-thread step for #3020.
-- The oplog window metric and the 5-minute check of every namespace's image
-  option.
+- The oplog window metric: the 5-minute window check pages `margin-low` but
+  exports no figure.
 - A procedure that resolves unmapped events: every row of
   `sync.unmapped_events` counts as unresolved.
 - `bridge_rw`'s table grants in the role manifest and their apply on a real

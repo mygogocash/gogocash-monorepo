@@ -11,6 +11,12 @@
  * of them before rethrowing. The lock opens its own session only when `run`
  * acquires it, and close() ends that session, which releases the lock.
  *
+ * The pre-open check is composed with the collections it requires (plan §7:
+ * every contracted, non-exclude-ephemeral collection of the configured
+ * database), read from the code contracts right after the registry, before
+ * any client exists. The 5-minute checks read the same database and the
+ * same windows (`checks`; src/ops/checks.ts).
+ *
  * `init` applies the bridge's own schema (CREATE ... IF NOT EXISTS, then the
  * control columns) before the store is read, and only when one of its
  * objects is missing: on a schema the owner created in full it runs no DDL,
@@ -28,7 +34,7 @@ import { createApplier, type SourceImageReader } from "./apply/applier.ts";
 import type { TransformRegistry } from "./apply/transform-registry.ts";
 import { Grouper, type TxnGroup } from "./capture/grouper.ts";
 import { createSnapshotImageReader } from "./capture/image-read.ts";
-import { preOpenCheck } from "./capture/preopen.ts";
+import { contractedCollections, namespacesWithoutImages, preOpenCheck, windowCheck } from "./capture/preopen.ts";
 import { openChangeStream, type StreamBatch } from "./capture/stream.ts";
 import type { BridgeConfig } from "./config.ts";
 import { classifyError, type ProbeResult, type StreamStart } from "./main.ts";
@@ -50,10 +56,17 @@ export interface ConnectParts {
   /** Creates both clients and the lock without connecting any of them. */
   targets(config: BridgeConfig): Targets;
   now(): Date;
+  /**
+   * The collections the pre-open check requires in `database`; absent, every
+   * contracted, non-exclude-ephemeral collection of packages/db/contracts/code.
+   */
+  contracted?(database: string): readonly string[];
 }
 
 export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
   const registry = parts.registry();
+  const database = config.mongo.database;
+  const contracted = { database, collections: parts.contracted?.(database) ?? contractedCollections(database) };
   const { mongo, sql, lock } = parts.targets(config);
   const closeAll = async () => {
     await Promise.allSettled([mongo.close(), sql.end(), lock.close()]);
@@ -61,18 +74,23 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
   try {
     await mongo.connect();
     if (config.command === "init") await applySyncSchema(sql);
-    const db = mongo.db(config.mongo.database);
+    const db = mongo.db(database);
     const images = createSnapshotImageReader(db);
     return {
       store: createCheckpointStore(sql),
       preOpen: (start: StreamStart, options: { readonly resumeAt?: OplogTs | null } = {}) =>
-        preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null }),
+        preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null, contracted }),
       stream: (start: StreamStart) => openChangeStream(db, start),
       grouper: (t0: OplogTs) => new Grouper({ t0 }),
       applier: createApplier({ sql, registry, images }),
       writerLock: lock,
       probe: (start: StreamStart, t0: OplogTs) =>
         probeHalt({ sql, registry, images, stream: (from, options) => openChangeStream(db, from, options) }, start, t0),
+      checks: {
+        imagesMissing: (options: { readonly maxTimeMS: number }) => namespacesWithoutImages(mongo, database, options),
+        window: (at: OplogTs, options: { readonly archive: boolean; readonly maxTimeMS: number }) =>
+          windowCheck(mongo, at, parts.now(), options),
+      },
       close: closeAll,
     };
   } catch (error) {
