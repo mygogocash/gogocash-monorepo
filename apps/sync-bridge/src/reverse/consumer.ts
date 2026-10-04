@@ -1,6 +1,7 @@
-// The reverse mirror's consumer (#3016 V2; plan section 8.1, ADR-0002): one
-// consumer copies the PG-owned field groups that sync.mirror_outbox names
-// back to Mongo, so a rollback stays lossless (I5b, I8).
+// The reverse mirror's consumer (#3016 V2 and V3; plan section 8.1,
+// ADR-0002): one consumer copies the PG-owned field groups that
+// sync.mirror_outbox names back to Mongo, so a rollback stays lossless (I5b,
+// I8).
 //
 // One batch is one Postgres transaction:
 //
@@ -8,7 +9,9 @@
 //   SET TRANSACTION ISOLATION LEVEL REPEATABLE READ
 //   SET LOCAL idle_in_transaction_session_timeout, statement_timeout
 //   LOCK TABLE sync.mirror_consumer IN EXCLUSIVE MODE NOWAIT   -- 55P03: consumer-busy
-//   SELECT the outbox, ORDER BY xid, seq LIMIT batchSize        -- the snapshot starts here
+//   SELECT state FROM sync.mirror_consumer                     -- the snapshot starts here;
+//                                                                 HALTED: consumer-halted (V3)
+//   SELECT the outbox, ORDER BY xid, seq LIMIT the batch's limit
 //   SELECT the PG-owned groups, then each document through its codec
 //   per document: SELECT 1 (the session is alive), then one Mongo write
 //     acknowledged with w:'majority', j:true; a write refused with E11000
@@ -30,8 +33,17 @@
 // - Unique moves. Every image comes from the one snapshot, so a document can
 //   take a unique value that a document written after it releases. Its
 //   E11000 sends it behind the round's other writes, and the retry lands once
-//   the holder is written. A swap, or a value nothing in the batch releases,
-//   still rejects (ADR-0002, Unique values that move).
+//   the holder is written. When a full batch's last round is all E11000, the
+//   holder's first row may lie past the limit, so the batch rolls back and
+//   runs again in a fresh transaction with twice the rows, up to
+//   maxBatchSize (V3). A swap, a value nothing within the cap releases, or a
+//   batch that is not full still rejects (ADR-0002, Unique values that move).
+// - HALTED stops a batch before it reads the outbox (V3). The state SELECT is
+//   the batch's first snapshot statement, after the lock, so a mark committed
+//   before the lock is always seen, and none commits during the batch (the
+//   mark's UPDATE waits for the EXCLUSIVE lock). The consumer never writes the
+//   state itself: the runner (./runner.ts) classifies a rejection
+//   (./classify.ts) and marks the halt (./state.ts).
 // - Fail closed, before any write. Every document in the batch is planned
 //   first; a row whose group is not PG-owned in the snapshot, an unconfigured
 //   namespace or group, an extras-owning group under partial ownership, a
@@ -42,14 +54,15 @@
 //   namespace and a number, SQLSTATE, group or class name; no Postgres or
 //   Mongo message is kept.
 //
-// Not in V2: the HALTED state, paging, batch retry and skip (V3), echo
-// matching through sync.mirror_writes (V4), the stray-write detector (V5),
-// ownership writes and the flip and rollback planners (V6), erasure ordering
-// (V7).
+// Not here: echo matching through sync.mirror_writes (V4), the stray-write
+// detector (V5), ownership writes and the flip and rollback planners (V6),
+// erasure ordering (V7). Nothing skips or dead-letters a row: a halt is
+// fixed forward, then cleared.
 // Nothing here is wired into main.ts yet; the wiring slice constructs a
 // consumer with the bridge_reverse Postgres role (SELECT on the mirrored
-// tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, UPDATE
-// on sync.mirror_consumer) and a Mongo client authenticated as bridge_reverse.
+// tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, SELECT
+// and UPDATE on sync.mirror_consumer) and a Mongo client authenticated as
+// bridge_reverse.
 
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import type { ReverseCodec } from "./codec.ts";
@@ -91,6 +104,14 @@ export interface ReverseConsumerOptions {
    * timeoutMS.
    */
   readonly idleInTransactionTimeoutMs?: number;
+  /**
+   * The most rows one batch may grow to (default 1_000, or batchSize when that
+   * is larger; at least batchSize, at most 10_000). A full batch whose last
+   * round of writes is all E11000 may only lack the value's holder, whose
+   * first row lies past the limit: the batch rolls back and runs again in a
+   * fresh transaction with twice the rows, up to this cap (V3).
+   */
+  readonly maxBatchSize?: number;
   readonly hooks?: ConsumerHooks;
 }
 
@@ -130,6 +151,7 @@ export type ReverseSpecErrorCode =
   | "path-in-two-groups"
   | "batch-size"
   | "idle-timeout"
+  | "max-batch-size"
   | "max-batches";
 
 /** A configuration the consumer refuses at construction. The message is the code and identifiers only. */
@@ -148,6 +170,7 @@ const NS_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/;
 /** The columns that carry a document's undeclared keys (D1 extras). */
 const EXTRAS_COLUMNS: ReadonlySet<string> = new Set(["_extra_ejson", "_extra", "_extra_bson"]);
 const DEFAULT_BATCH = 100;
+const DEFAULT_MAX_BATCH = 1_000;
 const MAX_BATCH = 10_000;
 const DEFAULT_IDLE_MS = 60_000;
 const LOCK_NOT_AVAILABLE = "55P03";
@@ -155,6 +178,18 @@ const LOCK_NOT_AVAILABLE = "55P03";
 const DUPLICATE_KEY = 11000;
 
 const duplicateKey = (error: ReverseError) => error.code === "mongo-write-failed" && error.detail === DUPLICATE_KEY;
+
+/**
+ * Thrown inside a batch's transaction, so that it rolls back, when a full
+ * batch's last round was all E11000 and the batch may grow. Never leaves
+ * consumeBatch.
+ */
+class GrowBatch extends Error {
+  constructor() {
+    super("grow-batch");
+    this.name = "GrowBatch";
+  }
+}
 
 interface Configured {
   readonly ns: string;
@@ -234,7 +269,7 @@ interface PendingDocument {
 
 /** A class name such as TypeError: an identifier, never a value. */
 const CLASS_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-/** A data-model error code such as presence-mismatch. */
+/** A data-model error code such as presence-mismatch, or a ReverseError code. */
 const ERROR_CODE = /^[a-z][a-z0-9-]{0,63}$/;
 
 /** The value-free ReverseError for anything a batch threw. */
@@ -272,6 +307,8 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
   const byNs = configure(options.namespaces);
   const batchSize = options.batchSize ?? DEFAULT_BATCH;
   if (!boundedInteger(batchSize, 1, MAX_BATCH)) throw new ReverseSpecError("batch-size", String(batchSize));
+  const maxBatchSize = options.maxBatchSize ?? Math.max(DEFAULT_MAX_BATCH, batchSize);
+  if (!boundedInteger(maxBatchSize, batchSize, MAX_BATCH)) throw new ReverseSpecError("max-batch-size", String(maxBatchSize));
   const idleMs = options.idleInTransactionTimeoutMs ?? DEFAULT_IDLE_MS;
   if (!boundedInteger(idleMs, 1_000, 3_600_000)) throw new ReverseSpecError("idle-timeout", String(idleMs));
 
@@ -340,7 +377,7 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     }
   }
 
-  async function batch(tx: SqlQueryable): Promise<BatchCounts> {
+  async function batch(tx: SqlQueryable, limit: number): Promise<BatchCounts> {
     await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     // SET takes no parameters; idleMs is a checked integer. One bound for
     // every statement (a codec read blocked behind DDL) and every idle gap.
@@ -353,10 +390,21 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
       throw error;
     }
 
-    // The first statement that takes a snapshot: everything below reads it.
+    // The first statement that takes a snapshot: everything below reads it,
+    // and a HALTED row stops the batch before it reads the outbox (V3).
+    const state = await tx.query<{ state: string; halt_code: string | null }>(
+      "SELECT state, halt_code FROM sync.mirror_consumer WHERE id = 1",
+    );
+    const consumer = state.rows[0];
+    if (consumer === undefined) throw new ReverseError("consumer-state-missing");
+    if (consumer.state !== "RUNNING") {
+      const code = consumer.halt_code;
+      throw new ReverseError("consumer-halted", null, typeof code === "string" && ERROR_CODE.test(code) ? code : null);
+    }
+
     const { rows } = await tx.query<OutboxRow>(
       "SELECT seq, ns, doc_id, field_group FROM sync.mirror_outbox ORDER BY xid, seq LIMIT $1",
-      [batchSize],
+      [limit],
     );
     if (rows.length === 0) return zero();
     const owned = await pgOwned(tx);
@@ -383,6 +431,11 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     // refusal. That ends a cycle (a swap) and a value no write of the batch
     // releases. Every round but the last writes at least one document, so a
     // batch of n documents runs at most n rounds.
+    //
+    // A full batch may only lack the holder, whose first row lies past the
+    // limit. Then the transaction rolls back (GrowBatch) and consumeBatch
+    // runs it again with twice the rows, up to maxBatchSize (V3). A batch
+    // that is not full, or at the cap, rejects with the E11000.
     let pending = ops;
     while (pending.length > 0) {
       const refused: { readonly op: MongoOp; readonly error: ReverseError }[] = [];
@@ -402,7 +455,10 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
         tally(counts, result);
         await hooks?.afterMongoWrite?.(op);
       }
-      if (refused.length === pending.length) throw refused[0]!.error;
+      if (refused.length === pending.length) {
+        if (rows.length === limit && limit < maxBatchSize) throw new GrowBatch();
+        throw refused[0]!.error;
+      }
       pending = refused.map(({ op }) => op);
     }
 
@@ -418,10 +474,19 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
   }
 
   async function consumeBatch(): Promise<BatchCounts> {
-    try {
-      return await sql.transaction(batch);
-    } catch (error) {
-      throw reverseErrorOf(error);
+    // At most log2(maxBatchSize / batchSize) + 1 transactions, each with a
+    // fresh lock, state check and snapshot.
+    let limit = batchSize;
+    for (;;) {
+      try {
+        return await sql.transaction((tx) => batch(tx, limit));
+      } catch (error) {
+        if (error instanceof GrowBatch) {
+          limit = Math.min(limit * 2, maxBatchSize);
+          continue;
+        }
+        throw reverseErrorOf(error);
+      }
     }
   }
 

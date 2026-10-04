@@ -24,6 +24,10 @@ import { BSON, type Document } from "mongodb";
 export type ReverseErrorCode =
   /** Another consumer holds sync.mirror_consumer (55P03 on LOCK ... NOWAIT). */
   | "consumer-busy"
+  /** sync.mirror_consumer is HALTED (V3); detail is the stored halt code. Nothing was read. */
+  | "consumer-halted"
+  /** sync.mirror_consumer has no row: the reverse schema is not installed (V3). */
+  | "consumer-state-missing"
   /** An outbox row names a namespace the consumer has no configuration for. */
   | "ns-unconfigured"
   /** An outbox row names a group the namespace's spec does not define. */
@@ -40,7 +44,10 @@ export type ReverseErrorCode =
   | "key-ambiguous"
   /** The codec failed; detail is a data-model error code or a SQLSTATE. */
   | "codec-failed"
-  /** Mongo refused or did not acknowledge a write; detail is the server's numeric code. */
+  /**
+   * Mongo refused or did not acknowledge a write; detail is the server's
+   * numeric code, a driver error class name, 'unacknowledged', or null.
+   */
   | "mongo-write-failed"
   /** The outbox DELETE removed a different number of rows than the batch read. */
   | "outbox-changed"

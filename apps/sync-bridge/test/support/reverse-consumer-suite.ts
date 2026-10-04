@@ -52,7 +52,7 @@ export type SecondClient = (h: ConsumerHarness) => SqlClient & { end(): Promise<
 
 export const ID_A = "65d0000000000000000000a1";
 export const ID_B = "65d0000000000000000000b2";
-const ID_C = "65d0000000000000000000c3";
+export const ID_C = "65d0000000000000000000c3";
 const ID_D = "65d0000000000000000000d4";
 const ID_E = "65d0000000000000000000e5";
 
@@ -171,7 +171,7 @@ export interface MemoryTarget extends ReverseTarget {
 const keyHex = (key: unknown) => Buffer.from(BSON.serialize({ _id: key })).toString("hex");
 
 /** The hex id of `op`'s document, for asserting write order. */
-const opDoc = (op: MongoOp) => (op.key as ObjectId).toHexString();
+export const opDoc = (op: MongoOp) => (op.key as ObjectId).toHexString();
 
 /** What the driver throws for a unique index violation: code 11000, its message quoting the value. */
 const duplicateKey = () =>
@@ -184,7 +184,7 @@ const duplicateKey = () =>
  * of each key of `needs` fails until the document it names has been written,
  * as a unique index refuses a value until its holder lets go of it.
  */
-function uniqueChain(needs: ReadonlyMap<string, string>): (op: MongoOp) => boolean {
+export function uniqueChain(needs: ReadonlyMap<string, string>): (op: MongoOp) => boolean {
   const written = new Set<string>();
   return (op) => {
     const holder = needs.get(opDoc(op));
@@ -331,7 +331,7 @@ export async function outboxKeys(sql: SqlQueryable): Promise<string[]> {
 }
 
 /** Every outbox seq, as text, in seq order. */
-async function outboxSeqs(sql: SqlQueryable): Promise<string[]> {
+export async function outboxSeqs(sql: SqlQueryable): Promise<string[]> {
   const { rows } = await sql.query<{ seq: string }>("SELECT seq::text AS seq FROM sync.mirror_outbox ORDER BY seq");
   return rows.map((row) => row.seq);
 }
@@ -360,7 +360,7 @@ async function rejectsReverse(
 }
 
 /** Runs `fn` with session_user and current_user set to `role`, then restores the caller. */
-async function asRole<T>(sql: SqlClient, role: string, fn: () => Promise<T>): Promise<T> {
+export async function asRole<T>(sql: SqlClient, role: string, fn: () => Promise<T>): Promise<T> {
   const { rows } = await sql.query<{ home: string }>("SELECT session_user::text AS home");
   const home = rows[0]!.home;
   await sql.query(`SET SESSION AUTHORIZATION ${quoteIdent(role)}`);
@@ -389,7 +389,7 @@ function afterEach(inner: SqlClient, after: (text: string) => Promise<void>): Sq
   };
 }
 
-async function withDb(makeSql: MakeConsumerSql, fn: (h: ConsumerHarness) => Promise<void>): Promise<void> {
+export async function withDb(makeSql: MakeConsumerSql, fn: (h: ConsumerHarness) => Promise<void>): Promise<void> {
   const h = await makeSql();
   try {
     await fn(h);
@@ -870,7 +870,8 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
       await sql.query(`GRANT SELECT ON app.accounts, app.accounts__links TO ${role}`);
       await sql.query(`GRANT SELECT ON sync.ownership TO ${role}`);
       await sql.query(`GRANT SELECT, DELETE ON sync.mirror_outbox TO ${role}`);
-      await sql.query(`GRANT UPDATE ON sync.mirror_consumer TO ${role}`);
+      // UPDATE for the lock; SELECT for the state check (V3).
+      await sql.query(`GRANT SELECT, UPDATE ON sync.mirror_consumer TO ${role}`);
       await insertAccount(sql, ID_A, { displayName: "Synthetic A" });
       await setOwners(sql, { profile: "pg" });
       await updateAccount(sql, ID_A, `"displayName" = 'Synthetic A2'`);

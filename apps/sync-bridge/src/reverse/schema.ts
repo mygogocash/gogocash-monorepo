@@ -4,7 +4,9 @@
 // queue the enqueue triggers (./enqueue-trigger.ts) fill. Plus the shared
 // TRUNCATE guard those triggers attach, since a TRUNCATE fires no row trigger,
 // and sync.mirror_consumer, the one-row table the consumer (./consumer.ts,
-// V2) locks so that only one consumer runs a batch at a time.
+// V2) locks so that only one consumer runs a batch at a time. Since V3 that
+// row also holds the reverse mirror's RUNNING or HALTED state and the halt's
+// value-free cause (./state.ts).
 //
 // Every statement is idempotent and stands alone: Postgres prepared
 // statements (node-postgres and PGlite both) take one statement per query,
@@ -69,15 +71,35 @@ $fn$`,
   // V2: the single-consumer lock. Each batch takes LOCK TABLE ... IN
   // EXCLUSIVE MODE NOWAIT on this row's table before its first SELECT. LOCK
   // takes no snapshot, so the batch's REPEATABLE READ snapshot starts after
-  // the lock is held. V3 adds its state columns (HALTED and the like) here.
+  // the lock is held.
   `CREATE TABLE IF NOT EXISTS sync.mirror_consumer (
   id smallint PRIMARY KEY CHECK (id = 1)
 )`,
 
+  // V3: the state, read by every batch right after the lock. HALTED keeps
+  // the first cause until clear-halt. Every text column is a code, a
+  // namespace or an operator name under a CHECK of its shape, so no
+  // document value or driver message can be stored here, even by a direct
+  // UPDATE. ADD COLUMN IF NOT EXISTS skips a column, constraint included,
+  // that an earlier run added.
+  `ALTER TABLE sync.mirror_consumer
+  ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'RUNNING' CHECK (state IN ('RUNNING', 'HALTED')),
+  ADD COLUMN IF NOT EXISTS halt_code text CHECK (halt_code ~ '^[a-z][a-z0-9-]{0,63}$'),
+  ADD COLUMN IF NOT EXISTS halt_kind text CHECK (halt_kind IN ('rejection', 'refusal', 'transient', 'unexpected')),
+  ADD COLUMN IF NOT EXISTS halt_ns text CHECK (halt_ns ~ '^[A-Za-z0-9_-]{1,63}[.][A-Za-z0-9_.-]{1,200}$'),
+  ADD COLUMN IF NOT EXISTS halt_detail text CHECK (halt_detail ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
+  ADD COLUMN IF NOT EXISTS halted_at timestamptz,
+  ADD COLUMN IF NOT EXISTS cleared_at timestamptz,
+  ADD COLUMN IF NOT EXISTS cleared_reason text CHECK (cleared_reason ~ '^[a-z][a-z0-9-]{0,63}$'),
+  ADD COLUMN IF NOT EXISTS cleared_by text CHECK (cleared_by ~ '^[a-z0-9._-]{1,64}$'),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now()`,
+
   "INSERT INTO sync.mirror_consumer (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
 
   // The consumer role gets UPDATE here, which is what LOCK TABLE ... IN
-  // EXCLUSIVE MODE needs; nobody else gets anything.
+  // EXCLUSIVE MODE needs, and SELECT, which the state check and the halt
+  // mark's compare-and-set need (V3); nobody else gets anything. Clearing a
+  // halt is an operator's step, not the consumer's.
   "REVOKE ALL ON sync.mirror_consumer FROM PUBLIC",
 ];
 
