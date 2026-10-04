@@ -29,6 +29,11 @@ export const UNTAGGED_ORDER_MATCH = {
  * (trimmed, any case) sends, so a missing or mistyped variable never starts a
  * new email. It sits on top of `CRON_ENABLED`, which picks the stack that owns
  * the crons. The admin page reads the counts whatever this says.
+ *
+ * Read by two processes: the worker's cron (to send) and the API's admin page
+ * (to show "Alert email: on/off" and the level). Set this and
+ * `UNTAGGED_ORDER_WEEKLY_THRESHOLD` on gogocash-api and gogocash-worker
+ * together, or the page reports the API's values, not the sender's.
  */
 const UNTAGGED_ORDER_ALERT_ENABLED_ENV = 'UNTAGGED_ORDER_ALERT_ENABLED';
 
