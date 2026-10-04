@@ -123,9 +123,44 @@ including constant-named sites such as `RATE_LIMIT_HITS_COLLECTION`. It is
 "reachable from", not "writes": a code ref proves that a file names the
 collection, not that it writes to it, and an injected model reaches the
 collection from files no ref lists. The section carries
-`basis: reachable-from-code-refs` to say so. Boot seeders, R2-deleting jobs
-and side-effect jobs are not separated out, because the code contracts do not
-record them.
+`basis: reachable-from-code-refs` to say so.
+
+Boot seeders, R2-deleting jobs, side-effect jobs and scheduler sites come
+from the [freeze manifest](./freeze-manifest.json) (#3157), which keys each
+writer `file#Class.method`: a `data-write` lifecycle hook is a boot seeder,
+and `r2_delete_jobs`, `side_effect_jobs` and `scheduler_sites` are taken as
+listed. `manifest_rows` lists each row once with its roles, its side effects
+(merged across the lists it appears in) and the collections its file
+reaches, in two lists (`manifest_join: code-ref-or-schema-import`):
+
+- `collections_by_code_ref`: the file is one of the collection's code-ref
+  files;
+- `collections_by_schema_import`: the file value-imports the collection's
+  schema file (`import { User } from './schemas/user.schema'`, not
+  `import type`), which is how an injected model reaches it. One import hop,
+  relative or `src/` specifiers only.
+
+Each collection lists the rows that reach it under `boot_seeders`,
+`r2_delete_jobs`, `side_effect_jobs` and `scheduler_sites`. The join is per
+file, not per method: a row reaches every collection its file reaches, and a
+cron that delegates to a service in another file reaches none. Such a row
+keeps both lists empty and is counted in `manifest_rows_unjoined`; review
+those by hand before G6 or the §9.3 freeze relies on the map.
+
+Collections that `packages/db/ddl/domains.json` splits across Postgres
+schemas (`users` and `offers`) get one `field_groups` row per group: the
+table's own schema, resolved as the D1 draft resolves it, with the remaining
+top-level fields, and each split group with its listed fields. A reaching
+file is listed under a group (`files_naming_a_field`) when its source names
+one of the group's fields as a whole identifier (`field_split:
+file-names-a-field`), so the list is a superset of the files that use the
+field. A file that names none of the collection's fields may touch any
+group: it is listed under `files_naming_no_field` on every row of the
+collection instead.
+
+The manifest and every source the join reads must exist; a missing one, or a
+manifest key the report could not print, stops the census. The apps/api
+freeze-manifest sweep keeps the manifest and the code in step.
 
 It also reconciles the archive: each namespace outside the system databases
 is `code-known`, `view` or `unknown`, and each code collection is `observed`
