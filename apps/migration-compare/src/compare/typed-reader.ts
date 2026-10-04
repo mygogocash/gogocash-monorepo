@@ -423,7 +423,12 @@ export function sqlTypedRowsReader(
 
     // Each key's id cells, exactly as the bridge keys the document's row.
     const wanted = new Map<string, { readonly hex: string; readonly tag: PgCell }[]>();
+    const seen = new Set<string>();
     for (const key of keys) {
+      const hex = keyHex(key);
+      // A key asked for twice is read once.
+      if (seen.has(hex)) continue;
+      seen.add(hex);
       let cells: Readonly<Record<string, PgCell>>;
       try {
         cells = toPg(model, key).parent.cells;
@@ -434,7 +439,7 @@ export function sqlTypedRowsReader(
       if (typeof id !== "string") continue;
       const tag = idShape.tag === null ? null : (cells[idShape.tag] ?? null);
       const list = wanted.get(id);
-      const entry = { hex: keyHex(key), tag };
+      const entry = { hex, tag };
       if (list === undefined) wanted.set(id, [entry]);
       else list.push(entry);
     }
@@ -458,8 +463,8 @@ export function sqlTypedRowsReader(
     // text names one parent.
     const childRows = new Map<string, PgRow[]>();
     for (const plan of childPlans) {
-      const { rows: found } = await session.query(plan.sql, [ids]);
-      for (const row of found) {
+      const { rows: childList } = await session.query(plan.sql, [ids]);
+      for (const row of childList) {
         const cells = cellsOf(plan, row);
         const parentId = cells[PARENT_ID];
         if (typeof parentId !== "string") throw new TypedReadError("cell-value", plan.at);

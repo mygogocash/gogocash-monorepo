@@ -455,6 +455,15 @@ test("a D1 table or codec column the session cannot see fails the night closed, 
   }
 });
 
+test("a key asked for twice is read once, not taken for a key two rows hold", async () => {
+  const reader = sqlTypedRowsReader(db.conn, loadD1Schemas({ contractsDir, domainsFile }));
+  const model = modelFor(loadContract("siwenonces"));
+  const key = keyOf(SIWE[0]!);
+  const read = await reader.rows(`${DB}.siwenonces`, model, [key, key, keyOf(SIWE[1]!)]);
+  assert.equal(read.size, 2);
+  assert.deepEqual(toMongo(model, read.get(keyHex(key))!), SIWE[0]);
+});
+
 test("a model whose children would join a type-tagged key is refused, as the loader refuses it", async () => {
   const [idSlot, ...rest] = ALL_MODEL.slots;
   assert.ok(idSlot !== undefined && idSlot.shape.kind === "id");

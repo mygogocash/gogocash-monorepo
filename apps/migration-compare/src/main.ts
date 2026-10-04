@@ -36,10 +36,10 @@
 //   migration-compare canary verify --manifest <file> --signature <file>
 //     --archive-key <key> --database <name>
 //
-// sign reads the Ed25519 private key from the file COMPARE_CANARY_SIGNING_KEY_FILE
-// names (regular, mode 0600, no link), and verify the public key from
-// COMPARE_CANARY_PUBLIC_KEY_FILE, as the night does. Neither key, nor its path,
-// is ever printed.
+// sign reads the Ed25519 private key from the file that
+// COMPARE_CANARY_SIGNING_KEY_FILE names (regular, mode 0600, no link), and
+// verify the public key from COMPARE_CANARY_PUBLIC_KEY_FILE, as the night
+// does. Neither key, nor its path, is ever printed.
 
 import { randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
@@ -151,7 +151,8 @@ const USAGE =
   "usage: migration-compare night --archive <file.gz> --archive-key <key> --sha256-file <file> " +
   "--manifest <file> --signature <file> --out <file> --provider local --snapshot <id> " +
   "--database <name> [--register <file> [--register-status signed|any]] " +
-  "[--evidence-out <file.json> --environment preview|production]";
+  "[--evidence-out <file.json> --environment preview|production] | " +
+  "migration-compare canary plan|sign|verify ...";
 
 const CANARY_USAGE =
   "usage: migration-compare canary plan --night <YYYY-MM-DD> --database <name> --seed <hex> " +
