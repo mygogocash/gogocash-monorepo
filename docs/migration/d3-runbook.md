@@ -52,12 +52,24 @@ older than 7 days.
      0 fails as `sum`. This refines the plan's (user, currency, field)
      groups. Money strings and Decimal128 stay under I2. A structured field's
      money copy is compared per value only.
+   - **I6**: the constraint build and the sparse and partial unique counts.
+     Every load-report constraint that failed is `build-failed`, and every
+     post-load step the plan builds without a PASS entry is `build-missing`.
+     For each built unique with a `WHERE` (sparse, partial or both), the
+     index must exist on the parent table, unique and valid, with a
+     predicate. Its `count(*)` under that predicate must equal the number
+     of archive documents the census evaluator
+     (`scripts/migration/lib/uniqueness.mjs`) says mongod indexes. Those are
+     counted after the disposition, over the documents the load wrote,
+     because the target holds disposed rows. A filter the evaluator cannot
+     evaluate fails closed as `not-evaluated`. A unique the emitter still
+     defers (SKIPPED in the load report) is not compared. The hinted mongod
+     count on the restored copy belongs to the census mongod slice (#3029).
    - **I7**: the id sets. An archive id with no row is `missing` (its HMAC
      id); a row with no archive document is `extra` (an HMAC of its key).
-   - **SKIPPED for now**: I6 indexed counts, orphans against the D0 census,
-     the anomaly reconciliation, frozen counts and the media-reference
-     report. They need the restored mongod or the D0 census and are a #3022
-     follow-up.
+   - **SKIPPED for now**: orphans against the D0 census, the anomaly
+     reconciliation, frozen counts and the media-reference report. They need
+     the restored mongod or the D0 census and are a #3022 follow-up.
 
    It writes `verify-report.json`. Exit 0 means every check that ran passed.
 

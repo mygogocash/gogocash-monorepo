@@ -156,7 +156,9 @@ jobs:
             # The D3 migration-loader (#3022). It imports packages/data-model
             # (and, through it, packages/money) and packages/db by relative
             # path, reads the disposition register, the ledger and the archive
-            # rule, and its tests load the synthetic archive fixtures.
+            # rule, its verify's I6 runs the census evaluator
+            # (scripts/migration/lib/uniqueness.mjs and its imports), and its
+            # tests load the synthetic archive fixtures.
             migrationLoader:
               - 'apps/migration-loader/**'
               - 'packages/data-model/**'
@@ -166,6 +168,7 @@ jobs:
               - 'docs/migration/disposition-register.json'
               - 'docs/migration/ledger/**'
               - 'scripts/migration/lib/archive-age.mjs'
+              - 'scripts/migration/lib/**'
               - 'scripts/migration/test/fixtures/**'
               - 'scripts/check-migration-ledger.mjs'
             packages:

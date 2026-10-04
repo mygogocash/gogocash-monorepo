@@ -109,6 +109,8 @@ export interface TargetPlan {
   readonly anomalies: QualifiedTable;
   /** Every table preLoad creates, in creation order. */
   readonly tables: readonly PlannedTable[];
+  /** Every planned namespace (contract, then raw-only), in plan order. */
+  readonly targets: readonly NamespaceTarget[];
 }
 
 export interface PlanTargetInput {
@@ -145,7 +147,33 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const nsKey = (db: string, collection: string) => `${db}.${collection}`;
 const unquote = (quoted: string) => quoted.slice(1, -1).replaceAll('""', '"');
 const INDEX = /^CREATE (UNIQUE )?INDEX ("(?:[^"]|"")+") ON ("(?:[^"]|"")+")\.("(?:[^"]|"")+")/;
+/** After the quoted names: the key list's closing parenthesis, then the predicate. */
+const WHERE = /\)(?: NULLS NOT DISTINCT)? WHERE /;
 const DEFERRED_CODE = /^\[([a-z0-9-]+)\]/;
+
+/** The index one CREATE [UNIQUE] INDEX statement builds, names unquoted. */
+export interface IndexStatement {
+  readonly unique: boolean;
+  /** The Postgres index name. */
+  readonly name: string;
+  readonly schema: string;
+  readonly table: string;
+  /** Whether it is a partial index (a sparse presence test, a partial filter or both). */
+  readonly where: boolean;
+}
+
+/** The index `sql` builds, or null when it is not an emitted CREATE [UNIQUE] INDEX. */
+export function indexStatementOf(sql: string): IndexStatement | null {
+  const index = INDEX.exec(sql);
+  if (index === null) return null;
+  return {
+    unique: index[1] !== undefined,
+    name: unquote(index[2]!),
+    schema: unquote(index[3]!),
+    table: unquote(index[4]!),
+    where: WHERE.test(sql.slice(index[0].length)),
+  };
+}
 
 /** emitContract().sql as single statements. */
 function statementsOf(emitted: EmitResult): string[] {
@@ -349,12 +377,12 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
         creates.push(statement);
         continue;
       }
-      const index = INDEX.exec(statement);
+      const index = indexStatementOf(statement);
       if (index === null) throw new TargetPlanError("unexpected-statement", contract.namespace.collection);
       const step: PostLoadStep = {
-        kind: index[1] === undefined ? "index" : "unique",
-        name: unquote(index[2]!),
-        table: `${unquote(index[3]!)}.${unquote(index[4]!)}`,
+        kind: index.unique ? "unique" : "index",
+        name: index.name,
+        table: `${index.schema}.${index.table}`,
         sql: statement,
         skip: null,
       };
@@ -466,6 +494,7 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     linkOwner,
     anomalies: ANOMALIES,
     tables,
+    targets: [...targets.values()],
     resolve(db, collection) {
       if (isSystem(db, collection)) return { kind: "system" };
       const ns = nsKey(db, collection);
