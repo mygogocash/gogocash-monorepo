@@ -15,7 +15,8 @@ import {
   type ProbeResult,
   type StreamStart,
 } from "../src/main.ts";
-import type { HaltKind } from "../src/state/store.ts";
+import type { HaltKind, WriterFence } from "../src/state/store.ts";
+import type { LockWaitCause } from "../src/state/writer-lock.ts";
 import { MongoNetworkError, MongoNetworkTimeoutError, MongoServerSelectionError } from "mongodb";
 
 // Every value a fake hands back that must never reach stdout or stderr.
@@ -53,9 +54,13 @@ interface Options {
   /** The alert sink and the heartbeat throw on every call. */
   sinksThrow?: boolean;
   batches?: readonly Batch[];
-  /** Thrown by the applier when it reaches this group. */
-  applyThrows?: { group: Group; error: unknown };
-  /** Thrown by the stream after its batches. */
+  /** Thrown by the applier when it reaches this group, the first `times` times (1 by default). */
+  applyThrows?: { group: Group; error: unknown; times?: number };
+  /** The batches of the second, third, ... stream (a run that took the writer lock again); none by default. */
+  restreams?: readonly (readonly Batch[])[];
+  /** What the second, third, ... load() returns; `state` by default. */
+  reloads?: readonly (CheckpointState | null)[];
+  /** Thrown by the first stream after its batches. */
   streamThrows?: unknown;
   loadThrows?: unknown;
   markHaltedThrows?: unknown;
@@ -63,12 +68,18 @@ interface Options {
   closeThrows?: unknown;
   /** The writer lock (#3020, #3012). */
   lock?: {
-    /** Attempts that find the lock held elsewhere before acquire resolves. */
+    /** Attempts that wait before the first acquire resolves. */
     waits?: number;
+    /** Why each of those attempts waits, by attempt; "held" by default. */
+    waitCauses?: readonly LockWaitCause[];
+    /** Thrown by the first acquire. */
     acquireThrows?: unknown;
-    /** `held` reads true this many times, then false: the lock was lost. */
+    /** In the first acquisition, `held` reads true this many times, then false until the next acquire: the lock was lost. */
     heldReads?: number;
-    confirmThrows?: boolean;
+    /** true: every confirm() rejects; a number: the first that many do. */
+    confirmThrows?: boolean | number;
+    /** The epoch each acquisition claims, in order; 1n, 2n, ... by default. */
+    epochs?: readonly (bigint | null)[];
   };
 }
 
@@ -92,10 +103,17 @@ class Fake {
   readonly reads: string[] = [];
   /** The writer lock's calls, in order: acquire and confirm. */
   readonly lockCalls: string[] = [];
-  /** How many store, stream and probe calls ran before acquire. */
+  /** How many store, stream and probe calls ran before the first acquire. */
   callsBeforeAcquire: number | null = null;
-  readonly resumedFrom: Array<Uint8Array | null> = [];
+  /** Each resumeFrom(token, epoch). */
+  readonly resumedFrom: Array<[Uint8Array | null, bigint]> = [];
+  /** The fence each mark carried (markHalted, then markReseedRequired, in call order). */
+  readonly markFences: Array<WriterFence | undefined> = [];
+  acquisitions = 0;
   heldReads = 0;
+  confirms = 0;
+  loads = 0;
+  readonly applyThrown = new Map<Group, number>();
   closed = 0;
   stdout = "";
   stderr = "";
@@ -149,17 +167,27 @@ class Fake {
       writerLock: {
         acquire: async (onWait) => {
           this.lockCalls.push("acquire");
-          this.callsBeforeAcquire = this.calls.length;
-          for (let attempt = 1; attempt <= (lock.waits ?? 0); attempt += 1) onWait(attempt);
-          if (lock.acquireThrows !== undefined) throw lock.acquireThrows;
+          this.acquisitions += 1;
+          const first = this.acquisitions === 1;
+          if (first) {
+            this.callsBeforeAcquire = this.calls.length;
+            for (let attempt = 1; attempt <= (lock.waits ?? 0); attempt += 1) {
+              onWait(attempt, 250, lock.waitCauses?.[attempt - 1] ?? "held");
+            }
+            if (lock.acquireThrows !== undefined) throw lock.acquireThrows;
+          }
+          const epochs = lock.epochs ?? [];
+          return this.acquisitions <= epochs.length ? epochs[this.acquisitions - 1]! : BigInt(this.acquisitions);
         },
         get held() {
           fake.heldReads += 1;
-          return lock.heldReads === undefined || fake.heldReads <= lock.heldReads;
+          return lock.heldReads === undefined || fake.acquisitions > 1 || fake.heldReads <= lock.heldReads;
         },
         confirm: async () => {
           this.lockCalls.push("confirm");
-          if (lock.confirmThrows === true) throw new Error(SENTINEL);
+          this.confirms += 1;
+          const throws = lock.confirmThrows;
+          if (throws === true || (typeof throws === "number" && this.confirms <= throws)) throw new Error(SENTINEL);
         },
       },
       store: {
@@ -169,8 +197,10 @@ class Fake {
         },
         load: async () => {
           this.calls.push("load");
+          this.loads += 1;
           if (options.loadThrows !== undefined) throw options.loadThrows;
-          return state;
+          const reloads = options.reloads ?? [];
+          return this.loads > 1 && this.loads - 2 < reloads.length ? reloads[this.loads - 2]! : state;
         },
         loadControl: async () => {
           this.calls.push("loadControl");
@@ -178,17 +208,19 @@ class Fake {
             ? null
             : { startMode: "archive-oplog", haltKind: null, resumeAt: null, routeCStaleSince: null, ...options.control };
         },
-        markReseedRequired: async (code) => {
+        markReseedRequired: async (code, fence) => {
           this.calls.push("markReseedRequired");
           this.log.push("markReseedRequired");
           this.reseeds.push(code);
+          this.markFences.push(fence);
           if (options.markReseedRequiredThrows !== undefined) throw options.markReseedRequiredThrows;
         },
-        markHalted: async (code, kind) => {
+        markHalted: async (code, kind, fence) => {
           this.calls.push("markHalted");
           this.log.push("markHalted");
           this.halts.push(code);
           this.haltKinds.push(kind);
+          this.markFences.push(fence);
           if (options.markHaltedThrows !== undefined) throw options.markHaltedThrows;
         },
         clearHalt: async (clear) => {
@@ -214,8 +246,9 @@ class Fake {
       stream: (start) => {
         this.calls.push("stream");
         this.streams.push(start);
-        const batches = options.batches ?? [];
-        const streamThrows = options.streamThrows;
+        const opened = this.streams.length;
+        const batches = opened === 1 ? (options.batches ?? []) : (options.restreams?.[opened - 2] ?? []);
+        const streamThrows = opened === 1 ? options.streamThrows : undefined;
         return (async function* () {
           for (const batch of batches) yield batch;
           if (streamThrows !== undefined) throw streamThrows;
@@ -239,13 +272,18 @@ class Fake {
       },
       applier: {
         apply: async (group) => {
-          if (options.applyThrows?.group === group) throw options.applyThrows.error;
+          const throws = options.applyThrows;
+          if (throws?.group === group) {
+            const thrown = (this.applyThrown.get(group) ?? 0) + 1;
+            this.applyThrown.set(group, thrown);
+            if (thrown <= (throws.times ?? 1)) throw throws.error;
+          }
           this.applied.push(group);
           this.log.push(`apply:${group}`);
           return options.outcome === undefined ? { rows: 1 } : options.outcome(group);
         },
-        resumeFrom: (token) => {
-          this.resumedFrom.push(token);
+        resumeFrom: (token, epoch) => {
+          this.resumedFrom.push([token, epoch]);
         },
       },
       close: async () => {
@@ -281,6 +319,8 @@ test("usage and config refusals exit 2 before connecting", async () => {
     [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `postgresql://bridge_rw:p q${PASSWORD}@${HOST}:5432/gogocash?ssl%6Dode=verify-full` }, "PG_URL_INVALID"],
     [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `${ENV.SYNC_BRIDGE_PG_URL}&sslrootcert=system` }, "PG_URL_INVALID"],
     [["run"], { ...ENV, NODE_TLS_REJECT_UNAUTHORIZED: "0" }, "PG_TLS_VERIFY_DISABLED"],
+    // A transaction pooler would split the writer lock from its session (#3020, #3012).
+    [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `postgresql://bridge_rw:${PASSWORD}@${HOST}:6432/gogocash?sslmode=verify-full` }, "PG_URL_POOLER"],
   ] as const) {
     const fake = new Fake({ state: streaming(TOKEN) });
     assert.equal(await main(argv, fake.deps({ env })), EXIT.USAGE, `${JSON.stringify(argv)} -> ${code}`);
@@ -1030,15 +1070,19 @@ test("clear-halt never marks HALTED: an unexpected store error exits 4 and write
 
 // ------------------------------------------------------------------ single writer (#3020, #3012)
 
-const fencedError = () => Object.assign(new Error(SENTINEL), { name: "HaltError", code: "checkpoint-fenced", ns: null });
+const TOKEN2 = new Uint8Array([0x82, 0x01, 0x03]);
+const haltError = (name: string, code: string) => Object.assign(new Error(SENTINEL), { name, code, ns: null });
+const fencedError = (code = "checkpoint-fenced") => haltError("HaltError", code);
+const sqlError = (sqlState: string | null) => Object.assign(new Error(SENTINEL), { name: "SqlError", sqlState });
+const epochFencedMark = () => Object.assign(new Error(SENTINEL), { name: "StoreError", code: "writer-epoch-fenced" });
 
-test("run takes the writer lock before it reads anything, then arms the fence at the stored token", async () => {
+test("run takes the writer lock before it reads anything, then arms the fences at the stored token and the claimed epoch", async () => {
   for (const token of [TOKEN, null]) {
-    const fake = new Fake({ state: streaming(token), batches: [["g1"]] });
+    const fake = new Fake({ state: streaming(token), batches: [["g1"]], lock: { epochs: [7n] } });
     assert.equal(await main(["run"], fake.deps()), EXIT.OK);
     assert.equal(fake.lockCalls[0], "acquire");
     assert.equal(fake.callsBeforeAcquire, 0, "nothing is read before the lock is held");
-    assert.deepEqual(fake.resumedFrom, [token]);
+    assert.deepEqual(fake.resumedFrom, [[token, 7n]]);
     assert.deepEqual(fake.applied, ["g1"]);
   }
   // A store run refuses at start is read under the lock too, and nothing is armed.
@@ -1060,18 +1104,34 @@ test("init and clear-halt take no writer lock", async () => {
 test("while another session holds the lock, run waits, says so now and then, and reads nothing", async () => {
   const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]], lock: { waits: 41 } });
   assert.equal(await main(["run"], fake.deps()), EXIT.OK);
-  for (const attempt of [1, 20, 40]) assert.match(fake.stderr, new RegExp(`waiting for the writer lock \\(attempt ${attempt}\\)`));
+  for (const attempt of [1, 20, 40]) {
+    assert.match(fake.stderr, new RegExp(`waiting for the writer lock \\(attempt ${attempt}\\): another bridge session holds it`));
+  }
   assert.doesNotMatch(fake.stderr, /\(attempt 2\)/);
-  assert.match(fake.stderr, /took the writer lock after 41 attempts/);
+  assert.match(fake.stderr, /took the writer lock after 41 attempts \(writer epoch 1\)/);
   assert.equal(fake.callsBeforeAcquire, 0);
   assertValueFree(fake);
 });
 
-test("a lock that cannot be taken reads and marks nothing: a failed session exits 4, an unconfirmed lock exits 6", async () => {
-  const failed = new Fake({ state: streaming(TOKEN), lock: { acquireThrows: Object.assign(new Error(SENTINEL), { name: "SqlError" }) } });
+test("a lock session that cannot be opened is waited out like a held lock, and a change of cause is reported at once", async () => {
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1"]],
+    lock: { waits: 4, waitCauses: ["session-failed", "session-failed", "held", "held"] },
+  });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.match(fake.stderr, /waiting for the writer lock \(attempt 1\): its session could not be opened or was lost/);
+  assert.match(fake.stderr, /waiting for the writer lock \(attempt 3\): another bridge session holds it/);
+  assert.doesNotMatch(fake.stderr, /\(attempt [24]\)/);
+  assert.deepEqual(fake.applied, ["g1"]);
+  assertValueFree(fake);
+});
+
+test("only what no wait can fix stops run before it reads anything: a pooler exits 6, a refused session exits 4, a missing schema exits 5", async () => {
+  const failed = new Fake({ state: streaming(TOKEN), lock: { acquireThrows: sqlError("28P01") } });
   assert.equal(await main(["run"], failed.deps()), EXIT.HALTED);
   assert.deepEqual(failed.calls, []);
-  assert.match(failed.stderr, /could not take the writer lock \(SqlError\)/);
+  assert.match(failed.stderr, /could not take the writer lock \(SqlError 28P01\)/);
   assert.equal(failed.closed, 1);
   assertValueFree(failed);
 
@@ -1082,68 +1142,190 @@ test("a lock that cannot be taken reads and marks nothing: a failed session exit
   assert.equal(await main(["run"], pooled.deps()), EXIT.NOT_WRITER);
   assert.deepEqual(pooled.calls, []);
   assert.match(pooled.stderr, /writer-lock-unconfirmed/);
-  assert.match(pooled.stderr, /transaction pooler/);
+  assert.match(pooled.stderr, /owner marker/);
+  assert.match(pooled.stderr, /pooler/);
   assert.equal(pooled.closed, 1);
   assertValueFree(pooled);
+
+  for (const state of ["42P01", "42703"]) {
+    const missing = new Fake({ state: streaming(TOKEN), lock: { acquireThrows: sqlError(state) } });
+    assert.equal(await main(["run"], missing.deps()), EXIT.NOT_INITIALISED, state);
+    assert.deepEqual(missing.calls, []);
+    assert.match(missing.stderr, /sync-bridge init --archive-meta <path>/);
+    assertValueFree(missing);
+  }
 });
 
-test("a lock lost mid-stream stops before the next apply: exit 6, no beat, no mark, no page", async () => {
+test("a lock lost mid-stream stops before the next apply and is taken again in process: the stream reopens at the stored checkpoint with a new epoch", async () => {
   // held is read at each batch, before each apply and after it.
-  const between = new Fake({ state: streaming(TOKEN), batches: [["g1"], ["g2"]], lock: { heldReads: 3 } });
-  assert.equal(await main(["run"], between.deps()), EXIT.NOT_WRITER);
-  assert.deepEqual(between.applied, ["g1"]);
-  assert.deepEqual(between.log, ["apply:g1", "beat", "stop", "stop"]);
-  assert.deepEqual(between.halts, []);
-  assert.deepEqual(between.reseeds, []);
-  assert.deepEqual(between.alerts, []);
+  const fake = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1"], ["g2"]],
+    lock: { heldReads: 3 },
+    reloads: [streaming(TOKEN2)],
+    restreams: [[["g2"], ["g3"]]],
+  });
+  assert.equal(await main(["run"], fake.deps()), EXIT.OK);
+  assert.deepEqual(fake.applied, ["g1", "g2", "g3"]);
+  assert.deepEqual(fake.lockCalls, ["acquire", "acquire"]);
+  assert.deepEqual(fake.streams, [
+    { kind: "resume", token: TOKEN },
+    { kind: "resume", token: TOKEN2 },
+  ]);
+  assert.deepEqual(fake.resumedFrom, [
+    [TOKEN, 1n],
+    [TOKEN2, 2n],
+  ]);
+  assert.deepEqual(fake.calls.filter((call) => call === "load" || call === "preOpen" || call === "grouper"), [
+    "load",
+    "preOpen",
+    "grouper",
+    "load",
+    "preOpen",
+    "grouper",
+  ]);
+  // The dead-man is never stopped for a lost lock: it is beaten again once the lock is back.
+  assert.deepEqual(fake.log, ["apply:g1", "beat", "apply:g2", "beat", "apply:g3", "beat", "stop", "stop"]);
+  assert.deepEqual(fake.halts, []);
+  assert.deepEqual(fake.reseeds, []);
+  assert.deepEqual(fake.alerts, []);
   // The second batch arrived but was never handled, so it is not counted.
-  assert.match(between.stderr, /stopped \(writer-lock-lost\) after 1 batches; 1 groups applied/);
-  assert.match(between.stderr, /the store was not marked/);
-  assert.equal(between.closed, 1);
+  assert.match(fake.stderr, /stopped applying \(writer-lock-lost\) after 1 batches; 1 groups applied/);
+  assert.match(fake.stderr, /the store was not marked; taking the writer lock again/);
+  assert.match(fake.stderr, /took the writer lock again \(writer epoch 2\)/);
+  assert.match(fake.stdout, /the stream ended after 3 batches; 3 groups applied/);
+  assert.equal(fake.closed, 1);
+  assertValueFree(fake);
 
-  // Lost while the group was committing: it stands, but no beat follows.
+  // Lost while the group was committing: it stands, but no beat follows it.
   const during = new Fake({ state: streaming(TOKEN), batches: [["g1", "g2"]], lock: { heldReads: 2 } });
-  assert.equal(await main(["run"], during.deps()), EXIT.NOT_WRITER);
+  assert.equal(await main(["run"], during.deps()), EXIT.OK);
   assert.deepEqual(during.applied, ["g1"]);
   assert.deepEqual(during.log, ["apply:g1", "stop", "stop"]);
+  assert.deepEqual(during.lockCalls, ["acquire", "acquire"]);
   assert.deepEqual(during.halts, []);
 });
 
-test("a fenced group exits 6 and marks nothing: the store is the lock holder's", async () => {
-  const fake = new Fake({ state: streaming(TOKEN), batches: [["g1", "g2", "g3"]], applyThrows: { group: "g2", error: fencedError() } });
-  assert.equal(await main(["run"], fake.deps()), EXIT.NOT_WRITER);
-  assert.deepEqual(fake.applied, ["g1"]);
-  assert.deepEqual(fake.halts, []);
-  assert.deepEqual(fake.alerts, []);
-  assert.ok(!fake.lockCalls.includes("confirm"));
-  assert.match(fake.stderr, /stopped \(checkpoint-fenced\)/);
-  assert.match(fake.stderr, /another process moved the checkpoint/);
-  assertValueFree(fake);
+test("a group refused by either fence marks nothing and takes the lock again, then resumes from the stored checkpoint", async () => {
+  for (const code of ["checkpoint-fenced", "writer-epoch-fenced"]) {
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [["g1", "g2", "g3"]],
+      applyThrows: { group: "g2", error: fencedError(code) },
+      reloads: [streaming(TOKEN2)],
+      restreams: [[["g2", "g3"]]],
+    });
+    assert.equal(await main(["run"], fake.deps()), EXIT.OK, code);
+    assert.deepEqual(fake.applied, ["g1", "g2", "g3"]);
+    assert.deepEqual(fake.halts, []);
+    assert.deepEqual(fake.alerts, []);
+    assert.deepEqual(fake.lockCalls, ["acquire", "acquire"], "a fence needs no confirmation: it already proves another writer");
+    assert.deepEqual(fake.resumedFrom, [
+      [TOKEN, 1n],
+      [TOKEN2, 2n],
+    ]);
+    assert.match(fake.stderr, new RegExp(`stopped applying \\(${code}\\)`));
+    assertValueFree(fake);
+  }
 });
 
-test("before any mark, run confirms the lock on its session; a process that lost it marks and pages nothing", async () => {
+test("before any mark, run confirms the lock; a process that lost it marks nothing, takes the lock again and marks only if the failure recurs", async () => {
   const error = Object.assign(new Error(SENTINEL), { name: "HaltError", code: "image-missing", ns: "db.c" });
   const kept = new Fake({ state: streaming(TOKEN), batches: [["g1"]], applyThrows: { group: "g1", error } });
   assert.equal(await main(["run"], kept.deps()), EXIT.HALTED);
   assert.deepEqual(kept.lockCalls, ["acquire", "confirm"]);
   assert.deepEqual(kept.halts, ["image-missing"]);
+  assert.deepEqual(kept.markFences, [{ epoch: 1n }], "the mark carries the claimed epoch");
 
-  const lost = new Fake({ state: streaming(TOKEN), batches: [["g1"]], applyThrows: { group: "g1", error }, lock: { confirmThrows: true } });
-  assert.equal(await main(["run"], lost.deps()), EXIT.NOT_WRITER);
-  assert.deepEqual(lost.halts, []);
-  assert.deepEqual(lost.alerts, []);
-  assert.match(lost.stderr, /\(image-missing\), but this process no longer holds the writer lock/);
-  assertValueFree(lost);
+  // Lost, and the failure was the loss: the next pass applies g1.
+  const gone = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1"]],
+    applyThrows: { group: "g1", error },
+    restreams: [[["g1"]]],
+    lock: { confirmThrows: 1 },
+  });
+  assert.equal(await main(["run"], gone.deps()), EXIT.OK);
+  assert.deepEqual(gone.halts, []);
+  assert.deepEqual(gone.alerts, []);
+  assert.deepEqual(gone.applied, ["g1"]);
+  assert.deepEqual(gone.log, ["apply:g1", "beat", "stop", "stop"], "the dead-man was not stopped for the lost lock");
+  assert.match(gone.stderr, /\(image-missing\), but this process no longer holds the writer lock/);
+  assertValueFree(gone);
+
+  // Lost, and the failure is real: the holder (this process, after the re-take) marks it.
+  const recurs = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1"]],
+    applyThrows: { group: "g1", error, times: 2 },
+    restreams: [[["g1"]]],
+    lock: { confirmThrows: 1 },
+  });
+  assert.equal(await main(["run"], recurs.deps()), EXIT.HALTED);
+  assert.deepEqual(recurs.halts, ["image-missing"]);
+  assert.deepEqual(recurs.markFences, [{ epoch: 2n }]);
+  assert.deepEqual(recurs.lockCalls, ["acquire", "confirm", "acquire", "confirm"]);
 
   for (const preOpen of [
     { ok: false, code: "not-replica-set", reseed: false },
     { ok: false, code: "START_BEFORE_OPLOG", reseed: true },
   ] as const) {
-    const fake = new Fake({ state: streaming(TOKEN), preOpen, lock: { confirmThrows: true } });
-    assert.equal(await main(["run"], fake.deps()), EXIT.NOT_WRITER, preOpen.code);
-    assert.deepEqual(fake.halts, []);
-    assert.deepEqual(fake.reseeds, []);
-    assert.deepEqual(fake.alerts, []);
+    const fake = new Fake({ state: streaming(TOKEN), preOpen, lock: { confirmThrows: 1 } });
+    assert.equal(await main(["run"], fake.deps()), preOpen.reseed ? EXIT.RESEED_REQUIRED : EXIT.HALTED, preOpen.code);
+    assert.deepEqual(fake.lockCalls, ["acquire", "confirm", "acquire", "confirm"]);
+    assert.deepEqual(preOpen.reseed ? fake.reseeds : fake.halts, [preOpen.code]);
+    assert.deepEqual(fake.markFences, [{ epoch: 2n }]);
     assert.ok(!fake.calls.includes("stream"));
   }
+});
+
+test("a mark the writer epoch refuses pages nothing and exits 6: another process holds the lock, and this one's dead-man is already stopped", async () => {
+  const error = Object.assign(new Error(SENTINEL), { name: "HaltError", code: "image-missing", ns: "db.c" });
+  const halted = new Fake({ state: streaming(TOKEN), batches: [["g1"]], applyThrows: { group: "g1", error }, markHaltedThrows: epochFencedMark() });
+  assert.equal(await main(["run"], halted.deps()), EXIT.NOT_WRITER);
+  assert.deepEqual(halted.alerts, []);
+  assert.match(halted.stderr, /writer-epoch-fenced/);
+  assert.doesNotMatch(halted.stderr, /marking the store HALTED failed/);
+  assertValueFree(halted);
+
+  const reseed = new Fake({
+    state: streaming(TOKEN),
+    preOpen: { ok: false, code: "START_BEFORE_OPLOG", reseed: true },
+    markReseedRequiredThrows: epochFencedMark(),
+  });
+  assert.equal(await main(["run"], reseed.deps()), EXIT.NOT_WRITER);
+  assert.deepEqual(reseed.alerts, [], "neither reseed-required nor route-c-stale is paged");
+  assertValueFree(reseed);
+
+  const preOpen = new Fake({
+    state: streaming(TOKEN),
+    preOpen: { ok: false, code: "not-replica-set", reseed: false },
+    markHaltedThrows: epochFencedMark(),
+  });
+  assert.equal(await main(["run"], preOpen.deps()), EXIT.NOT_WRITER);
+  assert.deepEqual(preOpen.alerts, []);
+});
+
+test("an epoch claimed with no checkpoint row: an uninitialised store exits 5; a row created meanwhile takes the lock again", async () => {
+  const empty = new Fake({ state: null, lock: { epochs: [null] } });
+  assert.equal(await main(["run"], empty.deps()), EXIT.NOT_INITIALISED);
+  assert.deepEqual(empty.resumedFrom, []);
+
+  const raced = new Fake({ state: streaming(TOKEN), batches: [["g1"]], lock: { epochs: [null, 2n] } });
+  assert.equal(await main(["run"], raced.deps()), EXIT.OK);
+  assert.deepEqual(raced.lockCalls, ["acquire", "acquire"]);
+  assert.deepEqual(raced.resumedFrom, [[TOKEN, 2n]]);
+  assert.deepEqual(raced.applied, ["g1"]);
+});
+
+test("clear-halt's re-seed mark carries no writer fence", async () => {
+  const fake = new Fake({
+    state: { ...streaming(TOKEN), state: "HALTED", reason: "image-missing" },
+    preOpen: { ok: false, code: "START_BEFORE_OPLOG", reseed: true },
+  });
+  assert.equal(
+    await main(["clear-halt", "--reason", "image-missing", "--operator", "ops", "--environment", "preview"], fake.deps()),
+    EXIT.RESEED_REQUIRED,
+  );
+  assert.deepEqual(fake.markFences, [undefined]);
 });

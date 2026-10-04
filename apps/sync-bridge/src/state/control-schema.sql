@@ -26,3 +26,10 @@ ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS cleared_at timestamptz;
 ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS cleared_reason text;
 
 ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS cleared_by text;
+
+-- The writer epoch (#3020, #3012): incremented by every writer-lock
+-- acquisition, in the one statement on the lock's own session that confirms
+-- the lock (src/state/writer-lock.ts). Every apply transaction's checkpoint
+-- UPDATE requires the epoch its process claimed, so a process whose lock was
+-- taken over cannot commit. A row written before this column existed reads 0.
+ALTER TABLE sync.checkpoint ADD COLUMN IF NOT EXISTS writer_epoch bigint NOT NULL DEFAULT 0 CHECK (writer_epoch >= 0);

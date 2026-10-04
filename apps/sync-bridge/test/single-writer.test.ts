@@ -1,7 +1,8 @@
 // The single-writer suite (test/support/writer-suite.ts) on PGlite, with an
 // in-memory advisory lock table standing in for the server's (PGlite has one
 // session, so it cannot refuse a second one), and the bridge's own lock
-// rules (src/state/writer-lock.ts) on top, with short timings.
+// rules (src/state/writer-lock.ts) on top, with short timings. Each claim
+// increments the PGlite database's writer epoch, as the real claim does.
 
 import { PGlite } from "@electric-sql/pglite";
 
@@ -14,7 +15,7 @@ const FAST = { initialBackoffMs: 10, maxBackoffMs: 50, heartbeatMs: 50, confirmT
 
 writerSuite(async () => {
   const db = new PGlite();
-  const server = new LockServer();
+  const server = new LockServer(pgliteSqlClient(db));
   return {
     sql: pgliteSqlClient(db),
     lock: async (): Promise<TestLock> => {

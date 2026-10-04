@@ -1,11 +1,12 @@
 // The bridge's checkpoint (#3020 S2 and S4; plan sections 6.1, 7, 7.1, 7.3
 // and 7.4): one row in sync.checkpoint holding the state, the reason code,
 // the last committed resume token and the start bounds, plus the control
-// columns (start mode, halt kind, the Route C stale mark and the last
-// clear-halt), and the idempotent DDL that creates them (./sync-schema.sql,
-// then ./control-schema.sql). The applier advances the token inside each
-// group's transaction; this store only initialises, reads, marks and clears
-// the state.
+// columns (start mode, halt kind, the Route C stale mark, the last
+// clear-halt and the writer epoch), and the idempotent DDL that creates them
+// (./sync-schema.sql, then ./control-schema.sql). The applier advances the
+// token inside each group's transaction and the writer lock claims the epoch
+// (./writer-lock.ts); this store only initialises, reads, marks and clears
+// the state, and a `run` mark carries the epoch as a fence.
 //
 // Reasons and operator names are value-free. The stored token embeds
 // document ids, so it is never printed.
@@ -64,17 +65,30 @@ export interface CheckpointStore {
   loadControl(): Promise<ControlState | null>;
   /**
    * Sets RESEED_REQUIRED and, in the same UPDATE, the Route C stale mark,
-   * which keeps its first time and reason.
+   * which keeps its first time and reason. With a fence, only while the
+   * writer epoch is the fence's (StoreError writer-epoch-fenced otherwise).
    */
-  markReseedRequired(code: string): Promise<void>;
-  /** Sets HALTED with its kind, except over RESEED_REQUIRED, which a halt never downgrades. */
-  markHalted(code: string, kind?: HaltKind): Promise<void>;
+  markReseedRequired(code: string, fence?: WriterFence): Promise<void>;
+  /**
+   * Sets HALTED with its kind, except over RESEED_REQUIRED, which a halt never
+   * downgrades. With a fence, only while the writer epoch is the fence's.
+   */
+  markHalted(code: string, kind?: HaltKind, fence?: WriterFence): Promise<void>;
   /**
    * HALTED with exactly `reason` back to STREAMING, recording the clear.
    * Throws StoreError('halt-changed') when the row is not HALTED with that
    * reason, so it never acts over RESEED_REQUIRED.
    */
   clearHalt(clear: { readonly reason: string; readonly operator: string }): Promise<void>;
+}
+
+/**
+ * The writer epoch a `run` process claimed with its lock (#3020, #3012;
+ * ./writer-lock.ts): a fenced mark lands only while it is still current, so a
+ * process whose lock was taken over never marks the holder's store.
+ */
+export interface WriterFence {
+  readonly epoch: bigint;
 }
 
 export type StoreErrorCode =
@@ -90,6 +104,8 @@ export type StoreErrorCode =
   | "bad-halt-kind"
   /** clearHalt found no HALTED row with the expected reason. */
   | "halt-changed"
+  /** A fenced mark found another writer epoch: another process holds the writer lock. */
+  | "writer-epoch-fenced"
   /** A timestamp the int64 column cannot order (t past 2^31 - 1, in 2038). */
   | "ts-out-of-range"
   /** A stored row the store did not write. */
@@ -199,15 +215,18 @@ export async function applySyncSchema(sql: SqlClient): Promise<void> {
 const STATES: readonly string[] = ["STREAMING", "HALTED", "RESEED_REQUIRED"];
 
 export function createCheckpointStore(sql: SqlClient): CheckpointStore {
-  const mark = async (sets: string, params: readonly SqlParam[], guard: string) => {
+  const mark = async (sets: string, params: readonly SqlParam[], guard: string, fence: WriterFence | undefined) => {
+    const epochAt = params.length + 1;
     const { rows } = await sql.query(
       `UPDATE sync.checkpoint SET ${sets}, updated_at = now()
-       WHERE id = 1 ${guard} RETURNING id`,
-      params,
+       WHERE id = 1 ${guard}${fence === undefined ? "" : ` AND writer_epoch = $${epochAt}::bigint`} RETURNING id`,
+      fence === undefined ? params : [...params, fence.epoch],
     );
     if (rows.length === 1) return;
-    const exists = await sql.query("SELECT 1 FROM sync.checkpoint WHERE id = 1");
-    if (exists.rows.length === 0) throw new StoreError("not-initialised");
+    const exists = await sql.query<{ writer_epoch: bigint }>("SELECT writer_epoch FROM sync.checkpoint WHERE id = 1");
+    const row = exists.rows[0];
+    if (row === undefined) throw new StoreError("not-initialised");
+    if (fence !== undefined && row.writer_epoch !== fence.epoch) throw new StoreError("writer-epoch-fenced");
   };
 
   return {
@@ -285,20 +304,21 @@ export function createCheckpointStore(sql: SqlClient): CheckpointStore {
     // One UPDATE: the state and the stale mark land together or not at all.
     // The mark keeps its first time and reason; only a re-seed's new
     // checkpoint starts without one.
-    markReseedRequired: (code) =>
+    markReseedRequired: (code, fence) =>
       mark(
         `state = 'RESEED_REQUIRED', reason = $1, halt_kind = NULL,
          route_c_stale_since = COALESCE(route_c_stale_since, now()),
          route_c_stale_reason = COALESCE(route_c_stale_reason, $1)`,
         [reasonOf(code)],
         "",
+        fence,
       ),
 
     // Over RESEED_REQUIRED the update matches no row and the row stays as it is.
-    markHalted: async (code, kind) => {
+    markHalted: async (code, kind, fence) => {
       const reason = reasonOf(code);
       const haltKind = kind === undefined ? null : oneOf<HaltKind>(kind, HALT_KINDS, "bad-halt-kind");
-      await mark("state = 'HALTED', reason = $1, halt_kind = $2::text", [reason, haltKind], "AND state <> 'RESEED_REQUIRED'");
+      await mark("state = 'HALTED', reason = $1, halt_kind = $2::text", [reason, haltKind], "AND state <> 'RESEED_REQUIRED'", fence);
     },
 
     async clearHalt({ reason, operator }) {

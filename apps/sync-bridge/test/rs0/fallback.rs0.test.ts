@@ -145,7 +145,7 @@ function untilApplied(rs: Rs0, until: OplogTs): (ports: BridgePorts) => BridgePo
           if (compareTs(group.maxClusterTime, until) >= 0) done = true;
           return outcome;
         },
-        resumeFrom: (token) => ports.applier.resumeFrom(token),
+        resumeFrom: (token, epoch) => ports.applier.resumeFrom(token, epoch),
       },
       stream: (start) =>
         (async function* () {

@@ -426,11 +426,49 @@ function recording(inner: SqlClient, log: Recorded[]): SqlClient {
 
 /**
  * Arms an applier's single-writer fence (#3020, #3012) at `token`, the
- * checkpoint its process resumed from (null before the first group).
+ * checkpoint its process resumed from (null before the first group), and
+ * `epoch`, the writer epoch its lock claimed (0, a new checkpoint's, unless a
+ * case claims one).
  */
-function fenceAt(applier: Applier, token: Uint8Array | null): Applier {
-  applier.resumeFrom(token);
+function fenceAt(applier: Applier, token: Uint8Array | null, epoch = 0n): Applier {
+  applier.resumeFrom(token, epoch);
   return applier;
+}
+
+/** writer_epoch + 1, as a writer-lock acquisition claims it on its session; the new epoch. */
+async function claimEpoch(sql: SqlQueryable): Promise<bigint> {
+  const { rows } = await sql.query<{ writer_epoch: bigint }>(
+    "UPDATE sync.checkpoint SET writer_epoch = writer_epoch + 1 WHERE id = 1 RETURNING writer_epoch",
+  );
+  return rows[0]!.writer_epoch;
+}
+
+/**
+ * A SqlClient whose next apply transaction claims a new writer epoch right
+ * after the applier's place read, inside the same transaction: what a claim
+ * that got past the row lock would leave for the checkpoint UPDATE.
+ */
+function epochClaimedAfterPlaceOnce(inner: SqlClient): SqlClient {
+  let armed = true;
+  return {
+    query: (text, params) => inner.query(text, params),
+    transaction: (fn) =>
+      inner.transaction((tx) =>
+        fn({
+          async query<Row extends Record<string, unknown>>(
+            text: string,
+            params?: Parameters<SqlQueryable["query"]>[1],
+          ) {
+            const result = await tx.query<Row>(text, params);
+            if (armed && /FOR UPDATE OF c\s*$/.test(text)) {
+              armed = false;
+              await claimEpoch(tx);
+            }
+            return result;
+          },
+        }),
+      ),
+  };
 }
 
 /**
@@ -1452,5 +1490,104 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
       [NS, "insert", 2n],
       [NS, "update", 1n],
     ]);
+  });
+
+  // ------------------------------------------------------------ writer epoch
+  // #3020, #3012: every writer-lock acquisition claims writer_epoch + 1, and a
+  // group commits only while the epoch is still the one its process claimed.
+
+  withDb("a writer whose epoch was claimed over cannot commit, even while the new holder is idle and the token is unchanged", async (sql) => {
+    // The token fence alone passes here: the holder has committed nothing.
+    const stale = fenceAt(applierFor(sql), null, await claimEpoch(sql));
+    const holder = fenceAt(applierFor(sql), null, await claimEpoch(sql));
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const before = await appliedStateOf(sql);
+    await assert.rejects(stale.apply(g1), isHalt("writer-epoch-fenced", null));
+    assert.deepEqual(await appliedStateOf(sql), before, "nothing written");
+    // The holder applies the same group once.
+    assert.equal((await holder.apply(g1)).upserts, 1);
+    assert.deepEqual((await historyOf(sql)).map((row) => row.token), [tokenOf(1)]);
+    assert.deepEqual(await streamCountsOf(sql), [[NS, "insert", 1n]]);
+  });
+
+  withDb("the checkpoint UPDATE also compares the writer epoch: a claim that lands after the place check refuses the group and rolls it back", async (sql) => {
+    const applier = fenceAt(applierFor(epochClaimedAfterPlaceOnce(sql)), null, 0n);
+    await assert.rejects(
+      applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "x"))], [], [{ ns: NS, op: "insert", events: 1 }])),
+      isHalt("writer-epoch-fenced", null),
+    );
+    assert.equal((await checkpointOf(sql)).resume_token, null);
+    assert.equal((await historyOf(sql)).length, 0);
+    assert.equal((await siweRowsOf(sql)).length, 0);
+    assert.equal((await rawDocsOf(sql)).length, 0);
+    assert.deepEqual(await streamCountsOf(sql), []);
+    const { rows } = await sql.query<{ writer_epoch: bigint }>("SELECT writer_epoch FROM sync.checkpoint WHERE id = 1");
+    assert.equal(rows[0]!.writer_epoch, 0n, "the in-transaction claim rolled back with the group");
+  });
+
+  withDb("a superseded epoch is reported first: before a re-delivered group, a store that is not STREAMING, a moved token or a regression", async (sql) => {
+    const stale = fenceAt(applierFor(sql), null, await claimEpoch(sql));
+    const holder = fenceAt(applierFor(sql), null, await claimEpoch(sql));
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))]);
+    const g2 = groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))]);
+    await holder.apply(g1);
+    await holder.apply(g2);
+    // The holder's last group again: a duplicate, but not this writer's to skip.
+    await assert.rejects(stale.apply(g2), isHalt("writer-epoch-fenced", null));
+    // Older than the last group, from a stale token.
+    await assert.rejects(stale.apply(g1), isHalt("writer-epoch-fenced", null));
+    // A store the holder marked HALTED: never checkpoint-not-streaming, which main() would mark again.
+    await createCheckpointStore(sql).markHalted("image-missing", "apply");
+    await assert.rejects(stale.apply(groupOf(ct(30), 3, [])), isHalt("writer-epoch-fenced", null));
+    assert.equal((await checkpointOf(sql)).state, "HALTED");
+    assert.deepEqual((await historyOf(sql)).map((row) => row.token), [tokenOf(1), tokenOf(2)]);
+  });
+
+  withDb("a claim waits for an apply transaction of the old epoch in flight: that group commits first, and the new holder resumes on top of it", async (sql) => {
+    // The old writer locked the checkpoint row (its place read) before the
+    // claim. The claim cannot pass the row lock, so the old group commits
+    // under its epoch, then the epoch moves, then the new holder reads the
+    // checkpoint: the two writers' commits never interleave.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached: () => void = () => undefined;
+    const atCommit = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const old = fenceAt(
+      applierFor(sql, {
+        beforeCommit: async () => {
+          reached();
+          await gate;
+        },
+      }),
+      null,
+      0n,
+    );
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const applying = old.apply(g1);
+    await atCommit;
+    let claimed: bigint | null = null;
+    const claiming = claimEpoch(sql).then((epoch) => {
+      claimed = epoch;
+      return epoch;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(claimed, null, "the claim waits for the row lock");
+    release();
+    await applying;
+    const epoch = await claiming;
+    assert.equal(epoch, 1n);
+    // The new holder reads the checkpoint after its claim: the old group is in it.
+    const stored = (await checkpointOf(sql)).resume_token;
+    assert.deepEqual(stored, tokenOf(1));
+    const holder = fenceAt(applierFor(sql), stored, epoch);
+    assert.equal((await holder.apply(g1)).upserts, 0, "the re-delivered group is the committed one");
+    await holder.apply(groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))]));
+    // The old writer is fenced from here on.
+    await assert.rejects(old.apply(groupOf(ct(30), 3, [])), isHalt("writer-epoch-fenced", null));
+    assert.deepEqual((await historyOf(sql)).map((row) => row.token), [tokenOf(1), tokenOf(2)]);
   });
 }

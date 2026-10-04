@@ -388,6 +388,38 @@ test("a verified Postgres URL with absolute file parameters or a well-formed esc
   }
 });
 
+test("a known connection pooler endpoint is PG_URL_POOLER: the writer lock needs one server session (#3020, #3012)", () => {
+  // A transaction pooler runs consecutive statements on different server
+  // backends, so the session-level writer lock and its owner marker would not
+  // stay with the session that took them. Synthetic hosts only.
+  for (const url of [
+    // PgBouncer's port (PlanetScale's local and dedicated primary bouncers).
+    `postgresql://${PG_USER}:${PASSWORD}@${PG_HOST}:6432/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}.bouncer1:${PASSWORD}@db.example.com:6432/gogocash?sslmode=verify-full`,
+    // A -pooler host label (Neon's pooled endpoint).
+    `postgresql://${PG_USER}:${PASSWORD}@ep-sample-123456-pooler.ap-southeast-1.aws.neon.tech/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@EP-SAMPLE-POOLER.example.com:5432/gogocash?sslmode=verify-full`,
+    // A pooler label (Supabase's shared pooler).
+    `postgresql://${PG_USER}:${PASSWORD}@aws-0-ap-southeast-1.pooler.supabase.com:5432/gogocash?sslmode=verify-full`,
+    // A Hyperdrive host, as a Worker binding hands it out.
+    `postgresql://${PG_USER}:${PASSWORD}@0123456789abcdef.hyperdrive.local:5432/gogocash?sslmode=verify-full`,
+  ]) {
+    const error = pgRefusal(url);
+    assert.equal(error.code, "PG_URL_POOLER", `URL of ${url.length} characters`);
+    assert.match(error.message, /direct connection/);
+  }
+  // Direct endpoints, and names that merely contain the word, still parse.
+  for (const url of [
+    PG_URL,
+    `postgresql://${PG_USER}:${PASSWORD}@ep-sample-123456.ap-southeast-1.aws.neon.tech/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@poolerdb.example.com:5432/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@pooler-a.example.com:5433/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@[::1]:5432/gogocash?sslmode=verify-full`,
+  ]) {
+    assert.equal(parseConfig(["run"], pgWith(url)).pg.url, url);
+  }
+});
+
 let certDir: string;
 before(() => {
   certDir = mkdtempSync(join(tmpdir(), "sync-bridge-pg-url-"));

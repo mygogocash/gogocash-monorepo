@@ -158,7 +158,7 @@ async function connect(config: Parameters<typeof connectPorts>[0]): Promise<Brid
             }
             return first;
           },
-          resumeFrom: (token) => real.applier.resumeFrom(token),
+          resumeFrom: (token, epoch) => real.applier.resumeFrom(token, epoch),
         }
       : real.applier,
   };
@@ -171,7 +171,7 @@ async function connect(config: Parameters<typeof connectPorts>[0]): Promise<Brid
         reached = group.maxClusterTime;
         return outcome;
       },
-      resumeFrom: (token) => staged.applier.resumeFrom(token),
+      resumeFrom: (token, epoch) => staged.applier.resumeFrom(token, epoch),
     },
     // Ends the stream once the group at UNTIL is committed, so main() returns 0.
     stream: (start) =>

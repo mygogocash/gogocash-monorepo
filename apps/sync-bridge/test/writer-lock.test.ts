@@ -9,13 +9,16 @@ import { test } from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
 
-import { SqlError } from "../src/sql/client.ts";
+import { SqlError, type SqlClient } from "../src/sql/client.ts";
+import { applySyncSchema, createCheckpointStore } from "../src/state/store.ts";
 import {
   createWriterLock,
-  sqlLockSession,
+  LOCK_OWNER_SETTING,
+  openSqlLockSession,
   WRITER_LOCK_KEY,
   WriterLockError,
   type LockSession,
+  type LockWaitCause,
 } from "../src/state/writer-lock.ts";
 import { LockServer, type FakeLockSession } from "./support/lock-server.ts";
 import { pgliteSqlClient } from "./support/pglite.ts";
@@ -45,10 +48,26 @@ test("the key is the documented one: ASCII syncbrdg, shown in pg_locks as classi
   assert.ok(WRITER_LOCK_KEY < 2n ** 63n, "a positive int8");
 });
 
-test("the lock statements on a real Postgres engine (PGlite): not held, then taken, then shown on this session", async () => {
+/** A lifecycle for a session over PGlite's one session, which outlives every lock. */
+const PGLITE_LIFECYCLE = { ended: new Promise<void>(() => undefined), close: async () => undefined };
+
+/** Another backend's view of the session (a transaction pooler moved the next statement). */
+const otherOwner = (db: PGlite) => db.query(`SELECT set_config('${LOCK_OWNER_SETTING}', 'another-backend', false)`);
+
+async function initialised(db: PGlite): Promise<SqlClient> {
+  const sql = pgliteSqlClient(db);
+  await applySyncSchema(sql);
+  await createCheckpointStore(sql).init({ startAt: { t: 1_700_000_000, i: 1 }, t0: { t: 1_700_000_100, i: 1 } });
+  return sql;
+}
+
+const epochOf = async (sql: SqlClient) =>
+  (await sql.query<{ writer_epoch: bigint }>("SELECT writer_epoch FROM sync.checkpoint WHERE id = 1")).rows[0]!.writer_epoch;
+
+test("the lock statements on a real Postgres engine (PGlite): not held, then taken, then shown on this session with its owner marker", async () => {
   const db = new PGlite();
   try {
-    const session = sqlLockSession(pgliteSqlClient(db), { ended: new Promise(() => undefined), close: async () => undefined });
+    const session = await openSqlLockSession(pgliteSqlClient(db), PGLITE_LIFECYCLE);
     assert.equal(await session.holds(), false, "nothing holds it on a fresh database");
     assert.equal(await session.tryLock(), true);
     assert.equal(await session.holds(), true);
@@ -59,10 +78,94 @@ test("the lock statements on a real Postgres engine (PGlite): not held, then tak
       rows.map((row) => [String(row.classid), String(row.objid), row.objsubid, row.granted]),
       [["1937337955", "1651663975", 1, true]],
     );
-    // Another key on the same session is not this lock.
+    // The owner marker is a random UUID set on this session at open.
+    const marker = await db.query<{ owner: string }>(`SELECT current_setting('${LOCK_OWNER_SETTING}') AS owner`);
+    assert.match(marker.rows[0]!.owner, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    // Another backend's marker, with the lock still granted: not this session's lock.
+    await otherOwner(db);
+    assert.equal(await session.holds(), false, "a changed owner marker reads as not held");
+    // Another key on the same session is not this lock either.
+    const fresh = await openSqlLockSession(pgliteSqlClient(db), PGLITE_LIFECYCLE);
+    assert.equal(await fresh.holds(), true);
     await db.query("SELECT pg_advisory_unlock_all()");
     await db.query("SELECT pg_advisory_lock(42)");
-    assert.equal(await session.holds(), false);
+    assert.equal(await fresh.holds(), false);
+  } finally {
+    await db.close();
+  }
+});
+
+test("claim confirms the lock and the owner marker and increments the writer epoch in one statement (PGlite)", async () => {
+  const db = new PGlite();
+  try {
+    const sql = pgliteSqlClient(db);
+    await applySyncSchema(sql);
+    const session = await openSqlLockSession(sql, PGLITE_LIFECYCLE);
+    assert.equal(await session.tryLock(), true);
+    assert.deepEqual(await session.claim(), { held: true, epoch: null }, "no checkpoint row before init: nothing to claim");
+    await createCheckpointStore(sql).init({ startAt: { t: 1_700_000_000, i: 1 }, t0: { t: 1_700_000_100, i: 1 } });
+    assert.equal(await epochOf(sql), 0n, "a new checkpoint starts at epoch 0");
+    assert.deepEqual(await session.claim(), { held: true, epoch: 1n });
+    assert.deepEqual(await session.claim(), { held: true, epoch: 2n });
+    // Another backend's marker: refused, and the epoch does not move.
+    await otherOwner(db);
+    assert.deepEqual(await session.claim(), { held: false, epoch: null });
+    assert.equal(await epochOf(sql), 2n);
+    // No lock at all: refused too.
+    const other = await openSqlLockSession(sql, PGLITE_LIFECYCLE);
+    await db.query("SELECT pg_advisory_unlock_all()");
+    assert.deepEqual(await other.claim(), { held: false, epoch: null });
+    assert.equal(await epochOf(sql), 2n);
+  } finally {
+    await db.close();
+  }
+});
+
+test("acquire resolves with the epoch it claimed; every acquisition claims a new one (PGlite)", async () => {
+  const db = new PGlite();
+  try {
+    const sql = await initialised(db);
+    const first = createWriterLock(() => openSqlLockSession(sql, PGLITE_LIFECYCLE), FAST);
+    assert.equal(await first.acquire(), 1n);
+    assert.equal(first.held, true);
+    await first.close();
+    const second = createWriterLock(() => openSqlLockSession(sql, PGLITE_LIFECYCLE), FAST);
+    assert.equal(await second.acquire(), 2n);
+    assert.equal(await epochOf(sql), 2n);
+    await second.close();
+  } finally {
+    await db.close();
+  }
+});
+
+test("an owner marker that changed before the claim (another backend) is refused writer-lock-unconfirmed and claims no epoch (PGlite)", async () => {
+  const db = new PGlite();
+  try {
+    const sql = await initialised(db);
+    const lock = createWriterLock(async () => {
+      const session = await openSqlLockSession(sql, PGLITE_LIFECYCLE);
+      await otherOwner(db);
+      return session;
+    }, FAST);
+    await assert.rejects(lock.acquire(), isLockError("writer-lock-unconfirmed"));
+    assert.equal(lock.held, false);
+    assert.equal(await epochOf(sql), 0n);
+    await lock.close();
+  } finally {
+    await db.close();
+  }
+});
+
+test("an owner marker that changes while the lock is held is a lost lock: the heartbeat notices (PGlite)", async () => {
+  const db = new PGlite();
+  try {
+    const sql = await initialised(db);
+    const lock = createWriterLock(() => openSqlLockSession(sql, PGLITE_LIFECYCLE), FAST);
+    await lock.acquire();
+    await otherOwner(db);
+    await waitFor(() => !lock.held, "the heartbeat notices the changed marker");
+    await assert.rejects(lock.confirm(), isLockError("writer-lock-lost"));
+    await lock.close();
   } finally {
     await db.close();
   }
@@ -74,7 +177,7 @@ test("a free lock is taken at once and confirmed; close() ends the session and r
   const lock = createWriterLock(async () => (session = server.open()), FAST);
   assert.equal(lock.held, false);
   const waits: number[] = [];
-  await lock.acquire((attempt) => waits.push(attempt));
+  assert.equal(await lock.acquire((attempt) => waits.push(attempt)), 1n, "the claimed epoch");
   assert.deepEqual(waits, []);
   assert.equal(lock.held, true);
   await lock.confirm();
@@ -92,18 +195,25 @@ test("a second lock waits with doubling backoff while the first is held, and tak
   await first.acquire();
   let second: FakeLockSession | null = null;
   const lock = createWriterLock(async () => (second = server.open()), FAST);
-  const waits: number[] = [];
+  const waits: Array<[number, LockWaitCause]> = [];
   let taken = false;
-  const acquiring = lock.acquire((attempt) => waits.push(attempt)).then(() => {
+  const acquiring = lock.acquire((attempt, _next, cause) => waits.push([attempt, cause])).then((epoch) => {
     taken = true;
+    return epoch;
   });
   await waitFor(() => waits.length >= 4, "four refused attempts");
   assert.equal(taken, false);
   assert.equal(lock.held, false);
-  assert.deepEqual(waits.slice(0, 4), [1, 2, 3, 4]);
+  assert.deepEqual(waits.slice(0, 4), [
+    [1, "held"],
+    [2, "held"],
+    [3, "held"],
+    [4, "held"],
+  ]);
+  assert.equal(second!.tries, waits.length, "the waiting session is kept between attempts");
 
   await first.close();
-  await acquiring;
+  assert.equal(await acquiring, 2n, "the second holder claims the next epoch");
   assert.equal(lock.held, true);
   assert.equal(server.holder, second);
   await lock.close();
@@ -187,25 +297,145 @@ test("a lock granted but not shown on its own session (a transaction pooler) is 
   await lock.close();
 });
 
-test("a session that cannot be opened, or fails while waiting, rejects acquire() with its SqlError", async () => {
-  const refused = createWriterLock(async () => {
-    throw new SqlError("28P01");
-  }, FAST);
-  await assert.rejects(refused.acquire(), (error: unknown) => error instanceof SqlError && error.sqlState === "28P01");
-  assert.equal(refused.held, false);
-
+test("a session that cannot be opened, or fails while waiting, is waited out like a held lock: a new session is opened after the backoff (#3020, #3012)", async () => {
+  // A PlanetScale failover, resize or upgrade ends every direct connection,
+  // and the new primary refuses connections for a while: no Railway restart
+  // is spent on that.
   const server = new LockServer();
+  server.openFailures.push(new SqlError(null), new SqlError("57P03"), new SqlError("08006"));
+  const causes: LockWaitCause[] = [];
+  const lock = createWriterLock(async () => server.open(), FAST);
+  assert.equal(await lock.acquire((_attempt, _next, cause) => causes.push(cause)), 1n);
+  assert.deepEqual(causes, ["session-failed", "session-failed", "session-failed"]);
+  assert.equal(lock.held, true);
+  await lock.close();
+
+  // A waiting session that is dropped is closed and replaced.
   await createWriterLock(async () => server.open(), FAST).acquire();
-  let waiting: FakeLockSession | null = null;
-  const dropped = createWriterLock(async () => (waiting = server.open()), FAST);
-  let failure: unknown;
-  const acquiring = dropped.acquire(() => waiting!.kill()).catch((error: unknown) => {
-    failure = error;
+  const holder = server.holder!;
+  const opened: FakeLockSession[] = [];
+  const dropped = createWriterLock(async () => {
+    const session = server.open();
+    opened.push(session);
+    return session;
+  }, FAST);
+  const waits: LockWaitCause[] = [];
+  const acquiring = dropped.acquire((_attempt, _next, cause) => {
+    waits.push(cause);
+    if (waits.length === 1) opened[0]!.kill();
   });
-  await acquiring;
-  assert.ok(failure instanceof SqlError && failure.sqlState === null);
-  assert.equal(dropped.held, false);
+  await waitFor(() => waits.length >= 3, "the dropped session is replaced and the wait goes on");
+  assert.deepEqual(waits.slice(0, 3), ["held", "session-failed", "held"]);
+  assert.ok(opened.length >= 2 && opened[0]!.isEnded && !opened[1]!.isEnded);
+  holder.kill();
+  assert.equal(await acquiring, 3n);
+  assert.equal(server.holder, opened[1]);
   await dropped.close();
+
+  // A claim that fails on a transient error (a lock wait the server cut short) is retried too.
+  const busy = new LockServer();
+  const first = busy.open();
+  first.claimFails = new SqlError("55P03");
+  let next = 0;
+  const retried = createWriterLock(async () => (next++ === 0 ? first : busy.open()), FAST);
+  assert.equal(await retried.acquire(), 1n);
+  assert.equal(first.isEnded, true, "the session whose claim failed was closed, releasing its lock");
+  await retried.close();
+});
+
+test("a failure no wait can fix rejects acquire() with its SqlError: authentication, a missing database, a missing table or column, a missing privilege", async () => {
+  for (const state of ["28P01", "28000", "3D000"]) {
+    const server = new LockServer();
+    server.openFailures.push(new SqlError(state));
+    const lock = createWriterLock(async () => server.open(), FAST);
+    await assert.rejects(lock.acquire(), (error: unknown) => error instanceof SqlError && error.sqlState === state, state);
+    assert.equal(lock.held, false);
+    await lock.close();
+  }
+  for (const state of ["42P01", "42703", "42501"]) {
+    const server = new LockServer();
+    let session: FakeLockSession | null = null;
+    const lock = createWriterLock(async () => {
+      session = server.open();
+      session.claimFails = new SqlError(state);
+      return session;
+    }, FAST);
+    await assert.rejects(lock.acquire(), (error: unknown) => error instanceof SqlError && error.sqlState === state, state);
+    assert.equal(lock.held, false);
+    assert.equal(session!.isEnded, true, `${state}: the session is closed, so its lock is released`);
+    assert.equal(server.holder, null);
+    await lock.close();
+  }
+});
+
+test("a lost lock is taken again in process: acquire() after the loss opens a new session, waits while another holds it, and claims a new epoch", async () => {
+  const server = new LockServer();
+  const opened: FakeLockSession[] = [];
+  const lock = createWriterLock(async () => {
+    const session = server.open();
+    opened.push(session);
+    return session;
+  }, FAST);
+  assert.equal(await lock.acquire(), 1n);
+  opened[0]!.kill();
+  await delay(0);
+  assert.equal(lock.held, false);
+
+  // Another process took it in between.
+  const other = createWriterLock(async () => server.open(), FAST);
+  assert.equal(await other.acquire(), 2n);
+  const waits: LockWaitCause[] = [];
+  const again = lock.acquire((_attempt, _next, cause) => waits.push(cause));
+  await waitFor(() => waits.length >= 2, "the re-take waits for the other holder");
+  assert.equal(lock.held, false);
+  assert.deepEqual([...new Set(waits)], ["held"]);
+  await other.close();
+  assert.equal(await again, 3n);
+  assert.equal(lock.held, true);
+  assert.equal(opened.length, 2, "a new session, never the ended one");
+  assert.equal(server.holder, opened[1]);
+  await lock.confirm();
+  await lock.close();
+});
+
+test("acquire() from a held lock gives it up first: the session closes, and a new one claims the next epoch; a second acquire() at once is refused", async () => {
+  const server = new LockServer();
+  const opened: FakeLockSession[] = [];
+  const lock = createWriterLock(async () => {
+    const session = server.open();
+    opened.push(session);
+    return session;
+  }, FAST);
+  assert.equal(await lock.acquire(), 1n);
+  const again = lock.acquire();
+  await assert.rejects(lock.acquire(), /runs once at a time/);
+  assert.equal(await again, 2n);
+  assert.equal(opened[0]!.isEnded, true);
+  assert.equal(server.holder, opened[1]);
+  assert.equal(lock.held, true);
+  await lock.close();
+});
+
+test("a confirmation still running on a lost session never marks the re-taken lock lost", async () => {
+  const server = new LockServer();
+  const opened: FakeLockSession[] = [];
+  const lock = createWriterLock(async () => {
+    const session = server.open();
+    opened.push(session);
+    return session;
+  }, { ...FAST, heartbeatMs: 10, confirmTimeoutMs: 150 });
+  await lock.acquire();
+  opened[0]!.holdsHangs = true;
+  await waitFor(() => opened[0]!.holdsCalls >= 1, "a heartbeat confirmation is in flight");
+  opened[0]!.kill();
+  await delay(0);
+  assert.equal(lock.held, false);
+  await lock.acquire();
+  // The first session's confirmation times out after the re-take.
+  await delay(300);
+  assert.equal(lock.held, true, "the re-taken lock is still held");
+  await lock.confirm();
+  await lock.close();
 });
 
 test("a session from open() is closed when close() ran while it was opening", async () => {

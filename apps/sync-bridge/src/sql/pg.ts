@@ -10,7 +10,7 @@
 
 import pg from "pg";
 
-import { sqlLockSession, type LockSession } from "../state/writer-lock.ts";
+import { openSqlLockSession, type LockSession } from "../state/writer-lock.ts";
 import {
   SqlError,
   sqlErrorOf,
@@ -140,12 +140,17 @@ export function createPgSqlClient(
  *   a Unix socket. Behind a provider's proxy it covers the proxy's hop only
  *   (UNVERIFIED on PlanetScale).
  * - No idle-session timeout: the session is idle between confirmations.
+ * - A 5 s lock timeout: the epoch claim waits for the checkpoint row lock of
+ *   an apply transaction still in flight (a writer that lost its lock), and a
+ *   claim cut short by the server (55P03) is retried after the backoff on a
+ *   new session, rather than a backend left waiting with the advisory lock.
  */
 const LOCK_SESSION_SETTINGS = [
   "SET tcp_keepalives_idle = 30",
   "SET tcp_keepalives_interval = 10",
   "SET tcp_keepalives_count = 3",
   "SET idle_session_timeout = 0",
+  "SET lock_timeout = 5000",
 ] as const;
 
 /** How long close() waits for the server to end the session before it gives up on the goodbye. */
@@ -168,7 +173,8 @@ async function endWithin(client: pg.Client): Promise<void> {
  * The writer lock's session: one dedicated pg.Client, never a pool
  * connection, so the advisory lock lives exactly as long as this session (a
  * pool discards the connection of a failed statement, and with it any
- * session state). It runs only the lock's own statements. `ended` settles on
+ * session state). It runs only the lock's own statements, and carries the
+ * owner marker set at open (src/state/writer-lock.ts). `ended` settles on
  * the client's 'error' or 'end' (the server ended the session, the network
  * dropped it, or close()); TCP keepalive on the client side notices a dead
  * server. Failures are SqlErrors carrying the SQLSTATE only.
@@ -193,19 +199,20 @@ export async function openPgLockSession(options: Omit<PgSqlClientOptions, "max">
   try {
     await client.connect();
     for (const statement of LOCK_SESSION_SETTINGS) await run(client, statement);
+    // Sets the session's owner marker, which every confirmation checks.
+    return await openSqlLockSession(
+      { query: (text, params) => run(client, text, params) },
+      {
+        ended,
+        close: async () => {
+          await endWithin(client);
+          markEnded();
+        },
+      },
+    );
   } catch (error) {
     markEnded();
     await endWithin(client);
     throw sqlErrorOf(error);
   }
-  return sqlLockSession(
-    { query: (text, params) => run(client, text, params) },
-    {
-      ended,
-      close: async () => {
-        await endWithin(client);
-        markEnded();
-      },
-    },
-  );
 }

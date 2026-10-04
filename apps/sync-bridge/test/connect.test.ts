@@ -67,7 +67,10 @@ class Fakes {
       end: async () => step("sql.end"),
     };
     const lock: WriterLock = {
-      acquire: async () => step("lock.acquire"),
+      acquire: async () => {
+        step("lock.acquire");
+        return 1n;
+      },
       held: false,
       confirm: async () => undefined,
       close: async () => step("lock.close"),

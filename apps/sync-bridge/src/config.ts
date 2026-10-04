@@ -30,6 +30,7 @@ export type ConfigErrorCode =
   | "PG_URL_MISSING"
   | "PG_URL_INVALID"
   | "PG_URL_SSLMODE"
+  | "PG_URL_POOLER"
   | "PG_TLS_VERIFY_DISABLED"
   | "START_NOW_REFUSED"
   | "ARCHIVE_META_INVALID"
@@ -157,6 +158,18 @@ export const OPERATOR = /^[a-z0-9._-]{1,64}$/;
 const ENVIRONMENTS: readonly string[] = ["preview", "production"];
 /** A plan digest as clear-halt prints it: 16 lowercase hex characters. */
 const PLAN_DIGEST = /^[0-9a-f]{16}$/;
+/**
+ * Known connection-pooler endpoints (#3020, #3012): PgBouncer's port 6432
+ * (PlanetScale's local and dedicated primary bouncers), a host label ending in
+ * "-pooler" (Neon's pooled endpoint) or equal to "pooler" (Supabase's shared
+ * pooler), and the *.hyperdrive.local hosts a Cloudflare Hyperdrive binding
+ * hands a Worker. A transaction pooler runs consecutive statements on
+ * different server backends, so the writer lock and its owner marker would not
+ * stay with the session that took them. Not exhaustive: the lock's own check
+ * (pg_locks on its session, plus the owner marker) is the tripwire behind it.
+ */
+const POOLER_PORT = "6432";
+const POOLER_HOST_SUFFIX = ".hyperdrive.local";
 /** Plan §6.1: an empty-oplog archive starts this long before its key's time. */
 const FALLBACK_LEAD_SECONDS = 600;
 
@@ -175,6 +188,14 @@ function normalizeHosts(authority: string, defaultPort: number | null): string[]
     normalized.push(match[1] === undefined && defaultPort !== null ? `${host}:${defaultPort}` : host);
   }
   return [...new Set(normalized)].sort();
+}
+
+/** Whether a normalised, lower-cased `host:port` is a known pooler endpoint. */
+function isPoolerEndpoint(hostPort: string): boolean {
+  const colon = hostPort.lastIndexOf(":");
+  const host = hostPort.slice(0, colon);
+  if (hostPort.slice(colon + 1) === POOLER_PORT || host.endsWith(POOLER_HOST_SUFFIX)) return true;
+  return host.split(".").some((label) => label === "pooler" || label.endsWith("-pooler"));
 }
 
 function decodeDatabase(path: string | undefined): string | null {
@@ -247,7 +268,8 @@ function parseMongoUri(raw: string | undefined): MongoTarget {
  * refactor. test/pg-url-copy.test.ts reads that file as text and fails when the
  * shared constants or the order of the shared checks differ, and ci.yml and
  * pre-push run it when either file changes. The bridge adds a single host and
- * an explicit database.
+ * an explicit database, and refuses known connection-pooler endpoints
+ * (PG_URL_POOLER), because the writer lock needs one server session.
  *
  * Only parseConfig, the CLI path, applies these rules. The real-Postgres tier
  * (test:pg) still bypasses parseConfig: test/pg/applier.pg.test.ts passes
@@ -270,6 +292,14 @@ function parsePgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget
   const hosts = normalizeHosts(match[2]!, 5432);
   if (hosts === null || hosts.length !== 1) {
     throw new ConfigError("PG_URL_INVALID", `${PG_ENV} must name exactly one host the bridge can read (value not echoed)`);
+  }
+  // The bridge's own rule, not part of the copy: the writer lock lives in one
+  // server session (src/state/writer-lock.ts).
+  if (isPoolerEndpoint(hosts[0]!)) {
+    throw new ConfigError(
+      "PG_URL_POOLER",
+      `${PG_ENV} names a connection pooler (port ${POOLER_PORT}, a pooler host or a Hyperdrive host); the writer lock needs a direct connection, port 5432 on PlanetScale (value not echoed)`,
+    );
   }
   const database = decodeDatabase(match[3]);
   if (database === null || database === "" || !DATABASE_NAME.test(database)) {
