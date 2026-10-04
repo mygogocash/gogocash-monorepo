@@ -171,9 +171,29 @@ test("a barrier row is not lag 0 while the checkpoint is behind it, and a row ol
     );
     await assert.rejects(waitForBarrier(sql, barrier(), fakeClock().options), assertBarrierError("barrier-timeout"));
 
-    // The checkpoint passes the barrier, but the row is older than it.
+    // The checkpoint passes the barrier, but the row is older than it: a
+    // barrier at ct(25) with the checkpoint at ct(30) and the row at ct(20, 3).
+    // Only the raw.docs half of the check stops lag 0 here.
     await applier.apply(groupOf(ct(30), 2, [widgetUpsert(2)]));
-    await assert.rejects(waitForBarrier(sql, barrier(ct(31)), fakeClock().options), assertBarrierError("barrier-timeout"));
+    await assert.rejects(waitForBarrier(sql, barrier(ct(25)), fakeClock().options), assertBarrierError("barrier-timeout"));
+  } finally {
+    await pg.close();
+  }
+});
+
+test("a barrier in a database the bridge did not mirror it from is not lag 0, however far the checkpoint has moved", async () => {
+  const { pg, sql, applier } = await fresh();
+  try {
+    // The barrier's group committed in DB, and a later group moved the
+    // checkpoint past it. A wait naming another database (a wrong founder
+    // configuration, or a database the bridge does not stream) must not see it.
+    await applier.apply(groupOf(AT, 1, [barrierUpsert()]));
+    await applier.apply(groupOf(ct(30), 2, [widgetUpsert(1)]));
+    assert.equal((await waitForBarrier(sql, barrier(), fakeClock().options)).lag, 0);
+    await assert.rejects(
+      waitForBarrier(sql, { ...barrier(), database: "otherdb" }, fakeClock().options),
+      assertBarrierError("barrier-timeout"),
+    );
   } finally {
     await pg.close();
   }
