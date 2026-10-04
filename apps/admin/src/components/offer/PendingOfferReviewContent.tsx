@@ -20,6 +20,7 @@ import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
 import {
   CASHBACK_ALLOWED_APPROVE_REASON,
+  CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
   cashbackAllowedAnswer,
 } from "@/lib/cashbackAllowed";
 import { CashbackAllowedChoice } from "./CashbackAllowedChoice";
@@ -421,7 +422,11 @@ export function PendingOfferReviewPage({
   cashbackAllowed?: boolean | null;
   onCashbackAllowedChange?: (next: boolean) => void;
 }) {
-  const unanswered = cashbackAllowed === null;
+  // #3112 review M1: approve saves the answer only while none is stored, so
+  // a stored Yes/No is shown read only (it is changed on the brand page).
+  const storedAnswer = cashbackAllowedAnswer(offer.cashback_allowed);
+  const answer = storedAnswer ?? cashbackAllowed;
+  const unanswered = answer === null;
   return (
     <OfferFullscreenCardShell
       afterHeader={
@@ -490,10 +495,19 @@ export function PendingOfferReviewPage({
           <div className="w-full">
             <CashbackAllowedChoice
               name={`pending-offer-cashback-allowed-${offer._id}`}
-              value={cashbackAllowed}
-              onChange={canDecide ? onCashbackAllowedChange : undefined}
+              value={answer}
+              onChange={
+                canDecide && storedAnswer === null
+                  ? onCashbackAllowedChange
+                  : undefined
+              }
               disabled={busy}
             />
+            {storedAnswer !== null ? (
+              <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                {CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE}
+              </p>
+            ) : null}
             {canDecide && unanswered ? (
               <p
                 id="pending-offer-approve-reason"

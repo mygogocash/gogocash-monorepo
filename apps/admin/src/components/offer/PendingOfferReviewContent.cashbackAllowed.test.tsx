@@ -103,4 +103,28 @@ describe("PendingOfferReviewPage partner allows cashback", () => {
     expect(screen.getByRole("radio", { name: "Yes" })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Approve only" })).toBeEnabled();
   });
+
+  // #3112 review M1: approve cannot change a stored answer (the API answers
+  // 409), so the review page shows it read only and says where to change it.
+  it.each([
+    ["Yes", true],
+    ["No", false],
+  ])(
+    "given a row already answered %s > then the choice is read only and points to the brand page",
+    (label, value) => {
+      const onApprove = vi.fn();
+      render(<Review offer={pending(value)} onApprove={onApprove} />);
+
+      expect(screen.getByRole("radio", { name: label })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "Yes" })).toBeDisabled();
+      expect(screen.getByRole("radio", { name: "No" })).toBeDisabled();
+      expect(
+        screen.getByText(
+          "Already answered. Change “Partner allows cashback” on the brand page.",
+        ),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Approve only" }));
+      expect(onApprove).toHaveBeenCalledTimes(1);
+    },
+  );
 });

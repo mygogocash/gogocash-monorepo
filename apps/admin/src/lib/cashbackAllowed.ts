@@ -12,3 +12,15 @@ export function cashbackAllowedAnswer(value: unknown): boolean | null {
 /** Why Approve is off on the review page until the question is answered. */
 export const CASHBACK_ALLOWED_APPROVE_REASON =
   "Answer “Partner allows cashback” before approving.";
+
+/** Why Create Brand refuses a discovered campaign until it is answered. */
+export const CASHBACK_ALLOWED_ATTACH_REASON =
+  "Answer “Partner allows cashback” before attaching this campaign.";
+
+/**
+ * #3112: approving or attaching can save the answer only while none is
+ * stored (the API answers 409 CASHBACK_ALLOWED_ALREADY_ANSWERED otherwise),
+ * so those screens show a stored answer read only with this note.
+ */
+export const CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE =
+  "Already answered. Change “Partner allows cashback” on the brand page.";
