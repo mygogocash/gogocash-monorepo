@@ -105,18 +105,28 @@ older than 7 days.
      parent rows it says the load copied, the archive documents the verify
      reads again, the parent table's `count(*)` at verify start (before the
      first document is read), and the parent table's `count(*)` read again
-     after the last check. The last one proves that nothing wrote to the
-     target while the verify ran. A difference fails as `load-report`,
-     `load-rows`, `target-start` or `target-end`. With
-     `--frozen-counts <file>`, a value-free `{"<db>.<collection>": count}`
-     (for example rehearsal 3's restored mongod, counted with mongosh), each
-     loaded namespace must also match the file, and a namespace the file
-     names that nothing was loaded from must match the archive's own
-     documents in it; a difference fails as `frozen-file`. A file that is not
-     such an object is refused with exit 2. The countDocuments cross-check on
-     a restored mongod belongs to the census mongod slice (#3029), and the
-     rehearsal workflow does not change. The report carries the compared
-     namespaces and documents in `frozen`.
+     after the last check. The last one proves that no loaded namespace's
+     parent-table row count changed while the verify ran. It does not see an
+     UPDATE, a delete balanced by an insert, or a write to any other table (a
+     child table, a table of a namespace nothing was loaded from, the
+     link-owner table or the anomaly register). A difference fails as
+     `load-report`, `load-rows`, `target-start` or `target-end`. With
+     `--frozen-counts <file>`, a value-free `{"<db>.<collection>": count}` of
+     the archive's raw documents, each loaded namespace must also match the
+     file, and a namespace the file names that nothing was loaded from must
+     match the archive's own documents in it; a difference fails as
+     `frozen-file`. Count a mongod restored from the same archive **without**
+     `--oplogReplay` (for example with mongosh in rehearsal 3's image); when
+     the archive's oplog is empty, either restore gives the same counts. A
+     restore with `--oplogReplay`, which is what `migration-census.yml`
+     makes, holds the state at the dump's end, while the load writes the
+     archive's raw documents and the stream replays the dump-window oplog
+     later ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)). So any
+     namespace written during the dump fails `frozen-file` against such a
+     file. A file that is not such an object is refused with exit 2. The
+     countDocuments cross-check on a restored mongod belongs to the census
+     mongod slice (#3029), and the rehearsal workflow does not change. The
+     report carries the compared namespaces and documents in `frozen`.
    - **media** (non-gating): the media-reference report, in which dangling
      references must not increase (founder decision on #3022, 2026-10-04).
      It covers the stored-media fields of the api's

@@ -10,9 +10,19 @@
 //   - the parent table's count(*) at verify start, read once the prelude has
 //     named the tables and before the first document;
 //   - the parent table's count(*) read again after the last verify check, so
-//     a row written to the target while the verify ran fails the check;
-//   - with --frozen-counts, the file's count: a value-free {ns: count}, for
-//     example rehearsal 3's restored mongod counted with mongosh.
+//     a parent row inserted or deleted while the verify ran fails the check.
+//     That proves only that no loaded namespace's parent-table row count
+//     changed: an UPDATE, a delete balanced by an insert, and a write to any
+//     other table (a child table, a table of a namespace nothing was loaded
+//     from, the link-owner table, the anomaly register) are not seen;
+//   - with --frozen-counts, the file's count: a value-free {ns: count} of
+//     the archive's raw documents, for example rehearsal 3's mongod restored
+//     from the same archive WITHOUT --oplogReplay, counted with mongosh. A
+//     restore with --oplogReplay (migration-census.yml makes one) holds the
+//     state at the dump's end, while the load writes the raw documents and
+//     the stream replays the dump-window oplog later (section 6.1), so any
+//     namespace written during the dump fails `frozen-file` against it. A
+//     restore of an archive whose oplog is empty is the same either way.
 // The restored-mongod countDocuments cross-check belongs to the census
 // mongod slice (#3029), as decided for I6, and the rehearsal workflow does
 // not change. A census.json is not compared: it records no archive identity
