@@ -1017,8 +1017,13 @@ case of the plan's
 (capture and apply, reverse mirror, fidelity, ops, model test) to the tests
 that prove it, or marks it `pending` or `n/a` with a reason. A test is named
 by the (file, name) pair `node:test` reports for it, and only tests of the
-rs0, Postgres and e2e tiers count: those run on the real engines. A unit-tier
-test proves the logic, so it is named in a pending reason, never as coverage.
+conformance workflow's tiers (rs0, Postgres and e2e) count. In that workflow
+an rs0 test proves the Mongo side on mongod 8.0.28, and its Postgres side
+runs on PGlite unless the test takes `SYNC_BRIDGE_TEST_PG_URL`: the soak
+does, so the model case runs on postgres:17, while the fidelity corpus's
+`raw.docs` and typed checks run on PGlite. Postgres-tier tests run on
+postgres:17 and e2e tests on both. A unit-tier test proves the logic, so it
+is named in a pending reason, never as coverage.
 When only part of a case is proven, the case has several entries, each
 saying which part: the A1 primary failover's direct-connection half is
 covered, and its PgBouncer half is pending spike S1.
