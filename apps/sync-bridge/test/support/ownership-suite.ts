@@ -502,6 +502,28 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.deepEqual(await outboxOf(sql), []);
   });
 
+  withDb("a Mongo null on a PG-owned field never reaches _null_present, on a stored row or a new one", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
+    await setOwner(sql, "status", "pg");
+    await sql.query(`UPDATE ${CART} SET status = 'pg-native' WHERE id = $1::text`, [ID_A]);
+    await clearOutbox(sql);
+
+    // The image's _null_present lists status (a lagging mirror, or a stray
+    // write): written, it would sit beside Postgres's value (the D1
+    // invariant) and enqueue the PG-owned group.
+    await applier.apply(groupOf(ct(20), 2, [cartUpsert(ID_A, { status: null, currency: "USD" })]));
+    const row = await cartOf(sql, ID_A);
+    assert.equal(row?.status, "pg-native");
+    assert.equal(row?.currency, "USD");
+    assert.ok(!row?.nulls.includes("status"), "the image's null for a PG-owned field is not written");
+    assert.deepEqual(await outboxOf(sql), []);
+
+    await applier.apply(groupOf(ct(30), 3, [cartUpsert(ID_B, { status: null })]));
+    assert.ok(!(await cartOf(sql, ID_B))?.nulls.includes("status"), "nor on a document Postgres does not hold");
+    assert.deepEqual(await outboxOf(sql), []);
+  });
+
   withDb("a whole-namespace flip writes no typed row and leaves raw.docs as it was", async (sql, spec) => {
     const { sink, events } = memorySink();
     const applier = owned(sql, spec, { sink });
