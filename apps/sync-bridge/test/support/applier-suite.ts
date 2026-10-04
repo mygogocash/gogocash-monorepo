@@ -37,7 +37,7 @@ import {
   createTransformRegistry,
   type TransformRegistry,
 } from "../../src/apply/transform-registry.ts";
-import type { SqlClient, SqlQueryable } from "../../src/sql/client.ts";
+import { SqlError, type SqlClient, type SqlQueryable } from "../../src/sql/client.ts";
 import {
   applySyncSchema,
   createCheckpointStore,
@@ -332,6 +332,62 @@ async function count(sql: SqlQueryable, table: string): Promise<number> {
 
 const sha256 = (value: Uint8Array) => bytes(createHash("sha256").update(value).digest());
 
+async function streamCountsOf(sql: SqlQueryable) {
+  const { rows } = await sql.query<Record<string, unknown>>(
+    "SELECT ns, op, events FROM sync.stream_counts ORDER BY ns, op",
+  );
+  return rows.map((row) => [row.ns as string, row.op as string, row.events as bigint] as const);
+}
+
+/** Everything a group writes, so a re-applied group can be shown to have written nothing. */
+async function appliedStateOf(sql: SqlQueryable) {
+  return {
+    raw: await rawDocsOf(sql),
+    rows: await siweRowsOf(sql),
+    checkpoint: await checkpointOf(sql),
+    history: await historyOf(sql),
+    counts: await streamCountsOf(sql),
+    unmapped: await count(sql, "sync.unmapped_events"),
+    deletes: await count(sql, "sync.delete_log"),
+  };
+}
+
+/**
+ * A SqlClient whose next transaction commits and then fails as a dropped
+ * connection does: the commit landed, the acknowledgement was lost.
+ */
+function ackLostOnce(inner: SqlClient): SqlClient {
+  let armed = true;
+  return {
+    query: (text, params) => inner.query(text, params),
+    async transaction(fn) {
+      const result = await inner.transaction(fn);
+      if (armed) {
+        armed = false;
+        throw new SqlError(null);
+      }
+      return result;
+    },
+  };
+}
+
+/** A SqlClient whose next transaction fails before COMMIT as a dropped connection does: nothing landed. */
+function droppedBeforeCommitOnce(inner: SqlClient): SqlClient {
+  let armed = true;
+  return {
+    query: (text, params) => inner.query(text, params),
+    transaction: (fn) =>
+      inner.transaction(async (tx) => {
+        const result = await fn(tx);
+        if (armed) {
+          armed = false;
+          throw new SqlError(null);
+        }
+        return result;
+      }),
+  };
+}
+
 /** One statement a recorded transaction ran, with the rows it returned. */
 interface Recorded {
   readonly text: string;
@@ -387,6 +443,18 @@ export const KILL_GROUP_2 = groupOf(
   2,
   [upsertOf(NS, ID_A, siweDoc(ID_A, "nonce-a2")), upsertOf(NS, ID_B, siweDoc(ID_B, "nonce-b1"))],
   [{ operationType: "create", ns: "gogocash.brand_new" }],
+);
+
+/** KILL_GROUP_2 with its stream counts: what a re-applied group must not add twice. */
+const COUNTED_GROUP_2 = groupOf(
+  ct(20),
+  2,
+  KILL_GROUP_2.results,
+  KILL_GROUP_2.expanded,
+  [
+    { ns: NS, op: "insert", events: 1 },
+    { ns: NS, op: "update", events: 2 },
+  ],
 );
 
 /** Group 1's state only: none of group 2's rows, raw docs, token or history. */
@@ -548,17 +616,27 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
   });
 
   withDb("a clusterTime that regresses on a document halts and keeps the checkpoint", async (sql) => {
+    // An older group halts on its place in the stream first (group-regressed),
+    // so this guard is for a raw.docs row ahead of the stream, written
+    // outside it: here the row is moved past the next group by hand.
     const applier = applierFor(sql);
     await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n10"))]));
+    await sql.query("UPDATE raw.docs SET cluster_time = $1::bigint WHERE ns = $2::text AND id = $3::bytea", [
+      tsToInt64(ct(30)),
+      NS,
+      keyOf(ID_A),
+    ]);
     await assert.rejects(
-      applier.apply(groupOf(ct(9), 2, [upsertOf(NS, ID_A, siweDoc(ID_A, "n9"))])),
+      applier.apply(groupOf(ct(20), 2, [upsertOf(NS, ID_A, siweDoc(ID_A, "n20"))])),
       isHalt("src-ts-regressed", NS),
     );
     assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
     assert.equal((await historyOf(sql)).length, 1);
     assert.equal((await siweRowsOf(sql))[0]!.nonce, "n10");
-    // The same clusterTime again (a group re-applied after an unknown commit outcome) applies.
-    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "n10"))]));
+    // An equal clusterTime on the document is not a regression: another
+    // group at that clusterTime applies.
+    await applier.apply(groupOf(ct(30), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "n30"))]));
+    assert.equal((await siweRowsOf(sql))[0]!.nonce, "n30");
   });
 
   withDb("a TransformError rolls the whole group back", async (sql) => {
@@ -1013,6 +1091,110 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     assert.equal(rows[0]!.ok, true);
   });
 
+  withDb("the same group applied twice is a no-op: stream_counts, unmapped_events and history stay exactly-once", async (sql) => {
+    const applier = applierFor(sql);
+    await applier.apply(KILL_GROUP_1);
+    const first = await applier.apply(COUNTED_GROUP_2);
+    const once = await appliedStateOf(sql);
+    assert.deepEqual(once.counts, [
+      [NS, "insert", 1n],
+      [NS, "update", 2n],
+    ]);
+    assert.equal(once.unmapped, 1);
+    assert.equal(once.history.length, 2);
+
+    // Delivered again (a retry after an unknown commit outcome, or a stream
+    // that re-delivers the last group): its token is the committed one.
+    const again = await applier.apply(COUNTED_GROUP_2);
+    assert.deepEqual(
+      { seq: again.seq, upserts: again.upserts, deletes: again.deletes, excluded: again.excluded, rebuilt: again.rebuilt },
+      { seq: first.seq, upserts: 0, deletes: 0, excluded: 0, rebuilt: [] },
+    );
+    assert.deepEqual(await appliedStateOf(sql), once);
+  });
+
+  withDb("a group older than the last committed one halts group-regressed and writes nothing", async (sql) => {
+    const applier = applierFor(sql);
+    await applier.apply(groupOf(ct(20), 2, [upsertOf(NS, ID_A, siweDoc(ID_A, "newer"))], [], [{ ns: NS, op: "insert", events: 1 }]));
+    const before = await appliedStateOf(sql);
+    // It touches a document the newer group did not, so no per-document
+    // guard can catch it: only the group's place in the stream can.
+    await assert.rejects(
+      applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_B, siweDoc(ID_B, "older"))], [], [{ ns: NS, op: "insert", events: 1 }])),
+      (error: unknown) => {
+        isHalt("group-regressed", null)(error);
+        assert.equal((error as HaltError).message, "group-regressed");
+        return true;
+      },
+    );
+    assert.deepEqual(await appliedStateOf(sql), before);
+  });
+
+  withDb("a rewound checkpoint: the older groups re-delivered after it halt, the last group is a no-op", async (sql) => {
+    const applier = applierFor(sql);
+    const g1 = groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "g1"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const g2 = groupOf(ct(20), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "g2"))], [], [{ ns: NS, op: "insert", events: 1 }]);
+    const g3 = groupOf(ct(30), 3, [upsertOf(NS, ID_A, siweDoc(ID_A, "g3"))], [], [{ ns: NS, op: "update", events: 1 }]);
+    for (const group of [g1, g2, g3]) await applier.apply(group);
+    // The stored token moved back to g1's history row; a stream resumed from
+    // it delivers g2 and g3 again.
+    await sql.query("UPDATE sync.checkpoint SET resume_token = $1::bytea WHERE id = 1", [tokenOf(1)]);
+    const before = await appliedStateOf(sql);
+    await assert.rejects(applier.apply(g2), isHalt("group-regressed", null));
+    assert.deepEqual(await appliedStateOf(sql), before);
+    // g3 is the last committed group (its token is history's last), so it is
+    // the same group again, not a new one at an equal clusterTime.
+    await applier.apply(g3);
+    assert.deepEqual(await appliedStateOf(sql), before);
+  });
+
+  withDb("distinct groups that share a clusterTime both apply", async (sql) => {
+    // The grouper lets two groups close at one clusterTime (an expanded event
+    // is a group of its own), so an equal clusterTime with another token is
+    // a new group, never a duplicate.
+    const applier = applierFor(sql);
+    await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "a"))], [], [{ ns: NS, op: "insert", events: 1 }]));
+    await applier.apply(groupOf(ct(10), 2, [], [{ operationType: "createIndexes", ns: NS }]));
+    await applier.apply(groupOf(ct(10), 3, [upsertOf(NS, ID_B, siweDoc(ID_B, "b"))], [], [{ ns: NS, op: "insert", events: 1 }]));
+    assert.deepEqual(
+      (await historyOf(sql)).map((row) => [row.ct, row.token]),
+      [1, 2, 3].map((n) => [tsToInt64(ct(10)), tokenOf(n)]),
+    );
+    assert.deepEqual(await streamCountsOf(sql), [[NS, "insert", 2n]]);
+    assert.equal(await count(sql, "sync.unmapped_events"), 1);
+    assert.equal((await rawDocsOf(sql)).length, 2);
+  });
+
+  withDb("an ambiguous COMMIT that landed: the retry of the same group is a no-op, so it counts exactly once", async (sql) => {
+    await applierFor(sql).apply(KILL_GROUP_1);
+    await assert.rejects(applierFor(ackLostOnce(sql)).apply(COUNTED_GROUP_2), (error: unknown) => {
+      isHalt("sql-error", null)(error);
+      assert.equal((error as HaltError).sqlState, null);
+      return true;
+    });
+    // The commit landed even though the applier reported a failure.
+    await assertGroupTwoOnce(sql);
+    const landed = await appliedStateOf(sql);
+    await applierFor(sql).apply(COUNTED_GROUP_2);
+    assert.deepEqual(await appliedStateOf(sql), landed);
+    assert.deepEqual(landed.counts, [
+      [NS, "insert", 1n],
+      [NS, "update", 2n],
+    ]);
+  });
+
+  withDb("an ambiguous COMMIT that never landed: the retry applies the group exactly once", async (sql) => {
+    await applierFor(sql).apply(KILL_GROUP_1);
+    await assert.rejects(applierFor(droppedBeforeCommitOnce(sql)).apply(COUNTED_GROUP_2), isHalt("sql-error", null));
+    await assertOnlyGroupOne(sql);
+    await applierFor(sql).apply(COUNTED_GROUP_2);
+    await assertGroupTwoOnce(sql);
+    assert.deepEqual(await streamCountsOf(sql), [
+      [NS, "insert", 1n],
+      [NS, "update", 2n],
+    ]);
+  });
+
   withDb("errors carry no value: message, stack and sqlState stay clean", async (sql) => {
     const SENTINEL = "SENTINEL-7f3a-value-do-not-print";
     const ID_S = "5e5e5e5e5e5e5e5e5e5e5e5e";
@@ -1037,7 +1219,7 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     );
     assert.equal(failures[0]!.code, "sql-error");
     assert.equal(failures[0]!.sqlState, "23505");
-    // A cell with no column, a regressed clusterTime and a TransformError.
+    // A cell with no column, a regressed group and a TransformError.
     await capture(
       applier.apply(groupOf(ct(12), 3, [upsertOf(NS, ID_T, misorderedDoc(ID_T, SENTINEL))])),
     );
@@ -1053,7 +1235,7 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     );
     assert.deepEqual(
       failures.map((error) => error.code),
-      ["sql-error", "column-not-in-ddl", "src-ts-regressed", "id-missing"],
+      ["sql-error", "column-not-in-ddl", "group-regressed", "id-missing"],
     );
     for (const error of failures) {
       for (const text of [
@@ -1067,7 +1249,9 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
         assert.ok(!text.includes(ID_S) && !text.includes(ID_T), `${error.code} leaks the id`);
       }
       assert.equal(error.cause, undefined);
-      assert.equal(error.message, `${error.code} ${NS}`);
+      // group-regressed names no namespace: the group's place failed, not a document.
+      assert.equal(error.message, error.ns === null ? error.code : `${error.code} ${NS}`);
+      assert.equal(error.ns, error.code === "group-regressed" ? null : NS);
     }
     assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
   });

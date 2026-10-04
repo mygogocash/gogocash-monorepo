@@ -147,6 +147,25 @@ server configuration): `NOT_A_REPLICA_SET`, `SERVER_VERSION_UNSUPPORTED`,
 both windows but under the 24 h margin on either passes with a `margin-low`
 page.
 
+Ordering halt codes. Each group's transaction first reads the checkpoint row
+(under its lock) and the last `checkpoint_history` row (#3018):
+
+- a group whose resume token is the stored checkpoint token, or the last
+  history row's token, committed already (a retry after a COMMIT whose
+  outcome was unknown, or a stream that delivered it again). It is a no-op:
+  no row, `raw.docs`, `stream_counts`, `unmapped_events` or history row is
+  written a second time, and the apply reports the committed `seq`;
+- `group-regressed`: the group's clusterTime is below the last committed
+  group's, so the stream is behind the checkpoint (a rewound or replaced
+  token). It halts instead of replaying, even when the group touches no
+  document a newer group touched;
+- an equal clusterTime with another token is a new group and applies: the
+  grouper closes distinct groups at one clusterTime (an expanded event is a
+  group of its own);
+- `src-ts-regressed`: a document's `raw.docs` row is newer than the group,
+  which only a row written outside the stream can be once the group passed
+  the check above.
+
 Delta-rebuild halt codes (see [Missing post-images](#missing-post-images)):
 `image-missing` (no update description to rebuild from),
 `image-rebuild-base-missing`, `image-rebuild-disposed`,

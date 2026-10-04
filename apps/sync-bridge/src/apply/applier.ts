@@ -3,16 +3,20 @@
 // A group is one source transaction (or one clusterTime) already folded per
 // document by foldTransaction. It is applied in ONE Postgres transaction:
 //   1. the WAL insert position before any write (checkpoint_history.lsn_before);
-//   2. per document: the clusterTime regression guard on raw.docs, then the
+//   2. the group's place in the stream, read under the checkpoint row's lock
+//      (#3018): the last committed group again is a no-op that writes
+//      nothing, and a group older than the last committed one halts
+//      (group-regressed) rather than replay;
+//   3. per document: the clusterTime regression guard on raw.docs, then the
 //      disposed post-image into raw.docs and its typed rows, or the delete
 //      and its delete_log entry. A missing post-image is rebuilt from its
 //      base and update descriptions (./delta-rebuild.ts), checked byte for
 //      byte against the source's document at the group's clusterTime
 //      (../capture/image-read.ts), written with _image_source 'delta' and
 //      recorded in sync.image_rebuilds;
-//   3. the group's other expanded events as metadata rows;
-//   4. the group's stream counts into sync.stream_counts;
-//   5. the resume token into sync.checkpoint, refused unless STREAMING, and
+//   4. the group's other expanded events as metadata rows;
+//   5. the group's stream counts into sync.stream_counts;
+//   6. the resume token into sync.checkpoint, refused unless STREAMING, and
 //      one checkpoint_history row.
 // Any failure rolls the whole group back and surfaces as a HaltError: there
 // is no per-row skip, and a halt never moves the checkpoint.
@@ -97,6 +101,62 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && Buffer.compare(a, b) === 0;
 }
 
+/**
+ * Where a group stands against the last committed one (#3018), read under the
+ * checkpoint row's lock, so no other writer can move it until this
+ * transaction ends:
+ *
+ * - `duplicate`: its resume token is the stored checkpoint token or the last
+ *   checkpoint_history row's token (normally the same bytes). The group
+ *   committed already: a retry after a COMMIT whose outcome was unknown, or a
+ *   stream that delivered it again. Applying it again would add its
+ *   stream_counts, unmapped_events and history row a second time.
+ * - a HaltError `group-regressed`: its clusterTime is below the last
+ *   committed group's, so the stream is behind the checkpoint (a rewound or
+ *   replaced token). It is never replayed silently, even when it touches no
+ *   document a newer group touched.
+ * - `new`: anything else. An equal clusterTime with another token is a new
+ *   group: the grouper closes distinct groups at one clusterTime (an expanded
+ *   event is a group of its own), so equality alone proves nothing.
+ *
+ * A store that is not STREAMING refuses here, before any write, as the
+ * checkpoint UPDATE would refuse after them.
+ */
+async function placeOf(
+  tx: SqlQueryable,
+  token: Uint8Array,
+  clusterTime: bigint,
+): Promise<{ readonly kind: "new" } | { readonly kind: "duplicate"; readonly seq: bigint }> {
+  const { rows } = await tx.query<{
+    state: string;
+    resume_token: Uint8Array | null;
+    last_seq: bigint | null;
+    last_ct: bigint | null;
+    last_token: Uint8Array | null;
+  }>(
+    `SELECT c.state, c.resume_token, c.last_seq,
+            h.group_max_cluster_time AS last_ct, h.resume_token AS last_token
+     FROM sync.checkpoint c
+     LEFT JOIN LATERAL (
+       SELECT group_max_cluster_time, resume_token FROM sync.checkpoint_history
+       ORDER BY seq DESC LIMIT 1
+     ) h ON true
+     WHERE c.id = 1
+     FOR UPDATE OF c`,
+  );
+  const row = rows[0];
+  if (row === undefined) throw new HaltError("checkpoint-missing", null);
+  if (row.state !== "STREAMING") throw new HaltError("checkpoint-not-streaming", null);
+  const stored = row.resume_token;
+  const last = row.last_token;
+  if ((stored !== null && sameBytes(stored, token)) || (last !== null && sameBytes(last, token))) {
+    if (row.last_seq === null) throw new HaltError("checkpoint-missing", null);
+    return { kind: "duplicate", seq: row.last_seq };
+  }
+  if (row.last_ct !== null && clusterTime < row.last_ct) throw new HaltError("group-regressed", null);
+  return { kind: "new" };
+}
+
 export function createApplier(deps: {
   readonly sql: SqlClient;
   readonly registry: TransformRegistry;
@@ -154,9 +214,10 @@ export function createApplier(deps: {
     if (rebuild === undefined || rebuild === null) throw new HaltError("image-missing", ns);
     let base = rebuild.base;
     if (base === null) {
-      // A row at this group's own clusterTime is this group's image, written
-      // by an earlier apply of the same group: applying the deltas to it
-      // again would apply them twice.
+      // A row at this group's own clusterTime may already hold this
+      // clusterTime's changes (another group at the same clusterTime, or a
+      // row written outside the stream): applying the deltas to it could
+      // apply them twice, so it is never a base.
       if (stored === undefined || stored.clusterTime === clusterTime) {
         throw new HaltError("image-rebuild-base-missing", ns);
       }
@@ -214,8 +275,9 @@ export function createApplier(deps: {
       [ns, documentKey],
     );
     const seen = prior.rows[0]?.cluster_time;
-    // An equal clusterTime is the same group again (a commit whose outcome
-    // was unknown); only an older one is a regression.
+    // An equal clusterTime is another group at the same clusterTime (the same
+    // group again never gets here: placeOf makes it a no-op); only an older
+    // one is a regression.
     if (seen !== undefined && seen > clusterTime) {
       throw new HaltError("src-ts-regressed", ns);
     }
@@ -278,6 +340,11 @@ export function createApplier(deps: {
             "SELECT pg_current_wal_insert_lsn()::text AS lsn",
           );
           const lsn = before.rows[0]!.lsn;
+
+          const place = await placeOf(tx, token, clusterTime);
+          if (place.kind === "duplicate") {
+            return { seq: place.seq, upserts: 0, deletes: 0, excluded: 0, rebuilt: [] };
+          }
 
           const counts = { upsert: 0, delete: 0, excluded: 0 };
           const rebuilt = new Set<string>();
