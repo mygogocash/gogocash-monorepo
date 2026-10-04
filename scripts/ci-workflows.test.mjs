@@ -3366,6 +3366,9 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   // The rs0, Postgres-engine and e2e tiers need Docker; they run only in
   // sync-bridge-conformance.yml, never in the lean ci.yml.
   assert.doesNotMatch(ci, /test:(?:rs0|pg|e2e) -w @gogocash\/sync-bridge/);
+  // The kill-and-resume soak (#3020 S5) is a manual command: its short form
+  // runs inside the rs0 tier, and the 1 h run is an explicit opt-in.
+  assert.doesNotMatch(ci, /\brun soak\b/);
   const gate = jobBlock(read(CI), 'ci-gate');
   assert.ok(gateDependencies(gate).includes('sync-bridge'), 'ci-gate must require the sync-bridge job');
   assert.ok(gateResultReferences(gate).includes('sync-bridge'), 'ci-gate must inspect the sync-bridge job result');
@@ -3397,16 +3400,19 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
     /^if \[ "\$SYNC_BRIDGE" = 1 \]; then\n\s+run '[^'\n]+'\s+npm run typecheck -w @gogocash\/sync-bridge\n\s+run '[^'\n]+'\s+npm run test -w @gogocash\/sync-bridge\nfi$/m,
   );
   assert.doesNotMatch(hook, /test:(?:rs0|pg|e2e) -w @gogocash\/sync-bridge/);
+  assert.doesNotMatch(hook, /\brun soak\b/, 'pre-push must never run the soak');
 
   // knip enters at the two binaries (the bridge and its evidence export) and
-  // the tests. kill-child.ts and stage-child.ts are spawned as child
-  // processes, never imported, so each is an entry of its own.
+  // the tests. The soak command is run directly, and kill-child.ts and
+  // stage-child.ts are spawned as child processes, never imported, so each is
+  // an entry of its own.
   const knip = JSON.parse(read('knip.json'));
   assert.deepEqual(knip.workspaces['apps/sync-bridge'], {
     entry: [
       'bin/export-evidence.ts',
       'bin/sync-bridge.ts',
       'test/**/*.test.ts',
+      'test/soak/kill-resume-soak.ts',
       'test/support/kill-child.ts',
       'test/support/stage-child.ts',
     ],
@@ -3419,6 +3425,8 @@ test('ci.yml, pre-push and knip gate the sync-bridge workspace (#3020)', () => {
   const manifest = JSON.parse(read('apps/sync-bridge/package.json'));
   assert.equal(manifest.scripts.test, 'node --test test/*.test.ts');
   assert.equal(manifest.scripts['test:e2e'], 'node --test --test-concurrency=1 test/e2e/*.e2e.test.ts');
+  assert.equal(manifest.scripts.soak, 'node test/soak/kill-resume-soak.ts');
+  assert.doesNotMatch(read(SYNC_BRIDGE_CONFORMANCE), /\brun soak\b/, 'the conformance workflow never runs the soak command');
 });
 
 test('pg is allowed only in migration workspaces (decision 17)', () => {

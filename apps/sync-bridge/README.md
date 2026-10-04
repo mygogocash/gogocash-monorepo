@@ -460,6 +460,46 @@ delivered twice, and a checkpoint rewound to an older history row.
 rolled back and crash recovery skips cached values, so the oracle checks
 order and tokens, not contiguous numbers.
 
+### Soak
+
+The kill-and-resume soak (#3020 S5, done-when "a 1 h kill-and-resume is
+proven on rs0") reuses the e2e stage child and oracle
+(`test/soak/soak.ts`). A seeded synthetic workload writes continuously
+(`test/soak/workload.ts`: inserts, unordered batches, `$set`, `$unset`,
+`$inc` and `$push` updates, replaces, deletes, small `updateMany` bursts and
+2-5-op transactions, on a collection with images, one without, the
+siwenonces contract and an excluded collection), while one bridge process is
+SIGKILLed from outside at seeded random times and restarted at once. At the
+end the writes stop, an end marker is written, the bridge is killed a last
+time, and a fresh one must catch up to the marker and exit 0. The verdict
+(`test/soak/plan.ts`) is PASS only with 0 diffs (byte for byte, and under
+`equivalentV1`), nothing missing or extra, matching typed rows, the oracle's
+history and count checks, at least one delta rebuild, the store `STREAMING`,
+no halt or re-seed exit, a restart after every kill, at least the planned
+minimum of kills (`floor(duration / kill-max)`), and no failed write. The
+report is value-free (an allowlist of keys; codes, counts and namespace
+names only) and is written with mode `0600`.
+
+A 40 s soak and a tampered-row negative run in the rs0 tier
+(`test/rs0/soak.rs0.test.ts`). The command is short by default and is never
+part of pre-push, `ci.yml` or the conformance workflow:
+
+```bash
+# A few minutes (defaults: --duration 180 --kill-min-s 10 --kill-max-s 40 --rate 20).
+SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
+  npm run soak -w @gogocash/sync-bridge -- --seed 1
+
+# The 1 h done-when run: a kill every 1 to 12 minutes (at least 5).
+SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
+  npm run soak -w @gogocash/sync-bridge -- --duration 3600 --seed <n> \
+  --kill-min-s 60 --kill-max-s 720 --out "$TMPDIR/soak-3020.json"
+```
+
+The store is a file-backed PGlite under the temp directory, or a fresh
+database on `SYNC_BRIDGE_TEST_PG_URL` (a loopback Postgres, never argv) for
+the real-engine variant. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
+result (verdict, kills, diffs) is recorded on #3020.
+
 ### Conformance workflow
 
 [`.depot/workflows/sync-bridge-conformance.yml`](../../.depot/workflows/sync-bridge-conformance.yml)
@@ -485,7 +525,8 @@ on 2026-10-03.
 ## Out of scope
 
 - The Dockerfile and `railway.json` service packaging.
-- The 1 h kill-and-resume soak.
+- The recorded 1 h kill-and-resume soak PASS: the harness and the command
+  are under [Soak](#soak); the run itself is a main-thread step for #3020.
 - The oplog window metric and the 5-minute check of every namespace's image
   option.
 - A procedure that resolves unmapped events: every row of

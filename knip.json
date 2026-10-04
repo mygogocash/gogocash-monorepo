@@ -176,7 +176,7 @@
         "bin/export-evidence.ts",
         "bin/sync-bridge.ts",
         "test/**/*.test.ts",
-        "test/support/kill-child.ts", "test/support/stage-child.ts"
+        "test/soak/kill-resume-soak.ts", "test/support/kill-child.ts", "test/support/stage-child.ts"
       ],
       "project": [
         "bin/**/*.ts",
