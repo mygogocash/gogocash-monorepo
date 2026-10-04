@@ -491,12 +491,13 @@ test("railway.json runs one replica that never sleeps and restarts on failure on
   }
 });
 
-test("numReplicas 1 is not documented as a single-writer guarantee, and the single-writer lock stays a #3012 deploy blocker", () => {
+test("numReplicas 1 is not documented as a single-writer guarantee; the README and the Dockerfile header describe the writer lock and epoch that are", () => {
   // Railway can run the old and the new deployment at the same time during a
   // deploy, and the old one ignores SIGTERM until it is SIGKILLed. The bridge
-  // takes no advisory lock and its checkpoint update compares no token, so
-  // nothing in the image stops two appliers. The README and the Dockerfile
-  // header must say so, and keep the guarantee as a deploy blocker.
+  // takes a session-level advisory lock and claims a writer epoch with it
+  // (#3020, #3012), so the README and the Dockerfile header must say that,
+  // and must no longer call the guarantee a deploy blocker or say the bridge
+  // takes no lock.
   const flat = (text: string) => text.replace(/\s+/g, " ");
   const readme = flat(read("apps/sync-bridge/README.md"));
   const header = flat(
@@ -508,8 +509,10 @@ test("numReplicas 1 is not documented as a single-writer guarantee, and the sing
   );
   for (const [name, text] of [["README.md", readme], ["Dockerfile header", header]] as const) {
     assert.doesNotMatch(text, /because there is one ordered applier/i, `${name} must not claim one replica guarantees one applier`);
-    for (const required of ["numReplicas", "does not prevent", "pg_try_advisory_lock", "#3012 deploy blocker"]) {
+    for (const required of ["numReplicas", "does not prevent", "pg_try_advisory_lock", "writer epoch", "Single writer"]) {
       assert.ok(text.includes(required), `${name} must state ${required}`);
     }
+    assert.doesNotMatch(text, /deploy blocker/i, `${name} must not call the single-writer guarantee a deploy blocker any more`);
+    assert.doesNotMatch(text, /takes no advisory lock/i, `${name} must not say the bridge takes no lock`);
   }
 });

@@ -25,11 +25,13 @@
 # One writer: railway.json sets numReplicas 1, which does not prevent two
 # bridge processes from running at once. A Railway deploy can run the new
 # deployment while the old one is still up, and the old one ignores SIGTERM
-# until it is SIGKILLed. The bridge takes no advisory lock, and its checkpoint
-# update matches id = 1 AND state = 'STREAMING', not the token it resumed
-# from, so nothing here stops two appliers. A single-writer guarantee (a
-# session-level pg_try_advisory_lock held for the process lifetime, or a
-# checkpoint compare-and-set) is a #3012 deploy blocker; see the README.
+# until it is SIGKILLed. The bridge handles that itself: `run` takes a
+# session-level pg_try_advisory_lock on its own connection and, with it,
+# claims a writer epoch; a group commits only while its process's epoch is
+# current and on top of the token it last saw. So the new deployment waits,
+# and once it has claimed the lock the old one cannot commit. A lock
+# connection a failover ends is taken again in process, not by a restart.
+# See "Single writer" in the README.
 #
 # The connection strings and the optional paging and dead-man URLs come from
 # the service environment only; no ARG or ENV here names one.

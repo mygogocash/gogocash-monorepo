@@ -13,6 +13,10 @@
 // --redeliver applies every closed group twice; the second apply must be a
 // no-op that reports the same checkpoint_history seq (exit 15 otherwise).
 //
+// The writer lock is the production one: on Postgres its own dedicated
+// session (a SIGKILL ends it, so the restarted child takes the lock as soon
+// as the server notices), on PGlite the database's one session.
+//
 // Targets come from the environment, never argv:
 //   SYNC_BRIDGE_E2E_MONGO_URI     a loopback replica set URI naming the test database
 //   SYNC_BRIDGE_E2E_PGLITE_DIR    a file-backed PGlite directory, or
@@ -45,9 +49,10 @@ import { openChangeStream, type StreamBatch } from "../../src/capture/stream.ts"
 import { connectPorts } from "../../src/connect.ts";
 import { main, type Ports } from "../../src/main.ts";
 import type { SqlClient } from "../../src/sql/client.ts";
-import { createPgSqlClient } from "../../src/sql/pg.ts";
+import { createPgSqlClient, openPgLockSession } from "../../src/sql/pg.ts";
+import { createWriterLock, type WriterLock } from "../../src/state/writer-lock.ts";
 import { testRegistry } from "./applier-suite.ts";
-import { pgliteSqlClient } from "./pglite.ts";
+import { pgliteSqlClient, pgliteWriterLock } from "./pglite.ts";
 import { Cuts, KILL_MISSED, parseFaultSpec, parseStageSpec, stagedPorts, stagedSql, type CutsOptions } from "./stages.ts";
 
 type BridgePorts = Ports<StreamBatch, TxnGroup>;
@@ -111,10 +116,15 @@ const cuts = new Cuts({
   ...(tracePath === undefined ? {} : { trace: (line: string) => appendFileSync(tracePath, `${command} ${process.pid} ${line}\n`) }),
 });
 
-function baseSql(): SqlClient & { end(): Promise<void> } {
-  if (pgUrl !== undefined) return createPgSqlClient({ connectionString: pgUrl, applicationName: "sync-bridge-stage-child" });
+function baseTargets(): { sql: SqlClient & { end(): Promise<void> }; lock: WriterLock } {
+  if (pgUrl !== undefined) {
+    return {
+      sql: createPgSqlClient({ connectionString: pgUrl, applicationName: "sync-bridge-stage-child" }),
+      lock: createWriterLock(() => openPgLockSession({ connectionString: pgUrl, applicationName: "sync-bridge-stage-child-lock" })),
+    };
+  }
   const db = new PGlite(pgliteDir!);
-  return { ...pgliteSqlClient(db), end: () => db.close() };
+  return { sql: { ...pgliteSqlClient(db), end: () => db.close() }, lock: pgliteWriterLock(db) };
 }
 
 /** The clusterTime of the last group this process committed, or the stored one at start. */
@@ -123,10 +133,11 @@ const past = (ts: OplogTs | null) => until !== null && ts !== null && compareTs(
 
 async function connect(config: Parameters<typeof connectPorts>[0]): Promise<BridgePorts> {
   const mongo = new MongoClient(config.mongo.uri, { serverSelectionTimeoutMS: 10_000 });
-  const sql = stagedSql(baseSql(), cuts, () => command === "run");
+  const target = baseTargets();
+  const sql = stagedSql(target.sql, cuts, () => command === "run");
   const real: BridgePorts = await connectPorts(config, {
     registry: () => testRegistry(),
-    targets: () => ({ mongo, sql }),
+    targets: () => ({ mongo, sql, lock: target.lock }),
     now: () => new Date(),
   });
   if (command === "run") reached = (await real.store.loadControl())?.resumeAt ?? null;
@@ -147,6 +158,7 @@ async function connect(config: Parameters<typeof connectPorts>[0]): Promise<Brid
             }
             return first;
           },
+          resumeFrom: (token, epoch) => real.applier.resumeFrom(token, epoch),
         }
       : real.applier,
   };
@@ -159,6 +171,7 @@ async function connect(config: Parameters<typeof connectPorts>[0]): Promise<Brid
         reached = group.maxClusterTime;
         return outcome;
       },
+      resumeFrom: (token, epoch) => staged.applier.resumeFrom(token, epoch),
     },
     // Ends the stream once the group at UNTIL is committed, so main() returns 0.
     stream: (start) =>

@@ -284,6 +284,7 @@ export function stagedPorts<Batch, Group>(ports: Ports<Batch, Group>, cuts: Cuts
         cuts.port("after-apply");
         return outcome;
       },
+      resumeFrom: (token, epoch) => ports.applier.resumeFrom(token, epoch),
     },
     probe: async (start, t0) => {
       const result = await ports.probe(start, t0);

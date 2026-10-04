@@ -1,8 +1,12 @@
 /**
  * sync-bridge: `init` records the stream bounds from the seeding archive;
- * `run` resumes from the stored token (or starts at the archive start),
- * checks the source before opening the stream, then applies each closed group
- * in stream order through one applier (plan §6.1, §7 and §7.1);
+ * `run` takes the single-writer lock (claiming a writer epoch), resumes from
+ * the stored token (or starts at the archive start), checks the source before
+ * opening the stream, then applies each closed group in stream order through
+ * one applier (plan §6.1, §7 and §7.1; the lock and the fences: #3020,
+ * #3012). A lost lock, or a group a fence refuses, is not an exit: `run`
+ * stops applying, takes the lock again in the same process and resumes from
+ * the stored checkpoint;
  * `clear-halt` returns a HALTED store to STREAMING once a read-only check
  * and a rolled-back probe show the cause is gone (plan §7 errors, §7.3), and,
  * on production, only with the plan digest the founder approved.
@@ -30,7 +34,15 @@ import {
   type StartMode,
 } from "./config.ts";
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
-import type { HaltKind } from "./state/store.ts";
+import type { HaltKind, WriterFence } from "./state/store.ts";
+import {
+  EPOCH_FENCED,
+  fatalTransport,
+  FENCED,
+  WriterLockError,
+  type FatalTransport,
+  type LockWaitCause,
+} from "./state/writer-lock.ts";
 
 export const EXIT = {
   OK: 0,
@@ -43,8 +55,20 @@ export const EXIT = {
    * for clear-halt, the cause persists and the store stays HALTED.
    */
   HALTED: 4,
-  /** `run` or `clear-halt` before `init`. */
+  /**
+   * `run` or `clear-halt` before `init`; for `run`, also a store whose schema
+   * has no sync.checkpoint or no writer_epoch column (init adds it).
+   */
   NOT_INITIALISED: 5,
+  /**
+   * `run` cannot be the single writer, and no wait fixes it: the writer lock
+   * was granted but its claim does not show the lock or the owner marker on
+   * the bridge's own session (writer-lock-unconfirmed: a connection pooler),
+   * or a HALTED or RESEED_REQUIRED mark was refused by the writer epoch after
+   * the dead-man had been stopped for it. It marked and paged nothing. A lost
+   * lock or a fenced group is not this exit: run takes the lock again.
+   */
+  NOT_WRITER: 6,
 } as const;
 
 export type StreamStart =
@@ -104,11 +128,35 @@ export interface CheckpointStore {
   /** Null when the store has never been initialised. */
   load(): Promise<CheckpointState | null>;
   loadControl(): Promise<ControlState | null>;
-  /** Also sets the Route C stale mark. */
-  markReseedRequired(code: string): Promise<void>;
-  markHalted(code: string, kind?: HaltKind): Promise<void>;
+  /** Also sets the Route C stale mark. With a fence, refused (StoreError writer-epoch-fenced) unless the epoch is current. */
+  markReseedRequired(code: string, fence?: WriterFence): Promise<void>;
+  /** With a fence, refused (StoreError writer-epoch-fenced) unless the epoch is current. */
+  markHalted(code: string, kind?: HaltKind, fence?: WriterFence): Promise<void>;
   /** Compare-and-set from HALTED with `reason`; throws a StoreError coded halt-changed otherwise. */
   clearHalt(clear: { reason: string; operator: string }): Promise<void>;
+}
+
+/**
+ * The single-writer lock (src/state/writer-lock.ts). Only `run` takes it,
+ * before it reads the checkpoint, and again after losing it.
+ */
+export interface WriterLockPort {
+  /**
+   * Resolves with the writer epoch this acquisition claimed (null when there
+   * is no checkpoint row) once this process holds the lock. Waits with
+   * backoff while another session holds it and while its session cannot be
+   * opened or fails; `onWait` hears each such attempt, the next wait, why,
+   * and a failed session's transport code (ECONNREFUSED; null when there is
+   * none). Rejects only for what no wait fixes. Runs again after the lock is
+   * lost.
+   */
+  acquire(
+    onWait: (attempt: number, nextInMs: number, cause: LockWaitCause, transport: string | null) => void,
+  ): Promise<bigint | null>;
+  /** False once the lock is known lost. */
+  readonly held: boolean;
+  /** One confirmation on the lock's own session; rejects unless it still holds the lock. */
+  confirm(): Promise<void>;
 }
 
 export interface Ports<Batch, Group> {
@@ -120,7 +168,18 @@ export interface Ports<Batch, Group> {
    * batches. `open` is false when no group or split event is pending.
    */
   grouper(t0: OplogTs): { push(batch: Batch): readonly Group[]; readonly open?: boolean };
-  readonly applier: { apply(group: Group): Promise<unknown> };
+  readonly applier: {
+    apply(group: Group): Promise<unknown>;
+    /**
+     * Arms the single-writer fences at the checkpoint the run resumed from
+     * and the epoch its lock claimed: each group then commits only while that
+     * epoch is current (writer-epoch-fenced otherwise) and on top of the
+     * checkpoint this process last saw (checkpoint-fenced otherwise;
+     * src/apply/applier.ts).
+     */
+    resumeFrom(token: Uint8Array | null, epoch: bigint): void;
+  };
+  readonly writerLock: WriterLockPort;
   /**
    * clear-halt only: opens the stream at `start`, applies the first closed
    * group above `t0` in a transaction that is always rolled back, and aborts
@@ -273,8 +332,12 @@ interface Context<Batch, Group> {
    * line, and sends it to the sink, if any. Never throws or rejects.
    */
   alert(kind: AlertKind, code: string, ns: string | null, note?: string): Promise<void>;
-  /** Marks RESEED_REQUIRED, which also marks Route C readers stale, and pages both. Returns exit 3. */
-  reseed(code: string, why: string): Promise<number>;
+  /**
+   * Marks RESEED_REQUIRED, which also marks Route C readers stale, and pages
+   * both. Returns exit 3, or exit 6 without a page when `fence` is given and
+   * the writer epoch refuses the mark.
+   */
+  reseed(code: string, why: string, fence?: WriterFence): Promise<number>;
 }
 
 export async function main<Batch, Group>(argv: readonly string[], deps: Deps<Batch, Group>): Promise<number> {
@@ -340,12 +403,16 @@ export async function main<Batch, Group>(argv: readonly string[], deps: Deps<Bat
     out,
     err,
     alert,
-    async reseed(code, why) {
+    async reseed(code, why, fence) {
       const printed = safeCode(code);
       try {
-        await ports.store.markReseedRequired(printed);
+        await ports.store.markReseedRequired(printed, fence);
         err(`${why} (${printed}); marked RESEED_REQUIRED and Route C readers stale; re-seed from a fresh archive (plan §7.3)`);
       } catch (markError) {
+        if (isEpochFenced(markError)) {
+          err(`${why} (${printed}); ${EPOCH_REFUSED_MARK}`);
+          return EXIT.NOT_WRITER;
+        }
         err(`${why} (${printed}); marking the store RESEED_REQUIRED failed (${errorName(markError)})`);
       }
       await alert("reseed-required", printed, null);
@@ -401,14 +468,61 @@ function stopHeartbeat<Batch, Group>({ deps, err }: Context<Batch, Group>): void
   }
 }
 
+/** Returned by a `run` pass that lost the writer lock or was fenced: main() takes the lock again in the same process. */
+const RETAKE = Symbol("retake");
+type Pass = number | typeof RETAKE;
+
+/** Counted across every pass of one `run`. */
+interface Progress {
+  batches: number;
+  groups: number;
+}
+
+/** What `run` holds during a pass: the writer epoch its lock acquisition claimed (null: no checkpoint row then). */
+interface WriterTerm {
+  readonly epoch: bigint | null;
+}
+
 async function initOrRun<Batch, Group>(
   context: Context<Batch, Group>,
   config: BridgeConfig,
   bounds: ArchiveBounds | null,
 ): Promise<number> {
+  const progress: Progress = { batches: 0, groups: 0 };
+  if (config.command === "init") {
+    const pass = await onePass(context, config, bounds, null, progress);
+    // Only a pass with a writer term retakes.
+    return pass === RETAKE ? EXIT.NOT_WRITER : pass;
+  }
+  // The lock comes before the first read: a process that reads the
+  // checkpoint and then waits would resume from a stale token. A lost lock
+  // or a fenced group comes back here, never to an exit: a PlanetScale
+  // failover, resize or upgrade ends the lock's direct connection, and a
+  // restart would spend one of Railway's ON_FAILURE retries.
+  for (let again = false; ; again = true) {
+    const term = await takeWriterLock(context, again);
+    if (typeof term === "number") return term;
+    const pass = await onePass(context, config, null, term, progress);
+    if (pass !== RETAKE) return pass;
+  }
+}
+
+/**
+ * `init`, or one `run` pass under one writer term: reads the checkpoint, runs
+ * the pre-open check, arms the fences, opens the stream and applies. Returns
+ * the exit code, or RETAKE when the pass lost the writer lock or a fence
+ * refused a group: nothing is applied after that, nothing is marked or paged,
+ * and the dead-man is not stopped, because the next term beats it again.
+ */
+async function onePass<Batch, Group>(
+  context: Context<Batch, Group>,
+  config: BridgeConfig,
+  bounds: ArchiveBounds | null,
+  term: WriterTerm | null,
+  progress: Progress,
+): Promise<Pass> {
   const { ports, out, err } = context;
-  let batches = 0;
-  let groups = 0;
+  let fence: WriterFence | undefined;
   const rebuiltPages: RebuiltPages = new Map();
   try {
     const state = await ports.store.load();
@@ -435,6 +549,13 @@ async function initOrRun<Batch, Group>(
       err("not initialised: run `sync-bridge init --archive-meta <path>` first");
       return EXIT.NOT_INITIALISED;
     }
+    if (term !== null && term.epoch === null) {
+      // The claim found no checkpoint row, but the read did: init ran in
+      // between. Claim an epoch on the row that now exists.
+      err("the checkpoint was created while the writer lock was being taken; taking the writer lock again");
+      return RETAKE;
+    }
+    if (term !== null && term.epoch !== null) fence = { epoch: term.epoch };
     if (state.state === "RESEED_REQUIRED") {
       err(`the checkpoint store is RESEED_REQUIRED (${printableCode(state.reason)}); re-seed from a fresh archive (plan §7.3)`);
       return EXIT.RESEED_REQUIRED;
@@ -448,23 +569,41 @@ async function initOrRun<Batch, Group>(
     const verdict = await ports.preOpen(start);
     if (!verdict.ok) {
       const code = safeCode(verdict.code);
-      // Nothing has beaten yet; stopping first still keeps the rule in one place.
+      if (!(await stillWriter(context, code, "pre-open check failed"))) return RETAKE;
+      // Nothing has beaten in this pass; stopping first still keeps the rule in one place.
       stopHeartbeat(context);
-      if (verdict.reseed) return await context.reseed(code, "pre-open check failed; opened no stream");
-      await ports.store.markHalted(code, "pre-open");
+      if (verdict.reseed) return await context.reseed(code, "pre-open check failed; opened no stream", fence);
+      try {
+        await ports.store.markHalted(code, "pre-open", fence);
+      } catch (markError) {
+        if (!isEpochFenced(markError)) throw markError;
+        err(`pre-open check failed (${code}); ${EPOCH_REFUSED_MARK}`);
+        return EXIT.NOT_WRITER;
+      }
       err(`pre-open check failed (${code}); marked HALTED and opened no stream`);
       await context.alert("halt", code, null);
       return EXIT.HALTED;
     }
 
+    // Every group from here commits only while the claimed epoch is current
+    // and on top of the checkpoint this pass read after the claim, then on
+    // top of its own last group.
+    ports.applier.resumeFrom(state.token, fence!.epoch);
     out(start.kind === "resume" ? "resuming from the stored token" : `starting at the archive start ${formatTs(start.startAt)}`);
     const grouper = ports.grouper(state.t0);
+    // An idle stream still yields a batch per getMore (about a second), so a
+    // lost lock is acted on within one batch even when nothing is written.
     for await (const batch of ports.stream(start)) {
-      batches += 1;
+      ensureWriter(ports);
+      progress.batches += 1;
       const closed = grouper.push(batch);
       for (const group of closed) {
+        ensureWriter(ports);
         const outcome = await ports.applier.apply(group);
-        groups += 1;
+        progress.groups += 1;
+        // Committed, but by a process that has since lost the lock: stop
+        // without the beat, so the dead-man hears only the lock holder.
+        ensureWriter(ports);
         // Committed: the checkpoint moved, so the bridge is healthy.
         beat(context);
         for (const ns of rebuiltOf(outcome)) pageRebuilt(context, rebuiltPages, ns);
@@ -475,24 +614,184 @@ async function initOrRun<Batch, Group>(
     stopHeartbeat(context);
     // A group still open here was never committed, so the stored token
     // replays it on the next run.
-    out(`the stream ended after ${batches} batches; ${groups} groups applied`);
+    out(`the stream ended after ${progress.batches} batches; ${progress.groups} groups applied`);
     return EXIT.OK;
   } catch (error) {
-    // No ping may follow a halt, so the dead-man stops before the mark.
-    stopHeartbeat(context);
+    const done = `after ${progress.batches} batches; ${progress.groups} groups applied`;
+    const notWriter = term === null ? null : notWriterCode(error);
+    if (notWriter !== null) {
+      // Leaving the loop closed the stream; the open group, if any, is
+      // dropped and replays from the stored token.
+      err(
+        `stopped applying (${notWriter}) ${done}: ${NOT_WRITER_WHY[notWriter] ?? "this process is not the single writer"}; ` +
+          "the store was not marked; taking the writer lock again, then resuming from the stored checkpoint",
+      );
+      return RETAKE;
+    }
     const { code, kind, reseed } = classifyError(error);
     const ns = field(error, "ns");
     const where = typeof ns === "string" && NAMESPACE.test(ns) ? ns : null;
-    const progress = `after ${batches} batches; ${groups} groups applied`;
-    if (reseed) return await context.reseed(code, `the resume point is lost ${progress}`);
+    if (term !== null && !(await stillWriter(context, code, `stopped ${done}`))) return RETAKE;
+    // No ping may follow a halt, so the dead-man stops before the mark.
+    stopHeartbeat(context);
+    if (reseed) return await context.reseed(code, `the resume point is lost ${done}`, fence);
     try {
-      await ports.store.markHalted(code, kind);
-      err(`halted (${code})${where === null ? "" : ` in ${where}`} ${progress}`);
+      await ports.store.markHalted(code, kind, fence);
+      err(`halted (${code})${where === null ? "" : ` in ${where}`} ${done}`);
     } catch (markError) {
-      err(`halted (${code})${where === null ? "" : ` in ${where}`} ${progress}; marking the store HALTED failed (${errorName(markError)})`);
+      if (isEpochFenced(markError)) {
+        err(`halted (${code})${where === null ? "" : ` in ${where}`} ${done}; ${EPOCH_REFUSED_MARK}`);
+        return EXIT.NOT_WRITER;
+      }
+      err(`halted (${code})${where === null ? "" : ` in ${where}`} ${done}; marking the store HALTED failed (${errorName(markError)})`);
     }
     await context.alert("halt", code, where);
     return EXIT.HALTED;
+  }
+}
+
+/** stderr reports the wait on the first attempt, on a change of cause, and every 20th (about every 5 minutes at the 15 s cap). */
+const WAIT_REPORT_EVERY = 20;
+
+const WAIT_WHY: Readonly<Record<LockWaitCause, string>> = {
+  held: "another bridge session holds it",
+  "session-failed": "its session could not be opened or was lost (a failover, resize or upgrade ends direct connections)",
+};
+
+/** A SqlError's SQLSTATE when it has one: five characters, value-free. */
+function sqlStateOf(error: unknown): string | null {
+  const state = field(error, "sqlState");
+  return typeof state === "string" && /^[0-9A-Z]{5}$/.test(state) ? state : null;
+}
+
+/** A transport code (ECONNREFUSED, DEPTH_ZERO_SELF_SIGNED_CERT) when it is printable: upper-case words, value-free. */
+const TRANSPORT_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
+
+function printableTransport(transport: unknown): string | null {
+  return typeof transport === "string" && transport.length <= 64 && TRANSPORT_CODE.test(transport) ? transport : null;
+}
+
+/** What to check for a lock session failure no wait fixes, by its transport class. */
+const FATAL_TRANSPORT_WHY: Readonly<Record<FatalTransport, string>> = {
+  "tls-verify":
+    "the server's TLS certificate failed verification under sslmode=verify-full; check the certificate chain and host name " +
+    "the server presents, and sslrootcert in SYNC_BRIDGE_PG_URL",
+  "host-not-found": "the host name in SYNC_BRIDGE_PG_URL does not resolve; check it for a typo",
+};
+
+/**
+ * `run` only: takes the single-writer lock before anything is read, and again
+ * after it was lost (`again`). While another bridge session holds it, or its
+ * session cannot be opened or fails, the lock waits with backoff and never
+ * gives up: a Railway deploy overlap ends when the old process is killed, and
+ * a failover when the new primary accepts connections. Returns the claimed
+ * epoch once held, or the exit code of what no wait fixes: 6 for a lock its
+ * claim cannot confirm on its own session (a pooler), 5 for a store without
+ * the sync schema or the writer_epoch column, 4 for any other refused session
+ * (as a failed connect; nothing marked), a server certificate that fails
+ * verification and a host name that does not resolve (on the first take only;
+ * on a re-take the lock waits ENOTFOUND out) among them. A failed
+ * session's transport code is printed with the wait, so a refused, timed-out
+ * or reset connection that does not clear can be told apart from a failover.
+ */
+async function takeWriterLock<Batch, Group>(context: Context<Batch, Group>, again: boolean): Promise<WriterTerm | number> {
+  const { ports, err } = context;
+  let waited = 0;
+  let lastCause: LockWaitCause | null = null;
+  let epoch: bigint | null;
+  try {
+    epoch = await ports.writerLock.acquire((attempt, _nextInMs, cause, transport) => {
+      waited = attempt;
+      if (attempt === 1 || attempt % WAIT_REPORT_EVERY === 0 || cause !== lastCause) {
+        const code = printableTransport(transport);
+        err(
+          `waiting for the writer lock (attempt ${attempt}${code === null ? "" : `, cause ${code}`}): ` +
+            `${WAIT_WHY[cause] ?? "it is not free"}; nothing is read or applied until this process holds it`,
+        );
+      }
+      lastCause = cause;
+    });
+  } catch (error) {
+    if (field(error, "name") === "WriterLockError" && field(error, "code") === "writer-lock-unconfirmed") {
+      err(
+        "refusing to run (writer-lock-unconfirmed): the advisory lock was granted but its claim does not show the lock, " +
+          "or the bridge's owner marker, on the bridge's own session; SYNC_BRIDGE_PG_URL must be a direct connection, " +
+          "not a connection pooler; no checkpoint was read or written",
+      );
+      return EXIT.NOT_WRITER;
+    }
+    const state = sqlStateOf(error);
+    if (state === "42P01" || state === "42703") {
+      err(
+        `not initialised for this bridge (SqlError ${state}): the store has no sync.checkpoint or no writer_epoch column; ` +
+          "run `sync-bridge init --archive-meta <path>` (on an initialised store it adds the column and refuses without writing a row)",
+      );
+      return EXIT.NOT_INITIALISED;
+    }
+    const transport = state === null ? printableTransport(field(error, "transport")) : null;
+    const fatal = errorName(error) === "SqlError" ? fatalTransport(transport) : null;
+    if (fatal !== null) {
+      err(
+        `could not take the writer lock (SqlError ${transport}): ${FATAL_TRANSPORT_WHY[fatal]}; ` +
+          "no wait fixes it; no checkpoint was read or written",
+      );
+      return EXIT.HALTED;
+    }
+    const code = state ?? transport;
+    err(`could not take the writer lock (${errorName(error)}${code === null ? "" : ` ${code}`}); no checkpoint was read or written`);
+    return EXIT.HALTED;
+  }
+  if (waited > 0 || again) {
+    const attempts = waited > 0 ? ` after ${waited} attempt${waited === 1 ? "" : "s"}` : "";
+    err(`took the writer lock${again ? " again" : ""}${attempts}${epoch === null ? "" : ` (writer epoch ${epoch})`}`);
+  }
+  return { epoch };
+}
+
+/** Throws writer-lock-lost once the lock is known lost; checked around every batch and apply. */
+function ensureWriter<Batch, Group>(ports: Ports<Batch, Group>): void {
+  if (!ports.writerLock.held) throw new WriterLockError("writer-lock-lost");
+}
+
+const NOT_WRITER_WHY: Readonly<Record<string, string>> = {
+  "writer-lock-lost": "this process no longer holds the writer lock",
+  [FENCED]: "another process moved the checkpoint since this one last read it",
+  [EPOCH_FENCED]: "another process claimed the writer lock since this one did",
+};
+
+/** The line for a mark the writer epoch refused. */
+const EPOCH_REFUSED_MARK =
+  "the mark was refused (writer-epoch-fenced): another process holds the writer lock; the store was not marked and nothing was paged";
+
+function isEpochFenced(error: unknown): boolean {
+  return field(error, "name") === "StoreError" && field(error, "code") === "writer-epoch-fenced";
+}
+
+/** The code of a failure that means this process is not, or is no longer, the single writer, or null. */
+function notWriterCode(error: unknown): string | null {
+  const name = field(error, "name");
+  const code = field(error, "code");
+  if (name === "WriterLockError" && code === "writer-lock-lost") return code;
+  if (name === "HaltError" && (code === FENCED || code === EPOCH_FENCED)) return code;
+  return null;
+}
+
+/**
+ * `run` only, before any mark: confirms on the lock's own session that this
+ * process still holds the writer lock. One that lost it marks nothing,
+ * because the store may be the next holder's; it takes the lock again, and a
+ * real failure recurs there and is marked then.
+ */
+async function stillWriter<Batch, Group>(context: Context<Batch, Group>, code: string, why: string): Promise<boolean> {
+  try {
+    await context.ports.writerLock.confirm();
+    return true;
+  } catch {
+    context.err(
+      `${why} (${safeCode(code)}), but this process no longer holds the writer lock (writer-lock-lost); ` +
+        "the store was not marked; taking the writer lock again, then resuming from the stored checkpoint",
+    );
+    return false;
   }
 }
 

@@ -14,7 +14,10 @@ sync schema and one-transaction applier, and stream open, resume, the T0 rule
 and the pre-open checks. S4 adds the empty-oplog fallback start, halt kinds,
 `clear-halt` with its rolled-back probe, the Route C stale mark, the paging and
 dead-man hooks, the delta rebuild of a missing post-image, and the evidence
-exports for the D4 exit tracker. What is still out of scope is listed at the
+exports for the D4 exit tracker. The writer lock, the writer epoch and the
+checkpoint fence keep two overlapping bridge processes from both writing the
+store, and a lock connection ended by a failover is taken again in process
+([Single writer](#single-writer)). What is still out of scope is listed at the
 end of this page.
 
 ## Usage
@@ -59,7 +62,7 @@ unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_
 | Command | What it does |
 | ------- | ------------ |
 | `init --archive-meta <path> [--archive-key <key>]` | Reads the file and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns), refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0. The key is never printed. |
-| `run` | Never runs DDL. Refuses an uninitialised, `RESEED_REQUIRED` or `HALTED` store without opening a stream or paging. Otherwise it runs the pre-open checks, opens the stream at the stored token or the archive start, and applies every closed group in stream order. A transaction group whose max clusterTime is ≤ T0 is skipped whole (§6.1). |
+| `run` | Never runs DDL. Takes the writer lock before it reads anything, waiting while another process holds it or its connection fails, and takes it again in process after losing it ([Single writer](#single-writer)). Refuses an uninitialised, `RESEED_REQUIRED` or `HALTED` store without opening a stream or paging. Otherwise it runs the pre-open checks, opens the stream at the stored token or the archive start, and applies every closed group in stream order. A transaction group whose max clusterTime is ≤ T0 is skipped whole (§6.1). |
 | `clear-halt --reason <code> --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` store to `STREAMING` once a read-only check and a rolled-back probe show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Never runs DDL, and never clears `RESEED_REQUIRED`. See [Clearing a halt](#clearing-a-halt). |
 | `bin/export-evidence.ts --environment <env> --out <dir>` | A separate, read-only command: writes the two evidence files of [Evidence exports](#evidence-exports). |
 
@@ -70,7 +73,7 @@ its stored resume token or the archive-derived start (plan §7.3).
 | Variable                | Meaning                                                                                                                                                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SYNC_BRIDGE_MONGO_URI` | The MongoDB connection string, from the environment only. It must name the application database (`/<db>`); `admin`, `local` and `config` are refused, and so is a URI with no database, because the driver's default (`test`) is a real database name on preview. |
-| `SYNC_BRIDGE_PG_URL`    | The Postgres connection string, from the environment only: `postgres://` or `postgresql://`, one host, an explicit database, and `sslmode=verify-full` exactly once, written as is. Other query parameters are refused except `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, because node-postgres would let `host`, `port`, `user` or `database` in the query override the URL; each name must be written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused (`PG_TLS_VERIFY_DISABLED`) because it turns off certificate checks. Any refusal exits 2 before any connection, value not echoed. These are the same rules as `COMPARE_PG_URL` in `apps/migration-compare` (`src/sql/pg-url.ts`), kept as a separate copy in `src/config.ts`. |
+| `SYNC_BRIDGE_PG_URL`    | The Postgres connection string, from the environment only: `postgres://` or `postgresql://`, one host, an explicit database, and `sslmode=verify-full` exactly once, written as is. Other query parameters are refused except `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, because node-postgres would let `host`, `port`, `user` or `database` in the query override the URL; each name must be written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused (`PG_TLS_VERIFY_DISABLED`) because it turns off certificate checks. A known connection pooler is refused (`PG_URL_POOLER`): port 6432 (PgBouncer, PlanetScale's local and dedicated bouncers), a host label ending in `-pooler` or equal to `pooler`, or a `*.hyperdrive.local` host, because the writer lock needs one server session; use the direct endpoint (port 5432 on PlanetScale). Any refusal exits 2 before any connection, value not echoed. These are the same rules as `COMPARE_PG_URL` in `apps/migration-compare` (`src/sql/pg-url.ts`), kept as a separate copy in `src/config.ts`. |
 | `SYNC_BRIDGE_PAGE_URL`  | Optional. The paging webhook: one JSON POST per alert, body exactly `{source, kind, code, ns, at}`. No paging vendor is named; choosing one is a Gate-1 item. Unset or blank, alerts are only printed to stderr. |
 | `SYNC_BRIDGE_DEADMAN_URL` | Optional. The dead-man check, the same provider as `BACKUP_DEADMAN_URL` and `OPS_HEARTBEAT_PING_URL` (plan §7.5). Unset or blank, nothing is pinged. |
 
@@ -85,7 +88,9 @@ value-free line and never stops the bridge.
 
 A connection string passed as an argument is refused, unechoed. The MongoDB
 client connects with appName `sync-bridge`, and the Postgres pool with
-`application_name` `sync-bridge` and at most 3 connections.
+`application_name` `sync-bridge` and at most 3 connections. `run` opens one
+more Postgres connection of its own, `application_name` `sync-bridge-lock`,
+for the writer lock (a new one each time it takes the lock again).
 
 ## Exit codes
 
@@ -94,13 +99,14 @@ client connects with appName `sync-bridge`, and the Postgres pool with
 | 0    | `init` recorded the bounds; the stream ended (every closed group was applied; a group still open was not committed and replays on the next run); or `clear-halt` cleared the halt. |
 | 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, `init` on an already-initialised store (`already-initialised`), or a `clear-halt` refusal: `not-halted` (the store is `STREAMING`), `reason-mismatch` (the stored code is not `--reason`), `halt-changed` (the store left `HALTED` with that code during the check), `ledger-draft` (the planned draft would be rejected), `confirmation-required` (a production clear without `--confirm-plan-digest`; the plan and its digest were printed) or `plan-digest-mismatch` (the confirmed digest is not the live plan's). Nothing was written; most are refused before connecting. |
 | 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start or resume point unrecoverable and marked it (no stream was opened), the stream or the `clear-halt` probe failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Each mark also sets the Route C stale mark. Re-seed from a fresh archive (plan §7.3). |
-| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, which marks nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
-| 5    | `run` or `clear-halt` before `init`. |
+| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
+| 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` adds the column to an initialised store and then refuses it without writing a row. |
+| 6    | `run` cannot be the single writer and no wait fixes it ([Single writer](#single-writer)): the granted lock, or the session's owner marker, does not show on the bridge's own session (`writer-lock-unconfirmed`, a connection pooler), or a `HALTED` or `RESEED_REQUIRED` mark was refused by the writer epoch (`writer-epoch-fenced`) after the dead-man had already been stopped for it. It marked and paged nothing. A lost lock (`writer-lock-lost`) and a group refused by a fence (`writer-epoch-fenced`, `checkpoint-fenced`) are not exits: `run` takes the lock again in process. |
 | 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else. |
 
 Configuration refusal codes (exit 2): `MONGO_URI_MISSING`, `MONGO_URI_INVALID`,
 `MONGO_URI_NO_DATABASE`, `MONGO_URI_SERVER_DATABASE`, `PG_URL_MISSING`,
-`PG_URL_INVALID`, `PG_URL_SSLMODE`, `PG_TLS_VERIFY_DISABLED`, `START_NOW_REFUSED`,
+`PG_URL_INVALID`, `PG_URL_SSLMODE`, `PG_URL_POOLER`, `PG_TLS_VERIFY_DISABLED`, `START_NOW_REFUSED`,
 `ARCHIVE_META_INVALID` (also half-null bounds, or null bounds with a non-zero
 entry count), `ARCHIVE_OPLOG_EMPTY` (null bounds without `--archive-key`; the
 message names the flag), `ARCHIVE_KEY_UNEXPECTED` (a key for an archive with
@@ -166,6 +172,11 @@ Ordering halt codes. Each group's transaction first reads the checkpoint row
   which only a row written outside the stream can be once the group passed
   the check above.
 
+`writer-epoch-fenced` is checked first, before the no-op, and
+`checkpoint-fenced` between the no-op and `group-regressed`. Neither is a halt
+code: neither is ever stored, and `run` takes the writer lock again (see
+[Single writer](#single-writer)).
+
 Delta-rebuild halt codes (see [Missing post-images](#missing-post-images)):
 `image-missing` (no update description to rebuild from),
 `image-rebuild-base-missing`, `image-rebuild-disposed`,
@@ -177,6 +188,170 @@ the source's document at the group's clusterTime) and
 `image-rebuild-unverified` (that document could not be read: the read failed,
 found nothing, or the snapshot is older than the server keeps). Each means the
 image cannot be proven exact, so the group halts instead of writing it.
+
+## Single writer
+
+`numReplicas: 1` does not prevent two bridge processes from running at once:
+a Railway deploy can start the new deployment while the old one is still
+running, and the old one ignores SIGTERM until it is SIGKILLed. Three
+mechanisms keep all but one of them from writing the store, and a fourth keeps
+a failover from costing a restart (#3020, #3012).
+
+**1. The writer lock.** Before it reads the checkpoint, `run` takes a
+session-level advisory lock, `pg_try_advisory_lock(8320803159676183655)`, on a
+connection of its own (`src/state/writer-lock.ts`). The key is the bigint
+whose eight bytes are the ASCII of `syncbrdg`; `pg_locks` shows it as locktype
+`advisory`, classid 1937337955, objid 1651663975, objsubid 1, on the session
+whose `application_name` is `sync-bridge-lock`. Advisory locks belong to one
+database, so the key guards the one `sync.checkpoint` row of the database the
+bridge writes. Nothing else in the repository takes an advisory lock.
+
+- **A second process waits.** While another session holds the lock, `run`
+  reads and applies nothing. It retries with backoff (250 ms, doubling to
+  15 s) and never gives up, printing `waiting for the writer lock (attempt n)`
+  with the reason on the first attempt, on every change of reason and every
+  20th, then `took the writer lock after n attempts (writer epoch e)`. In a
+  deploy overlap the new deployment waits until the old process is gone: its
+  connection closes, the server ends its session, and the lock goes with it.
+  A waiting process never pings the dead-man, so a bridge that cannot get the
+  lock goes silent and the dead-man pages.
+- **Its own session, with an owner marker.** The lock is never taken on a
+  pool connection: the node-postgres pool discards the connection of a failed
+  statement, and every session-level lock goes with it. The lock session runs
+  only the lock's statements. At open it sets a random owner marker
+  (`set_config('sync_bridge.lock_owner', <uuid>, false)`), and every
+  confirmation reads `pg_locks` for its own backend and that marker in one
+  statement. It sets server-side TCP keepalives (`tcp_keepalives_idle` 30,
+  `tcp_keepalives_interval` 10, `tcp_keepalives_count` 3), so a holder that
+  vanished without closing its connection, for example behind a network
+  partition, is noticed in about a minute instead of the operating system's
+  default (two hours on Linux); behind a provider's proxy they cover the
+  proxy's hop only (UNVERIFIED on PlanetScale). It turns `idle_session_timeout`
+  off and sets `lock_timeout` to 5 s for the epoch claim below.
+- **A direct connection.** `SYNC_BRIDGE_PG_URL` must be a direct connection
+  (port 5432 on PlanetScale). Known poolers are refused before anything
+  connects (`PG_URL_POOLER`, exit 2). Any other pooler is caught by the claim:
+  if the granted lock or the owner marker does not show on the session that
+  claims, `run` refuses with exit 6 (`writer-lock-unconfirmed`) before it
+  reads anything. A pooler is a configuration error, so this is an exit, not a
+  wait.
+
+**2. The writer epoch.** Each acquisition claims an epoch: in one statement
+on the lock session, it confirms the lock and the owner marker and, only then,
+increments `sync.checkpoint.writer_epoch` (an additive control column,
+`ALTER TABLE ... ADD COLUMN IF NOT EXISTS writer_epoch bigint NOT NULL
+DEFAULT 0`). `run` reads the checkpoint after the claim and arms the applier
+with both the token it read and the epoch it claimed. Every group's
+transaction then commits only while the stored epoch is the one this process
+claimed: checked under the checkpoint row's lock before any write, first of
+all checks, and again in the checkpoint `UPDATE`
+(`AND writer_epoch = $epoch`). Otherwise the group fails with
+`writer-epoch-fenced` and its transaction rolls back. A `run` mark (`HALTED`,
+`RESEED_REQUIRED`) carries the epoch too and is refused for a superseded one.
+`run` never runs DDL: on a store initialised before this column, run `init`
+once (it adds the column, then refuses the initialised store without writing
+a row); until then `run` exits 5.
+
+**3. The checkpoint fence.** A group also commits only on top of the
+checkpoint this process last saw: the one it resumed from, then the one its
+last group left (that group's token, or, for a group that was already applied,
+the stored token as it read it, which after a rewound checkpoint is not the
+group's own). The checkpoint `UPDATE` is a compare-and-set on that token
+(`resume_token IS NOT DISTINCT FROM` the token this process last saw); a
+mismatch fails with `checkpoint-fenced`. The re-delivered last group stays a
+no-op (see [Ordering halt codes](#halt-codes-and-halt-kinds)), and the fences
+are checked before `group-regressed`, so a process that is not the writer
+never reports a regression, which would mark the holder's store `HALTED`.
+
+**4. Losing the lock is not an exit.** PlanetScale ends direct connections on
+every failover, resize and upgrade (docs/migration/approved-program.md), so
+the lock session will be dropped in normal operation.
+
+- A lock session that cannot be opened, or that fails while waiting or
+  claiming, is waited out like a held lock: it is closed, and a new one is
+  opened after the same backoff (`waiting for the writer lock (attempt n):
+  its session could not be opened or was lost`). When the driver gave the
+  failure a transport code, the line names it (`(attempt n, cause
+  ECONNREFUSED)`, also `ECONNRESET` and the operating system's `ETIMEDOUT`),
+  never the host or the message: a refused, timed-out or reset connection is
+  what a failover looks like, and also what a wrong port looks like, so an
+  operator who sees the same code on every 20th attempt should check
+  `SYNC_BRIDGE_PG_URL`. A black-holed host or a wrong IP usually hits the
+  driver's own 10 s connect timeout first, which has no code, so its line
+  names no cause. Only
+  what no wait fixes ends `run`: a pooler (exit 6), a store without the
+  schema (exit 5), a session refused with SQLSTATE class 28, 3D or 42
+  (exit 4), a server certificate that fails verification under
+  `sslmode=verify-full` (exit 4, `could not take the writer lock (SqlError
+  DEPTH_ZERO_SELF_SIGNED_CERT)` or another certificate code such as
+  `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE`,
+  `CERT_HAS_EXPIRED` or `ERR_TLS_CERT_ALTNAME_INVALID`), or a host name that
+  does not resolve on the first take (exit 4, `ENOTFOUND`; a resolver that
+  could not answer, `EAI_AGAIN`, is waited out, and so is `ENOTFOUND` on an
+  in-process re-take, since the name has resolved for this process before and
+  a resolver outage should not use up a restart). Railway restarts on these
+  exits up to its 3 `ON_FAILURE` retries, each failing the same way, and the
+  service then stays down until the URL or the certificate is fixed. A failure that carries no
+  code is still waited out: node-postgres reports a server that refuses TLS
+  (`The server does not support SSL connections`) without one, and the
+  bridge never reads a driver message.
+- The lock is confirmed on its session every 5 s. A session that ends, or a
+  confirmation that fails, takes longer than 10 s or no longer sees the owner
+  marker, marks the lock lost. `run` checks it on every batch (an idle stream
+  still yields one per getMore, about every second), before every apply and
+  after it. A lost lock, or a group refused by either fence, stops applying
+  at once: the stream is closed, an open group is dropped, nothing is marked
+  or paged, and the dead-man is not pinged, nor stopped. `run` then prints
+  `stopped applying (<code>)`, takes the lock again in the same process
+  (claiming a new epoch), reads the checkpoint, runs the pre-open check,
+  re-arms both fences and reopens the stream at the stored token:
+  `took the writer lock again (writer epoch e)`.
+- Before marking `HALTED` or `RESEED_REQUIRED` for any other failure, `run`
+  confirms the lock on its session. A process that lost it marks nothing and
+  takes the lock again; a real failure recurs under the new term and is
+  marked then. A mark the epoch refuses after that confirmation (the lock was
+  lost in that one round trip) exits 6 without a page, because the dead-man
+  was already stopped for the halt; a restart gets a new one.
+
+**What this guarantees, exactly.** Given that only `run` processes of this
+code write the checkpoint row's token and epoch:
+
+- No group commits unless, under the checkpoint row's lock, the stored epoch
+  is the one its process claimed and the stored token is the one it last saw.
+- A claim updates the same row, so it waits for an apply transaction that
+  already holds the row's lock. Once a claim has committed, no transaction of
+  an earlier epoch commits a group, even if that process never notices its
+  lock is gone and even while the new holder has committed nothing; commits
+  of two epochs never interleave; and the new holder, which reads the
+  checkpoint after its claim, resumes after the last group the old holder
+  committed.
+- A `run` process starts applying only while it believes it holds the lock,
+  and stops within one batch (or one in-flight group) of noticing the loss.
+
+What it does not guarantee:
+
+- That a commit happened while its process still held the advisory lock. A
+  group whose transaction locked the checkpoint row before the server ended
+  the lock session can commit after that, until the next claim, which waits
+  for it. The epoch, not the lock, is what orders the two writers.
+- How fast a loss is noticed: at once when the session's end reaches the
+  process, otherwise at the next confirmation (5 s) or its timeout (10 s),
+  then at the next batch.
+- Anything about writes outside `run`. `init` only creates the row, and
+  `clear-halt` clears by its own compare-and-set from `HALTED` with its reason,
+  without the epoch; manual SQL on `sync.checkpoint` is not fenced.
+- That a failover never halts. A store read or an apply transaction on the
+  pool that fails with a connection error is still a halt (`sql-error`,
+  `unexpected-error`), marked after the lock is confirmed. During a failover
+  the lock session is usually ended at the same moment, so the confirmation
+  fails and `run` takes the lock again instead; that is likely, not
+  guaranteed.
+
+`init` and `clear-halt` take no lock. They are one-off commands run by the
+founder: `init` refuses an initialised store, `clear-halt` clears only by a
+compare-and-set from `HALTED` with its reason, and its probe always rolls
+back. A `run` started while the store is `HALTED` takes the lock, finds
+`HALTED` and exits 4.
 
 ## The empty-oplog fallback
 
@@ -373,7 +548,8 @@ stderr.
 Four tiers. Only the first runs in `ci.yml` and pre-push.
 
 ```bash
-# Unit: config guards, exit codes and fakes; the applier on in-process PGlite.
+# Unit: config guards, exit codes and fakes; the applier on in-process PGlite;
+# the single-writer suite through main() on PGlite with an in-memory lock table.
 npm run test -w @gogocash/sync-bridge
 npm run typecheck -w @gogocash/sync-bridge
 
@@ -386,7 +562,8 @@ SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aar
 SYNC_BRIDGE_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' \
   SYNC_BRIDGE_TEST_MONGO_INITIATE=1 SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 
-# Postgres engine: against a disposable Postgres 17.
+# Postgres engine: against a disposable Postgres 17, including the
+# single-writer suite with the bridge's own lock session and two real sessions.
 SYNC_BRIDGE_TEST_PG_URL='postgres://postgres@127.0.0.1:5432/postgres' \
   SYNC_BRIDGE_REQUIRE_PG=1 npm run test:pg -w @gogocash/sync-bridge
 
@@ -574,7 +751,7 @@ builds it, into the Depot Registry.
 [`railway.json`](railway.json) sets only `deploy`: one replica, no sleep, and
 restart `ON_FAILURE` with at most 3 retries. One replica, because the bridge
 is written as one ordered applier; but `numReplicas: 1` does not prevent two
-bridge processes from running at once (see the single-writer blocker below).
+bridge processes from running at once (see [Single writer](#single-writer)).
 No sleep, because a sleeping bridge stops streaming while the
 oplog window keeps moving. Restarting on failure cannot get past the halt
 latch: a `HALTED` or `RESEED_REQUIRED` store refuses on restart without paging
@@ -584,20 +761,16 @@ group. There is
 no `build` block, watch path or start command, because the service's source
 is the image by digest; no domain, TCP proxy or health check either.
 
-**Single writer: a #3012 deploy blocker.** `numReplicas: 1` bounds the
-steady state only; it does not prevent deploy overlap. A Railway deploy can
-run the new deployment while the old one is still up, and the old process
-ignores SIGTERM until Railway SIGKILLs it (see Stopping), so for that window
-two bridges read the same stream and write the same store. Nothing in the
-bridge stops that today: it takes no advisory lock, and the applier's
-checkpoint update matches `id = 1 AND state = 'STREAMING'`, not the token it
-resumed from, so both processes commit groups and checkpoints. Before the
-service is created under #3012, the bridge needs a single-writer guarantee:
-a session-level `pg_try_advisory_lock` taken on its own connection at start
-and held for the process lifetime (a second process applies nothing until it
-holds the lock; how it waits must fit the `ON_FAILURE` retry budget), or a
-checkpoint compare-and-set on the stored token or sequence. That change
-belongs to the applier, not to this packaging.
+**Single writer.** `numReplicas: 1` bounds the steady state only; it does not
+prevent deploy overlap. A Railway deploy can run the new deployment while the
+old one is still up, and the old process ignores SIGTERM until Railway
+SIGKILLs it (see Stopping). The bridge handles that overlap itself
+([Single writer](#single-writer)): the new process waits for the
+`pg_try_advisory_lock` writer lock, and once it has claimed the next writer
+epoch the old process can no longer commit. A lock connection that a
+PlanetScale failover, resize or upgrade ends is taken again in process, so it
+spends none of the 3 `ON_FAILURE` retries; exit 6 is left for a connection
+pooler.
 
 [`.depot/workflows/sync-bridge-image.yml`](../../.depot/workflows/sync-bridge-image.yml)
 builds the image on a PR that touches this workspace, a file the image copies
@@ -611,11 +784,12 @@ registry loading every contract, `export-evidence` usage, no test files,
 lockfile or compiler in the image, and nothing under `/app` writable by the
 bridge user.
 
-Deploy steps under #3012, none done here: the single-writer guarantee above
-(a #3012 deploy blocker), publishing a digest-pinned image (with a Trivy image
-scan at publish time), creating the Railway service from that digest, setting
-its variables, and registering it in `scripts/railway-config-drift.mjs` and
-`scripts/railway-lane-check.mjs`.
+Deploy steps under #3012, none done here: publishing a digest-pinned image
+(with a Trivy image scan at publish time), creating the Railway service from
+that digest, setting its variables, and registering it in
+`scripts/railway-config-drift.mjs` and `scripts/railway-lane-check.mjs`. The
+single-writer guarantee they used to wait for is in place
+([Single writer](#single-writer)).
 
 ## Out of scope
 

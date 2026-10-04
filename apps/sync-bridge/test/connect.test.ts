@@ -13,6 +13,7 @@ import { RegistryError, type TransformRegistry } from "../src/apply/transform-re
 import { parseConfig, type BridgeConfig } from "../src/config.ts";
 import { connectPorts, type ConnectParts } from "../src/connect.ts";
 import type { SqlClient } from "../src/sql/client.ts";
+import type { WriterLock } from "../src/state/writer-lock.ts";
 
 const ENV = {
   SYNC_BRIDGE_MONGO_URI: "mongodb://127.0.0.1:27017/gogocash?replicaSet=rs0",
@@ -44,7 +45,7 @@ class Fakes {
 
   parts(): ConnectParts {
     const { calls, faults } = this;
-    const step = (name: keyof Faults | "targets" | "mongo.close" | "sql.end") => {
+    const step = (name: keyof Faults | "targets" | "mongo.close" | "sql.end" | "lock.acquire" | "lock.close") => {
       calls.push(name);
       const fault = faults[name as keyof Faults];
       if (fault !== undefined) throw fault;
@@ -65,6 +66,15 @@ class Fakes {
       transaction: async (fn) => fn(sql),
       end: async () => step("sql.end"),
     };
+    const lock: WriterLock = {
+      acquire: async () => {
+        step("lock.acquire");
+        return 1n;
+      },
+      held: false,
+      confirm: async () => undefined,
+      close: async () => step("lock.close"),
+    };
     return {
       registry: () => {
         step("registry");
@@ -72,14 +82,14 @@ class Fakes {
       },
       targets: () => {
         step("targets");
-        return { mongo, sql };
+        return { mongo, sql, lock };
       },
       now: () => new Date("2026-10-03T00:00:00.000Z"),
     };
   }
 
   closes(): string[] {
-    return this.calls.filter((call) => call === "mongo.close" || call === "sql.end").sort();
+    return this.calls.filter((call) => call === "mongo.close" || call === "sql.end" || call === "lock.close").sort();
   }
 }
 
@@ -90,7 +100,7 @@ test("a registry that cannot be built fails before any client exists", async () 
   assert.deepEqual(fakes.calls, ["registry"], "no client is created, so none can be left open");
 });
 
-test("a failure after the MongoDB connect closes both clients", async () => {
+test("a failure after the MongoDB connect closes both clients and the lock", async () => {
   for (const [config, faults] of [
     [RUN, { connect: new Error("connect") }],
     [RUN, { db: new Error("db") }],
@@ -98,7 +108,7 @@ test("a failure after the MongoDB connect closes both clients", async () => {
   ] as const) {
     const fakes = new Fakes(faults);
     await assert.rejects(connectPorts(config, fakes.parts()), JSON.stringify(Object.keys(faults)));
-    assert.deepEqual(fakes.closes(), ["mongo.close", "sql.end"], `${Object.keys(faults)[0]} must close both clients`);
+    assert.deepEqual(fakes.closes(), ["lock.close", "mongo.close", "sql.end"], `${Object.keys(faults)[0]} must close both clients and the lock`);
   }
 });
 
@@ -108,8 +118,9 @@ test("a successful connect closes nothing until close()", async () => {
   assert.deepEqual(fakes.closes(), []);
   assert.equal(fakes.calls.indexOf("registry"), 0, "the registry is built before any client");
   assert.ok(!fakes.calls.includes("query"), "run never runs DDL");
+  assert.ok(!fakes.calls.includes("lock.acquire"), "composing takes no lock; main() takes it for run");
   await ports.close();
-  assert.deepEqual(fakes.closes(), ["mongo.close", "sql.end"]);
+  assert.deepEqual(fakes.closes(), ["lock.close", "mongo.close", "sql.end"]);
 
   const init = new Fakes();
   await (await connectPorts(INIT, init.parts())).close();

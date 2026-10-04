@@ -234,8 +234,11 @@ test("applySyncSchema stays idempotent with the control columns, and upgrades a 
     "cleared_at",
     "cleared_reason",
     "cleared_by",
+    "writer_epoch",
   ]);
   assert.deepEqual(await tables(), baseTables, "the control columns add no table");
+  const epoch = await sql.query<{ writer_epoch: bigint }>("SELECT writer_epoch FROM sync.checkpoint WHERE id = 1");
+  assert.equal(epoch.rows[0]!.writer_epoch, 0n, "an existing row reads writer epoch 0");
   const control = await createCheckpointStore(sql).loadControl();
   assert.equal(control?.startMode, "archive-oplog", "an existing row reads as an archive-oplog start");
   assert.equal(control?.haltKind, null);
@@ -243,5 +246,48 @@ test("applySyncSchema stays idempotent with the control columns, and upgrades a 
   // The CHECKs refuse what the store would never write.
   await assert.rejects(sql.query("UPDATE sync.checkpoint SET halt_kind = 'other' WHERE id = 1"), { sqlState: "23514" });
   await assert.rejects(sql.query("UPDATE sync.checkpoint SET start_mode = 'now' WHERE id = 1"), { sqlState: "23514" });
+  await assert.rejects(sql.query("UPDATE sync.checkpoint SET writer_epoch = -1 WHERE id = 1"), { sqlState: "23514" });
+  await db.close();
+});
+
+// ------------------------------------------------------------ writer epoch (#3020, #3012)
+
+const isEpochFenced = (error: unknown) => error instanceof StoreError && error.code === "writer-epoch-fenced";
+const claim = async (sql: ReturnType<typeof pgliteSqlClient>) =>
+  (await sql.query<{ writer_epoch: bigint }>("UPDATE sync.checkpoint SET writer_epoch = writer_epoch + 1 WHERE id = 1 RETURNING writer_epoch"))
+    .rows[0]!.writer_epoch;
+
+test("a mark fenced by a writer epoch lands only while that epoch is current: a superseded writer's mark throws writer-epoch-fenced and changes nothing", async () => {
+  const { db, sql, store } = await fresh();
+  await store.init({ startAt: START, t0: T0 });
+  const mine = await claim(sql);
+  await store.markHalted("image-missing", "apply", { epoch: mine });
+  assert.equal((await controlRow(sql)).state, "HALTED");
+  await store.clearHalt({ reason: "image-missing", operator: "ops" });
+
+  // Another process claimed the lock since.
+  await claim(sql);
+  const before = await controlRow(sql);
+  await assert.rejects(store.markHalted("group-regressed", "apply", { epoch: mine }), isEpochFenced);
+  await assert.rejects(store.markReseedRequired("ChangeStreamHistoryLost", { epoch: mine }), isEpochFenced);
+  assert.deepEqual(await controlRow(sql), before, "neither mark changed the row");
+  assert.equal((await controlRow(sql)).stale, false, "no Route C stale mark either");
+  await db.close();
+});
+
+test("an unfenced mark (clear-halt's paths) and a fenced mark over RESEED_REQUIRED behave as before", async () => {
+  const { db, sql, store } = await fresh();
+  await store.init({ startAt: START, t0: T0 });
+  await claim(sql);
+  // No fence: any epoch.
+  await store.markReseedRequired("ChangeStreamHistoryLost");
+  assert.equal((await controlRow(sql)).state, "RESEED_REQUIRED");
+  // The current epoch over RESEED_REQUIRED: the halt matches no row and changes nothing, without an error.
+  await store.markHalted("image-missing", "apply", { epoch: 1n });
+  assert.equal((await controlRow(sql)).state, "RESEED_REQUIRED");
+  // Before init, a fenced mark is not-initialised, as an unfenced one is.
+  const empty = await fresh();
+  await assert.rejects(empty.store.markHalted("x", "apply", { epoch: 1n }), (error: unknown) => error instanceof StoreError && error.code === "not-initialised");
+  await empty.db.close();
   await db.close();
 });
