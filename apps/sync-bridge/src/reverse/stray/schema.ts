@@ -57,12 +57,24 @@ const STRAY_WRITES_STATEMENTS: readonly string[] = [
   seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   ns text COLLATE "C" NOT NULL CHECK (ns ~ '^[A-Za-z0-9_-]{1,63}[.][A-Za-z0-9_.-]{1,200}$'),
   id_hmac bytea NOT NULL CHECK (octet_length(id_hmac) = 32),
-  token bytea CHECK (octet_length(token) BETWEEN 5 AND 16384),
+  token bytea,
   paths text[] COLLATE "C" NOT NULL,
   kind text COLLATE "C" NOT NULL CHECK (kind IN ('stray', 'lost-reverse-write')),
   mode text COLLATE "C" NOT NULL CHECK (mode IN ('per-group', 'whole-store')),
   detected_at timestamptz NOT NULL DEFAULT now(),
   paged_at timestamptz,
+  -- One BSON frame, as ./detector.ts checks it: a little-endian length
+  -- prefix equal to the length (so bytes 2 and 3 are 0 at 16 KiB; checked
+  -- first, so no prefix overflows) and a final NUL. A frame, not its content.
+  CONSTRAINT stray_writes_token_shape CHECK (
+    CASE
+      WHEN token IS NULL THEN true
+      WHEN octet_length(token) NOT BETWEEN 5 AND 16384 THEN false
+      ELSE get_byte(token, 2) = 0 AND get_byte(token, 3) = 0
+        AND get_byte(token, 0) + get_byte(token, 1) * 256 = octet_length(token)
+        AND get_byte(token, octet_length(token) - 1) = 0
+    END
+  ),
   CONSTRAINT stray_writes_paths_shape CHECK (
     CASE
       WHEN cardinality(paths) = 0 THEN true

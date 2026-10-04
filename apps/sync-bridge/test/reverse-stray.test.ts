@@ -422,6 +422,12 @@ test("compile: a namespace the detector cannot place fails closed, value-free", 
   for (const bad of ["first name", "a.b", "$set", "_id", "a,b", PLANTED, "x".repeat(65), "", "ñame"]) {
     throwsStray(() => compileStrayNamespaces([{ mirror: ACCOUNTS_SPEC, paths: paths({ links: [bad] }) }]), "paths-invalid");
   }
+  // A stray row stores at most 512 names (the table's CHECK): every declared
+  // path and $undeclared must fit, or a delete's row would fail on the hot path.
+  const others = ACCOUNTS_PATHS.core!.length + ACCOUNTS_PATHS.profile!.length;
+  const many = (count: number) => paths({ links: Array.from({ length: count }, (_, i) => `f${i}`) });
+  assert.equal(compileStrayNamespaces([{ mirror: ACCOUNTS_SPEC, paths: many(511 - others) }]).get(ACCOUNTS_NS)!.groupOfPath.size, 511);
+  throwsStray(() => compileStrayNamespaces([{ mirror: ACCOUNTS_SPEC, paths: many(512 - others) }]), "paths-invalid");
   // Exactly one group holds the extras columns: undeclared fields belong to it.
   const withoutExtras = spec({
     groups: ACCOUNTS_SPEC.groups.map((group) => ({ ...group, columns: group.columns.filter((column) => !column.startsWith("_extra")) })),

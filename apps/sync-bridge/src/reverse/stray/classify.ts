@@ -65,7 +65,7 @@ export type StrayErrorCode =
   | "ns-invalid"
   /** Two specs for one namespace. */
   | "ns-duplicate"
-  /** A group with no paths, paths for a group the spec lacks, a path outside the stored shape, or a path in two groups. */
+  /** A group with no paths, paths for a group the spec lacks, a path outside the stored shape or in two groups, or over 511 paths. */
   | "paths-invalid"
   /** Not exactly one group holds the extras columns. */
   | "extras-invalid"
@@ -88,7 +88,9 @@ export type StrayErrorCode =
   /** A mode other than per-group or whole-store. */
   | "mode-invalid"
   /** matchEcho resolved with something other than a boolean. */
-  | "match-invalid";
+  | "match-invalid"
+  /** The pager's sink threw on a page, so the scan rolled back and its rows stay unpaged. */
+  | "page-failed";
 
 /** `db.collection`, the shape the ledger, the pager and sync.stray_writes accept. */
 export const NAMESPACE = /^[A-Za-z0-9_-]{1,63}\.[A-Za-z0-9_.-]{1,200}$/;
@@ -113,6 +115,8 @@ export class StrayError extends Error {
 export const UNDECLARED_PATH = "$undeclared";
 /** A declared path a stray row can store: sync.stray_writes's CHECK takes this shape and UNDECLARED_PATH only. */
 const STORED_PATH = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** The names one stray row stores at most (sync.stray_writes's CHECK): every declared path and UNDECLARED_PATH must fit. */
+const MAX_STORED_PATHS = 512;
 /** The columns that carry a document's undeclared keys (D1 extras), as the consumer lists them. */
 const EXTRAS_COLUMNS: ReadonlySet<string> = new Set(["_extra_ejson", "_extra", "_extra_bson"]);
 const OPS: ReadonlySet<string> = new Set<ChangeOp>(["insert", "update", "replace", "delete"]);
@@ -192,6 +196,11 @@ export function compileStrayNamespaces(namespaces: readonly StrayNamespace[]): R
       }
       byGroup.set(group, [...list]);
     }
+    // A delete's row stores every declared path of its unmatched groups, and
+    // an update's at most every declared path and $undeclared: a namespace
+    // that could exceed the table's CHECK fails here, not as a 23514 that
+    // halts the forward group.
+    if (groupOfPath.size + 1 > MAX_STORED_PATHS) throw new StrayError("paths-invalid", ns);
     const extras = mirror.groups.filter((group) => group.columns.some((column) => EXTRAS_COLUMNS.has(column)));
     if (extras.length !== 1) throw new StrayError("extras-invalid", ns);
     byNs.set(ns, { ns, groups, paths: byGroup, groupOfPath, extrasGroup: extras[0]!.name });

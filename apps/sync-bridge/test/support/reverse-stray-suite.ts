@@ -49,7 +49,12 @@ export type MakeStraySql = () => Promise<StrayHarness>;
 export const ID_KEY = new Uint8Array(32).fill(0x3c);
 /** The page kind is the caller's (src/ops has no stray kind yet); any kind does here. */
 const PAGE_KIND: AlertKind = "halt";
-/** A synthetic resume token: a BSON { _data } of hex, holding no document key. */
+/**
+ * A synthetic resume token: a BSON { _data } of hex, holding no document key.
+ * A real token embeds the key of the group's last event (an ObjectId as
+ * plain hex), so the value-free checks below prove every column but the
+ * token's content (src/reverse/stray/schema.ts).
+ */
 const TOKEN = BSON.serialize({ _data: "8266F00000000000012B0429296E1404" });
 const ID_D = "65d0000000000000000000d4";
 const OTHER_NS = "gogocash.other_accounts";
@@ -299,7 +304,16 @@ export function reverseStraySuite(makeSql: MakeStraySql, label: string): void {
       await rejectsSql(insert(ACCOUNTS_NS, id, null, ["tier"], "stray", "per-group"), "23514");
       await rejectsSql(insert(ACCOUNTS_NS, id, token, [], "lost-reverse-write", "per-group"), "23514");
       await rejectsSql(insert(ACCOUNTS_NS, id, "00000000", ["tier"], "stray", "per-group"), "23514");
-      assert.equal((await strayRows(sql)).length, 2);
+      // The token must be one BSON frame: its length prefix equal to its
+      // length and a final NUL. Free text is refused, and so is a prefix no
+      // 16 KiB token carries (a refusal, not an integer overflow).
+      for (const bad of [hex(Buffer.from(PLANTED)), "0600000000", "0500000001", "0600000000ff", "ffffffff00"]) {
+        await rejectsSql(insert(ACCOUNTS_NS, id, bad, ["tier"], "stray", "per-group"), "23514");
+      }
+      // The CHECK proves the frame, not its content: a BSON document holding
+      // chosen text is accepted, as a real token holding a document key is.
+      await insert(ACCOUNTS_NS, id, hex(BSON.serialize({ _data: "synthetic" })), ["tier"], "stray", "per-group");
+      assert.equal((await strayRows(sql)).length, 3);
 
       // An INSERT that names detected_at or paged_at gets now() and NULL: no
       // writer chooses when its row was found or marks it paged.
@@ -494,6 +508,63 @@ export function reverseStraySuite(makeSql: MakeStraySql, label: string): void {
         await rejectsStray(detector.recordLost(sql, { limit }), "limit-invalid");
         await rejectsStray(detector.sendPages(sql, { limit }), "limit-invalid");
       }
+    });
+  });
+
+  test(`${label}: a page the sink throws on rolls the scan back and pages again next time; with no pager the report line is the notice`, async () => {
+    await withDb(makeSql, async ({ sql }) => {
+      await setOwners(sql, { profile: "pg" });
+      const lines: string[] = [];
+      const sent: Alert[] = [];
+      let refuse = true;
+      const detector = createStrayDetector({
+        namespaces: NAMESPACES,
+        mode: "per-group",
+        idKey: ID_KEY,
+        pager: {
+          sink: {
+            // A sink that breaks AlertSink's never-rejects contract, with a
+            // value in its error that must not travel on.
+            send: async (alert) => {
+              if (refuse) throw new Error(`synthetic sink failure ${PLANTED}`);
+              sent.push(alert);
+            },
+          },
+          kind: PAGE_KIND,
+        },
+        report: (line) => lines.push(line),
+      });
+      const detected = { detector, pages: sent, lines };
+      const stray = (d: Detected, id: string) =>
+        inspect(sql, d, eventOf(id, "update", ["displayName"]), postImage(accountDoc(id, "Synthetic stray")));
+
+      // The throw rolls the scan back: the row is still unpaged, so purge
+      // cannot take it, and the next scan pages it.
+      await stray(detected, ID_A);
+      await rejectsStray(detector.sendPages(sql), "page-failed");
+      assert.deepEqual(
+        (await strayRows(sql)).map((row) => row.paged),
+        [false],
+      );
+      refuse = false;
+      assert.deepEqual(await detector.sendPages(sql), { rows: 1, pages: 1 });
+      assert.deepEqual(sent, [{ kind: PAGE_KIND, code: "reverse.stray-write", ns: ACCOUNTS_NS }]);
+
+      // No pager: the report line is the only notice, and the rows count as
+      // paged, so the 30-day purge applies to them.
+      const silent: Detected = {
+        detector: createStrayDetector({ namespaces: NAMESPACES, mode: "per-group", idKey: ID_KEY, report: (line) => lines.push(line) }),
+        pages: [],
+        lines,
+      };
+      await stray(silent, ID_B);
+      assert.deepEqual(await silent.detector.sendPages(sql), { rows: 1, pages: 0 });
+      assert.match(lines.at(-1)!, /no pager configured/);
+      assert.deepEqual(
+        (await strayRows(sql)).map((row) => row.paged),
+        [true, true],
+      );
+      assertNoValue(lines.join("\n"), "a report line");
     });
   });
 

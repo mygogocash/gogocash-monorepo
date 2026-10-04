@@ -166,8 +166,9 @@ export interface StrayDetector {
   recordLost(sql: SqlClient, options?: { readonly limit?: number }): Promise<number>;
   /**
    * Pages the unpaged rows, at most `limit` (default 100, at most 10_000),
-   * in one transaction. Needs EXECUTE on
-   * sync.stray_writes_take_unpaged(integer).
+   * in one transaction. A sink that throws rolls the call back as the
+   * StrayError page-failed, so the rows stay unpaged for the next call.
+   * Needs EXECUTE on sync.stray_writes_take_unpaged(integer).
    */
   sendPages(sql: SqlClient, options?: { readonly limit?: number }): Promise<StrayPages>;
   /** Deletes paged rows older than 30 days; resolves with how many. Needs EXECUTE on sync.stray_writes_purge(). */
@@ -302,7 +303,10 @@ export function createStrayDetector(options: StrayDetectorOptions): StrayDetecto
           try {
             await pager.sink.send({ kind: pager.kind, code, ns });
           } catch (error) {
+            // Roll back, so the rows stay unpaged and the next call pages
+            // them; only the error's name is said, never its message.
             say(`reverse page not delivered (${code}): ${errorName(error)}`);
+            throw new StrayError("page-failed", ns);
           }
         }
         return { rows: rows.length, pages };
