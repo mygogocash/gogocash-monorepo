@@ -328,7 +328,8 @@ or one already at the cap, rejects with the E11000 as before.
 ### Consumer role grants
 
 The consumer's Postgres role (the `bridge_reverse` role of #3015) needs, and
-gets, only:
+gets, only the following, except on `sync.mirror_writes`, where it gets more
+than it needs:
 
 - SELECT on the mirrored tables and their child tables;
 - SELECT on `sync.ownership`;
@@ -337,7 +338,10 @@ gets, only:
   requires, and SELECT on it (V3), which the state check and the halt
   mark's compare-and-set (`WHERE state = 'RUNNING' RETURNING id`) require;
 - INSERT (`ns`, `doc_id`, `field_group`, `paths_hash`) on
-  `sync.mirror_writes` (V4), for its intents, and nothing else there;
+  `sync.mirror_writes` (V4), for its intents. The grant generator
+  (`src/flip/grants.ts`, #3245) grants INSERT on the whole table instead,
+  so the role can set that table's other columns too (Grants, in
+  [The ledger (V4a)](#the-ledger-v4a));
 - USAGE on the schemas involved.
 
 It cannot write any app table. Clearing a halt is an operator's step, not
@@ -662,7 +666,7 @@ slice and V5.
 - **Rows.** The plan's columns (`ns`, `doc_id`, `field_group`, `write_seq`,
   `paths_hash`, `written_at`), plus `echoed_at` and `lost_at`. `write_seq`
   orders a key's rows; the windows read `written_at`, which the database
-  sets.
+  sets by default and the consumer never names (but see Grants, below).
 - **The keyed paths hash.** HMAC-SHA-256 over the group's top-level paths,
   sorted, each entry being the path and its BSON type byte and value bytes,
   or absent, or deleted. An explicit null and `$unset` differ, as do Int32 1
@@ -703,9 +707,19 @@ slice and V5.
   hashed: its first batch rejects before any write and the consumer halts,
   so the shape must be widened on purpose before such a namespace is
   flipped.
-- **Grants** (#3015 creates the roles). `bridge_reverse`: INSERT (`ns`,
-  `doc_id`, `field_group`, `paths_hash`) only, so it cannot read, change or
-  remove a row or choose its `written_at`. `bridge_rw`: SELECT,
+- **Grants** (#3015 creates the roles; `src/flip/grants.ts`, #3245,
+  generates the grants). `bridge_reverse` needs INSERT on (`ns`, `doc_id`,
+  `field_group`, `paths_hash`) only, the columns `recordIntent` names. The
+  generator grants INSERT on the whole table, and its suite pins that, so the
+  role can also set `written_at`, `echoed_at` and `lost_at`, and `write_seq`
+  with `OVERRIDING SYSTEM VALUE`; it still cannot read, change or remove a
+  row. A row it inserts with `written_at` a minute in the past is reported
+  lost at once, and 10 minutes in the past can never be matched; one with
+  `echoed_at` or `lost_at` set is never reported; one with a low `write_seq`
+  sorts before the key's other rows. A credential that can do this can also write Mongo directly,
+  so what it exposes is the lost-write evidence, not the data. Narrowing the
+  generator to the four columns is open in `src/flip/grants.ts`, outside
+  V4b. `bridge_rw`: SELECT,
   `UPDATE (echoed_at)` and EXECUTE on the lost scan and the purge, both
   SECURITY DEFINER with fixed windows and a pinned `search_path`. That bounds
   the functions, not the credential: `UPDATE (echoed_at)` can mark any row
@@ -876,7 +890,7 @@ are no longer open at signing.
 | Echo match (V4a)                                            | The oldest unechoed row of the key from the last 10 minutes with an equal hash; it and every older unechoed row are marked                                                                                               | The newest equal-hash row          | In a race or a flap each echo marks its own write, and only a stray stays unmatched                                                                        |
 | Ledger purge (V4a)                                          | Echoed rows, and rows older than 1 h once the lost scan has reported them                                                                                                                                                | Every row after 1 h (§11.2)        | A lost write is never purged before anyone hears of it; retention then depends on the scan running (a dead-man in the wiring slice)                        |
 | Ledger `doc_id` shape (V4a)                                 | `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`, else 23514; the hasher refuses the same                                                                                                                                           | Any text                           | Free text cannot reach the ledger; a namespace whose string `_id` falls outside halts at its first batch, so widen it before such a flip                   |
-| Ledger grants (V4a)                                         | `bridge_reverse`: INSERT on the four columns; `bridge_rw`: SELECT, `UPDATE (echoed_at)` and EXECUTE on the two SECURITY DEFINER functions                                                                                | `DELETE` and `UPDATE (lost_at)`    | The functions' windows are fixed; a definer function for the match, dropping `UPDATE (echoed_at)`, waits on #3015 or the founder                           |
+| Ledger grants (V4a)                                         | `bridge_reverse`: INSERT on the whole table (#3245), though it needs only the four columns; `bridge_rw`: SELECT, `UPDATE (echoed_at)` and EXECUTE on the two SECURITY DEFINER functions                                  | `DELETE` and `UPDATE (lost_at)`    | Windows fixed; a four-column INSERT is open in `src/flip/grants.ts`; a definer match without `UPDATE (echoed_at)` waits on #3015 or the founder            |
 | Paths-hash key (V4a): OPEN, founder item 3016-FD-KEYS       | Injected, at least 32 bytes; nothing in the repository generates or stores one, and tests use synthetic keys                                                                                                             | A key in the service config        | Whoever holds the key can test guessed values against a hash, so its custody is the founder's call                                                         |
 | Intent session (V4b)                                        | One INSERT per write on a session of its own, committed before the write is sent                                                                                                                                         | In the batch's transaction         | The batch commits after every write: a fast echo would find no row (a stray), and a rollback after a landed write would lose it                            |
 | Intent scope (V4b)                                          | Per write, just before it: an update's outbox groups, a replace's every group, a delete's every PG-owned group                                                                                                           | One INSERT per batch, up front     | A row exists only for a write about to be sent, and covers what the forward side matches for its event                                                     |

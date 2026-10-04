@@ -89,9 +89,10 @@
 // Nothing here is wired into main.ts yet; the wiring slice constructs a
 // consumer with the bridge_reverse Postgres role (SELECT on the mirrored
 // tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, SELECT
-// and UPDATE on sync.mirror_consumer, INSERT (ns, doc_id, field_group,
-// paths_hash) on sync.mirror_writes for the intents), the injected paths
-// hasher, and a Mongo client authenticated as bridge_reverse.
+// and UPDATE on sync.mirror_consumer, INSERT on sync.mirror_writes for the
+// intents; the consumer names only ns, doc_id, field_group and paths_hash,
+// but ../flip/grants.ts grants INSERT on the whole table, see ADR-0002), the
+// injected paths hasher, and a Mongo client authenticated as bridge_reverse.
 
 import { createHash } from "node:crypto";
 
