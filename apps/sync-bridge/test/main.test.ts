@@ -87,15 +87,23 @@ interface Options {
   markReseedRequiredThrows?: unknown;
   closeThrows?: unknown;
   /**
-   * The lag fields (#3020, plan §7.5), by batch index within its stream and by
-   * group. Each one left out reads the run's clock when main() reads it, so
-   * by default the bridge is always caught up.
+   * The lag fields (#3020, plan §7.5), by batch index within its stream and
+   * that stream's number (1 for the first), and by group. Each is fixed when
+   * the batch is yielded (a group's when its batch is closed, as it arrives);
+   * one left out reads the run's clock then, so by default the bridge is
+   * always caught up and a group's apply lag is the time its apply took.
    */
   lag?: {
-    operationTime?: (batch: number) => OplogTs | null;
-    resumeClusterTime?: (batch: number) => OplogTs | null;
+    operationTime?: (batch: number, stream: number) => OplogTs | null;
+    resumeClusterTime?: (batch: number, stream: number) => OplogTs | null;
     clusterTime?: (group: Group) => OplogTs | null;
   };
+  /**
+   * Called before a stream yields each batch, by index within its stream: a
+   * test moves its clock here, so the time passes between batches and not
+   * inside an apply.
+   */
+  beforeBatch?: (batch: number) => void;
   /** The writer lock (#3020, #3012). */
   lock?: {
     /** Attempts that wait before the first acquire resolves. */
@@ -199,29 +207,18 @@ class Fake {
     return tsAt(this.clock().getTime());
   }
 
-  private streamed(names: Batch, index: number): StreamedBatch {
+  private streamed(names: Batch, index: number, stream: number): StreamedBatch {
     const lag = this.options.lag ?? {};
-    const fake = this;
     return {
       names,
-      get operationTime() {
-        return lag.operationTime === undefined ? fake.caughtUp() : lag.operationTime(index);
-      },
-      get resumeClusterTime() {
-        return lag.resumeClusterTime === undefined ? fake.caughtUp() : lag.resumeClusterTime(index);
-      },
+      operationTime: lag.operationTime === undefined ? this.caughtUp() : lag.operationTime(index, stream),
+      resumeClusterTime: lag.resumeClusterTime === undefined ? this.caughtUp() : lag.resumeClusterTime(index, stream),
     };
   }
 
   private closedGroup(name: Group): ClosedGroup {
     const lag = this.options.lag ?? {};
-    const fake = this;
-    return {
-      name,
-      get maxClusterTime() {
-        return lag.clusterTime === undefined ? fake.caughtUp() : lag.clusterTime(name);
-      },
-    };
+    return { name, maxClusterTime: lag.clusterTime === undefined ? this.caughtUp() : lag.clusterTime(name) };
   }
 
   ports(): Ports<StreamedBatch, ClosedGroup> {
@@ -316,7 +313,10 @@ class Fake {
         const batches = opened === 1 ? (options.batches ?? []) : (options.restreams?.[opened - 2] ?? []);
         const streamThrows = opened === 1 ? options.streamThrows : undefined;
         return (async function* () {
-          for (const [index, batch] of batches.entries()) yield fake.streamed(batch, index);
+          for (const [index, batch] of batches.entries()) {
+            options.beforeBatch?.(index);
+            yield fake.streamed(batch, index, opened);
+          }
           if (streamThrows !== undefined) throw streamThrows;
         })();
       },
@@ -830,11 +830,11 @@ test("image-rebuilt pages at most once per namespace per hour with a count, and 
     state: streaming(TOKEN),
     batches: [["g1", "g2", "g3"], ["g4"]],
     open: [false, false],
-    outcome: (group) => {
-      // g4 commits an hour and a minute after the first page.
-      if (group === "g4") clock += 61 * 60_000;
-      return { rebuilt: group === "g2" ? ["db.c", "db.d"] : ["db.c"] };
+    // g4's batch arrives, and g4 commits, an hour and a minute after the first page.
+    beforeBatch: (batch) => {
+      if (batch === 1) clock += 61 * 60_000;
     },
+    outcome: (group) => ({ rebuilt: group === "g2" ? ["db.c", "db.d"] : ["db.c"] }),
   });
   const sent: Alert[] = [];
   let release = () => {};
@@ -936,6 +936,41 @@ test("the dead-man is pinged only once the stream is within 60 s of operationTim
   ]);
 });
 
+test("an idle source pings the dead-man from the postBatchResumeToken alone while it is within 60 s of operationTime, with no commit in the pass", async () => {
+  // No group commits, so only the idle batches can move the high-water mark.
+  for (const [secs, beats] of [
+    [0, true],
+    [60, true],
+    [61, false],
+  ] as const) {
+    const fake = new Fake({
+      state: streaming(TOKEN),
+      batches: [[], []],
+      open: [false, false],
+      lag: { operationTime: () => behind(0), resumeClusterTime: () => behind(secs) },
+    });
+    assert.equal(await main(["run"], fake.deps()), EXIT.OK, `${secs} s behind`);
+    assert.deepEqual(fake.log, beats ? ["beat", "beat", "stop", "stop"] : ["stop", "stop"], `${secs} s behind`);
+    assert.deepEqual(fake.applied, []);
+  }
+});
+
+test("a re-taken lock learns the new stream's position from its own replies: the old stream's high-water mark and operationTime never ping", async () => {
+  for (const [label, lag] of [
+    // The new stream is idle 10 minutes behind its operationTime.
+    ["behind", { operationTime: () => behind(0), resumeClusterTime: (_batch: number, stream: number) => behind(stream === 1 ? 0 : 600) }],
+    // The new stream's replies carry no operationTime.
+    ["no operationTime", { operationTime: (_batch: number, stream: number) => (stream === 1 ? behind(0) : null) }],
+  ] as const) {
+    // The first stream is idle and caught up, then the lock is lost at its second batch.
+    const fake = new Fake({ state: streaming(TOKEN), batches: [[], []], open: [false, false], lock: { heldReads: 1 }, restreams: [[[], []]], lag });
+    assert.equal(await main(["run"], fake.deps()), EXIT.OK, label);
+    assert.deepEqual(fake.lockCalls, ["acquire", "acquire"], label);
+    assert.equal(fake.streams.length, 2, label);
+    assert.deepEqual(fake.log, ["beat", "stop", "stop"], label);
+  }
+});
+
 test("a closed group that waited more than 60 s since its batch arrived keeps the dead-man silent until a fresh batch", async () => {
   for (const [waited, beats] of [
     [61_000, false],
@@ -952,8 +987,12 @@ test("a closed group that waited more than 60 s since its batch arrived keeps th
       },
     });
     assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
-    // The fake's lag fields read the clock, so only the wait differs.
-    const committed = beats ? ["apply:g1", "beat", "apply:g2", "beat"] : ["apply:g1", "apply:g2"];
+    // Both groups' clusterTimes are fixed as their batch arrives, so each
+    // commits `waited` after its clusterTime and g1 pages lag-high either
+    // way: only the wait decides the beat.
+    const committed = beats
+      ? ["apply:g1", "beat", "alert:lag-high", "apply:g2", "beat"]
+      : ["apply:g1", "alert:lag-high", "apply:g2"];
     assert.deepEqual(fake.log, [...committed, "beat", "stop", "stop"], `waited ${waited} ms`);
   }
 });
@@ -981,11 +1020,8 @@ test("lag-high pages at most once per 5 minutes while the p99 apply lag exceeds 
     open: [false, false, false, false],
     // Every group commits 20 s after its clusterTime.
     lag: { clusterTime: () => tsAt(clock - 20_000) },
-    outcome: (group) => {
-      if (group === "g2") clock += 60_000;
-      if (group === "g3") clock += 250_000;
-      if (group === "g4") clock += 1_000;
-      return { rows: 1 };
+    beforeBatch: (batch) => {
+      clock += [0, 60_000, 250_000, 1_000][batch]!;
     },
   });
   const sent: Alert[] = [];
@@ -1032,18 +1068,19 @@ test("a p99 apply lag of exactly 15 s never pages lag-high, and the lag line is 
     state: streaming(TOKEN),
     batches: [["g1"], ["g2"], ["g3"]],
     open: [false, false, false],
+    // Each batch reports an operationTime 2 s before it arrives, and its group a clusterTime 15 s before.
     lag: { clusterTime: () => tsAt(clock - 15_000), operationTime: () => tsAt(clock - 2_000) },
-    outcome: (group) => {
-      if (group === "g3") clock += 310_000;
-      return { rows: 1 };
+    beforeBatch: (batch) => {
+      if (batch === 2) clock += 310_000;
     },
   });
   assert.equal(await main(["run"], fake.deps({ now: () => new Date(clock) })), EXIT.OK);
   assert.deepEqual(fake.alerts, []);
   const lines = fake.stdout.split("\n").filter((line) => line.startsWith("sync-bridge: lag:"));
-  // Printed after g3's batch, 5 min 10 s in, when g1 and g2 have left the window.
+  // Printed after g3's batch, 5 min 10 s in, when g1 and g2 have left the
+  // window; g3's clusterTime is 13 s before its batch's operationTime.
   assert.deepEqual(lines, [
-    "sync-bridge: lag: 1 group committed in the last 5 min, apply lag p50 at most 15 s and p99 at most 15 s; the stream is 0 s behind operationTime",
+    "sync-bridge: lag: 1 group committed in the last 5 min, apply lag p50 at most 15 s and p99 at most 15 s; the stream is 13 s behind operationTime",
   ]);
   assertValueFree(fake);
 });

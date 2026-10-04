@@ -70,14 +70,15 @@ test("a closed group that waited more than 60 s since its batch arrived is not c
 test("operationTime and the high-water mark keep the highest seen, and restart() forgets both", () => {
   const lag = new LagMonitor(T0);
   lag.observe({ t: 100, i: 2 });
-  lag.observe({ t: 100, i: 1 });
+  lag.observe({ t: 90, i: 1 });
   lag.observe(null);
   lag.consumedTo({ t: 50, i: 5 });
   lag.committed({ t: 40, i: 1 }, T0);
   lag.consumedTo(null);
-  assert.equal(lag.behindSeconds(), 50);
+  assert.equal(lag.behindSeconds(), 50, "a lower operationTime or clusterTime after a higher one is ignored");
   lag.restart();
   assert.equal(lag.behindSeconds(), null);
+  assert.equal(lag.caughtUp(T0, T0), false);
 });
 
 test("lag-high is due when the window's p99 apply lag exceeds 15 s, and never at exactly 15 s", () => {
