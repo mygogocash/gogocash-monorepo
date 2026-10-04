@@ -746,7 +746,13 @@ takes an `ownership` option: one V1 split spec per namespace (the
 `MirrorSpec` of `src/reverse/enqueue-trigger.ts`), checked against the
 contract's model when the applier is built (each field in one group, and
 every field `_null_present` records named in its own group's
-`presenceNames`), and an optional owned-event sink. Without the option
+`presenceNames`), and an optional owned-event sink. The D2 codec columns go
+with what they carry: `<c>_neg_zero` and `<c>__subtype` with the group of
+column `<c>`, and `_extra_bson` with `_extra_ejson` and `_extra`. A spec
+that lists one in another group is refused (`ownership-spec-field-split`,
+`ownership-spec-extras`), and one it does not list belongs to that group, so
+no codec column is unowned or written from the side that does not own its
+value. Without the option
 nothing below runs. With it and no ownership or pause rows, every group
 writes exactly what it wrote before.
 
@@ -782,8 +788,9 @@ writes halt rather than leave the row undecodable:
   only is written with those fields absent. Who creates documents in a
   split namespace is still a founder question;
 - a withheld field whose Mongo value D1 keeps in the extras (a type its slot
-  cannot take, or a repeated name) while the extras are Mongo-owned: the row
-  would hold the name typed and in the extras (`owned-field-in-extras`).
+  cannot take, or a repeated name), in `_extra_ejson` or in the envelope
+  `_extra_bson`, while the extras are Mongo-owned: the row would hold the
+  name typed and in the extras (`owned-field-in-extras`).
 
 When every group is withheld, no typed row is written and `raw.docs` is left
 as it was (§7.2 freezes it when the last group flips); the outcome counts
