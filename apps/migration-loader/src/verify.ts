@@ -13,6 +13,11 @@
 //     int64 against its numeric cell by exact decimal, the anomaly register
 //     against the values not exact at their scale, and exact sums per
 //     (document, user, currency, field), archive against target.
+//   - I6, the constraint build and the sparse and partial unique counts
+//     (verify-indexes.ts): every built post-load step PASSed in the load
+//     report, and each built unique with a WHERE holds as many rows on the
+//     target, under its own predicate, as the census evaluator indexes
+//     among the disposed archive documents the load wrote.
 //   - I7, id sets: an archive key with no row is `missing`, a row with no
 //     archive document is `extra`.
 // I2, I3 and I7 come from one merge join per namespace: the disposed archive
@@ -20,9 +25,9 @@
 // beside a cursor over the parent table in the same byte order and a cursor
 // per child table in (parent_id, ordinal) order.
 //
-// I6 indexed counts, orphans, the anomaly reconciliation, frozen counts and
-// the media report need the restored mongod or the D0 census, so they are
-// reported SKIPPED with that reason.
+// Orphans, the anomaly reconciliation, frozen counts and the media report
+// need the restored mongod or the D0 census, so they are reported SKIPPED
+// with that reason.
 //
 // The report is value-free (plan section 14.1): namespaces, table names,
 // counts, diff kinds, paths and HMAC ids. A path in a namespace with a code
@@ -63,6 +68,7 @@ import {
 } from "./ports/types.ts";
 import { scanTable } from "./read-rows.ts";
 import { createSortedSpool, type SortedSpool } from "./spool.ts";
+import { IndexCheck, IndexLayoutError } from "./verify-indexes.ts";
 import { MoneyCheck, MoneyLayoutError, type NamespaceMoney } from "./verify-money.ts";
 import {
   planTarget,
@@ -111,6 +117,10 @@ export interface VerifyCheck {
   readonly rows?: Readonly<Record<string, number>>;
   /** I3 only: the money values compared one by one. */
   readonly values?: number;
+  /** I6 only: the sparse and partial uniques whose counts were compared. */
+  readonly indexes?: number;
+  /** I6 only: where the archive-side count comes from (the census evaluator, not mongod). */
+  readonly oracle?: "archive-evaluator";
   readonly sample: readonly SampleEntry[];
 }
 
@@ -287,8 +297,10 @@ async function runVerify(
   const i1 = new Tally(sampleCap);
   const i2 = new Tally(sampleCap);
   const i3 = new Tally(sampleCap);
+  const i6 = new Tally(sampleCap);
   const i7 = new Tally(sampleCap);
   let money: MoneyCheck | null = null;
+  let indexCheck: IndexCheck | null = null;
   const rowCounts: Record<string, number> = {};
   const states = new Map<string, NamespaceState>();
   let excluded = 0;
@@ -312,6 +324,12 @@ async function runVerify(
           namespaces: event.prelude.namespaces,
           ...(options.scope === undefined ? {} : { scope: options.scope }),
         });
+        try {
+          indexCheck = new IndexCheck(plan, (entry) => i6.fail([entry]));
+        } catch (error) {
+          if (error instanceof IndexLayoutError) throw new VerifyError("unsupported-layout", error.step);
+          throw error;
+        }
         continue;
       }
       if (event.kind !== "document") continue;
@@ -372,6 +390,7 @@ async function runVerify(
       for (const child of rows.children) {
         bump(tableKey({ schema: target.schema, table: child.table }), 1);
       }
+      indexCheck!.document(ns, disposed);
       linkOwnersExpected += rows.linkOwners.length;
       anomaliesExpected += rows.anomalies.length;
       await state.spool.add(rowKey(target.model, rows), disposed);
@@ -473,6 +492,7 @@ async function runVerify(
       nsMoney?.end();
     }
     await money.finish();
+    await indexCheck!.finish(port, options.loadReport);
 
     // I1: the link-owner table and the anomaly register against toPg.
     for (const [table, expected] of [
@@ -520,7 +540,7 @@ async function runVerify(
     checkOf("I1", i1, { rows: sortedRows }),
     checkOf("I2", i2),
     checkOf("I3", i3, { values: money?.values ?? 0 }),
-    skipped("I6"),
+    checkOf("I6", i6, { indexes: indexCheck?.indexes ?? 0, oracle: "archive-evaluator" }),
     checkOf("I7", i7),
     skipped("orphans"),
     skipped("anomalies"),

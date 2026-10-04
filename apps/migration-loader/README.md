@@ -66,6 +66,9 @@ table: `target-not-empty`).
    the deferral list built as live (I6), presence triggers, write rules.
    Every step runs and is reported; any FAIL fails the run. Every other
    deferral-list recipe is counted in `deferred_to_flip` and left to the flip.
+   The verify's I6 then checks that every built step passed and that each
+   built sparse or partial unique holds as many rows, under its own
+   predicate, as the census evaluator indexes among the archive documents.
 
 ### Deviations from the plan text
 
@@ -79,6 +82,15 @@ table: `target-not-empty`).
 - A NOT NULL column whose cell is missing fails with `missing-cell` even
   when the column has a default, because COPY cannot apply a default to one
   row.
+- I6's Mongo-side count is not the hinted mongod count on the ephemeral copy
+  that the plan names. It comes from the census evaluator
+  (`uniqueMembership` in `scripts/migration/lib/uniqueness.mjs`, the same
+  decision the #3029 census makes) over the disposed archive bytes of the
+  documents the load wrote, because the target holds disposed rows. The
+  verify report says so with `oracle: "archive-evaluator"`. The mongod
+  cross-check belongs to the census mongod slice (#3029). Only built uniques
+  with a `WHERE` are compared; a unique the emitter still defers is SKIPPED
+  in the load report and is not an I6 failure.
 
 ## Image and Railway
 

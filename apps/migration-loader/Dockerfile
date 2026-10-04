@@ -123,6 +123,14 @@ COPY packages/db/ddl ./packages/db/ddl
 COPY docs/migration/disposition-register.json ./docs/migration/disposition-register.json
 COPY docs/migration/ledger ./docs/migration/ledger
 COPY scripts/migration/lib/archive-age.mjs ./scripts/migration/lib/archive-age.mjs
+# The verify's I6 count runs the census evaluator (uniqueness.mjs) and its
+# imports, copied one file each.
+COPY scripts/migration/lib/uniqueness.mjs ./scripts/migration/lib/uniqueness.mjs
+COPY scripts/migration/lib/engine.mjs ./scripts/migration/lib/engine.mjs
+COPY scripts/migration/lib/hmac-ids.mjs ./scripts/migration/lib/hmac-ids.mjs
+COPY scripts/migration/lib/walker.mjs ./scripts/migration/lib/walker.mjs
+COPY scripts/migration/lib/reporter.mjs ./scripts/migration/lib/reporter.mjs
+COPY scripts/migration/lib/types.mjs ./scripts/migration/lib/types.mjs
 COPY scripts/check-migration-ledger.mjs ./scripts/check-migration-ledger.mjs
 
 # mongodb (uid 999) owns /data/db in the base image.

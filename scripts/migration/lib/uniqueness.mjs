@@ -541,6 +541,29 @@ function specOf(index, source) {
   };
 }
 
+/**
+ * The I6 membership test of one unique from a code contract (#3022, plan §0
+ * I6), for the loader's verify: the same spec (specOf) and the same decision
+ * (membershipOf) as the census, so the verify and the census cannot disagree
+ * on which documents mongod indexes. `reason` is null when the census can
+ * evaluate the index, else its not-evaluated reason ("unsupported_filter",
+ * "unsupported_key"); `indexes` then throws rather than guess.
+ *
+ * @param {{ name?: string, key: ReadonlyArray<readonly [string, unknown]>, sparse?: boolean, partialFilterExpression?: Record<string, unknown>, collation?: Record<string, unknown> }} index
+ * @returns {{ readonly reason: string | null, indexes(raw: Uint8Array): "indexed" | "not-indexed" | "parallel" }}
+ */
+export function uniqueMembership(index) {
+  const spec = specOf(index, "code");
+  const reason = spec.reason;
+  return Object.freeze({
+    reason,
+    indexes(raw) {
+      if (reason !== null) throw new Error(`uniqueMembership: not evaluated (${reason})`);
+      return membershipOf(spec, raw).status;
+    },
+  });
+}
+
 /** A key map entry once a second document holds the key. */
 class Duplicate {
   constructor(first) {
@@ -720,30 +743,43 @@ function objectTuples(bytes, start, depth, partsList, ci, stats) {
 const compositeOf = (tuple) =>
   tuple.length === 1 ? tuple[0] : tuple.map((key) => `${key.length}|${key}`).join("");
 
-function indexDocument(check, raw, id) {
-  const { spec } = check;
+/**
+ * Whether mongod indexes one document under `spec`. The census (indexDocument)
+ * and the loader's I6 verify (uniqueMembership) both decide it here, so they
+ * cannot drift apart. `status` is "not-indexed" when the index is sparse and
+ * every key field is missing, or the partial filter rejects the document;
+ * "parallel" when two key fields run through different arrays, which mongod
+ * refuses ("cannot index parallel arrays"); else "indexed", with each
+ * field's keys, the per-item tuples when two or more fields reach one shared
+ * array (null otherwise), and how many string keys lower() could not fold.
+ */
+function membershipOf(spec, raw) {
   const perField = spec.parts.map((parts) => fieldKeys(raw, parts, spec.ci));
-  if (spec.sparse && perField.every((f) => f.keys === null)) return;
-  if (spec.test !== null && !spec.test(raw)) return;
-  let tuples;
+  if (spec.sparse && perField.every((f) => f.keys === null)) return { status: "not-indexed" };
+  if (spec.test !== null && !spec.test(raw)) return { status: "not-indexed" };
   if (perField.filter((f) => f.multi || f.crossed).length > 1) {
     // Two or more fields reach an array: per item when it is one array,
-    // refused by mongod ("cannot index parallel arrays") when they differ.
+    // refused by mongod when they differ.
     const stats = { ciNonAscii: 0 };
-    tuples = objectTuples(raw, 0, 0, spec.parts, spec.ci, stats);
-    if (tuples === PARALLEL) {
-      check.parallelArrays += 1;
-      return;
-    }
-    check.stats.ciNonAscii += stats.ciNonAscii;
-  } else {
-    tuples = product(
-      perField.map((f) => {
-        check.stats.ciNonAscii += f.stats.ciNonAscii;
-        return f.keys ?? [NULL_KEY];
-      }),
-    );
+    const tuples = objectTuples(raw, 0, 0, spec.parts, spec.ci, stats);
+    if (tuples === PARALLEL) return { status: "parallel" };
+    return { status: "indexed", perField, tuples, ciNonAscii: stats.ciNonAscii };
   }
+  const ciNonAscii = perField.reduce((n, f) => n + f.stats.ciNonAscii, 0);
+  return { status: "indexed", perField, tuples: null, ciNonAscii };
+}
+
+function indexDocument(check, raw, id) {
+  const { spec } = check;
+  const member = membershipOf(spec, raw);
+  if (member.status === "not-indexed") return;
+  if (member.status === "parallel") {
+    check.parallelArrays += 1;
+    return;
+  }
+  const { perField } = member;
+  const tuples = member.tuples ?? product(perField.map((f) => f.keys ?? [NULL_KEY]));
+  check.stats.ciNonAscii += member.ciNonAscii;
   check.indexed += 1;
   if (id === "") check.withoutId += 1;
   if (perField.some((f) => f.crossed)) check.arrayTraversals += 1;
