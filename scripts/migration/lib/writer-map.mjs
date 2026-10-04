@@ -15,7 +15,10 @@
 // Reconciliation. Every namespace the archive holds outside the system
 // databases is "code-known" when a code contract names its collection,
 // "view" for a view, and "unknown" otherwise; each code collection is
-// "observed" in the archive or "code-only".
+// "observed" in the archive or "code-only". A canary namespace
+// (ctx.options.canaryNamespaces, the W0 canary scan) is synthetic and stays
+// out of the reconciliation: it is listed as "canary" and counted under
+// canary_namespaces only, a count the section has only when canaries are on.
 //
 // Value-free. The section holds collection names, namespaces, counts and
 // strings taken from the committed contracts (file paths, constant symbols),
@@ -114,6 +117,8 @@ export function writerMapScanFor(contracts) {
       "code-known",
       "unknown",
       "view",
+      "canary",
+      "canary_namespaces",
       "resolution",
       ...RESOLUTIONS,
       "reachable_from_schema_files",
@@ -136,17 +141,22 @@ export function writerMapScanFor(contracts) {
 
         finish() {
           const skipped = new Set(ctx.options.skipDatabases ?? []);
+          const canary = new Set(ctx.options.canaryNamespaces ?? []);
           const observed = new Map();
           const namespaces = [];
           let known = 0;
           let unknown = 0;
           let views = 0;
+          let canaries = 0;
           for (const ns of ctx.namespaceNames()) {
             const { db, collection } = splitNamespace(ns);
             if (skipped.has(db)) continue;
             const documents = ctx.totals(ns)?.documents ?? 0;
             let status;
-            if (types.get(ns) === "view") {
+            if (canary.has(ns)) {
+              status = "canary";
+              canaries += 1;
+            } else if (types.get(ns) === "view") {
               status = "view";
               views += 1;
             } else if (byCollection.has(collection)) {
@@ -184,6 +194,7 @@ export function writerMapScanFor(contracts) {
             code_known_namespaces: known,
             unknown_namespaces: unknown,
             views,
+            ...(canary.size > 0 ? { canary_namespaces: canaries } : {}),
             code_only_collections: collections.filter(
               (c) => c.status === "code-only",
             ).length,

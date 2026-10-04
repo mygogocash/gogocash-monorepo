@@ -77,7 +77,8 @@ record them.
 
 It also reconciles the archive: each namespace outside the system databases
 is `code-known`, `view` or `unknown`, and each code collection is `observed`
-or `code-only`.
+or `code-only`. The [W0 canary](#the-w0-canary-scan) namespace is `canary`
+and stays out of the reconciliation.
 
 ### Live contracts
 
@@ -130,12 +131,80 @@ the workflow uses it before it fetches an archive.
 
 Exit 0 means written with no blockers, 3 written with blockers (the fixture
 trips two on purpose), 1 a failure (the archive, the census or a contract
-check), 2 a usage error, an archive the archive rule refuses or a refused
-`--out`. The blockers are the seven counters in `census.json`'s `blockers`
+check), 2 a usage error, an archive the archive rule refuses, a missing or
+malformed `--canary-file` or a refused `--out`. The blockers are the seven counters in `census.json`'s `blockers`
 object: `malformed_documents`, `unexpected_nonempty_databases`,
 `namespaces_without_metadata`, `unknown_namespace_types`,
 `unique_checks_not_evaluated`, `unique_checks_with_parallel_arrays` and
 `type_index_checks_not_evaluated`.
+
+## The W0 canary scan
+
+Unit tests prove each reporter value-free with fixture canaries. The W0 scan
+([approved program §13 W0](./approved-program.md#s13-w0),
+[plan §14.1](./zero-loss-plan.md#141-output-contract)) proves it for one real
+run: a per-run random token rides through the census inside synthetic
+documents, then every sink the run wrote is searched for it.
+
+```sh
+node scripts/migration/canary-scan.mjs plant --dir /tmp/census-canary
+node scripts/migration/census.mjs --fixture --source preview --out /tmp/census-fixture \
+  --canary-file /tmp/census-canary/canary.bson > /tmp/census-sinks/census-output.log 2>&1
+node scripts/migration/canary-scan.mjs scan --dir /tmp/census-canary \
+  /tmp/census-fixture /tmp/census-sinks
+```
+
+(`mkdir -m 700 /tmp/census-sinks` first; the fixture run exits 3, its two
+deliberate blockers.)
+
+- **Plant.** `plant` writes a fresh token (16 random bytes as 32 hex,
+  `<dir>/token`) and the synthetic BSON documents that carry it
+  (`<dir>/canary.bson`), each mode 600 in a new or empty mode-700 directory,
+  and prints the document count only. The documents hold the token as a
+  string `_id`, string values (one between characters that JSON escapes),
+  array items, names and values in a map-like (Mixed) subdocument, an
+  undeclared top-level name and a binary payload. The token is never printed,
+  passed in an argument or put in the environment.
+- **Feed.** `census.mjs --canary-file <canary.bson>` reads and checks the file
+  before it creates `--out` (in `--check-args` too) and appends its documents
+  to the archive stream in the synthetic namespace `sync_canary.census_w0`, so
+  every scan walks them like archive documents. They are counted in the
+  totals and in the key and edge sections, listed under the `namespaces`
+  section's `canary` list (their database has the status `canary`) and in the
+  writer map as `canary`, but kept out of every blocker, out of the writer
+  map's reconciliation and out of the contracts. An archive that already holds
+  that namespace stops the run (exit 1, `CANARY_NAMESPACE_IN_ARCHIVE`). The
+  namespace names no code-contracted collection, so the canary's names are
+  rendered with the uncontracted rules (`<key:opaque>`); the contracted
+  rules (`<key:undeclared>`, `<map>`) keep their fixture-canary unit tests.
+- **Scan.** `scan` first checks that `canary.bson` still holds the token (a
+  canary without it would make every scan pass), then reads every sink, a
+  file or a directory taken recursively. It searches for the token raw and
+  upper-cased, as hex of its bytes in either case, as base64 and base64url at
+  each of the three byte alignments, and JSON-escaped (`\uXXXX`, either case;
+  plain JSON and canonical EJSON leave a hex token as it is, and EJSON's
+  binary form is the base64 one). A sink that is missing, a symbolic link or
+  not a regular file fails closed. A hit prints only the sink file's path,
+  with any name that holds the token replaced, never the form, the offset or
+  the bytes around it.
+
+| Exit | `plant`           | `scan`                                                                       |
+| ---- | ----------------- | ---------------------------------------------------------------------------- |
+| 0    | planted           | no sink holds the token                                                      |
+| 1    | n/a               | a sink holds the token; one line per sink file                               |
+| 2    | a refused `--dir` | a usage error, a missing or linked sink, or an unusable token or canary file |
+
+`scripts/migration/lib/canary-scan.mjs` is dependency-free (node built-ins
+and the data-model BSON walker), so another pipeline reuses it as is: the D2
+round-trip job (#3025) and the D3 rehearsal workflow (#3022) can feed the
+same `canary.bson` to their reader and scan their own sinks with `scan`.
+
+In the workflow the census prints into `CENSUS_SINK_DIR/census-output.log`
+instead of the job log, the step summary is staged in `CENSUS_SINK_DIR`, and
+the scan runs after every write and before the upload. A hit fails the job,
+and then the upload does not run, the staged summary is withheld (the job
+page shows only the scan outcome) and the captured census output is never
+printed. Outputs written with no canary document counted fail the scan too.
 
 ## The archive rule
 
@@ -259,11 +328,13 @@ this order:
    `lightningcss-linux-x64-gnu` and `lightningcss-linux-x64-musl`, because
    the lockfile records no `libc` for either.
 
-6. It runs the pinned `census.mjs --check-args` with exactly the arguments of
-   the census run (`--source` comes from `CENSUS_SOURCE`, `live`, and
-   `--archive-key` from the `archive_key` input through `env`), so an
-   invocation the census would refuse, including an archive the archive rule
-   refuses, never fetches production bytes.
+6. It plants the [W0 canary](#the-w0-canary-scan) in `CENSUS_CANARY_DIR`,
+   then runs the pinned `census.mjs --check-args` with exactly the arguments
+   of the census run (`--source` comes from `CENSUS_SOURCE`, `live`,
+   `--archive-key` from the `archive_key` input through `env`, and
+   `--canary-file` is the planted `canary.bson`), so an invocation the census
+   would refuse, including an archive the archive rule refuses, never fetches
+   production bytes.
 7. It fetches the archive and its checksum. This is the only step that sees
    `MONGO_BACKUP_R2_*`.
 8. It reads the archive prelude's `server_version` and picks the mongod image
@@ -272,10 +343,15 @@ this order:
    `docker network disconnect bridge`, asserts the TTL monitor is off with
    `getParameter`, and restores the archive. The restore log is never printed,
    because it can quote document values.
-10. It runs the census with `--source live`, writes a counts-only step summary
-    and uploads the outputs (the report and the contracts) as a run artifact
-    kept for 7 days.
-11. It always runs `docker rm -f -v` and shreds the archive.
+10. It runs the census with `--source live` and the canary, its output
+    captured in `CENSUS_SINK_DIR`, and stages a counts-only step summary
+    there.
+11. It runs the W0 canary scan over the outputs and `CENSUS_SINK_DIR`. Only a
+    clean scan uploads the outputs (the report and the contracts) as a run
+    artifact kept for 7 days, publishes the summary with the scan outcome and
+    prints the captured census output.
+12. It always runs `docker rm -f -v`, shreds the archive and removes the
+    canary and sink directories.
 
 ## Outputs stay out of git
 

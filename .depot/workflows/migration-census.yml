@@ -25,16 +25,24 @@ name: Migration Census
 #      archive is on disk, and assert it with the shared install-closure CLI,
 #      which derives the exact set from package-lock.json and denies PGlite,
 #      compilers, test runners (also as npm aliases) and install scripts;
-#   6. check the exact census arguments with the pinned census.mjs
+#   6. plant the W0 canary (#3029, approved program §13 W0): a per-run random
+#      token, never printed, in synthetic documents the census reads after
+#      the archive (--canary-file);
+#   7. check the exact census arguments with the pinned census.mjs
 #      (--check-args), so a bad invocation never fetches production bytes;
 #      this applies the archive rule (plan §3.1, #3027): the archive_key's
 #      stamp must be later than every ledgered purge or backfill;
-#   7. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
-#   8. pick the mongod image from the archive prelude's server_version;
-#   9. start mongod with the TTL monitor off, cut it off the bridge network,
+#   8. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
+#   9. pick the mongod image from the archive prelude's server_version;
+#  10. start mongod with the TTL monitor off, cut it off the bridge network,
 #      assert the TTL monitor is off, then restore into it;
-#  10. run the census, summarise counts only, upload the value-free outputs;
-#  11. always remove the container with its volumes and shred the archive.
+#  11. run the census with its output captured in a file, and stage a
+#      counts-only summary;
+#  12. scan every sink for the canary token (the outputs, the captured
+#      output and the staged summary): a hit fails the job, names the file
+#      only, and withholds the upload, the summary and the captured output;
+#  13. upload the value-free outputs and publish the summary;
+#  14. always remove the container with its volumes and shred the archive.
 #
 # The mongod-side checks (validate, dbHash, hinted indexed counts and the
 # index half of scan 8) run against the restored mongod in a later slice.
@@ -72,6 +80,11 @@ env:
   LEDGER_STEP_IDS: g1-processor-transfer-update g2-branch-protection decision-1-d0-timing
   CENSUS_WORK_DIR: /tmp/census
   CENSUS_OUT_DIR: /tmp/census-out
+  # The W0 canary: the token and canary.bson (mode 700), and the sinks the
+  # census writes outside CENSUS_OUT_DIR (its captured output, the staged
+  # step summary), which the canary scan reads with the outputs.
+  CENSUS_CANARY_DIR: /tmp/census-canary
+  CENSUS_SINK_DIR: /tmp/census-sinks
 
 jobs:
   census:
@@ -231,12 +244,27 @@ jobs:
           node scripts/migration/install-closure.mjs \
             --workspace @gogocash/data-model --workspace @gogocash/db
 
+      # The W0 canary-token scan (#3029; approved program §13 W0, plan §14.1).
+      # A fresh random token is written to CENSUS_CANARY_DIR with the
+      # synthetic BSON documents that carry it (canary.bson); nothing prints
+      # it. The census reads those documents after the archive, counts them
+      # in their own namespace and keeps them out of the blockers, the writer
+      # map's reconciliation and the contracts. The scan before the upload
+      # then searches every sink for the token.
+      - name: Plant the W0 canary
+        id: canary
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$CENSUS_SINK_DIR"
+          node scripts/migration/canary-scan.mjs plant --dir "$CENSUS_CANARY_DIR"
+
       # The same arguments as "Run the census", checked by the pinned
       # census.mjs itself before any production byte is fetched: the flags it
       # accepts, --source, --out (outside the checkout, a new or empty
-      # directory) and the archive rule, which refuses an archive_key stamped
-      # no later than the last purge or backfill in this checkout's ledger
-      # (applied_at). It creates, reads and writes nothing.
+      # directory), the archive rule, which refuses an archive_key stamped no
+      # later than the last purge or backfill in this checkout's ledger
+      # (applied_at), and the canary file. It creates and writes nothing.
       - name: Check the census arguments at the pinned SHA
         env:
           ARCHIVE_KEY: ${{ inputs.archive_key }}
@@ -247,7 +275,8 @@ jobs:
             --archive-key "$ARCHIVE_KEY" \
             --expect-db "$CENSUS_EXPECT_DB" \
             --source "$CENSUS_SOURCE" \
-            --out "$CENSUS_OUT_DIR"
+            --out "$CENSUS_OUT_DIR" \
+            --canary-file "$CENSUS_CANARY_DIR/canary.bson"
 
       - name: Fetch the archive and verify its checksum
         id: fetch
@@ -380,37 +409,39 @@ jobs:
           ARCHIVE_KEY: ${{ inputs.archive_key }}
         run: |
           set -euo pipefail
+          # The census prints into a sink file, not into the job log: the
+          # canary scan reads that file first and prints it only when it holds
+          # no canary token.
           set +e
-          node scripts/migration/census.mjs \
-            --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
-            --archive-key "$ARCHIVE_KEY" \
-            --expect-db "$CENSUS_EXPECT_DB" \
-            --source "$CENSUS_SOURCE" \
-            --out "$CENSUS_OUT_DIR"
+          {
+            node scripts/migration/census.mjs \
+              --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
+              --archive-key "$ARCHIVE_KEY" \
+              --expect-db "$CENSUS_EXPECT_DB" \
+              --source "$CENSUS_SOURCE" \
+              --out "$CENSUS_OUT_DIR" \
+              --canary-file "$CENSUS_CANARY_DIR/canary.bson"
+          } >"$CENSUS_SINK_DIR/census-output.log" 2>&1
           census_exit=$?
           set -e
           echo "exit_code=$census_exit" >> "$GITHUB_OUTPUT"
           if [ "$census_exit" -ne 0 ] && [ "$census_exit" -ne 3 ]; then
-            echo "::error::The census failed (exit $census_exit)"
+            echo "::error::The census failed (exit $census_exit); the canary scan step prints its output once the scan passes"
             exit "$census_exit"
           fi
-          # Numbers only, read back from the value-free census.json.
+          # Numbers only, read back from the value-free census.json, including
+          # the canary documents the census counted in its own namespace.
           node -e '
             const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             const n = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
             const blockers = Object.values(r.blockers ?? {}).reduce((a, b) => a + n(b), 0);
-            process.stdout.write(`namespaces=${n(r.totals?.namespaces)}\ndocuments=${n(r.totals?.documents)}\nblockers=${blockers}\n`);
+            const canary = r.sections?.namespaces?.canary;
+            const canaryDocuments = (Array.isArray(canary) ? canary : []).reduce((a, c) => a + n(c?.documents), 0);
+            process.stdout.write(`namespaces=${n(r.totals?.namespaces)}\ndocuments=${n(r.totals?.documents)}\nblockers=${blockers}\ncanary_documents=${canaryDocuments}\n`);
           ' "$CENSUS_OUT_DIR/census.json" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the value-free census outputs
-        if: ${{ steps.census.outputs.exit_code == '0' || steps.census.outputs.exit_code == '3' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: migration-census-${{ github.run_id }}
-          path: /tmp/census-out/
-          if-no-files-found: error
-          retention-days: 7
-
+      # Staged in CENSUS_SINK_DIR, not published: the canary scan reads it
+      # first, and "Publish the census summary" copies it to the job page.
       - name: Census summary
         if: ${{ always() }}
         env:
@@ -422,9 +453,12 @@ jobs:
           NAMESPACES: ${{ steps.census.outputs.namespaces }}
           DOCUMENTS: ${{ steps.census.outputs.documents }}
           BLOCKERS: ${{ steps.census.outputs.blockers }}
+          CANARY_DOCUMENTS: ${{ steps.census.outputs.canary_documents }}
           CENSUS_EXIT: ${{ steps.census.outputs.exit_code }}
           JOB_STATUS: ${{ job.status }}
         run: |
+          umask 077
+          mkdir -p "$CENSUS_SINK_DIR"
           {
             echo "## Migration census"
             echo "- Workflow SHA: ${GITHUB_SHA}"
@@ -436,10 +470,73 @@ jobs:
             echo "- Census namespaces: ${NAMESPACES:-n/a}"
             echo "- Census documents: ${DOCUMENTS:-n/a}"
             echo "- Census blockers: ${BLOCKERS:-n/a}"
+            echo "- Canary documents: ${CANARY_DOCUMENTS:-n/a}"
             echo "- Census exit: ${CENSUS_EXIT:-n/a}"
             echo "- Result: ${JOB_STATUS}"
             echo "Counts only. The census outputs are in the run artifact; no value, id or field content is printed here."
-          } >> "$GITHUB_STEP_SUMMARY"
+          } > "$CENSUS_SINK_DIR/summary.md"
+
+      # The W0 canary-token scan, after every write and before the upload. It
+      # searches every sink of the run for the token: the census outputs
+      # (census.json, census.md, contracts/*) whenever the census wrote them,
+      # and always CENSUS_SINK_DIR (the captured census output and the staged
+      # summary). lib/canary-scan.mjs lists the forms: raw, hex, base64 and
+      # JSON-escaped. A hit fails the step and names the sink file only; the
+      # upload then does not run, the summary is withheld and the captured
+      # output is never printed. Outputs with no canary document counted fail
+      # too: the canary never went through the census, so a clean scan would
+      # prove nothing.
+      - name: Scan every census sink for the canary token
+        id: canary_scan
+        if: ${{ always() && steps.canary.outcome == 'success' }}
+        env:
+          CENSUS_EXIT: ${{ steps.census.outputs.exit_code }}
+          CANARY_DOCUMENTS: ${{ steps.census.outputs.canary_documents }}
+        run: |
+          set -euo pipefail
+          sinks=("$CENSUS_SINK_DIR")
+          if [ "$CENSUS_EXIT" = "0" ] || [ "$CENSUS_EXIT" = "3" ]; then
+            if ! printf '%s' "${CANARY_DOCUMENTS:-}" | grep -Eq '^[1-9][0-9]*$'; then
+              echo "::error::The census counted no canary document, so a clean scan would prove nothing"
+              exit 1
+            fi
+            sinks+=("$CENSUS_OUT_DIR")
+          fi
+          node scripts/migration/canary-scan.mjs scan --dir "$CENSUS_CANARY_DIR" "${sinks[@]}"
+          if [ -f "$CENSUS_SINK_DIR/census-output.log" ]; then
+            cat "$CENSUS_SINK_DIR/census-output.log"
+          fi
+
+      - name: Upload the value-free census outputs
+        if: ${{ steps.canary_scan.outcome == 'success' && (steps.census.outputs.exit_code == '0' || steps.census.outputs.exit_code == '3') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migration-census-${{ github.run_id }}
+          path: /tmp/census-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Only a summary the canary scan passed reaches the job page, or one
+      # staged when no canary was planted (the scan skipped: a gate before the
+      # plant failed, so nothing ever held the token).
+      - name: Publish the census summary
+        if: ${{ always() }}
+        env:
+          CANARY_SCAN: ${{ steps.canary_scan.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$CANARY_SCAN" = "success" ] || [ "$CANARY_SCAN" = "skipped" ]; then
+            if [ -f "$CENSUS_SINK_DIR/summary.md" ]; then
+              cat "$CENSUS_SINK_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "- W0 canary scan: ${CANARY_SCAN}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Migration census"
+              echo "- W0 canary scan: ${CANARY_SCAN:-n/a}"
+              echo "The summary is withheld because the W0 canary scan did not pass; the scan step names the sink files."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Fail when the census found blockers
         if: ${{ steps.census.outputs.exit_code == '3' }}
@@ -458,3 +555,4 @@ jobs:
             rm -rf "$CENSUS_WORK_DIR"
           fi
           rm -rf "$CENSUS_OUT_DIR"
+          rm -rf "$CENSUS_CANARY_DIR" "$CENSUS_SINK_DIR"
