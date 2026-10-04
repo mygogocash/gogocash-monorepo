@@ -22,6 +22,15 @@
 # group, which replays on the next start (the SIGKILL kill-child tests in
 # test/applier-kill.test.ts prove it).
 #
+# One writer: railway.json sets numReplicas 1, which does not prevent two
+# bridge processes from running at once. A Railway deploy can run the new
+# deployment while the old one is still up, and the old one ignores SIGTERM
+# until it is SIGKILLed. The bridge takes no advisory lock, and its checkpoint
+# update matches id = 1 AND state = 'STREAMING', not the token it resumed
+# from, so nothing here stops two appliers. A single-writer guarantee (a
+# session-level pg_try_advisory_lock held for the process lifetime, or a
+# checkpoint compare-and-set) is a #3012 deploy blocker; see the README.
+#
 # The connection strings and the optional paging and dead-man URLs come from
 # the service environment only; no ARG or ENV here names one.
 #
@@ -35,7 +44,19 @@
 #   dependencies the bridge loads (mongodb and pg, bson, ajv) from the
 #   lockfile, with lifecycle scripts off, and
 #   scripts/migration/install-closure.mjs proves node_modules holds exactly
-#   that set, with no compiler, test runner, PGlite or install script.
+#   that set, with no compiler, test runner, PGlite or install script;
+# - the build stage copies every workspace's package.json, because npm ci
+#   reads the whole lockfile: with the other workspace folders missing, npm
+#   12.0.1 omits the packages only those workspaces keep out of dev, 20 of
+#   the 51 the lockfile selects on linux-x64-glibc, and install-closure,
+#   which computes the install with every workspace present, fails the
+#   build (measured in the #3020 packaging review). The
+#   lockfile's set includes packages the bridge never imports (type
+#   packages, lightningcss, postcss: reached through the three workspaces'
+#   devDependencies, and not marked dev because other workspaces reach them
+#   at runtime); test/image.test.ts proves the bridge imports only mongodb,
+#   pg, bson and ajv. Workspaces the image does not run contribute their
+#   manifest only, and the runtime copies none of them.
 
 FROM node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS build
 WORKDIR /app
@@ -46,17 +67,35 @@ WORKDIR /app
 RUN npm install --global npm@12.0.1
 
 COPY package.json package-lock.json .npmrc ./
+# Every workspace manifest (see the header): npm ci needs them all to install
+# the closure install-closure computes. test/image.test.ts fails when a
+# workspace in package-lock.json has no line here.
+COPY apps/admin/package.json ./apps/admin/package.json
+COPY apps/admin-native/package.json ./apps/admin-native/package.json
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/app/package.json ./apps/app/package.json
+COPY apps/migration-compare/package.json ./apps/migration-compare/package.json
+COPY apps/migration-loader/package.json ./apps/migration-loader/package.json
+COPY apps/ops-run/package.json ./apps/ops-run/package.json
 COPY apps/sync-bridge/package.json ./apps/sync-bridge/package.json
+COPY packages/admin-mcp/package.json ./packages/admin-mcp/package.json
+COPY packages/analytics-schema/package.json ./packages/analytics-schema/package.json
+COPY packages/brand-shell/package.json ./packages/brand-shell/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+COPY packages/data-model/package.json ./packages/data-model/package.json
+COPY packages/db/package.json ./packages/db/package.json
+COPY packages/gototrack-mcp/package.json ./packages/gototrack-mcp/package.json
+COPY packages/i18n/package.json ./packages/i18n/package.json
+COPY packages/money/package.json ./packages/money/package.json
+COPY packages/tsconfig/package.json ./packages/tsconfig/package.json
+# The sources and data files the bridge imports or reads.
 COPY apps/sync-bridge/bin ./apps/sync-bridge/bin
 COPY apps/sync-bridge/src ./apps/sync-bridge/src
-COPY packages/data-model/package.json ./packages/data-model/package.json
 COPY packages/data-model/src ./packages/data-model/src
-COPY packages/db/package.json ./packages/db/package.json
 COPY packages/db/src ./packages/db/src
 COPY packages/db/contracts/contract.schema.json ./packages/db/contracts/contract.schema.json
 COPY packages/db/contracts/code ./packages/db/contracts/code
 COPY packages/db/ddl/domains.json ./packages/db/ddl/domains.json
-COPY packages/money/package.json ./packages/money/package.json
 COPY packages/money/src ./packages/money/src
 COPY scripts/check-hidden-code.mjs scripts/check-migration-ledger.mjs ./scripts/
 COPY scripts/migration/lib/archive-age.mjs ./scripts/migration/lib/archive-age.mjs
@@ -64,8 +103,9 @@ COPY scripts/migration/install-closure.mjs ./scripts/migration/install-closure.m
 COPY scripts/migration/lib/install-closure.mjs ./scripts/migration/lib/install-closure.mjs
 
 # Hidden code FIRST (#2785): node and the scanner only, before npm reads a
-# manifest. The build context has no .git, hence --dir.
-RUN node scripts/check-hidden-code.mjs --dir apps/sync-bridge --dir packages/data-model --dir packages/db --dir packages/money --dir scripts
+# manifest. The build context has no .git, hence --dir; apps/ and packages/
+# hold only the files copied above, every manifest included.
+RUN node scripts/check-hidden-code.mjs --dir apps --dir packages --dir scripts
 
 # --ignore-scripts: no install-time code runs; --omit=dev: no compiler, test
 # runner or PGlite. The closure check fails on any extra, missing or drifted

@@ -536,7 +536,15 @@ builds it, into the Depot Registry.
   `@gogocash/data-model` and `@gogocash/db` (the mongodb, pg, bson and ajv
   closures) and proves the installed tree exact with
   `scripts/migration/install-closure.mjs`: no compiler, test runner, PGlite or
-  install script.
+  install script. The build stage copies the `package.json` of every
+  workspace, not only these: `npm ci` reads the whole lockfile, and with the
+  other workspace folders missing npm 12.0.1 left out 20 of the 51 packages
+  the lockfile selects on linux-x64-glibc (the ones only other workspaces
+  keep out of dev), so the closure check failed the build. The installed set
+  therefore holds packages the bridge never imports (type packages,
+  `lightningcss`, `postcss`); `test/image.test.ts` fails when a workspace in
+  the lockfile has no `COPY` line, and proves the bridge imports only
+  `mongodb`, `pg`, `bson` and `ajv`.
 - **Layout.** The runtime copies, root-owned and from the scanned build stage
   only, `node_modules`, this workspace's `package.json`, `bin` and `src`, the
   `package.json` and `src` of `packages/data-model`, `packages/db` and
@@ -564,8 +572,10 @@ builds it, into the Depot Registry.
   replays on the next start (`test/applier-kill.test.ts`).
 
 [`railway.json`](railway.json) sets only `deploy`: one replica, no sleep, and
-restart `ON_FAILURE` with at most 3 retries. One replica, because there is one
-ordered applier. No sleep, because a sleeping bridge stops streaming while the
+restart `ON_FAILURE` with at most 3 retries. One replica, because the bridge
+is written as one ordered applier; but `numReplicas: 1` does not prevent two
+bridge processes from running at once (see the single-writer blocker below).
+No sleep, because a sleeping bridge stops streaming while the
 oplog window keeps moving. Restarting on failure cannot get past the halt
 latch: a `HALTED` or `RESEED_REQUIRED` store refuses on restart without paging
 (exit 4 or 3), while a failed connect (exit 4, nothing marked) or an
@@ -574,9 +584,25 @@ group. There is
 no `build` block, watch path or start command, because the service's source
 is the image by digest; no domain, TCP proxy or health check either.
 
+**Single writer: a #3012 deploy blocker.** `numReplicas: 1` bounds the
+steady state only; it does not prevent deploy overlap. A Railway deploy can
+run the new deployment while the old one is still up, and the old process
+ignores SIGTERM until Railway SIGKILLs it (see Stopping), so for that window
+two bridges read the same stream and write the same store. Nothing in the
+bridge stops that today: it takes no advisory lock, and the applier's
+checkpoint update matches `id = 1 AND state = 'STREAMING'`, not the token it
+resumed from, so both processes commit groups and checkpoints. Before the
+service is created under #3012, the bridge needs a single-writer guarantee:
+a session-level `pg_try_advisory_lock` taken on its own connection at start
+and held for the process lifetime (a second process applies nothing until it
+holds the lock; how it waits must fit the `ON_FAILURE` retry budget), or a
+checkpoint compare-and-set on the stored token or sequence. That change
+belongs to the applier, not to this packaging.
+
 [`.depot/workflows/sync-bridge-image.yml`](../../.depot/workflows/sync-bridge-image.yml)
 builds the image on a PR that touches this workspace, a file the image copies
-or runs, the lockfile or `.npmrc`, never pushes it, and smoke-tests it with
+or runs (every workspace's `package.json` included), the lockfile or
+`.npmrc`, never pushes it, and smoke-tests it with
 `--network none` and synthetic values only: the image config (user, no
 exposed port, entry and command), uid 10001, exit 2 for no environment,
 `--start now` and a connection string as an argument, exit 4 with no value
@@ -585,10 +611,11 @@ registry loading every contract, `export-evidence` usage, no test files,
 lockfile or compiler in the image, and nothing under `/app` writable by the
 bridge user.
 
-Deploy steps under #3012, none done here: publishing a digest-pinned image
-(with a Trivy image scan at publish time), creating the Railway service from
-that digest, setting its variables, and registering it in
-`scripts/railway-config-drift.mjs` and `scripts/railway-lane-check.mjs`.
+Deploy steps under #3012, none done here: the single-writer guarantee above
+(a #3012 deploy blocker), publishing a digest-pinned image (with a Trivy image
+scan at publish time), creating the Railway service from that digest, setting
+its variables, and registering it in `scripts/railway-config-drift.mjs` and
+`scripts/railway-lane-check.mjs`.
 
 ## Out of scope
 

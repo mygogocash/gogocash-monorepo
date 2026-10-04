@@ -1360,8 +1360,13 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
       SYNC_BRIDGE_IMAGE,
       'package-lock.json',
       '.npmrc',
+      // The build stage copies every workspace manifest (npm ci needs them
+      // all to install the closure install-closure computes), so a change to
+      // any of them can break the install and must rebuild the image.
+      'apps/*/package.json',
+      'packages/*/package.json',
     ],
-    'the workflow runs on a PR touching the workspace, a file the image copies or runs, itself or the install inputs',
+    'the workflow runs on a PR touching the workspace, a file the image copies or runs, itself or the install inputs, every workspace manifest included',
   );
   assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the sync-bridge image workflow has no schedule and no push trigger');
 

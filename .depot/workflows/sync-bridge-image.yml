@@ -26,8 +26,10 @@ name: Sync Bridge Image
 # Triggers: a PR that touches the workspace, a repository file the image
 # copies or runs (packages/data-model, packages/db, packages/money, the
 # archive-age helper, the ledger checker, the hidden-code scan and the
-# install-closure check), this workflow or the install inputs (the lockfile
-# and .npmrc); and manual dispatch. No schedule and no push. Nothing is
+# install-closure check), this workflow or the install inputs (the lockfile,
+# .npmrc and every workspace's package.json, which the build stage copies so
+# that npm ci installs the closure install-closure computes); and manual
+# dispatch. No schedule and no push. Nothing is
 # published, and no Railway service is touched: the service, its variables
 # and the image publish are deploy steps under #3012. The lane provenance
 # audit receives the automatic read-only workflow token (contents: read)
@@ -47,6 +49,8 @@ on:
       - ".depot/workflows/sync-bridge-image.yml"
       - "package-lock.json"
       - ".npmrc"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
   workflow_dispatch:
 
 permissions:
@@ -88,7 +92,9 @@ jobs:
 
       # Built into the runner's own engine: no push, no registry login, no
       # Depot builder. The Dockerfile's build stage runs its own hidden-code
-      # scan and install-closure check.
+      # scan, then npm ci and the install-closure check in one RUN, so the
+      # build fails when the installed tree differs from the lockfile's
+      # closure.
       - name: Build the sync-bridge image (no push, no registry login)
         run: |
           set -euo pipefail
