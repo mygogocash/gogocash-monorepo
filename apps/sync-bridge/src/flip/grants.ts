@@ -6,16 +6,21 @@
 // For the three roles of packages/db/roles/roles.sql that the reverse path
 // uses, generated from the MirrorSpecs and the ownership rows:
 //
-// - bridge_rw, the forward bridge, on each mirrored table: SELECT on every
-//   column; INSERT on the key, the Mongo-owned groups' columns and the
-//   metadata; UPDATE on the same minus the key, which no one updates (an
-//   UPDATE of the key is a different document, ADR-0002); DELETE only while
-//   no group of the namespace is PG-owned, since a delete removes every
-//   group. A child table is writable (INSERT, DELETE: the binder replaces
-//   child rows) only while its group is Mongo-owned. Every group PG-owned
-//   leaves SELECT. _null_present holds every group's presence names, so no
-//   column grant can split it: while any group is Mongo-owned bridge_rw may
-//   write it, and keeping the PG-owned names is the forward binder's job.
+// - bridge_rw, the forward bridge, on each mirrored table: INSERT and
+//   SELECT on the key, the Mongo-owned groups' columns and the metadata it
+//   writes (the upsert's ON CONFLICT DO UPDATE reads every column it sets);
+//   UPDATE on the same minus the key, which no one updates (an UPDATE of the
+//   key is a different document, ADR-0002); DELETE only while no group of
+//   the namespace is PG-owned, since a delete removes every group. A child
+//   table, whose rows the binder replaces, gets INSERT, DELETE and SELECT on
+//   its parent column only while its group is Mongo-owned. Every group
+//   PG-owned leaves nothing. This is the shape of the #3020 least-privilege
+//   fixture (test/support/bridge-rw-grants.sql, #3233), which proves the forward
+//   run on it: _migrated_at and _row_hash belong to the loader and the
+//   compare, not the bridge. _null_present holds every group's presence
+//   names, so no column grant can split it: while any group is Mongo-owned
+//   bridge_rw may write it, and keeping the PG-owned names is the forward
+//   binder's job.
 // - bridge_reverse, the consumer, on each mirrored table: SELECT on every
 //   column, and nothing else, so it cannot write an app table.
 // - mirror_fn_owner, the owner of the SECURITY DEFINER enqueue functions:
@@ -59,7 +64,6 @@ import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import type { SqlQueryable } from "../sql/client.ts";
 import {
   enqueueTriggerStatements,
-  MIRROR_METADATA_COLUMNS,
   readTableColumns,
   type MirrorSpec,
   type TableColumns,
@@ -126,8 +130,17 @@ const SYNC_TABLES = [
   "sync.stray_writes",
 ] as const;
 
-const NULL_PRESENT = "_null_present";
+/**
+ * The metadata the forward bridge writes: _src_ts and _image_source
+ * (src/apply/bind.ts), _ttl_expires_at (a toPg cell) and _null_present. The
+ * other MIRROR_METADATA_COLUMNS, _migrated_at and _row_hash, are the loader's
+ * and the compare's.
+ */
+const FORWARD_METADATA = new Set(["_src_ts", "_image_source", "_ttl_expires_at", "_null_present"]);
+/** The metadata no bridge role writes. */
+const FOREIGN_METADATA = new Set(["_migrated_at", "_row_hash"]);
 const DEFAULT_ID = "id";
+const DEFAULT_PARENT = "parent_id";
 /** A role name as roles.sql writes them; pg_ is reserved and PUBLIC is not a role. */
 const ROLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 
@@ -186,22 +199,20 @@ function namespaceStatements(
   reverse: string,
   all: string,
 ): string[] {
-  const reads = `${forward}, ${reverse}`;
   const parentColumns = columns.get(spec.table)!;
   const idColumn = spec.idColumn ?? DEFAULT_ID;
   const mongoColumns = new Set(spec.groups.filter((group) => !pgOwned.has(group.name)).flatMap((group) => group.columns));
-  const metadata = new Set([...MIRROR_METADATA_COLUMNS, NULL_PRESENT]);
   // Table order, so the statements are deterministic.
   const writable =
     mongoColumns.size === 0
       ? []
-      : parentColumns.filter((column) => column === idColumn || mongoColumns.has(column) || metadata.has(column));
+      : parentColumns.filter((column) => column === idColumn || mongoColumns.has(column) || FORWARD_METADATA.has(column));
   const parent = relation(spec.schema, spec.table);
   const statements = [
     `REVOKE ALL ON ${parent} FROM ${all}`,
-    ...grant([["SELECT", parentColumns]], parent, reads),
     ...grant(
       [
+        ["SELECT", writable],
         ["INSERT", writable],
         ["UPDATE", writable.filter((column) => column !== idColumn)],
         ...(pgOwned.size === 0 ? [["DELETE", null] as const] : []),
@@ -209,14 +220,26 @@ function namespaceStatements(
       parent,
       forward,
     ),
+    ...grant([["SELECT", parentColumns]], parent, reverse),
   ];
   for (const child of spec.children ?? []) {
     const childColumns = columns.get(child.table)!;
     const target = relation(spec.schema, child.table);
+    const childWritable = pgOwned.has(child.group) ? [] : childColumns.filter((column) => !FOREIGN_METADATA.has(column));
     statements.push(
       `REVOKE ALL ON ${target} FROM ${all}`,
-      ...grant([["SELECT", childColumns]], target, reads),
-      ...(pgOwned.has(child.group) ? [] : grant([["INSERT", childColumns], ["DELETE", null]], target, forward)),
+      ...(childWritable.length === 0
+        ? []
+        : grant(
+            [
+              ["SELECT", [child.parentColumn ?? DEFAULT_PARENT]],
+              ["INSERT", childWritable],
+              ["DELETE", null],
+            ],
+            target,
+            forward,
+          )),
+      ...grant([["SELECT", childColumns]], target, reverse),
     );
   }
   return statements;

@@ -62,6 +62,8 @@ const PARENT_COLUMNS = [
   "_row_hash",
 ];
 const CHILD_COLUMNS = ["parent_id", "ordinal", "url", "_null_present", "_extra_ejson"];
+/** bridge_rw never writes the loader's and the compare's metadata. */
+const FORWARD_COLUMNS = PARENT_COLUMNS.filter((column) => column !== "_migrated_at" && column !== "_row_hash");
 
 const columnsOf = (parent: readonly string[] = PARENT_COLUMNS): TableColumns =>
   new Map<string, readonly string[]>([
@@ -88,11 +90,11 @@ test("with every group Mongo-owned the generator emits exactly the reverse path'
     `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO "bridge_rw"`,
     `GRANT INSERT ON sync.stray_writes TO "bridge_rw"`,
     `REVOKE ALL ON "app"."accounts" FROM ${ROLES}`,
-    `GRANT SELECT (${quoted(PARENT_COLUMNS)}) ON "app"."accounts" TO "bridge_rw", "bridge_reverse"`,
-    `GRANT INSERT (${quoted(PARENT_COLUMNS)}), UPDATE (${quoted(PARENT_COLUMNS.slice(1))}), DELETE ON "app"."accounts" TO "bridge_rw"`,
+    `GRANT SELECT (${quoted(FORWARD_COLUMNS)}), INSERT (${quoted(FORWARD_COLUMNS)}), UPDATE (${quoted(FORWARD_COLUMNS.slice(1))}), DELETE ON "app"."accounts" TO "bridge_rw"`,
+    `GRANT SELECT (${quoted(PARENT_COLUMNS)}) ON "app"."accounts" TO "bridge_reverse"`,
     `REVOKE ALL ON "app"."accounts__links" FROM ${ROLES}`,
-    `GRANT SELECT (${quoted(CHILD_COLUMNS)}) ON "app"."accounts__links" TO "bridge_rw", "bridge_reverse"`,
-    `GRANT INSERT (${quoted(CHILD_COLUMNS)}), DELETE ON "app"."accounts__links" TO "bridge_rw"`,
+    `GRANT SELECT ("parent_id"), INSERT (${quoted(CHILD_COLUMNS)}), DELETE ON "app"."accounts__links" TO "bridge_rw"`,
+    `GRANT SELECT (${quoted(CHILD_COLUMNS)}) ON "app"."accounts__links" TO "bridge_reverse"`,
   ]);
 });
 
@@ -115,29 +117,33 @@ test("the statements are deterministic, one per entry, and grant nothing beyond 
 
 test("a PG-owned group's columns leave bridge_rw's INSERT and UPDATE, the key stays insertable, and DELETE goes", () => {
   const profile = ["displayName", "email", "email_state", "prefs", "tags"];
-  const mongoOwned = PARENT_COLUMNS.filter((column) => !profile.includes(column));
+  const mongoOwned = FORWARD_COLUMNS.filter((column) => !profile.includes(column));
   const statements = flipGrantStatements([ACCOUNTS], [pg("profile")]);
   assert.ok(
     statements.includes(
-      `GRANT INSERT (${quoted(mongoOwned)}), UPDATE (${quoted(mongoOwned.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
+      `GRANT SELECT (${quoted(mongoOwned)}), INSERT (${quoted(mongoOwned)}), UPDATE (${quoted(mongoOwned.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
     ),
   );
   // The child table belongs to links, still Mongo-owned.
-  assert.ok(statements.includes(`GRANT INSERT (${quoted(CHILD_COLUMNS)}), DELETE ON "app"."accounts__links" TO "bridge_rw"`));
+  assert.ok(
+    statements.includes(`GRANT SELECT ("parent_id"), INSERT (${quoted(CHILD_COLUMNS)}), DELETE ON "app"."accounts__links" TO "bridge_rw"`),
+  );
+  // bridge_reverse reads every column whoever owns it.
+  assert.ok(statements.includes(`GRANT SELECT (${quoted(PARENT_COLUMNS)}) ON "app"."accounts" TO "bridge_reverse"`));
 
   // The key's own group flipped: the upsert still names the key, never updates it.
   const keyFlipped = flipGrantStatements([ACCOUNTS], [pg("core")]);
-  const coreless = PARENT_COLUMNS.filter(
+  const coreless = FORWARD_COLUMNS.filter(
     (column) => !["tier", "balance", "score", "_extra_ejson", "_extra"].includes(column),
   );
   assert.ok(
     keyFlipped.includes(
-      `GRANT INSERT (${quoted(coreless)}), UPDATE (${quoted(coreless.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
+      `GRANT SELECT (${quoted(coreless)}), INSERT (${quoted(coreless)}), UPDATE (${quoted(coreless.slice(1))}) ON "app"."accounts" TO "bridge_rw"`,
     ),
   );
 });
 
-test("every group PG-owned leaves bridge_rw SELECT only; a PG-owned child table is read-only too", () => {
+test("every group PG-owned leaves bridge_rw nothing on the tables; a PG-owned child table is out of its reach too", () => {
   const statements = flipGrantStatements([ACCOUNTS], [pg("core"), pg("profile"), pg("links")]);
   // What bridge_rw alone is granted: its V4 and V5 rows, nothing on the tables.
   assert.deepEqual(
@@ -151,8 +157,8 @@ test("every group PG-owned leaves bridge_rw SELECT only; a PG-owned child table 
   // INSERT and UPDATE but loses DELETE, which would remove the links group.
   const childOnly = flipGrantStatements([ACCOUNTS], [pg("links")]);
   assert.equal(childOnly.filter((statement) => statement.endsWith('ON "app"."accounts__links" TO "bridge_rw"')).length, 0);
-  const parentWrite = childOnly.find((statement) => statement.startsWith("GRANT INSERT") && statement.includes('"app"."accounts" TO'));
-  assert.ok(parentWrite !== undefined && !parentWrite.includes("DELETE"));
+  const parentWrite = childOnly.find((statement) => statement.endsWith('ON "app"."accounts" TO "bridge_rw"'));
+  assert.ok(parentWrite !== undefined && parentWrite.includes("INSERT (") && !parentWrite.includes("DELETE"));
 });
 
 test("role names are parameters, quoted, and must be distinct lower-case identifiers", () => {

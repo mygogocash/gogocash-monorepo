@@ -101,6 +101,8 @@ const ACCOUNTS_COLUMNS = [
   "_migrated_at",
   "_row_hash",
 ];
+/** What bridge_rw may write while every group is Mongo-owned: all but the loader's and the compare's metadata. */
+const FORWARD_COLUMNS = ACCOUNTS_COLUMNS.filter((column) => column !== "_migrated_at" && column !== "_row_hash");
 const LINKS_COLUMNS = ["parent_id", "ordinal", "url", "_null_present", "_extra_ejson"];
 /** ACCOUNTS_SPEC's profile group. */
 const PROFILE = ["displayName", "email", "email_state", "prefs", "tags"];
@@ -266,13 +268,13 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       await grant(h);
 
       assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), [
-        `SELECT(${list(ACCOUNTS_COLUMNS)})`,
-        `INSERT(${list(ACCOUNTS_COLUMNS)})`,
-        `UPDATE(${list(without(ACCOUNTS_COLUMNS, ["id"]))})`,
+        `SELECT(${list(FORWARD_COLUMNS)})`,
+        `INSERT(${list(FORWARD_COLUMNS)})`,
+        `UPDATE(${list(without(FORWARD_COLUMNS, ["id"]))})`,
         "DELETE",
       ]);
       assert.deepEqual(await privilegesOf(sql, roles.forward, CHILD), [
-        `SELECT(${list(LINKS_COLUMNS)})`,
+        "SELECT(parent_id)",
         `INSERT(${list(LINKS_COLUMNS)})`,
         "DELETE",
       ]);
@@ -319,6 +321,9 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       );
       assert.equal(await as(sql, roles.forward, `DELETE FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]), 1);
       assert.equal(await as(sql, roles.forward, `DELETE FROM ${PARENT} WHERE id = $1::text`, [ID_A]), 1);
+      // The loader's and the compare's metadata stay out of reach.
+      await refused(sql, roles.forward, `SELECT _row_hash FROM ${PARENT}`);
+      await refused(sql, roles.forward, `UPDATE ${PARENT} SET _migrated_at = now()`);
     });
   });
 
@@ -331,9 +336,9 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       await own(sql, { profile: "pg" });
       await grant(h);
 
-      const mongoOwned = without(ACCOUNTS_COLUMNS, PROFILE);
+      const mongoOwned = without(FORWARD_COLUMNS, PROFILE);
       assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), [
-        `SELECT(${list(ACCOUNTS_COLUMNS)})`,
+        `SELECT(${list(mongoOwned)})`,
         `INSERT(${list(mongoOwned)})`,
         `UPDATE(${list(without(mongoOwned, ["id"]))})`,
       ]);
@@ -372,14 +377,14 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       assert.equal(await as(sql, roles.forward, `DELETE FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]), 1);
       await own(sql, { links: "pg" });
       await grant(h);
-      assert.deepEqual(await privilegesOf(sql, roles.forward, CHILD), [`SELECT(${list(LINKS_COLUMNS)})`]);
+      assert.deepEqual(await privilegesOf(sql, roles.forward, CHILD), []);
       await refused(sql, roles.forward, `INSERT INTO ${CHILD} (parent_id, ordinal, url) VALUES ($1::text, 1, 'https://example.invalid/b')`, [ID_A]);
       await refused(sql, roles.forward, `DELETE FROM ${CHILD} WHERE parent_id = $1::text`, [ID_A]);
 
-      // Every group PG-owned: the forward bridge only reads.
+      // Every group PG-owned: the forward bridge holds nothing on the table.
       await own(sql, { core: "pg" });
       await grant(h);
-      assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), [`SELECT(${list(ACCOUNTS_COLUMNS)})`]);
+      assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), []);
       await refused(sql, roles.forward, `UPDATE ${PARENT} SET tier = 'gold' WHERE id = $1::text`, [ID_A]);
     });
   });
@@ -476,9 +481,9 @@ export function flipGrantsSuite(makeSql: MakeFlipGrantsSql, label: string): void
       await grant(h);
       assert.deepEqual(await aclSnapshot(sql), mongoOwned);
       assert.deepEqual(await privilegesOf(sql, roles.forward, PARENT), [
-        `SELECT(${list(ACCOUNTS_COLUMNS)})`,
-        `INSERT(${list(ACCOUNTS_COLUMNS)})`,
-        `UPDATE(${list(without(ACCOUNTS_COLUMNS, ["id"]))})`,
+        `SELECT(${list(FORWARD_COLUMNS)})`,
+        `INSERT(${list(FORWARD_COLUMNS)})`,
+        `UPDATE(${list(without(FORWARD_COLUMNS, ["id"]))})`,
         "DELETE",
       ]);
       // Only the three roles are touched.
