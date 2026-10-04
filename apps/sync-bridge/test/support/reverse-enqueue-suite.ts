@@ -52,7 +52,7 @@ const ID_A = "65b0000000000000000000a1";
 const ID_B = "65b0000000000000000000b2";
 const ID_C = "65b0000000000000000000c3";
 
-const ACCOUNTS_DDL = [
+export const ACCOUNTS_DDL = [
   "CREATE SCHEMA app",
   `CREATE TABLE app.accounts (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),

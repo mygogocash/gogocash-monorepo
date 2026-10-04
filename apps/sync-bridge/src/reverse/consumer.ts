@@ -1,0 +1,410 @@
+// The reverse mirror's consumer (#3016 V2; plan section 8.1, ADR-0002): one
+// consumer copies the PG-owned field groups that sync.mirror_outbox names
+// back to Mongo, so a rollback stays lossless (I5b, I8).
+//
+// One batch is one Postgres transaction:
+//
+//   BEGIN
+//   SET TRANSACTION ISOLATION LEVEL REPEATABLE READ
+//   SET LOCAL idle_in_transaction_session_timeout, statement_timeout
+//   LOCK TABLE sync.mirror_consumer IN EXCLUSIVE MODE NOWAIT   -- 55P03: consumer-busy
+//   SELECT the outbox, ORDER BY xid, seq LIMIT batchSize        -- the snapshot starts here
+//   SELECT the PG-owned groups, then each document through its codec
+//   per document: SELECT 1 (the session is alive), then one Mongo write
+//     acknowledged with w:'majority', j:true
+//   DELETE exactly the outbox rows read, by seq
+//   COMMIT
+//
+// - The lock comes before the snapshot. LOCK, like SET, takes no snapshot,
+//   so a REPEATABLE READ snapshot starts at the first SELECT, after the lock
+//   is held. (A SELECT pg_try_advisory_xact_lock() would start the snapshot
+//   before the lock, and a consumer that waited behind another would write
+//   that stale snapshot over the other's newer state.)
+// - No watermark. seq has gaps and a lower xid can commit after a higher one,
+//   so the consumer deletes the rows it read, by seq, and nothing else. A row
+//   enqueued after the snapshot is never touched and is read by a later batch.
+// - At least once. A crash between a Mongo write and COMMIT leaves the rows;
+//   the next batch rewrites the same or a newer state, and every write is
+//   idempotent (an upsert to the snapshot's image, or a delete).
+// - Fail closed, before any write. Every document in the batch is planned
+//   first; a row whose group is not PG-owned in the snapshot, an unconfigured
+//   namespace or group, an extras-owning group under partial ownership, a
+//   document that does not survive a JS roundtrip or a doc_id that does not
+//   name exactly one _id rejects the batch with nothing written and every
+//   row kept. A refused row stays as evidence (ADR-0002, rollback step 3).
+// - Value-free errors. Every failure is a ReverseError carrying a code, a
+//   namespace and a number, SQLSTATE, group or class name; no Postgres or
+//   Mongo message is kept.
+//
+// Not in V2: the HALTED state, paging, retry and skip (V3), echo matching
+// through sync.mirror_writes (V4), the stray-write detector (V5), ownership
+// writes and the flip and rollback planners (V6), erasure ordering (V7).
+// Nothing here is wired into main.ts yet; the wiring slice constructs a
+// consumer with the bridge_reverse Postgres role (SELECT on the mirrored
+// tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, UPDATE
+// on sync.mirror_consumer) and a Mongo client authenticated as bridge_reverse.
+
+import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
+import type { ReverseCodec } from "./codec.ts";
+import type { MirrorSpec } from "./enqueue-trigger.ts";
+import { writeErrorOf, type ReverseTarget, type WriteResult } from "./mongo-writer.ts";
+import { projectOp, ReverseError, type MongoOp } from "./project.ts";
+
+export { ReverseError } from "./project.ts";
+
+/** One mirrored namespace: its capture spec, each group's Mongo paths, and its codec. */
+export interface ReverseNamespace {
+  /** The V1 capture spec; its ns and group names are what the outbox holds. */
+  readonly mirror: MirrorSpec;
+  /** Per group of `mirror`, the top-level Mongo fields its columns hold. */
+  readonly paths: Readonly<Record<string, readonly string[]>>;
+  readonly codec: ReverseCodec;
+}
+
+/** Test seams. A hook's throw rejects the batch (consumer-failed), and the transaction rolls back. */
+export interface ConsumerHooks {
+  /** After each acknowledged Mongo write, before the outbox delete. */
+  readonly afterMongoWrite?: (op: MongoOp) => Promise<void> | void;
+  /** After the outbox delete, before COMMIT. */
+  readonly beforeCommit?: () => Promise<void> | void;
+}
+
+export interface ReverseConsumerOptions {
+  readonly sql: SqlClient;
+  readonly target: ReverseTarget;
+  readonly namespaces: readonly ReverseNamespace[];
+  /** Outbox rows per batch (default 100). */
+  readonly batchSize?: number;
+  /**
+   * The batch transaction's idle_in_transaction_session_timeout and
+   * statement_timeout (default 60 s): a consumer that hangs, between
+   * statements or inside one, loses its transaction and its lock instead of
+   * holding them. The consumer checks its session before each Mongo write,
+   * so the longest idle gap is one write: this must exceed the writer's
+   * timeoutMS.
+   */
+  readonly idleInTransactionTimeoutMs?: number;
+  readonly hooks?: ConsumerHooks;
+}
+
+export interface BatchCounts {
+  /** Outbox rows read, and so deleted. */
+  readonly rows: number;
+  /** Mongo writes: one per document. */
+  readonly documents: number;
+  readonly updated: number;
+  readonly replaced: number;
+  /** Updates and replaces that inserted the document. */
+  readonly upserted: number;
+  readonly deleted: number;
+  /** Deletes of a document Mongo no longer held: an idempotent success. */
+  readonly deletedAbsent: number;
+}
+
+export interface DrainResult extends BatchCounts {
+  readonly batches: number;
+  /** True when the last batch read no rows; false when maxBatches stopped it first. */
+  readonly drained: boolean;
+}
+
+export interface ReverseConsumer {
+  /** One batch; resolves with what it wrote, or rejects with a ReverseError and keeps every row. */
+  consumeBatch(): Promise<BatchCounts>;
+  /** Batches until one reads no rows, at most `maxBatches`; stops at the first error (rollback step 2). */
+  drain(options: { readonly maxBatches: number }): Promise<DrainResult>;
+}
+
+export type ReverseSpecErrorCode =
+  | "ns-shape"
+  | "ns-duplicate"
+  | "paths-missing"
+  | "group-unknown"
+  | "path-invalid"
+  | "path-in-two-groups"
+  | "batch-size"
+  | "idle-timeout"
+  | "max-batches";
+
+/** A configuration the consumer refuses at construction. The message is the code and identifiers only. */
+export class ReverseSpecError extends Error {
+  readonly code: ReverseSpecErrorCode;
+
+  constructor(code: ReverseSpecErrorCode, detail: string) {
+    super(`${code} ${detail}`);
+    this.name = "ReverseSpecError";
+    this.code = code;
+  }
+}
+
+/** `db.collection`, as V1's generator checks it. */
+const NS_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+$/;
+/** The columns that carry a document's undeclared keys (D1 extras). */
+const EXTRAS_COLUMNS: ReadonlySet<string> = new Set(["_extra_ejson", "_extra", "_extra_bson"]);
+const DEFAULT_BATCH = 100;
+const MAX_BATCH = 10_000;
+const DEFAULT_IDLE_MS = 60_000;
+const LOCK_NOT_AVAILABLE = "55P03";
+
+interface Configured {
+  readonly ns: string;
+  readonly codec: ReverseCodec;
+  /** Every group of the spec, in spec order. */
+  readonly groups: readonly string[];
+  readonly paths: ReadonlyMap<string, readonly string[]>;
+  /** Groups holding an extras column. */
+  readonly extras: ReadonlySet<string>;
+}
+
+/** A top-level field the consumer may $set or $unset by name. */
+function validPath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    path !== "" &&
+    path !== "_id" &&
+    path !== "__proto__" &&
+    !path.startsWith("$") &&
+    !path.includes(".") &&
+    !path.includes("\u0000")
+  );
+}
+
+function configure(namespaces: readonly ReverseNamespace[]): Map<string, Configured> {
+  const byNs = new Map<string, Configured>();
+  for (const { mirror, paths, codec } of namespaces) {
+    if (typeof mirror.ns !== "string" || !NS_SHAPE.test(mirror.ns)) throw new ReverseSpecError("ns-shape", "namespace");
+    if (byNs.has(mirror.ns)) throw new ReverseSpecError("ns-duplicate", mirror.ns);
+    const groups = mirror.groups.map((group) => group.name);
+    for (const group of Object.keys(paths)) {
+      if (!groups.includes(group)) throw new ReverseSpecError("group-unknown", `${mirror.ns} ${group}`);
+    }
+    const owner = new Map<string, string>();
+    const byGroup = new Map<string, readonly string[]>();
+    for (const group of groups) {
+      const list = Object.hasOwn(paths, group) ? paths[group]! : [];
+      if (list.length === 0) throw new ReverseSpecError("paths-missing", `${mirror.ns} ${group}`);
+      for (const path of list) {
+        if (!validPath(path)) throw new ReverseSpecError("path-invalid", `${mirror.ns} ${group}`);
+        if (owner.has(path)) throw new ReverseSpecError("path-in-two-groups", `${mirror.ns} ${group}`);
+        owner.set(path, group);
+      }
+      byGroup.set(group, [...list]);
+    }
+    byNs.set(mirror.ns, {
+      ns: mirror.ns,
+      codec,
+      groups,
+      paths: byGroup,
+      extras: new Set(
+        mirror.groups.filter((group) => group.columns.some((column) => EXTRAS_COLUMNS.has(column))).map((group) => group.name),
+      ),
+    });
+  }
+  return byNs;
+}
+
+function boundedInteger(value: number, min: number, max: number): boolean {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+interface OutboxRow extends Record<string, unknown> {
+  readonly seq: bigint;
+  readonly ns: string;
+  readonly doc_id: string;
+  readonly field_group: string;
+}
+
+/** One document's outbox rows, in the order of its first (xid, seq) row. */
+interface PendingDocument {
+  readonly ns: string;
+  readonly docId: string;
+  /** Distinct groups, in first-seen order. */
+  readonly groups: string[];
+}
+
+/** A class name such as TypeError: an identifier, never a value. */
+const CLASS_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+/** A data-model error code such as presence-mismatch. */
+const ERROR_CODE = /^[a-z][a-z0-9-]{0,63}$/;
+
+/** The value-free ReverseError for anything a batch threw. */
+function reverseErrorOf(error: unknown): ReverseError {
+  if (error instanceof ReverseError) return error;
+  if (error instanceof SqlError) return new ReverseError("sql-failed", null, error.sqlState);
+  const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
+  return new ReverseError("consumer-failed", null, typeof name === "string" && CLASS_NAME.test(name) ? name : null);
+}
+
+/** A codec failure, value-free: its ReverseError with the namespace, a SQLSTATE, or a data-model code. */
+function codecErrorOf(error: unknown, ns: string, fallback: "codec-failed" | "key-invalid"): ReverseError {
+  if (error instanceof ReverseError) return new ReverseError(error.code, ns, error.detail);
+  if (error instanceof SqlError) return new ReverseError(fallback, ns, error.sqlState);
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return new ReverseError(fallback, ns, typeof code === "string" && ERROR_CODE.test(code) ? code : null);
+}
+
+const zero = () => ({ rows: 0, documents: 0, updated: 0, replaced: 0, upserted: 0, deleted: 0, deletedAbsent: 0 });
+
+function tally(counts: ReturnType<typeof zero>, result: WriteResult): void {
+  counts.documents += 1;
+  if (result.kind === "delete") {
+    if (result.deleted > 0) counts.deleted += 1;
+    else counts.deletedAbsent += 1;
+    return;
+  }
+  if (result.kind === "update") counts.updated += 1;
+  else counts.replaced += 1;
+  if (result.upserted) counts.upserted += 1;
+}
+
+export function createReverseConsumer(options: ReverseConsumerOptions): ReverseConsumer {
+  const { sql, target, hooks } = options;
+  const byNs = configure(options.namespaces);
+  const batchSize = options.batchSize ?? DEFAULT_BATCH;
+  if (!boundedInteger(batchSize, 1, MAX_BATCH)) throw new ReverseSpecError("batch-size", String(batchSize));
+  const idleMs = options.idleInTransactionTimeoutMs ?? DEFAULT_IDLE_MS;
+  if (!boundedInteger(idleMs, 1_000, 3_600_000)) throw new ReverseSpecError("idle-timeout", String(idleMs));
+
+  /** The PG-owned groups per namespace, from the batch's snapshot. */
+  async function pgOwned(tx: SqlQueryable): Promise<Map<string, Set<string>>> {
+    const { rows } = await tx.query<{ ns: string; field_group: string }>(
+      "SELECT ns, field_group FROM sync.ownership WHERE owner = 'pg'",
+    );
+    const owned = new Map<string, Set<string>>();
+    for (const row of rows) {
+      let groups = owned.get(row.ns);
+      if (groups === undefined) {
+        groups = new Set();
+        owned.set(row.ns, groups);
+      }
+      groups.add(row.field_group);
+    }
+    return owned;
+  }
+
+  /** The document's one write, after every fail-closed check. */
+  async function plan(tx: SqlQueryable, doc: PendingDocument, owned: Map<string, Set<string>>): Promise<MongoOp> {
+    const config = byNs.get(doc.ns);
+    // The ns comes from the outbox; it is reported only when it is shaped like one.
+    if (config === undefined) throw new ReverseError("ns-unconfigured", NS_SHAPE.test(doc.ns) ? doc.ns : null);
+    const pg = owned.get(doc.ns) ?? new Set<string>();
+    for (const group of doc.groups) {
+      if (!config.paths.has(group)) throw new ReverseError("group-unknown", doc.ns);
+      if (!pg.has(group)) throw new ReverseError("group-not-pg-owned", doc.ns, group);
+    }
+
+    let key: unknown;
+    try {
+      key = config.codec.key(doc.docId);
+    } catch (error) {
+      throw codecErrorOf(error, doc.ns, "key-invalid");
+    }
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await config.codec.read(tx, doc.docId);
+    } catch (error) {
+      throw codecErrorOf(error, doc.ns, "codec-failed");
+    }
+    if (bytes === null) return projectOp({ ns: doc.ns, key, bytes, paths: [] });
+
+    const whole = config.groups.every((group) => pg.has(group));
+    if (!whole) {
+      // An extras group's undeclared keys are not in its paths, so a partial
+      // write could not $unset a removed one without reading Mongo (#3026).
+      for (const group of doc.groups) {
+        if (config.extras.has(group)) throw new ReverseError("extras-group-partial", doc.ns, group);
+      }
+    }
+    // The written groups' paths, in spec order.
+    const paths = whole
+      ? "all"
+      : config.groups.filter((group) => doc.groups.includes(group)).flatMap((group) => config.paths.get(group)!);
+    return projectOp({ ns: doc.ns, key, bytes, paths });
+  }
+
+  async function write(op: MongoOp): Promise<WriteResult> {
+    try {
+      return await target.write(op);
+    } catch (error) {
+      throw writeErrorOf(error, op.ns);
+    }
+  }
+
+  async function batch(tx: SqlQueryable): Promise<BatchCounts> {
+    await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    // SET takes no parameters; idleMs is a checked integer. One bound for
+    // every statement (a codec read blocked behind DDL) and every idle gap.
+    await tx.query(`SET LOCAL idle_in_transaction_session_timeout = ${idleMs}`);
+    await tx.query(`SET LOCAL statement_timeout = ${idleMs}`);
+    try {
+      await tx.query("LOCK TABLE sync.mirror_consumer IN EXCLUSIVE MODE NOWAIT");
+    } catch (error) {
+      if (error instanceof SqlError && error.sqlState === LOCK_NOT_AVAILABLE) throw new ReverseError("consumer-busy");
+      throw error;
+    }
+
+    // The first statement that takes a snapshot: everything below reads it.
+    const { rows } = await tx.query<OutboxRow>(
+      "SELECT seq, ns, doc_id, field_group FROM sync.mirror_outbox ORDER BY xid, seq LIMIT $1",
+      [batchSize],
+    );
+    if (rows.length === 0) return zero();
+    const owned = await pgOwned(tx);
+
+    const documents = new Map<string, PendingDocument>();
+    for (const row of rows) {
+      const id = `${row.ns}\u0000${row.doc_id}`;
+      let doc = documents.get(id);
+      if (doc === undefined) {
+        doc = { ns: row.ns, docId: row.doc_id, groups: [] };
+        documents.set(id, doc);
+      }
+      if (!doc.groups.includes(row.field_group)) doc.groups.push(row.field_group);
+    }
+    const ops: MongoOp[] = [];
+    for (const doc of documents.values()) ops.push(await plan(tx, doc, owned));
+
+    const counts = zero();
+    for (const op of ops) {
+      // The session must still hold the lock before each write: a session
+      // killed for idling has released it, and another consumer may already
+      // have written a newer snapshot. It also keeps the idle gap to one write.
+      await tx.query("SELECT 1");
+      tally(counts, await write(op));
+      await hooks?.afterMongoWrite?.(op);
+    }
+
+    const seqs = rows.map((row) => String(row.seq));
+    const deleted = await tx.query<{ seq: bigint }>(
+      "DELETE FROM sync.mirror_outbox WHERE seq = ANY($1::text[]::bigint[]) RETURNING seq",
+      [seqs],
+    );
+    if (deleted.rows.length !== seqs.length) throw new ReverseError("outbox-changed", null, deleted.rows.length);
+    await hooks?.beforeCommit?.();
+    counts.rows = seqs.length;
+    return counts;
+  }
+
+  async function consumeBatch(): Promise<BatchCounts> {
+    try {
+      return await sql.transaction(batch);
+    } catch (error) {
+      throw reverseErrorOf(error);
+    }
+  }
+
+  return {
+    consumeBatch,
+    async drain({ maxBatches }) {
+      if (!boundedInteger(maxBatches, 1, Number.MAX_SAFE_INTEGER)) {
+        throw new ReverseSpecError("max-batches", String(maxBatches));
+      }
+      const total = zero();
+      for (let batches = 1; batches <= maxBatches; batches += 1) {
+        const counts = await consumeBatch();
+        for (const name of Object.keys(total) as (keyof typeof total)[]) total[name] += counts[name];
+        if (counts.rows === 0) return { ...total, batches, drained: true };
+      }
+      return { ...total, batches: maxBatches, drained: false };
+    },
+  };
+}
