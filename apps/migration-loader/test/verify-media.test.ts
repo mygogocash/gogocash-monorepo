@@ -291,6 +291,27 @@ test("a target with an extra dangling value is a non-gating media FAIL for that 
   assert.equal(check(report, "I2").result, "FAIL");
 });
 
+test("an extra target row with a dangling value is counted on the target side: a non-gating media FAIL", async () => {
+  const banners = quoted(tableOf("gogocash.banners", "banners"));
+  const report = await verifyAfter(async (db) => {
+    // A copy of the empty banner under a new id, with a gcs image_1.
+    await db.exec(
+      `CREATE TEMP TABLE planted AS SELECT * FROM ${banners} WHERE id = '5f00000000000000000000c3';
+       UPDATE planted SET id = 'ffffffffffffffffffffffff', image_1 = '${GCS_2}';
+       INSERT INTO ${banners} SELECT * FROM planted;`,
+    );
+  });
+  const media = check(report, "media");
+  assert.equal(media.result, "FAIL");
+  assert.equal(media.gating, false);
+  assert.deepEqual(media.sample, [{ ns: "gogocash.banners", id: null, path: "image_1", kind: "dangling-increase" }]);
+  const image1 = fieldsOf(report).find((entry) => entry.ns === "gogocash.banners" && entry.field === "image_1");
+  assert.deepEqual(image1?.archive, counts({ gcs: 1, r2: 1, empty: 1 }));
+  assert.deepEqual(image1?.target, counts({ gcs: 2, r2: 1, empty: 1 }));
+  // The row itself is I7's failure.
+  assert.equal(check(report, "I7").result, "FAIL");
+});
+
 test("a target with fewer dangling values passes the media report", async () => {
   const banners = quoted(tableOf("gogocash.banners", "banners"));
   const report = await verifyAfter(async (db) => {
@@ -378,6 +399,25 @@ test("MediaCheck: each item of an array field, a non-string value as other, the 
     ],
   });
   assert.deepEqual(failures, []);
+});
+
+test("MediaCheck with a previous report: a field that report does not name counts 0 there", () => {
+  const media = new MediaCheck(EXPECT_DB);
+  for (const side of ["archive", "target"] as const) {
+    media[side](`${EXPECT_DB}.users`, doc(str("avatar_url", GCS)));
+    media[side](`${EXPECT_DB}.withdraws`, doc(objectId("_id", idBytes("5f00000000000000000000f1"))));
+  }
+  // The previous report names banners.image_1 only.
+  const previous = previousMedia({
+    version: 1,
+    relation: "v1",
+    checks: [{ id: "media", media: { fields: [{ ns: `${EXPECT_DB}.banners`, field: "image_1", archive: counts({}), target: counts({ gcs: 5 }) }] } }],
+  });
+  assert.ok(previous !== null);
+  const failures: unknown[] = [];
+  assert.equal(media.finish(previous, (entries) => failures.push(...entries)).previous, true);
+  // One dangling value against 0 fails; no dangling value against 0 does not.
+  assert.deepEqual(failures, [{ ns: `${EXPECT_DB}.users`, id: null, path: "avatar_url", kind: "dangling-increase:previous" }]);
 });
 
 // ---------------------------------------------------------------- drift against the api
