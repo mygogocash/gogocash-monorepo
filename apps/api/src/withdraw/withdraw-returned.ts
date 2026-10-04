@@ -149,7 +149,13 @@ function isPromptPayAccount(account: PayoutAccountRef): boolean {
  * `canonicalThaiMobile` (the 9-digit code gains its leading 0).
  */
 function promptPayPhoneKey(key: string): string {
+  // +66 then the nine digits after the trunk 0, with or without that 0 kept
+  // ('+66812345678', '+660812345678'), or the 00 international prefix
+  // ('0066812345678'). A 13-digit Thai citizen or tax id never starts with 0,
+  // so the 0066 form cannot collide with one.
   if (key.length === 11 && key.startsWith('66')) return `0${key.slice(2)}`;
+  if (key.length === 12 && key.startsWith('660')) return `0${key.slice(3)}`;
+  if (key.length === 13 && key.startsWith('0066')) return `0${key.slice(4)}`;
   return canonicalThaiMobile(key);
 }
 
