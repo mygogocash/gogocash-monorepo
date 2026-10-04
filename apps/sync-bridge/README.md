@@ -555,8 +555,9 @@ no table grant (runbook section 9).
   writes nothing and exits 4 (`could not connect or prepare the targets
   (SqlError)`), and the owner applies the files first. So a new control
   column reaches a live store through the owner before the next deploy.
-- **What the grants are.** USAGE on `sync`, `raw` and the domain schemas
-  (through `domain_usage` in production). On the bridge's tables, only what
+- **What the grants are.** USAGE on `sync` and `raw`, and on the domain
+  schemas, which in production come through `domain_usage` (the manifest
+  grants nothing on `sync` or `raw` yet). On the bridge's tables, only what
   its statements need: `sync.checkpoint` SELECT, INSERT and UPDATE (never
   DELETE); `sync.checkpoint_history` SELECT and INSERT (append-only);
   `raw.docs` SELECT, INSERT, UPDATE and DELETE; `sync.delete_log` and
