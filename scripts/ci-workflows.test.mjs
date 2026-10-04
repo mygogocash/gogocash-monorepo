@@ -843,6 +843,44 @@ test('sync-bridge conformance runs in its own lean, secret-free Depot workflow',
   );
 });
 
+test('sync-bridge conformance runs the bridge_cdc privilege test on an auth-enabled rs0 (#3020, #3015)', () => {
+  // The rs0 tier's bridge_cdc privilege test needs a second mongod with
+  // access control on and a keyFile, which holds no user until the harness
+  // creates one over the localhost exception. A published port arrives from
+  // the bridge gateway, which the exception does not cover, so this mongod
+  // runs on the host network and binds 127.0.0.1 only. Its keyFile is made
+  // inside the container from /dev/urandom; no credential, secret or env
+  // value reaches it.
+  const w = stripComments(read(SYNC_BRIDGE_CONFORMANCE));
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const starts = steps.filter((step) => step.includes('--name sync-bridge-mongo-auth'));
+  assert.equal(starts.length, 1, 'one step starts the auth-enabled mongod');
+  const start = starts[0];
+  const run = /docker run -d --name sync-bridge-mongo-auth (.*)$/m.exec(start)?.[1] ?? '';
+  const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
+  assert.ok(run.startsWith(`--network host --entrypoint bash ${e2ePin} -c '`), 'host network, the docker-compose.e2e.yml pin');
+  for (const flag of ['--replSet rs0', '--bind_ip 127.0.0.1 ', '--port 27018', '--auth', '--keyFile /tmp/keyfile']) {
+    assert.ok(run.includes(flag), `the auth-enabled mongod runs with ${flag.trim()}`);
+  }
+  assert.doesNotMatch(start, /--bind_ip_all|--publish|-p |0\.0\.0\.0/, 'on the host network it listens on loopback only');
+  assert.match(run, /umask 077; head -c 48 \/dev\/urandom \| base64 -w0 > \/tmp\/keyfile; chown mongodb:mongodb \/tmp\/keyfile;/);
+  assert.match(run, /exec docker-entrypoint\.sh mongod /, 'the image entrypoint drops to the mongodb user');
+  assert.doesNotMatch(start, /^\s+env:/m, 'nothing from the environment reaches the container');
+  assert.doesNotMatch(w, /createUser|MONGO_INITDB_/, 'the workflow creates no user; the harness does, with a random password');
+
+  // The wait only pings, and both come before the rs0 tier that uses the URI.
+  const wait = steps.find((step) => step.includes('docker exec sync-bridge-mongo-auth'));
+  assert.ok(wait, 'a step waits for the auth-enabled mongod');
+  assert.match(wait, /docker exec sync-bridge-mongo-auth mongosh --port 27018 --quiet --eval "db\.adminCommand\('ping'\)\.ok"/);
+  const rs0 = steps.find((step) => step.includes('npm run test:rs0 -w @gogocash/sync-bridge'));
+  assert.match(rs0, /^\s+SYNC_BRIDGE_TEST_AUTH_MONGO_URI: "mongodb:\/\/127\.0\.0\.1:27018\/\?directConnection=true"$/m);
+  assert.ok(steps.indexOf(start) < steps.indexOf(wait) && steps.indexOf(wait) < steps.indexOf(rs0));
+
+  // The container goes with the others: the cleanup filter names its prefix.
+  const cleanup = steps.find((step) => step.includes('docker rm -f -v'));
+  assert.match(cleanup, /--filter "name=\^sync-bridge-"/);
+});
+
 test('the archive reader rs0 tier runs in its own lean, secret-free Depot workflow (#3046)', () => {
   // The mongodump archive reader's real-dump tier needs a replica set and the
   // database tools, which ci.yml may never run, so it gets its own workflow,
