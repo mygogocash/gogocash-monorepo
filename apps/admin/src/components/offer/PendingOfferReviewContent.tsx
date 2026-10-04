@@ -18,6 +18,11 @@ import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import {
+  CASHBACK_ALLOWED_APPROVE_REASON,
+  cashbackAllowedAnswer,
+} from "@/lib/cashbackAllowed";
+import { CashbackAllowedChoice } from "./CashbackAllowedChoice";
 
 const PENDING_OFFER_JUMP_LINKS = [
   { id: "pending-offer-section-basic", label: "Basic info" },
@@ -396,6 +401,8 @@ export function PendingOfferReviewPage({
   onReject,
   busy = false,
   canDecide = true,
+  cashbackAllowed = cashbackAllowedAnswer(offer.cashback_allowed),
+  onCashbackAllowedChange,
 }: {
   offer: PendingOfferRow;
   onClose: () => void;
@@ -407,7 +414,14 @@ export function PendingOfferReviewPage({
    * or a custom role with brands:manage; callers pass `meetsApiRoleFloor`.
    */
   canDecide?: boolean;
+  /**
+   * #3112: the "Partner allows cashback" answer to approve with; `null` =
+   * not answered, so Approve stays off. Defaults to the stored answer.
+   */
+  cashbackAllowed?: boolean | null;
+  onCashbackAllowedChange?: (next: boolean) => void;
 }) {
+  const unanswered = cashbackAllowed === null;
   return (
     <OfferFullscreenCardShell
       afterHeader={
@@ -456,7 +470,13 @@ export function PendingOfferReviewPage({
                 >
                   Reject
                 </button>
-                <ControlButton onClick={() => onApprove(offer)} disabled={busy}>
+                <ControlButton
+                  onClick={() => onApprove(offer)}
+                  disabled={busy || unanswered}
+                  aria-describedby={
+                    unanswered ? "pending-offer-approve-reason" : undefined
+                  }
+                >
                   Approve only
                 </ControlButton>
               </>
@@ -466,6 +486,22 @@ export function PendingOfferReviewPage({
                 brands.
               </p>
             )}
+          </div>
+          <div className="w-full">
+            <CashbackAllowedChoice
+              name={`pending-offer-cashback-allowed-${offer._id}`}
+              value={cashbackAllowed}
+              onChange={canDecide ? onCashbackAllowedChange : undefined}
+              disabled={busy}
+            />
+            {canDecide && unanswered ? (
+              <p
+                id="pending-offer-approve-reason"
+                className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600"
+              >
+                {CASHBACK_ALLOWED_APPROVE_REASON}
+              </p>
+            ) : null}
           </div>
         </div>
       }
