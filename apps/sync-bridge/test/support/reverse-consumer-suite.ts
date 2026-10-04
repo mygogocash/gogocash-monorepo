@@ -1547,10 +1547,11 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
     assert.deepEqual(target.changes, [], "so no event comes back, and nothing can look stray");
     assert.deepEqual(await outboxSeqs(sql), before);
     assert.deepEqual(await unechoed(ledger), [`${ID_A}/profile`]);
-    // The lost scan's window is 60 s: nothing before it, the row once after it.
-    await ageLedger(ledger.peer, 59);
+    // The lost scan's window is 60 s: nothing before it, the row once after
+    // it. 50 s leaves 10 s for the statements since the INSERT, on a loaded host.
+    await ageLedger(ledger.peer, 50);
     assert.deepEqual(await findLost(ledger.peer), []);
-    await ageLedger(ledger.peer, 2);
+    await ageLedger(ledger.peer, 11);
     assert.deepEqual(
       (await findLost(ledger.peer)).map((row) => [row.ns, row.group]),
       [[ACCOUNTS_NS, "profile"]],
