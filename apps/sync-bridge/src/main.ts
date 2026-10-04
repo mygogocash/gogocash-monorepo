@@ -16,7 +16,10 @@
  * every 5 minutes (plan §7.5; src/ops/lag.ts). Every 5 minutes it also checks
  * every namespace's image option and the oplog and image windows at the
  * stored resume point, off the apply path, paging `images-missing` and
- * `margin-low` (plan §7; src/ops/checks.ts).
+ * `margin-low` (plan §7; src/ops/checks.ts). A resume from a stored token
+ * passes the stored resume point to the pre-open check, as clear-halt does,
+ * so a resume point the windows no longer cover is a re-seed before the
+ * stream opens.
  *
  * Everything the run touches is injected through `Deps`, and the ports are
  * declared here structurally, so the capture, state, apply and ops modules
@@ -177,12 +180,21 @@ export interface WriterLockPort {
   confirm(): Promise<void>;
 }
 
-/** The reads behind the 5-minute source checks (src/ops/checks.ts, src/capture/preopen.ts). Read-only. */
+/**
+ * The reads behind the 5-minute source checks (src/ops/checks.ts,
+ * src/capture/preopen.ts). Read-only. `maxTimeMS` is each read's server-side
+ * time limit, the check's timeout, so the server ends a read the check gave
+ * up on.
+ */
 export interface SourceCheckPort {
   /** The `db.coll` namespaces of the application database whose changeStreamPreAndPostImages is not enabled. */
-  imagesMissing(): Promise<readonly string[]>;
-  /** The oplog and image windows at `resumeAt`, with the margin left on each. */
-  window(resumeAt: OplogTs): Promise<WindowResult>;
+  imagesMissing(options: { readonly maxTimeMS: number }): Promise<readonly string[]>;
+  /**
+   * The oplog and image windows at `at`, with the margin left on each: the
+   * resume rules at a stored resume point, or with `archive` the archive
+   * rules at an archive start no group has committed past.
+   */
+  window(at: OplogTs, options: { readonly archive: boolean; readonly maxTimeMS: number }): Promise<WindowResult>;
 }
 
 export interface Ports<Batch, Group> {
@@ -529,20 +541,24 @@ function pageLagHigh<Batch, Group>(context: Context<Batch, Group>, lag: LagMonit
 /**
  * Starts the 5-minute source checks when a run is due (src/ops/checks.ts) and
  * never waits for them: the reads run beside the apply loop, each with a
- * timeout, and each read's page or failure line follows when it settles. The
- * window is checked at the stored resume point: the last committed group's
- * clusterTime, read from the store, or the archive start before the first
- * commit; a resume start without one has nothing to check.
+ * timeout that the server also enforces (maxTimeMS), and each read's page or
+ * failure line follows when it settles. The window is checked at the stored
+ * resume point, the last committed group's clusterTime read from the store,
+ * by the resume rules; before the first commit at the archive start by the
+ * archive rules, which a restart would meet; a resume start without a
+ * resume point has nothing to check.
  */
 function startChecks<Batch, Group>(context: Context<Batch, Group>, checks: SourceChecks, start: StreamStart, at: number): void {
   const port = context.ports.checks;
   if (port === undefined || !checks.start(at)) return;
+  const maxTimeMS = checks.limits.timeoutMs;
   const reads: CheckReads = {
-    imagesMissing: () => port.imagesMissing(),
+    imagesMissing: () => port.imagesMissing({ maxTimeMS }),
     window: async () => {
       const control = await context.ports.store.loadControl();
-      const resumeAt = control?.resumeAt ?? (start.kind === "archive" ? start.startAt : null);
-      return resumeAt === null ? null : port.window(resumeAt);
+      const resumeAt = control?.resumeAt ?? null;
+      if (resumeAt !== null) return port.window(resumeAt, { archive: false, maxTimeMS });
+      return start.kind === "archive" ? port.window(start.startAt, { archive: true, maxTimeMS }) : null;
     },
   };
   void checks.run(reads, at, {
@@ -669,12 +685,20 @@ async function onePass<Batch, Group>(
     }
 
     const start = startOf(state);
-    const verdict = await ports.preOpen(start);
+    // A resume is checked at the stored resume point, as clear-halt checks it,
+    // so a point the windows no longer cover is a re-seed here, before the
+    // contracted collections are asserted and before any stream opens.
+    const verdict =
+      start.kind === "resume"
+        ? await ports.preOpen(start, { resumeAt: (await ports.store.loadControl())?.resumeAt ?? null })
+        : await ports.preOpen(start);
     if (!verdict.ok) {
       const code = safeCode(verdict.code);
       if (!(await stillWriter(context, code, "pre-open check failed"))) return RETAKE;
       // Nothing has beaten in this pass; stopping first still keeps the rule in one place.
       stopHeartbeat(context);
+      // A check from an earlier pass may still be in flight: no page follows a halt.
+      checks.close();
       if (verdict.reseed) return await context.reseed(code, "pre-open check failed; opened no stream", fence);
       try {
         await ports.store.markHalted(code, "pre-open", fence);
@@ -751,8 +775,10 @@ async function onePass<Batch, Group>(
     const ns = field(error, "ns");
     const where = typeof ns === "string" && NAMESPACE.test(ns) ? ns : null;
     if (term !== null && !(await stillWriter(context, code, `stopped ${done}`))) return RETAKE;
-    // No ping may follow a halt, so the dead-man stops before the mark.
+    // No ping may follow a halt, so the dead-man stops before the mark, and
+    // no check page either, so a check still in flight reports nothing.
     stopHeartbeat(context);
+    checks.close();
     if (reseed) return await context.reseed(code, `the resume point is lost ${done}`, fence);
     try {
       await ports.store.markHalted(code, kind, fence);

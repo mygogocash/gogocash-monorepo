@@ -7,16 +7,20 @@
  *   stream still applies its updates, but only by rebuilding each post-image
  *   from a delta (plan §7.1), and the D4 exit needs 0 namespaces without
  *   images.
- * - Window. The stored resume point (the last committed group's clusterTime,
- *   or the archive start before the first commit) must stay inside the oplog
- *   and the pre/post-image window with the 24 h margin left on both: the
- *   rules clear-halt's check applies (src/capture/preopen.ts). Less than the
- *   margin, or a resume point already outside a window, pages `margin-low`
- *   with RESUME_MARGIN_LOW or the re-seed code: a bridge stopped now would
- *   soon need, or already needs, a re-seed.
+ * - Window. The stored resume point (the last committed group's clusterTime)
+ *   must stay inside the oplog and the pre/post-image window with the 24 h
+ *   margin left on both: the rules `run`'s and clear-halt's checks apply
+ *   (src/capture/preopen.ts). Less than the margin, or a resume point
+ *   already outside a window, pages `margin-low` with RESUME_MARGIN_LOW or
+ *   the re-seed code: a bridge stopped now would soon need, or already
+ *   needs, a re-seed. Before the first commit the archive start is checked
+ *   by the archive rules instead, which refuse at the margin: their code
+ *   (START_*, or PREIMAGE_EXPIRY_OFF) pages `margin-low`, because any
+ *   restart now meets the same refusal.
  *
  * Off the apply path: main() starts a run when one is due and never waits
- * for it, at most one runs at a time, and each read has a timeout. A read
+ * for it, at most one runs at a time, and each read has a timeout, which
+ * main() also sends to the server as the read's maxTimeMS. A read
  * that fails or times out is one value-free line on stderr, never a page, a
  * mark or a halt, and the next run tries again. A gap or a low margin that
  * persists pages again at most once an hour; one that changes (a new
@@ -78,6 +82,8 @@ export interface CheckSink {
 
 const IMAGES_MISSING = "images-missing";
 const MARGIN_LOW = "RESUME_MARGIN_LOW";
+/** The archive rules' one verdict that is not a re-seed: a restart halts on it, so it pages. */
+const EXPIRY_OFF = "PREIMAGE_EXPIRY_OFF";
 /** The most namespaces an images-missing note names; the rest are counted. */
 const NOTE_NAMESPACES = 10;
 /** The shapes src/main.ts prints: anything else could carry a value. */
@@ -119,9 +125,27 @@ const RESEED_WHY: Readonly<Record<string, string>> = {
   RESUME_TOO_OLD_FOR_IMAGES: "the stored resume point's post-images have expired",
 };
 
+/** The archive rules' refusals: before the first commit any restart re-runs them on the archive start. */
+const ARCHIVE_WHY: Readonly<Record<string, string>> = {
+  START_BEFORE_OPLOG: "the live oplog no longer holds the archive start",
+  START_MARGIN_TOO_SMALL: "the live oplog holds less than the margin before the archive start",
+  START_TOO_OLD_FOR_IMAGES: "the archive start's post-images expire within the margin",
+  [EXPIRY_OFF]: "pre-image expiry is off",
+};
+
+const BEFORE_FIRST_COMMIT = "the open stream keeps applying, but no group has committed yet, so any restart now";
+
 function marginNote(result: WindowResult): string {
   if (!result.ok) {
-    const why = RESEED_WHY[result.code] ?? "the stored resume point is outside a retention window";
+    const archive = Object.hasOwn(ARCHIVE_WHY, result.code) ? ARCHIVE_WHY[result.code] : undefined;
+    if (archive !== undefined) {
+      return result.reseed
+        ? `${archive}: ${BEFORE_FIRST_COMMIT} re-seeds (plan §6.1, §7.3)`
+        : `${archive}: ${BEFORE_FIRST_COMMIT} halts (${result.code}) until G5's expireAfterSeconds is set again (plan §6.1)`;
+    }
+    const why = Object.hasOwn(RESEED_WHY, result.code)
+      ? RESEED_WHY[result.code]
+      : "the stored resume point is outside a retention window";
     return `${why}: the open stream keeps applying, but a restart or a clear-halt needs a re-seed (plan §7.3)`;
   }
   const margins = result.margins;
@@ -196,7 +220,8 @@ export class SourceChecks {
             if ("failed" in window) return sink.fail(window.failed);
             const result = window.value;
             if (result === null) return;
-            if (!result.ok && !result.reseed) {
+            // Any other verdict that is not a re-seed (PREIMAGE_CONFIG_UNREADABLE) is a read failure.
+            if (!result.ok && !result.reseed && result.code !== EXPIRY_OFF) {
               const code = CODE.test(result.code) ? result.code : "unprintable-code";
               return sink.fail(`the window check could not read the source (${code}); ${KEEPS_APPLYING}`);
             }

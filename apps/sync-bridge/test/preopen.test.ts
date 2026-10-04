@@ -38,15 +38,17 @@ interface Server {
   listThrows?: Error;
 }
 
-/** A fake client that answers the pre-open reads and records them. */
-function fakeClient(server: Server = {}): { client: MongoClient; sent: Array<[string, string]> } {
+/** A fake client that answers the pre-open reads and records them, and each read's maxTimeMS (null without one). */
+function fakeClient(server: Server = {}): { client: MongoClient; sent: Array<[string, string]>; limits: Array<[string, number | null]> } {
   const sent: Array<[string, string]> = [];
+  const limits: Array<[string, number | null]> = [];
   const expiry = { expireAfterSeconds: 7 * DAY };
   const client = {
     db: (name: string) => ({
       listCollections: (filter: Document, options: Document) => ({
         toArray: async () => {
           sent.push([name, "listCollections"]);
+          limits.push(["listCollections", typeof options.maxTimeMS === "number" ? options.maxTimeMS : null]);
           if (server.listThrows !== undefined) throw server.listThrows;
           // The server applies the type filter; the fake honours the one shape the bridge sends.
           assert.deepEqual(filter, { type: "collection" });
@@ -66,6 +68,7 @@ function fakeClient(server: Server = {}): { client: MongoClient; sent: Array<[st
       command: async (command: Document) => {
         const verb = Object.keys(command)[0]!;
         sent.push([name, verb]);
+        limits.push([verb, typeof command.maxTimeMS === "number" ? command.maxTimeMS : null]);
         switch (verb) {
           case "hello":
             return server.setName === null ? { isWritablePrimary: true, ok: 1 } : { setName: server.setName ?? "rs0", ok: 1 };
@@ -92,7 +95,7 @@ function fakeClient(server: Server = {}): { client: MongoClient; sent: Array<[st
       },
     }),
   } as unknown as MongoClient;
-  return { client, sent };
+  return { client, sent, limits };
 }
 
 const archive = (t: number, i = 1): StreamStart => ({ kind: "archive", startAt: { t, i } });
@@ -476,6 +479,54 @@ test("windowCheck: an unreadable changeStreamOptions is PREIMAGE_CONFIG_UNREADAB
   });
   const failure = new MongoNetworkError("connection reset");
   await assert.rejects(windowCheck(fakeClient({ clusterParameter: failure }).client, { t: NOW_S, i: 1 }, NOW), (error) => error === failure);
+});
+
+test("windowCheck of an archive start not yet committed past: the archive rules, which refuse at the margin as a restart would", async () => {
+  const startAt = { t: NOW_S - 2 * DAY, i: 1 };
+  const at = (server: Server) => windowCheck(fakeClient(server).client, startAt, NOW, { archive: true });
+  assert.deepEqual(await at({}), { ok: true, margins: { oplogSeconds: 28 * DAY, imageSeconds: 5 * DAY, marginSeconds: DAY } });
+  // Under a full margin of oplog before the start: as a resume point only marginLow, as the archive start a re-seed.
+  const short = { firstOplog: [startAt.t - DAY + 1, 1] as const };
+  assert.deepEqual(await windowCheck(fakeClient(short).client, startAt, NOW), {
+    ok: true,
+    marginLow: true,
+    margins: { oplogSeconds: DAY - 1, imageSeconds: 5 * DAY, marginSeconds: DAY },
+  });
+  const cases: Array<[Server, string, boolean]> = [
+    [short, "START_MARGIN_TOO_SMALL", true],
+    [{ firstOplog: [startAt.t + 1, 1] }, "START_BEFORE_OPLOG", true],
+    [{ firstOplog: null }, "START_BEFORE_OPLOG", true],
+    [{ clusterParameter: expiryReply("off") }, "PREIMAGE_EXPIRY_OFF", false],
+    // now - start = 2 d reaches a 3 d expiry minus the margin.
+    [{ clusterParameter: expiryReply(3 * DAY) }, "START_TOO_OLD_FOR_IMAGES", true],
+  ];
+  for (const [server, code, reseed] of cases) {
+    assert.deepEqual(await at(server), { ok: false, code, reseed }, code);
+    // The verdict the pre-open check gives the same archive start: what a restart now would meet.
+    assert.deepEqual(await check(server, archive(startAt.t)), { ok: false, code, reseed }, `${code}: the pre-open check agrees`);
+  }
+  assert.deepEqual(await at({ clusterParameter: serverError("Unauthorized") }), { ok: false, code: "PREIMAGE_CONFIG_UNREADABLE", reseed: false });
+});
+
+test("the 5-minute reads send the caller's server-side limit (maxTimeMS) on every read; the pre-open check's send none", async () => {
+  const window = fakeClient();
+  await windowCheck(window.client, { t: NOW_S - DAY, i: 1 }, NOW, { maxTimeMS: 30_000 });
+  await windowCheck(window.client, { t: NOW_S - 2 * DAY, i: 1 }, NOW, { archive: true, maxTimeMS: 30_000 });
+  assert.deepEqual(window.limits, [
+    ["getClusterParameter", 30_000],
+    ["find", 30_000],
+    ["getClusterParameter", 30_000],
+    ["find", 30_000],
+  ]);
+  const images = fakeClient({ collections: { [APP]: [{ name: "users" }] } });
+  await namespacesWithoutImages(images.client, APP, { maxTimeMS: 30_000 });
+  assert.deepEqual(images.limits, [["listCollections", 30_000]]);
+  // Without the option nothing is limited, and the pre-open check never is.
+  const plain = fakeClient({ collections: { [APP]: [{ name: "users" }] } });
+  await windowCheck(plain.client, { t: NOW_S - DAY, i: 1 }, NOW);
+  await namespacesWithoutImages(plain.client, APP);
+  await preOpenCheck(plain.client, RESUME, NOW, { resumeAt: { t: NOW_S - DAY, i: 1 }, contracted: { database: APP, collections: ["users"] } });
+  assert.ok(plain.limits.every(([, limit]) => limit === null), JSON.stringify(plain.limits));
 });
 
 test("namespacesWithoutImages: the regular collections without changeStreamPreAndPostImages, as db.coll, sorted", async () => {

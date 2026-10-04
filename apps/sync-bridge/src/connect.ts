@@ -87,8 +87,9 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
       probe: (start: StreamStart, t0: OplogTs) =>
         probeHalt({ sql, registry, images, stream: (from, options) => openChangeStream(db, from, options) }, start, t0),
       checks: {
-        imagesMissing: () => namespacesWithoutImages(mongo, database),
-        window: (resumeAt: OplogTs) => windowCheck(mongo, resumeAt, parts.now()),
+        imagesMissing: (options: { readonly maxTimeMS: number }) => namespacesWithoutImages(mongo, database, options),
+        window: (at: OplogTs, options: { readonly archive: boolean; readonly maxTimeMS: number }) =>
+          windowCheck(mongo, at, parts.now(), options),
       },
       close: closeAll,
     };
