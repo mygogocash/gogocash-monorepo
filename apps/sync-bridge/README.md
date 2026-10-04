@@ -770,7 +770,10 @@ time.
   founder fact (#3177 question 4), named by the caller as ops-run names it in
   `OPS_RUN_MONGO_URI`.
 - **Bounded.** It reads every `intervalMs` (500 ms by default) until
-  `timeoutMs`, at most an hour. It resolves to `{lag: 0, appliedAt,
+  `timeoutMs`, at most an hour, and each read must answer within what is left
+  of `timeoutMs`, so a read that hangs (a partition, a lock queued behind
+  DDL) ends the wait at the bound too; that read is not cancelled, and its
+  late answer is dropped. It resolves to `{lag: 0, appliedAt,
   checkpointAt, waitedMs, polls}`, or rejects with a `BarrierError` whose
   message is its code: `barrier-timeout` at the bound (a stopped or lagging
   bridge), `barrier-halted` or `barrier-reseed-required` at once, even when the

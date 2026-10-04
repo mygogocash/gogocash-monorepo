@@ -63,8 +63,12 @@ async function fresh() {
   return { pg, sql, store, applier: createApplier({ sql, registry: testRegistry() }) };
 }
 
-/** A clock that moves only when the wait sleeps. */
-function fakeClock(timeoutMs = 2_000, intervalMs = 500) {
+/**
+ * A clock that moves only when the wait sleeps. Each read's own bound is a
+ * real timer for what the fake clock has left, so the numbers leave every
+ * read seconds of real time on a loaded machine.
+ */
+function fakeClock(timeoutMs = 20_000, intervalMs = 5_000) {
   let at = 1_000_000;
   const slept: number[] = [];
   const options: BarrierWaitOptions = {
@@ -202,20 +206,57 @@ test("a barrier in a database the bridge did not mirror it from is not lag 0, ho
 test("a stopped bridge times out with the value-free code barrier-timeout, bounded by timeoutMs even when the clock stalls", async () => {
   const { pg, sql } = await fresh();
   try {
-    const clock = fakeClock(2_000, 500);
+    const clock = fakeClock(20_000, 5_000);
     await assert.rejects(waitForBarrier(sql, barrier(), clock.options), assertBarrierError("barrier-timeout"));
-    assert.deepEqual(clock.slept, [500, 500, 500, 500]);
+    assert.deepEqual(clock.slept, [5_000, 5_000, 5_000, 5_000]);
 
     // A clock that never moves: the pauses taken still bound the wait.
     const stalled: number[] = [];
     await assert.rejects(
-      waitForBarrier(sql, barrier(), { timeoutMs: 1_200, intervalMs: 500, now: () => 0, sleep: async (ms) => void stalled.push(ms) }),
+      waitForBarrier(sql, barrier(), { timeoutMs: 30_000, intervalMs: 12_000, now: () => 0, sleep: async (ms) => void stalled.push(ms) }),
       assertBarrierError("barrier-timeout"),
     );
-    assert.deepEqual(stalled, [500, 500, 200]);
+    assert.deepEqual(stalled, [12_000, 12_000, 6_000]);
   } finally {
     await pg.close();
   }
+});
+
+test("a read that never answers (a partition, a lock queued behind DDL) still ends at timeoutMs with barrier-timeout", { timeout: 60_000 }, async () => {
+  let reads = 0;
+  const silent: SqlQueryable = {
+    query: () => {
+      reads += 1;
+      return new Promise(() => undefined);
+    },
+  };
+  const started = Date.now();
+  await assert.rejects(waitForBarrier(silent, barrier(), { timeoutMs: 200, intervalMs: 50 }), assertBarrierError("barrier-timeout"));
+  assert.equal(reads, 1);
+  // Generous: the machine may be loaded, but an unbounded read never returns.
+  assert.ok(Date.now() - started < 30_000);
+
+  // A read that answers only after the bound is dropped: its late error
+  // neither replaces barrier-timeout nor surfaces as an unhandled rejection.
+  const late: SqlQueryable = {
+    query: () => new Promise((_, reject) => setTimeout(() => reject(new SqlError("57014")), 300)),
+  };
+  await assert.rejects(waitForBarrier(late, barrier(), { timeoutMs: 100, intervalMs: 50 }), assertBarrierError("barrier-timeout"));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  // With a fake clock, the read's budget is what the pauses left of the bound.
+  let answered = 0;
+  const slow: SqlQueryable = {
+    query: async <Row,>() => {
+      answered += 1;
+      if (answered === 1) return { rows: [{ state: "STREAMING", checkpoint_ct: null, barrier_ct: null }] as Row[], rowCount: 1 };
+      return new Promise<never>(() => undefined);
+    },
+  };
+  const clock = fakeClock(1_000, 900);
+  await assert.rejects(waitForBarrier(slow, barrier(), clock.options), assertBarrierError("barrier-timeout"));
+  assert.deepEqual(clock.slept, [900]);
+  assert.equal(answered, 2);
 });
 
 test("a HALTED or RESEED_REQUIRED store fails at once, even with the barrier applied: the flip must not go on", async () => {

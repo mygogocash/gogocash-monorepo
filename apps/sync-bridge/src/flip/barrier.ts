@@ -15,10 +15,14 @@
 //   founder fact (#3177 question 4), so the caller names it, as ops-run
 //   names it in OPS_RUN_MONGO_URI.
 // - Bounded. A stopped or lagging bridge ends the wait at `timeoutMs` (at
-//   most an hour; the flip window is 30 minutes) with barrier-timeout. A
-//   HALTED or RESEED_REQUIRED store ends it at once, even when the barrier
-//   was applied before the halt, because the flip must not go on over a
-//   halted bridge.
+//   most an hour; the flip window is 30 minutes) with barrier-timeout. The
+//   bound covers each read too: a read must answer within what is left of
+//   it, or the wait ends with barrier-timeout, so a read that hangs (a
+//   partition, a lock queued behind DDL) cannot hold it past the bound. That
+//   read is not cancelled; its late answer is dropped. A HALTED or
+//   RESEED_REQUIRED store ends the wait at once, even when the barrier was
+//   applied before the halt, because the flip must not go on over a halted
+//   bridge.
 // - Read-only and value-free. One SELECT per poll and nothing else; every
 //   error is a BarrierError whose message is its code, or the SqlError of a
 //   failed read, which carries a SQLSTATE only. The id is never printed.
@@ -134,6 +138,23 @@ function isBound(value: unknown, max: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= max;
 }
 
+/**
+ * `read`, or BarrierError barrier-timeout once `ms` pass without its answer.
+ * The read goes on; Promise.race holds its late answer or error, so neither
+ * surfaces.
+ */
+async function within<T>(read: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new BarrierError("barrier-timeout")), ms);
+  });
+  try {
+    return await Promise.race([read, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface PollRow extends Record<string, unknown> {
   readonly state: string;
   readonly checkpoint_ct: bigint | null;
@@ -142,10 +163,11 @@ interface PollRow extends Record<string, unknown> {
 
 /**
  * Waits until `barrier` is applied, polling every `intervalMs` up to
- * `timeoutMs`. Resolves to lag 0 with both clusterTimes; rejects with a
- * BarrierError (barrier-invalid before any read, barrier-timeout at the
- * bound, barrier-halted, barrier-reseed-required or barrier-not-initialised
- * at once) or with the SqlError of a failed read.
+ * `timeoutMs`; each read must answer within what is left of `timeoutMs`.
+ * Resolves to lag 0 with both clusterTimes; rejects with a BarrierError
+ * (barrier-invalid before any read, barrier-timeout at the bound,
+ * barrier-halted, barrier-reseed-required or barrier-not-initialised at
+ * once) or with the SqlError of a failed read.
  */
 export async function waitForBarrier(sql: SqlQueryable, barrier: Barrier, options: BarrierWaitOptions): Promise<BarrierLag0> {
   const { database, id, clusterTime } = barrier;
@@ -166,13 +188,19 @@ export async function waitForBarrier(sql: SqlQueryable, barrier: Barrier, option
   const started = now();
   let slept = 0;
   for (let polls = 1; ; polls += 1) {
+    // A read is sent only while some of the bound is left, and must answer within it.
+    const left = options.timeoutMs - Math.max(now() - started, slept);
+    if (left <= 0) throw new BarrierError("barrier-timeout");
     // One statement, so the checkpoint and raw.docs come from one snapshot.
-    const { rows } = await sql.query<PollRow>(
-      `SELECT c.state,
-              (SELECT group_max_cluster_time FROM sync.checkpoint_history ORDER BY seq DESC LIMIT 1) AS checkpoint_ct,
-              (SELECT cluster_time FROM raw.docs WHERE ns = $1::text AND id = $2::bytea) AS barrier_ct
-       FROM sync.checkpoint c WHERE c.id = 1`,
-      [ns, key],
+    const { rows } = await within(
+      sql.query<PollRow>(
+        `SELECT c.state,
+                (SELECT group_max_cluster_time FROM sync.checkpoint_history ORDER BY seq DESC LIMIT 1) AS checkpoint_ct,
+                (SELECT cluster_time FROM raw.docs WHERE ns = $1::text AND id = $2::bytea) AS barrier_ct
+         FROM sync.checkpoint c WHERE c.id = 1`,
+        [ns, key],
+      ),
+      left,
     );
     const row = rows[0];
     if (row === undefined) throw new BarrierError("barrier-not-initialised");
