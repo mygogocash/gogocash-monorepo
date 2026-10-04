@@ -91,10 +91,16 @@
 //   it in memory;
 // - findLost inside a transaction committed after the pager accepts the
 //   page (above);
-// - pages and logs carry the namespace, the group, counts and at most a
-//   report's docRef. The stray-write detector (V5) should name its
-//   document by the same docRef, so a lost write and a stray write of one
-//   document carry one reference;
+// - pages and logs carry the namespace, the group and counts only. A
+//   report's docRef is for joining with the stray-write record (plan §8.2
+//   stores HMAC(_id) in sync.stray_writes) and for on-call lookup, never
+//   for a page or a log line;
+// - the stray-write detector (V5) names its document by the same docRef,
+//   so a lost write and a stray write of one document carry one reference.
+//   Its doc_id is the text the capture trigger enqueues, the parent row's
+//   key column (MirrorSpec.idColumn) as text: for a forward event, that
+//   column's cell in toPg(model, documentKey).parent, never an HMAC of the
+//   documentKey bytes;
 // - a dead-man alert when sync.mirror_writes_take_lost has not run for N
 //   minutes, since the purge keeps unreported rows until it does, or else
 //   the retention exception recorded in ADR-0002.
@@ -202,7 +208,8 @@ export interface EchoMatch {
 
 /**
  * A row still unechoed 60 s after it was written: no hash, no value, and no
- * doc_id. A page or a log line may carry all of it.
+ * doc_id. Its docRef may be stored (plan §8.2) but never paged or logged: a
+ * page or a log line carries the namespace, the group and counts only.
  */
 export interface LostWrite {
   readonly ns: string;
@@ -213,7 +220,7 @@ export interface LostWrite {
   readonly writtenAt: Date;
 }
 
-/** Names a document without its key: what a report, a page or a stray-write row may carry. */
+/** Names a document without its key: what a report or a stored stray-write row carries, never a page or a log line. */
 export interface DocRefHasher {
   /** HMAC-SHA-256 of the namespace and the doc_id under the hasher's key, as 64 lower-case hex digits. */
   ref(ns: string, docId: string): string;

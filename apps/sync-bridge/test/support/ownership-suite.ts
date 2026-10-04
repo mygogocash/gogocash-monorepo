@@ -384,10 +384,10 @@ function repeated(doc: Uint8Array, name: string, value: unknown): Uint8Array {
 }
 
 /**
- * The cart's codec columns (#3026: the D2 codec's -0 flag beside the tagged
- * subtotal, and the envelope), added when the draft lacks them, as the
- * loader's target adds them; the split spec V1 builds from the live columns
- * then, and the same spec with every codec column left out.
+ * The cart's codec columns (the D2 codec's -0 flag beside the tagged
+ * subtotal, and the envelope), present since #3026; ADD COLUMN IF NOT EXISTS
+ * keeps a pre-#3026 table working. The split spec V1 builds from the live
+ * columns, and the same spec with every codec column left out.
  */
 async function cartCodecSpecs(sql: SqlClient): Promise<{ listed: MirrorSpec; unlisted: MirrorSpec }> {
   await sql.query(
