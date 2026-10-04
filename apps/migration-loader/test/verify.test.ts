@@ -2,7 +2,7 @@
 // archive verifies PASS with every document compared, and each planted
 // difference (a one-byte fidelity change, a money change, a deleted row, an
 // extra row) is found as its own value-free failure. No report or output
-// line carries a fixture canary.
+// line carries a fixture canary. I3's own cases are in verify-money.test.ts.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -108,12 +108,12 @@ const check = (report: VerifyReport, id: string) => {
   return found;
 };
 
-test("a clean load verifies PASS: I1, I2 and I7 pass and every document is compared", async () => {
+test("a clean load verifies PASS: I1, I2, I3 and I7 pass and every document is compared", async () => {
   const report = await verifyAfter();
   assert.equal(report.version, 1);
   assert.equal(report.relation, "v1");
   assert.equal(report.result, "PASS", JSON.stringify(report.checks.filter((c) => c.result === "FAIL")));
-  for (const id of ["I1", "I2", "I7"]) {
+  for (const id of ["I1", "I2", "I3", "I7"]) {
     assert.equal(check(report, id).result, "PASS", id);
     assert.equal(check(report, id).failures, 0, id);
     assert.deepEqual(check(report, id).sample, [], id);
@@ -127,7 +127,10 @@ test("a clean load verifies PASS: I1, I2 and I7 pass and every document is compa
   assert.equal(report.documents, loaded);
   assert.equal(report.checked, report.documents);
   assert.equal(report.equal, report.documents);
-  for (const id of ["I3", "I6", "orphans", "anomalies", "frozen-counts", "media"]) {
+  // The fixture's money: 0.1 + 0.2, -0 and an int32 in usermycashbacks
+  // balances, and one money copy.
+  assert.equal(check(report, "I3").values, 4);
+  for (const id of ["I6", "orphans", "anomalies", "frozen-counts", "media"]) {
     assert.equal(check(report, id).result, "SKIPPED", id);
     assert.equal(check(report, id).reason, FOLLOW_UP_REASON);
   }
@@ -162,7 +165,7 @@ test("a planted one-byte fidelity change is exactly one I2 failure with an HMAC 
   assert.equal(report.equal, report.documents - 1);
 });
 
-test("a planted money change in a usermycashbacks numeric cell is an I2 failure", async () => {
+test("a planted money change in a usermycashbacks numeric cell is an I2 failure and an I3 value and sum failure", async () => {
   const balance = quoted(tableOf("gogocash.usermycashbacks", "usermycashbacks__balance"));
   const report = await verifyAfter(async (db) => {
     await db.exec(
@@ -177,6 +180,17 @@ test("a planted money change in a usermycashbacks numeric cell is an I2 failure"
   assert.equal(i2.sample[0]!.ns, "gogocash.usermycashbacks");
   assert.match(i2.sample[0]!.id ?? "", HMAC_ID);
   assert.match(i2.sample[0]!.path, /^balance\[\d+\]\.amount$/);
+  const i3 = check(report, "I3");
+  assert.equal(i3.result, "FAIL");
+  assert.deepEqual(
+    i3.sample.map(({ ns, kind }) => ({ ns, kind })).sort((a, b) => a.kind.localeCompare(b.kind)),
+    [
+      { ns: "gogocash.usermycashbacks", kind: "sum" },
+      { ns: "gogocash.usermycashbacks", kind: "value" },
+    ],
+  );
+  for (const entry of i3.sample) assert.match(entry.id ?? "", HMAC_ID);
+  assert.match(i3.sample.find((entry) => entry.kind === "value")!.path, /^balance\[\d+\]\.amount$/);
   assert.equal(check(report, "I1").result, "PASS");
   assert.equal(check(report, "I7").result, "PASS");
 });
@@ -368,7 +382,7 @@ test("verify on the CLI: load to a PGlite dir, verify it, write verify-report.js
   const report = JSON.parse(text) as VerifyReport;
   assert.equal(report.result, "PASS");
   assert.equal(report.checked, report.documents);
-  assert.match(verify.out, /^verify: PASS \(I1 PASS, I2 PASS, I7 PASS; 6 SKIPPED; \d+ documents, \d+ checked\)/m);
+  assert.match(verify.out, /^verify: PASS \(I1 PASS, I2 PASS, I3 PASS, I7 PASS; 5 SKIPPED; \d+ documents, \d+ checked\)/m);
   for (const [where, body] of [["verify-report.json", text], ["the CLI output", `${load.out}\n${load.err}\n${verify.out}\n${verify.err}`]]) {
     assertNoCanary(body!, where!);
   }
@@ -400,6 +414,6 @@ test("verify refuses a missing or invalid --load-report with exit 2, and a plant
   await db.close();
   const verify = await cli(["verify", ...common, "--load-report", join(dir, "load", "load-report.json"), "--out", join(dir, "verify")]);
   assert.equal(verify.code, 1, verify.err);
-  assert.match(verify.out, /^verify: FAIL \(I1 FAIL, I2 PASS, I7 FAIL; 6 SKIPPED;/m);
+  assert.match(verify.out, /^verify: FAIL \(I1 FAIL, I2 PASS, I3 PASS, I7 FAIL; 5 SKIPPED;/m);
   assertNoCanary(`${verify.out}\n${verify.err}`, "the CLI output");
 });

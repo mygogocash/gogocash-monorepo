@@ -73,7 +73,7 @@ function summary(report: VerifyReport): string {
   const result = (id: string) => report.checks.find((check) => check.id === id)?.result ?? "missing";
   const skipped = report.checks.filter((check) => check.result === "SKIPPED").length;
   return (
-    `verify: ${report.result} (I1 ${result("I1")}, I2 ${result("I2")}, I7 ${result("I7")}; ` +
+    `verify: ${report.result} (I1 ${result("I1")}, I2 ${result("I2")}, I3 ${result("I3")}, I7 ${result("I7")}; ` +
     `${skipped} SKIPPED; ${report.documents} documents, ${report.checked} checked) ` +
     `in ${Math.round(report.timings.t_verify_ms)} ms`
   );

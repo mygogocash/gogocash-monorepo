@@ -37,12 +37,27 @@ older than 7 days.
    - **I2**: every document, 100%, is rebuilt from its rows with `toMongo`
      and compared with the archive bytes under relation v1. A difference is
      reported as a value-free path and a diff kind.
+   - **I3**: money exactness, compared with exact decimals
+     (`packages/money` exact-decimal), never through a binary float or SQL
+     `SUM`. Per value: every money double, int32 and int64 in the archive is
+     checked against its numeric cell. A finite double must be its shortest
+     round-trip decimal, -0 must be `'0'` with `<column>_neg_zero`, and NaN
+     or an infinity must be `'NaN'`, `'Infinity'`, `'-Infinity'` or NULL. A
+     value with no cell fails closed as `not-in-numeric`. Each double that is
+     not exact at its asset scale must have its
+     `sync.money_conversion_anomalies` row with the same `f8_bits`, and every
+     other register row fails as `anomaly-extra`. Per sum: the values are
+     summed per (document, user, currency as the runtime reads it with
+     missing = THB, field), archive minus target, and any group that is not
+     0 fails as `sum`. This refines the plan's (user, currency, field)
+     groups. Money strings and Decimal128 stay under I2. A structured field's
+     money copy is compared per value only.
    - **I7**: the id sets. An archive id with no row is `missing` (its HMAC
      id); a row with no archive document is `extra` (an HMAC of its key).
-   - **SKIPPED for now**: I3 per value and per sum, I6 indexed counts,
-     orphans against the D0 census, the anomaly reconciliation, frozen counts
-     and the media-reference report. They need the restored mongod or the D0
-     census and are a #3022 follow-up.
+   - **SKIPPED for now**: I6 indexed counts, orphans against the D0 census,
+     the anomaly reconciliation, frozen counts and the media-reference
+     report. They need the restored mongod or the D0 census and are a #3022
+     follow-up.
 
    It writes `verify-report.json`. Exit 0 means every check that ran passed.
 
