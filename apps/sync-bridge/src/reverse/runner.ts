@@ -5,11 +5,18 @@
 // - A successful batch resets the transient budget. An empty one sleeps
 //   idleMs.
 // - busy: another consumer holds the lock. Sleep idleMs and try again: no
-//   page, no budget used, and one report line when standing by starts and
-//   one when it ends.
+//   page, and the budget clock pauses (each busy step's time moves the
+//   streak's start forward; the streak is not reset, so two consumers that
+//   take turns failing in one outage still page). One report line when
+//   standing by starts and one when it ends, at most once a minute; the
+//   next line counts the busy periods it did not report.
 // - retry: full-jitter backoff, random() * min(capMs, baseMs * 2^n), from
-//   500 ms to 10 s by default. A failure 60 s or more after the first of an
-//   unbroken streak halts instead, with kind transient.
+//   500 ms to 10 s by default, and at least inFlightMs (1 s by default)
+//   after a failure that may leave its write in flight on the server (a
+//   client-side timeout or a dropped connection), so that the retry is less
+//   likely to be overtaken by the write it replaces. A failure 60 s or more
+//   of non-busy time after the first of an unbroken streak halts instead,
+//   with kind transient (founder decision, 2026-10-04).
 // - halt: stop the heartbeat (no ping may follow a halt), mark the state row
 //   HALTED (./state.ts), then send exactly one page { kind: 'halt', code:
 //   'reverse.<code>[.<detail>]', ns }. A failed mark is reported and the page
@@ -25,7 +32,7 @@
 
 import type { AlertSink, Heartbeat, Report } from "../ops/types.ts";
 import type { SqlClient } from "../sql/client.ts";
-import { classifyReverseError, type ReverseHaltKind } from "./classify.ts";
+import { classifyReverseError, mayLeaveWriteInFlight, type ReverseHaltKind } from "./classify.ts";
 import type { ReverseConsumer } from "./consumer.ts";
 import { ReverseError, type ReverseErrorCode } from "./project.ts";
 import { markReverseHalted, type ReverseHalt } from "./state.ts";
@@ -56,8 +63,16 @@ export type ReverseRunnerOptions = StateSource & {
     readonly baseMs?: number;
     /** The largest backoff bound (default 10 s). */
     readonly capMs?: number;
-    /** How long an unbroken streak of transient failures may last before it halts (default 60 s). */
+    /** How long an unbroken streak of transient failures may last, busy time excluded, before it halts (default 60 s). */
     readonly budgetMs?: number;
+    /**
+     * The shortest delay after a failure that may leave its write in flight
+     * on the server (MongoOperationTimeoutError, MongoNetworkTimeoutError,
+     * MongoNetworkError; default 1 s). The wiring slice may raise it toward
+     * the writer's timeoutMS: that narrows, and cannot close, the window in
+     * which the timed-out write lands after its retry (V4 and V5 detect it).
+     */
+    readonly inFlightMs?: number;
   };
   /** The sleep after an empty batch and while busy (default 1 s). */
   readonly idleMs?: number;
@@ -91,6 +106,9 @@ const DEFAULT_BASE_MS = 500;
 const DEFAULT_CAP_MS = 10_000;
 const DEFAULT_BUDGET_MS = 60_000;
 const DEFAULT_IDLE_MS = 1_000;
+const DEFAULT_IN_FLIGHT_MS = 1_000;
+/** At most one standing-by line (and its end) per this many milliseconds. */
+const BUSY_REPORT_MS = 60_000;
 const MAX_MS = 3_600_000;
 /** The pager's code shape. */
 const PAGE_CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -132,13 +150,20 @@ export function createReverseRunner(options: ReverseRunnerOptions): ReverseRunne
   const capMs = boundedMs(options.retry?.capMs ?? DEFAULT_CAP_MS, 1, "retry.capMs");
   if (capMs < baseMs) throw new RangeError("retry.capMs must be at least retry.baseMs");
   const budgetMs = boundedMs(options.retry?.budgetMs ?? DEFAULT_BUDGET_MS, 1, "retry.budgetMs");
+  const inFlightMs = boundedMs(options.retry?.inFlightMs ?? DEFAULT_IN_FLIGHT_MS, 0, "retry.inFlightMs");
   const idleMs = boundedMs(options.idleMs ?? DEFAULT_IDLE_MS, 0, "idleMs");
   const port: ReverseHaltPort =
     options.state ?? { markHalted: (halt) => markReverseHalted(options.sql as SqlClient, halt) };
 
   let stopped: ReverseStep | null = null;
   let busy = false;
-  /** The clock at the first failure of the current transient streak. */
+  /** Whether the current busy period's standing-by line was printed, and so its end is. */
+  let busyReported = false;
+  /** The clock at the last standing-by line. */
+  let busyLineAt: number | null = null;
+  /** Busy periods since that line that printed nothing. */
+  let unreportedBusy = 0;
+  /** The clock at the first failure of the current transient streak, moved forward by every busy step since. */
   let streakStart: number | null = null;
   let attempt = 0;
   let signal: AbortSignal | undefined;
@@ -159,10 +184,24 @@ export function createReverseRunner(options: ReverseRunnerOptions): ReverseRunne
     }
   }
 
+  function enterBusy(at: number): void {
+    if (busy) return;
+    busy = true;
+    busyReported = busyLineAt === null || at - busyLineAt >= BUSY_REPORT_MS;
+    if (!busyReported) {
+      unreportedBusy += 1;
+      return;
+    }
+    const more = unreportedBusy === 0 ? "" : `; ${unreportedBusy} more busy periods since the last report`;
+    say(`reverse consumer busy: another consumer holds sync.mirror_consumer; standing by${more}`);
+    busyLineAt = at;
+    unreportedBusy = 0;
+  }
+
   function leaveBusy(): void {
     if (!busy) return;
     busy = false;
-    say("reverse consumer no longer busy");
+    if (busyReported) say("reverse consumer no longer busy");
   }
 
   function backoffMs(n: number): number {
@@ -201,6 +240,7 @@ export function createReverseRunner(options: ReverseRunnerOptions): ReverseRunne
 
   async function step(): Promise<ReverseStep> {
     if (stopped !== null) return stopped;
+    const startedAt = now();
     let rows: number;
     try {
       rows = (await consumer.consumeBatch()).rows;
@@ -209,11 +249,11 @@ export function createReverseRunner(options: ReverseRunnerOptions): ReverseRunne
       const { disposition, kind } = classifyReverseError(error);
       switch (disposition) {
         case "busy":
-          if (!busy) {
-            busy = true;
-            say("reverse consumer busy: another consumer holds sync.mirror_consumer; standing by");
-          }
+          enterBusy(now());
           await pause(idleMs);
+          // The budget clock pauses while busy: this step's time, its call
+          // and its sleep, does not count against the streak.
+          if (streakStart !== null) streakStart += now() - startedAt;
           return { kind: "busy" };
         case "halted-elsewhere": {
           leaveBusy();
@@ -232,8 +272,9 @@ export function createReverseRunner(options: ReverseRunnerOptions): ReverseRunne
           const at = now();
           streakStart ??= at;
           const failingMs = at - streakStart;
-          if (!(failingMs < budgetMs)) return halt(error, "transient", `: failing for ${failingMs} ms`);
-          const delayMs = backoffMs(attempt);
+          if (!(failingMs < budgetMs)) return halt(error, "transient", `: failing for ${failingMs} ms, busy time excluded`);
+          const jitterMs = backoffMs(attempt);
+          const delayMs = mayLeaveWriteInFlight(error) ? Math.max(jitterMs, inFlightMs) : jitterMs;
           attempt += 1;
           say(`reverse batch failed (${pageCodeOf(error)}), transient; retry ${attempt} in ${delayMs} ms`);
           await pause(delayMs);

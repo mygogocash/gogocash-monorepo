@@ -11,9 +11,16 @@
 //   shape of its evidence.
 // - The first cause is kept. A mark is a compare-and-set from RUNNING, so a
 //   second halt while HALTED changes nothing.
-// - No skip. Clearing is a compare-and-set from HALTED with the stored code,
-//   after the cause is fixed; the kept outbox rows are then mirrored in
-//   order (plan §8.1 and §15). Nothing here deletes an outbox row.
+// - No skip (plan §15; V3 ships none). Clearing is a compare-and-set from
+//   HALTED on the whole stored cause, the halt's reason (`<code>` or
+//   `<code>.<detail>`, e.g. mongo-write-failed.11000) and its namespace, as
+//   the forward store's clearHalt compares its reason. It runs after the
+//   cause is fixed; the kept outbox rows are then mirrored in order (plan
+//   §8.1). Nothing here deletes an outbox row.
+// - A CHECK ties the state to the halt columns: HALTED has a code, a kind
+//   and a time; RUNNING has no halt column set. A clear moves the cause into
+//   the cleared_* columns (reason, namespace, kind, who and when), which keep
+//   the last clear until the next one.
 
 import type { SqlClient, SqlQueryable } from "../sql/client.ts";
 import type { ReverseHaltKind } from "./classify.ts";
@@ -29,7 +36,10 @@ export interface ReverseStateRow {
   readonly haltDetail: string | null;
   readonly haltedAt: Date | null;
   readonly clearedAt: Date | null;
+  /** The last cleared halt's reason: `<code>` or `<code>.<detail>`. */
   readonly clearedReason: string | null;
+  readonly clearedNs: string | null;
+  readonly clearedKind: ReverseHaltKind | null;
   readonly clearedBy: string | null;
   readonly updatedAt: Date;
 }
@@ -44,9 +54,9 @@ export interface ReverseHalt {
 }
 
 export type ReverseStateErrorCode =
-  /** clearReverseHalt found no HALTED row with the expected code. */
+  /** clearReverseHalt found no HALTED row with the expected reason and namespace. */
   | "halt-changed"
-  /** A halt code or kind, or a clear reason, outside its shape. */
+  /** A halt code or kind, or a clear reason or namespace, outside its shape. */
   | "bad-reason"
   /** An operator that is not a lowercase name ([a-z0-9._-], at most 64). */
   | "bad-operator"
@@ -67,10 +77,12 @@ export class ReverseStateError extends Error {
   }
 }
 
-/** A ReverseError code, and so a halt code or clear reason. */
+/** A ReverseError code, and so a halt code. */
 const CODE = /^[a-z][a-z0-9-]{0,63}$/;
-/** A detail: a number, a SQLSTATE, a group or class name. The pager's code shape. */
+/** A detail: a number, a SQLSTATE, a transport code, a group or class name. The pager's code shape. */
 const DETAIL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A halt's reason: its code, then a dot and its detail when it has one. A code has no dot, so the first one splits it. */
+const REASON = /^([a-z][a-z0-9-]{0,63})(?:\.([A-Za-z0-9][A-Za-z0-9._-]{0,63}))?$/;
 /** `db.collection`, the pager's namespace shape. */
 const NAMESPACE = /^[A-Za-z0-9_-]{1,63}\.[A-Za-z0-9_.-]{1,200}$/;
 /** The operator shape of src/config.ts, the forward store and the ledger. */
@@ -88,6 +100,8 @@ interface Row extends Record<string, unknown> {
   readonly halted_ms: bigint | null;
   readonly cleared_ms: bigint | null;
   readonly cleared_reason: string | null;
+  readonly cleared_ns: string | null;
+  readonly cleared_kind: string | null;
   readonly cleared_by: string | null;
   readonly updated_ms: bigint | null;
 }
@@ -96,7 +110,7 @@ const ms = (column: string, as: string) => `floor(extract(epoch FROM ${column}) 
 
 const SELECT_ROW = `SELECT state, halt_code, halt_kind, halt_ns, halt_detail,
   ${ms("halted_at", "halted_ms")}, ${ms("cleared_at", "cleared_ms")},
-  cleared_reason, cleared_by, ${ms("updated_at", "updated_ms")}
+  cleared_reason, cleared_ns, cleared_kind, cleared_by, ${ms("updated_at", "updated_ms")}
 FROM sync.mirror_consumer WHERE id = 1`;
 
 const dateOf = (value: bigint | null) => (value === null ? null : new Date(Number(value)));
@@ -108,6 +122,7 @@ export async function loadReverseState(q: SqlQueryable): Promise<ReverseStateRow
   if (row === undefined) throw new ReverseStateError("not-installed");
   if (row.state !== "RUNNING" && row.state !== "HALTED") throw new ReverseStateError("bad-row");
   if (row.halt_kind !== null && !KINDS.includes(row.halt_kind)) throw new ReverseStateError("bad-row");
+  if (row.cleared_kind !== null && !KINDS.includes(row.cleared_kind)) throw new ReverseStateError("bad-row");
   if (row.updated_ms === null) throw new ReverseStateError("bad-row");
   return {
     state: row.state,
@@ -118,6 +133,8 @@ export async function loadReverseState(q: SqlQueryable): Promise<ReverseStateRow
     haltedAt: dateOf(row.halted_ms),
     clearedAt: dateOf(row.cleared_ms),
     clearedReason: row.cleared_reason,
+    clearedNs: row.cleared_ns,
+    clearedKind: row.cleared_kind as ReverseHaltKind | null,
     clearedBy: row.cleared_by,
     updatedAt: dateOf(row.updated_ms)!,
   };
@@ -160,29 +177,46 @@ export async function markReverseHalted(sql: SqlClient, halt: ReverseHalt): Prom
 }
 
 /**
- * HALTED with exactly `reason` (the stored halt code) back to RUNNING,
- * recording who cleared it, when and why. A compare-and-set: a RUNNING row or
- * a different halt matches nothing and throws ReverseStateError
- * halt-changed. It writes only this row; the kept outbox rows are mirrored
- * by the next batch. Production use needs the founder's approval (the wiring
- * slice adds the command).
+ * HALTED with exactly `reason` and `ns` back to RUNNING. `reason` is the
+ * halt's code, or its code, a dot and its detail when the row holds one
+ * (mongo-write-failed.11000, sql-failed.ECONNRESET, consumer-state-missing);
+ * `ns` is its namespace, or null when it has none. A compare-and-set on that
+ * whole cause, as the forward store's clearHalt compares its reason: a
+ * RUNNING row, or a halt with another code, detail or namespace (a later
+ * halt after an earlier clear, say), matches nothing and throws
+ * ReverseStateError halt-changed. The clear records the reason, namespace
+ * and kind it cleared, who cleared it and when, and writes only this row;
+ * the kept outbox rows are mirrored by the next batch.
+ *
+ * Production use needs the founder's approval: the wiring slice adds the
+ * command, which prints this cause and a plan digest over it, refuses a
+ * production clear without the founder's confirmed digest and prints a
+ * ledger draft, as the forward bridge's clear-halt does (runbook §12).
  */
 export async function clearReverseHalt(
   sql: SqlClient,
-  clear: { readonly reason: string; readonly operator: string },
+  clear: { readonly reason: string; readonly ns: string | null; readonly operator: string },
 ): Promise<void> {
-  const { reason, operator } = clear;
-  if (typeof reason !== "string" || !CODE.test(reason)) throw new ReverseStateError("bad-reason");
+  const { reason, ns, operator } = clear;
+  const match = typeof reason === "string" ? REASON.exec(reason) : null;
+  if (match === null) throw new ReverseStateError("bad-reason");
+  if (ns !== null && (typeof ns !== "string" || !NAMESPACE.test(ns))) throw new ReverseStateError("bad-reason");
   if (typeof operator !== "string" || !OPERATOR.test(operator)) throw new ReverseStateError("bad-operator");
+  const code = match[1]!;
+  const detail = match[2] ?? null;
   const cleared = await sql.transaction(async (tx) => {
     await tx.query(LOCK_TIMEOUT);
+    // The right-hand sides read the row as it was, so the cleared_* columns
+    // take the halt being cleared.
     const { rows } = await tx.query(
       `UPDATE sync.mirror_consumer SET
          state = 'RUNNING', halt_code = NULL, halt_kind = NULL, halt_ns = NULL, halt_detail = NULL, halted_at = NULL,
-         cleared_at = now(), cleared_reason = $1::text, cleared_by = $2::text, updated_at = now()
-       WHERE id = 1 AND state = 'HALTED' AND halt_code = $1::text
+         cleared_at = now(), cleared_reason = $1::text, cleared_ns = halt_ns, cleared_kind = halt_kind,
+         cleared_by = $2::text, updated_at = now()
+       WHERE id = 1 AND state = 'HALTED' AND halt_code = $3::text
+         AND halt_detail IS NOT DISTINCT FROM $4::text AND halt_ns IS NOT DISTINCT FROM $5::text
        RETURNING id`,
-      [reason, operator],
+      [reason, operator, code, detail, ns],
     );
     return rows.length === 1;
   });

@@ -12,6 +12,7 @@
 // never reaches the row, the page or a report line.
 
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 
 import { BSON, MongoServerError } from "mongodb";
@@ -64,6 +65,10 @@ import { ACCOUNTS_NS } from "./reverse-enqueue-suite.ts";
 
 const PLANTED = "synthetic-planted-value@example.invalid";
 const PLANTED_RE = /example\.invalid|planted/;
+const ID_D = "65d0000000000000000000d4";
+const ID_E = "65d0000000000000000000e5";
+const WALLETS_NS = "gogocash.wallets";
+const OPERATOR = "synthetic.operator";
 
 /** A Mongo server error as the driver throws it: its message, keyValue and errInfo all quote the value. */
 function serverError(code: number): MongoServerError {
@@ -135,6 +140,88 @@ function recording(inner: SqlClient): SqlClient & { readonly texts: string[] } {
   };
 }
 
+/** A SqlClient whose transactions run `before` ahead of each statement `when` matches, then the statement. */
+function interceptor(
+  inner: SqlClient,
+  when: (text: string) => boolean,
+  before: (text: string) => Promise<void>,
+): SqlClient {
+  return {
+    query: (text, params) => inner.query(text, params),
+    transaction: (fn) =>
+      inner.transaction((tx) =>
+        fn({
+          async query<Row extends Record<string, unknown>>(text: string, params?: Parameters<SqlQueryable["query"]>[1]) {
+            if (when(text)) await before(text);
+            return tx.query<Row>(text, params);
+          },
+        }),
+      ),
+  };
+}
+
+/** A namespace whose codec read throws `error` on its first `times` calls, then reads as accountsNamespace() does. */
+function flakyRead(error: unknown, times = 1): ReverseNamespace {
+  const base = accountsNamespace();
+  let failures = 0;
+  return {
+    ...base,
+    codec: {
+      key: base.codec.key,
+      read: async (tx, docId) => {
+        if (failures < times) {
+          failures += 1;
+          throw error;
+        }
+        return base.codec.read(tx, docId);
+      },
+    },
+  };
+}
+
+/** `promise`'s outcome, its rejection as a value, or 'waited' after `ms`. The timer never outlives the race. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | unknown> {
+  const timer = new AbortController();
+  try {
+    return await Promise.race([
+      promise.then(
+        (value) => value,
+        (error: unknown) => error,
+      ),
+      delay(ms, "waited", { signal: timer.signal }),
+    ]);
+  } finally {
+    timer.abort();
+  }
+}
+
+/**
+ * Holds LOCK TABLE sync.mirror_consumer IN EXCLUSIVE MODE on `client`, as a
+ * consumer's batch does, until release(). Resolves once the lock is held.
+ */
+async function holdBatchLock(client: SqlClient): Promise<{ release(): Promise<void> }> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held!: () => void;
+  const locked = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  const holder = client.transaction(async (tx) => {
+    await tx.query("LOCK TABLE sync.mirror_consumer IN EXCLUSIVE MODE");
+    held();
+    await released;
+  });
+  await Promise.race([locked, holder]);
+  return {
+    async release() {
+      release();
+      await holder;
+    },
+  };
+}
+
 async function rejectsReverse(promise: Promise<unknown>, code: string, detail?: number | string | null): Promise<void> {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof ReverseError, `expected a ReverseError ${code}, got ${String(error)}`);
@@ -189,9 +276,25 @@ const MIRROR_CONSUMER_COLUMNS = [
   "halted_at",
   "cleared_at",
   "cleared_reason",
+  "cleared_ns",
+  "cleared_kind",
   "cleared_by",
   "updated_at",
 ];
+
+async function consumerConstraints(sql: SqlQueryable): Promise<string[]> {
+  const { rows } = await sql.query<{ conname: string }>(
+    "SELECT conname::text AS conname FROM pg_constraint WHERE conrelid = 'sync.mirror_consumer'::regclass ORDER BY conname",
+  );
+  return rows.map((row) => row.conname);
+}
+
+async function consumerColumns(sql: SqlQueryable): Promise<string[]> {
+  const { rows } = await sql.query<{ column_name: string }>(
+    "SELECT column_name::text AS column_name FROM information_schema.columns WHERE table_schema = 'sync' AND table_name = 'mirror_consumer' ORDER BY ordinal_position",
+  );
+  return rows.map((row) => row.column_name);
+}
 
 // ------------------------------------------------------------------ suite
 
@@ -380,7 +483,8 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
       for (let i = 0; i < 3; i += 1) kinds.push((await r.runner.step()).kind);
 
       assert.deepEqual(kinds, ["retry", "retry", "batch"]);
-      assert.deepEqual(r.sleeps, [500, 1_000]);
+      // A dropped connection may leave its write in flight: the first delay is the 1 s floor, not 500 ms.
+      assert.deepEqual(r.sleeps, [1_000, 1_000]);
       assert.deepEqual(await outboxKeys(sql), []);
       assert.equal((await loadReverseState(sql)).state, "RUNNING");
       assert.deepEqual(r.pages, []);
@@ -410,31 +514,156 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
     });
   });
 
-  test(`${label}: clear-halt is a compare-and-set on the code; after the fix and the clear the kept rows drain`, async () => {
+  test(`${label}: a codec read or a statement that loses its connection retries, then the batch lands`, async () => {
+    // A connection lost under the codec's read (no SQLSTATE, with or without a transport code) is transient, not a refusal.
+    for (const thrown of [new SqlError(null), new SqlError(null, "ECONNRESET")]) {
+      await withDb(makeSql, async ({ sql }) => {
+        await twoUpdates(sql);
+        const target = memoryTarget();
+        const r = rig(sql, target, { namespaces: [flakyRead(thrown)] });
+
+        const kinds = [(await r.runner.step()).kind, (await r.runner.step()).kind];
+
+        assert.deepEqual(kinds, ["retry", "batch"], String(thrown.transport));
+        const expected = thrown.transport === null ? /reverse\.sql-failed\)/ : /reverse\.sql-failed\.ECONNRESET\)/;
+        assert.match(r.reports[0]!, expected);
+        assert.deepEqual(await outboxKeys(sql), []);
+        assert.equal((await loadReverseState(sql)).state, "RUNNING");
+        assert.deepEqual(r.pages, []);
+      });
+    }
+
+    // A connection refused on the outbox read: retried with its transport code.
+    await withDb(makeSql, async ({ sql }) => {
+      await twoUpdates(sql);
+      let refused = 0;
+      const flaky = interceptor(
+        sql,
+        (text) => refused === 0 && /FROM sync\.mirror_outbox ORDER BY/.test(text),
+        async () => {
+          refused += 1;
+          throw new SqlError(null, "ECONNREFUSED");
+        },
+      );
+      const r = rig(flaky, memoryTarget(), { markSql: sql });
+
+      assert.deepEqual([(await r.runner.step()).kind, (await r.runner.step()).kind], ["retry", "batch"]);
+      assert.match(r.reports[0]!, /reverse\.sql-failed\.ECONNREFUSED\)/);
+      assert.deepEqual(await outboxKeys(sql), []);
+    });
+  });
+
+  test(`${label}: a certificate that fails verification or a host name that does not resolve halts at once as unexpected, value-free`, async () => {
+    for (const [transport, where] of [
+      ["CERT_HAS_EXPIRED", "codec"],
+      ["DEPTH_ZERO_SELF_SIGNED_CERT", "statement"],
+      ["ENOTFOUND", "statement"],
+    ] as const) {
+      await withDb(makeSql, async ({ sql }) => {
+        await twoUpdates(sql);
+        const before = await outboxSeqs(sql);
+        const thrown = new SqlError(null, transport);
+        const target = memoryTarget();
+        const r =
+          where === "codec"
+            ? rig(sql, target, { namespaces: [flakyRead(thrown, Number.MAX_SAFE_INTEGER)] })
+            : rig(
+                interceptor(
+                  sql,
+                  (text) => /FROM sync\.mirror_outbox ORDER BY/.test(text),
+                  async () => {
+                    throw thrown;
+                  },
+                ),
+                target,
+                { markSql: sql },
+              );
+
+        const step = await r.runner.step();
+
+        assert.ok(step.kind === "halted", transport);
+        assert.equal(step.code, "sql-failed");
+        assert.equal(step.haltKind, "unexpected");
+        const ns = where === "codec" ? ACCOUNTS_NS : null;
+        assert.deepEqual(r.pages, [{ kind: "halt", code: `reverse.sql-failed.${transport}`, ns }]);
+        const row = await loadReverseState(sql);
+        assert.equal(row.state, "HALTED");
+        assert.equal(row.haltDetail, transport);
+        assert.equal(row.haltNs, ns);
+        assert.deepEqual(target.log, []);
+        assert.deepEqual(await outboxSeqs(sql), before);
+        assertValueFree(row, r);
+      });
+    }
+  });
+
+  test(`${label}: clear-halt is a compare-and-set on the whole cause (code, detail and namespace) and records it; a stale clear is refused`, async () => {
     await withDb(makeSql, async ({ sql }) => {
       const { target } = await haltOnDuplicate(sql);
-      const operator = "synthetic.operator";
+      const clear = (reason: string, ns: string | null = ACCOUNTS_NS, operator = OPERATOR) =>
+        clearReverseHalt(sql, { reason, ns, operator });
 
-      await rejectsState(clearReverseHalt(sql, { reason: "sql-failed", operator }), "halt-changed");
-      await rejectsState(clearReverseHalt(sql, { reason: "mongo-write-failed", operator: "Synthetic Operator" }), "bad-operator");
-      await rejectsState(clearReverseHalt(sql, { reason: "mongo-write-failed", operator: "" }), "bad-operator");
-      await rejectsState(clearReverseHalt(sql, { reason: "Mongo Write Failed", operator }), "bad-reason");
-      await rejectsState(clearReverseHalt(sql, { reason: `mongo-write-failed ${PLANTED}`, operator }), "bad-reason");
-      assert.equal((await loadReverseState(sql)).state, "HALTED", "every refused clear wrote nothing");
+      // The halt is mongo-write-failed 11000 on the accounts namespace: the family alone, another detail or another namespace is not it.
+      for (const [reason, ns] of [
+        ["sql-failed", ACCOUNTS_NS],
+        ["mongo-write-failed", ACCOUNTS_NS],
+        ["mongo-write-failed.13", ACCOUNTS_NS],
+        ["mongo-write-failed.11000", WALLETS_NS],
+        ["mongo-write-failed.11000", null],
+      ] as const) {
+        await rejectsState(clear(reason, ns), "halt-changed");
+      }
+      await rejectsState(clear("mongo-write-failed.11000", ACCOUNTS_NS, "Synthetic Operator"), "bad-operator");
+      await rejectsState(clear("mongo-write-failed.11000", ACCOUNTS_NS, ""), "bad-operator");
+      for (const reason of ["Mongo Write Failed", "mongo-write-failed 11000", `mongo-write-failed.${PLANTED}`, "mongo-write-failed.", ".11000"]) {
+        await rejectsState(clear(reason), "bad-reason");
+      }
+      await rejectsState(clear("mongo-write-failed.11000", "not a namespace"), "bad-reason");
+      await rejectsState(clear("mongo-write-failed.11000", `db.${PLANTED}`), "bad-reason");
+      const halted = await loadReverseState(sql);
+      assert.equal(halted.state, "HALTED", "every refused clear wrote nothing");
+      assert.equal(halted.clearedAt, null);
 
-      await clearReverseHalt(sql, { reason: "mongo-write-failed", operator });
+      await clear("mongo-write-failed.11000");
       const cleared = await loadReverseState(sql);
       assert.equal(cleared.state, "RUNNING");
-      assert.equal(cleared.clearedReason, "mongo-write-failed");
-      assert.equal(cleared.clearedBy, operator);
+      assert.equal(cleared.clearedReason, "mongo-write-failed.11000");
+      assert.equal(cleared.clearedNs, ACCOUNTS_NS);
+      assert.equal(cleared.clearedKind, "rejection");
+      assert.equal(cleared.clearedBy, OPERATOR);
       assert.ok(cleared.clearedAt instanceof Date);
       assert.equal(cleared.haltCode, null);
       assert.equal(cleared.haltKind, null);
       assert.equal(cleared.haltNs, null);
       assert.equal(cleared.haltDetail, null);
+      assert.equal(cleared.haltedAt, null);
 
       // A RUNNING row has nothing to clear.
-      await rejectsState(clearReverseHalt(sql, { reason: "mongo-write-failed", operator }), "halt-changed");
+      await rejectsState(clear("mongo-write-failed.11000"), "halt-changed");
+
+      // A later halt with another cause on another namespace: the clear prepared for the first is stale.
+      assert.equal(await markReverseHalted(sql, { code: "mongo-write-failed", kind: "rejection", ns: WALLETS_NS, detail: 13 }), true);
+      await rejectsState(clear("mongo-write-failed.11000"), "halt-changed");
+      await rejectsState(clear("mongo-write-failed.13"), "halt-changed");
+      const second = await loadReverseState(sql);
+      assert.equal(second.haltDetail, "13");
+      assert.equal(second.clearedReason, "mongo-write-failed.11000", "the last clear's record stays until the next clear");
+      await clear("mongo-write-failed.13", WALLETS_NS);
+      const recleared = await loadReverseState(sql);
+      assert.equal(recleared.clearedReason, "mongo-write-failed.13");
+      assert.equal(recleared.clearedNs, WALLETS_NS);
+
+      // A halt with no detail and no namespace clears with the code alone and a null namespace.
+      assert.equal(await markReverseHalted(sql, { code: "consumer-failed", kind: "unexpected", ns: null, detail: null }), true);
+      await rejectsState(clear("consumer-failed", ACCOUNTS_NS), "halt-changed");
+      await rejectsState(clear("consumer-failed.TypeError", null), "halt-changed");
+      await clear("consumer-failed", null);
+      const bare = await loadReverseState(sql);
+      assert.equal(bare.state, "RUNNING");
+      assert.equal(bare.clearedReason, "consumer-failed");
+      assert.equal(bare.clearedNs, null);
+      assert.equal(bare.clearedKind, "unexpected");
+      assertValueFree(bare, { pages: [], reports: [] });
 
       // The cause is fixed: the kept rows drain and Mongo converges.
       target.failWhen(null);
@@ -465,10 +694,40 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
         "halt_kind = 'other'",
         "state = 'PAUSED'",
         "cleared_by = 'Synthetic Operator'",
+        "cleared_reason = 'mongo-write-failed 11000'",
+        "cleared_ns = 'not a namespace'",
+        "cleared_kind = 'other'",
+        // HALTED needs its code, kind and time.
+        "halt_code = NULL",
+        "halt_kind = NULL",
+        "halted_at = NULL",
+        "state = 'RUNNING'",
+        // A clear record is all there or not at all.
+        `cleared_at = now()`,
+        `cleared_reason = 'mongo-write-failed.11000'`,
       ]) {
         await rejectsSql(sql.query(`UPDATE sync.mirror_consumer SET ${assignment} WHERE id = 1`), "23514");
       }
       assert.deepEqual(await loadReverseState(sql), first);
+
+      // RUNNING holds no halt column, and a clear's record stays complete.
+      await clearReverseHalt(sql, { reason: "mongo-write-failed.11000", ns: ACCOUNTS_NS, operator: OPERATOR });
+      const cleared = await loadReverseState(sql);
+      for (const assignment of [
+        "state = 'HALTED'",
+        "halt_code = 'sql-failed'",
+        "halt_kind = 'rejection'",
+        `halt_ns = '${ACCOUNTS_NS}'`,
+        "halt_detail = '11000'",
+        "halted_at = now()",
+        "cleared_by = NULL",
+        "cleared_reason = NULL",
+        "cleared_kind = NULL",
+        "cleared_at = NULL",
+      ]) {
+        await rejectsSql(sql.query(`UPDATE sync.mirror_consumer SET ${assignment} WHERE id = 1`), "23514");
+      }
+      assert.deepEqual(await loadReverseState(sql), cleared);
     });
 
     await withDb(makeSql, async ({ sql }) => {
@@ -550,6 +809,23 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
       assert.equal(r.pages.length, 1);
     });
 
+    // A cap that is not a power of two times batchSize: limit 3, then min(6, 4) = 4 rows, never 6.
+    await withDb(makeSql, async ({ sql }) => {
+      await arrange(sql, [ID_B, ID_C, ID_D, ID_A, ID_E]);
+      const target = memoryTarget();
+      target.failWhen(uniqueChain(new Map([[ID_B, ID_A]])), serverError(11000));
+      const r = rig(sql, target, { batchSize: 3, maxBatchSize: 4 });
+
+      const step = await r.runner.step();
+
+      assert.ok(step.kind === "batch", step.kind);
+      assert.equal(step.rows, 4);
+      // Limit 3: B refused, C and D written, B refused again: grow. Limit 4: B refused, C, D and A written, then B.
+      assert.deepEqual(target.log.map(opDoc), [ID_B, ID_C, ID_D, ID_B, ID_B, ID_C, ID_D, ID_A, ID_B]);
+      assert.deepEqual(await outboxKeys(sql), [`${ID_E}/profile`], "the fifth row waits for the next batch");
+      assert.deepEqual(r.pages, []);
+    });
+
     // A batch that is not full holds every row there is: it never grows.
     await withDb(makeSql, async ({ sql }) => {
       await arrange(sql, [ID_B]);
@@ -564,18 +840,8 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
 
   test(`${label}: the schema applies twice without change, and a fresh row is RUNNING`, async () => {
     await withDb(makeSql, async ({ sql }) => {
-      const constraints = async () =>
-        (
-          await sql.query<{ conname: string }>(
-            "SELECT conname FROM pg_constraint WHERE conrelid = 'sync.mirror_consumer'::regclass ORDER BY conname",
-          )
-        ).rows.map((row) => row.conname);
-      const columns = async () =>
-        (
-          await sql.query<{ column_name: string }>(
-            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'sync' AND table_name = 'mirror_consumer' ORDER BY ordinal_position",
-          )
-        ).rows.map((row) => row.column_name);
+      const constraints = () => consumerConstraints(sql);
+      const columns = () => consumerColumns(sql);
 
       await applyReverseSchema(sql);
       const once = { constraints: await constraints(), columns: await columns() };
@@ -584,6 +850,9 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
 
       assert.deepEqual({ constraints: await constraints(), columns: await columns() }, once);
       assert.deepEqual(once.columns, MIRROR_CONSUMER_COLUMNS);
+      for (const name of ["mirror_consumer_halt_matches_state", "mirror_consumer_clear_complete"]) {
+        assert.ok(once.constraints.includes(name), `${name} in ${JSON.stringify(once.constraints)}`);
+      }
       assert.equal((await sql.query("SELECT 1 FROM sync.mirror_consumer")).rows.length, 1);
       const row = await loadReverseState(sql);
       assert.equal(row.state, "RUNNING");
@@ -597,6 +866,35 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
       const halted = await loadReverseState(sql);
       assert.equal(halted.state, "HALTED");
       assert.equal(halted.haltDetail, "3");
+    });
+  });
+
+  test(`${label}: a start on an installed schema bounds its lock waits and runs no ALTER TABLE or INSERT; a missing column comes back with its constraint`, async () => {
+    await withDb(makeSql, async ({ sql }) => {
+      await applyReverseSchema(sql);
+      const constraints = await consumerConstraints(sql);
+      const recorder = recording(sql);
+
+      await applyReverseSchema(recorder);
+
+      assert.ok(recorder.texts.length > 0);
+      assert.match(recorder.texts[0]!, /^SET LOCAL lock_timeout = '5s'$/);
+      assert.deepEqual(
+        recorder.texts.filter((text) => /^\s*(ALTER|INSERT|UPDATE|DELETE)\b/i.test(text)),
+        [],
+        "nothing that waits for the batch lock",
+      );
+
+      // An install from before a column (V2's table, or this slice's before cleared_kind): the column and the
+      // table constraint that names it come back.
+      await sql.query("ALTER TABLE sync.mirror_consumer DROP COLUMN cleared_kind");
+      assert.ok(!(await consumerConstraints(sql)).includes("mirror_consumer_clear_complete"));
+      const again = recording(sql);
+      await applyReverseSchema(again);
+      assert.equal(again.texts.filter((text) => /^\s*ALTER TABLE sync\.mirror_consumer\b/.test(text)).length, 2);
+      assert.deepEqual([...(await consumerColumns(sql))].sort(), [...MIRROR_CONSUMER_COLUMNS].sort());
+      assert.deepEqual(await consumerConstraints(sql), constraints);
+      assert.equal((await loadReverseState(sql)).state, "RUNNING");
     });
   });
 
@@ -628,7 +926,7 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
       await updateAccount(sql, ID_A, `"displayName" = 'Synthetic A3'`);
       await asRole(sql, roles.reverse, () => rejectsReverse(rig(sql, target).consumer.consumeBatch(), "consumer-halted"));
       // Clearing is the operator's step, not the consumer's.
-      await clearReverseHalt(sql, { reason: "mongo-write-failed", operator: "synthetic.operator" });
+      await clearReverseHalt(sql, { reason: "mongo-write-failed.11000", ns: ACCOUNTS_NS, operator: OPERATOR });
 
       // Without SELECT the state check fails (42501); so does the mark, and the runner still pages.
       await sql.query(`REVOKE SELECT ON sync.mirror_consumer FROM ${role}`);
@@ -692,5 +990,64 @@ export function reverseHaltSuite(makeSql: MakeConsumerSql, label: string, second
     assert.ok(recorder.texts.every((text) => !/mirror_outbox/.test(text)), JSON.stringify(recorder.texts));
     assert.deepEqual(b.pages, []);
     assert.deepEqual(await outboxSeqs(sql), before);
+  });
+
+  onServer("a halt mark waits at most 5 s behind another consumer's batch lock, then fails 55P03 and marks nothing", async ({ sql }, second) => {
+    await prepareAccounts(sql);
+    const lock = await holdBatchLock(second);
+    let outcome: unknown;
+    let elapsed: number;
+    try {
+      const started = Date.now();
+      outcome = await within(markReverseHalted(sql, { code: "mongo-write-failed", kind: "rejection", ns: ACCOUNTS_NS, detail: 11000 }), 20_000);
+      elapsed = Date.now() - started;
+    } finally {
+      await lock.release();
+    }
+    assert.ok(outcome instanceof SqlError && outcome.sqlState === "55P03", `expected 55P03, got ${String(outcome)}`);
+    assert.ok(elapsed >= 4_000 && elapsed < 20_000, `${elapsed} ms`);
+    assert.equal((await loadReverseState(sql)).state, "RUNNING");
+  });
+
+  onServer("a start re-applies an installed schema while another consumer holds the batch lock, without waiting", async ({ sql }, second) => {
+    await prepareAccounts(sql);
+    const lock = await holdBatchLock(second);
+    let outcome: unknown;
+    let elapsed: number;
+    try {
+      const started = Date.now();
+      outcome = await within(
+        applyReverseSchema(sql).then(() => "applied"),
+        20_000,
+      );
+      elapsed = Date.now() - started;
+    } finally {
+      await lock.release();
+    }
+    assert.equal(outcome, "applied", String(outcome));
+    assert.ok(elapsed < 4_000, `${elapsed} ms: it waited for the lock`);
+  });
+
+  onServer("the state check comes after the lock: a halt committed after the batch began and before its lock stops the batch", async ({ sql }, second) => {
+    await twoUpdates(sql);
+    const before = await outboxSeqs(sql);
+    let marked: boolean | null = null;
+    // Another runner's mark commits on the second connection right before the batch's LOCK TABLE.
+    const hooked = interceptor(
+      sql,
+      (text) => marked === null && /^LOCK TABLE sync\.mirror_consumer\b/.test(text),
+      async () => {
+        marked = await markReverseHalted(second, { code: "mongo-write-failed", kind: "rejection", ns: ACCOUNTS_NS, detail: 121 });
+      },
+    );
+    const target = memoryTarget();
+    const consumer = createReverseConsumer({ sql: hooked, target, namespaces: [accountsNamespace()] });
+
+    await rejectsReverse(consumer.consumeBatch(), "consumer-halted", "mongo-write-failed");
+
+    assert.equal(marked, true);
+    assert.deepEqual(target.log, [], "no write from a snapshot older than the halt");
+    assert.deepEqual(await outboxSeqs(sql), before);
+    assert.equal((await loadReverseState(sql)).haltDetail, "121");
   });
 }

@@ -43,7 +43,7 @@ import { createHash } from "node:crypto";
 
 import { pgName, quoteIdent } from "../../../../packages/db/src/index.ts";
 import type { SqlClient, SqlQueryable } from "../sql/client.ts";
-import { REVERSE_SCHEMA_STATEMENTS } from "./schema.ts";
+import { ensureReverseSchema } from "./schema.ts";
 
 /** One field group of the parent table: the unit ownership flips (plan §8.1). */
 export interface FieldGroupSpec {
@@ -499,7 +499,7 @@ export async function readTableColumns(
  */
 export async function installEnqueueTriggers(sql: SqlClient, spec: MirrorSpec): Promise<void> {
   await sql.transaction(async (tx) => {
-    for (const statement of REVERSE_SCHEMA_STATEMENTS) await tx.query(statement);
+    await ensureReverseSchema(tx);
     const tables = [spec.table, ...(spec.children ?? []).map((child) => child.table)];
     const columns = await readTableColumns(tx, spec.schema, tables);
     for (const statement of enqueueTriggerStatements(spec, columns)) await tx.query(statement);

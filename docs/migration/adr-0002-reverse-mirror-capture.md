@@ -200,8 +200,10 @@ It is not wired into `main.ts` yet; `createReverseConsumer` returns
 3. `SELECT state FROM sync.mirror_consumer` (V3): a HALTED row rejects with
    `consumer-halted` before the outbox is read, and a missing row with
    `consumer-state-missing`. Then `SELECT` the outbox
-   `ORDER BY xid, seq LIMIT batchSize`, the PG-owned groups from
-   `sync.ownership`, and each document through its codec.
+   `ORDER BY xid, seq LIMIT limit`, where the limit is `batchSize` on the
+   first attempt and grows on a retry (see Growth under
+   [Unique values that move](#unique-values-that-move)), the PG-owned groups
+   from `sync.ownership`, and each document through its codec.
 4. Per document, `SELECT 1` and then one Mongo write, acknowledged with
    `{ w: 'majority', j: true }`. The `SELECT 1` refuses to write once the
    server has ended the session (and so released the lock), and it keeps the
@@ -315,8 +317,9 @@ attempt's acknowledged writes were idempotent snapshot images, so the next
 attempt rewrites them with the same or a newer state. `maxBatchSize`
 defaults to 1,000 (or `batchSize` when that is larger) and lies between
 `batchSize` and 10,000, so one `consumeBatch` runs at most
-log2(`maxBatchSize` / `batchSize`) + 1 transactions. A batch that is not
-full, or one already at the cap, rejects with the E11000 as before.
+⌈log2(`maxBatchSize` / `batchSize`)⌉ + 1 transactions (`batchSize` 3 with
+`maxBatchSize` 4 reads 3 rows, then 4, never 6). A batch that is not full,
+or one already at the cap, rejects with the E11000 as before.
 
 ### Consumer role grants
 
@@ -387,19 +390,30 @@ is not wired into `main.ts` yet; `createReverseRunner` returns `step` and
 `classifyReverseError` is pure and total over `ReverseErrorCode` (a new
 code fails the typecheck until it has a case). It returns a disposition and
 the halt kind the row records, and fails closed: an unknown Mongo number,
-class name or SQLSTATE halts.
+class name, SQLSTATE or transport code halts.
 
-| Error                                                                                                                                                                                                                                                                                                                                         | Disposition      | Kind       |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ---------- |
-| `consumer-busy`                                                                                                                                                                                                                                                                                                                               | busy             | -          |
-| `consumer-halted`                                                                                                                                                                                                                                                                                                                             | halted-elsewhere | -          |
-| `mongo-write-failed` with a transient code: HostUnreachable, HostNotFound, NetworkTimeout, ShutdownInProgress, PrimarySteppedDown, ExceededTimeLimit, SocketException, NotWritablePrimary, InterruptedAtShutdown, InterruptedDueToReplStateChange, NotPrimaryNoSecondaryOk, NotPrimaryOrSecondary, WriteConcernTimeout (64), MaxTimeMSExpired | retry            | transient  |
-| `mongo-write-failed` with a transient class: `MongoNetworkError`, `MongoNetworkTimeoutError`, `MongoServerSelectionError`, `MongoOperationTimeoutError`                                                                                                                                                                                       | retry            | transient  |
-| `sql-failed` with no SQLSTATE (a lost connection), class 08, or 40001, 40P01, 55P03, 57014, 57P01, 57P02, 57P03, 53300, 25P03                                                                                                                                                                                                                 | retry            | transient  |
-| `codec-failed` with one of those SQLSTATEs                                                                                                                                                                                                                                                                                                    | retry            | transient  |
-| Every other `mongo-write-failed`: 11000, 121, 10334, 17420, 13, `unacknowledged`, no detail, any unknown number or class                                                                                                                                                                                                                      | halt             | rejection  |
-| `ns-unconfigured`, `group-unknown`, `group-not-pg-owned`, `extras-group-partial`, `document-not-projectable`, `key-invalid`, `key-ambiguous`, `codec-failed` (any other detail), `outbox-changed`, `consumer-state-missing`                                                                                                                   | halt             | refusal    |
-| `consumer-failed`, and `sql-failed` with any other SQLSTATE (42501, 42P01, 42703, ...)                                                                                                                                                                                                                                                        | halt             | unexpected |
+**Decided (founder, 2026-10-04, #3016).** A transient failure is one where
+Mongo never evaluated the write: a network error, a stepdown, a timeout, a
+write-concern timeout, a lost Postgres connection, a serialization failure.
+It is retried for up to 60 s, then the runner halts and sends one page. A
+rejection halts at once. Nothing is skipped without a ledger entry, and V3
+ships no skip at all.
+
+| Error                                                                                                                                                                                                                                                                                                                                                                                                                             | Disposition      | Kind       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ---------- |
+| `consumer-busy`                                                                                                                                                                                                                                                                                                                                                                                                                   | busy             | -          |
+| `consumer-halted`                                                                                                                                                                                                                                                                                                                                                                                                                 | halted-elsewhere | -          |
+| `mongo-write-failed` with a transient code: HostUnreachable, HostNotFound, NetworkTimeout, ShutdownInProgress, PrimarySteppedDown, ExceededTimeLimit, SocketException, NotWritablePrimary, InterruptedAtShutdown, InterruptedDueToReplStateChange, NotPrimaryNoSecondaryOk, NotPrimaryOrSecondary, WriteConcernTimeout (64), MaxTimeMSExpired                                                                                     | retry            | transient  |
+| `mongo-write-failed` with a transient class: `MongoNetworkError`, `MongoNetworkTimeoutError`, `MongoServerSelectionError`, `MongoOperationTimeoutError`; by inheritance, any error without a server code that extends `MongoNetworkError` (`MongoPoolClearedError`, `PoolClearedOnNetworkError`) or carries the `RetryableWriteError`, `ResetPool` or `PoolRequestedRetry` label, which the writer reports as `MongoNetworkError` | retry            | transient  |
+| `sql-failed` with no SQLSTATE and no transport code (a lost connection), class 08, or 40001, 40P01, 55P03, 57014, 57P01, 57P02, 57P03, 53300, 25P03, or a connection-class transport code (ECONNREFUSED, ECONNRESET, ECONNABORTED, ETIMEDOUT, EPIPE, EHOSTUNREACH, EHOSTDOWN, ENETUNREACH, ENETDOWN, ENETRESET, EAI_AGAIN); a codec read whose connection was lost arrives as `sql-failed` with its namespace                     | retry            | transient  |
+| `codec-failed` with one of those SQLSTATEs                                                                                                                                                                                                                                                                                                                                                                                        | retry            | transient  |
+| Every other `mongo-write-failed`: 11000, 121, 10334, 17420, 13, `unacknowledged`, no detail, any unknown number or class                                                                                                                                                                                                                                                                                                          | halt             | rejection  |
+| `ns-unconfigured`, `group-unknown`, `group-not-pg-owned`, `extras-group-partial`, `document-not-projectable`, `key-invalid`, `key-ambiguous`, `codec-failed` (any other detail), `outbox-changed`, `consumer-state-missing`                                                                                                                                                                                                       | halt             | refusal    |
+| `consumer-failed`, and `sql-failed` with any other SQLSTATE (42501, 42P01, 42703, ...) or transport code: a certificate that fails verification (DEPTH_ZERO_SELF_SIGNED_CERT, CERT_HAS_EXPIRED, ERR_TLS_CERT_ALTNAME_INVALID, ...), ENOTFOUND, ERR_SSL_WRONG_VERSION_NUMBER, which no wait fixes                                                                                                                                  | halt             | unexpected |
+
+A server code wins over a label, so an unknown number still fails closed.
+The transport codes are the value-free `SqlError.transport` of #3229; no
+SQLSTATE class starts with E, so one is never read as the other.
 
 The transient code numbers are the pinned driver's `MONGODB_ERROR_CODES`
 entries. That table is internal to the driver and not exported from its
@@ -411,7 +425,16 @@ one still matches.
 
 `sync.mirror_consumer` gains these columns, each added with
 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` (the schema applies twice
-without change):
+without change). `applyReverseSchema` reads `pg_attribute` and
+`pg_constraint` first and runs that `ALTER TABLE` (an ACCESS EXCLUSIVE
+lock, which would wait behind a long batch and queue every halt mark
+behind it) only when a column or a constraint is missing, and the row's
+`INSERT` only when the row is missing, all under a 5-second
+`SET LOCAL lock_timeout`. A start on an installed schema takes no lock that
+conflicts with a batch; a start that does need the `ALTER` behind a long
+batch fails with 55P03 and is retried. A column's CHECK is not changed on a
+table that already has the column (V3 has not been installed anywhere, so
+none carries an older shape).
 
 | Column           | Type and check                                                         |
 | ---------------- | ---------------------------------------------------------------------- |
@@ -422,7 +445,9 @@ without change):
 | `halt_detail`    | `text`, a number, SQLSTATE, group or class name (the pager code shape) |
 | `halted_at`      | `timestamptz`                                                          |
 | `cleared_at`     | `timestamptz`                                                          |
-| `cleared_reason` | `text`, a ReverseError code                                            |
+| `cleared_reason` | `text`, the cleared halt's reason: `<code>` or `<code>.<detail>`       |
+| `cleared_ns`     | `text`, the cleared halt's namespace                                   |
+| `cleared_kind`   | `text`, the cleared halt's kind                                        |
 | `cleared_by`     | `text`, an operator name (`^[a-z0-9._-]{1,64}$`)                       |
 | `updated_at`     | `timestamptz NOT NULL DEFAULT now()`                                   |
 
@@ -431,17 +456,34 @@ message cannot be stored even by a direct UPDATE (23514). In particular an
 E11000's `keyValue` and a 121's `errInfo` carry values, and neither reaches
 the row: the writer keeps only the numeric code.
 
+Two table CHECKs tie the columns together (23514 otherwise):
+`mirror_consumer_halt_matches_state` (HALTED has `halt_code`, `halt_kind`
+and `halted_at`; RUNNING has no `halt_*` column and no `halted_at`), and
+`mirror_consumer_clear_complete` (a clear's `cleared_at`, `cleared_reason`,
+`cleared_kind` and `cleared_by` are all set or all NULL). A HALTED row with
+no code, which no clear could match, cannot exist. The last halt is not
+kept in the `halt_*` columns once cleared: the clear moves its reason,
+namespace and kind into the `cleared_*` columns, which keep the last clear
+until the next one.
+
 - `markReverseHalted` runs one transaction: a 5-second
   `SET LOCAL lock_timeout`, then a compare-and-set,
   `UPDATE ... WHERE id = 1 AND state = 'RUNNING' RETURNING id`. It never
   overwrites a halt, so the first cause is kept, and it says whether it
   marked. A namespace or detail outside its shape is stored as NULL rather
   than refused, so a halt is never lost to the shape of its evidence.
-- `clearReverseHalt` is a compare-and-set from HALTED with
-  `halt_code = reason` back to RUNNING, recording `cleared_at`,
-  `cleared_reason` and `cleared_by`. A RUNNING row or a different halt
-  throws `halt-changed`; a badly shaped reason or operator is refused before
-  any statement.
+- `clearReverseHalt({ reason, ns, operator })` is a compare-and-set from
+  HALTED on the whole cause back to RUNNING, as the forward store's
+  `clearHalt` compares its reason: `reason` is the halt's code, or its code,
+  a dot and its detail when the row holds one (`mongo-write-failed.11000`,
+  `sql-failed.ECONNRESET`, `consumer-state-missing`), and `ns` its namespace
+  or null. It matches `halt_code`, `halt_detail` and `halt_ns`, and records
+  `cleared_at`, `cleared_reason`, `cleared_ns`, `cleared_kind` and
+  `cleared_by`. A RUNNING row, the family alone (`mongo-write-failed`
+  against an 11000), another detail, or another namespace (a later halt
+  after an earlier clear) throws `halt-changed`; a badly shaped reason,
+  namespace or operator is refused before any statement. It waits at most
+  5 s for the batch lock, as a mark does.
 
 ### Runner
 
@@ -451,11 +493,21 @@ the row: the writer keeps only the numeric code.
 `idleMs`. Each `step()` runs one batch:
 
 - **Success** resets the transient budget. An empty batch sleeps `idleMs`.
-- **busy** sleeps `idleMs`, with no page and no budget used, and reports
-  once when standing by starts and once when it ends.
+- **busy** sleeps `idleMs`, with no page. The budget clock pauses while
+  busy: each busy step's time (its call and its sleep) moves the streak's
+  start forward, so busy time never counts, and the streak is not reset, so
+  two consumers that take turns failing in one outage still page. It
+  reports once when standing by starts and once when it ends, at most once
+  a minute; the next standing-by line counts the busy periods it did not
+  report.
 - **retry** backs off with full jitter: the n-th delay is
-  `random() * min(10 s, 500 ms * 2^n)`. A failure 60 s or more after the
-  first failure of an unbroken streak halts instead, with kind `transient`.
+  `random() * min(10 s, 500 ms * 2^n)`, and at least `inFlightMs` (1 s by
+  default) after a failure that may leave its write in flight on the server
+  (`MongoOperationTimeoutError`, `MongoNetworkTimeoutError`,
+  `MongoNetworkError`: a client-side timeout, or a connection dropped after
+  the write was sent). A failure 60 s or more of non-busy time after the
+  first failure of an unbroken streak halts instead, with kind `transient`
+  (decided by the founder, 2026-10-04).
 - **halt** stops the heartbeat, marks HALTED, then sends exactly one page.
   A failed mark is reported value-free and the page still goes out; a
   failed send is caught and reported. The runner then stops.
@@ -472,15 +524,29 @@ namespaces, counts and delays only.
 
 ### No skip
 
-There is no skip, dead letter or outbox delete on a halt path. A halted
-batch keeps every row, and the next batch refuses before it reads the
-outbox. The cause is fixed forward (a Mongo-side fix, a spec or codec fix, a
-larger `maxBatchSize`), then the halt is cleared with its code, and the kept
-rows are mirrored in order
-([§8.1](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation),
-[§15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-explicit-go)).
-A production clear needs the founder's approval; the wiring slice adds the
-command and its gate.
+V3 ships no skip
+([§15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-explicit-go)):
+there is no skip, dead letter or outbox delete on a halt path, and the
+founder's decision of 2026-10-04 allows a skip only with a ledger entry,
+which nothing here writes. This is a deliberate change from the "HALTED,
+paging, retry and skip" wording of the #3016 slice list. A halted batch
+keeps every row, and the next batch refuses before it reads the outbox. The
+cause is fixed forward (a Mongo-side fix, a spec or codec fix, a larger
+`maxBatchSize`), then the halt is cleared with its reason and namespace, and
+the kept rows are mirrored in order
+([§8.1](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation)).
+Fix forward, then clear, is the only way to remove a kept row.
+
+**Production clear (decided, founder, 2026-10-04, #3016).** Clearing a
+production halt resumes writes to production Mongo, so it is gated like the
+forward bridge's clear-halt
+([runbook §12](./d4-production-runbook.md#12-halt-and-re-seed)): the command prints the cause
+(reason, kind, namespace, halted at) and a `plan_digest` over it, refuses a
+production clear without the founder's approved digest
+(`--confirm-plan-digest`), and prints a ledger draft for the founder to
+sign. That command lands in the wiring slice, not V3; V3's
+`clearReverseHalt` is shaped for it: a compare-and-set on the exact cause
+the digest covers, with the cleared cause recorded on the row.
 
 ### Limits (V3)
 
@@ -501,6 +567,26 @@ command and its gate.
   with `MongoTopologyClosedError`, which halts as a rejection (unknown
   classes fail closed). The wiring slice should connect the client at
   start-up, as the forward bridge does.
+- **A retry overtaken by the write it replaces.** After a client-side
+  timeout or a dropped connection the failed write may still be running on
+  the server. The retry runs in a fresh snapshot, so if the old write lands
+  after it, Mongo holds the older image while the outbox rows are gone. The
+  in-flight floor (`inFlightMs`, 1 s by default; the wiring slice may raise
+  it toward the writer's `timeoutMS`, whose `maxTimeMS` bounds the server
+  side) narrows that window and cannot close it. V4's write ledger and V5's
+  stray-write detector are where such a write becomes visible.
+- **A transient outage longer than 60 s is a durable halt.** When Mongo is
+  the failing side, the mark succeeds and the row stays HALTED after Mongo
+  recovers, so a production clear needs the founder's approved digest even
+  though nothing was rejected. When Postgres is the failing side the mark
+  usually fails too, and a restart resumes. This is the cost of the
+  founder's 60 s decision; the wiring slice may propose a lighter clear path
+  for `halt_kind = 'transient'`, which the founder would confirm then.
+- **The pg tier is the merge gate for the lock cases.** The 5-second mark
+  behind a held batch lock (55P03), the start that re-applies the schema
+  while a batch holds the lock, and the state check that sees a mark
+  committed just before the lock need two connections, so they run only on
+  postgres:17 (`test:pg` in the conformance workflow), never on PGlite.
 
 ## Limits and open edges
 
@@ -538,25 +624,29 @@ command and its gate.
 
 ## Decisions to settle at signing
 
-| Question                       | Shipped default                                                            | Alternative                    | Why the default                                                                                                                                            |
-| ------------------------------ | -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| INSERT                         | PG-owned groups that hold a value                                          | Every PG-owned group           | A group with no value has nothing to mirror into a new document, and an enqueue that changes nothing in Mongo would wait for an echo that never comes (V4) |
-| DELETE                         | Every PG-owned group                                                       | Only groups that held a value  | The consumer turns a gone row into `deleteOne`; enqueueing less could miss an erasure (I5b)                                                                |
-| Unclaimed `_null_present` name | Every PG-owned group                                                       | Ignore it, or reject the write | An extra reverse write is safe; ignoring loses a change, and rejecting fails app writes                                                                    |
-| Rollback step 3                | Triggers stay enabled; capture stops at the ownership flip (step 5)        | DISABLE the triggers at step 3 | A write in the fenced window stays visible instead of escaping capture                                                                                     |
-| TRUNCATE                       | Refused while the namespace has a PG-owned group                           | Allowed                        | It would empty a PG-owned table without capture                                                                                                            |
-| Column added after the install | Every PG-owned group, when the column changes or gets a value              | Refuse the write until re-run  | An extra reverse write is safe; refusing fails app writes for DDL that may be harmless                                                                     |
-| Metadata columns               | `_src_ts`, `_image_source`, `_migrated_at`, `_row_hash`, `_ttl_expires_at` | Only `_src_ts` and `_row_hash` | The other three are also bridge bookkeeping or derived, and a diff on them would enqueue writes that change nothing in Mongo                               |
-| Function owner                 | The installing role                                                        | A dedicated NOLOGIN owner role | Production needs a role holding only INSERT on the outbox and SELECT on ownership; it lands with the bridge roles (#3015, G2)                              |
-| PG-native INSERT (V2)          | `updateOne` with `upsert: true` over the owned paths                       | Wait for a forward insert      | A document created in Postgres after the flip must reach Mongo, or rollback loses it                                                                       |
-| Partial extras group (V2)      | Refused (`extras-group-partial`); the rows stay                            | Read Mongo for keys to unset   | A partial write cannot remove a dropped undeclared key without reading Mongo; #3026's metadata removes the need                                            |
-| Batch delivery (V2)            | One transaction; delete after majority-acked writes; at least once         | Exactly once via a ledger      | Every write is idempotent, so a replay after a crash converges; V4's `sync.mirror_writes` matches echoes                                                   |
-| Transient budget (V3)          | Retry with full jitter, 500 ms to 10 s; halt 60 s after the first failure  | Retry forever, or halt at once | A blip or a failover must not page; a lasting outage must, well inside the 5-minute reverse-lag alert                                                      |
-| Busy (V3)                      | Standby: sleep, no page, no budget                                         | Halt or page                   | A second consumer holding the lock is the designed single-consumer state, not a failure                                                                    |
-| Growth cap (V3)                | `maxBatchSize` 1,000 (or `batchSize`), at most 10,000                      | No growth; or unbounded        | Lands a move whose holder is in a short backlog without operator action; the cap bounds one batch's transaction and memory                                 |
-| HALTED at start (V3)           | Stop without a page (halted-elsewhere)                                     | Page again at every start      | The runner that marked it paged; a restart loop must not repage, and the dead-man covers a crash between the mark and the page                             |
-| Page format (V3)               | Kind `halt`, code `reverse.<code>[.<detail>]`                              | A new `reverse-halt` kind      | The pager's kinds stay unchanged (no ops edit); the prefix tells a reverse halt from a forward one                                                         |
-| Production clear (V3)          | Needs founder approval; the wiring slice adds the command                  | Operator clears alone          | Clearing resumes writes to production Mongo, a Gate-2 action (§15)                                                                                         |
+Rows marked DECIDED were settled by the founder on 2026-10-04 (#3016) and
+are no longer open at signing.
+
+| Question                                                    | Shipped default                                                                                                                                                                                                          | Alternative                        | Why the default                                                                                                                                            |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| INSERT                                                      | PG-owned groups that hold a value                                                                                                                                                                                        | Every PG-owned group               | A group with no value has nothing to mirror into a new document, and an enqueue that changes nothing in Mongo would wait for an echo that never comes (V4) |
+| DELETE                                                      | Every PG-owned group                                                                                                                                                                                                     | Only groups that held a value      | The consumer turns a gone row into `deleteOne`; enqueueing less could miss an erasure (I5b)                                                                |
+| Unclaimed `_null_present` name                              | Every PG-owned group                                                                                                                                                                                                     | Ignore it, or reject the write     | An extra reverse write is safe; ignoring loses a change, and rejecting fails app writes                                                                    |
+| Rollback step 3                                             | Triggers stay enabled; capture stops at the ownership flip (step 5)                                                                                                                                                      | DISABLE the triggers at step 3     | A write in the fenced window stays visible instead of escaping capture                                                                                     |
+| TRUNCATE                                                    | Refused while the namespace has a PG-owned group                                                                                                                                                                         | Allowed                            | It would empty a PG-owned table without capture                                                                                                            |
+| Column added after the install                              | Every PG-owned group, when the column changes or gets a value                                                                                                                                                            | Refuse the write until re-run      | An extra reverse write is safe; refusing fails app writes for DDL that may be harmless                                                                     |
+| Metadata columns                                            | `_src_ts`, `_image_source`, `_migrated_at`, `_row_hash`, `_ttl_expires_at`                                                                                                                                               | Only `_src_ts` and `_row_hash`     | The other three are also bridge bookkeeping or derived, and a diff on them would enqueue writes that change nothing in Mongo                               |
+| Function owner                                              | The installing role                                                                                                                                                                                                      | A dedicated NOLOGIN owner role     | Production needs a role holding only INSERT on the outbox and SELECT on ownership; it lands with the bridge roles (#3015, G2)                              |
+| PG-native INSERT (V2)                                       | `updateOne` with `upsert: true` over the owned paths                                                                                                                                                                     | Wait for a forward insert          | A document created in Postgres after the flip must reach Mongo, or rollback loses it                                                                       |
+| Partial extras group (V2)                                   | Refused (`extras-group-partial`); the rows stay                                                                                                                                                                          | Read Mongo for keys to unset       | A partial write cannot remove a dropped undeclared key without reading Mongo; #3026's metadata removes the need                                            |
+| Batch delivery (V2)                                         | One transaction; delete after majority-acked writes; at least once                                                                                                                                                       | Exactly once via a ledger          | Every write is idempotent, so a replay after a crash converges; V4's `sync.mirror_writes` matches echoes                                                   |
+| Transient budget (V3): DECIDED (founder, 2026-10-04, #3016) | Retry with full jitter, 500 ms to 10 s (at least 1 s after a write that may be in flight); halt and page once after 60 s of non-busy failure. Transient means Mongo never evaluated the write; a rejection halts at once | Retry forever, or halt at once     | A blip or a failover must not page; a lasting outage must, well inside the 5-minute reverse-lag alert                                                      |
+| Busy (V3)                                                   | Standby: sleep, no page, no budget                                                                                                                                                                                       | Halt or page                       | A second consumer holding the lock is the designed single-consumer state, not a failure                                                                    |
+| Growth cap (V3)                                             | `maxBatchSize` 1,000 (or `batchSize`), at most 10,000                                                                                                                                                                    | No growth; or unbounded            | Lands a move whose holder is in a short backlog without operator action; the cap bounds one batch's transaction and memory                                 |
+| HALTED at start (V3)                                        | Stop without a page (halted-elsewhere)                                                                                                                                                                                   | Page again at every start          | The runner that marked it paged; a restart loop must not repage, and the dead-man covers a crash between the mark and the page                             |
+| Page format (V3)                                            | Kind `halt`, code `reverse.<code>[.<detail>]`                                                                                                                                                                            | A new `reverse-halt` kind          | The pager's kinds stay unchanged (no ops edit); the prefix tells a reverse halt from a forward one                                                         |
+| Production clear (V3): DECIDED (founder, 2026-10-04, #3016) | A founder-approved `plan_digest` and a ledger draft, as the forward clear-halt (runbook §12); the command lands in the wiring slice, and V3's clear is a compare-and-set on the exact cause it covers                    | Operator clears alone              | Clearing resumes writes to production Mongo, a Gate-2 action (§15)                                                                                         |
+| Skip (V3): DECIDED (founder, 2026-10-04, #3016)             | None in V3: fix forward, then clear; a skip would need a ledger entry                                                                                                                                                    | Skip or dead-letter a rejected row | Every kept row is a change Mongo has not taken; dropping one loses it on rollback (§15)                                                                    |
 
 ## Consequences
 
@@ -685,8 +775,12 @@ The rejection halt (V3) has a pure classifier test
 `test/rs0/reverse-halt.rs0.test.ts` against mongod 8.0.28. They prove:
 
 - every `ReverseErrorCode`, every transient driver code (cross-checked
-  against the pinned driver's table) and class, and the SQLSTATE table
-  classify as above, with unknown inputs halting;
+  against the pinned driver's table) and class, the SQLSTATE table and the
+  transport codes classify as above, with unknown inputs halting; the
+  writer reports the driver's own `MongoPoolClearedError` and
+  `PoolClearedOnNetworkError`, and a label-only error, as
+  `MongoNetworkError`, keeps a server code over a label, and keeps a
+  `MongoTopologyClosedError` (a rejection);
 - the server's own E11000 (a document only Mongo holds owns the
   sparse-unique email), 121 (a `$jsonSchema` validator), 17420 (an
   upserted image over 16 MiB), 10334 (an update that grows a stored
@@ -706,23 +800,56 @@ The rejection halt (V3) has a pure classifier test
   backs off within its bounds and halts as transient once the budget runs
   out (on mongod, a connected client whose server becomes unreachable);
   after the fix and a clear the kept rows drain and Mongo converges;
-- clear-halt is a compare-and-set on the code and refuses a wrong code, a
-  RUNNING row, and a badly shaped operator or reason; a second mark keeps
-  the first cause; a value-like halt column fails its CHECK (23514);
+- a codec read that loses its connection (no SQLSTATE, with or without a
+  transport code) and an outbox read refused with ECONNREFUSED retry and
+  then land; a certificate that fails verification or ENOTFOUND halts at
+  once as `sql-failed` unexpected, with the transport code as the detail;
+- clear-halt is a compare-and-set on the whole cause: it refuses the family
+  alone, another detail, another namespace, a RUNNING row, a stale clear
+  after a later halt on another namespace, and a badly shaped operator,
+  reason or namespace, and records the cleared reason, namespace and kind;
+  a second mark keeps the first cause; a value-like column, a HALTED row
+  without its code, kind or time, a RUNNING row with a halt column, and a
+  partial clear record each fail a CHECK (23514);
 - growth: `batchSize` 1 with `maxBatchSize` 4 lands a move whose holder's
   row comes second, `maxBatchSize` 1 halts, a holder beyond the cap halts,
-  and a batch that is not full never grows;
-- the schema applies twice without change and a fresh row is RUNNING;
+  a batch that is not full never grows, and `batchSize` 3 with
+  `maxBatchSize` 4 grows to 4 rows, not 6;
+- the schema applies twice without change and a fresh row is RUNNING; a
+  start on an installed schema sets `lock_timeout` first and runs no
+  `ALTER`, `INSERT`, `UPDATE` or `DELETE`, and a dropped column comes back
+  with the table constraint that named it;
+- on postgres:17 only: a mark behind another connection's batch lock fails
+  55P03 after about 5 s and marks nothing; a start re-applies the schema
+  while that lock is held without waiting; and a mark committed after a
+  batch began and before its `LOCK TABLE` stops that batch with
+  `consumer-halted` and no write;
 - the documented grants plus SELECT on `sync.mirror_consumer` consume, check
   and mark; without SELECT the batch fails with `sql-failed` 42501, the mark
   fails, and the runner reports it and still pages;
-- the runner stops the heartbeat, then marks, then pages; busy never marks,
-  pages or uses the budget; a mark or a send that throws is reported and
-  the runner still stops; the page code falls back to `reverse.<code>` past
-  64 characters.
+- the runner stops the heartbeat, then marks, then pages; busy never marks
+  or pages, and pauses the budget without resetting it (a transient failure
+  after 100 s busy is a retry, and failures spread across busy periods
+  still halt after the same ten retries); busy lines come at most once a
+  minute with a count of the periods not reported; the delay after a
+  failure that may leave its write in flight is at least `inFlightMs`, and
+  no floor applies to a write never sent; a mark or a send that throws is
+  reported and the runner still stops; the page code falls back to
+  `reverse.<code>` past 64 characters.
 
 Run against stubs (a classifier that halts every error as unexpected, state
 functions that mark nothing, a runner that rethrows, and a consumer with no
 state check and no growth), the unit and PGlite tiers failed 34 of the 37
 tests they had then (one server-only case skips there) and the rs0 tier
 failed 6 of its 16, before V3 was written.
+
+The review fixes of 2026-10-04 were written test first. Before each fix the
+new tests failed for the intended reason: a codec read's lost connection
+halted as a refusal, a transport code halted or was dropped, the clear
+accepted the family alone, the CHECKs accepted a HALTED row without a code,
+a start re-ran the `ALTER`, busy time ran out the budget, busy lines
+flooded (61 lines for 61 steps), the in-flight delay was 0 ms, and the
+pool-cleared classes halted as rejections. A mutant without the growth cap
+(`limit * 2`) reads 5 rows where the new case expects 4, and a mutant that
+resets the streak on busy never halts; both now fail. The postgres:17 cases
+run in the conformance workflow, not locally.

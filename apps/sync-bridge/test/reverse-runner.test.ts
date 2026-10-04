@@ -106,7 +106,9 @@ function rig(
   return { log, marks, pages, reports, sleeps, calls: () => calls, now: () => clock, options };
 }
 
-const transient = () => new ReverseError("mongo-write-failed", NS, "MongoNetworkError");
+// A transient class whose write was never sent, so no in-flight floor applies.
+const transient = () => new ReverseError("mongo-write-failed", NS, "MongoServerSelectionError");
+const busy = () => new ReverseError("consumer-busy");
 const rejection = (detail: number | string | null = 11000) => new ReverseError("mongo-write-failed", NS, detail);
 
 async function stepUntil(runner: { step(): Promise<ReverseStep> }, done: (step: ReverseStep) => boolean, max = 100): Promise<ReverseStep[]> {
@@ -135,8 +137,8 @@ test("transient failures back off with full jitter under min(10 s, 500 ms * 2^n)
   assert.ok(last.kind === "halted");
   assert.equal(last.haltKind, "transient");
   assert.equal(r.calls(), 11);
-  assert.deepEqual(r.marks, [{ code: "mongo-write-failed", kind: "transient", ns: NS, detail: "MongoNetworkError" }]);
-  assert.deepEqual(r.pages, [{ kind: "halt", code: "reverse.mongo-write-failed.MongoNetworkError", ns: NS }]);
+  assert.deepEqual(r.marks, [{ code: "mongo-write-failed", kind: "transient", ns: NS, detail: "MongoServerSelectionError" }]);
+  assert.deepEqual(r.pages, [{ kind: "halt", code: "reverse.mongo-write-failed.MongoServerSelectionError", ns: NS }]);
 });
 
 test("every delay stays inside [0, bound]: random() = 0 and 0.5", async () => {
@@ -199,8 +201,7 @@ test("refusals and unexpected failures halt at once with their kind", async () =
 });
 
 test("busy never marks or pages, reports once per change of state, and leaves the transient budget alone", async () => {
-  const busy = new ReverseError("consumer-busy");
-  const r = rig([transient(), busy, busy, busy, transient(), counts(1)], { idleMs: 2_000 });
+  const r = rig([transient(), busy(), busy(), busy(), transient(), counts(1)], { idleMs: 2_000 });
   const runner = createReverseRunner(r.options);
   const kinds: string[] = [];
   for (let i = 0; i < 6; i += 1) kinds.push((await runner.step()).kind);
@@ -215,13 +216,64 @@ test("busy never marks or pages, reports once per change of state, and leaves th
 });
 
 test("standing by while busy for longer than the budget never halts", async () => {
-  const r = rig([new ReverseError("consumer-busy")], { idleMs: 30_000 });
+  const r = rig([busy()], { idleMs: 30_000 });
   const runner = createReverseRunner(r.options);
   for (let i = 0; i < 20; i += 1) assert.equal((await runner.step()).kind, "busy");
   assert.ok(r.now() >= 600_000);
   assert.deepEqual(r.marks, []);
   assert.deepEqual(r.pages, []);
   assert.equal(r.reports.length, 1);
+});
+
+test("busy time pauses the transient budget without resetting it: transient, busy past the budget, transient is a retry", async () => {
+  const r = rig([transient(), ...Array<Outcome>(10).fill(busy()), transient(), counts(1)], { idleMs: 10_000 });
+  const runner = createReverseRunner(r.options);
+  const kinds: string[] = [];
+  for (let i = 0; i < 13; i += 1) kinds.push((await runner.step()).kind);
+
+  // 100 s busy between two failures 500 ms of backoff apart.
+  assert.deepEqual(kinds, ["retry", ...Array(10).fill("busy"), "retry", "batch"]);
+  // Not reset: the second failure is attempt 2 of the same streak.
+  assert.deepEqual(r.sleeps, [500, ...Array(10).fill(10_000), 1_000]);
+  assert.deepEqual(r.marks, []);
+  assert.deepEqual(r.pages, []);
+});
+
+test("transient failures spread across busy periods still halt once their own time passes the budget", async () => {
+  // Each failure is followed by 90 s standing by (another consumer took the lock).
+  const script: Outcome[] = [];
+  for (let i = 0; i < 12; i += 1) script.push(transient(), busy(), busy(), busy());
+  const r = rig(script, { idleMs: 30_000 });
+  const steps = await stepUntil(createReverseRunner(r.options), halted, 200);
+
+  const retries = steps.filter((step) => step.kind === "retry");
+  // The same ten retries as without the busy periods: 500 ms to 10 s, 55.5 s of backoff in all.
+  assert.deepEqual(
+    retries.map((step) => (step.kind === "retry" ? step.delayMs : -1)),
+    [500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000, 10_000, 10_000, 10_000],
+  );
+  const last = steps.at(-1)!;
+  assert.ok(last.kind === "halted");
+  assert.equal(last.haltKind, "transient");
+  assert.ok(r.now() > 10 * 90_000, "the busy time passed too");
+  assert.equal(r.marks.length, 1);
+  assert.equal(r.pages.length, 1);
+});
+
+test("busy report lines are rate-limited: one standing-by line per minute and its end, then a count of the periods not reported", async () => {
+  // A standby that flips every second: 31 busy periods, one every 2 s.
+  const script: Outcome[] = [];
+  for (let i = 0; i < 31; i += 1) script.push(busy(), counts(0));
+  const r = rig(script, { idleMs: 1_000 });
+  const runner = createReverseRunner(r.options);
+  for (let i = 0; i < 61; i += 1) await runner.step();
+
+  const lines = r.reports.filter((line) => /busy/.test(line));
+  assert.equal(lines.length, 3, JSON.stringify(r.reports));
+  assert.match(lines[0]!, /standing by$/);
+  assert.match(lines[1]!, /no longer busy/);
+  // The 31st period starts at 60 s: a minute after the first line, with the 29 between counted.
+  assert.match(lines[2]!, /standing by; 29 more busy periods since the last report/);
 });
 
 test("a mark that throws is reported value-free, and the runner still pages and stops", async () => {
@@ -351,6 +403,36 @@ test("a value planted in a driver message never reaches a page, a mark or a repo
   assert.doesNotMatch(everything, /example\.invalid|dup key|E11000/);
 });
 
+test("after a failure that may leave its write in flight, the delay is at least retry.inFlightMs (default 1 s)", async () => {
+  for (const detail of ["MongoOperationTimeoutError", "MongoNetworkTimeoutError", "MongoNetworkError"]) {
+    const r = rig([new ReverseError("mongo-write-failed", NS, detail), counts(1)], { random: () => 0 });
+    const runner = createReverseRunner(r.options);
+    assert.deepEqual((await runner.step()).kind, "retry");
+    assert.equal((await runner.step()).kind, "batch");
+    // random() = 0 would retry at once; the floor holds it 1 s.
+    assert.deepEqual(r.sleeps, [1_000], detail);
+  }
+
+  const timedOut = new ReverseError("mongo-write-failed", NS, "MongoOperationTimeoutError");
+  const floor = rig([timedOut, timedOut, counts(1)], { random: () => 0, retry: { inFlightMs: 5_000 } });
+  const floored = createReverseRunner(floor.options);
+  for (let i = 0; i < 3; i += 1) await floored.step();
+  assert.deepEqual(floor.sleeps, [5_000, 5_000]);
+
+  // The jitter wins when it is longer than the floor.
+  const above = rig([timedOut, timedOut, counts(1)], { retry: { inFlightMs: 700 } });
+  const jittered = createReverseRunner(above.options);
+  for (let i = 0; i < 3; i += 1) await jittered.step();
+  assert.deepEqual(above.sleeps, [700, 1_000]);
+
+  // No floor for a write that was never sent or that the server aborted.
+  for (const detail of ["MongoServerSelectionError", 50, 189] as const) {
+    const r = rig([new ReverseError("mongo-write-failed", NS, detail), counts(1)], { random: () => 0 });
+    await createReverseRunner(r.options).step();
+    assert.deepEqual(r.sleeps, [0], String(detail));
+  }
+});
+
 test("a transient failure's report lines carry the code and the delay only", async () => {
   const r = rig([new ReverseError("sql-failed", null, null), counts(1)]);
   const runner = createReverseRunner(r.options);
@@ -363,7 +445,15 @@ test("a transient failure's report lines carry the code and the delay only", asy
 
 test("the runner refuses bad retry and idle settings", () => {
   const base = rig([counts(0)]).options;
-  for (const retry of [{ baseMs: 0 }, { capMs: -1 }, { budgetMs: 1.5 }, { baseMs: 20_000, capMs: 10_000 }]) {
+  for (const retry of [
+    { baseMs: 0 },
+    { capMs: -1 },
+    { budgetMs: 1.5 },
+    { baseMs: 20_000, capMs: 10_000 },
+    { inFlightMs: -1 },
+    { inFlightMs: 1.5 },
+    { inFlightMs: 3_600_001 },
+  ]) {
     assert.throws(() => createReverseRunner({ ...base, retry }), RangeError, JSON.stringify(retry));
   }
   for (const idleMs of [-1, 1.5, 3_600_001]) {

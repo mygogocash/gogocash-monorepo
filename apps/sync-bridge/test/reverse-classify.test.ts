@@ -1,14 +1,27 @@
 // The reverse mirror's error classifier (#3016 V3; plan section 8.1,
 // ADR-0002 "Rejections and the HALTED state"). Pure: every ReverseErrorCode,
-// every Mongo detail the writer can produce, and the SQLSTATE table, with
-// unknown inputs failing closed to a halt.
+// every Mongo detail the writer can produce (including the driver's own
+// error classes through writeErrorOf), the SQLSTATE table and the transport
+// codes, with unknown inputs failing closed to a halt.
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-import { classifyReverseError, type ReverseClassification } from "../src/reverse/classify.ts";
+import {
+  MongoDriverError,
+  MongoNetworkError,
+  MongoNetworkTimeoutError,
+  MongoOperationTimeoutError,
+  MongoServerError,
+  MongoServerSelectionError,
+  MongoTopologyClosedError,
+} from "mongodb";
+
+import { classifyReverseError, mayLeaveWriteInFlight, type ReverseClassification } from "../src/reverse/classify.ts";
+import { writeErrorOf } from "../src/reverse/mongo-writer.ts";
 import { ReverseError, type ReverseErrorCode } from "../src/reverse/project.ts";
+import { TLS_VERIFY_CODES } from "../src/sql/client.ts";
 
 const NS = "gogocash.accounts";
 
@@ -79,8 +92,15 @@ const TRANSIENT_NAMES = [
  * exported from the package root, so the classifier pins the numbers and this
  * test reads the table from the driver's module to prove they still match.
  */
-const DRIVER_CODES = (createRequire(import.meta.url)("mongodb/lib/error.js") as { MONGODB_ERROR_CODES: Record<string, number> })
-  .MONGODB_ERROR_CODES;
+const requireDriver = createRequire(import.meta.url);
+const DRIVER_CODES = (requireDriver("mongodb/lib/error.js") as { MONGODB_ERROR_CODES: Record<string, number> }).MONGODB_ERROR_CODES;
+
+/** The pool-cleared classes, which the driver does not export from its package root. */
+type PoolErrorClass = new (pool: { readonly address: string }) => Error;
+const { PoolClearedError, PoolClearedOnNetworkError } = requireDriver("mongodb/lib/cmap/errors.js") as {
+  PoolClearedError: PoolErrorClass;
+  PoolClearedOnNetworkError: PoolErrorClass;
+};
 
 test("every transient driver code is retried, by the number the pinned driver gives its name", () => {
   for (const name of TRANSIENT_NAMES) {
@@ -114,6 +134,95 @@ test("codec-failed retries only on a transient SQLSTATE; a data-model code, null
   for (const state of TRANSIENT_SQLSTATES) assert.deepEqual(classify("codec-failed", state), RETRY, state);
   for (const detail of [null, "presence-mismatch", "42501", "23505", "XX000"]) {
     assert.deepEqual(classify("codec-failed", detail), halt("refusal"), String(detail));
+  }
+});
+
+/** Transport codes (SqlError.transport) of a connection that dropped, was refused or timed out. */
+const TRANSIENT_TRANSPORT = [
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "EHOSTDOWN",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "ENETRESET",
+  "EAI_AGAIN",
+];
+
+test("sql-failed with a connection-class transport code retries, a lost codec read included (it carries its namespace)", () => {
+  for (const transport of TRANSIENT_TRANSPORT) assert.deepEqual(classify("sql-failed", transport), RETRY, transport);
+  // consumer.ts turns a codec read's SqlError with no SQLSTATE into sql-failed with the namespace.
+  assert.deepEqual(classifyReverseError(new ReverseError("sql-failed", NS, null)), RETRY);
+  assert.deepEqual(classifyReverseError(new ReverseError("sql-failed", NS, "ECONNRESET")), RETRY);
+});
+
+test("sql-failed with a certificate that fails verification, a name that does not resolve or any other transport code halts as unexpected", () => {
+  for (const transport of [...TLS_VERIFY_CODES, "ERR_TLS_CERT_ALTNAME_INVALID", "ENOTFOUND", "ERR_SSL_WRONG_VERSION_NUMBER", "EACCES", "EPROTO"]) {
+    assert.deepEqual(classify("sql-failed", transport), halt("unexpected"), transport);
+  }
+});
+
+const NETWORK_DETAIL = "MongoNetworkError";
+const SYNTHETIC_ADDRESS = "synthetic-planted.example.invalid:27017";
+
+function labeled(error: MongoDriverError | MongoServerError, label: string): Error {
+  error.addErrorLabel(label);
+  return error;
+}
+
+test("writeErrorOf keeps a server code, keeps a transient class's name, and gives anything else that inherits MongoNetworkError or carries a retry label the network class", () => {
+  const cases: [string, unknown, number | string | null, ReverseClassification][] = [
+    ["MongoNetworkError", new MongoNetworkError(`connection to ${SYNTHETIC_ADDRESS} closed`), NETWORK_DETAIL, RETRY],
+    ["MongoNetworkTimeoutError", new MongoNetworkTimeoutError(`timed out on ${SYNTHETIC_ADDRESS}`), "MongoNetworkTimeoutError", RETRY],
+    ["MongoServerSelectionError", new MongoServerSelectionError(`no server near ${SYNTHETIC_ADDRESS}`, {} as never), "MongoServerSelectionError", RETRY],
+    ["MongoOperationTimeoutError", new MongoOperationTimeoutError(`timed out on ${SYNTHETIC_ADDRESS}`), "MongoOperationTimeoutError", RETRY],
+    // A stepdown or a monitor timeout clears the pool; both classes extend MongoNetworkError.
+    ["MongoPoolClearedError", new PoolClearedError({ address: SYNTHETIC_ADDRESS }), NETWORK_DETAIL, RETRY],
+    ["PoolClearedOnNetworkError", new PoolClearedOnNetworkError({ address: SYNTHETIC_ADDRESS }), NETWORK_DETAIL, RETRY],
+    ["RetryableWriteError label", labeled(new MongoDriverError(`near ${SYNTHETIC_ADDRESS}`), "RetryableWriteError"), NETWORK_DETAIL, RETRY],
+    ["ResetPool label", labeled(new MongoDriverError(`near ${SYNTHETIC_ADDRESS}`), "ResetPool"), NETWORK_DETAIL, RETRY],
+    ["PoolRequestedRetry label", labeled(new MongoDriverError(`near ${SYNTHETIC_ADDRESS}`), "PoolRequestedRetry"), NETWORK_DETAIL, RETRY],
+    // A server code wins over a label: an unknown number still fails closed.
+    [
+      "11000 with a label",
+      labeled(new MongoServerError({ message: `E11000 near ${SYNTHETIC_ADDRESS}`, code: 11000 }), "RetryableWriteError"),
+      11000,
+      halt("rejection"),
+    ],
+    ["MongoTopologyClosedError", new MongoTopologyClosedError(), "MongoTopologyClosedError", halt("rejection")],
+    ["an unlabeled MongoDriverError", new MongoDriverError(`near ${SYNTHETIC_ADDRESS}`), "MongoDriverError", halt("rejection")],
+    // A name alone, as a test double throws it, is still read by name.
+    ["a MongoNetworkError by name", Object.assign(new Error(`near ${SYNTHETIC_ADDRESS}`), { name: "MongoNetworkError" }), NETWORK_DETAIL, RETRY],
+  ];
+  for (const [label, thrown, detail, expected] of cases) {
+    const error = writeErrorOf(thrown, NS);
+    assert.equal(error.code, "mongo-write-failed", label);
+    assert.equal(error.ns, NS, label);
+    assert.equal(error.detail, detail, label);
+    assert.deepEqual(classifyReverseError(error), expected, label);
+    assert.doesNotMatch(error.message, /example\.invalid/, label);
+  }
+});
+
+test("only a failure that may leave its write in flight on the server gets the retry floor", () => {
+  for (const detail of ["MongoNetworkError", "MongoNetworkTimeoutError", "MongoOperationTimeoutError"]) {
+    assert.equal(mayLeaveWriteInFlight(new ReverseError("mongo-write-failed", NS, detail)), true, detail);
+  }
+  // Never sent (no server selected), aborted by the server, applied but not yet replicated, or not a Mongo write.
+  for (const [code, detail] of [
+    ["mongo-write-failed", "MongoServerSelectionError"],
+    ["mongo-write-failed", 50],
+    ["mongo-write-failed", 64],
+    ["mongo-write-failed", 189],
+    ["mongo-write-failed", null],
+    ["sql-failed", null],
+    ["sql-failed", "MongoNetworkError"],
+    ["codec-failed", "57014"],
+  ] as const) {
+    assert.equal(mayLeaveWriteInFlight(new ReverseError(code, NS, detail)), false, `${code} ${String(detail)}`);
   }
 });
 

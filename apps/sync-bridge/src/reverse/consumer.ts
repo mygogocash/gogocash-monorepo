@@ -272,18 +272,34 @@ const CLASS_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 /** A data-model error code such as presence-mismatch, or a ReverseError code. */
 const ERROR_CODE = /^[a-z][a-z0-9-]{0,63}$/;
 
+/**
+ * sql-failed with the statement's SQLSTATE or, for a failure that did not
+ * come from the server, its transport code (ECONNRESET,
+ * DEPTH_ZERO_SELF_SIGNED_CERT; #3229), or neither: a value-free code that the
+ * classifier reads (./classify.ts).
+ */
+function sqlFailedOf(error: SqlError, ns: string | null): ReverseError {
+  return new ReverseError("sql-failed", ns, error.sqlState ?? error.transport);
+}
+
 /** The value-free ReverseError for anything a batch threw. */
 function reverseErrorOf(error: unknown): ReverseError {
   if (error instanceof ReverseError) return error;
-  if (error instanceof SqlError) return new ReverseError("sql-failed", null, error.sqlState);
+  if (error instanceof SqlError) return sqlFailedOf(error, null);
   const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
   return new ReverseError("consumer-failed", null, typeof name === "string" && CLASS_NAME.test(name) ? name : null);
 }
 
-/** A codec failure, value-free: its ReverseError with the namespace, a SQLSTATE, or a data-model code. */
+/**
+ * A codec failure, value-free: its ReverseError with the namespace, a
+ * SQLSTATE, or a data-model code. A SqlError with no SQLSTATE did not come
+ * from the server (the connection was lost or refused), so it is sql-failed,
+ * which retries, rather than a refusal; a SQLSTATE stays the codec's, and a
+ * transient one (a lock or statement timeout, say) retries too.
+ */
 function codecErrorOf(error: unknown, ns: string, fallback: "codec-failed" | "key-invalid"): ReverseError {
   if (error instanceof ReverseError) return new ReverseError(error.code, ns, error.detail);
-  if (error instanceof SqlError) return new ReverseError(fallback, ns, error.sqlState);
+  if (error instanceof SqlError) return error.sqlState === null ? sqlFailedOf(error, ns) : new ReverseError(fallback, ns, error.sqlState);
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
   return new ReverseError(fallback, ns, typeof code === "string" && ERROR_CODE.test(code) ? code : null);
 }
@@ -474,8 +490,8 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
   }
 
   async function consumeBatch(): Promise<BatchCounts> {
-    // At most log2(maxBatchSize / batchSize) + 1 transactions, each with a
-    // fresh lock, state check and snapshot.
+    // At most ceil(log2(maxBatchSize / batchSize)) + 1 transactions, each
+    // with a fresh lock, state check and snapshot.
     let limit = batchSize;
     for (;;) {
       try {

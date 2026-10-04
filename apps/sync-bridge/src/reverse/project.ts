@@ -51,7 +51,12 @@ export type ReverseErrorCode =
   | "mongo-write-failed"
   /** The outbox DELETE removed a different number of rows than the batch read. */
   | "outbox-changed"
-  /** A consumer statement failed; detail is the SQLSTATE. */
+  /**
+   * A consumer statement, or a codec read whose connection was lost (with
+   * the namespace), failed; detail is the SQLSTATE, the transport code of a
+   * failure that did not come from the server (ECONNRESET,
+   * CERT_HAS_EXPIRED), or null.
+   */
   | "sql-failed"
   /** Anything else; detail is the error's class name. */
   | "consumer-failed";

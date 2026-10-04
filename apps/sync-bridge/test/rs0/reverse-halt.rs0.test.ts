@@ -287,7 +287,7 @@ rs0Test("a connected client that loses the server retries, then halts as transie
 
       // Repoint the target at the server, clear the halt, and the kept rows drain.
       current = createMongoReverseTarget(rs.client, { timeoutMS: TIMEOUT_MS });
-      await clearReverseHalt(f.sql, { reason: "mongo-write-failed", operator: "synthetic.operator" });
+      await clearReverseHalt(f.sql, { reason: `mongo-write-failed.${detail}`, ns: f.ns, operator: "synthetic.operator" });
       const next = f.rig(switchable);
       const drained = await next.runner.step();
       assert.ok(drained.kind === "batch");
