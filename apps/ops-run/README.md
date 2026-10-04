@@ -12,12 +12,14 @@ older than 7 days exists (G4). After a verified apply it prints a draft
 [ledger](../../docs/migration/ledger/README.md) entry for the founder to fill
 and sign.
 
-**Status:** not deployed. No Railway service exists yet. The image, bake
-target and proof workflow (S9) and the auth-enabled role steps (S6, with G6)
-land later; creating the private service waits on G2 (#2785), G7 (#3035) and
-founder approval. Until the founder decides the G4 evidence source, every
-`--apply` exits 4. An irreversible step's `--apply` exits 2 before that, until
-a [pre-apply dump](#pre-apply-dumps) location is configured.
+**Status:** not deployed. No Railway service exists yet. The image, its bake
+target and its proof workflow (S9) are built but never published (see
+[The image](#the-image)); the auth-enabled role steps (S6, with G6) wait on
+founder decision 3. Publishing the image and creating the private service
+wait on G2 (#2785), G7 (#3035) and founder approval. Until the founder
+decides the G4 evidence source, every `--apply` exits 4. An irreversible
+step's `--apply` exits 2 before that, until a
+[pre-apply dump](#pre-apply-dumps) location is configured.
 
 ## Steps
 
@@ -259,21 +261,72 @@ given), so the server log and the G0-b census can attribute it.
 ### In the container
 
 `OPS_RUN_MONGO_URI` will resolve only on Railway's private network, so ops-run
-runs inside its service. `railway ssh` re-parses its arguments, so pass the
-whole in-container command as **one quoted argument**, exactly as
-`apps/api/scripts/purge-identity-document-fields.ts` explains:
+runs inside its service, named `ops-run`. `railway ssh` re-parses its
+arguments, so pass the whole in-container command as **one quoted argument**,
+exactly as `apps/api/scripts/purge-identity-document-fields.ts` explains. In
+the container, run the `ops-run` wrapper, never `node bin/ops-run.ts`:
 
 ```bash
 railway ssh --environment preview --service ops-run -- \
-  'node bin/ops-run.ts images-on --environment preview'
+  'ops-run images-on --environment preview'
 
 railway ssh --environment preview --service ops-run -- \
-  'node bin/ops-run.ts images-on --apply --operator <name> --environment preview --confirm-plan-digest <plan_digest>'
+  'ops-run images-on --apply --operator <name> --environment preview --confirm-plan-digest <plan_digest>'
 ```
 
-The service name, its WORKDIR and how the image sets `OPS_RUN_IMAGE_SHA` are
-decided with the image (S9); the commands above assume WORKDIR is this
-workspace.
+Running node directly would skip the cleared environment below and print
+`image_sha: local`, so its digest never confirms a wrapper run, nor the
+reverse.
+
+### The image
+
+`apps/ops-run/Dockerfile` builds from the monorepo root on the
+`node:26.5.1-slim` digest that `apps/admin/Dockerfile` pins. It ships only
+what ops-run runs: the non-dev closure of `@gogocash/ops-run` (the mongodb
+7.5.0 driver, proved exact by `scripts/migration/install-closure.mjs`), and
+`package.json`, `bin/`, `src/` and `manifests/` at `/app/apps/ops-run` (the
+WORKDIR), with `scripts/check-migration-ledger.mjs` at `/app/scripts`, where
+`src/ledger-rules.ts` imports it. No `test/`, compiler or lockfile. Every
+file it ships passed `scripts/check-hidden-code.mjs` in the build stage
+first.
+
+- **The main process does nothing.** It is an idle shell that exits 0 on
+  SIGTERM, so starting or restarting the service never runs a step, and
+  `railway ssh` never goes through ENTRYPOINT or CMD. The container runs as
+  the `opsrun` user, uid 10001, and exposes no port.
+- **`/usr/local/bin/ops-run`** ([docker/ops-run](docker/ops-run)) starts node
+  with `env -i` and no node flags. Node's environment holds only `PATH` and
+  `HOME` (fixed values), `OPS_RUN_IMAGE_SHA`, and `OPS_RUN_MONGO_URI`,
+  `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`,
+  each copied only when set. The copied values reach node through a pipe,
+  never a command line, and a value containing a newline is refused (exit 2).
+  `NODE_OPTIONS`, `NODE_PATH` and every other variable are dropped; the
+  `NODE_OPTIONS` refusal in `bin/ops-run.ts` stays as the tripwire behind it.
+  Stdin and the exit code pass through unchanged.
+- **`OPS_RUN_IMAGE_SHA`** is the 40-hex commit the image was built from. The
+  build refuses any other value and writes it to `/etc/ops-run/image-sha`
+  (root-owned, mode 0444), which only the wrapper reads. A service variable
+  named `OPS_RUN_IMAGE_SHA` is ignored, so it cannot change the build id
+  bound into a digest.
+- **No dump location is baked in** (decision 4). The service must set both
+  dump variables and mount a volume at the prefix, owned by uid 10001 with
+  mode 0700, or every irreversible step refuses to apply (exit 2).
+- **Build and publish.** The `docker-bake.hcl` target `ops-run` is in no group
+  and has no GHCR tag: only an explicit
+  `COMMIT_SHA=<40-hex commit> depot bake ops-run` builds it, into the Depot
+  Registry. A bare `depot bake ops-run` fails, because the default
+  `COMMIT_SHA` is not 40 hex. Publishing a digest-pinned image built from a
+  provenance-checked `main` commit, and pointing the private Railway service
+  at that digest (so no repository auto-deploy applies), are the founder's
+  deploy step. There is no `railway.json` yet.
+- **Proof.** `test/image.test.ts` pins the Dockerfile and runs the wrapper
+  with a stand-in node, in the `ops-run` job of `ci.yml`.
+  `.depot/workflows/ops-run-rs0.yml` runs the rs0 suites against the pinned
+  mongod 8.0.28 replica set, then builds the image (never pushed) and
+  smoke-tests it through the wrapper: a dry-run exits 0 with the baked
+  `image_sha`, `NODE_OPTIONS` and a spoofed `OPS_RUN_IMAGE_SHA` change
+  nothing, `--apply` with the confirmed digest exits 4 and writes nothing,
+  the user is uid 10001, and the idle process exits 0 on SIGTERM.
 
 ## Exit codes
 
@@ -383,8 +436,8 @@ source; the unit tests pin that. Node can still preload code before ops-run
 runs (`NODE_OPTIONS=--import ...` or a node flag), so `bin/ops-run.ts` refuses
 to start, exit 2 with a fixed message, when `NODE_OPTIONS` is non-empty or
 node was given any flag. A preload hook runs first and could hide itself, so
-that is a tripwire: the S9 entrypoint must also start node with a cleared
-environment and no flags. A run id the ledger checker would reject (a 24-hex
+that is a tripwire: in the image, the `ops-run` wrapper also starts node
+with a cleared environment and no flags (see [The image](#the-image)). A run id the ledger checker would reject (a 24-hex
 id, an internal hostname) is UNREADABLE evidence. A dry-run reports the G4
 state and does not require it.
 
@@ -601,9 +654,12 @@ exits 5, `applied_at` waits for pending deletions and is withheld at the
 bound, a run that fails after a write prints the `applied_at` its FAIL entry
 needs, and the binary refuses to start under `NODE_OPTIONS` or node flags. CI runs
 them in the `ops-run` job of `.depot/workflows/ci.yml`, and
-`.githooks/pre-push` runs them when `apps/ops-run/` changes. The rs0 suites
-need a replica set, so they stay out of `ci.yml`; their proof workflow comes
-with S9.
+`.githooks/pre-push` runs them when `apps/ops-run/` changes, including
+`test/image.test.ts`, the image contract. The rs0 suites need a replica set,
+so they stay out of `ci.yml`: `.depot/workflows/ops-run-rs0.yml` runs them on
+a PR that touches this workspace, against the pinned mongod 8.0.28 as replica
+set `rs0` with `OPS_RUN_REQUIRE_MONGO=1`, then builds and smoke-tests the
+image.
 
 ## Open founder decisions
 
@@ -646,14 +702,17 @@ with S9.
    `$toHashedIndexKey`, which needs MongoDB 7.0 or later, and the GoGoTrack
    plan uses `$dateTrunc` (5.0 or later). Confirm the preview and production
    server versions before either runs.
-8. **The S9 image.** It must copy `apps/ops-run/manifests/` (both D0.5
-   manifests) and `scripts/check-migration-ledger.mjs` (imported for the
-   ledger draft check) beside the workspace, and its entrypoint must start
-   node with a cleared environment and no node flags. That cleared
-   environment must still pass `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and
-   `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`, and the service must mount a
-   restricted volume at the prefix (owned by the ops-run user, mode 0700), or
-   every irreversible apply exits 2.
+8. **The S9 image: built (#3042 S9); the service config is still open.**
+   The image copies `apps/ops-run/manifests/` (both D0.5 manifests) and
+   `scripts/check-migration-ledger.mjs` (imported for the ledger draft check)
+   beside the workspace, and its `ops-run` wrapper starts node with a cleared
+   environment and no node flags that still passes
+   `OPS_RUN_PRE_APPLY_DUMP_PREFIX` and `OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS`
+   (see [The image](#the-image)). Still open, with the deploy: the service
+   must mount a restricted volume at the prefix (owned by uid 10001, the
+   `opsrun` user, mode 0700), or every irreversible apply exits 2; and the
+   image is published from a provenance-checked `main` commit and pinned on
+   the service by digest.
 9. **`applied_at` on apply entries (blocks the first purge).** The census
    archive rule (#3027) reads an apply's time from the entry's `applied_at`
    field and refuses every archive while a `purge-` or `backfill-` entry
