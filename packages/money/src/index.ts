@@ -12,6 +12,20 @@ export {
   type ShortestDecimal,
 } from "./shortest-decimal.ts";
 export {
+  addExact,
+  compareExact,
+  EXACT_ZERO,
+  exactEquals,
+  exactFromDouble,
+  exactFromInteger,
+  exactToText,
+  isExactZero,
+  parseExactDecimal,
+  subtractExact,
+  sumExact,
+  type ExactDecimal,
+} from "./exact-decimal.ts";
+export {
   ASSET_SCALES,
   classifyAtScale,
   POINTS_SCALE,
