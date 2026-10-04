@@ -127,6 +127,8 @@ export interface ChildOptions {
   readonly batchSize?: number;
   /** The parent's own limit; the child is SIGKILLed past it (default 120 s). */
   readonly timeoutMs?: number;
+  /** More environment for the child, for example ../support/https-stub.ts's childEnv(). */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface ChildResult {
@@ -137,9 +139,10 @@ export interface ChildResult {
   readonly output: string;
 }
 
-/** A running child: SIGKILL it from outside, or wait for it. */
+/** A running child: SIGKILL it from outside, send it another signal (SIGSTOP, SIGCONT), or wait for it. */
 export interface ChildProcessHandle {
   kill(): void;
+  signal(signal: NodeJS.Signals): void;
   readonly done: Promise<ChildResult>;
 }
 
@@ -224,6 +227,7 @@ async function attachStore(rs: Rs0, db: Db, startAt: OplogTs): Promise<Scenario>
           ...(options.until === undefined ? {} : { SYNC_BRIDGE_E2E_UNTIL: formatTs(options.until) }),
           ...(options.trace === undefined ? {} : { SYNC_BRIDGE_E2E_TRACE: options.trace }),
           ...(options.batchSize === undefined ? {} : { SYNC_BRIDGE_E2E_BATCH_SIZE: String(options.batchSize) }),
+          ...options.env,
         },
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -243,7 +247,7 @@ async function attachStore(rs: Rs0, db: Db, startAt: OplogTs): Promise<Scenario>
           resolve({ code, signal, timedOut, output: stdout + stderr });
         });
       });
-      return { kill: () => void child.kill("SIGKILL"), done };
+      return { kill: () => void child.kill("SIGKILL"), signal: (signal) => void child.kill(signal), done };
     };
 
     const scenario: Scenario = {
