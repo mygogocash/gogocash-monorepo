@@ -317,8 +317,16 @@ window gives the first rule the same bound. Otherwise take a fresh archive.
 | `SERVER_VERSION_UNSUPPORTED` | The server is not 8.0.x                                 | Fix the server configuration                             |
 | `PREIMAGE_CONFIG_UNREADABLE` | `changeStreamOptions` cannot be read                    | Fix the configuration: the server or `bridge_cdc`'s role |
 | `PREIMAGE_EXPIRY_OFF`        | Pre-images do not expire on their own                   | Fix the configuration: re-run G5 `oplog-retention`       |
+| `CONTRACTED_COLLECTION_MISSING` | A contracted, non-`exclude-ephemeral` collection does not exist (the line gives a count only) | Create the collections (`createCollection`, then `ops-run images-on`), then `clear-halt`; the archive stays valid |
 
-A configuration fix keeps the archive only while the 48 h window holds. A
+**Collections.** Every collection a code contract names for the application
+database must exist; the check runs last, once the window passes. Cross-check
+the contracted list against the D0 census before production: a collection the
+application creates only on first write may not exist yet, and each one halts
+the first `run`.
+
+A configuration fix, or creating the collections, keeps the archive only while
+the 48 h window holds. A
 fresh archive before the first flip loads into a new database or branch
 ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed)).
 
