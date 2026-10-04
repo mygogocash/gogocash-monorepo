@@ -33,8 +33,9 @@ used, in tests. What is not built yet is listed under [Not built](#not-built).
    then **close** the point: the branch is deleted (PlanetScale) or the
    snapshot transaction is rolled back (local).
 5. **Judge** the diff set against the signed canary manifest
-   (`src/canary/`), record the outcome, and only then, for COUNTING or FAIL,
-   ping the dead-man heartbeat (`src/night.ts`, `src/deadman.ts`).
+   (`src/canary/`), record the outcome (and, with `--evidence-out`, the D4
+   exit evidence), and only then, for COUNTING or FAIL, ping the dead-man
+   heartbeat (`src/night.ts`, `src/deadman.ts`).
 
 ### Compare-point rules
 
@@ -267,6 +268,7 @@ passed on a command line. A missing variable is reported by name only.
 | `COMPARE_DEADMAN_URL`            | Optional, https only. Pinged only after a recorded COUNTING or FAIL; unset logs `deadman not configured`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `COMPARE_FALLBACK_RECHECK`       | `1` asks for the plan §7.4 production recheck; unset, empty or `0` is off. Enabled is refused (not built).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `COMPARE_FALLBACK_LEDGER_ENTRY`  | The `YYYY-MM-DD-kebab-case` ledger entry the fallback flag requires.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `COMPARE_RUN_ID`                 | With `--evidence-out`, required: the evidence's `run_id`, 1 to 128 of `A-Z a-z 0-9 . _ -` (for example the deployment id). Ignored without `--evidence-out`. Never printed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `COMPARE_TEST_PG_URL`            | Tests only: the disposable postgres:17 of the real-PG tier. Read only by `test/pg/harness.ts`, which passes it straight to `connectPg`; the CLI never reads it, so the plaintext local tier needs no escape from the verify-full guard.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `COMPARE_REQUIRE_PG`             | Tests only: `1` makes a missing `COMPARE_TEST_PG_URL` a failure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
@@ -279,12 +281,14 @@ history and process listings:
 ```bash
 read -rs COMPARE_PG_URL && export COMPARE_PG_URL
 export COMPARE_CANARY_PUBLIC_KEY_FILE=canary.pub.pem
+export COMPARE_RUN_ID=<run id>   # only with --evidence-out
 node apps/migration-compare/bin/migration-compare.ts night \
   --archive <file.gz> --archive-key mongo/<env>-<YYYY-MM-DD>T<HHMMSS>Z.archive.gz \
   --sha256-file <file> --manifest <manifest.json> --signature <manifest.sig> \
   --out <outcome.json> --provider local --snapshot <pg_export_snapshot id> \
   --database <the bridge's database> \
-  [--register <disposition-register.json> [--register-status signed|any]]
+  [--register <disposition-register.json> [--register-status signed|any]] \
+  [--evidence-out <night.json> --environment preview|production]
 unset COMPARE_PG_URL
 ```
 
@@ -295,7 +299,29 @@ unset COMPARE_PG_URL
 `hmac` row, also export `COMPARE_HMAC_KEY_FILE`). The outcome
 (`migration-compare-night/v1`: the verdict and its counts, the report, the
 expected seq, the target time and `disposition_register_sha256`) is written
-to `--out` through a synced temporary file and printed on stdout. Exit codes:
+to `--out` through a synced temporary file and printed on stdout.
+
+`--evidence-out` with `--environment preview|production` also writes the
+night's D4 exit evidence (`src/evidence.ts`) for
+`scripts/migration/d4-exit-status.mjs --evidence`: one `d4-compare-night/v1`
+file holding exactly the tracker's ten fields. COUNTING is written as
+`EXACT`, FAIL as `DIFF` and VOID as `INCOMPLETE`; `canaries_planted`,
+`canaries_found` and `unplanned_diffs` come from the verdict,
+`documents_compared` from the report's `checked`, `canary_manifest_sha256`
+from the manifest bytes the night verified, and `run_id` from
+`COMPARE_RUN_ID`. It never holds the archive key, a database name or a
+document id. It is written through a synced temporary file after the outcome,
+and only for a recorded verdict: a WAIT or REFUSED night writes none, so the
+tracker cannot count that night. Refused with exit 2 before any connection:
+either flag without the other, another environment, a name that does not end
+in `.json` (the tracker reads no other), the `--out` path, a missing or
+invalid `COMPARE_RUN_ID`, or an unreadable `--manifest`. A failed evidence
+write crashes the night after its outcome is recorded, so the dead-man is not
+pinged. Give each night one file name, such as
+`compare-night-<environment>-<night>.json`: a rerun then replaces the night's
+file, while two files for one night end the streak (`duplicate-night`).
+
+Exit codes:
 
 | Code | Meaning                                                                                                                                                                                                                                                    |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -304,7 +330,7 @@ to `--out` through a synced temporary file and printed on stdout. Exit codes:
 | 2    | Usage or configuration error, including a `COMPARE_PG_URL` the verify-full guard refuses (see `COMPARE_PG_URL` above), `NODE_TLS_REJECT_UNAUTHORIZED=0`, or a disposition register or HMAC key file the compare cannot use, refused before any connection. |
 | 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                           |
 | 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`.    |
-| 70   | Crash: an unexpected error, including a document the disposition register cannot dispose; only its name and code are printed. Nothing is recorded and the dead-man is not pinged.                                                                          |
+| 70   | Crash: an unexpected error, including a document the disposition register cannot dispose; only its name and code are printed. Nothing is recorded (except the outcome, when only the evidence write failed) and the dead-man is not pinged.                |
 | 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                        |
 
 ## Value-free output (plan §14.1)

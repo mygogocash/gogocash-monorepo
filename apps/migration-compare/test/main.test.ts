@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -314,4 +314,52 @@ test("the outcome records the register's sha256, or null without a register", ()
   const without = JSON.parse(outcomeText({ ...fields, registerSha256: null }, outcome));
   assert.ok(Object.hasOwn(without, "disposition_register_sha256"));
   assert.equal(without.disposition_register_sha256, null);
+});
+
+// --- Exit evidence (#3017 K7) ----------------------------------------------
+
+test("--evidence-out needs --environment, a COMPARE_RUN_ID and a readable manifest; misuse exits 2 before any connection", async () => {
+  const manifest = join(dir, "evidence-manifest.json");
+  writeFileSync(manifest, "{}");
+  const evidence = join(dir, "night.json");
+  const argv = (...extra: string[]) => [...replaced("--manifest", manifest), ...extra];
+  const env = { ...ENV(), COMPARE_RUN_ID: "compare-run.1" };
+  for (const [args, environment, rule] of [
+    [argv("--environment", "preview"), env, /--environment needs --evidence-out/],
+    [argv("--evidence-out", evidence), env, /--evidence-out needs --environment/],
+    [argv("--evidence-out", evidence, "--environment", "staging"), env, /--environment must be preview or production/],
+    [argv("--evidence-out", join(dir, "night.txt"), "--environment", "preview"), env, /--evidence-out must name a \.json file/],
+    [argv("--evidence-out", join(dir, "outcome.json"), "--environment", "preview"), env, /--evidence-out must differ from --out/],
+    [argv("--evidence-out", evidence, "--environment", "preview"), ENV(), /COMPARE_RUN_ID is not set/],
+    [argv("--evidence-out", evidence, "--environment", "preview"), { ...ENV(), COMPARE_RUN_ID: "" }, /COMPARE_RUN_ID is not set/],
+    [argv("--evidence-out", evidence, "--environment", "preview"), { ...ENV(), COMPARE_RUN_ID: "SENTINEL run" }, /COMPARE_RUN_ID is not 1 to 128/],
+    [[...ARGV(), "--evidence-out", evidence, "--environment", "preview"], env, /--manifest cannot be read/],
+    [
+      [...replaced("--manifest", manifest).map((arg) => arg.replace("2026-10-02T", "2026-02-30T")), "--evidence-out", evidence, "--environment", "preview"],
+      env,
+      /--archive-key does not stamp a real calendar date/,
+    ],
+  ] as const) {
+    const { code, text } = await run(args, environment);
+    assert.equal(code, EXIT.USAGE, text);
+    assert.match(text, rule);
+    assert.ok(!text.includes(dir), "an error named a path");
+    assert.equal(existsSync(evidence), false);
+  }
+});
+
+test("a valid evidence configuration passes the startup checks (the night then reads the archive)", async () => {
+  const manifest = join(dir, "startup-manifest.json");
+  writeFileSync(manifest, "{}");
+  const evidence = join(dir, "startup-night.json");
+  for (const environment of ["preview", "production"]) {
+    const { code, text } = await run(
+      [...replaced("--manifest", manifest), "--evidence-out", evidence, "--environment", environment],
+      { ...ENV(), COMPARE_RUN_ID: "compare-run.1" },
+    );
+    // The archive is absent, so reaching it proves every input was accepted.
+    assert.equal(code, EXIT.CRASH, text);
+    assert.match(text, /crash: Error ENOENT/);
+    assert.equal(existsSync(evidence), false);
+  }
 });
