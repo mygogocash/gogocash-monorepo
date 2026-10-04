@@ -23,6 +23,17 @@
 // Any failure rolls the whole group back and surfaces as a HaltError: there
 // is no per-row skip, and a halt never moves the checkpoint.
 //
+// Field-group ownership (#3016 F1, #3014; plan §7.1 and §8.1). With the
+// `ownership` option, step 3 is preceded by one read of sync.ownership and
+// sync.forward_pause for the group's namespaces, and a document of a
+// namespace with a withheld group (PG-owned, paused, or flipped back at a
+// T_rb not yet passed) is written only in the groups forward apply owns; when
+// every group is withheld, no typed row is written and raw.docs is left as it
+// was, but for deletes (./ownership.ts). The owned-event sink, when given,
+// then hears each of those events in the same transaction. Without the option
+// nothing of this runs; with it and no ownership rows, the writes are the
+// same.
+//
 // The single-writer fences (#3020, #3012). main() takes the writer lock
 // (../state/writer-lock.ts), whose acquisition claims writer_epoch + 1 on the
 // lock's own session, then reads the checkpoint and arms the fences with
@@ -49,13 +60,24 @@ import { createHash } from "node:crypto";
 
 import { toPg } from "../../../../packages/data-model/src/index.ts";
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
-import type { BridgeFoldResult } from "../capture/fold.ts";
+import type { BridgeChange, BridgeFoldResult } from "../capture/fold.ts";
 import type { OpCount } from "../capture/grouper.ts";
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import { StoreError, tsToInt64 } from "../state/store.ts";
 import { EPOCH_FENCED, FENCED } from "../state/writer-lock.ts";
-import { createBinder, HaltError, type ImageSource } from "./bind.ts";
+import { createBinder, HaltError, type ImageSource, type WriteScope } from "./bind.ts";
 import { RebuildError, rebuildImage } from "./delta-rebuild.ts";
+import {
+  changedOf,
+  checkSplitWrite,
+  createForwardOwner,
+  descriptionFields,
+  imageFields,
+  withheldFields,
+  type Forward,
+  type ForwardOwnership,
+  type GroupOwnership,
+} from "./ownership.ts";
 import { haltOf, type NsResolution, type TransformRegistry } from "./transform-registry.ts";
 
 export { HaltError };
@@ -73,6 +95,12 @@ export interface ApplyGroup {
   }[];
   /** The group's CRUD events per (ns, op) before the fold; added to sync.stream_counts. */
   readonly opCounts?: readonly OpCount[];
+  /**
+   * The group's CRUD events before the fold, in stream order. Only the
+   * owned-event sink reads them (each update's updateDescription); without
+   * them it hears one event per folded document.
+   */
+  readonly changes?: readonly BridgeChange[];
 }
 
 /**
@@ -97,6 +125,12 @@ export interface ApplyOutcome {
   readonly deletes: number;
   /** Documents of exclude-ephemeral collections, written nowhere. */
   readonly excluded: number;
+  /**
+   * Documents of namespaces whose every field group is withheld (PG-owned or
+   * paused): no typed row, and raw.docs left as it was (plan §7.2), except
+   * that a delete erases the document from raw.docs and logs it.
+   */
+  readonly frozen: number;
   /** The namespaces with a rebuilt post-image, sorted and distinct. */
   readonly rebuilt: readonly string[];
 }
@@ -224,9 +258,17 @@ export function createApplier(deps: {
    */
   readonly images?: SourceImageReader;
   readonly hooks?: ApplierHooks;
+  /**
+   * Field-group ownership: one split spec per namespace, checked against the
+   * registry here (a HaltError coded ownership-spec-* otherwise), and the
+   * owned-event sink. Absent, sync.ownership is never read.
+   */
+  readonly ownership?: ForwardOwnership;
 }): Applier {
   const { sql, registry, images, hooks } = deps;
   const binder = createBinder();
+  const owner =
+    deps.ownership === undefined ? null : createForwardOwner(deps.ownership, (ns) => registry.resolve(ns));
   /** The fences: unarmed until resumeFrom(); then the claimed epoch and the checkpoint this process last saw. */
   let fence: Fence;
 
@@ -240,6 +282,7 @@ export function createApplier(deps: {
     clusterTime: bigint,
     token: Uint8Array,
     imageSource: ImageSource,
+    forward: Forward,
   ): Promise<void> {
     const doc = registry.dispose(ns, postImage);
     await tx.query(
@@ -254,7 +297,12 @@ export function createApplier(deps: {
     );
     if (target !== "raw-only") {
       const rows = toPg(target.model, doc);
-      await binder.writeRows(tx, ns, target, rows, clusterTime, imageSource);
+      let scope: WriteScope | undefined;
+      if (forward.kind === "split") {
+        await checkSplitWrite(tx, binder, forward.spec, forward.withheld, rows, documentKey);
+        scope = owner!.scopeOf(forward.spec, forward.withheld);
+      }
+      await binder.writeRows(tx, ns, target, rows, clusterTime, imageSource, scope);
     }
   }
 
@@ -314,6 +362,16 @@ export function createApplier(deps: {
     if (!sameBytes(source, image)) throw new HaltError("image-rebuild-mismatch", ns);
   }
 
+  /** Deletes the document from raw.docs and logs the delete. */
+  async function eraseRaw(tx: SqlQueryable, ns: string, documentKey: Uint8Array, clusterTime: bigint): Promise<void> {
+    await tx.query("DELETE FROM raw.docs WHERE ns = $1::text AND id = $2::bytea", [ns, documentKey]);
+    await tx.query(
+      `INSERT INTO sync.delete_log (ns, id, cluster_time)
+       VALUES ($1::text, $2::bytea, $3::bigint) ON CONFLICT DO NOTHING`,
+      [ns, documentKey, clusterTime],
+    );
+  }
+
   /** Applies one folded document; returns how it was counted. */
   async function applyResult(
     tx: SqlQueryable,
@@ -321,10 +379,12 @@ export function createApplier(deps: {
     at: OplogTs,
     clusterTime: bigint,
     token: Uint8Array,
-  ): Promise<"upsert" | "rebuilt" | "delete" | "excluded"> {
+    owned: GroupOwnership | null,
+  ): Promise<"upsert" | "rebuilt" | "delete" | "excluded" | "frozen"> {
     const { ns, documentKey } = result;
     const target = registry.resolve(ns);
     if (target === "excluded") return "excluded";
+    const forward = owned?.of(ns) ?? { kind: "all" };
 
     // Only a rebuild reads the stored image back; every other result locks
     // the row and reads its time.
@@ -342,6 +402,15 @@ export function createApplier(deps: {
       throw new HaltError("src-ts-regressed", ns);
     }
 
+    // Every group withheld: no typed row is written and nothing needs the
+    // image. A delete still erases the document from raw.docs and logs it
+    // (plan §11.2, raw.docs erasure "Delete events + scan"): it cannot make
+    // raw.docs a stale rebuild base, and a missing base halts.
+    if (forward.kind === "frozen") {
+      if (result.kind === "delete") await eraseRaw(tx, ns, documentKey, clusterTime);
+      return "frozen";
+    }
+
     switch (result.kind) {
       case "image-missing": {
         const row = prior.rows[0];
@@ -349,7 +418,7 @@ export function createApplier(deps: {
           row?.doc === undefined ? undefined : { doc: new Uint8Array(row.doc), clusterTime: row.cluster_time };
         const image = rebuiltImage(ns, result, stored, clusterTime);
         await verifyRebuilt(ns, documentKey, image, at);
-        await writeImage(tx, ns, target, documentKey, image, clusterTime, token, "delta");
+        await writeImage(tx, ns, target, documentKey, image, clusterTime, token, "delta", forward);
         await tx.query(
           `INSERT INTO sync.image_rebuilds (ns, id, cluster_time)
            VALUES ($1::text, $2::bytea, $3::bigint) ON CONFLICT DO NOTHING`,
@@ -358,23 +427,98 @@ export function createApplier(deps: {
         return "rebuilt";
       }
       case "upsert": {
-        await writeImage(tx, ns, target, documentKey, result.postImage, clusterTime, token, "post-image");
+        await writeImage(tx, ns, target, documentKey, result.postImage, clusterTime, token, "post-image", forward);
         return "upsert";
       }
       case "delete": {
-        if (target !== "raw-only") {
+        if (forward.kind === "split") {
+          // Deleting the row would delete the PG-owned groups; keeping it
+          // keeps the Mongo-owned ones. Only an already-gone row applies,
+          // and the owned groups' child rows go with it (D1 has no foreign
+          // keys to take them).
+          if (await binder.rowExists(tx, ns, forward.spec.target, documentKey)) {
+            throw new HaltError("owned-group-delete", ns);
+          }
+          const { children } = owner!.scopeOf(forward.spec, forward.withheld);
+          await binder.deleteChildRows(tx, ns, forward.spec.target, documentKey, children);
+        } else if (target !== "raw-only") {
           await binder.deleteRows(tx, ns, target, documentKey);
         }
-        await tx.query("DELETE FROM raw.docs WHERE ns = $1::text AND id = $2::bytea", [
-          ns,
-          documentKey,
-        ]);
-        await tx.query(
-          `INSERT INTO sync.delete_log (ns, id, cluster_time)
-           VALUES ($1::text, $2::bytea, $3::bigint) ON CONFLICT DO NOTHING`,
-          [ns, documentKey, clusterTime],
-        );
+        await eraseRaw(tx, ns, documentKey, clusterTime);
         return "delete";
+      }
+    }
+  }
+
+  /** The withheld fields one change, or one folded document, changed. */
+  async function ownedFields(
+    tx: SqlQueryable,
+    ns: string,
+    forward: Exclude<Forward, { kind: "all" }>,
+    change: {
+      readonly op: string;
+      readonly postImage: Uint8Array | null;
+      readonly descriptions: readonly Uint8Array[] | null;
+    },
+  ): Promise<string[]> {
+    const { spec, withheld } = forward;
+    if (change.op === "delete") return withheldFields(spec, withheld);
+    if (change.descriptions !== null) {
+      const names: string[] = [];
+      for (const description of change.descriptions) {
+        const found = descriptionFields(spec, withheld, description);
+        // A description that cannot be read changed anything.
+        if (found === null) return withheldFields(spec, withheld);
+        names.push(...found);
+      }
+      return names;
+    }
+    if (change.postImage === null) return withheldFields(spec, withheld);
+    const rows = toPg(spec.target.model, registry.dispose(ns, change.postImage));
+    return imageFields(tx, binder, spec, withheld, rows);
+  }
+
+  /** Hands every event on a namespace with a withheld group to the sink, in stream order. */
+  async function recordOwned(
+    tx: SqlQueryable,
+    group: ApplyGroup,
+    owned: GroupOwnership,
+    clusterTime: bigint,
+    token: Uint8Array,
+  ): Promise<void> {
+    const sink = owner!.sink!;
+    const events =
+      group.changes?.map((change) => ({
+        ns: change.ns,
+        documentKey: change.documentKey,
+        op: change.op as BridgeChange["op"] | null,
+        postImage: change.postImage,
+        descriptions:
+          change.op === "update" && change.updateDescription !== null ? [change.updateDescription] : null,
+      })) ??
+      group.results.map((result) => ({
+        ns: result.ns,
+        documentKey: result.documentKey,
+        op:
+          result.kind === "delete" ? ("delete" as const) : result.kind === "image-missing" ? ("update" as const) : null,
+        postImage: result.kind === "upsert" ? result.postImage : null,
+        descriptions: result.kind === "image-missing" ? (result.rebuild?.deltas ?? null) : null,
+      }));
+    for (const event of events) {
+      const forward = owned.of(event.ns);
+      if (forward.kind === "all") continue;
+      try {
+        const fields = await ownedFields(tx, event.ns, forward, { ...event, op: event.op ?? "upsert" });
+        await sink.record(tx, {
+          ns: event.ns,
+          documentKey: new Uint8Array(event.documentKey),
+          op: event.op,
+          token: new Uint8Array(token),
+          clusterTime,
+          ...changedOf(forward.spec, fields),
+        });
+      } catch (error) {
+        throw haltFrom(error, event.ns);
       }
     }
   }
@@ -382,6 +526,7 @@ export function createApplier(deps: {
   return {
     resumeFrom(token, epoch) {
       fence = { epoch, token: token === null ? null : new Uint8Array(token) };
+      owner?.reset();
     },
 
     async apply(group) {
@@ -411,14 +556,19 @@ export function createApplier(deps: {
           const place = await placeOf(tx, token, clusterTime, armed);
           if (place.kind === "duplicate") {
             checkpointAfter = place.stored;
-            return { seq: place.seq, upserts: 0, deletes: 0, excluded: 0, rebuilt: [] };
+            return { seq: place.seq, upserts: 0, deletes: 0, excluded: 0, frozen: 0, rebuilt: [] };
           }
 
-          const counts = { upsert: 0, delete: 0, excluded: 0 };
+          const owned =
+            owner === null || group.results.length === 0
+              ? null
+              : await owner.read(tx, [...new Set(group.results.map((result) => result.ns))], clusterTime);
+
+          const counts = { upsert: 0, delete: 0, excluded: 0, frozen: 0 };
           const rebuilt = new Set<string>();
           for (const result of group.results) {
             try {
-              const counted = await applyResult(tx, result, group.maxClusterTime, clusterTime, token);
+              const counted = await applyResult(tx, result, group.maxClusterTime, clusterTime, token, owned);
               if (counted === "rebuilt") {
                 counts.upsert += 1;
                 rebuilt.add(result.ns);
@@ -429,6 +579,7 @@ export function createApplier(deps: {
               throw haltFrom(error, result.ns);
             }
           }
+          if (owned !== null && owner!.sink !== undefined) await recordOwned(tx, group, owned, clusterTime, token);
           for (const event of group.expanded) {
             // Interim: S4 owns the final policy for each event type.
             await tx.query(
@@ -492,6 +643,7 @@ export function createApplier(deps: {
             upserts: counts.upsert,
             deletes: counts.delete,
             excluded: counts.excluded,
+            frozen: counts.frozen,
             rebuilt: [...rebuilt].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
           };
         });
@@ -501,6 +653,7 @@ export function createApplier(deps: {
         if (armed !== undefined && fence === armed) {
           fence = { epoch: armed.epoch, token: checkpointAfter === null ? null : new Uint8Array(checkpointAfter) };
         }
+        owner?.committed(token);
         return outcome;
       } catch (error) {
         throw haltFrom(error, null);

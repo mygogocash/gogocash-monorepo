@@ -14,6 +14,11 @@
 //     (9999-12-31 23:59:59.999 lands on .999008), and day arithmetic on a
 //     timestamptz would follow the session's daylight-saving rules.
 //
+// With a WriteScope (./ownership.ts; plan §8.1), a write binds only the
+// columns of the field groups forward apply owns: every cell is still checked
+// against the DDL, a withheld group's columns and child tables are left as
+// stored, and _null_present keeps the stored membership of a withheld field.
+//
 // Failures are HaltErrors whose message is the code and the namespace only.
 
 import type {
@@ -56,11 +61,35 @@ export interface TypedTarget {
 /** Where a row's image came from: the stream's post-image, or a delta rebuild (plan §7.1). */
 export type ImageSource = "post-image" | "delta";
 
+/**
+ * What a forward write may touch in a split document (./ownership.ts builds
+ * it from the namespace's split spec and the withheld groups).
+ */
+export interface WriteScope {
+  /** Parent columns the write sets. The primary key is always bound, and never updated. */
+  readonly columns: ReadonlySet<string>;
+  /** Parent columns of the withheld groups: checked, left as stored. Any other cell halts. */
+  readonly withheld: ReadonlySet<string>;
+  /** _null_present names of the withheld fields: their stored membership is kept. */
+  readonly keptPresence: readonly string[];
+  /** Child tables the write replaces; every other child table is left as stored. */
+  readonly children: ReadonlySet<string>;
+  /** Whether the money anomaly at this Mongo path belongs to a group the write owns. */
+  anomaly(path: string): boolean;
+}
+
+/** One field for changedFields: its parent columns, its _null_present name and its child table. */
+export interface FieldColumns {
+  readonly columns: readonly string[];
+  readonly presence: string | null;
+  readonly child: string | null;
+}
+
 export interface Binder {
   /**
    * Upserts the parent row (only the cells' columns, plus _src_ts and
    * _image_source), replaces every child table's rows for the parent and
-   * upserts the money anomaly rows.
+   * upserts the money anomaly rows. With a scope, only what the scope owns.
    */
   writeRows(
     tx: SqlQueryable,
@@ -69,13 +98,39 @@ export interface Binder {
     rows: PgRows,
     srcTs: bigint,
     imageSource?: ImageSource,
+    scope?: WriteScope,
   ): Promise<void>;
+  /**
+   * Which of `fields` the stored row differs from `rows` in: a column by its
+   * text under the column's own type (so numeric 1.0 and 1.00, float8 0 and
+   * -0, and jsonb 1 and 1.0 differ), a field's _null_present membership, and
+   * a child table's rows, as text, in ordinal order. A document with no
+   * stored row compares with all NULLs and no child rows. `extras` is the
+   * stored _extra_ejson text. Writes nothing.
+   */
+  changedFields(
+    tx: SqlQueryable,
+    ns: string,
+    target: TypedTarget,
+    rows: PgRows,
+    fields: readonly FieldColumns[],
+  ): Promise<{ readonly changed: readonly boolean[]; readonly extras: string | null }>;
+  /** Whether the document's parent row is stored. */
+  rowExists(tx: SqlQueryable, ns: string, target: TypedTarget, documentKey: Uint8Array): Promise<boolean>;
   /** Deletes the document's child rows, then its parent row. */
   deleteRows(
     tx: SqlQueryable,
     ns: string,
     target: TypedTarget,
     documentKey: Uint8Array,
+  ): Promise<void>;
+  /** Deletes the document's rows in `tables` (child tables of its model) and nothing else. */
+  deleteChildRows(
+    tx: SqlQueryable,
+    ns: string,
+    target: TypedTarget,
+    documentKey: Uint8Array,
+    tables: ReadonlySet<string>,
   ): Promise<void>;
 }
 
@@ -91,6 +146,9 @@ const IMAGE_SOURCE = "_image_source";
 const IMAGE_SOURCES: ReadonlySet<string> = new Set<ImageSource>(["post-image", "delta"]);
 const PARENT_ID = "parent_id";
 const PARENT_KEY = "id";
+const NULL_PRESENT = "_null_present";
+const EXTRA_EJSON = "_extra_ejson";
+const ORDINAL = "ordinal";
 const ANOMALIES = "sync.money_conversion_anomalies";
 
 const MICROS_PER_DAY = 86_400_000_000n;
@@ -211,12 +269,17 @@ export function createBinder(): Binder {
     return shape;
   }
 
-  /** Column list and expressions for `cells`; every cell needs a column. */
+  /**
+   * Column list and expressions for `cells`; every cell needs a column. With
+   * `keep`, every cell is still checked, but only the kept ones are bound;
+   * a cell neither kept nor `withheld` halts.
+   */
   function bindCells(
     statement: Statement,
     ns: string,
     shape: TableShape,
     cells: Readonly<Record<string, PgCell>>,
+    filter?: { readonly keep: (column: string) => boolean; readonly withheld: ReadonlySet<string> },
   ): { names: string[]; values: string[] } {
     const names: string[] = [];
     const values: string[] = [];
@@ -225,12 +288,39 @@ export function createBinder(): Binder {
       // _extra_bson, <column>_neg_zero and <column>__subtype have no column
       // until #3026 (ROW_COLUMNS_NOT_IN_DDL); any other stray cell is drift.
       if (type === undefined) throw new HaltError("column-not-in-ddl", ns);
-      const value = expression(statement, type, cell);
+      const kept = filter === undefined || filter.keep(column);
+      // A withheld cell is only checked: its parameter goes nowhere.
+      const value = expression(kept ? statement : new Statement(), type, cell);
       if (value === undefined) throw new HaltError("cell-type", ns);
+      if (!kept) {
+        if (!filter!.withheld.has(column)) throw new HaltError("ownership-column-unowned", ns);
+        continue;
+      }
       names.push(quoteIdent(column));
       values.push(value);
     }
     return { names, values };
+  }
+
+  /** `column = value` for each primary key column, from the key cells as an upsert would write them. */
+  function keyMatch(
+    statement: Statement,
+    ns: string,
+    shape: TableShape,
+    cells: Readonly<Record<string, PgCell>>,
+    alias: string,
+  ): string {
+    return shape.primaryKey
+      .map((column) => {
+        const type = shape.columns.get(column)!;
+        const cell = cells[column];
+        const value = cell === undefined ? undefined : expression(statement, type, cell);
+        if (value === undefined || cell === null) {
+          throw new HaltError("primary-key-cell-missing", ns);
+        }
+        return `${alias}${quoteIdent(column)} = ${value}`;
+      })
+      .join(" AND ");
   }
 
   function childTables(model: TransformModel): string[] {
@@ -244,8 +334,9 @@ export function createBinder(): Binder {
     ns: string,
     target: TypedTarget,
     parentKey: PgCell | undefined,
+    owned?: ReadonlySet<string>,
   ): Promise<void> {
-    const tables = childTables(target.model);
+    const tables = childTables(target.model).filter((table) => owned === undefined || owned.has(table));
     if (tables.length === 0) return;
     if (typeof parentKey !== "string") throw new HaltError("cell-type", ns);
     for (const table of tables) {
@@ -271,15 +362,38 @@ export function createBinder(): Binder {
     );
   }
 
+  /**
+   * The parent cells a scoped write binds: _null_present without the
+   * withheld names (the stored ones are merged back on conflict).
+   */
+  function scopedCells(
+    ns: string,
+    cells: Readonly<Record<string, PgCell>>,
+    scope: WriteScope,
+  ): Readonly<Record<string, PgCell>> {
+    if (scope.keptPresence.length === 0 || !(NULL_PRESENT in cells)) return cells;
+    const names = cells[NULL_PRESENT];
+    if (!Array.isArray(names)) throw new HaltError("cell-type", ns);
+    const kept = new Set(scope.keptPresence);
+    return { ...cells, [NULL_PRESENT]: names.filter((name) => !kept.has(name)) };
+  }
+
   return {
-    async writeRows(tx, ns, target, rows, srcTs, imageSource = "post-image") {
+    async writeRows(tx, ns, target, rows, srcTs, imageSource = "post-image", scope) {
       // A plain-JS caller could pass anything; only the two sources are written.
       if (!IMAGE_SOURCES.has(imageSource)) throw new HaltError("image-source-invalid", ns);
       // identity.mycashback_link_owner has no writer yet: refuse, never drop.
       if (rows.linkOwners.length > 0) throw new HaltError("link-owner-pending", ns);
       const shape = await shapeOf(tx, ns, target.schema, rows.parent.table);
       const statement = new Statement();
-      const { names, values } = bindCells(statement, ns, shape, rows.parent.cells);
+      const { names, values } =
+        scope === undefined
+          ? bindCells(statement, ns, shape, rows.parent.cells)
+          : bindCells(statement, ns, shape, scopedCells(ns, rows.parent.cells, scope), {
+              keep: (column) =>
+                column === NULL_PRESENT || shape.primaryKey.includes(column) || scope.columns.has(column),
+              withheld: scope.withheld,
+            });
       const key = shape.primaryKey.map(quoteIdent);
       if (!key.every((column) => names.includes(column))) {
         throw new HaltError("primary-key-cell-missing", ns);
@@ -292,9 +406,22 @@ export function createBinder(): Binder {
         names.push(quoteIdent(IMAGE_SOURCE));
         values.push(`${statement.param(imageSource)}::text`);
       }
+      const presence = quoteIdent(NULL_PRESENT);
+      // A withheld field's membership is the stored row's, after the written names.
+      const merged = (column: string) =>
+        `${column} = ARRAY(SELECT m.name FROM (
+           SELECT a.name, 0 AS part, a.k FROM unnest(EXCLUDED.${presence}) WITH ORDINALITY AS a(name, k)
+           UNION ALL
+           SELECT b.name, 1, b.k FROM unnest(${shape.name}.${presence}) WITH ORDINALITY AS b(name, k)
+           WHERE b.name = ANY (${statement.param(scope!.keptPresence)}::text[])
+         ) m ORDER BY m.part, m.k)`;
       const updates = names
         .filter((column) => !key.includes(column))
-        .map((column) => `${column} = EXCLUDED.${column}`);
+        .map((column) =>
+          column === presence && scope !== undefined && scope.keptPresence.length > 0
+            ? merged(column)
+            : `${column} = EXCLUDED.${column}`,
+        );
       await tx.query(
         `INSERT INTO ${shape.name} (${names.join(", ")}) VALUES (${values.join(", ")})
          ON CONFLICT (${key.join(", ")}) ${
@@ -303,10 +430,13 @@ export function createBinder(): Binder {
         statement.params,
       );
 
-      await deleteChildren(tx, ns, target, rows.parent.cells[PARENT_KEY]);
-      for (const child of rows.children) await insertRow(tx, ns, target.schema, child);
+      await deleteChildren(tx, ns, target, rows.parent.cells[PARENT_KEY], scope?.children);
+      for (const child of rows.children) {
+        if (scope === undefined || scope.children.has(child.table)) await insertRow(tx, ns, target.schema, child);
+      }
 
       for (const anomaly of rows.anomalies) {
+        if (scope !== undefined && !scope.anomaly(anomaly.path)) continue;
         await tx.query(
           `INSERT INTO ${ANOMALIES}
              (collection, _id, path, f8_bits, shortest_decimal, proposed_minor, residue_class)
@@ -335,16 +465,80 @@ export function createBinder(): Binder {
       const shape = await shapeOf(tx, ns, target.schema, target.model.table);
       await deleteChildren(tx, ns, target, cells[PARENT_KEY]);
       const statement = new Statement();
-      const where = shape.primaryKey.map((column) => {
-        const type = shape.columns.get(column)!;
-        const cell = cells[column];
-        const value = cell === undefined ? undefined : expression(statement, type, cell);
-        if (value === undefined || cell === null) {
-          throw new HaltError("primary-key-cell-missing", ns);
+      const where = keyMatch(statement, ns, shape, cells, "");
+      await tx.query(`DELETE FROM ${shape.name} WHERE ${where}`, statement.params);
+    },
+
+    async deleteChildRows(tx, ns, target, documentKey, tables) {
+      const { cells } = toPg(target.model, documentKey).parent;
+      await deleteChildren(tx, ns, target, cells[PARENT_KEY], tables);
+    },
+
+    async rowExists(tx, ns, target, documentKey) {
+      const { cells } = toPg(target.model, documentKey).parent;
+      const shape = await shapeOf(tx, ns, target.schema, target.model.table);
+      const statement = new Statement();
+      const where = keyMatch(statement, ns, shape, cells, "");
+      const { rows } = await tx.query(`SELECT 1 AS found FROM ${shape.name} WHERE ${where}`, statement.params);
+      return rows.length > 0;
+    },
+
+    async changedFields(tx, ns, target, rows, fields) {
+      const shape = await shapeOf(tx, ns, target.schema, rows.parent.table);
+      const statement = new Statement();
+      const cells = rows.parent.cells;
+      /** The cell as the column's own type would store it; a missing cell is NULL. */
+      const typed = (table: TableShape, column: string, cell: PgCell | undefined): string => {
+        const type = table.columns.get(column);
+        if (type === undefined) throw new HaltError("column-not-in-ddl", ns);
+        const value = expression(statement, type, cell ?? null);
+        if (value === undefined) throw new HaltError("cell-type", ns);
+        return value;
+      };
+      const listed = cells[NULL_PRESENT] ?? [];
+      if (!Array.isArray(listed)) throw new HaltError("cell-type", ns);
+      const parentKey = cells[PARENT_KEY];
+      const tests: string[] = [];
+      for (const field of fields) {
+        const parts = field.columns.map(
+          (column) =>
+            `(t.${quoteIdent(column)})::text IS DISTINCT FROM (${typed(shape, column, cells[column])})::text`,
+        );
+        if (field.presence !== null) {
+          const name = statement.param(field.presence);
+          const listedNow = statement.param(listed.includes(field.presence));
+          parts.push(`coalesce(${name}::text = ANY (t.${quoteIdent(NULL_PRESENT)}), false) <> ${listedNow}::boolean`);
         }
-        return `${quoteIdent(column)} = ${value}`;
-      });
-      await tx.query(`DELETE FROM ${shape.name} WHERE ${where.join(" AND ")}`, statement.params);
+        if (field.child !== null) {
+          if (typeof parentKey !== "string") throw new HaltError("cell-type", ns);
+          const child = await shapeOf(tx, ns, target.schema, field.child);
+          const mine = rows.children.filter((row) => row.table === field.child);
+          const key = statement.param(parentKey);
+          const parent = `c.${quoteIdent(PARENT_ID)} = ${key}::text`;
+          if (mine.length === 0) {
+            parts.push(`EXISTS (SELECT 1 FROM ${child.name} c WHERE ${parent})`);
+          } else {
+            const columns = [...new Set(mine.flatMap((row) => Object.keys(row.cells)))].sort();
+            const stored = `ROW(${columns.map((column) => `c.${quoteIdent(column)}`).join(", ")})::text`;
+            const written = mine.map(
+              (row) => `ROW(${columns.map((column) => typed(child, column, row.cells[column])).join(", ")})::text`,
+            );
+            const before = `SELECT coalesce(array_agg(${stored} ORDER BY c.${quoteIdent(ORDINAL)}), ARRAY[]::text[])
+              FROM ${child.name} c WHERE ${parent}`;
+            parts.push(`(${before}) IS DISTINCT FROM ARRAY[${written.join(", ")}]::text[]`);
+          }
+        }
+        tests.push(parts.length === 0 ? "false" : `(${parts.join(" OR ")})`);
+      }
+      const where = keyMatch(statement, ns, shape, cells, "t.");
+      const extras = shape.columns.has(EXTRA_EJSON) ? `t.${quoteIdent(EXTRA_EJSON)}::text` : "NULL::text";
+      const { rows: found } = await tx.query<{ changed: boolean[]; extras: string | null }>(
+        `SELECT ARRAY[${tests.length === 0 ? "" : tests.join(", ")}]::boolean[] AS changed, ${extras} AS extras
+         FROM (SELECT 1) AS one LEFT JOIN ${shape.name} t ON ${where}`,
+        statement.params,
+      );
+      const row = found[0]!;
+      return { changed: row.changed, extras: row.extras };
     },
   };
 }
