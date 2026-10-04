@@ -35,6 +35,8 @@
 //                                 (src/ops/deadman.ts) pings it on every beat
 //   SYNC_BRIDGE_E2E_DEADMAN_INTERVAL_MS  that heartbeat's least interval
 //                                 (default: the bridge's own 60 s)
+//   SYNC_BRIDGE_E2E_CONTRACTS_DIR the code contracts the registry reads
+//                                 (default: testRegistry()'s)
 //
 // The ops URLs use test-only names, never SYNC_BRIDGE_PAGE_URL or
 // SYNC_BRIDGE_DEADMAN_URL, so a shell that holds a real one cannot page from a
@@ -56,6 +58,7 @@ import { MongoClient } from "mongodb";
 
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
 import { compareTs } from "../../../../packages/data-model/src/archive/oplog.ts";
+import { createTransformRegistry } from "../../src/apply/transform-registry.ts";
 import type { TxnGroup } from "../../src/capture/grouper.ts";
 import { preOpenCheck } from "../../src/capture/preopen.ts";
 import { openChangeStream, type StreamBatch } from "../../src/capture/stream.ts";
@@ -117,6 +120,7 @@ function parseTs(text: string): OplogTs {
 const until = env.SYNC_BRIDGE_E2E_UNTIL === undefined ? null : parseTs(env.SYNC_BRIDGE_E2E_UNTIL);
 const batchSize = env.SYNC_BRIDGE_E2E_BATCH_SIZE === undefined ? undefined : Number(env.SYNC_BRIDGE_E2E_BATCH_SIZE);
 const tracePath = env.SYNC_BRIDGE_E2E_TRACE;
+const contractsDir = env.SYNC_BRIDGE_E2E_CONTRACTS_DIR;
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -202,7 +206,7 @@ async function connect(config: Parameters<typeof connectPorts>[0]): Promise<Brid
   const target = baseTargets();
   const sql = stagedSql(target.sql, cuts, () => command === "run");
   const real: BridgePorts = await connectPorts(config, {
-    registry: () => testRegistry(),
+    registry: () => (contractsDir === undefined ? testRegistry() : createTransformRegistry({ contractsDir })),
     targets: () => ({ mongo, sql, lock: target.lock }),
     now: () => new Date(),
   });

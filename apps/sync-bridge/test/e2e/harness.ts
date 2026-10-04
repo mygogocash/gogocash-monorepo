@@ -500,7 +500,7 @@ function cursorOf(reply: unknown): { batch: Uint8Array[]; id: Long } {
 }
 
 /** Every document of `coll` as the source held it at `at`: documentKey hex to raw bytes. */
-async function sourceAt(db: Db, coll: string, at: OplogTs): Promise<Map<string, Uint8Array>> {
+export async function sourceAt(db: Db, coll: string, at: OplogTs): Promise<Map<string, Uint8Array>> {
   const out = new Map<string, Uint8Array>();
   const session = db.client.startSession();
   const add = (batch: readonly Uint8Array[]) => {
