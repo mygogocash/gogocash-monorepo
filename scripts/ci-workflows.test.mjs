@@ -3252,6 +3252,8 @@ test('the census workflow checks its exact census arguments with the pinned cens
     '"$CENSUS_SOURCE"',
     '--out',
     '"$CENSUS_OUT_DIR"',
+    '--mongod-checks',
+    '"$CENSUS_WORK_DIR/mongod-checks.json"',
     '--canary-file',
     '"$CENSUS_CANARY_DIR/canary.bson"',
   ]);
@@ -3855,6 +3857,168 @@ test('the census mongod rs0 tier runs in its own lean, secret-free Depot workflo
     /^\| `census-mongod-rs0\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
     'the workflows README must list the census mongod rs0 workflow, its trigger and that it has no secrets',
   );
+});
+
+// The mongod checks wired into the census workflow (#3029): after the
+// restore, docker exec only, before the census reads their output.
+const MONGOD_CHECKS_STEP = 'Run the mongod checks on the restored copy';
+const MONGOD_CHECKS_OUTPUT = '"$CENSUS_WORK_DIR/mongod-checks.json"';
+const MONGOD_BLOCKER_NAMES = ['validate_invalid_documents', 'count_mismatch', 'restored_index_mismatch', 'indexed_count_mismatch'];
+const MONGOD_BLOCKER_OUTPUTS = MONGOD_BLOCKER_NAMES.map((name) => `mongod_${name}`);
+
+test('the census workflow runs the mongod checks between the restore and the census, docker exec only (#3029)', () => {
+  const raw = read(MIGRATION_CENSUS);
+  const source = stripComments(raw);
+  const steps = workflowSteps(raw);
+  const names = steps.map((step) => step.name);
+
+  // restore → mongod checks → census → (staged summary) → canary scan →
+  // upload → published summary → shred.
+  const order = [
+    'Restore the archive into the disconnected mongod',
+    MONGOD_CHECKS_STEP,
+    'Run the census',
+    'Census summary',
+    CANARY_SCAN_STEP,
+    'Upload the value-free census outputs',
+    'Publish the census summary',
+    'Shred the archive and remove the mongod with its volumes',
+  ];
+  let last = -1;
+  for (const name of order) {
+    const at = names.indexOf(name);
+    assert.ok(at > last, `${name} must be a step after the one before it`);
+    last = at;
+  }
+  assert.equal(names.indexOf(MONGOD_CHECKS_STEP), names.indexOf('Restore the archive into the disconnected mongod') + 1);
+  assert.equal(names.indexOf('Run the census'), names.indexOf(MONGOD_CHECKS_STEP) + 1);
+
+  // The step runs only when the restore passed, sees no secret, and reaches
+  // mongod through docker exec alone: nothing reconnects the network.
+  const step = steps.find((s) => s.name === MONGOD_CHECKS_STEP);
+  assert.match(step.text, /^ {8}id: mongod_checks$/m);
+  assert.doesNotMatch(step.text, /^ {8}(?:if|env):/m, 'the mongod checks step is unconditional and takes no env');
+  assert.doesNotMatch(step.text, /secrets\.|MONGO_BACKUP_R2_|AWS_/);
+  assert.doesNotMatch(source, /docker network connect|docker run[^\n]*--network/, 'the census mongod never rejoins a network');
+  for (const s of steps) {
+    if (s.name !== 'Fetch the archive and verify its checksum') {
+      assert.doesNotMatch(s.text, /MONGO_BACKUP_R2_/, `${s.name} must not see MONGO_BACKUP_R2_*`);
+    }
+  }
+  const script = censusStepScript(raw, MONGOD_CHECKS_STEP);
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.match(script, /^umask 077$/m);
+  assert.match(script, /^plan="\$\(node scripts\/migration\/census\.mjs --mongod-plan --expect-db "\$CENSUS_EXPECT_DB"\)"$/m);
+  assert.match(
+    script,
+    /^CENSUS_MONGOD_PLAN="\$plan" docker exec --env CENSUS_MONGOD_PLAN "\$MONGO_CONTAINER_NAME" \\\n {2}mongosh --quiet --file \/census\/mongod-checks\/checks\.mongosh\.js \\\n {2}>"\$CENSUS_WORK_DIR\/mongod-checks\.json" 2>"\$CENSUS_WORK_DIR\/mongod-checks\.err"$/m,
+  );
+  assert.doesNotMatch(stripComments(script), /\b(?:cat|tail|head|less|tee)\b/, 'the line holds index specs and md5s, so it is never printed');
+  assert.doesNotMatch(stripComments(script), /\bnpm\b|\bnpx\b/, 'the checks install nothing');
+
+  // The script is the committed file, mounted read-only into the mongod.
+  const start = censusStepScript(raw, 'Start mongod with the TTL monitor off, off the network');
+  assert.match(start, /--volume "\$GITHUB_WORKSPACE\/scripts\/migration\/mongod-checks:\/census\/mongod-checks:ro"/);
+  assert.ok(exists(CENSUS_MONGOD_SCRIPT));
+
+  // The census reads the archive's documents and not its oplog, so the copy
+  // must hold exactly those documents: replaying the oplog section would move
+  // every collection written during the dump away from the archive's counts.
+  const restore = censusStepScript(raw, 'Restore the archive into the disconnected mongod');
+  assert.doesNotMatch(stripComments(restore), /--oplogReplay/, 'the census restore does not replay the oplog');
+
+  // Both census invocations name the output; only the run reads it.
+  for (const stepName of ['Check the census arguments at the pinned SHA', 'Run the census']) {
+    const args = commandArgs(censusStepScript(raw, stepName), 'node scripts/migration/census.mjs');
+    const at = args.indexOf('--mongod-checks');
+    assert.notEqual(at, -1, `${stepName} must pass --mongod-checks`);
+    assert.equal(args[at + 1], MONGOD_CHECKS_OUTPUT, stepName);
+  }
+
+  // The install closure is unchanged: the checks run the census CLI and the
+  // image's own mongosh, and lib/mongod-checks.mjs imports nothing outside
+  // node and the repository.
+  assertInstallClosureStep(raw, 'Install only the census dependency closure', ['@gogocash/data-model', '@gogocash/db']);
+  const imports = [...read('scripts/migration/lib/mongod-checks.mjs').matchAll(/^import [^;]*?from "([^"]+)";$/gms)].map((m) => m[1]);
+  assert.ok(imports.length > 0);
+  for (const specifier of imports) assert.match(specifier, /^(?:node:|\.)/, `lib/mongod-checks.mjs imports ${specifier}`);
+
+  // Counts-only summary rows, and the new blockers in the job verdict.
+  const run = censusStepScript(raw, 'Run the census');
+  for (const output of ['mongod_compared', 'mongod_hinted', ...MONGOD_BLOCKER_OUTPUTS]) {
+    assert.match(run, new RegExp(`${output}=`), `the census step reports ${output}`);
+  }
+  const summary = censusStepScript(raw, 'Census summary');
+  for (const label of ['compared namespaces', 'hinted unique counts', ...MONGOD_BLOCKER_NAMES]) {
+    assert.match(summary, new RegExp(`^ {2}echo "- Mongod ${escapeRegExp(label)}: \\$\\{[A-Z_]+:-n/a\\}"$`, 'm'), label);
+  }
+  const verdict = censusStepScript(raw, 'Fail when the census found blockers');
+  for (const name of MONGOD_BLOCKER_NAMES) assert.match(verdict, new RegExp(`${name} \\$\\{[A-Z_]+:-n/a\\}`), name);
+  assert.doesNotMatch(source, /in a later slice/, 'the header no longer defers the mongod checks');
+  assert.match(read('docs/migration/census.md'), /mongod checks/i);
+});
+
+test('the mongod checks step writes the line next to the archive, never prints it, and fails closed (#3029)', () => {
+  // The real step script, with a stand-in docker on PATH that checks how it
+  // is called and answers like mongosh. Nothing the stand-in prints may reach
+  // the step's own output.
+  const raw = read(MIGRATION_CENSUS);
+  const script = censusStepScript(raw, MONGOD_CHECKS_STEP);
+  const root = mkdtempSync(join(tmpdir(), 'census-mongod-step-'));
+  try {
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'docker'),
+      [
+        '#!/usr/bin/env bash',
+        'set -u',
+        '[ "$*" = "exec --env CENSUS_MONGOD_PLAN census-test mongosh --quiet --file /census/mongod-checks/checks.mongosh.js" ] || { echo "bad args: $*" >&2; exit 90; }',
+        'case "$CENSUS_MONGOD_PLAN" in \'{"schema":"census-mongod-plan/v1","databases":["gogocash"],\'*) ;; *) echo "bad plan" >&2; exit 91 ;; esac',
+        'case "${FAKE_MONGOSH:-ok}" in',
+        '  ok) echo "Notice: canary-notice"; echo \'{"schema":"census-mongod-checks/v1","canary":"canary-line-value"}\' ;;',
+        '  fail) echo "canary-server-message dup key" >&2; exit 3 ;;',
+        '  none) echo "canary-notice" ;;',
+        'esac',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'docker'), 0o755);
+    const work = join(root, 'work');
+    mkdirSync(work);
+    const step = (mode) =>
+      spawnSync('bash', ['-c', script], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          CENSUS_EXPECT_DB: 'gogocash',
+          CENSUS_WORK_DIR: work,
+          MONGO_CONTAINER_NAME: 'census-test',
+          FAKE_MONGOSH: mode,
+        },
+        timeout: 120_000,
+      });
+    const leaked = (result) => /canary/.test(`${result.stdout}${result.stderr}`);
+
+    let result = step('ok');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(leaked(result), false, 'the step printed what mongosh wrote');
+    const line = readFileSync(join(work, 'mongod-checks.json'), 'utf8');
+    assert.match(line, /^\{"schema":"census-mongod-checks\/v1","canary":"canary-line-value"\}$/m);
+
+    result = step('fail');
+    assert.equal(result.status, 3);
+    assert.match(result.stdout, /^::error::mongosh exited 3/m);
+    assert.equal(leaked(result), false, 'a failed mongosh is reported by its exit code only');
+
+    result = step('none');
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^::error::The mongod checks wrote 0 result lines, not one$/m);
+    assert.equal(leaked(result), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // The D3 rehearsal workflow (#3022) follows the census template: it loads a

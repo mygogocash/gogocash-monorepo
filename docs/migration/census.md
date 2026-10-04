@@ -7,9 +7,10 @@ Its outputs hold only namespaces, normalised paths, BSON type names, counts
 and HMAC ids under a per-run key that is never written anywhere
 ([§14.1](./zero-loss-plan.md#141-output-contract)).
 
-**Status.** The engine is proven on the synthetic fixture only
-(`scripts/migration/test/fixtures/synthetic-archive-writer.mjs`). It has never
-read a real archive. It must not run on one until the G1 (#3031), G2 (#2785)
+**Status.** The engine is proven on synthetic data only: the fixture
+(`scripts/migration/test/fixtures/synthetic-archive-writer.mjs`) and, for the
+mongod checks, the synthetic seed archive restored into mongod 8.0.28. It has
+never read a real archive. It must not run on one until the G1 (#3031), G2 (#2785)
 and [decision 1](./zero-loss-plan.md#decision-1) (#3036) ledger entries exist
 ([§2.1](./zero-loss-plan.md#21-gates), [§2.2](./zero-loss-plan.md#22-migration-ledger)).
 
@@ -516,27 +517,45 @@ this order:
 6. It plants the [W0 canary](#the-w0-canary-scan) in `CENSUS_CANARY_DIR`,
    then runs the pinned `census.mjs --check-args` with exactly the arguments
    of the census run (`--source` comes from `CENSUS_SOURCE`, `live`,
-   `--archive-key` from the `archive_key` input through `env`, and
-   `--canary-file` is the planted `canary.bson`), so an invocation the census
-   would refuse, including an archive the archive rule refuses, never fetches
-   production bytes.
+   `--archive-key` from the `archive_key` input through `env`,
+   `--mongod-checks` names the file step 10 writes, which `--check-args` does
+   not read, and `--canary-file` is the planted `canary.bson`), so an
+   invocation the census would refuse, including an archive the archive rule
+   refuses, never fetches production bytes.
 7. It fetches the archive and its checksum. This is the only step that sees
    `MONGO_BACKUP_R2_*`.
 8. It reads the archive prelude's `server_version` and picks the mongod image
    from a digest map. Only 8.0.28 is mapped; any other version fails closed.
-9. It starts mongod with `--setParameter ttlMonitorEnabled=false`, runs
-   `docker network disconnect bridge`, asserts the TTL monitor is off with
-   `getParameter`, and restores the archive. The restore log is never printed,
-   because it can quote document values.
-10. It runs the census with `--source live` and the canary, its output
-    captured in `CENSUS_SINK_DIR`, and stages a counts-only step summary
-    there.
-11. It runs the W0 canary scan over the outputs and `CENSUS_SINK_DIR`. Only a
+9. It starts mongod with `--setParameter ttlMonitorEnabled=false` and the
+   committed `scripts/migration/mongod-checks` directory mounted read-only,
+   runs `docker network disconnect bridge`, asserts the TTL monitor is off
+   with `getParameter`, and restores the archive **without** `--oplogReplay`.
+   The census reads the archive's documents and not its oplog section, so the
+   copy must hold exactly those documents for the mongod checks to compare
+   like with like. Replaying would move every collection written during the
+   dump away from the archive's counts: in
+   [probe 6](./phase0-evidence.md#probe-6-what-it-asserts-and-why) the
+   scanned restore matches the dumped count and the replayed one does not.
+   `mongo-restore-drill.yml` keeps proving the replay. The restore log is
+   never printed, because it can quote document values.
+10. It runs [the mongod checks](#the-mongod-checks-scan-9-and-the-restored-copy)
+    on the restored copy with `docker exec` only, the network still cut off
+    and no secret in reach. `census.mjs --mongod-plan` prints the plan, the
+    mounted `checks.mongosh.js` runs in the container's own `mongosh`, and its
+    one line is written to `CENSUS_WORK_DIR` (never printed, shredded with
+    the archive). A failed `mongosh`, or anything other than exactly one
+    result line, fails the step by its exit code only.
+11. It runs the census with `--source live`, `--mongod-checks` and the canary,
+    its output captured in `CENSUS_SINK_DIR`, and stages a counts-only step
+    summary there. Besides the census totals, the summary carries the mongod
+    section's compared namespaces, hinted unique counts and its four blockers.
+12. It runs the W0 canary scan over the outputs and `CENSUS_SINK_DIR`. Only a
     clean scan uploads the outputs (the report and the contracts) as a run
     artifact kept for 7 days, publishes the summary with the scan outcome and
-    prints the captured census output.
-12. It always runs `docker rm -f -v`, shreds the archive and removes the
-    canary and sink directories.
+    prints the captured census output. A census with blockers fails the job,
+    and the error names the mongod blockers with their counts.
+13. It always runs `docker rm -f -v`, shreds the archive and the mongod checks'
+    line, and removes the canary and sink directories.
 
 ## Outputs stay out of git
 
