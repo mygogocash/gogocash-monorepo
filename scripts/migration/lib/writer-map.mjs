@@ -90,12 +90,12 @@ export function loadCodeContracts(dir = CODE_CONTRACTS) {
 }
 
 /** The committed freeze manifest (#3157). */
-export function loadFreezeManifest(file = FREEZE_MANIFEST) {
+function loadFreezeManifest(file = FREEZE_MANIFEST) {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
 /** The committed domains.json, checked as the D1 draft checks it. */
-export function loadDomains(file = DOMAINS) {
+function loadDomains(file = DOMAINS) {
   return parseDomains(JSON.parse(readFileSync(file, "utf8")));
 }
 
