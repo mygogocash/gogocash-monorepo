@@ -298,6 +298,11 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     scriptMongoAppNameOption('migrate-gototrack-shopee-offer'),
   );
   try {
+    // AppModule's MongooseModule.forRoot reads MONGO_APP_NAME when app.module
+    // is first loaded, so its connection announces this script's name too
+    // (#3015).
+    process.env.MONGO_APP_NAME =
+      'gogocash-script-migrate-gototrack-shopee-offer';
     /* eslint-disable @typescript-eslint/no-var-requires */
     const { NestFactory } = require('@nestjs/core');
     const { AppModule } = require('../src/app.module');
