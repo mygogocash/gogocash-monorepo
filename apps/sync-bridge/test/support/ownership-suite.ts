@@ -780,6 +780,19 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
       build({ ...spec, groups: spec.groups.map((group) => (group.name === "totals" ? { ...group, presenceNames: ["status"] } : group)) }),
       isHalt("ownership-spec-presence", CART_NS),
     );
+    // A null-tracked field its group does not claim: V1 would enqueue every
+    // PG-owned group whenever its null-ness changed.
+    assert.throws(
+      build({
+        ...spec,
+        groups: spec.groups.map((group) =>
+          group.name === "core"
+            ? { ...group, presenceNames: (group.presenceNames ?? []).filter((name) => name !== "currency") }
+            : group,
+        ),
+      }),
+      isHalt("ownership-spec-presence", CART_NS),
+    );
     assert.throws(build({ ...spec, groups: groups((_, columns) => columns.filter((column) => column !== "currency")) }), isHalt("ownership-spec-column-unassigned", CART_NS));
     assert.throws(() => createApplier({ sql, registry, ownership: { mirrors: [spec, spec] } }), isHalt("ownership-spec-duplicate", CART_NS));
   });

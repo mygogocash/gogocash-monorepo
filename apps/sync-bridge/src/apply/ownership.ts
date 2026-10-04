@@ -168,12 +168,26 @@ export interface ForwardSpec {
 const TTL_COLUMN = "_ttl_expires_at";
 const EXTRAS = ["_extra_ejson", "_extra"];
 
+type Slot = TransformModel["slots"][number];
+
+/** Whether _null_present records the slot's explicit null (as the D1 codec's nullTrackedColumn reads it). */
+function nullTracked(slot: Slot): boolean {
+  const shape = slot.shape;
+  return (
+    shape.kind === "scalar" ||
+    shape.kind === "tagged" ||
+    shape.kind === "money-text" ||
+    (shape.kind === "structured" && shape.state === null)
+  );
+}
+
 /**
  * Checks `spec` against the model the registry resolves its namespace to, so
  * a forward write can never miss a column: every column of a field must be in
  * one group, an array kept in rows must belong to the group of its state
  * column, the extras must share a group, and a group's presence names must be
- * its own fields. Throws a HaltError coded ownership-spec-*.
+ * its own fields and include every one of them _null_present records. Throws
+ * a HaltError coded ownership-spec-*.
  */
 function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSpec {
   const ns = spec.ns;
@@ -223,10 +237,17 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
   if (extras.size !== 1) fail("extras");
   const extrasGroup = [...extras][0]!;
 
+  const claimed = new Set<string>();
   for (const group of spec.groups) {
     for (const name of group.presenceNames ?? []) {
       if (fieldByName.get(name)?.group !== group.name) fail("presence");
+      claimed.add(name);
     }
+  }
+  // A null-tracked field no group claims would make V1 enqueue every
+  // PG-owned group whenever its null-ness changes, Mongo-owned or not.
+  for (const slot of model.slots) {
+    if (nullTracked(slot) && !claimed.has(slot.name)) fail("presence");
   }
 
   let ttlGroup: string | null = null;
