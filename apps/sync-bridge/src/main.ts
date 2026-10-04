@@ -83,7 +83,8 @@ export type StreamStart =
 export type PreOpenResult =
   /** marginLow: the resume point is inside both windows but under the 24 h margin. */
   | { readonly ok: true; readonly marginLow?: boolean }
-  | { readonly ok: false; readonly code: string; readonly reseed: boolean };
+  /** missing: with CONTRACTED_COLLECTION_MISSING, how many contracted collections the source lacks (a count, never a name). */
+  | { readonly ok: false; readonly code: string; readonly reseed: boolean; readonly missing?: number };
 
 /** What the clear-halt probe showed: whether it applied (and rolled back) a group, or why it failed. */
 export type ProbeResult =
@@ -313,6 +314,13 @@ function safeCode(code: string): string {
 
 function formatTs(ts: OplogTs): string {
   return `Timestamp(${ts.t}, ${ts.i})`;
+}
+
+/** What a failed pre-open verdict adds to its line: the missing count, never a name; empty without one. */
+function missingNote(verdict: { readonly missing?: number }): string {
+  const n = verdict.missing;
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 1) return "";
+  return `: ${n} contracted collection${n === 1 ? " is" : "s are"} missing`;
 }
 
 /** Halt kinds whose clear needs the probe to apply a group, not only to open the stream. */
@@ -626,7 +634,7 @@ async function onePass<Batch, Group>(
         err(`pre-open check failed (${code}); ${EPOCH_REFUSED_MARK}`);
         return EXIT.NOT_WRITER;
       }
-      err(`pre-open check failed (${code}); marked HALTED and opened no stream`);
+      err(`pre-open check failed (${code})${missingNote(verdict)}; marked HALTED and opened no stream`);
       await context.alert("halt", code, null);
       return EXIT.HALTED;
     }
@@ -949,7 +957,7 @@ async function clearHalt<Batch, Group>(
     if (!verdict.ok) {
       const code = safeCode(verdict.code);
       if (verdict.reseed) return await context.reseed(code, "the pre-open check shows the resume point is gone");
-      err(`refusing clear-halt: cause-persists (${code}) in the pre-open check; the store stays HALTED and nothing was written`);
+      err(`refusing clear-halt: cause-persists (${code})${missingNote(verdict)} in the pre-open check; the store stays HALTED and nothing was written`);
       return EXIT.HALTED;
     }
     const marginLow = verdict.marginLow === true;

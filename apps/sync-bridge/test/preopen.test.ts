@@ -1,14 +1,24 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { MongoNetworkError, MongoServerError, Timestamp, type Document, type MongoClient } from "mongodb";
 
-import { preOpenCheck, type PreOpenResult } from "../src/capture/preopen.ts";
+import { contractedCollections, preOpenCheck, type PreOpenResult } from "../src/capture/preopen.ts";
 import type { StreamStart } from "../src/capture/stream.ts";
 
 const DAY = 86_400;
 const NOW = new Date(Date.UTC(2026, 9, 3, 12, 0, 0));
 const NOW_S = Math.floor(NOW.getTime() / 1000);
+
+/** One listCollections entry of the fake: a regular collection with images unless it says otherwise. */
+interface Listed {
+  readonly name: string;
+  readonly type?: string;
+  readonly images?: boolean;
+}
 
 interface Server {
   setName?: string | null;
@@ -16,14 +26,37 @@ interface Server {
   clusterParameter?: Document | Error;
   /** The first oplog ts as [t, i], or null for an empty oplog. */
   firstOplog?: readonly [number, number] | null;
+  /** What listCollections returns, per database; a database not named has no collection. */
+  collections?: Readonly<Record<string, readonly Listed[]>>;
+  /** Thrown by listCollections. */
+  listThrows?: Error;
 }
 
-/** A fake client that answers the four pre-open reads and records them. */
+/** A fake client that answers the pre-open reads and records them. */
 function fakeClient(server: Server = {}): { client: MongoClient; sent: Array<[string, string]> } {
   const sent: Array<[string, string]> = [];
   const expiry = { expireAfterSeconds: 7 * DAY };
   const client = {
     db: (name: string) => ({
+      listCollections: (filter: Document, options: Document) => ({
+        toArray: async () => {
+          sent.push([name, "listCollections"]);
+          if (server.listThrows !== undefined) throw server.listThrows;
+          // The server applies the type filter; the fake honours the one shape the bridge sends.
+          assert.deepEqual(filter, { type: "collection" });
+          return (server.collections?.[name] ?? [])
+            .filter((entry) => (entry.type ?? "collection") === "collection")
+            .map((entry) =>
+              options.nameOnly === true
+                ? { name: entry.name, type: "collection" }
+                : {
+                    name: entry.name,
+                    type: "collection",
+                    options: entry.images === false ? {} : { changeStreamPreAndPostImages: { enabled: true } },
+                  },
+            );
+        },
+      }),
       command: async (command: Document) => {
         const verb = Object.keys(command)[0]!;
         sent.push([name, verb]);
@@ -69,8 +102,16 @@ function expiryReply(expireAfterSeconds: unknown): Document {
   return { clusterParameters: [{ _id: "changeStreamOptions", preAndPostImages: { expireAfterSeconds } }], ok: 1 };
 }
 
-async function check(server: Server, start: StreamStart, marginSeconds?: number): Promise<PreOpenResult> {
-  const options = marginSeconds === undefined ? undefined : { marginSeconds };
+async function check(
+  server: Server,
+  start: StreamStart,
+  marginSeconds?: number,
+  contracted?: { readonly database: string; readonly collections: readonly string[] },
+): Promise<PreOpenResult> {
+  const options = {
+    ...(marginSeconds === undefined ? {} : { marginSeconds }),
+    ...(contracted === undefined ? {} : { contracted }),
+  };
   return preOpenCheck(fakeClient(server).client, start, NOW, options);
 }
 
@@ -228,4 +269,104 @@ test("a resume with image expiry off is bounded by the oplog alone; the server c
 
 test("an archive start ignores resumeAt", async () => {
   assert.deepEqual(await preOpenCheck(fakeClient().client, GOOD, NOW, { resumeAt: { t: 1, i: 1 } }), { ok: true });
+});
+
+// ------------------------------------------------------------------ contracted collections (plan §7)
+
+const APP = "gogocash";
+const CONTRACTED = { database: APP, collections: ["users", "offers", "wallets"] } as const;
+
+test("CONTRACTED_COLLECTION_MISSING: a contracted collection the database lacks halts, with the count only", async () => {
+  const { client, sent } = fakeClient({ collections: { [APP]: [{ name: "users" }] } });
+  assert.deepEqual(await preOpenCheck(client, GOOD, NOW, { contracted: CONTRACTED }), {
+    ok: false,
+    code: "CONTRACTED_COLLECTION_MISSING",
+    reseed: false,
+    missing: 2,
+  });
+  // After the server checks, before any window read: the store is still recoverable by creating them.
+  assert.deepEqual(sent, [
+    ["admin", "hello"],
+    ["admin", "buildInfo"],
+    ["admin", "getClusterParameter"],
+    [APP, "listCollections"],
+  ]);
+  // A resume start is held to it too.
+  assert.deepEqual(await check({ collections: { [APP]: [] } }, RESUME, undefined, CONTRACTED), {
+    ok: false,
+    code: "CONTRACTED_COLLECTION_MISSING",
+    reseed: false,
+    missing: 3,
+  });
+});
+
+test("a view or a time series of a contracted name is not the collection, and a repeated name counts once", async () => {
+  const collections = { [APP]: [{ name: "users" }, { name: "offers", type: "view" }, { name: "wallets", type: "timeseries" }] };
+  assert.deepEqual(await check({ collections }, RESUME, undefined, { database: APP, collections: ["users", "offers", "offers", "wallets"] }), {
+    ok: false,
+    code: "CONTRACTED_COLLECTION_MISSING",
+    reseed: false,
+    missing: 2,
+  });
+});
+
+test("every contracted collection present passes; collections nobody contracted are no concern of the check", async () => {
+  const collections = { [APP]: [{ name: "users" }, { name: "offers" }, { name: "wallets", images: false }, { name: "extra" }] };
+  assert.deepEqual(await check({ collections }, GOOD, undefined, CONTRACTED), { ok: true });
+  assert.deepEqual(await check({ collections }, RESUME, undefined, CONTRACTED), { ok: true });
+  // Another database's collections never stand in for the app database's.
+  assert.deepEqual(await check({ collections: { other: collections[APP] } }, RESUME, undefined, CONTRACTED), {
+    ok: false,
+    code: "CONTRACTED_COLLECTION_MISSING",
+    reseed: false,
+    missing: 3,
+  });
+  // Without the option nothing is listed.
+  const { client, sent } = fakeClient();
+  assert.deepEqual(await preOpenCheck(client, RESUME, NOW), { ok: true });
+  assert.ok(!sent.some(([, verb]) => verb === "listCollections"));
+});
+
+test("the server checks still come first, and a refused listCollections is thrown, never a finding", async () => {
+  assert.deepEqual(await check({ setName: null }, RESUME, undefined, CONTRACTED), { ok: false, code: "NOT_A_REPLICA_SET", reseed: false });
+  const refused = serverError("Unauthorized");
+  await assert.rejects(check({ listThrows: refused }, RESUME, undefined, CONTRACTED), (error) => error === refused);
+});
+
+test("contractedCollections: every code contract of the database except exclude-ephemeral ones, sorted", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sync-bridge-contracted-"));
+  try {
+    const source = new URL("../../../packages/db/contracts/code/", import.meta.url);
+    const siwe = JSON.parse(readFileSync(new URL("siwenonces.json", source), "utf8"));
+    const write = (file: string, edit: (contract: Record<string, any>) => void) => {
+      const contract = structuredClone(siwe);
+      edit(contract);
+      writeFileSync(join(dir, file), JSON.stringify(contract));
+    };
+    write("siwenonces.json", () => undefined);
+    write("zeta.json", (c) => void (c.namespace.collection = "zeta"));
+    write("rate_limit_hits.json", (c) => {
+      c.namespace.collection = "rate_limit_hits";
+      c.collection_disposition = "exclude-ephemeral";
+    });
+    write("elsewhere.json", (c) => {
+      c.namespace.collection = "elsewhere";
+      c.namespace.db = "other";
+    });
+    write("pinned.json", (c) => {
+      c.namespace.collection = "pinned";
+      c.namespace.db = APP;
+    });
+    assert.deepEqual(contractedCollections(APP, dir), ["pinned", "siwenonces", "zeta"]);
+    assert.deepEqual(contractedCollections("other", dir), ["elsewhere", "siwenonces", "zeta"]);
+    writeFileSync(join(dir, "broken.json"), "{");
+    assert.throws(() => contractedCollections(APP, dir), { name: "RegistryError", code: "contract-unreadable" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The real directory: one name per contract file, none of them excluded today.
+  const real = contractedCollections(APP);
+  const files = readdirSync(new URL("../../../packages/db/contracts/code/", import.meta.url)).filter((name) => name.endsWith(".json"));
+  assert.equal(real.length, files.length);
+  assert.deepEqual(real, [...real].sort());
 });

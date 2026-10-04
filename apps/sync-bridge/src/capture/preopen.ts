@@ -27,6 +27,15 @@
 // caller can page while the token still resumes. The margin left on the
 // oplog is measured as resumeAt minus the first entry's time.
 //
+// Given the contracted collections (`contracted`), every start also needs
+// each of them to exist in the application database (plan §7: the bridge
+// asserts at startup that every contracted collection exists), or the result
+// is CONTRACTED_COLLECTION_MISSING with the count only, never a name. It is
+// checked after the server checks and before the windows, and it is not a
+// re-seed verdict: creating the collections fixes it. contractedCollections()
+// lists them from the code contracts: every contracted collection of the
+// database whose disposition is not exclude-ephemeral.
+//
 // A failure is returned as a code, never thrown, with `reseed` true when only
 // a fresh archive (a new start) can fix it, and false when the fix is server
 // configuration. Only server-side refusals become codes; a network error is
@@ -35,6 +44,8 @@
 import { MongoServerError, type Document, type MongoClient } from "mongodb";
 
 import { compareTs, type OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
+import { CODE_CONTRACTS, loadCodeContracts, resolveNamespace } from "../../../../packages/data-model/src/roundtrip/namespaces.ts";
+import { RegistryError } from "../apply/transform-registry.ts";
 import type { StreamStart } from "./stream.ts";
 
 export type PreOpenCode =
@@ -46,12 +57,14 @@ export type PreOpenCode =
   | "PREIMAGE_EXPIRY_OFF"
   | "START_TOO_OLD_FOR_IMAGES"
   | "RESUME_BEFORE_OPLOG"
-  | "RESUME_TOO_OLD_FOR_IMAGES";
+  | "RESUME_TOO_OLD_FOR_IMAGES"
+  | "CONTRACTED_COLLECTION_MISSING";
 
 export type PreOpenResult =
   /** marginLow is present, and true, only for a resume start under the margin. */
   | { readonly ok: true; readonly marginLow?: true }
-  | { readonly ok: false; readonly code: PreOpenCode; readonly reseed: boolean };
+  /** `missing` is present only with CONTRACTED_COLLECTION_MISSING: how many are missing. */
+  | { readonly ok: false; readonly code: PreOpenCode; readonly reseed: boolean; readonly missing?: number };
 
 export interface PreOpenOptions {
   /** The margin on both windows, in seconds (plan §6.1: 24 h). */
@@ -61,6 +74,11 @@ export interface PreOpenOptions {
    * group. Null or absent skips the resume window checks.
    */
   readonly resumeAt?: OplogTs | null;
+  /**
+   * The collections that must exist in `database` (contractedCollections()).
+   * Absent skips the check.
+   */
+  readonly contracted?: { readonly database: string; readonly collections: readonly string[] };
 }
 
 const DEFAULT_MARGIN_SECONDS = 86_400;
@@ -108,9 +126,35 @@ async function firstOplogTs(client: MongoClient): Promise<OplogTs | null> {
 }
 
 /**
+ * The contracted collections of `database`, sorted: every code contract in
+ * `dir` (packages/db/contracts/code by default, the transform registry's) that
+ * names the database or none, and whose disposition is not
+ * exclude-ephemeral. Throws a RegistryError naming a code and a file only.
+ */
+export function contractedCollections(database: string, dir: string | URL = CODE_CONTRACTS): string[] {
+  const contracts = loadCodeContracts(dir, (code, file) => new RegistryError(code, file));
+  return [...contracts.keys()].filter((collection) => resolveNamespace(contracts, database, collection).kind === "contract").sort();
+}
+
+/**
+ * How many of the contracted collections `database` lacks, from one
+ * listCollections (names only). A view or a time series of that name is not
+ * the collection.
+ */
+async function missingCollections(
+  client: MongoClient,
+  contracted: NonNullable<PreOpenOptions["contracted"]>,
+): Promise<number> {
+  const listed = await client.db(contracted.database).listCollections({ type: "collection" }, { nameOnly: true }).toArray();
+  const present = new Set(listed.map((info) => info.name));
+  return new Set(contracted.collections.filter((name) => !present.has(name))).size;
+}
+
+/**
  * Checks that `start` can be streamed from without loss, at time `now`.
- * Reads hello, buildInfo, getClusterParameter and, for an archive start or a
- * resume start with `resumeAt`, the first oplog entry. Writes nothing.
+ * Reads hello, buildInfo, getClusterParameter, with `contracted` the
+ * database's collection names, and, for an archive start or a resume start
+ * with `resumeAt`, the first oplog entry. Writes nothing.
  */
 export async function preOpenCheck(
   client: MongoClient,
@@ -129,6 +173,11 @@ export async function preOpenCheck(
 
   const expiry = await readImageExpiry(client);
   if (expiry === null) return refuse("PREIMAGE_CONFIG_UNREADABLE", false);
+
+  if (options.contracted !== undefined) {
+    const missing = await missingCollections(client, options.contracted);
+    if (missing > 0) return { ok: false, code: "CONTRACTED_COLLECTION_MISSING", reseed: false, missing };
+  }
 
   const margin = options.marginSeconds ?? DEFAULT_MARGIN_SECONDS;
   const nowSeconds = Math.floor(now.getTime() / 1000);

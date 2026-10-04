@@ -166,9 +166,26 @@ check of the resume point, `RESUME_BEFORE_OPLOG` (the resume point is before
 the live oplog's first entry) and `RESUME_TOO_OLD_FOR_IMAGES` (now minus the
 resume point reaches `expireAfterSeconds`). Halt verdicts (exit 4, fixed by
 server configuration): `NOT_A_REPLICA_SET`, `SERVER_VERSION_UNSUPPORTED`,
-`PREIMAGE_CONFIG_UNREADABLE` and `PREIMAGE_EXPIRY_OFF`. A resume point inside
-both windows but under the 24 h margin on either passes with a `margin-low`
-page.
+`PREIMAGE_CONFIG_UNREADABLE`, `PREIMAGE_EXPIRY_OFF` and
+`CONTRACTED_COLLECTION_MISSING`. A resume point inside both windows but under
+the 24 h margin on either passes with a `margin-low` page.
+
+`CONTRACTED_COLLECTION_MISSING` is the plan §7 startup assertion: every
+contracted collection exists. Before any stream opens, `run` (and
+`clear-halt`'s check) lists the application database's collections and
+requires every collection a code contract in `packages/db/contracts/code`
+names for that database, except `exclude-ephemeral` ones (none today, so all
+of them). It runs after the server checks and before the windows. The line
+gives the count only, for example `pre-open check failed
+(CONTRACTED_COLLECTION_MISSING): 2 contracted collections are missing`, never
+a name; compare the database's `listCollections` with the contracts to find
+them. A view or a time series of a contracted name does not count. Creating
+the collections (through the application, or `createCollection` and then
+`ops-run images-on` so they get images) fixes it, and `clear-halt` then
+clears the `pre-open` halt without a probe. Before production, check this
+against the D0 census: production may hold contracted collections that were
+never created (a model whose collection the application creates only on
+first write), and each one would halt the first `run`.
 
 Ordering halt codes. Each group's transaction first reads the checkpoint row
 (under its lock) and the last `checkpoint_history` row (#3018):
