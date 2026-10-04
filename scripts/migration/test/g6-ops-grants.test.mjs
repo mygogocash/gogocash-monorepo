@@ -146,6 +146,7 @@ test("1. the constants: find and update only, and a class for every step", () =>
   assert.ok(Object.isFrozen(OPS_RUN_STEP_CLASSES));
   assert.deepEqual(OPS_RUN_STEP_CLASSES, {
     "backfill-gototrack-detection-retention": "dml",
+    "g6-roles-drift": "check",
     "images-coverage": "check",
     "images-off": "ddl",
     "images-on": "ddl",

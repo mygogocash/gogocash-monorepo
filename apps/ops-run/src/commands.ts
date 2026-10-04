@@ -26,6 +26,9 @@
  * `insert` is allowed into one collection only, the plan's `sync_barrier`
  * (#3016), and only as one `{_id, at}` barrier document per command, which
  * is all the insert-only ops_barrier role (#3015 G6) may write.
+ *
+ * `rolesInfo` is held to one command on admin, `rolesInfoRead()`, matched
+ * byte for byte: the g6-roles-drift check's read (#3015 G6 step 5).
  */
 import { BSON } from "mongodb";
 
@@ -218,6 +221,31 @@ const SERVER_DATABASE_READS: ReadonlyMap<string, readonly Uint8Array[]> = new Ma
   ["config", [BSON.serialize(oldestPreImageRead(), { ignoreUndefined: false })]],
 ]);
 
+/**
+ * The g6-roles-drift check's read (#3015, G6 step 5): every custom role
+ * defined in admin with its own privileges. It returns role names, resources
+ * and actions only, never a user or a credential, and needs `viewRole` on
+ * admin. The guard allows no other `rolesInfo`, so a wider form
+ * (`showAuthenticationRestrictions`, `showBuiltinRoles`, another database)
+ * is refused.
+ */
+export function rolesInfoRead(): CommandDocument {
+  return { rolesInfo: 1, showPrivileges: true };
+}
+
+interface ExactRead {
+  home: DatabaseName;
+  allowed: readonly Uint8Array[];
+}
+
+/**
+ * Reads on target or admin held to exact commands, matched byte for byte
+ * like the server-database reads, each on one database.
+ */
+const EXACT_READS: ReadonlyMap<string, ExactRead> = new Map<string, ExactRead>([
+  ["rolesInfo", { home: "admin", allowed: [BSON.serialize(rolesInfoRead(), { ignoreUndefined: false })] }],
+]);
+
 /** The encoded form of the only command allowed on a listed database. */
 const LISTED_DATABASE_READS: readonly Uint8Array[] = [BSON.serialize(listCollectionsRead(), { ignoreUndefined: false })];
 
@@ -302,6 +330,10 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
   if (READ_COMMANDS.has(name)) {
     const readHome = READ_COMMAND_HOMES.get(name);
     if (readHome !== undefined && database !== readHome) return forbidden(name, `runs only on the ${readHome} database`);
+    const exact = EXACT_READS.get(name);
+    if (exact !== undefined && (database !== exact.home || !isExactRead(doc, exact.allowed))) {
+      return forbidden(name, `only the fixed g6-roles-drift read may run, on the ${exact.home} database`);
+    }
     if (name === "aggregate" && pipelineWrites(doc.pipeline)) {
       return forbidden(name, "a pipeline with $out or $merge is a write");
     }

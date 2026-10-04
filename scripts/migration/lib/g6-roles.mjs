@@ -40,14 +40,18 @@
 // ops-run grants and the plan digest. docs/migration/g6-plan.lock.json is
 // that lock for the interim map, and planLockDrift, which a test runs at
 // HEAD, turns any difference into "G6 step 5: regenerate and re-apply the
-// roles" naming the collections or grants that moved.
+// roles" naming the collections or grants that moved. planFromLock turns a
+// lock back into the plan for any database, and refuses a lock that does not
+// match the grants and rules it is read with: the ops-run g6-roles-drift check
+// compares the live roles with that plan, so the image ships this module, the
+// ops grants module and the lock, not the code contracts. That is also why
+// this module imports nothing but node builtins.
 //
 // VALUE-FREE. Errors name the rule that failed and a position, never a value
 // read from the input, so a malformed map cannot leak through an error.
 
 import { createHash } from "node:crypto";
-
-import { loadCodeContracts } from "./writer-map.mjs";
+import { readFileSync, readdirSync } from "node:fs";
 
 export const G6_PLAN_SCHEMA = "g6-roles/v1";
 export const G6_WRITER_MAP_SCHEMA = "g6-writer-map/v1";
@@ -304,6 +308,35 @@ const digestOf = (schema, database, roles) =>
     .digest("hex")
     .slice(0, 16);
 
+const CODE_CONTRACTS = new URL(
+  "../../../packages/db/contracts/code/",
+  import.meta.url,
+);
+
+/**
+ * Every committed code contract, read as writer-map.mjs's loadCodeContracts
+ * reads them (a test pins the two equal). Read here rather than imported, so
+ * this module does not pull the census engine into the ops-run image.
+ */
+function loadCodeContracts(dir = CODE_CONTRACTS) {
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+}
+
+/** The interim map over `names`: writers api and worker for each. */
+function interimWriterMap(names) {
+  return deepFreeze({
+    schema: G6_WRITER_MAP_SCHEMA,
+    basis: "reachable-from-code-refs",
+    collections: Object.fromEntries(
+      [...new Set(names)]
+        .sort()
+        .map((name) => [name, { writers: ["api", "worker"], readers: [] }]),
+    ),
+  });
+}
+
 /**
  * The interim writer map: every committed code contract, written by the API and
  * the worker. The basis label says what it is, as the census writer map does.
@@ -322,21 +355,16 @@ export function writerMapFromContracts(contracts = loadCodeContracts()) {
       "every code contract must name its collection in namespace.collection",
     );
   }
-  return deepFreeze({
-    schema: G6_WRITER_MAP_SCHEMA,
-    basis: "reachable-from-code-refs",
-    collections: Object.fromEntries(
-      [...new Set(names)]
-        .sort()
-        .map((name) => [name, { writers: ["api", "worker"], readers: [] }]),
-    ),
-  });
+  return interimWriterMap(names);
 }
 
 /**
  * The role plan for one database: deep-frozen, sorted and digested.
  * `opsGrants` (from opsRunGrants in lib/g6-ops-grants.mjs) adds collection
  * privileges to gogocash_ops_rw, as a union with any ops entries of the map.
+ *
+ * @param {unknown} writerMap
+ * @param {{ database?: unknown, opsGrants?: readonly unknown[] }} [options]
  */
 export function buildRolePlan(writerMap, { database, opsGrants = [] } = {}) {
   assertDatabase(database);
@@ -408,6 +436,9 @@ export const lockCommand = (database) =>
  * is for, the plan schema and digest, the writer map's collection names and
  * the ops grants, each sorted, deep-frozen. Throws whatever buildRolePlan
  * throws for the same input.
+ *
+ * @param {unknown} writerMap
+ * @param {{ database?: unknown, opsGrants?: readonly unknown[] }} [options]
  */
 export function buildPlanLock(writerMap, { database, opsGrants = [] } = {}) {
   const plan = buildRolePlan(writerMap, { database, opsGrants });
@@ -552,6 +583,34 @@ export function planLockDrift(committed, current) {
   }
   if (reasons.length === 0) return null;
   return `${G6_LOCK_STEP5}: ${reasons.join("; ")}. Regenerate the lock with \`${lockCommand(current.database)}\`, commit it, and re-apply the roles as docs/migration/g6-identities.md (G6 step 5) says.`;
+}
+
+/**
+ * The g6-roles/v1 plan for `database` from a lock: the lock's collections as
+ * the interim map, plus `opsGrants`. It first rebuilds the lock for the lock's
+ * own database and requires it to equal `lock`, so a lock that the given
+ * grants and these role rules do not reproduce (an image built from a commit
+ * whose lock test failed, or a lock edited by hand) is refused with
+ * G6_LOCK_STALE instead of being judged against. Throws G6_LOCK_INVALID for a
+ * lock assertPlanLock refuses, and what buildRolePlan throws for `database`.
+ *
+ * @param {unknown} lock
+ * @param {{ database?: unknown, opsGrants?: readonly unknown[] }} [options]
+ */
+export function planFromLock(lock, { database, opsGrants = [] } = {}) {
+  assertPlanLock(lock);
+  const writerMap = interimWriterMap(lock.collections);
+  const rebuilt = buildPlanLock(writerMap, {
+    database: lock.database,
+    opsGrants,
+  });
+  if (planLockDrift(lock, rebuilt) !== null) {
+    throw new G6RoleError(
+      "G6_LOCK_STALE",
+      `${G6_LOCK_STEP5}: the lock does not match the ops-run grants and the role rules it is read with`,
+    );
+  }
+  return buildRolePlan(writerMap, { database, opsGrants });
 }
 
 /**

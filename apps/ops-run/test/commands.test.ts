@@ -8,6 +8,7 @@ import {
   classifyCommand,
   createCommandGuard,
   oplogStorageRead,
+  rolesInfoRead,
 } from "../src/commands.ts";
 import type { CommandDocument, DatabaseName, OpsDb } from "../src/types.ts";
 
@@ -18,7 +19,8 @@ const READS: Array<[DatabaseName, CommandDocument]> = [
   ["target", { aggregate: "users", pipeline: [{ $match: {} }, { $count: "n" }], cursor: {} }],
   ["target", { find: "users", filter: {}, projection: { _id: 1 }, limit: 1 }],
   ["admin", { usersInfo: 1 }],
-  ["admin", { rolesInfo: 1 }],
+  // The one rolesInfo the guard allows (g6-roles-drift.test.ts pins the refusals).
+  ["admin", rolesInfoRead()],
   ["admin", { getClusterParameter: "changeStreamOptions" }],
   ["admin", { getParameter: 1, featureCompatibilityVersion: 1 }],
   ["admin", { serverStatus: 1 }],

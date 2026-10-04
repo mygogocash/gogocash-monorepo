@@ -163,6 +163,7 @@ export const OPS_RUN_DML_ACTIONS = Object.freeze(["find", "update"]);
  */
 export const OPS_RUN_STEP_CLASSES = Object.freeze({
   "backfill-gototrack-detection-retention": "dml",
+  "g6-roles-drift": "check",
   "images-coverage": "check",
   "images-off": "ddl",
   "images-on": "ddl",
