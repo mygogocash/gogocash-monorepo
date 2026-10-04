@@ -203,8 +203,11 @@ if (BASE_URL === undefined || BASE_URL === "") {
         refused = true;
       });
       await waitFor(() => refused, "another session is still refused");
+      // Attached before close(), which rejects acquire() while it runs: an
+      // unhandled rejection would fail the test.
+      const closed = assert.rejects(acquiring, (error: unknown) => error instanceof WriterLockError && error.code === "writer-lock-closed");
       await other.close();
-      await assert.rejects(acquiring, (error: unknown) => error instanceof WriterLockError && error.code === "writer-lock-closed");
+      await closed;
     } finally {
       await Promise.allSettled([writer.close(), other.close(), pool.end()]);
       await database.drop();

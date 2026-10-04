@@ -229,8 +229,11 @@ test("the backoff doubles from the first wait up to its cap", async () => {
   const lock = createWriterLock(async () => server.open(), { ...FAST, initialBackoffMs: 2, maxBackoffMs: 8 });
   const acquiring = lock.acquire((attempt, nextInMs) => waits.push([attempt, nextInMs]));
   await waitFor(() => waits.length >= 6, "six refused attempts");
+  // The handler is attached before close(): close() rejects acquire() while
+  // it runs, and an unhandled rejection fails the test.
+  const closed = assert.rejects(acquiring, isLockError("writer-lock-closed"));
   await lock.close();
-  await assert.rejects(acquiring, isLockError("writer-lock-closed"));
+  await closed;
   assert.deepEqual(waits.slice(0, 6), [
     [1, 2],
     [2, 4],
@@ -251,8 +254,11 @@ test("close() while waiting ends the wait (writer-lock-closed) and the waiting s
     waited = true;
   });
   await waitFor(() => waited, "one refused attempt");
+  // The handler is attached before close(): close() rejects acquire() while
+  // it runs, and an unhandled rejection fails the test.
+  const closed = assert.rejects(acquiring, isLockError("writer-lock-closed"));
   await lock.close();
-  await assert.rejects(acquiring, isLockError("writer-lock-closed"));
+  await closed;
   assert.equal(waiting!.isEnded, true);
   assert.equal(lock.held, false);
 });
@@ -645,9 +651,10 @@ test("a session from open() is closed when close() ran while it was opening", as
     FAST,
   );
   const acquiring = lock.acquire();
+  const closed = assert.rejects(acquiring, isLockError("writer-lock-closed"));
   await lock.close();
   release(session);
-  await assert.rejects(acquiring, isLockError("writer-lock-closed"));
+  await closed;
   assert.equal(session.isEnded, true);
   assert.equal(server.holder, null);
 });
