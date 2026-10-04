@@ -3,10 +3,11 @@
 // the last committed resume token and the start bounds, plus the control
 // columns (start mode, halt kind, the Route C stale mark, the last
 // clear-halt and the writer epoch), and the idempotent DDL that creates them
-// (./sync-schema.sql, then ./control-schema.sql). The applier advances the
-// token inside each group's transaction and the writer lock claims the epoch
-// (./writer-lock.ts); this store only initialises, reads, marks and clears
-// the state, and a `run` mark carries the epoch as a fence.
+// (./sync-schema.sql, then ./control-schema.sql), run only when one of its
+// objects is missing, so a role without CREATE can init. The applier
+// advances the token inside each group's transaction and the writer lock
+// claims the epoch (./writer-lock.ts); this store only initialises, reads,
+// marks and clears the state, and a `run` mark carries the epoch as a fence.
 //
 // Reasons and operator names are value-free. The stored token embeds
 // document ids, so it is never printed.
@@ -17,7 +18,7 @@ import {
   compareTs,
   type OplogTs,
 } from "../../../../packages/data-model/src/archive/oplog.ts";
-import type { SqlClient, SqlParam } from "../sql/client.ts";
+import type { SqlClient, SqlParam, SqlQueryable } from "../sql/client.ts";
 
 export type BridgeState = "STREAMING" | "HALTED" | "RESEED_REQUIRED";
 
@@ -201,15 +202,84 @@ function statements(text: string): string[] {
     .filter((statement) => statement !== "");
 }
 
+/** What applySyncSchema did: ran the DDL, or found every object it creates and ran none. */
+export type SchemaOutcome = "applied" | "present";
+
+/** The object one DDL statement creates when it is missing: a schema, a table or a column. */
+interface SchemaObject {
+  readonly schema: string;
+  readonly table: string | null;
+  readonly column: string | null;
+}
+
+const IDENT = "([a-z_][a-z0-9_]*)";
+const CREATE_SCHEMA = new RegExp(`^CREATE SCHEMA IF NOT EXISTS ${IDENT}$`);
+const CREATE_TABLE = new RegExp(`^CREATE TABLE IF NOT EXISTS ${IDENT}\\.${IDENT} \\(`);
+const ADD_COLUMN = new RegExp(`^ALTER TABLE ${IDENT}\\.${IDENT} ADD COLUMN IF NOT EXISTS ${IDENT} `);
+
+/** The object `statement` creates, or null for a statement of another shape, whose effect cannot be checked. */
+function objectOf(statement: string): SchemaObject | null {
+  const schema = CREATE_SCHEMA.exec(statement);
+  if (schema !== null) return { schema: schema[1]!, table: null, column: null };
+  const table = CREATE_TABLE.exec(statement);
+  if (table !== null) return { schema: table[1]!, table: table[2]!, column: null };
+  const column = ADD_COLUMN.exec(statement);
+  if (column !== null) return { schema: column[1]!, table: column[2]!, column: column[3]! };
+  return null;
+}
+
+const objectKey = (schema: string, table: string | null, column: string | null) =>
+  JSON.stringify([schema, table, column]);
+
+/**
+ * True when every statement is a CREATE SCHEMA, CREATE TABLE or ADD COLUMN
+ * ... IF NOT EXISTS whose object already exists, so applying the DDL would
+ * change nothing. A table counts as present under any relation kind and a
+ * column under any type, as IF NOT EXISTS itself decides. One read of
+ * pg_catalog, which PUBLIC may read, so it needs no grant.
+ */
+async function schemaPresent(sql: SqlQueryable, ddl: readonly string[]): Promise<boolean> {
+  const objects = ddl.map(objectOf);
+  if (objects.some((object) => object === null)) return false;
+  const wanted = objects as SchemaObject[];
+  const schemas = [...new Set(wanted.map((object) => object.schema))];
+  const tables = [...new Set(wanted.flatMap((object) => (object.table === null ? [] : [object.table])))];
+  const { rows } = await sql.query<{ schema_name: string; table_name: string | null; column_name: string | null }>(
+    `SELECT n.nspname::text AS schema_name, c.relname::text AS table_name, a.attname::text AS column_name
+     FROM pg_catalog.pg_namespace n
+     LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = ANY($2::text[])
+     LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+     WHERE n.nspname = ANY($1::text[])`,
+    [schemas, tables],
+  );
+  const found = new Set<string>();
+  for (const row of rows) {
+    found.add(objectKey(row.schema_name, null, null));
+    if (row.table_name === null) continue;
+    found.add(objectKey(row.schema_name, row.table_name, null));
+    if (row.column_name !== null) found.add(objectKey(row.schema_name, row.table_name, row.column_name));
+  }
+  return wanted.every((object) => found.has(objectKey(object.schema, object.table, object.column)));
+}
+
 /**
  * Creates the sync and raw schemas and tables, then the control columns, that
- * do not exist yet, in one transaction; safe to repeat.
+ * do not exist yet, in one transaction; safe to repeat. When every one of
+ * them exists it runs no DDL and returns "present", so `init` as a role that
+ * may not create in those schemas, or own their tables (the least-privilege
+ * bridge_rw, test/support/bridge-rw-grants.sql), records its bounds on a
+ * schema the owner created. With any object missing it runs the whole DDL
+ * and returns "applied"; for such a role that fails with SQLSTATE 42501,
+ * because Postgres checks the CREATE privilege or the table's ownership
+ * before it looks for an existing object, and the transaction rolls back.
  */
-export async function applySyncSchema(sql: SqlClient): Promise<void> {
+export async function applySyncSchema(sql: SqlClient): Promise<SchemaOutcome> {
   const ddl = SCHEMA_FILES.flatMap((file) => statements(readFileSync(file, "utf8")));
+  if (await schemaPresent(sql, ddl)) return "present";
   await sql.transaction(async (tx) => {
     for (const statement of ddl) await tx.query(statement);
   });
+  return "applied";
 }
 
 const STATES: readonly string[] = ["STREAMING", "HALTED", "RESEED_REQUIRED"];

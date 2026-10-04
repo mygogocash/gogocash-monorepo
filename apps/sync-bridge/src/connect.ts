@@ -12,8 +12,10 @@
  * acquires it, and close() ends that session, which releases the lock.
  *
  * `init` applies the bridge's own schema (CREATE ... IF NOT EXISTS, then the
- * control columns) before the store is read; `run` and `clear-halt` never run
- * DDL.
+ * control columns) before the store is read, and only when one of its
+ * objects is missing: on a schema the owner created in full it runs no DDL,
+ * so the least-privilege bridge_rw can record the bounds. `run` and
+ * `clear-halt` never run DDL.
  *
  * It also holds the clear-halt probe (`probeHalt`), because the probe is the
  * one place that composes the stream, the grouper and the applier outside the

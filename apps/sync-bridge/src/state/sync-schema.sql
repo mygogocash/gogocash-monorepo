@@ -1,6 +1,14 @@
 -- The sync bridge's own state (#3020 S2; plan sections 7, 7.1 and 7.4).
--- Idempotent: every statement creates only what is missing, so the bridge
--- runs it at every start. The "sync" schema is shared with the generated D1
+-- Idempotent: every statement creates only what is missing. Only `init`
+-- applies it, then control-schema.sql, in one transaction, and only when one
+-- of their schemas, tables or columns is missing (store.ts applySyncSchema);
+-- `run` and `clear-halt` never do. The schema owner applies both files, so
+-- the least-privilege bridge_rw role, which may not create here (Postgres
+-- checks that before IF NOT EXISTS), runs `init` on a complete schema and
+-- runs no DDL (README "Least privilege"). Each statement is a CREATE SCHEMA
+-- IF NOT EXISTS or a CREATE TABLE IF NOT EXISTS <schema>.<table> (, the
+-- shapes that check reads; a statement of any other shape makes `init` apply
+-- the whole DDL every time. The "sync" schema is shared with the generated D1
 -- draft (packages/db/ddl/draft/sync.sql, sync.money_conversion_anomalies),
 -- which this file never creates or alters. Statements end with a semicolon at
 -- the end of a line; store.ts splits on that.

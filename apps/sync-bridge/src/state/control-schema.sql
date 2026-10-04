@@ -1,9 +1,13 @@
 -- The bridge's control columns (#3020 S4; plan sections 6.1, 7, 7.3 and 7.5),
--- applied after sync-schema.sql by applySyncSchema. Only ALTER TABLE ... ADD
--- COLUMN IF NOT EXISTS, so a repeat changes nothing (a skipped column skips
--- its CHECK too) and a row written before these columns existed is read with
--- the defaults. Statements end with a semicolon at the end of a line;
--- store.ts splits on that. No table is created here.
+-- applied after sync-schema.sql by applySyncSchema, which applies both only
+-- when one of their objects, a column here included, is missing. Only ALTER
+-- TABLE <schema>.<table> ADD COLUMN IF NOT EXISTS <column>, the shape that
+-- check reads, so a repeat changes nothing (a skipped column skips its CHECK
+-- too) and a row written before these columns existed is read with the
+-- defaults. ALTER TABLE needs the table's owner: a new column here is
+-- applied by the schema owner before bridge_rw's next `init`. Statements end
+-- with a semicolon at the end of a line; store.ts splits on that. No table is
+-- created here.
 
 -- How init derived the start: the archive's oplog bounds, or the archive
 -- key's time minus 10 minutes for an archive whose oplog is empty (plan §6.1).

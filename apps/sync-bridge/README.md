@@ -35,10 +35,11 @@ read -rs SYNC_BRIDGE_PG_URL && export SYNC_BRIDGE_PG_URL
 read -rs SYNC_BRIDGE_PAGE_URL && export SYNC_BRIDGE_PAGE_URL
 read -rs SYNC_BRIDGE_DEADMAN_URL && export SYNC_BRIDGE_DEADMAN_URL
 
-# Once per seeding archive: create the bridge's schema and record the start
-# and T0 from the archive's archive-meta/v1 file (packages/data-model
-# bin/archive-meta.ts). Add --archive-key only when the archive's oplog is
-# empty (the fallback below).
+# Once per seeding archive: record the start and T0 from the archive's
+# archive-meta/v1 file (packages/data-model bin/archive-meta.ts), creating the
+# bridge's schema only if part of it is missing. As bridge_rw, the schema
+# owner applies the schema first (see Least privilege below). Add
+# --archive-key only when the archive's oplog is empty (the fallback below).
 node bin/sync-bridge.ts init --archive-meta <path to archive-meta.json> [--archive-key <final object key>]
 
 # Then, and after every restart: resume from the stored token, or start at
@@ -61,7 +62,7 @@ unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_
 
 | Command | What it does |
 | ------- | ------------ |
-| `init --archive-meta <path> [--archive-key <key>]` | Reads the file and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns), refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0. The key is never printed. |
+| `init --archive-meta <path> [--archive-key <key>]` | Reads the file and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns) only if one of its schemas, tables or columns is missing, and otherwise runs no DDL, so `bridge_rw` can init on the schema the owner created ([Least privilege](#least-privilege)). Then it refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0. The key is never printed. |
 | `run` | Never runs DDL. Takes the writer lock before it reads anything, waiting while another process holds it or its connection fails, and takes it again in process after losing it ([Single writer](#single-writer)). Refuses an uninitialised, `RESEED_REQUIRED` or `HALTED` store without opening a stream or paging. Otherwise it runs the pre-open checks, opens the stream at the stored token or the archive start, and applies every closed group in stream order. A transaction group whose max clusterTime is ≤ T0 is skipped whole (§6.1). |
 | `clear-halt --reason <code> --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` store to `STREAMING` once a read-only check and a rolled-back probe show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Never runs DDL, and never clears `RESEED_REQUIRED`. See [Clearing a halt](#clearing-a-halt). |
 | `bin/export-evidence.ts --environment <env> --out <dir>` | A separate, read-only command: writes the two evidence files of [Evidence exports](#evidence-exports). |
@@ -99,8 +100,8 @@ for the writer lock (a new one each time it takes the lock again).
 | 0    | `init` recorded the bounds; the stream ended (every closed group was applied; a group still open was not committed and replays on the next run); or `clear-halt` cleared the halt. |
 | 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, `init` on an already-initialised store (`already-initialised`), or a `clear-halt` refusal: `not-halted` (the store is `STREAMING`), `reason-mismatch` (the stored code is not `--reason`), `halt-changed` (the store left `HALTED` with that code during the check), `ledger-draft` (the planned draft would be rejected), `confirmation-required` (a production clear without `--confirm-plan-digest`; the plan and its digest were printed) or `plan-digest-mismatch` (the confirmed digest is not the live plan's). Nothing was written; most are refused before connecting. |
 | 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start or resume point unrecoverable and marked it (no stream was opened), the stream or the `clear-halt` probe failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Each mark also sets the Route C stale mark. Re-seed from a fresh archive (plan §7.3). |
-| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect, or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
-| 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` adds the column to an initialised store and then refuses it without writing a row. |
+| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect (for `init` as `bridge_rw`, also a part of the bridge's schema it may not create: SQLSTATE 42501, [Least privilege](#least-privilege)), or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
+| 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` as the schema owner adds the column to an initialised store and then refuses it without writing a row (as `bridge_rw` it exits 4: the owner applies the column, [Least privilege](#least-privilege)). |
 | 6    | `run` cannot be the single writer and no wait fixes it ([Single writer](#single-writer)): the granted lock, or the session's owner marker, does not show on the bridge's own session (`writer-lock-unconfirmed`, a connection pooler), or a `HALTED` or `RESEED_REQUIRED` mark was refused by the writer epoch (`writer-epoch-fenced`) after the dead-man had already been stopped for it. It marked and paged nothing. A lost lock (`writer-lock-lost`) and a group refused by a fence (`writer-epoch-fenced`, `checkpoint-fenced`) are not exits: `run` takes the lock again in process. |
 | 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else. |
 
@@ -248,9 +249,10 @@ all checks, and again in the checkpoint `UPDATE`
 (`AND writer_epoch = $epoch`). Otherwise the group fails with
 `writer-epoch-fenced` and its transaction rolls back. A `run` mark (`HALTED`,
 `RESEED_REQUIRED`) carries the epoch too and is refused for a superseded one.
-`run` never runs DDL: on a store initialised before this column, run `init`
-once (it adds the column, then refuses the initialised store without writing
-a row); until then `run` exits 5.
+`run` never runs DDL: on a store initialised before this column, the schema
+owner applies `src/state/control-schema.sql`, or runs `init` once as the owner
+(it adds the column, then refuses the initialised store without writing a
+row); until then `run` exits 5.
 
 **3. The checkpoint fence.** A group also commits only on top of the
 checkpoint this process last saw: the one it resumed from, then the one its
@@ -561,6 +563,73 @@ so the tracker finds no metrics rather than a stale zero.
 Files are written in full to a temporary name and renamed into place, with
 mode 600. They hold names and counts only.
 
+## Least privilege
+
+The bridge's Postgres role, `bridge_rw` (`packages/db/roles/roles.sql`), owns
+nothing and needs only the grants in
+[`test/support/bridge-rw-grants.sql`](test/support/bridge-rw-grants.sql)
+(#3020). That file is the list for #3026 to carry into the role manifest at
+D1 final; until then the manifest gives `bridge_rw` only `domain_usage` and
+no table grant (runbook section 9).
+
+- **The schema owner applies the DDL.** `src/state/sync-schema.sql` and then
+  `src/state/control-schema.sql` create the `sync` and `raw` schemas, the
+  bridge's tables and its control columns. Postgres checks the CREATE
+  privilege on the database or schema, or the table's ownership, before it
+  looks at `IF NOT EXISTS`, so every one of those statements fails for
+  `bridge_rw` with SQLSTATE 42501 even when its object exists (the suite below
+  shows it statement by statement). The owner (the D1 final migrator) applies
+  both files, in one transaction, with the D1 DDL, and then the grants.
+- **`init` only records the bounds.** It reads `pg_catalog`, which PUBLIC may
+  read, for every schema, table and column the two files create. When all
+  exist it runs no DDL and only inserts the checkpoint row. When one is
+  missing it runs the whole DDL in one transaction: as the owner that creates
+  what is missing, as before; as `bridge_rw` it fails with 42501, rolls back,
+  writes nothing and exits 4 (`could not connect or prepare the targets
+  (SqlError)`), and the owner applies the files first. So a new control
+  column reaches a live store through the owner before the next deploy.
+- **What the grants are.** USAGE on `sync` and `raw`, and on the domain
+  schemas, which in production come through `domain_usage` (the manifest
+  grants nothing on `sync` or `raw` yet). On the bridge's tables, only what
+  its statements need: `sync.checkpoint` SELECT, INSERT and UPDATE (never
+  DELETE); `sync.checkpoint_history` SELECT and INSERT (append-only);
+  `raw.docs` SELECT, INSERT, UPDATE and DELETE; `sync.delete_log` and
+  `sync.image_rebuilds` INSERT only; `sync.unmapped_events` SELECT and
+  INSERT; `sync.stream_counts` and `sync.money_conversion_anomalies` SELECT,
+  INSERT and UPDATE; USAGE on the two serial sequences; EXECUTE on
+  `pg_current_wal_insert_lsn()`. On each Mongo-owned typed table,
+  column-level SELECT, INSERT and UPDATE on every column except
+  `_migrated_at` and `_row_hash` (the loader's and the compare's), and
+  DELETE; a child table, which is replaced and never upserted, gets no
+  UPDATE. No TRUNCATE, REFERENCES, TRIGGER, grant option or ownership. The
+  file's header lists what the role relies on through PUBLIC (CONNECT, the
+  other built-in functions, catalog reads) and what it does not cover (the
+  reverse mirror's tables, #3016). Its two typed tables are examples: #3026
+  generates the column lists per table from the D1 contracts and
+  `sync.ownership`.
+- **The proof.** `test/support/least-privilege-suite.ts` has the owner create
+  the schema, the D1 money register and two contracted tables, grants a role
+  exactly the fixture, and runs as that role, through `main()` and the real
+  `connectPorts` composition: `init`, `run` (typed upserts and child rows, a
+  money anomaly, a rebuilt post-image, an unmapped event, deletes, a
+  duplicate group and a halt), `clear-halt` with its rolled-back probe, `run`
+  again and `export-evidence`. A grant the run needs and the fixture lacks
+  fails it with 42501; one case removes a grant to show that, and others show
+  the role refused DDL, history rewrites and columns outside its grants.
+  `test/least-privilege.test.ts` runs the suite on PGlite and checks the
+  fixture itself: plain GRANTs to `bridge_rw` only, every table and sequence
+  `sync-schema.sql` creates, and each typed table column by column as the D1
+  emitter writes it. `test/pg/least-privilege.pg.test.ts` runs the suite on
+  Postgres 17 with the bridge connecting as the role itself.
+- **A PGlite gap.** PGlite 0.3.16 lets no non-superuser read `pg_database`,
+  which the writer lock's confirmation reads and every PostgreSQL 17 server
+  lets PUBLIC read, so on PGlite the lock's own statements run as the
+  superuser. The pg tier runs them as the role.
+- **UNVERIFIED on PlanetScale:** whether its default role may grant EXECUTE
+  on a `pg_catalog` function. The suite revokes `pg_current_wal_insert_lsn()`
+  from PUBLIC first, so the fixture's grant is what lets the applier read the
+  WAL position.
+
 ## Value safety
 
 Logs and errors carry codes, namespaces, counts, operator names and archive
@@ -582,7 +651,8 @@ Four tiers. Only the first runs in `ci.yml` and pre-push.
 
 ```bash
 # Unit: config guards, exit codes and fakes; the applier on in-process PGlite;
-# the single-writer suite through main() on PGlite with an in-memory lock table.
+# the single-writer suite through main() on PGlite with an in-memory lock table;
+# the least-privilege suite as a role holding only the grants fixture.
 npm run test -w @gogocash/sync-bridge
 npm run typecheck -w @gogocash/sync-bridge
 
@@ -600,7 +670,9 @@ SYNC_BRIDGE_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConn
   SYNC_BRIDGE_TEST_MONGO_INITIATE=1 SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 
 # Postgres engine: against a disposable Postgres 17, including the
-# single-writer suite with the bridge's own lock session and two real sessions.
+# single-writer suite with the bridge's own lock session and two real sessions,
+# and the least-privilege suite as a LOGIN role holding only the grants fixture
+# (the URL's user must be able to create databases and roles).
 SYNC_BRIDGE_TEST_PG_URL='postgres://postgres@127.0.0.1:5432/postgres' \
   SYNC_BRIDGE_REQUIRE_PG=1 npm run test:pg -w @gogocash/sync-bridge
 
@@ -907,6 +979,9 @@ single-writer guarantee they used to wait for is in place
   option.
 - A procedure that resolves unmapped events: every row of
   `sync.unmapped_events` counts as unresolved.
+- `bridge_rw`'s table grants in the role manifest and their apply on a real
+  database: #3026 at D1 final, from
+  [`test/support/bridge-rw-grants.sql`](test/support/bridge-rw-grants.sql).
 - Every Railway or real-database step: the service, its credentials, the
   paging route and dead-man check, the `changeStreamPreAndPostImages` collMod
   (through ops-run, #3042) and any real data.
