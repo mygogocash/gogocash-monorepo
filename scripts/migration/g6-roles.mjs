@@ -18,27 +18,33 @@
  * cluster (the ops-run DDL commands belong to the separate gogocash_ops_ddl
  * role). It is dependency-free and makes no network or database call.
  *
- * WHAT IT WRITES. To stdout, the role plan (`g6-roles/v1`) or the mongosh
- * script; to stderr, one line with the role count, the collection count, the
- * ops-run grant count and the digest. Role definitions only: never a login
- * identity, a credential or a connection string. Rules are in
+ * WHAT IT WRITES. To stdout, the role plan (`g6-roles/v1`), the mongosh
+ * script, or the plan lock (`g6-plan-lock/v1`: the collection names, the
+ * ops-run grants and the plan digest, committed as
+ * docs/migration/g6-plan.lock.json for G6 step 5); to stderr, one line with
+ * the counts and the digest. Role definitions only: never a login identity, a
+ * credential or a connection string. Rules are in
  * scripts/migration/lib/g6-roles.mjs and scripts/migration/lib/g6-ops-grants.mjs.
  *
  * USAGE.
  *   node scripts/migration/g6-roles.mjs --database <name> [--writer-map <file>] [--format plan|mongosh]
+ *   node scripts/migration/g6-roles.mjs --database <name> --format lock
  *   node scripts/migration/g6-roles.mjs --database gogocash > g6-plan.json
  *   node scripts/migration/g6-roles.mjs --database gogocash --format mongosh > g6-roles.js
+ *   node scripts/migration/g6-roles.mjs --database gogocash --format lock > docs/migration/g6-plan.lock.json
  *
  * Errors name the rule that failed and never echo an argument or the content
  * of the map or a manifest. Exit 0 done, 1 invalid input (an unreadable or
  * malformed map or ops-run manifest, or a database or map that breaks a rule),
- * 2 a usage error.
+ * 2 a usage error (`--format lock` with `--writer-map` included: the lock
+ * covers the committed contracts only, so CI can regenerate it).
  */
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
   G6RoleError,
+  buildPlanLock,
   buildRolePlan,
   renderMongoshScript,
   writerMapFromContracts,
@@ -47,6 +53,7 @@ import { opsRunGrants } from "./lib/g6-ops-grants.mjs";
 
 const USAGE = `Usage:
   node scripts/migration/g6-roles.mjs --database <name> [--writer-map <file>] [--format plan|mongosh]
+  node scripts/migration/g6-roles.mjs --database <name> --format lock
 
   --database <name>    the application database the roles cover (required;
                        not admin, local or config)
@@ -54,13 +61,17 @@ const USAGE = `Usage:
                        from packages/db/contracts/code)
   --format plan        print the role plan as JSON (default)
   --format mongosh     print a mongosh script that creates or updates the roles
+  --format lock        print the plan lock (g6-plan-lock/v1) of the interim
+                       map: collection names, ops-run grants and the plan
+                       digest, as committed in docs/migration/g6-plan.lock.json
+                       (G6 step 5); not with --writer-map
 
   With either map, gogocash_ops_rw also gets find and update on each collection
   named by the ops-run step manifests (apps/ops-run/manifests/*.json).
 `;
 
 const FLAGS = new Set(["--database", "--writer-map", "--format"]);
-const FORMATS = new Set(["plan", "mongosh"]);
+const FORMATS = new Set(["plan", "mongosh", "lock"]);
 
 class CliInputError extends Error {}
 
@@ -85,6 +96,8 @@ function parseArgs(argv) {
   }
   const format = values.get("--format") ?? "plan";
   if (!values.has("--database") || !FORMATS.has(format)) return null;
+  // The committed lock must be reproducible from the repository alone.
+  if (format === "lock" && values.has("--writer-map")) return null;
   return {
     help: false,
     database: values.get("--database"),
@@ -133,6 +146,17 @@ export async function main({
         ? writerMapFromContracts()
         : readWriterMap(readFile, args.writerMapPath);
     const opsGrants = loadOpsGrants();
+    if (args.format === "lock") {
+      const lock = buildPlanLock(writerMap, {
+        database: args.database,
+        opsGrants,
+      });
+      out(`${JSON.stringify(lock, null, 2)}\n`);
+      err(
+        `g6-roles: lock over ${lock.collections.length} collections, ${lock.ops_grants.length} ops-run grants, digest ${lock.plan_digest}`,
+      );
+      return 0;
+    }
     const plan = buildRolePlan(writerMap, {
       database: args.database,
       opsGrants,

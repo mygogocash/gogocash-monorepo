@@ -1196,6 +1196,9 @@ test('the ops-run rs0 tier and image smoke run in their own lean, secret-free De
       'scripts/check-hidden-code.mjs',
       'scripts/migration/install-closure.mjs',
       'scripts/migration/lib/install-closure.mjs',
+      'scripts/migration/lib/g6-roles.mjs',
+      'scripts/migration/lib/g6-ops-grants.mjs',
+      'docs/migration/g6-plan.lock.json',
       OPS_RUN_RS0,
       'package-lock.json',
       '.npmrc',
@@ -2796,20 +2799,26 @@ test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#30
   assert.doesNotMatch(read(CI), /test:g6-rs0/);
 });
 
-test('the G6 ops-run coverage pin re-runs when ops-run steps, the command guard, manifests or the G6 runbook change (#3015)', () => {
+test('the G6 ops-run coverage pin re-runs when ops-run steps, the command guard, manifests, the G6 runbook or the G6 plan lock change (#3015)', () => {
   // The G6 ops-role pin in test:migration-scripts reads the ops-run step
   // registry, the command guard (apps/ops-run/src) and the step manifests
   // (apps/ops-run/manifests), so a PR that only adds an ops-run step that
   // writes a new collection must still run it, in CI and in pre-push. Its
   // runbook pins read docs/migration/g6-identities.md, so a runbook-only edit
-  // must run them too.
+  // must run them too, and the G6 step 5 lock test regenerates
+  // docs/migration/g6-plan.lock.json, so a lock-only edit must run it.
   const ci = read(CI);
   assert.match(jobBlock(ci, 'delivery'), /- run: npm run test:migration-scripts/);
   const filters = stripComments(ci);
   const deliveryAt = filters.indexOf('\n            delivery:');
   assert.notEqual(deliveryAt, -1, 'missing delivery path filter');
   const deliveryFilter = filters.slice(deliveryAt, filters.indexOf('\n            workflows:', deliveryAt));
-  for (const path of ['apps/ops-run/src/**', 'apps/ops-run/manifests/**', 'docs/migration/g6-identities.md']) {
+  for (const path of [
+    'apps/ops-run/src/**',
+    'apps/ops-run/manifests/**',
+    'docs/migration/g6-identities.md',
+    'docs/migration/g6-plan.lock.json',
+  ]) {
     assert.match(
       deliveryFilter,
       new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
@@ -2822,6 +2831,7 @@ test('the G6 ops-run coverage pin re-runs when ops-run steps, the command guard,
     "touched '^apps/ops-run/src/' && MIGRATION_SCRIPTS=1",
     "touched '^apps/ops-run/manifests/' && MIGRATION_SCRIPTS=1",
     "touched '^docs/migration/g6-identities\\.md$' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/g6-plan\\.lock\\.json$' && MIGRATION_SCRIPTS=1",
   ]) {
     assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
   }
@@ -4682,6 +4692,11 @@ test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
   // ledger-draft.test.ts validates its output with the #3043 checker, so a
   // change to the checker alone must still run these tests.
   assert.match(filter[1], /- 'scripts\/check-migration-ledger\.mjs'/);
+  // The g6-roles-drift check (#3015) imports the G6 generator, the ops grants
+  // and the plan lock, so a change to any of them alone must run it.
+  assert.match(filter[1], /- 'scripts\/migration\/lib\/g6-roles\.mjs'/);
+  assert.match(filter[1], /- 'scripts\/migration\/lib\/g6-ops-grants\.mjs'/);
+  assert.match(filter[1], /- 'docs\/migration\/g6-plan\.lock\.json'/);
 
   const job = jobBlock(ci, 'ops-run');
   assert.match(
@@ -4701,6 +4716,9 @@ test('ci.yml, pre-push and knip gate the ops-run workspace (#3042)', () => {
   assert.match(hook, /^OPS_RUN=0$/m);
   assert.match(hook, /touched '\^apps\/ops-run\/' && OPS_RUN=1/);
   assert.match(hook, /touched '\^scripts\/check-migration-ledger\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^scripts\/migration\/lib\/g6-roles\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^scripts\/migration\/lib\/g6-ops-grants\\\.mjs\$' && OPS_RUN=1/);
+  assert.match(hook, /touched '\^docs\/migration\/g6-plan\\\.lock\\\.json\$' && OPS_RUN=1/);
   assert.match(hook, /touched '\^packages\/tsconfig\/' && OPS_RUN=1/);
   assert.match(hook, /touched "\$ROOT_CONFIG" && OPS_RUN=1/);
   assert.match(hook, /npm run typecheck -w @gogocash\/ops-run/);

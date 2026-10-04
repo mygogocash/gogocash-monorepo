@@ -34,6 +34,7 @@ step's `--apply` exits 2 before that, until a
 | `images-coverage`          | **A read-only check, with no apply** (#3012). It proves `changeStreamPreAndPostImages.enabled: true` on every regular collection in every non-system database, the plan §7 exit's zero namespaces without images; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `preimage-storage`         | **A read-only check, with no apply** (#3014). It records D4-P's collMod storage impact: pre-image totals, oplog size and maximum, filesystem headroom and each regular collection's sizes and `avgObjSize`, once before `images-on` and once with `--post-apply` after it; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `sync-barrier`             | One `insert` of a `{_id, at}` barrier document into `sync_barrier`, as the insert-only `ops_barrier` role, with `w: "majority"`; then it prints the `_id` and the insert's `operationTime` for the bridge's lag-0 wait (#3016, plan §8 step 2, §8.1 flip step 1, §9.4 T+15); see below. | No, but nothing removes a barrier: `ops_barrier` cannot |
+| `g6-roles-drift`           | **A read-only check, with no apply** (#3015, G6 step 5). One `rolesInfo` on admin compares the live custom roles with the `g6-roles/v1` plan this image generates for the target database, and reports missing and extra privileges as counts; see below. Needs `viewRole` on admin. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 
 `oplog-retention` reads the minimum retention in effect from
 `serverStatus().oplogTruncation.oplogMinRetentionHours`, and the startup flag
@@ -352,6 +353,53 @@ waits for it.
   a value with an `@`, a `/`, a quote or anything the ledger checker's value
   rules reject.
 
+### The `g6-roles-drift` check
+
+G6 step 5 (#3015) says to regenerate and re-apply the roles whenever a deploy
+adds a collection. The committed plan lock (`docs/migration/g6-plan.lock.json`)
+turns a new collection into a failing test in the PR that adds it;
+`g6-roles-drift` checks that the server caught up. It compares the custom
+roles defined in admin with the `g6-roles/v1` plan of the commit the image was
+built from, for the database `OPS_RUN_MONGO_URI` names.
+
+- **Where the plan comes from.** The image ships the lock (the interim map's
+  collection names, the ops-run grants and the plan digest),
+  `scripts/migration/lib/g6-roles.mjs` and
+  `scripts/migration/lib/g6-ops-grants.mjs`, and no code contracts. The check
+  calls the generator's `planFromLock` with the lock and the ops-run manifests
+  in `manifests/`. That first rebuilds the lock from those manifests and the
+  generator's rules and requires it to equal the shipped lock, and refuses
+  (`G6_LOCK_STALE`, exit 1, nothing read) when it does not. The lock test in
+  `npm run test:migration-scripts` proves the lock equals the code contracts
+  at every commit, so the plan is the one
+  `node scripts/migration/g6-roles.mjs --database <target>` prints at the
+  image's commit, and the report's `plan_digest` is that plan's digest.
+- **What it sends.** Exactly one command, `{rolesInfo: 1, showPrivileges: true}`
+  on admin (`rolesInfoRead()`), which the guard matches byte for byte. Any
+  other `rolesInfo` form, on admin or anywhere else, is refused before it
+  reaches the driver. The reply holds role names, resources and actions, never
+  a user or a credential.
+- **How it compares.** Per plan role and per resource and action: a privilege
+  the plan holds and the live role lacks is missing, one the live role holds
+  beyond the plan (another action, another collection, another database, the
+  cluster or `anyResource`) is extra, and an inherited role is drift, because
+  the plan's roles inherit none. PASS needs every plan role defined in admin
+  with no missing or extra privilege and no inherited role. A custom role the
+  plan does not define (`gogocash_ops_ddl`, the operator's own role) is
+  counted in `unplanned_roles` and a note, never named and never judged.
+- **What it prints.** Plan role names, plan collection names (committed code)
+  and counts: per role `present`, `missing_privileges`, `extra_privileges`,
+  `missing_collections` and `inherited_roles`. A live-only role or collection
+  is counted, never named. A FAIL adds a note to regenerate the plan for the
+  target at the image's commit and apply it as the break-glass administrator
+  ([g6-identities.md](../../docs/migration/g6-identities.md), founder steps 2
+  and 7).
+- **The credential needs `viewRole` on admin.** No G6 role holds it:
+  `gogocash_ops_rw` is refused with code 13 (the auth rs0 test proves it), and
+  the proposed `gogocash_ops_ddl` does not list it. Granting it to the
+  operator who runs this check is a G6 plan change for the founder; see open
+  decision 11.
+
 ## Usage
 
 ```bash
@@ -382,6 +430,10 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-coverage --environment preview
 # and a sample of writes. Exit 0 is PASS, 6 is FAIL; it has no --apply.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview --post-apply
+# The read-only G6 step 5 check: the custom roles in admin against this image's
+# plan for the target. Exit 0 is PASS, 6 is FAIL; it has no --apply. Needs viewRole on admin.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts g6-roles-drift --environment preview
+
 # The sync barrier, as an ops_barrier user: dry-run, then apply the digest it printed.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts sync-barrier --environment preview
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts sync-barrier --apply \
@@ -438,7 +490,11 @@ what ops-run runs: the non-dev closure of `@gogocash/ops-run` (the mongodb
 7.5.0 driver, proved exact by `scripts/migration/install-closure.mjs`), and
 `package.json`, `bin/`, `src/` and `manifests/` at `/app/apps/ops-run` (the
 WORKDIR), with `scripts/check-migration-ledger.mjs` at `/app/scripts`, where
-`src/ledger-rules.ts` imports it. No `test/`, compiler or lockfile. Every
+`src/ledger-rules.ts` imports it, and the G6 role generator, ops grants
+(`/app/scripts/migration/lib/g6-roles.mjs`, `g6-ops-grants.mjs`) and plan
+lock (`/app/docs/migration/g6-plan.lock.json`), where
+`src/steps/g6-roles-drift.ts` imports them. No `test/`, compiler, lockfile or
+code contracts. Every
 file it ships passed `scripts/check-hidden-code.mjs` in the build stage
 first.
 
@@ -490,7 +546,7 @@ first.
 | 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs including the dump parts and retention days, G4 run, environment or pre-apply dump key). Zero writes and no dump; the fresh digest is printed. |
 | 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
 | 5    | Verify failed after apply, the dump does not hold every document the apply changed, or deletions the apply armed were still pending at the bound. The target was changed; record the run in the ledger as FAIL with the printed `applied_at` (`ops-run: applied_at: <time> (record it in this run's FAIL ledger entry ...)`), or follow the `applied_at withheld` line. |
-| 6    | Check FAIL: a read-only check (`oplog-window`, `images-coverage` or `preimage-storage`) ran and a verdict or target it requires is not met. Zero writes; the reasons are printed. |
+| 6    | Check FAIL: a read-only check (`oplog-window`, `images-coverage`, `preimage-storage` or `g6-roles-drift`) ran and a verdict or target it requires is not met. Zero writes; the reasons are printed. |
 
 For `purge-identity-documents`, exit 5 has distinct reasons:
 
@@ -559,9 +615,11 @@ or a write is classified as what the server receives.
 
 - Reads, allowed in every phase: `listCollections`, `listDatabases`, `count`,
   `aggregate` (refused if any `$out` or `$merge` stage appears), `find` (only
-  with a non-empty projection), `usersInfo`, `rolesInfo`,
-  `getClusterParameter`, `getParameter`, `serverStatus`, `replSetGetStatus`,
-  `hello`, `ping`, `getCmdLineOpts`, and `dbStats` on the target only.
+  with a non-empty projection), `usersInfo`, `getClusterParameter`,
+  `getParameter`, `serverStatus`, `replSetGetStatus`, `hello`, `ping`,
+  `getCmdLineOpts`, `dbStats` on the target only, and `rolesInfo` on `admin`
+  only as `{rolesInfo: 1, showPrivileges: true}` (`rolesInfoRead()`, the
+  `g6-roles-drift` read), matched byte for byte.
 - Writes, allowed only after the digest and G4 checks pass and only until
   `apply` returns (never in `plan` or `verify`): `collMod` and `update` on the
   target database (never on `system.*`), `insert` on the target into
@@ -785,7 +843,9 @@ enforce, so it starts its own auth-enabled mongod through the G6 harness
 (`scripts/migration/test/rs0/g6-auth-harness.mjs`) and is gated like the G6
 suite: add `G6_MONGOD_BIN=<path to mongod 8.0.28>` to run it (with
 `G6_REQUIRE_MONGO=1`, a missing binary fails it); without the binary it skips,
-as it does in CI.
+as it does in CI. One `g6-roles-drift` test is gated the same way: it runs the
+check as an operator holding only `viewRole` on admin, and proves a user
+without it is refused the read with code 13.
 
 `test:rs0` runs its files one at a time (`--test-concurrency=1`): the
 `oplog-retention` and `oplog-window` suites both change server-wide retention
@@ -897,3 +957,14 @@ image.
     `images-coverage` run), and how an `ops_barrier` user's
     `OPS_RUN_MONGO_URI` reaches the service (with decision 3). `sync-barrier`
     refuses until the collection exists.
+11. **`viewRole` for the `g6-roles-drift` operator (a G6 plan change).** The
+    check's one read needs `viewRole` on admin, which no role in the
+    `g6-roles/v1` plan and not the proposed `gogocash_ops_ddl` holds. The G6
+    grants census counts `viewRole` on a whole database as a write
+    (`privilege:db-wide-write`), so a standing grant fails founder step 5 of
+    [g6-identities.md](../../docs/migration/g6-identities.md). Recommended:
+    add `viewRole` on admin to the proposed, time-boxed `gogocash_ops_ddl`,
+    which is granted for a change window and revoked before the census.
+    Alternatives: a one-action custom role under the same time-box, or the
+    break-glass administrator. Until it is decided, only the break-glass
+    administrator can run the check.
