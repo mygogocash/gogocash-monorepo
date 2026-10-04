@@ -23,10 +23,11 @@ import {
   MONGOD_CHECKS_SCRIPT,
   MongodChecksError,
   createMongodChecksScan,
+  crossCheckIndexedDocuments,
   mongodChecksPlan,
   parseMongodChecks,
 } from "../lib/mongod-checks.mjs";
-import { loadCodeUniques } from "../lib/uniqueness.mjs";
+import { createUniquenessScan, loadCodeUniques } from "../lib/uniqueness.mjs";
 import { CANARIES, FIXTURE_DB, INDEX_CANARIES, fixtureArchive, fixtureNamespaces } from "./fixtures/synthetic-archive-writer.mjs";
 import { runMongoshScript } from "./rs0/census-mongod-harness.mjs";
 
@@ -36,6 +37,7 @@ const TEMPORARY = /^census_mongod_code_(\d+)$/;
 const PLAN = JSON.stringify(mongodChecksPlan({ expectedDatabases: [FIXTURE_DB] }));
 const HMAC_IDS = /hmac:[0-9a-f]{64}/g;
 const SECRET_MESSAGE = "canary-server-message dup key: { phone: \"+66800000001\" }";
+const ID_INDEX = Object.freeze({ v: 2, key: { _id: 1 }, name: "_id_" });
 
 async function* chunks(bytes) {
   yield bytes;
@@ -66,13 +68,17 @@ const VALID = Object.freeze({
   missingIndexEntries: [],
 });
 
-/** A restored mongod holding `spaces` ({ db, collection, type, indexes, documents }), valid throughout. */
+/**
+ * A restored mongod holding `spaces` ({ db, collection, type, indexes,
+ * documents }), valid throughout. `refuseBuild` maps a code unique's name to
+ * the server code its temporary twin's build fails with.
+ */
 function modelOf(spaces) {
   const namespaces = new Map();
   for (const space of spaces) {
     namespaces.set(`${space.db}.${space.collection}`, { ...space, validate: clone(VALID), indexed: new Map() });
   }
-  return { namespaces, fail: new Map(), refuseBuild: new Set() };
+  return { namespaces, fail: new Map(), refuseBuild: new Map() };
 }
 
 /**
@@ -104,8 +110,13 @@ async function fixtureModel() {
   return model;
 }
 
-/** runCommand for the script over `model`; `model.fail` maps "command:ns" to a server code. */
-function fakeMongod(model) {
+/**
+ * runCommand for the script over `model`, whose plan holds `uniques`;
+ * `model.fail` maps "command:ns" to a server code (the fsync's ns is
+ * "admin.1"). A hint to a temporary twin counts `code:<unique>`, any other
+ * hint `live:<index>`.
+ */
+function fakeMongod(model, uniques = CODE_UNIQUES) {
   return (dbName, command) => {
     const verb = Object.keys(command)[0];
     const ns = `${dbName}.${verb === "dbHash" ? command.collections[0] : command[verb]}`;
@@ -130,7 +141,7 @@ function fakeMongod(model) {
         let n = space.documents;
         if (command.hint !== undefined) {
           const temporary = TEMPORARY.exec(command.hint);
-          const key = temporary ? `code:${CODE_UNIQUES[Number(temporary[1])].name}` : `live:${command.hint}`;
+          const key = temporary ? `code:${uniques[Number(temporary[1])].name}` : `live:${command.hint}`;
           if (model.fail.has(`hint:${ns}:${command.hint}`)) throw failure(model.fail.get(`hint:${ns}:${command.hint}`));
           n = space.indexed.get(key) ?? 0;
         }
@@ -146,7 +157,7 @@ function fakeMongod(model) {
         return { collections: 4, objects: 10, dataSize: 1000, storageSize: 4096, indexSize: 8192, totalSize: 12288, ok: 1 };
       case "createIndexes": {
         const i = Number(TEMPORARY.exec(command.indexes[0].name)[1]);
-        if (model.refuseBuild.has(CODE_UNIQUES[i].name)) throw failure(67);
+        if (model.refuseBuild.has(uniques[i].name)) throw failure(model.refuseBuild.get(uniques[i].name));
         return { ok: 1 };
       }
       case "dropIndexes":
@@ -159,6 +170,32 @@ function fakeMongod(model) {
 
 function checksLine(model, env = { CENSUS_MONGOD_PLAN: PLAN }) {
   return runMongoshScript(SCRIPT, { runCommand: fakeMongod(model), env });
+}
+
+/** Index specs as the census parses an archive's metadata (canonical EJSON). */
+const archiveSpecs = (indexes) => parseNamespaceMetadata(JSON.stringify({ indexes })).indexes;
+
+/**
+ * The `mongod` section, cross-checked, for one collection (profiles) that
+ * holds `indexes` and `documents` on both sides: scan 6 with `uniques` as
+ * the code contracts, and the script over a model of the restore with the
+ * plan of those uniques, changed by `change` first.
+ */
+function crossChecked({ uniques = [], indexes = [ID_INDEX], documents, change = () => {} }) {
+  const model = modelOf([
+    { db: FIXTURE_DB, collection: "profiles", type: "collection", indexes: clone(indexes), documents: documents.length },
+  ]);
+  change(model);
+  const plan = JSON.stringify(mongodChecksPlan({ expectedDatabases: [FIXTURE_DB], codeUniques: uniques }));
+  const line = runMongoshScript(SCRIPT, { runCommand: fakeMongod(model, uniques), env: { CENSUS_MONGOD_PLAN: plan } });
+  const checks = parseMongodChecks(line, { codeUniques: uniques, expectedDatabases: [FIXTURE_DB] });
+  const census = createCensus({
+    runKey: createRunKey(),
+    scans: [createUniquenessScan({ intended: uniques }), createMongodChecksScan(checks)],
+  });
+  census.namespace(`${FIXTURE_DB}.profiles`, { type: "collection", options: {}, indexes: archiveSpecs(indexes) });
+  for (const document of documents) census.push(`${FIXTURE_DB}.profiles`, BSON.serialize(document));
+  return crossCheckIndexedDocuments(census.finish()).sections.mongod;
 }
 
 function scratch(t) {
@@ -295,6 +332,78 @@ test("each negative control raises its own blocker, on its own namespace", async
         assert.deepEqual([validate.status, validate.invalid_documents, validate.corrupt_records], ["invalid", 2, 1]);
       },
     },
+    {
+      name: "a validate that is not valid, every count 0",
+      change: (m) => (m.namespaces.get(`${FIXTURE_DB}.usermycashbacks`).validate.valid = false),
+      blockers: { validate_invalid_documents: 1 },
+      check: (mongod) => assert.equal(row(mongod, `${FIXTURE_DB}.usermycashbacks`).validate.status, "invalid"),
+    },
+    {
+      name: "an extra index entry",
+      change: (m) => (m.namespaces.get(`${FIXTURE_DB}.usermycashbacks`).validate.extraIndexEntries = [1]),
+      blockers: { validate_invalid_documents: 1 },
+      check: (mongod) => {
+        const { validate } = row(mongod, `${FIXTURE_DB}.usermycashbacks`);
+        assert.deepEqual([validate.status, validate.extra_index_entries], ["invalid", 1]);
+      },
+    },
+    {
+      name: "a missing index entry",
+      change: (m) => (m.namespaces.get(`${FIXTURE_DB}.usermycashbacks`).validate.missingIndexEntries = [1]),
+      blockers: { validate_invalid_documents: 1 },
+      check: (mongod) => {
+        const { validate } = row(mongod, `${FIXTURE_DB}.usermycashbacks`);
+        assert.deepEqual([validate.status, validate.missing_index_entries], ["invalid", 1]);
+      },
+    },
+    {
+      // validate can skip a table it finds in use and say so only in a
+      // warning, so without the checkpoint no validate is proven.
+      name: "a failed fsync",
+      change: (m) => m.fail.set("fsync:admin.1", 13),
+      blockers: { validate_invalid_documents: 1 },
+      check: (mongod) => {
+        assert.equal(mongod.fsync, "failed");
+        assert.ok(mongod.namespaces.filter((r) => r.status === "compared").every((r) => r.validate.status === "valid"));
+      },
+    },
+    {
+      name: "a live-and-code unique whose code twin counts otherwise",
+      change: (m) => {
+        const users = m.namespaces.get(`${FIXTURE_DB}.users`);
+        users.indexed.set("code:uniq_user_referral_code", users.indexed.get("code:uniq_user_referral_code") + 1);
+      },
+      blockers: { indexed_count_mismatch: 1 },
+      check: (mongod) => {
+        const [referral] = hinted(mongod, `${FIXTURE_DB}.users`, "uniq_user_referral_code");
+        assert.deepEqual(
+          [referral.source, referral.status, referral.hinted_documents, referral.code_hinted_documents],
+          ["live_and_code", "mismatch", referral.indexed_documents, referral.indexed_documents + 1],
+        );
+      },
+    },
+    {
+      name: "a collection only on the restore",
+      change: (m) =>
+        m.namespaces.set("scratch.extra", {
+          db: "scratch",
+          collection: "extra",
+          type: "collection",
+          indexes: [ID_INDEX],
+          documents: 0,
+          validate: clone(VALID),
+          indexed: new Map(),
+        }),
+      blockers: { count_mismatch: 1 },
+      check: (mongod) =>
+        assert.deepEqual(row(mongod, "scratch.extra"), { ns: "scratch.extra", status: "restored_only", kind: "collection" }),
+    },
+    {
+      name: "a collection in the archive that is a view on the restore",
+      change: (m) => (m.namespaces.get("scratch.tmp").type = "view"),
+      blockers: { count_mismatch: 1 },
+      check: (mongod) => assert.deepEqual(row(mongod, "scratch.tmp"), { ns: "scratch.tmp", status: "type_mismatch", kind: "view" }),
+    },
   ];
   for (const { name, change, blockers, check } of cases) {
     const model = await fixtureModel();
@@ -335,10 +444,10 @@ test("index specs compare as mongod restores them, and a difference names the op
 });
 
 test("a spec matches what mongod stores for it; any other difference is named by its option", () => {
-  const ID = { v: 2, key: { _id: 1 }, name: "_id_" };
+  const ID = ID_INDEX;
   // The archive side as the census parses metadata (canonical EJSON), the
   // restored side as listIndexes returns it.
-  const archive = (indexes) => parseNamespaceMetadata(JSON.stringify({ indexes })).indexes;
+  const archive = archiveSpecs;
   const text = { v: 2, key: { bio: "text", country: 1 }, name: "bio_text" };
   const storedText = {
     v: 2,
@@ -412,23 +521,126 @@ test("a failed command is recorded by its server code, never by its message, and
   assert.deepEqual([email.status, email.server_code], ["not_counted", 2]);
 });
 
-test("a code unique mongod refuses to build is reported, not blocking; without the plan every code-only check fails closed", async (t) => {
-  let model = await fixtureModel();
-  model.refuseBuild.add("uniq_withdraw_tx_hash_ci");
-  let run = await censusWith(t, checksLine(model));
-  assert.deepEqual(nonzero(run.mongod.blockers), {});
-  const [ci] = hinted(run.mongod, `${FIXTURE_DB}.withdraws`, "uniq_withdraw_tx_hash_ci");
-  assert.deepEqual([ci.source, ci.status, ci.server_code], ["code", "not_buildable", 67]);
+test("a code twin that fails to build blocks, unless an index with its definition exists or mongod refuses its filter outright", async (t) => {
+  // A buildable code-only unique whose twin fails (IndexOptionsConflict, the
+  // index cap, no answer) and no index with its definition: not counted.
+  for (const code of [85, 67, 0]) {
+    const model = await fixtureModel();
+    model.refuseBuild.set("uniq_withdraw_tx_hash_ci", code);
+    const run = await censusWith(t, checksLine(model));
+    assert.deepEqual(nonzero(run.mongod.blockers), { indexed_count_mismatch: 1 }, `code ${code}`);
+    const [ci] = hinted(run.mongod, `${FIXTURE_DB}.withdraws`, "uniq_withdraw_tx_hash_ci");
+    assert.deepEqual([ci.source, ci.status, ci.server_code], ["code", "not_counted", code]);
+  }
 
-  model = await fixtureModel();
+  // The Mongoose shape: code made an index unique that the restore still
+  // holds as a non-unique index with the same key, sparseness, filter and
+  // collation, so mongod refuses the twin as its duplicate (85). The script
+  // counts through that index instead, and a drift still blocks. The index
+  // is not in the archive, so it is a restored-index mismatch as well.
+  const unique = CODE_UNIQUES.find((u) => u.name === "uniq_withdraw_tx_hash_ci");
+  const plain = {
+    v: 2,
+    key: { tx_hash: 1 },
+    name: "tx_hash_ci_plain",
+    // As mongod lists it: the locale's defaults filled in; the filter is
+    // compared in any key order.
+    collation: { ...unique.collation, caseLevel: false, caseFirst: "off", alternate: "non-ignorable", version: "57.1" },
+    partialFilterExpression: { tx_hash: { $gt: "", $type: "string", $exists: true } },
+  };
+  const cases = [
+    { name: "the same definition", spec: plain, drift: 0, status: "match" },
+    { name: "the same definition, drifted", spec: plain, drift: 1, status: "mismatch" },
+    // Sparseness changes what an index holds: such an index is not used.
+    { name: "another sparseness", spec: { ...plain, sparse: true }, drift: 0, status: "not_counted" },
+  ];
+  for (const { name, spec, drift, status } of cases) {
+    const model = await fixtureModel();
+    model.refuseBuild.set(unique.name, 85);
+    const withdraws = model.namespaces.get(`${FIXTURE_DB}.withdraws`);
+    withdraws.indexes.push(spec);
+    withdraws.indexed.set(`live:${spec.name}`, withdraws.indexed.get(`code:${unique.name}`) + drift);
+    const run = await censusWith(t, checksLine(model));
+    const blockers = status === "match" ? { restored_index_mismatch: 1 } : { indexed_count_mismatch: 1, restored_index_mismatch: 1 };
+    assert.deepEqual(nonzero(run.mongod.blockers), blockers, name);
+    const [ci] = hinted(run.mongod, `${FIXTURE_DB}.withdraws`, unique.name);
+    assert.deepEqual([ci.source, ci.status], ["code", status], name);
+    if (status !== "not_counted") assert.equal(ci.hinted_documents, ci.indexed_documents + drift, name);
+  }
+
+  // Only a filter mongod refuses for every partial index ($ne here) makes a
+  // failed build "not_buildable", which does not block: mongod can hold no
+  // such index, so there is no membership to compare.
+  const uniques = [
+    {
+      collection: "profiles",
+      name: "uniq_profile_contact",
+      key: [["contact", 1]],
+      unique: true,
+      sparse: false,
+      partialFilterExpression: { contact: { $type: "string" }, status: { $ne: "used" } },
+    },
+    {
+      collection: "profiles",
+      name: "uniq_profile_code",
+      key: [["code", 1]],
+      unique: true,
+      sparse: false,
+      partialFilterExpression: { $or: [{ code: { $type: "string" } }, { code: { $exists: true, $in: [1, 2] } }] },
+    },
+  ];
+  const mongod = crossChecked({
+    uniques,
+    documents: [{ _id: 1, contact: "c", code: "d", status: "new" }],
+    change: (m) => uniques.forEach((u) => m.refuseBuild.set(u.name, 67)),
+  });
+  const statusOf = (name) => {
+    const [r] = mongod.hinted.filter((h) => h.index.segments[0] === name);
+    return [r.source, r.status, r.server_code];
+  };
+  assert.deepEqual(statusOf("uniq_profile_contact"), ["code", "not_buildable", 67]);
+  assert.deepEqual(statusOf("uniq_profile_code"), ["code", "not_counted", 67]);
+  assert.equal(mongod.blockers.indexed_count_mismatch, 1);
+});
+
+test("without the plan every code-only check fails closed", async (t) => {
+  const model = await fixtureModel();
   for (const env of [{}, { CENSUS_MONGOD_PLAN: "{not json" }, { CENSUS_MONGOD_PLAN: '{"schema":"other"}' }]) {
-    run = await censusWith(t, checksLine(model, env));
+    const run = await censusWith(t, checksLine(model, env));
     assert.equal(run.mongod.plan, env.CENSUS_MONGOD_PLAN === undefined ? "missing" : "invalid");
     const codeOnly = run.mongod.hinted.filter((r) => r.source === "code");
     assert.ok(codeOnly.length > 0);
     assert.ok(codeOnly.every((r) => r.status === "not_counted"));
     assert.equal(run.mongod.blockers.indexed_count_mismatch, codeOnly.length);
   }
+});
+
+test("two live uniques whose names normalise alike cannot be told apart, and block", () => {
+  const mongod = crossChecked({
+    indexes: [
+      ID_INDEX,
+      { v: 2, key: { a: 1 }, name: "11111", unique: true },
+      { v: 2, key: { b: 1 }, name: "22222", unique: true },
+    ],
+    documents: [
+      { _id: 1, a: 1, b: 1 },
+      { _id: 2, a: 2, b: 2 },
+    ],
+    // Each index's hinted count is right: only the names collide.
+    change: (m) => {
+      const profiles = m.namespaces.get(`${FIXTURE_DB}.profiles`);
+      profiles.indexed.set("live:11111", 2);
+      profiles.indexed.set("live:22222", 2);
+    },
+  });
+  assert.deepEqual(
+    mongod.hinted.map((r) => [r.index.segments[0], r.source, r.status]).sort(),
+    [
+      ["<key:digits>", "live", "ambiguous"],
+      ["<key:digits>", "live", "not_counted"],
+    ],
+  );
+  assert.equal(mongod.blockers.indexed_count_mismatch, 2);
 });
 
 test("the census outputs stay value-free with the mongod section: no md5, literal or canary, only HMAC ids", async (t) => {

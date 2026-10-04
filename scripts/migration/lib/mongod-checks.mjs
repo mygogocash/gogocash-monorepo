@@ -33,7 +33,8 @@
 //   - validate: "valid" when the valid flag is set and every count (invalid
 //     and non-compliant documents, corrupt records, errors, extra and missing
 //     index entries) is 0, else "invalid", or "failed" when the command
-//     failed; warnings are counted, not judged;
+//     failed; warnings are counted, not judged, since the fsync before them
+//     is (a failed fsync blocks);
 //   - db_hash: HMAC-SHA-256 under the run key of the collection's md5, so it
 //     compares within one run only and reveals nothing across runs;
 //   - documents: the archive's count against the restored exact count;
@@ -53,17 +54,25 @@
 // THE CROSS-CHECK (#3022 decision, I6). Every unique check scan 6 evaluated
 // needs a hinted count on the restored mongod equal to its indexed_documents:
 // a live (or live-and-code) check by its live index, a code-only check by the
-// temporary non-unique twin the script built from the code definition. A
-// code unique mongod refuses to build (a `$ne` partial filter, say) is
-// "not_buildable": mongod holds no such index, so there is no membership to
-// compare, and the D1 emitter defers a code-only unique, so I6 never compares
-// it either. A hinted count mongod holds for no evaluated check is
-// "no_census_check". Neither blocks.
+// temporary non-unique twin the script built from the code definition, or,
+// when that build failed, by an existing index with the same membership (see
+// the script). A code unique whose partial filter uses an operator mongod
+// refuses for every partial index (`$ne`, say: anything outside equality,
+// $eq, $exists: true, $gt, $gte, $lt, $lte, $type, $in, $and and $or) is
+// "not_buildable" when its build failed: mongod can hold no such index, so
+// there is no membership to compare, and the D1 emitter defers a code-only
+// unique, so I6 never compares it either. Any other failed build (an
+// IndexOptionsConflict with no index found to count through, the index cap,
+// an interrupt) is "not_counted" and blocks. A hinted count mongod holds for
+// no evaluated check is "no_census_check". Neither "not_buildable" nor
+// "no_census_check" blocks.
 //
 // Blockers (each a count):
 //   validate_invalid_documents  invalid, non-compliant and corrupt documents,
 //                               at least 1 for each collection whose
-//                               validate failed or was not valid;
+//                               validate failed or was not valid, and 1 when
+//                               the fsync failed (validate can then skip a
+//                               table in use with only a warning);
 //   count_mismatch              namespaces whose presence, type or document
 //                               count differs, or whose count failed;
 //   restored_index_mismatch     indexes missing on the restore, extra on it
@@ -102,6 +111,9 @@ const SYSTEM_DATABASES = new Set(["admin", "config", "local"]);
 const PLAN_STATUSES = new Set(["ok", "missing", "invalid"]);
 const KINDS = new Set(["collection", "view", "timeseries"]);
 const MD5 = /^[0-9a-f]{32}$/;
+/** What mongod accepts in a partial filter besides equality; `$exists` only as true. */
+const PARTIAL_FILTER_OPERATORS = new Set(["$eq", "$exists", "$gt", "$gte", "$lt", "$lte", "$type", "$in"]);
+const PARTIAL_FILTER_LOGICAL = new Set(["$and", "$or"]);
 
 /** Index options a mismatch may name; any other option is reported as "other". */
 const INDEX_OPTIONS = Object.freeze([
@@ -272,6 +284,33 @@ export function mongodChecksPlan({ expectedDatabases, codeUniques = loadCodeUniq
   };
 }
 
+/**
+ * Whether mongod refuses `filter` for every partial index: it uses an
+ * operator outside PARTIAL_FILTER_OPERATORS (or $and and $or around them), or
+ * `$exists` with a false value. Only such a code unique may be "not_buildable";
+ * anything this does not recognise is treated as buildable, so its failed
+ * build blocks.
+ */
+function refusedPartialFilter(filter) {
+  if (!isObject(filter)) return false;
+  for (const [field, condition] of Object.entries(filter)) {
+    if (field.startsWith("$")) {
+      if (!PARTIAL_FILTER_LOGICAL.has(field)) return true;
+      if (Array.isArray(condition) && condition.some(refusedPartialFilter)) return true;
+      continue;
+    }
+    if (!isPlain(condition)) continue;
+    const operators = Object.keys(condition);
+    // A subdocument without operators is an equality.
+    if (!operators.some((operator) => operator.startsWith("$"))) continue;
+    for (const operator of operators) {
+      if (!PARTIAL_FILTER_OPERATORS.has(operator)) return true;
+      if (operator === "$exists" && (condition.$exists === false || condition.$exists === 0 || condition.$exists === null)) return true;
+    }
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // The line
 
@@ -431,9 +470,11 @@ function readNamespace(value, at) {
   return entry;
 }
 
+const COUNTED_BUILDS = new Set(["ok", "existing"]);
+
 function readCodeUnique(value, at, codeUniques, expectedDatabases) {
   if (!isPlain(value)) fail("MONGOD_CHECKS_SHAPE", at);
-  const built = value.build === "ok";
+  const built = COUNTED_BUILDS.has(value.build);
   keysOf(value, at, built ? ["i", "db", "collection", "name", "build", "count"] : ["i", "db", "collection", "name", "build"]);
   const i = count(value.i, `${at}.i`);
   const unique = codeUniques[i];
@@ -444,8 +485,8 @@ function readCodeUnique(value, at, codeUniques, expectedDatabases) {
   if (!isReportableNamespace(ns) || (expectedDatabases !== undefined && !expectedDatabases.includes(value.db))) {
     fail("MONGOD_CHECKS_NAMESPACE", at);
   }
-  const build = built ? { value: "ok" } : outcome(value.build, `${at}.build`, () => fail("MONGOD_CHECKS_SHAPE", `${at}.build`));
-  const entry = { ns, i, name: unique.name, build };
+  const build = built ? { value: value.build } : outcome(value.build, `${at}.build`, () => fail("MONGOD_CHECKS_SHAPE", `${at}.build`));
+  const entry = { ns, i, name: unique.name, build, refused: refusedPartialFilter(unique.partialFilterExpression) };
   if (built) entry.count = outcome(value.count, `${at}.count`, count);
   return entry;
 }
@@ -687,7 +728,9 @@ function hintedRows(checks) {
   }
   for (const entry of checks.code) {
     const row = { ns: entry.ns, index: indexRef(entry.name), kind: "code" };
-    if (entry.build.error !== undefined) rows.push({ ...row, status: "not_buildable", server_code: entry.build.error });
+    // Only a filter mongod refuses outright makes a failed build expected.
+    if (entry.build.error !== undefined && entry.refused) rows.push({ ...row, status: "not_buildable", server_code: entry.build.error });
+    else if (entry.build.error !== undefined) rows.push({ ...row, ...serverCode(entry.build) });
     else if (entry.count.error === undefined) rows.push({ ...row, status: "counted", hinted_documents: entry.count.value });
     else rows.push({ ...row, ...serverCode(entry.count) });
   }
@@ -722,6 +765,9 @@ function mongodSection(ctx, checks, archiveMetadata) {
   }
   const restored = new Map(checks.namespaces.map((entry) => [entry.ns, entry]));
   const blockers = Object.fromEntries(MONGOD_BLOCKERS.map((name) => [name, 0]));
+  // Without the checkpoint, validate may have skipped a table in use and said
+  // so only in a warning: no collection's validate is proven.
+  if (checks.fsync.error !== undefined) blockers.validate_invalid_documents += 1;
   const namespaces = [];
   let compared = 0;
   for (const ns of [...new Set([...archive.keys(), ...restored.keys()])].sort()) {

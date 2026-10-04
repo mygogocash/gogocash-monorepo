@@ -29,7 +29,12 @@
 // no build error can quote a value), a count hinted to it, and its drop. The
 // temporary indexes come after listIndexes, so they never reach the
 // restored-index comparison. This is the only write, and it goes to the
-// throwaway restored copy.
+// throwaway restored copy. When the build fails, the count goes through an
+// index listIndexes returned with the same membership instead, if there is
+// one: the same key in order, sparseness, partial filter and collation, any
+// name, unique or not. mongod refuses the twin (85, IndexOptionsConflict)
+// exactly when such an index exists, which is the usual Mongoose case of an
+// `index: true` that code has since made `unique: true`.
 //
 // OUTPUT. One line of canonical Extended JSON (schema
 // census-mongod-checks/v1) on stdout. It holds counts, flags, server error
@@ -38,9 +43,12 @@
 // directory, never into a log. The census parses it strictly
 // (lib/mongod-checks.mjs), turns each md5 into an HMAC under the run key and
 // compares the rest with what it read from the archive; only counts, labels,
-// normalised names and HMAC ids reach its outputs. A failed command is
-// recorded as { error: <server code> } (0 when there is none), never with its
-// message: a duplicate-key or validate message can quote a value.
+// normalised names and HMAC ids reach its outputs. A code unique's `build` is
+// "ok" (counted through its twin), "existing" (the build failed and the count
+// went through an index with its membership) or the build's failure. A failed
+// command is recorded as { error: <server code> } (0 when there is none),
+// never with its message: a duplicate-key or validate message can quote a
+// value.
 //
 // PORTABILITY. The script uses only db.getSiblingDB(name).runCommand(command),
 // print, EJSON.stringify, JSON.parse and process.env, and calls no shell
@@ -200,8 +208,88 @@ function checkCollection(dbName, name, type) {
   return entry;
 }
 
-/** The temporary, non-unique twin of code unique `i`, counted and dropped. */
-function checkCodeUnique(dbName, unique, i) {
+/**
+ * A spelling equal for equal values (numbers by value, objects in any key
+ * order), or null for a value it does not compare (any other BSON type).
+ */
+function spellingOf(value) {
+  if (value === undefined || value === null) return "null";
+  if (typeof value === "number") return Number.isFinite(value) ? "n:" + String(value) : null;
+  if (typeof value === "string") return "s:" + JSON.stringify(value);
+  if (typeof value === "boolean") return String(value);
+  if (typeof value !== "object") return null;
+  if (value._bsontype === "Int32" || value._bsontype === "Double") return spellingOf(value.valueOf());
+  if (value._bsontype === "Long") return "n:" + value.toString();
+  if (value._bsontype !== undefined) return null;
+  const parts = [];
+  if (Array.isArray(value)) {
+    for (let k = 0; k < value.length; k += 1) {
+      const part = spellingOf(value[k]);
+      if (part === null) return null;
+      parts.push(part);
+    }
+    return "[" + parts.join(",") + "]";
+  }
+  const keys = Object.keys(value).sort();
+  for (let k = 0; k < keys.length; k += 1) {
+    const part = spellingOf(value[keys[k]]);
+    if (part === null) return null;
+    parts.push(JSON.stringify(keys[k]) + ":" + part);
+  }
+  return "{" + parts.join(",") + "}";
+}
+
+function sameValue(a, b) {
+  const spelling = spellingOf(a);
+  return spelling !== null && spelling === spellingOf(b);
+}
+
+/** No collation, or the simple locale, which mongod stores as none. */
+function simpleCollation(collation) {
+  return collation === undefined || collation === null || (typeof collation === "object" && collation.locale === "simple");
+}
+
+/**
+ * Whether listIndexes spec `spec` holds the documents code unique `unique`
+ * would: the same key in order, sparseness, partial filter and collation
+ * (every collation field the code states; mongod fills in the locale's
+ * defaults). Its name, unique flag, v and background do not matter; a hidden
+ * index cannot be hinted.
+ */
+function sameMembership(spec, unique) {
+  if (spec === null || typeof spec !== "object" || spec.hidden === true || typeof spec.name !== "string") return false;
+  if (spec.key === null || typeof spec.key !== "object") return false;
+  const fields = Object.keys(spec.key);
+  if (fields.length !== unique.key.length) return false;
+  for (let k = 0; k < fields.length; k += 1) {
+    if (fields[k] !== unique.key[k][0] || !sameValue(spec.key[fields[k]], unique.key[k][1])) return false;
+  }
+  if ((spec.sparse === true || spec.sparse === 1) !== (unique.sparse === true)) return false;
+  if (!sameValue(spec.partialFilterExpression, unique.partialFilterExpression)) return false;
+  if (simpleCollation(unique.collation) || simpleCollation(spec.collation)) {
+    return simpleCollation(unique.collation) && simpleCollation(spec.collation);
+  }
+  const stated = Object.keys(unique.collation);
+  for (let k = 0; k < stated.length; k += 1) {
+    if (!sameValue(spec.collation[stated[k]], unique.collation[stated[k]])) return false;
+  }
+  return true;
+}
+
+/** The name of an index in `indexes` with code unique `unique`'s membership, or null. */
+function sameMembershipIndex(indexes, unique) {
+  if (!Array.isArray(indexes)) return null;
+  for (let k = 0; k < indexes.length; k += 1) {
+    if (sameMembership(indexes[k], unique)) return indexes[k].name;
+  }
+  return null;
+}
+
+/**
+ * The temporary, non-unique twin of code unique `i`, counted and dropped;
+ * `indexes` is its collection's listIndexes (or the failure recorded for it).
+ */
+function checkCodeUnique(dbName, unique, i, indexes) {
   const entry = { i, db: dbName, collection: unique.collection, name: unique.name };
   const key = {};
   for (let k = 0; k < unique.key.length; k += 1) {
@@ -220,7 +308,13 @@ function checkCodeUnique(dbName, unique, i) {
   try {
     run(dbName, { createIndexes: unique.collection, indexes: [spec] });
   } catch (error) {
-    entry.build = { error: codeOf(error) };
+    const existing = sameMembershipIndex(indexes, unique);
+    if (existing === null) {
+      entry.build = { error: codeOf(error) };
+      return entry;
+    }
+    entry.build = "existing";
+    entry.count = countOf(dbName, unique.collection, existing);
     return entry;
   }
   entry.build = "ok";
@@ -249,17 +343,19 @@ function main() {
     .databases.map((d) => d.name)
     .filter((name) => !SYSTEM_DATABASES.includes(name))
     .sort();
+  // Per database, each collection's type and its listIndexes.
   const collectionsOf = {};
   for (let d = 0; d < names.length; d += 1) {
     const dbName = names[d];
     const infos = batchOf(run(dbName, { listCollections: 1, nameOnly: false, cursor: CURSOR }))
       .filter((info) => typeof info.name === "string" && !info.name.startsWith("system."))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    collectionsOf[dbName] = {};
+    collectionsOf[dbName] = Object.create(null);
     for (let c = 0; c < infos.length; c += 1) {
       const type = typeof infos[c].type === "string" ? infos[c].type : "collection";
-      collectionsOf[dbName][infos[c].name] = type;
-      out.namespaces.push(checkCollection(dbName, infos[c].name, type));
+      const entry = checkCollection(dbName, infos[c].name, type);
+      collectionsOf[dbName][infos[c].name] = { type, indexes: entry.indexes };
+      out.namespaces.push(entry);
     }
     out.databases.push({ db: dbName, stats: databaseStatsOf(dbName) });
   }
@@ -269,8 +365,10 @@ function main() {
       for (let d = 0; d < plan.databases.length; d += 1) {
         const dbName = plan.databases[d];
         const collections = collectionsOf[dbName];
-        if (collections === undefined || collections[unique.collection] !== "collection") continue;
-        out.code_uniques.push(checkCodeUnique(dbName, unique, i));
+        if (collections === undefined || !Object.hasOwn(collections, unique.collection)) continue;
+        const target = collections[unique.collection];
+        if (target.type !== "collection") continue;
+        out.code_uniques.push(checkCodeUnique(dbName, unique, i, target.indexes));
       }
     }
   }

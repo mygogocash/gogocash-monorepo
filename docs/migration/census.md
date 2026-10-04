@@ -238,7 +238,14 @@ node scripts/migration/census.mjs <archive arguments> --mongod-checks mongod-che
   definition, counts through it and drops it. A non-unique build cannot stop on
   a duplicate, and so no build error can quote a value. These temporary indexes
   are the only write, and they go to the throwaway copy after `listIndexes` has
-  run. A failed command is recorded by its server error code only.
+  run. When a twin's build fails, the script counts through an index
+  `listIndexes` returned with the same membership instead, if there is one:
+  the same key in order, sparseness, partial filter and collation, under any
+  name, unique or not. mongod refuses the twin (code 85,
+  `IndexOptionsConflict`) exactly when such an index exists. That is the usual
+  Mongoose case, where code turned an `index: true` into `unique: true` and
+  the live index stayed non-unique. A failed command is recorded by its server
+  error code only.
 - **The line is sensitive.** It holds index specs (a partial filter can hold a
   literal) and the `dbHash` md5s, so it is handled like the archive: written
   next to it, never printed, and shredded with it. The census reads it before
@@ -254,7 +261,9 @@ and HMAC ids. Per namespace it reports:
 
 - `validate`: `valid`, `invalid` or `failed`, with the invalid and
   non-compliant document, corrupt record, error and index-entry counts.
-  Warnings are counted, not judged;
+  Warnings are counted, not judged. The `fsync` before them is judged: when
+  it fails, validate may have skipped a table in use with only a warning, so
+  the section reports `fsync: "failed"` and blocks;
 - `db_hash`: the collection's md5 as an HMAC under the run key, so it compares
   only within one run;
 - `documents`: the archive's count against the restored exact count;
@@ -269,28 +278,38 @@ and HMAC ids. Per namespace it reports:
 - `hinted`: every unique check scan 6 evaluated, joined with its hinted count.
   A live or live-and-code check is counted through its live index, and a
   live-and-code check also through its code twin (both counts must agree). A
-  code-only check is counted through its twin.
+  code-only check is counted through its twin, or through the index with the
+  same membership when the twin's build failed.
 
 **The I6 cross-check** (the founder decision on #3022). For every unique check
 scan 6 evaluated, the hinted count on the restore must equal scan 6's
 `indexed_documents` (`lib/uniqueness.mjs`). The D3 verify check I6 relies on
 that evaluator, so a mismatch invalidates I6's PASS, and it blocks here.
-There are two non-blocking statuses. `not_buildable` is a code unique mongod
-refuses to build, such as `mycashbackclaimotps.uniq_live_mycashback_claim_contact`
-with its `$ne` filter: mongod can hold no such index and the D1 emitter defers
-a code-only unique, so I6 never compares it either. `no_census_check` is a
-hinted count for no evaluated check.
+There are two non-blocking statuses. `not_buildable` is a code unique whose
+build failed and whose partial filter uses an operator mongod refuses for
+every partial index, such as
+`mycashbackclaimotps.uniq_live_mycashback_claim_contact` with its `$ne`
+filter. The library decides this from the code definition alone: anything
+other than equality, `$eq`, `$exists: true`, `$gt`, `$gte`, `$lt`, `$lte`,
+`$type`, `$in`, `$and` and `$or`. mongod can hold no such index, and the D1
+emitter defers a code-only unique, so I6 never compares it either. Every
+other failed build is `not_counted` and blocks: an `IndexOptionsConflict`
+with no index found to count through, the 64-index cap, an interrupt, or a
+key the script cannot spell in order. `no_census_check` is a hinted count
+for no evaluated check.
 
 The section adds four blockers, each a count:
 
 - `validate_invalid_documents`: invalid, non-compliant and corrupt documents,
-  and at least 1 for each collection whose `validate` failed or was not valid;
+  at least 1 for each collection whose `validate` failed or was not valid,
+  and 1 when the `fsync` failed;
 - `count_mismatch`: namespaces whose presence, type or document count differs
   between the archive and the restore, or whose count failed;
 - `restored_index_mismatch`: indexes missing on the restore, extra on it or
   defined differently, plus each `listIndexes` that failed;
 - `indexed_count_mismatch`: evaluated unique checks whose hinted count differs,
-  is missing or failed, or whose name is ambiguous after normalisation.
+  is missing or failed (a code twin that failed to build included, unless it
+  is `not_buildable`), or whose name is ambiguous after normalisation.
 
 ### Test tiers
 
@@ -298,7 +317,10 @@ The section adds four blockers, each a count:
   `scripts/migration/test/mongod-checks.test.mjs` runs the script file
   unchanged against a model of a restored fixture. It covers the parser and
   its refusals, the value-free outputs (no md5, literal or canary) and each
-  negative control.
+  negative control, with a blocker case for every path: validate (not valid,
+  index entries, a failed `fsync`), presence and type, a code twin that
+  disagrees on a live-and-code unique, ambiguous names, and a failed twin
+  build with and without an index of the same membership.
 - **Real mongod.** `scripts/migration/test/rs0/census-mongod.rs0.test.mjs`
   restores the synthetic seed archive (`lib/synthetic-seed.mjs`
   `buildSeedArchive`), runs the script and the census CLI with a planted W0
@@ -309,7 +331,11 @@ The section adds four blockers, each a count:
     `indexed_count_mismatch`, with `count_mismatch` for the extra document;
   - a document moved out of that filter, with the count unchanged, gives
     `indexed_count_mismatch` alone;
-  - a count drift gives `count_mismatch`.
+  - a count drift gives `count_mismatch`;
+  - a variant seed whose live index for that partial code unique stayed
+    non-unique: mongod refuses the twin, the count goes through the live
+    index and matches, and a document moved out of the filter gives
+    `indexed_count_mismatch` alone.
 
   Every run's outputs pass the canary scan.
 

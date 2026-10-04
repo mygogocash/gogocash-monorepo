@@ -9,6 +9,10 @@
 // check scan 6 evaluated, a hinted count equal to its indexed_documents (the
 // #3022 I6 acceptance line). Then each negative control changes the restore
 // the way drift would, raises its own blocker and is undone before the next.
+// Last, a variant seed whose live index for one partial code unique stayed
+// non-unique (the Mongoose `index: true` that code made `unique: true`) is
+// restored in its place: mongod refuses that unique's twin, and the count
+// goes through the live index, still blocking on a drift.
 // Every run's outputs and captured output pass the canary scan and hold no
 // dbHash md5 and no synthetic value.
 //
@@ -140,8 +144,8 @@ censusMongodTest("the census mongod checks on a restored synthetic seed archive,
   await mongod.restore(archive);
 
   let runs = 0;
-  /** The checks script, then the census CLI with its line; the outputs are scanned. */
-  async function census() {
+  /** The checks script, then the census CLI with its line over `file`; the outputs are scanned. */
+  async function census(file = archiveFile) {
     runs += 1;
     const run = join(root, `run-${runs}`);
     mkdirSync(run, { mode: 0o700 });
@@ -155,7 +159,7 @@ censusMongodTest("the census mongod checks on a restored synthetic seed archive,
     const status = await main(
       [
         "--archive",
-        archiveFile,
+        file,
         "--archive-key",
         ARCHIVE_KEY,
         "--expect-db",
@@ -191,7 +195,7 @@ censusMongodTest("the census mongod checks on a restored synthetic seed archive,
       }
     }
     const json = JSON.parse(readFileSync(join(out, "census.json"), "utf8"));
-    return { json, mongod: json.sections.mongod };
+    return { json, mongod: json.sections.mongod, line };
   }
   const row = (mongod, collection) => mongod.namespaces.find((r) => r.ns === `${DB}.${collection}`);
   const hinted = (mongod, collection, name) =>
@@ -306,6 +310,45 @@ censusMongodTest("the census mongod checks on a restored synthetic seed archive,
       assert.deepEqual(row(mongod, collection).documents, { archive: 3, restored: 4, status: "mismatch" });
     } finally {
       await database.collection(collection).deleteOne({ _id });
+    }
+  });
+
+  await t.test("a code unique whose live index stayed non-unique is counted through that index, and a drift still blocks", async () => {
+    const variant = structuredClone(contracts);
+    const index = variant
+      .find((contract) => contract.namespace.collection === control.collection)
+      .indexes.find((candidate) => candidate.name === control.unique.name);
+    index.unique = false;
+    const { archive: plain } = buildSeedArchive(variant, { seed: SEED, docsPerCollection: 3, db: DB });
+    const plainFile = join(root, "seed-non-unique.archive.gz");
+    writeFileSync(plainFile, plain);
+    await database.dropDatabase();
+    await mongod.restore(plain);
+    /** The script's entry for the control's code unique, and its cross-check row. */
+    const counted = ({ mongod: section, line }) => {
+      const entry = BSON.EJSON.parse(line.trim(), { relaxed: true }).code_uniques.find((u) => u.name === control.unique.name);
+      const [row] = hinted(section, control.collection, control.unique.name);
+      return { build: entry.build, source: row.source, status: row.status, hinted: row.hinted_documents, indexed: row.indexed_documents };
+    };
+    try {
+      // Scan 6 sources the check "code"; mongod refuses the non-unique twin
+      // as a duplicate of the live index, and the count goes through that.
+      let run = await census(plainFile);
+      assert.deepEqual(nonzero(run.json.blockers), {});
+      let found = counted(run);
+      assert.deepEqual([found.build, found.source, found.status, found.hinted], ["existing", "code", "match", found.indexed]);
+
+      const target = database.collection(control.collection);
+      const before = await target.findOne({ [control.field]: { $type: "string" } }, { projection: { _id: 1 } });
+      assert.ok(before, "a seeded document is in the partial index");
+      await target.updateOne({ _id: before._id }, { $set: { [control.field]: 1 } });
+      run = await census(plainFile);
+      assert.deepEqual(nonzero(run.json.blockers), { indexed_count_mismatch: 1 });
+      found = counted(run);
+      assert.deepEqual([found.build, found.source, found.status, found.hinted], ["existing", "code", "mismatch", found.indexed - 1]);
+    } finally {
+      await database.dropDatabase();
+      await mongod.restore(archive);
     }
   });
 });
