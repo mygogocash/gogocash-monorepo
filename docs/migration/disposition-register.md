@@ -32,7 +32,9 @@ pairs, for example `carrying=0, populated=0`.
 - `data class`: the kind of sensitive data, one of the classes the lint's
   patterns use (`national-id`, `password`, `secret`, `credential-verifier`,
   `bearer-token`, `payout-account`, `payout-evidence`, `raw-payload`,
-  `detection-observation`).
+  `detection-observation`), or, for personal data under a name too ordinary
+  for a pattern, `contact` (an email address or phone number), `free-text`
+  (text a member or staff member typed) or `demographic` (gender).
 - `basis`: the row of the privacy notice's §6 table that covers the
   processing (`notice §6 row N`), `counsel (#3034)` where the legal basis is
   open, or `not personal data` for a business credential. Row numbers are the
@@ -63,9 +65,9 @@ pairs, for example `carrying=0, populated=0`.
 4. In the same change, set `status` to `signed`, `approver` to `founder` or
    `counsel`, `counts` to the ledgered counts, and `ledger id` to the entry's
    file name without `.md` (`<YYYY-MM-DD>-<step-id>`). A signed row's `basis`
-   is decided: `counsel (#3034)` does not pass. A `national-id` row, and the
-   `usermycashbacks.withdrawalPassword` and `usermycashbacks.buyerToken`
-   rows, need `counsel` as the approver.
+   is decided: `counsel (#3034)` does not pass. A `national-id` row and every
+   `usermycashbacks` row, the two legacy credentials included, need `counsel`
+   as the approver.
 
 ## The lint
 
@@ -83,8 +85,10 @@ that a proposed row has no sign-off and a signed row names an approver and an
 existing ledger entry, under the rules in "Signing a row"; that no two rows
 are equal or overlap; that a `code` row names a contract path or a prefix of
 one, a `legacy` row names none, and the `users.id_card` and `users.passport`
-rows exist; and that every contract path its sensitive patterns tag is
-covered by a row.
+rows exist; that every contract path its sensitive patterns tag is covered by
+a row; and that a row still covers each path in `REQUIRED_CODE_ROWS`, the
+reviewed paths no pattern can tag, such as `support_messages.body`, while a
+contract has it.
 
 The transform cannot read this page, so the lint also keeps
 [disposition-register.json](./disposition-register.json) in step with it.
@@ -120,6 +124,23 @@ contract gains a path they tag, add a row here or an exemption there in the
 same change; a path you cannot classify gets the most protective proposed
 decision and a note, never silence.
 
+Personal data under an ordinary name, such as an email, a note or a gender, is
+beyond the patterns. Give it a row with the `contact`, `free-text` or
+`demographic` class and add its path to `REQUIRED_CODE_ROWS` in the same
+script, or list it under "Reviewed without a row" with its reason.
+
+## Reviewed without a row
+
+Contract paths no pattern tags that a review (#3027) checked and left without
+a row, each with its reason. If one comes to hold a sensitive value, give it a
+row.
+
+- `expo_push_receipts.device_id` and `push_outbox.device_id`: the ObjectId of
+  the `pushdevices` row a push went to, not an identifier of the device. Both
+  schemas keep the push token and subscription out by design, so the
+  credential stays in `pushdevices`, whose `token` and `subscription` rows
+  restrict it.
+
 ## Open questions
 
 - `conversions.raw` and the quarantined provider payloads: trim to the fields
@@ -133,6 +154,14 @@ decision and a note, never silence.
   a timestamp, while the detection events also hold a URL and notification
   text, and screenshot jobs hold OCR text. Counsel to confirm the basis.
 - Where the pre-apply dumps live and when they are deleted (decision 4).
+- The review of untagged personal data covered the paths #3027 named. Others
+  like them are not reviewed yet: the rest of the legacy MyCashback profile
+  (`phoneNumber`, the names and social identities, the postal address,
+  `bannedNote`, `dateOfBirth`), `missionorders.customer_snapshot.name`,
+  `resolution_note` and `rejection_reason`, and
+  `support_messages.sender_display_name`. Decision 3 may settle the
+  MyCashback ones; each of the rest needs a row or a "Reviewed without a row"
+  entry.
 
 ## Register
 
@@ -167,6 +196,10 @@ decision and a note, never silence.
 | partner_chain_claims.recipient                      | code   | payout-account        | counsel (#3034)       | purge-before-migrate   | proposed |          |        |           | Transfer recipient a partner claims as its user's wallet. Written before ingest resolves that user, so it can be a wallet with no linked member, outside the notice: most protective proposal. Required in the schema, so a purge needs it optional first; nothing reads it, the chain re-derives it.      |
 | partner_event_receipts.external_user_id             | code   | payout-account        | counsel (#3034)       | hmac                   | proposed |          |        |           | The partner's user id as sent; for MiniPay, the lowercased wallet. Quarantined receipts keep it until the user links, so it can identify someone with no linked account. Re-attribution and ingest retries match on it: purge or exclude would strand those awards; HMAC needs both to match HMACs first.  |
 | withdraws.slip_file                                 | code   | payout-evidence       | notice §6 row 3       | keep-restricted        | proposed |          |        |           | Reference to the bank-transfer slip an admin attached, immutable once set. The slip image itself is in object storage, outside this register.                                                                                                                                                              |
+| withdraws.solana_consent_message                    | code   | payout-evidence       | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | The exact message bytes the member's wallet signs, copied from the challenge (`withdraw.schema.ts`). They spell out `solana_recipient` and the amounts, so no name pattern tags them. The challenge is TTL-purged, so this is the durable consent evidence. Basis as `withdraws.solana_recipient`.         |
+| withdraws.solana_consent_signature                  | code   | payout-evidence       | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | The member's 64-byte Ed25519 signature over `solana_consent_message`. It verifies only against the member's wallet, so it links the member to that wallet; with the message it is the consent evidence. As `withdraws.solana_consent_message`.                                                             |
+| withdraws.solana_attempts.*.wire_base64             | code   | payout-evidence       | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | Each send attempt's signed transaction as broadcast, which names `solana_recipient_token_account`; public on-chain once it lands. Exclude-from-transform cannot name an array element, so dropping it would take a row for the whole `solana_attempts` array instead.                                      |
+| solana_withdraw_challenges.message                  | code   | payout-evidence       | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | The consent message rendered for the member to sign (`solana-withdraw-challenge.schema.ts`), which spells out `recipient`. Same `purge_at` TTL as `recipient`; the withdraws row keeps the signed copy. Row 1 covers the signer, row 3 the payout.                                                         |
 | withdrawmethods.account_no                          | code   | payout-account        | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | A member's saved payout account. Row 3 covers payouts; a saved method is not a transaction record, so it follows the account (row 1).                                                                                                                                                                      |
 | withdrawmethods.account_name                        | code   | payout-account        | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | As `withdrawmethods.account_no`.                                                                                                                                                                                                                                                                           |
 | withdrawmethods.bank_code                           | code   | payout-account        | notice §6 rows 1, 3   | keep-restricted        | proposed |          |        |           | As `withdrawmethods.account_no`.                                                                                                                                                                                                                                                                           |
@@ -190,3 +223,16 @@ decision and a note, never silence.
 | pushdevices.subscription                            | code   | secret                | notice §6 rows 10, 13 | keep-restricted        | proposed |          |        |           | Full web-push subscription on `web` rows only (`push-device.schema.ts`): the same endpoint as `token` plus the VAPID `keys`, including the `auth` secret web-push encrypts a payload to. Stored verbatim because web-push needs it; push delivery needs it after cutover.                                  |
 | admin_money_operation_previews.token                | code   | bearer-token          | not personal data     | keep-restricted        | proposed |          |        |           | Single-use confirmation token for an admin money-operation preview, bound to its actor, TTL on `expires_at`.                                                                                                                                                                                               |
 | admin_money_operations.preview_token                | code   | bearer-token          | not personal data     | keep-restricted        | proposed |          |        |           | Copy of the preview's confirmation token on the operation it confirmed. The preview is bound to its actor and params and lasts 15 minutes, so the copy confirms nothing once the preview has expired.                                                                                                      |
+| missionorders.customer_snapshot.email               | code   | contact               | notice §6 rows 2, 5   | keep-restricted        | proposed |          |        |           | The member's email, copied onto a missing-order claim when it is filed (`buildMissionOrderCustomerSnapshot`), so admins can find the claimant: the admin search matches it. A copy outside the account. Row 2 covers the attribution claim, row 5 its handling as a complaint.                             |
+| missionorders.customer_snapshot.phone               | code   | contact               | notice §6 rows 2, 5   | keep-restricted        | proposed |          |        |           | The member's phone number on the same claim snapshot. As `missionorders.customer_snapshot.email`.                                                                                                                                                                                                          |
+| usermycashbacks.email                               | code   | contact               | counsel (#3034)       | keep-restricted        | proposed |          |        |           | Legacy MyCashback contact email, indexed. Notice row 14 covers only holders who linked before 2 August 2026, and the 1.41M rows also hold people who never linked, so decision 3 in #3036 decides which rows move at all. Counsel signs every `usermycashbacks` row (plan §3.1).                           |
+| coupon_activities.user_email                        | code   | contact               | counsel (#3034)       | keep-restricted        | proposed |          |        |           | Optional email an admin records with a merchant coupon redemption, on an append-only fact (`coupon-insights.service.ts`). It can name someone with no GoGoCash account, and no notice row covers coupon redemptions. No API response returns it, so exclude-from-transform is the alternative.             |
+| sponsor_accounts.billing_email                      | code   | contact               | counsel (#3034)       | keep                   | proposed |          |        |           | Where a sponsor's invoices go, required (`sponsor-account.schema.ts`). A business contact, but a sole proprietor's or a named employee's address identifies a person; sponsors are outside the customer notice, as with `sponsor_accounts.tax_id`. Invoicing needs it after cutover.                       |
+| sponsor_accounts.billing_phone                      | code   | contact               | counsel (#3034)       | keep                   | proposed |          |        |           | The sponsor's optional billing phone number. As `sponsor_accounts.billing_email`.                                                                                                                                                                                                                          |
+| support_messages.body                               | code   | free-text             | notice §6 row 5       | keep-restricted        | proposed |          |        |           | Support chat text: what a member sent on LINE, Messenger or in-app, a staff reply, or a system or auto-reply fallback (`support-message.schema.ts`). A member can type anything here, including the bank details or id numbers notice §4.6 asks them not to send. Support needs the history after cutover. |
+| missionorders.remarks                               | code   | free-text             | notice §6 rows 2, 5   | keep-restricted        | proposed |          |        |           | The note a member types when filing a missing-order claim (`offer.service.ts` stores the request's `note` here), so it holds whatever the member chose to add. Row 2 covers the claim, row 5 its handling.                                                                                                 |
+| missionorders.note                                  | code   | free-text             | notice §6 rows 2, 5   | keep-restricted        | proposed |          |        |           | The member's note on a legacy claim, under its old name, which the schema keeps readable until the guarded migration runs (`missing-order.schema.ts`). As `missionorders.remarks`.                                                                                                                         |
+| missionorders.notes                                 | code   | free-text             | notice §6 rows 2, 5   | keep-restricted        | proposed |          |        |           | Admin notes on a claim. The row covers the whole array, so each note's `text` and the id and name of the staff member who wrote it share the restriction. Staff names are outside the customer notice.                                                                                                     |
+| usermycashbacks.note                                | code   | free-text             | counsel (#3034)       | keep-restricted        | proposed |          |        |           | Free-text note on a legacy MyCashback account from the old system. What it holds is unknown, so it takes the restriction. As `usermycashbacks.email` for decision 3 and Counsel.                                                                                                                           |
+| users.gender                                        | code   | demographic           | counsel (#3034)       | keep-restricted        | proposed |          |        |           | A profile field the member can edit (`SELF_EDITABLE_PROFILE_FIELDS` in `user.service.ts`). Notice §4.1 does not list gender, so no §6 row covers it yet; it is not sensitive data under PDPA section 26. Counsel confirms a basis, or the app stops collecting it.                                         |
+| usermycashbacks.gender                              | code   | demographic           | counsel (#3034)       | keep-restricted        | proposed |          |        |           | Legacy MyCashback gender, one of `M`, `F`, `O` or blank. Notice §4.1 lists MyCashBack contact and linking identifiers, not gender; it is not sensitive data under PDPA section 26. As `usermycashbacks.email` for decision 3 and Counsel.                                                                  |
