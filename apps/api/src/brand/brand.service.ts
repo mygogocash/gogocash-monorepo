@@ -23,6 +23,7 @@ import {
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
+import { assertCashbackAllowedAnswered } from '../offer/cashback-allowed';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
   AffiliateProductImport,
@@ -1218,6 +1219,12 @@ export class BrandService {
     const previewUrl = candidate.preview_url
       ? assertSafeTrackingLink(candidate.preview_url, 'preview_url')
       : trackingLink;
+    // #3112: attaching approves the programme and switches it on, so the
+    // admin must have answered "Partner allows cashback" on it first. A link
+    // already live on this brand is not put live again by a re-attach.
+    if (candidate.status !== 'approved' || candidate.disabled === true) {
+      assertCashbackAllowedAnswered(candidate.cashback_allowed);
+    }
     const updated = await this.offerModel.findOneAndUpdate(
       {
         _id: integrationId,
@@ -1274,6 +1281,30 @@ export class BrandService {
     return { brand: brand as BrandLean, integration: updated };
   }
 
+  /**
+   * #3112: approving a pending or rejected link, or switching an off link on,
+   * puts it live, so "Partner allows cashback" must be answered first.
+   */
+  private async assertIntegrationGoLiveAnswered(
+    brandId: Types.ObjectId,
+    integrationId: Types.ObjectId,
+    dto: UpdateAffiliateIntegrationDto,
+  ): Promise<void> {
+    const current = await this.offerModel
+      .findOne({ _id: integrationId, brand_id: brandId })
+      .select('status disabled cashback_allowed')
+      .lean();
+    if (!current)
+      throw new NotFoundException('Affiliate integration not found.');
+    const approves =
+      dto.approved === true &&
+      (current.status === 'pending_review' || current.status === 'rejected');
+    const switchesOn = dto.enabled === true && current.disabled === true;
+    if (approves || switchesOn) {
+      assertCashbackAllowedAnswered(current.cashback_allowed);
+    }
+  }
+
   async updateIntegration(
     id: string,
     integrationIdValue: string,
@@ -1304,6 +1335,9 @@ export class BrandService {
       throw new BadRequestException(
         'No editable integration fields were supplied.',
       );
+    }
+    if (dto.approved === true || dto.enabled === true) {
+      await this.assertIntegrationGoLiveAnswered(brandId, integrationId, dto);
     }
     const updated = await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },

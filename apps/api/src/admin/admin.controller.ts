@@ -948,6 +948,8 @@ export class AdminController {
         updateAdminDto.offer_display_tags,
       ),
       disabled: coerceOptionalBoolean(updateAdminDto?.disabled),
+      // #3112: "Partner allows cashback"; only a clear yes/no is forwarded.
+      cashback_allowed: coerceOptionalBoolean(updateAdminDto.cashback_allowed),
       commission_store: coerceOptionalNumber(updateAdminDto.commission_store),
       competitor_rates: parseCompetitorRatesField(
         updateAdminDto.competitor_rates,
@@ -1117,7 +1119,7 @@ export class AdminController {
   @Post('offer/:id/approve')
   async approveOffer(
     @Param('id') id: string,
-    @Body() _body: ApproveOfferDto,
+    @Body() body: ApproveOfferDto,
     @Req() req: Request,
   ) {
     const user = req['user'] as { sub?: string } | undefined;
@@ -1125,7 +1127,10 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req)
       : HQ_ACCESS;
-    return this.adminService.approveOffer(id, adminId, access);
+    // #3112: the review page sends "Partner allows cashback" with approval.
+    return this.adminService.approveOffer(id, adminId, access, {
+      cashbackAllowed: body?.cashback_allowed,
+    });
   }
 
   @UseGuards(AuthAdminGuard)

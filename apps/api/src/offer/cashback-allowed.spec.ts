@@ -1,6 +1,10 @@
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { ConflictException } from '@nestjs/common';
 import {
+  assertCashbackAllowedAnswered,
   CASHBACK_ALLOWED_CLAUSE,
+  CASHBACK_ALLOWED_UNANSWERED,
+  isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
   KNOWN_CASHBACK_DISALLOWED_PROGRAMMES,
 } from './cashback-allowed';
@@ -37,6 +41,9 @@ describe('cashback_allowed guard (#2874)', () => {
     });
   });
 
+  // #3112 leaves serving as it was: a new partner row is born null, but also
+  // pending_review and switched off, so it is never served; the go-live gate
+  // below, not this clause, keeps it out until an admin answers.
   it.each([
     [{}, true],
     [{ cashback_allowed: undefined }, true],
@@ -45,6 +52,36 @@ describe('cashback_allowed guard (#2874)', () => {
     [{ cashback_allowed: false }, false],
   ])('treats %p as allowed=%p, matching the $ne:false query', (offer, ok) => {
     expect(isCashbackAllowedOffer(offer)).toBe(ok);
+  });
+
+  it.each([
+    [true, true],
+    [false, true],
+    [null, false],
+    [undefined, false],
+    ['true', false],
+  ])('counts %p as answered=%p (#3112)', (value, answered) => {
+    expect(isCashbackAllowedAnswered(value)).toBe(answered);
+  });
+
+  it('refuses to approve or switch on an unanswered programme with a 409 and a code (#3112)', () => {
+    for (const value of [null, undefined]) {
+      let thrown: unknown;
+      try {
+        assertCashbackAllowedAnswered(value);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConflictException);
+      const response = (thrown as ConflictException).getResponse();
+      expect(response).toMatchObject({
+        statusCode: 409,
+        code: CASHBACK_ALLOWED_UNANSWERED,
+        message: expect.stringContaining('Partner allows cashback'),
+      });
+    }
+    expect(() => assertCashbackAllowedAnswered(true)).not.toThrow();
+    expect(() => assertCashbackAllowedAnswered(false)).not.toThrow();
   });
 
   it('keeps a disallowed link out of the multi-link auto-pick groups', () => {

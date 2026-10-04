@@ -18,6 +18,7 @@ import {
 import { Request, Response } from 'express';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
 import { OFFER_DELETE_BLOCKED } from '../offer/offer-delete-guard';
+import { CASHBACK_ALLOWED_UNANSWERED } from '../offer/cashback-allowed';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import { solanaWithdrawErrorExtras } from './solana-withdraw-error-extras';
 import {
@@ -151,6 +152,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code passes; no account details ride with it.
   'PAYOUT_ACCOUNT_RETURNED',
   'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
+  // "Partner allows cashback" unanswered (#3112): the admin approve and
+  // switch-on writes answer 409 with this code until it is answered Yes or
+  // No. Only the code passes.
+  CASHBACK_ALLOWED_UNANSWERED,
   // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
   // branch on these codes. Each code also carries the validated extras its
   // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only

@@ -1411,6 +1411,7 @@ describe('BrandService', () => {
           partner_availability: 'available',
           tracking_link: 'https://partner.example/track',
           preview_url: 'https://partner.example/store',
+          cashback_allowed: true,
         }),
       );
       offerModel.findOneAndUpdate.mockResolvedValue(updated);
@@ -1560,6 +1561,175 @@ describe('BrandService', () => {
       });
       expect(update.$set).not.toHaveProperty('preview_url');
       expect(update.$set).not.toHaveProperty('directory_page');
+    });
+
+    // #3112: attaching a managed candidate approves it and switches it on, so
+    // "Partner allows cashback" must be answered first.
+    it.each([
+      ['null', { cashback_allowed: null }],
+      ['missing', {}],
+    ])(
+      'attachIntegration > managed candidate whose cashback answer is %s > refuses with 409 before claiming it',
+      async (_label, answer) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findOne.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: integrationId,
+            source: 'optimise',
+            offer_id: 42,
+            sync_mode: 'managed',
+            status: 'pending_review',
+            partner_availability: 'available',
+            tracking_link: 'https://partner.example/track',
+            ...answer,
+          }),
+        );
+
+        const failure = await service
+          .attachIntegration(
+            String(brandId),
+            {
+              source: 'optimise',
+              sync_mode: 'managed',
+              integration_id: String(integrationId),
+              countries: ['Thailand'],
+            } as never,
+            { id: 'admin-1', label: 'Admin' },
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'CASHBACK_ALLOWED_UNANSWERED',
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    // #3112: re-attaching a link that is already live on this brand puts
+    // nothing live, so a legacy row with no answer is not blocked by it.
+    it('attachIntegration > re-attaching a link already live on this brand with no cashback answer > is not refused for it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          offer_id: 42,
+          sync_mode: 'managed',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          tracking_link: 'https://partner.example/track',
+        }),
+      );
+      // The claim itself loses a race here, so the call stops right after
+      // the cashback gate without the route and brand writes.
+      offerModel.findOneAndUpdate.mockResolvedValue(null);
+
+      const failure = await service
+        .attachIntegration(
+          String(brandId),
+          {
+            source: 'optimise',
+            sync_mode: 'managed',
+            integration_id: String(integrationId),
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        )
+        .catch((error: unknown) => error);
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
+      expect((failure as ConflictException).getResponse()).not.toMatchObject({
+        code: 'CASHBACK_ALLOWED_UNANSWERED',
+      });
+    });
+
+    it.each([
+      [
+        'approving a pending link',
+        { approved: true },
+        { status: 'pending_review' },
+      ],
+      ['switching on an off link', { enabled: true }, { disabled: true }],
+    ])(
+      'updateIntegration > %s with no cashback answer > refuses with 409 and saves nothing',
+      async (_label, dto, stored) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({
+            _id: integrationId,
+            brand_id: brandId,
+            cashback_allowed: null,
+            ...stored,
+          }),
+        );
+
+        const failure = await service
+          .updateIntegration(
+            String(brandId),
+            String(integrationId),
+            dto as never,
+            {
+              id: 'admin-1',
+              label: 'Admin',
+            },
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toMatchObject({
+          code: 'CASHBACK_ALLOWED_UNANSWERED',
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > switching on a link already answered Yes > saves', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          disabled: true,
+          cashback_allowed: true,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        disabled: false,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: true } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { disabled: false } },
+        { returnDocument: 'after', runValidators: true },
+      );
     });
 
     it('attachIntegration > unavailable managed candidate > rejects before claiming or enabling it', async () => {

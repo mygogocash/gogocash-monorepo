@@ -23,6 +23,10 @@ import {
 import { decideWithdrawCommandReplay } from '../withdraw/withdraw-command-replay';
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
+import {
+  assertCashbackAllowedAnswered,
+  CASHBACK_ALLOWED_UNANSWERED,
+} from '../offer/cashback-allowed';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
   const json = jest.fn();
@@ -260,6 +264,29 @@ describe('SanitisedExceptionFilter', () => {
         'This programme cannot be deleted because it has orders and missing-order claims. Deleting it would break those records. Switch it Off instead: members stop seeing it and its history stays.',
       timestamp: expect.any(String),
       path: '/offer/66f000000000000000000001',
+    });
+  });
+
+  // #3112: the admin review page and brand page read this code to say why an
+  // approve or switch-on was refused. Only the code and message pass.
+  it('given an unanswered cashback question on a go-live write > then surfaces only its code and message', () => {
+    let refusal: unknown;
+    try {
+      assertCashbackAllowedAnswered(null);
+    } catch (error) {
+      refusal = error;
+    }
+
+    const { status, body } = invoke(refusal, '/admin/offer/abc/approve');
+
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: CASHBACK_ALLOWED_UNANSWERED,
+      message:
+        'Answer "Partner allows cashback" (Yes or No) before this programme can be approved or switched on.',
+      timestamp: expect.any(String),
+      path: '/admin/offer/abc/approve',
     });
   });
 

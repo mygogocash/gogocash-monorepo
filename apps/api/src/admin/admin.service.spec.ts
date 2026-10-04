@@ -5698,6 +5698,93 @@ describe('AdminService', () => {
       });
     });
 
+    // #3112: switching a programme on is going live, so the cashback answer
+    // must be on record first (stored, or sent in the same save).
+    describe('switch on and partner allows cashback (#3112)', () => {
+      it.each([
+        ['null', { cashback_allowed: null }],
+        ['missing', {}],
+      ])(
+        'given a switched-off row whose answer is %s > then switching it on is refused with 409 and nothing is saved',
+        async (_label, answer) => {
+          offerModel.findById.mockReturnValue(
+            makeQuery({ _id: offerId, disabled: true, ...answer }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, { disabled: false })
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'CASHBACK_ALLOWED_UNANSWERED',
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given the answer in the same save > then it switches on and stores the answer', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: true, cashback_allowed: null }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, {
+          disabled: false,
+          cashback_allowed: true,
+        });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.disabled).toBe(false);
+        expect(persisted.cashback_allowed).toBe(true);
+      });
+
+      it('given the answer alone on the enforced path > then it is stored and the switch is left as it was', async () => {
+        const session = { id: 'integrity-session' };
+        categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+          writer(session),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: true, cashback_allowed: null }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, { cashback_allowed: false });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.cashback_allowed).toBe(false);
+        expect(persisted.disabled).toBe(true);
+      });
+
+      it('given a row that is already live and unanswered > then saving it again is not blocked', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, disabled: false }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+
+        await service.updateOffer(offerId, {
+          disabled: false,
+          lookup_value: 'brand_th',
+        });
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.disabled).toBe(false);
+        expect(persisted).not.toHaveProperty('cashback_allowed');
+      });
+    });
+
     it('updateOffer > given omitted booleans and zero economics > then it preserves flags, keeps a 0% rate and stores a 0 cap as Off', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
@@ -7587,7 +7674,11 @@ describe('AdminService', () => {
     it('approveOffer > given a valid offer > then it sets approved status and $unsets the rejection reason', async () => {
       const offerId = new Types.ObjectId().toString();
       offerModel.findById.mockReturnValue(
-        makeQuery({ _id: offerId, countries_iso: ['TH'] }),
+        makeQuery({
+          _id: offerId,
+          countries_iso: ['TH'],
+          cashback_allowed: true,
+        }),
       );
       offerModel.findByIdAndUpdate.mockReturnValue(
         makeQuery({ _id: offerId, status: 'approved' }),
@@ -7616,6 +7707,95 @@ describe('AdminService', () => {
         message: 'This record is outside your assigned markets.',
       });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // #3112: "Partner allows cashback" has no default and must be answered
+    // before a programme can go live.
+    describe('partner allows cashback (#3112)', () => {
+      it.each([
+        ['null (a new partner programme)', { cashback_allowed: null }],
+        ['missing (a row from before the question)', {}],
+      ])(
+        'given a pending row whose answer is %s and no answer in the request > then it refuses with 409 and does not approve',
+        async (_label, answer) => {
+          const offerId = new Types.ObjectId().toString();
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              countries_iso: ['TH'],
+              status: 'pending_review',
+              disabled: true,
+              ...answer,
+            }),
+          );
+
+          const failure = await service
+            .approveOffer(offerId, 'admin-1')
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(ConflictException);
+          expect((failure as ConflictException).getStatus()).toBe(409);
+          expect((failure as ConflictException).getResponse()).toMatchObject({
+            code: 'CASHBACK_ALLOWED_UNANSWERED',
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(adminActivity.append).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([true, false])(
+        'given a null row and the answer %p in the request > then it saves the answer with the approval and logs it',
+        async (answer) => {
+          const offerId = new Types.ObjectId().toString();
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              countries_iso: ['TH'],
+              status: 'pending_review',
+              cashback_allowed: null,
+            }),
+          );
+          offerModel.findByIdAndUpdate.mockReturnValue(
+            makeQuery({ _id: offerId, status: 'approved' }),
+          );
+
+          await service.approveOffer(offerId, 'admin-3', undefined, {
+            cashbackAllowed: answer,
+          });
+
+          const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
+          expect(update.$set).toMatchObject({
+            status: 'approved',
+            cashback_allowed: answer,
+          });
+          expect(adminActivity.append).toHaveBeenCalledWith(
+            expect.objectContaining({
+              action: 'offer.approved',
+              metadata: expect.objectContaining({ cashback_allowed: answer }),
+            }),
+          );
+        },
+      );
+
+      it('given a row already answered No > then it approves without rewriting the answer', async () => {
+        const offerId = new Types.ObjectId().toString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: offerId,
+            countries_iso: ['TH'],
+            cashback_allowed: false,
+          }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId, status: 'approved' }),
+        );
+
+        await service.approveOffer(offerId, 'admin-3');
+
+        const update = offerModel.findByIdAndUpdate.mock.calls[0][1];
+        expect(update.$set.status).toBe('approved');
+        expect(update.$set).not.toHaveProperty('cashback_allowed');
+      });
     });
   });
 

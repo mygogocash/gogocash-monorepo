@@ -64,6 +64,8 @@ async function applySeeds(
           provider_external_id: String(offer.offer_id),
           status: 'pending_review',
           disabled: true,
+          // #3112: "Partner allows cashback" starts unanswered.
+          cashback_allowed: null,
           tracking_link: offer.tracking_link,
           ...(offer.preview_url ? { preview_url: offer.preview_url } : {}),
           ...(offer.merchant_domains
