@@ -28,7 +28,9 @@ on:
       # (transpilePackages in apps/admin/next.config.ts; `next build` runs only
       # here before merge) and is types-only for the api. analytics-schema is
       # loaded by the api at runtime and, with brand-shell and i18n, bundled by
-      # the app-web `expo export`; tsconfig is extended by all three. The other
+      # the app-web `expo export`; tsconfig is extended by all three.
+      # data-model is loaded by the api's every-user parity script
+      # (scripts/parity-all-users.ts, #3011). The other
       # packages are copied into the images but never compiled or loaded: ci.yml
       # tests them on the PR, its `changes` job runs the hidden-code scan over
       # them, and the unchanged main-push bake below still covers every
@@ -37,6 +39,7 @@ on:
       - "packages/analytics-schema/**"
       - "packages/brand-shell/**"
       - "packages/contracts/**"
+      - "packages/data-model/**"
       - "packages/i18n/**"
       - "packages/tsconfig/**"
       # Every workspace manifest, because the admin image runs `npm ci` with
