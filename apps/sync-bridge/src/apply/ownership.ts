@@ -1,0 +1,474 @@
+// Forward ownership (#3016 F1, #3014; plan sections 7.1, 7.2, 8 and 8.1,
+// ADR-0002): which field groups of a document the forward applier writes.
+//
+// After a flip, Postgres owns some field groups of a namespace and the
+// reverse mirror copies their changes back to Mongo. Forward apply then
+// writes only the groups Mongo owns (plan §7.1, "Field groups"). The
+// applier, given one V1 split spec per namespace
+// (../reverse/enqueue-trigger.ts MirrorSpec), reads the state once per group
+// transaction, after the checkpoint row lock, in one statement:
+//
+// - sync.ownership. owner 'pg' withholds the group. owner 'mongo' with a
+//   since_token is a flip back at T_rb: the group stays withheld until the
+//   bridge has committed the group whose resume token is T_rb, so no event at
+//   or before T_rb is applied and none after it is lost, whatever the restart
+//   point (rollback step 8, "never resume a pre-flip token"). The rollback
+//   sets T_rb to a token the bridge commits (its checkpoint once the last
+//   mirror write is applied); a token it never commits withholds the group
+//   for good, which errs towards applying nothing.
+// - sync.forward_pause (applyForwardPauseSchema). A paused group is
+//   withheld while Mongo still owns it: plan §8.1 flip step 3, "stop forward
+//   apply for the flipped groups", which comes before the trigger and outbox
+//   check and the flip. pauseForward takes the checkpoint row lock first, so
+//   it waits for the group transaction in flight, and every later group reads
+//   the pause.
+//
+// A withheld group's columns and child tables are left as stored, and so is
+// its fields' _null_present membership (./bind.ts WriteScope). When every
+// group of a namespace is withheld, no typed row is written and raw.docs is
+// left as it was: plan §7.2 freezes raw.docs when a namespace's last group
+// flips, and §4 keeps a split namespace's raw.docs forward-written until then.
+// A delete of a split document whose parent row Postgres still holds halts
+// (owned-group-delete): applying it would delete the PG-owned groups, and
+// skipping it would keep the Mongo-owned ones. A delete whose row is already
+// gone (the echo of a Postgres delete) applies to raw.docs as before.
+//
+// An OwnedEventSink, when given, hears every event on a namespace with a
+// withheld group, inside the group's transaction: its key, the group's token
+// and the withheld fields it changed (from the updateDescription for an
+// update, by comparing the image with the stored row for an insert or a
+// replace, every withheld field for a delete). That is the port the echo
+// matcher (#3016 V4) and the stray-write detector (V5) consume.
+//
+// With no ownership option the applier reads none of this. With the option
+// and no ownership or pause rows, it writes exactly what it wrote before.
+// Errors are HaltErrors carrying a code and the namespace only.
+
+import { BSON } from "mongodb";
+
+import type { ChangeOp, PgRows, TransformModel } from "../../../../packages/data-model/src/index.ts";
+import { decodeElementsFidelity } from "../../../../packages/data-model/src/transform/fidelity.ts";
+import type { MirrorSpec } from "../reverse/enqueue-trigger.ts";
+import type { SqlClient, SqlQueryable } from "../sql/client.ts";
+import { HaltError, type Binder, type FieldColumns, type TypedTarget, type WriteScope } from "./bind.ts";
+import type { NsResolution } from "./transform-registry.ts";
+
+/**
+ * The forward pause (plan §8.1 flip step 3), one statement per entry, each
+ * idempotent. Value-free: names and a time. The applier's role needs SELECT
+ * on it and on sync.ownership; nobody else needs anything.
+ */
+const FORWARD_PAUSE_STATEMENTS: readonly string[] = [
+  "CREATE SCHEMA IF NOT EXISTS sync",
+  `CREATE TABLE IF NOT EXISTS sync.forward_pause (
+  ns text COLLATE "C" NOT NULL,
+  field_group text COLLATE "C" NOT NULL,
+  paused_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (ns, field_group)
+)`,
+  "REVOKE ALL ON sync.forward_pause FROM PUBLIC",
+];
+
+/** Creates sync.forward_pause when it is missing; safe to run at every start. */
+export async function applyForwardPauseSchema(sql: SqlClient): Promise<void> {
+  await sql.transaction(async (tx) => {
+    for (const statement of FORWARD_PAUSE_STATEMENTS) await tx.query(statement);
+  });
+}
+
+/**
+ * Pauses forward apply of `groups` of `ns`. The checkpoint row lock comes
+ * first, so this waits for a group transaction in flight (which holds that
+ * lock), and every group that commits after it returns reads the pause.
+ */
+export async function pauseForward(sql: SqlClient, ns: string, groups: readonly string[]): Promise<void> {
+  await sql.transaction(async (tx) => {
+    await tx.query("SELECT id FROM sync.checkpoint WHERE id = 1 FOR UPDATE");
+    await tx.query(
+      `INSERT INTO sync.forward_pause (ns, field_group)
+       SELECT $1::text, g FROM unnest($2::text[]) AS g ON CONFLICT DO NOTHING`,
+      [ns, groups],
+    );
+  });
+}
+
+/**
+ * Lifts the pause, under the same lock. Events the pause withheld stay
+ * unapplied: a pause lifted without a flip needs the per-group re-seed
+ * (plan §7.3), as a rollback outside the T_rb window does.
+ */
+export async function resumeForward(sql: SqlClient, ns: string, groups: readonly string[]): Promise<void> {
+  await sql.transaction(async (tx) => {
+    await tx.query("SELECT id FROM sync.checkpoint WHERE id = 1 FOR UPDATE");
+    await tx.query("DELETE FROM sync.forward_pause WHERE ns = $1::text AND field_group = ANY ($2::text[])", [
+      ns,
+      groups,
+    ]);
+  });
+}
+
+/** One event on a namespace that has a field group forward apply does not write. */
+export interface OwnedEvent {
+  readonly ns: string;
+  /** The document key as the stream gave it, raw BSON `{ _id }`: what an HMAC is taken over. */
+  readonly documentKey: Uint8Array;
+  /** The change's operation; null when the group carried folded documents only. */
+  readonly op: ChangeOp | null;
+  /** The resume token of the group the event belongs to. */
+  readonly token: Uint8Array;
+  readonly clusterTime: bigint;
+  /** The top-level Mongo fields of withheld groups the event changed, sorted. */
+  readonly paths: readonly string[];
+  /** The withheld groups those fields belong to, sorted. */
+  readonly groups: readonly string[];
+}
+
+/**
+ * Where owned events go (#3016 V4 echo matching, V5 stray detection). Called
+ * inside the group's transaction, in stream order, so what it writes through
+ * `tx` commits or rolls back with the group, and a re-delivered group calls
+ * it no second time. A throw halts the group.
+ */
+export interface OwnedEventSink {
+  record(tx: SqlQueryable, event: OwnedEvent): Promise<void>;
+}
+
+/** The applier's ownership option. */
+export interface ForwardOwnership {
+  /** One V1 capture spec per split namespace (../reverse/enqueue-trigger.ts). */
+  readonly mirrors: readonly MirrorSpec[];
+  /** Default none: nothing hears the events of withheld groups. */
+  readonly sink?: OwnedEventSink;
+}
+
+/** One top-level field of a split namespace and the group that owns it. */
+interface FieldOwner {
+  readonly name: string;
+  readonly group: string;
+  readonly columns: readonly string[];
+  /** The child table of an array kept in rows. */
+  readonly child: string | null;
+}
+
+/** A split spec checked against its contract's model. */
+export interface ForwardSpec {
+  readonly ns: string;
+  readonly target: TypedTarget;
+  readonly groups: readonly string[];
+  readonly columnGroup: ReadonlyMap<string, string>;
+  /** The declared fields, _id excepted, in layout order. */
+  readonly fields: readonly FieldOwner[];
+  readonly fieldByName: ReadonlyMap<string, FieldOwner>;
+  /** The group of _extra_ejson and _extra: undeclared fields live there. */
+  readonly extrasGroup: string;
+  /** The group whose date field _ttl_expires_at is derived from. */
+  readonly ttlGroup: string | null;
+}
+
+const TTL_COLUMN = "_ttl_expires_at";
+const EXTRAS = ["_extra_ejson", "_extra"];
+
+/**
+ * Checks `spec` against the model the registry resolves its namespace to, so
+ * a forward write can never miss a column: every column of a field must be in
+ * one group, an array kept in rows must belong to the group of its state
+ * column, the extras must share a group, and a group's presence names must be
+ * its own fields. Throws a HaltError coded ownership-spec-*.
+ */
+function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSpec {
+  const ns = spec.ns;
+  const fail = (code: string): never => {
+    throw new HaltError(`ownership-spec-${code}`, ns);
+  };
+  if (typeof resolved === "string" || resolved.schema !== spec.schema || resolved.model.table !== spec.table) {
+    return fail("target");
+  }
+  const model: TransformModel = resolved.model;
+  const columnGroup = new Map<string, string>();
+  const groups: string[] = [];
+  for (const group of spec.groups) {
+    if (groups.includes(group.name)) fail("duplicate");
+    groups.push(group.name);
+    for (const column of group.columns) {
+      if (columnGroup.has(column)) fail("duplicate");
+      columnGroup.set(column, group.name);
+    }
+  }
+  const childGroup = new Map<string, string>();
+  for (const child of spec.children ?? []) {
+    if (childGroup.has(child.table) || !groups.includes(child.group)) fail("child");
+    childGroup.set(child.table, child.group);
+  }
+
+  const fields: FieldOwner[] = [];
+  const modelChildren = new Set<string>();
+  for (const slot of model.slots) {
+    const owners = new Set(slot.columns.map((column) => columnGroup.get(column)));
+    if (owners.has(undefined)) fail("column-unassigned");
+    if (owners.size !== 1) fail("field-split");
+    if (slot.shape.kind === "id") continue;
+    const group = [...owners][0]!;
+    let child: string | null = null;
+    if (slot.shape.kind === "children") {
+      child = slot.shape.child.table;
+      modelChildren.add(child);
+      if (childGroup.get(child) !== group) fail("child");
+    }
+    fields.push({ name: slot.name, group, columns: slot.columns, child });
+  }
+  for (const table of childGroup.keys()) if (!modelChildren.has(table)) fail("child");
+  const fieldByName = new Map(fields.map((field) => [field.name, field]));
+
+  const extras = new Set(EXTRAS.flatMap((column) => (columnGroup.has(column) ? [columnGroup.get(column)!] : [])));
+  if (extras.size !== 1) fail("extras");
+  const extrasGroup = [...extras][0]!;
+
+  for (const group of spec.groups) {
+    for (const name of group.presenceNames ?? []) {
+      if (fieldByName.get(name)?.group !== group.name) fail("presence");
+    }
+  }
+
+  let ttlGroup: string | null = null;
+  if (model.ttl?.kind === "field") {
+    ttlGroup = fieldByName.get(model.ttl.segments[0]!)?.group ?? extrasGroup;
+  }
+  return { ns, target: resolved, groups, columnGroup, fields, fieldByName, extrasGroup, ttlGroup };
+}
+
+/** How the forward applier writes one namespace in one group transaction. */
+export type Forward =
+  | { readonly kind: "all" }
+  | { readonly kind: "split" | "frozen"; readonly spec: ForwardSpec; readonly withheld: ReadonlySet<string> };
+
+const ALL: Forward = { kind: "all" };
+
+/** The ownership state one group transaction read. */
+export interface GroupOwnership {
+  of(ns: string): Forward;
+}
+
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+/**
+ * The applier's side of ownership: the checked specs, the per-transaction
+ * read and the T_rb memo. A T_rb found in sync.checkpoint_history stays
+ * passed (the history only grows). One not found is pending until this
+ * process commits the group that carries it; resumeFrom() drops pending
+ * entries, since another process may have committed meanwhile.
+ */
+export function createForwardOwner(options: ForwardOwnership, resolve: (ns: string) => NsResolution) {
+  const specs = new Map<string, ForwardSpec>();
+  for (const mirror of options.mirrors) {
+    if (specs.has(mirror.ns)) throw new HaltError("ownership-spec-duplicate", mirror.ns);
+    specs.set(mirror.ns, compileForwardSpec(mirror, resolve(mirror.ns)));
+  }
+  const passed = new Set<string>();
+  const pending = new Set<string>();
+  const scopes = new Map<string, WriteScope>();
+
+  async function sincePassed(tx: SqlQueryable, tokens: readonly Uint8Array[]): Promise<ReadonlySet<string>> {
+    const unknown = [...new Set(tokens.map(hex))].filter((token) => !passed.has(token) && !pending.has(token));
+    if (unknown.length > 0) {
+      // No index serves this lookup: it runs once per T_rb per process.
+      const { rows } = await tx.query<{ token: string }>(
+        `SELECT DISTINCT encode(resume_token, 'hex') AS token FROM sync.checkpoint_history
+         WHERE resume_token IN (SELECT decode(t, 'hex') FROM unnest($1::text[]) AS t)`,
+        [unknown],
+      );
+      const found = new Set(rows.map((row) => row.token));
+      for (const token of unknown) (found.has(token) ? passed : pending).add(token);
+    }
+    return passed;
+  }
+
+  return {
+    sink: options.sink,
+
+    /** Reads the withheld groups of `namespaces`; halts on a withheld group no spec places. */
+    async read(tx: SqlQueryable, namespaces: readonly string[]): Promise<GroupOwnership> {
+      const { rows } = await tx.query<{
+        ns: string;
+        field_group: string;
+        owner: string | null;
+        since_token: Uint8Array | null;
+      }>(
+        `SELECT o.ns, o.field_group, o.owner, o.since_token FROM sync.ownership o WHERE o.ns = ANY ($1::text[])
+         UNION ALL
+         SELECT p.ns, p.field_group, NULL, NULL FROM sync.forward_pause p WHERE p.ns = ANY ($1::text[])`,
+        [namespaces],
+      );
+      const since = rows.flatMap((row) =>
+        row.owner === "mongo" && row.since_token !== null ? [row.since_token] : [],
+      );
+      const done = since.length === 0 ? passed : await sincePassed(tx, since);
+      const withheld = new Map<string, Set<string>>();
+      for (const row of rows) {
+        // owner NULL is a pause row.
+        const held =
+          row.owner !== "mongo" || (row.since_token !== null && !done.has(hex(row.since_token)));
+        if (!held) continue;
+        const spec = specs.get(row.ns);
+        if (spec === undefined) throw new HaltError("ownership-unconfigured", row.ns);
+        if (!spec.groups.includes(row.field_group)) throw new HaltError("ownership-group-unknown", row.ns);
+        let set = withheld.get(row.ns);
+        if (set === undefined) withheld.set(row.ns, (set = new Set()));
+        set.add(row.field_group);
+      }
+      return {
+        of(ns) {
+          const set = withheld.get(ns);
+          if (set === undefined) return ALL;
+          const spec = specs.get(ns)!;
+          return { kind: set.size === spec.groups.length ? "frozen" : "split", spec, withheld: set };
+        },
+      };
+    },
+
+    /** The WriteScope of a split namespace under `withheld`. */
+    scopeOf(spec: ForwardSpec, withheld: ReadonlySet<string>): WriteScope {
+      const key = `${spec.ns}\u0000${[...withheld].sort().join("\u0000")}`;
+      const cached = scopes.get(key);
+      if (cached !== undefined) return cached;
+      const columns = new Set<string>();
+      const held = new Set<string>();
+      for (const [column, group] of spec.columnGroup) (withheld.has(group) ? held : columns).add(column);
+      if (spec.ttlGroup !== null) (withheld.has(spec.ttlGroup) ? held : columns).add(TTL_COLUMN);
+      const children = new Set(
+        spec.fields.flatMap((field) => (field.child !== null && !withheld.has(field.group) ? [field.child] : [])),
+      );
+      const scope: WriteScope = {
+        columns,
+        withheld: held,
+        keptPresence: spec.fields.filter((field) => withheld.has(field.group)).map((field) => field.name),
+        children,
+        anomaly: (path) => !withheld.has(groupOfPath(spec, path)),
+      };
+      scopes.set(key, scope);
+      return scope;
+    },
+
+    /** A group committed (or was found committed): a pending T_rb it carries has passed. */
+    committed(token: Uint8Array): void {
+      const key = hex(token);
+      if (pending.delete(key)) passed.add(key);
+    },
+
+    reset(): void {
+      pending.clear();
+    },
+  };
+}
+
+/** The group of a Mongo path: its longest declared top-level field, else the extras. */
+function groupOfPath(spec: ForwardSpec, path: string): string {
+  let best: FieldOwner | undefined;
+  for (const field of spec.fields) {
+    const under = path === field.name || path.startsWith(`${field.name}.`);
+    if (under && (best === undefined || field.name.length > best.name.length)) best = field;
+  }
+  return best?.group ?? spec.extrasGroup;
+}
+
+/** The group of a top-level field name. */
+const groupOfField = (spec: ForwardSpec, name: string) => spec.fieldByName.get(name)?.group ?? spec.extrasGroup;
+
+/** Sorted, distinct paths and their sorted, distinct groups. */
+export function changedOf(spec: ForwardSpec, paths: Iterable<string>): { paths: string[]; groups: string[] } {
+  const sorted = [...new Set(paths)].sort();
+  return { paths: sorted, groups: [...new Set(sorted.map((name) => groupOfField(spec, name)))].sort() };
+}
+
+/** Every declared field of the withheld groups: a delete, or an event nothing else can describe. */
+export function withheldFields(spec: ForwardSpec, withheld: ReadonlySet<string>): string[] {
+  return spec.fields.filter((field) => withheld.has(field.group)).map((field) => field.name);
+}
+
+const RAW = { promoteValues: false, promoteBuffers: false, promoteLongs: false, bsonRegExp: true } as const;
+
+/**
+ * The withheld top-level fields an updateDescription names: updatedFields,
+ * removedFields and truncatedArrays, each path's first component taken from
+ * disambiguatedPaths when present. Null when the description cannot be read.
+ */
+export function descriptionFields(
+  spec: ForwardSpec,
+  withheld: ReadonlySet<string>,
+  description: Uint8Array,
+): string[] | null {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = BSON.deserialize(description, RAW);
+  } catch {
+    return null;
+  }
+  const disambiguated = (parsed.disambiguatedPaths ?? {}) as Record<string, unknown>;
+  const top = (path: unknown): string | null => {
+    if (typeof path !== "string") return null;
+    const parts = Object.hasOwn(disambiguated, path) ? disambiguated[path] : undefined;
+    if (Array.isArray(parts) && typeof parts[0] === "string") return parts[0];
+    return path.split(".")[0]!;
+  };
+  const paths: unknown[] = [
+    ...Object.keys((parsed.updatedFields ?? {}) as object),
+    ...(Array.isArray(parsed.removedFields) ? parsed.removedFields : []),
+    ...(Array.isArray(parsed.truncatedArrays)
+      ? parsed.truncatedArrays.map((entry: unknown) => (entry as { field?: unknown } | null)?.field)
+      : []),
+  ];
+  const names: string[] = [];
+  for (const path of paths) {
+    const name = top(path);
+    if (name === null) return null;
+    if (name !== "_id" && withheld.has(groupOfField(spec, name))) names.push(name);
+  }
+  return names;
+}
+
+/** The extras' elements by field name, from an _extra_ejson text (raw element bytes, as hex). */
+function extrasByName(text: string | null): Map<string, string[]> {
+  const byName = new Map<string, string[]>();
+  if (text === null) return byName;
+  for (const element of decodeElementsFidelity({ ejson: text, bson: null })) {
+    const end = element.indexOf(0, 1);
+    const name = Buffer.from(element.subarray(1, end)).toString("utf8");
+    const list = byName.get(name) ?? [];
+    list.push(hex(element));
+    byName.set(name, list);
+  }
+  return byName;
+}
+
+/**
+ * The withheld top-level fields in which an image's rows differ from the
+ * stored row (Binder.changedFields), undeclared fields through the extras.
+ */
+export async function imageFields(
+  tx: SqlQueryable,
+  binder: Binder,
+  spec: ForwardSpec,
+  withheld: ReadonlySet<string>,
+  rows: PgRows,
+): Promise<string[]> {
+  const declared = spec.fields.filter((field) => withheld.has(field.group));
+  const asked: FieldColumns[] = declared.map((field) => ({
+    columns: field.columns,
+    presence: field.name,
+    child: field.child,
+  }));
+  const extrasHeld = withheld.has(spec.extrasGroup);
+  if (extrasHeld) {
+    asked.push({ columns: EXTRAS.filter((column) => spec.columnGroup.has(column)), presence: null, child: null });
+  }
+  const { changed, extras } = await binder.changedFields(tx, spec.ns, spec.target, rows, asked);
+  const names = declared.filter((_, k) => changed[k] === true).map((field) => field.name);
+  if (extrasHeld && changed[declared.length] === true) {
+    const cell = rows.parent.cells._extra_ejson;
+    const before = extrasByName(extras);
+    const after = extrasByName(typeof cell === "string" ? cell : null);
+    for (const name of new Set([...before.keys(), ...after.keys()])) {
+      if ((before.get(name) ?? []).join() !== (after.get(name) ?? []).join()) names.push(name);
+    }
+  }
+  return names;
+}

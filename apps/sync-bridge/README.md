@@ -190,6 +190,13 @@ the source's document at the group's clusterTime) and
 found nothing, or the snapshot is older than the server keeps). Each means the
 image cannot be proven exact, so the group halts instead of writing it.
 
+Ownership halt codes (see [Field-group ownership](#field-group-ownership)):
+`ownership-unconfigured` (a withheld group on a namespace without a split
+spec), `ownership-group-unknown` (a withheld group its spec does not define),
+`ownership-column-unowned` (a cell in no group of the spec) and
+`owned-group-delete` (a delete of a split document whose row Postgres still
+holds). `ownership-spec-*` codes refuse a split spec when the applier is built.
+
 ## Single writer
 
 `numReplicas: 1` does not prevent two bridge processes from running at once:
@@ -538,6 +545,61 @@ restart with a backlog, cannot be proven and halts with
 probe meets the same group. Both halts mean the namespace needs images:
 enable `changeStreamPreAndPostImages` for it (through ops-run, #3042) and
 re-seed. A namespace without images is already a D4 exit blocker.
+
+## Field-group ownership
+
+After a flip, Postgres owns some field groups and the reverse mirror copies
+them back to Mongo (#3016, ADR-0002); forward apply then writes only the
+groups Mongo owns (plan §7.1 and §8.1, `src/apply/ownership.ts`). The applier
+takes an `ownership` option: one V1 split spec per namespace (the
+`MirrorSpec` of `src/reverse/enqueue-trigger.ts`), checked against the
+contract's model when the applier is built, and an optional owned-event
+sink. Without the option nothing below runs. With it and no ownership or
+pause rows, every group writes exactly what it wrote before.
+
+Each group's transaction reads `sync.ownership` and `sync.forward_pause` for
+its namespaces once, after the checkpoint row lock. A group is withheld when:
+
+- its owner is `pg`;
+- it is paused (`pauseForward`, plan §8.1 flip step 3, before the trigger and
+  outbox check and the flip). The pause takes the checkpoint row lock first,
+  so it waits for the group transaction in flight, and every later group
+  reads it. A pause lifted without a flip leaves what it withheld unapplied:
+  that needs the per-group re-seed (§7.3);
+- its owner is `mongo` with a `since_token` (a flip back at `T_rb`) that the
+  bridge has not yet committed as a group's resume token. The group at
+  `T_rb` and every one before it stay withheld; each later one applies,
+  whatever the restart point. The rollback must set `since_token` to a token
+  the bridge commits, its checkpoint once the last mirror write is applied:
+  one it never commits withholds the group for good.
+
+A split document is written in its owned groups only: a withheld group's
+columns and child tables are left as stored, and so is its fields'
+`_null_present` membership, so the capture triggers see no change and
+enqueue nothing. A split namespace's `raw.docs` stays forward-written. When
+every group is withheld, no typed row is written and `raw.docs` is left as
+it was (§7.2 freezes it when the last group flips); the outcome counts such
+documents as `frozen`. A delete of a split document whose row Postgres still
+holds halts with `owned-group-delete`, because applying it would delete the
+PG-owned groups and skipping it would keep the Mongo-owned ones; the echo of
+a Postgres delete (the row already gone) applies to `raw.docs` as before.
+
+The sink hears every event on a namespace with a withheld group, inside the
+group's transaction and in stream order: the namespace, the raw documentKey
+(for an HMAC), the operation, the group's resume token and clusterTime, and
+the withheld top-level fields it changed with their groups. An update's
+fields come from its `updateDescription`, an insert's or replace's from
+comparing its rows with the stored row (column text under the column's own
+type, `_null_present` membership and child rows), a delete's are every
+withheld field. Without the group's per-event `changes` (the grouper does
+not attach them yet), it hears one event per folded document. A sink throw
+halts the group. The echo matcher (V4) and the stray-write detector (V5)
+consume it.
+
+The bridge role needs SELECT on `sync.ownership` and `sync.forward_pause`
+(both are revoked from PUBLIC). Nothing is wired into `main.ts` yet: the
+wiring slice passes the specs and the sink to the applier and to the
+clear-halt probe, and attaches the grouper's changes.
 
 ## Evidence exports
 
@@ -982,6 +1044,8 @@ single-writer guarantee they used to wait for is in place
 - `bridge_rw`'s table grants in the role manifest and their apply on a real
   database: #3026 at D1 final, from
   [`test/support/bridge-rw-grants.sql`](test/support/bridge-rw-grants.sql).
+- Wiring field-group ownership into `main.ts` and the clear-halt probe, and
+  the flip and rollback planners that write ownership rows (#3016 V5b, V6).
 - Every Railway or real-database step: the service, its credentials, the
   paging route and dead-man check, the `changeStreamPreAndPostImages` collMod
   (through ops-run, #3042) and any real data.
