@@ -20,9 +20,10 @@ export type ListedDatabase = `listed:${string}`;
 /**
  * `target` is the explicit database in OPS_RUN_MONGO_URI; `admin` is the admin
  * database. `local` and `config` are the server's own databases, where the
- * guard allows only the fixed, timestamp-only reads of the oplog-window check.
- * `listed:<name>` is any other non-system database, read only by
- * `images-coverage`.
+ * guard allows only fixed reads, matched byte for byte: the timestamp-only
+ * reads of the oplog-window check and the sizes-only `$collStats` of
+ * `local.oplog.rs` for preimage-storage. `listed:<name>` is any other
+ * non-system database, read only by `images-coverage`.
  */
 export type DatabaseName = "target" | "admin" | "local" | "config" | ListedDatabase;
 

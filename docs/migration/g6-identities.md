@@ -179,8 +179,8 @@ with exactly these privileges:
   `dbStats` on the target and `$collStats` on the target's collections and on
   `local.oplog.rs`, which need the `dbStats` and `collStats` actions. The
   proposed privileges hold neither, so as a user holding only this role the
-  check halts with code 13 and writes nothing. Whether to add them is open,
-  with the credential model.
+  check halts on server error 13 (Unauthorized), ops-run exits 1, and it
+  writes nothing. Whether to add them is open, with the credential model.
 - **Outside the plan and the mongosh script.** The role has its own schema
   (`g6-ops-ddl-role/v1`), the status `proposed-disabled` and `enabled: false`.
   It is not part of the `g6-roles/v1` plan, so `g6-roles.mjs` never prints it

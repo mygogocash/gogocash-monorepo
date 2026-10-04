@@ -303,6 +303,20 @@ test("preimage-storage: notes for a post-apply run with no pre-image yet and an 
   assert.deepEqual(preimageStorage.evaluate(baseline).notes, []);
 });
 
+test("preimage-storage: an oplog exactly at O_max is at its maximum, and one byte below is not", async () => {
+  const atMax = await reportWith([{ name: "users" }], { server: { oplogRow: { size: 67_108_864, maxSize: 67_108_864, storageSize: 1 } } });
+  assert.equal(atMax.oplog.below_max, false);
+  assert.equal(preimageStorage.counts(atMax).oplog_at_or_above_max, 1);
+  assert.deepEqual(preimageStorage.evaluate(atMax).notes, [
+    "the oplog is 67108864 bytes against a configured maximum of 67108864, so its size change between two runs is not the bytes written; the g5-runbook measures e only while the oplog is below O_max.",
+  ]);
+
+  const justBelow = await reportWith([{ name: "users" }], { server: { oplogRow: { size: 67_108_863, maxSize: 67_108_864, storageSize: 1 } } });
+  assert.equal(justBelow.oplog.below_max, true);
+  assert.equal(preimageStorage.counts(justBelow).oplog_at_or_above_max, 0);
+  assert.deepEqual(preimageStorage.evaluate(justBelow).notes, []);
+});
+
 // ---------------------------------------------------------------- counts and the ledger
 
 test("preimage-storage: counts are the whole-database figures, and a baseline and a post-apply run fit a ledger entry's pre_counts and post_counts", async () => {

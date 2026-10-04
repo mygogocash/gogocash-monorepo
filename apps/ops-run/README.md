@@ -491,7 +491,7 @@ or a write is classified as what the server receives.
   `aggregate` (refused if any `$out` or `$merge` stage appears), `find` (only
   with a non-empty projection), `usersInfo`, `rolesInfo`,
   `getClusterParameter`, `getParameter`, `serverStatus`, `replSetGetStatus`,
-  `hello`, `ping`, `getCmdLineOpts`, `dbStats`.
+  `hello`, `ping`, `getCmdLineOpts`, and `dbStats` on the target only.
 - Writes, allowed only after the digest and G4 checks pass and only until
   `apply` returns (never in `plan` or `verify`): `collMod` and `update` on the
   target database (never on `system.*`), `replSetResizeOplog` and

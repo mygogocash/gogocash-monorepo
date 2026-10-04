@@ -379,9 +379,13 @@ test("the guard sends the oplog storage read in the read phase, counts it as a r
   assert.deepEqual(sent, ["aggregate"]);
 });
 
-test("dbStats is a read on the target and admin, and still refused on local, config and a listed database", () => {
-  assert.equal(classifyCommand("target", { dbStats: 1 }).kind, "read");
-  assert.equal(classifyCommand("admin", { dbStats: 1 }).kind, "read");
+test("dbStats is a read on the target only: refused on admin, local, config and a listed database", () => {
+  assert.deepEqual(classifyCommand("target", { dbStats: 1 }), { kind: "read", name: "dbStats", reason: null });
+  assert.deepEqual(classifyCommand("admin", { dbStats: 1 }), {
+    kind: "forbidden",
+    name: "dbStats",
+    reason: "runs only on the target database",
+  });
   for (const database of ["local", "config", "listed:test"] as const) {
     assert.equal(classifyCommand(database, { dbStats: 1 }).kind, "forbidden", database);
   }

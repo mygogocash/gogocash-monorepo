@@ -45,6 +45,12 @@ const READ_COMMANDS: ReadonlySet<string> = new Set([
   "dbStats",
 ]);
 
+/**
+ * Reads held to one database. preimage-storage sends `dbStats` to the target
+ * only, so admin (or any other database) gets no `dbStats` either.
+ */
+const READ_COMMAND_HOMES: ReadonlyMap<string, DatabaseName> = new Map<string, DatabaseName>([["dbStats", "target"]]);
+
 /** Each write command and the only database it may run on. */
 const WRITE_COMMANDS: ReadonlyMap<string, DatabaseName> = new Map<string, DatabaseName>([
   ["collMod", "target"],
@@ -246,6 +252,8 @@ export function classifyCommand(database: DatabaseName, doc: CommandDocument): C
   if (database !== "target" && database !== "admin") return forbidden(name, "unknown database");
 
   if (READ_COMMANDS.has(name)) {
+    const readHome = READ_COMMAND_HOMES.get(name);
+    if (readHome !== undefined && database !== readHome) return forbidden(name, `runs only on the ${readHome} database`);
     if (name === "aggregate" && pipelineWrites(doc.pipeline)) {
       return forbidden(name, "a pipeline with $out or $merge is a write");
     }
