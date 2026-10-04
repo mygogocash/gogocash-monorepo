@@ -154,13 +154,26 @@ row.
   a timestamp, while the detection events also hold a URL and notification
   text, and screenshot jobs hold OCR text. Counsel to confirm the basis.
 - Where the pre-apply dumps live and when they are deleted (decision 4).
-- The review of untagged personal data covered the paths #3027 named. Others
-  like them are not reviewed yet: the rest of the legacy MyCashback profile
+- The review of untagged personal data covered the paths #3027 named. Other
+  such paths are not reviewed yet, including those below; the list is not
+  exhaustive. Members: the rest of the legacy MyCashback profile
   (`phoneNumber`, the names and social identities, the postal address,
   `bannedNote`, `dateOfBirth`), `missionorders.customer_snapshot.name` and
-  `support_messages.sender_display_name`. Decision 3 may settle the
-  MyCashback ones; each of the rest needs a row or a "Reviewed without a row"
-  entry.
+  `support_messages.sender_display_name`. Staff, who are outside the customer
+  notice: `coupon_activities.recorded_by_admin_email`,
+  `missionorders.partner_submitted_by_name`, and the admin ids beside them
+  (`coupon_activities.recorded_by_admin_id`,
+  `missionorders.partner_submitted_by`, `support_messages.sent_by_admin_id`).
+  Sponsors: `sponsor_accounts.legal_name` and `legal_name_th`, which can name a
+  sole proprietor. Decision 3 may settle the MyCashback ones; each of the rest
+  needs a row or a "Reviewed without a row" entry.
+- `withdraws.solana_signature` and `withdraws.solana_attempts.*.signature` are
+  not reviewed either. Each is the public id of a Solana transaction and holds
+  no wallet, but once the transaction lands, a lookup shows the recipient token
+  account, the value that gave `withdraws.solana_attempts.*.wire_base64` its
+  row. Each needs a row or a "Reviewed without a row" entry, as does
+  `withdraws.solana_release_proof.signatures_checked`, the attempt signatures
+  proven never to land.
 
 ## Register
 
