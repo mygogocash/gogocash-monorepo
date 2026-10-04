@@ -19,6 +19,14 @@ name: Sync Bridge Image
 #   install-closure check is in the image, and nothing under /app is writable
 #   by uid 10001.
 #
+# Then Trivy (images.yml's pinned build, installed and warmed line for line)
+# scans the local image for HIGH/CRITICAL findings with the shared
+# .trivyignore.yaml and no --ignore-unfixed, and writes them to the step
+# summary. The scan is report-only (--exit-code 0) until the founder decides
+# whether a finding should block a sync-bridge PR; a scanner or database
+# failure still fails the job. The blocking gate is the publish workflow's
+# scan of the exact pushed digest (migration-image-publish.yml).
+#
 # ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs), so the
 # build runs here; ci.yml runs the image's static contract
 # (apps/sync-bridge/test/image.test.ts) in the unit tier.
@@ -31,7 +39,8 @@ name: Sync Bridge Image
 # that npm ci installs the closure install-closure computes); and manual
 # dispatch. No schedule and no push. Nothing is
 # published, and no Railway service is touched: the service, its variables
-# and the image publish are deploy steps under #3012. The lane provenance
+# and the image publish (a founder dispatch of migration-image-publish.yml)
+# are deploy steps under #3012. The lane provenance
 # audit receives the automatic read-only workflow token (contents: read)
 # through env: it exits 0 on a PR and audits the lanes on dispatch.
 
@@ -64,7 +73,10 @@ jobs:
   image:
     name: sync-bridge · image build + smoke
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
+    # The build and smoke, plus the Trivy download, database warm and scan.
+    timeout-minutes: 20
+    env:
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -187,6 +199,74 @@ jobs:
           '
 
           echo "sync-bridge image smoke: uid 10001, no exposed port, exec-form entry; refusals exit 2 (no environment, --start, URI argument); closed targets exit 4 with no value echoed; contracts load; no test, lockfile or compiler; /app read-only to the bridge user." >> "$GITHUB_STEP_SUMMARY"
+
+      # The scanner images.yml runs, line for line.
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.72.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
+          # artifact cache intermittently 404s a layer mid-download, and Trivy's
+          # repository fallback does not cover that error class. Invoke each
+          # repository independently before backing off so a registry outage
+          # cannot block lane-tag promotion as if it were an image finding.
+          repositories=(
+            mirror.gcr.io/aquasec/trivy-db:2
+            ghcr.io/aquasecurity/trivy-db:2
+          )
+          for attempt in 1 2 3 4; do
+            for repository in "${repositories[@]}"; do
+              if trivy image --download-db-only \
+                --cache-dir "$TRIVY_CACHE_DIR" \
+                --db-repository "$repository"; then
+                echo "trivy-db ready via ${repository} (attempt ${attempt})"
+                exit 0
+              fi
+              echo "trivy-db fetch failed via ${repository}"
+            done
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not an image finding — re-run this job."
+          exit 1
+
+      # The image on the runner's own engine (--image-src docker, so Trivy
+      # never looks the name up in a registry), with the shared exception
+      # policy and no --ignore-unfixed. Report-only: --exit-code 0 keeps a
+      # finding from failing the PR until the founder decides; any other
+      # Trivy failure still fails the job. --skip-db-update pins the DB
+      # warmed above.
+      - name: Scan the image (HIGH/CRITICAL, report-only)
+        run: |
+          set -euo pipefail
+          trivy image --severity CRITICAL,HIGH --exit-code 0 \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
+            --ignorefile .trivyignore.yaml \
+            --image-src docker \
+            --output "$RUNNER_TEMP/sync-bridge-trivy.txt" \
+            sync-bridge-image:smoke
+          {
+            echo "### sync-bridge image: Trivy HIGH/CRITICAL (report-only)"
+            echo ""
+            echo "Findings do not fail this PR yet; migration-image-publish.yml blocks on them before any tag."
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/sync-bridge-trivy.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the smoke containers and image
         if: always()

@@ -4,6 +4,11 @@
 # - group "production": immutable production-frontend candidates only
 # Floating lane tags are applied by images.yml *after* scanning exact digests.
 # Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
+# The migration targets (migration-loader, ops-run, sync-bridge) are in no
+# group and carry no GHCR tag, only their Depot Registry tag:
+# migration-image-publish.yml, on a founder dispatch from main, replaces that
+# tag with the GHCR repository, pushes by digest only and tags the digest
+# after its Trivy scan.
 
 variable "COMMIT_SHA" {
   default = "depot-cache-warm"
@@ -139,7 +144,8 @@ target "backup" {
 # --- migration-loader (#3022): a static contract, in no group ---
 # Only an explicit `depot bake migration-loader` builds it, into the Depot
 # Registry tag below; it has no GHCR tag and is never published or deployed
-# from here. scripts/migration/test/loader-image.test.mjs pins this block.
+# from here. migration-image-publish.yml publishes it by digest on a founder
+# dispatch. scripts/migration/test/loader-image.test.mjs pins this block.
 
 target "migration-loader" {
   context    = "."
@@ -151,7 +157,8 @@ target "migration-loader" {
 # --- ops-run (#3042 S9): a static contract, in no group ---
 # Only an explicit `COMMIT_SHA=<40-hex commit> depot bake ops-run` builds it,
 # into the Depot Registry tag below; it has no GHCR tag and is never published
-# or deployed from here. The Dockerfile refuses an OPS_RUN_IMAGE_SHA that is
+# or deployed from here (migration-image-publish.yml publishes it by digest on
+# a founder dispatch). The Dockerfile refuses an OPS_RUN_IMAGE_SHA that is
 # not 40 hex, so the default COMMIT_SHA fails the build.
 # scripts/ci-workflows.test.mjs pins this block.
 
@@ -168,7 +175,8 @@ target "ops-run" {
 # --- sync-bridge (#3020): a static contract, in no group ---
 # Only an explicit `depot bake sync-bridge` builds it, into the Depot Registry
 # tag below; it has no GHCR tag and is never published or deployed from here.
-# Publishing a digest-pinned image is a deploy step under #3012.
+# Publishing a digest-pinned image is a deploy step under #3012: the founder
+# dispatches migration-image-publish.yml.
 # scripts/ci-workflows.test.mjs pins this block.
 
 target "sync-bridge" {
