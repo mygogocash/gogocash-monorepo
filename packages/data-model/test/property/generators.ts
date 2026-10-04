@@ -6,7 +6,7 @@
 // non-canonical Decimal128. Every generated value is synthetic and
 // low-entropy. Money doubles come from packages/money's seeded sampler.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { Decimal128 } from "bson";
 
@@ -71,6 +71,14 @@ export function loadContract(collection: string): Contract {
   return JSON.parse(
     readFileSync(new URL(`${collection}.json`, CONTRACTS), "utf8"),
   ) as Contract;
+}
+
+/** Every committed code contract's file name without `.json`, sorted. */
+export function codeContractNames(): string[] {
+  return readdirSync(CONTRACTS)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => name.slice(0, -".json".length))
+    .sort();
 }
 
 function path(
@@ -742,6 +750,451 @@ function documentFor(rng: Rng, model: TransformModel): Uint8Array {
     return doc(...fields);
   }
   return doc(id, ...fields);
+}
+
+// ------------------------------------------------------------ edge classes
+
+/**
+ * The edge classes the all-contracts sweep runs on every contract (#3025),
+ * each one way a stored value or name can differ from what its column holds.
+ */
+export const EDGE_CLASSES = [
+  "null",
+  "missing",
+  "int32",
+  "double",
+  "int64",
+  "neg-zero",
+  "nan",
+  "infinity",
+  "duplicate-key",
+  "undeclared-key",
+  "dollar-key",
+  "dotted-key",
+  "invalid-utf8",
+  "nul",
+  "binary-subtype",
+  "decimal128",
+  "date-range",
+  "money-edge",
+] as const;
+
+export type EdgeClass = (typeof EDGE_CLASSES)[number];
+
+export interface EdgeDocument {
+  readonly edge: EdgeClass;
+  /**
+   * 'typed': the class's values in the slots whose column can hold their
+   * type, inside subdocuments and child elements too. 'spread': in every
+   * field whatever its type, and in undeclared fields, arrays and
+   * subdocuments beside them, so a contract with no slot of the class's type
+   * still carries it through the codec.
+   */
+  readonly variant: "typed" | "spread";
+  readonly raw: Uint8Array;
+}
+
+/** Starts every edge text value: low-entropy, and easy to look for in an output. */
+export const EDGE_TEXT_PREFIX = "d2edge-";
+
+type KeyClass = "undeclared-key" | "dollar-key" | "dotted-key";
+
+const INT32_SPLITS = [0, 1, -1, 5, 2 ** 31 - 1, -(2 ** 31)];
+/** The Int32 and Int64 values again as Double: the split the codec must keep. */
+const DOUBLE_SPLITS = [0, 1, -1, 5, 2 ** 31 - 1, -(2 ** 31), 2 ** 31, 2 ** 53];
+const INT64_SPLITS = [0n, 1n, -1n, 5n, 2n ** 31n, 2n ** 53n + 1n, -(2n ** 63n), 2n ** 63n - 1n];
+const NEG_ZERO_BITS = 0x8000000000000000n;
+/** Quiet, negative, signalling and full-payload NaNs; PG float8 keeps only the first. */
+const NAN_BITS = [0x7ff8000000000000n, 0xfff8000000000000n, 0x7ff0000000000001n, 0x7fffffffffffffffn];
+const INFINITY_BITS = [0x7ff0000000000000n, 0xfff0000000000000n];
+/** A dangling lead byte, a lone 0xff, a UTF-16 surrogate and an overlong '/'. */
+const INVALID_UTF8 = [[0x61, 0xc3, 0x28], [0xff], [0xed, 0xa0, 0x80], [0xc0, 0xaf]];
+const WITH_NUL = [[0x61, 0x00, 0x62], [0x00], [0x00, 0x00]];
+const BINARY_SUBTYPES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0x80, 0xff];
+const BINARY_PAYLOADS = [[], [0x01, 0x02, 0x03], Array.from({ length: 16 }, (_, i) => i)];
+const EDGE_DECIMALS = [
+  "0",
+  "-0",
+  "1.50",
+  "-12.345",
+  "1E+3",
+  "0.000001",
+  "NaN",
+  "Infinity",
+  "-Infinity",
+  "9.999999999999999999999999999999999E+6144",
+  "1E-6176",
+];
+/** A coefficient of 10^34, one above the largest canonical one: it reads as 0. */
+const NON_CANONICAL_DECIMAL = [0, 0, 0, 0, 0x64, 0x8e, 0x8d, 0x37, 0xc0, 0x87, 0xad, 0xbe, 0x09, 0xed, 0x41, 0x30];
+/** PG timestamptz's bounds and one past, JS Date's bound plus one, Int64's bounds, -1 ms. */
+const EDGE_MILLIS = [
+  -210_866_803_200_000n,
+  9_224_318_016_000_000n - 1n,
+  9_224_318_016_000_000n,
+  8_640_000_000_000_001n,
+  -(2n ** 63n),
+  2n ** 63n - 1n,
+  -1n,
+];
+/** Doubles money columns are known to hold or to break on (packages/money's edges). */
+const MONEY_DOUBLES = [
+  0.1 + 0.2,
+  1.005,
+  -0.005,
+  0.01,
+  19.999999999,
+  1e21,
+  1e-7,
+  Number.MIN_VALUE,
+  Number.MAX_VALUE,
+  2 ** 53,
+  2 ** 53 + 2,
+  5e7 * 0.07,
+  -0,
+];
+const KEY_NAMES: Readonly<Record<KeyClass, readonly Name[]>> = {
+  "undeclared-key": ["note", "legacyFlag", "12", "0", "__proto__", "", utf8("ชื่อ"), Uint8Array.from([0xff, 0x61])],
+  "dollar-key": ["$x", "$numberInt", "$oid", "$date", "$"],
+  "dotted-key": ["a.b", "x.y.z", ".", "a.", ".b"],
+};
+const NUMERIC_TYPES: ReadonlySet<number> = new Set([
+  BSON_TYPE.double,
+  BSON_TYPE.int,
+  BSON_TYPE.long,
+  BSON_TYPE.decimal,
+]);
+
+const isKeyClass = (edge: EdgeClass): edge is KeyClass => edge in KEY_NAMES;
+
+const textBytes = (k: number) => utf8(`${EDGE_TEXT_PREFIX}${k}`);
+
+/** The BSON type of a value class's values; null for the classes about presence or names. */
+function classType(edge: EdgeClass): number | null {
+  switch (edge) {
+    case "int32":
+      return BSON_TYPE.int;
+    case "double":
+    case "neg-zero":
+    case "nan":
+    case "infinity":
+    case "money-edge":
+      return BSON_TYPE.double;
+    case "int64":
+      return BSON_TYPE.long;
+    case "invalid-utf8":
+    case "nul":
+      return BSON_TYPE.string;
+    case "binary-subtype":
+      return BSON_TYPE.binData;
+    case "decimal128":
+      return BSON_TYPE.decimal;
+    case "date-range":
+      return BSON_TYPE.date;
+    default:
+      return null;
+  }
+}
+
+/** Every value of a value class; `textType` respells text as a symbol or code. */
+function classValues(edge: EdgeClass, textType: number = BSON_TYPE.string): Item[] {
+  const text = (bytes: readonly number[]): Item =>
+    textType === BSON_TYPE.symbol
+      ? (name) => symbol(name, bytes)
+      : textType === BSON_TYPE.javascript
+        ? (name) => code(name, bytes)
+        : (name) => str(name, bytes);
+  switch (edge) {
+    case "int32":
+      return INT32_SPLITS.map((value) => (name) => int32(name, value));
+    case "double":
+      return DOUBLE_SPLITS.map((value) => (name) => double(name, value));
+    case "int64":
+      return INT64_SPLITS.map((value) => (name) => int64(name, value));
+    case "neg-zero":
+      return [(name) => doubleBits(name, NEG_ZERO_BITS)];
+    case "nan":
+      return NAN_BITS.map((bits) => (name) => doubleBits(name, bits));
+    case "infinity":
+      return INFINITY_BITS.map((bits) => (name) => doubleBits(name, bits));
+    case "invalid-utf8":
+      return INVALID_UTF8.map(text);
+    case "nul":
+      return WITH_NUL.map(text);
+    case "binary-subtype":
+      return BINARY_SUBTYPES.map((subtype, i) => {
+        const payload = BINARY_PAYLOADS[i % BINARY_PAYLOADS.length]!;
+        return (name) => binary(name, subtype, payload);
+      });
+    case "decimal128":
+      return [
+        ...EDGE_DECIMALS.map((value) => Uint8Array.from(Decimal128.fromString(value).bytes)),
+        Uint8Array.from(NON_CANONICAL_DECIMAL),
+      ].map((bytes) => (name) => decimal128(name, bytes));
+    case "date-range":
+      return EDGE_MILLIS.map((ms) => (name) => date(name, ms));
+    case "money-edge":
+      return MONEY_DOUBLES.map((value) => (name) => double(name, value));
+    case "null":
+      return [(name) => nul(name)];
+    default:
+      return [];
+  }
+}
+
+/** Whether a slot's typed cells can hold a value of BSON `type` (anything else goes verbatim). */
+function holds(slot: SlotModel, type: number): boolean {
+  const shape = slot.shape;
+  switch (shape.kind) {
+    case "scalar":
+      return shape.type === type ||
+        (type === BSON_TYPE.string &&
+          (shape.type === BSON_TYPE.symbol || shape.type === BSON_TYPE.javascript));
+    case "tagged":
+      return !shape.numeric || NUMERIC_TYPES.has(type);
+    case "money-text":
+      return type === BSON_TYPE.string || (shape.tag !== null && NUMERIC_TYPES.has(type));
+    default:
+      return false;
+  }
+}
+
+/** An ordinary on-type value for `slot`: what the classes about names and keys carry. */
+function plainItem(slot: SlotModel, k: number, currencies: ReadonlySet<string>): Item {
+  const shape = slot.shape;
+  const text = textBytes(k);
+  switch (shape.kind) {
+    case "id":
+      throw new Error("the id is generated on its own");
+    case "scalar": {
+      if (currencies.has(slot.name) && shape.sql === "text") return (name) => str(name, "THB");
+      switch (shape.type) {
+        case BSON_TYPE.objectId: {
+          const bytes = [0x64, 0x32, 0x65, 0x64, 0, 0, 0, 0, 0, 0, (k >> 8) & 0xff, k & 0xff];
+          return (name) => objectId(name, bytes);
+        }
+        case BSON_TYPE.symbol:
+          return (name) => symbol(name, text);
+        case BSON_TYPE.javascript:
+          return (name) => code(name, text);
+        case BSON_TYPE.regex:
+          return (name) => regex(name, "^d2edge", "i");
+        case BSON_TYPE.int:
+          return (name) => int32(name, k);
+        case BSON_TYPE.long:
+          return (name) => int64(name, BigInt(k));
+        case BSON_TYPE.timestamp:
+          return (name) => timestamp(name, BigInt(k));
+        case BSON_TYPE.double:
+          return (name) => double(name, k + 0.5);
+        case BSON_TYPE.decimal: {
+          const bytes = Uint8Array.from(Decimal128.fromString("1.50").bytes);
+          return (name) => decimal128(name, bytes);
+        }
+        case BSON_TYPE.bool:
+          return (name) => bool(name, 1);
+        case BSON_TYPE.date:
+          return (name) => date(name, 1_767_225_600_000n + BigInt(k) * 1000n);
+        case BSON_TYPE.binData:
+          return (name) => binary(name, 0, [k & 0xff]);
+        default:
+          return (name) => str(name, text);
+      }
+    }
+    case "tagged":
+      return shape.numeric ? (name) => double(name, k + 0.25) : (name) => str(name, text);
+    case "money-text":
+      return (name) => str(name, "12.50");
+    case "structured":
+      return (name) => sub(name, str("k", text));
+    case "children": {
+      const child = shape.child;
+      if (child.scalarElement) {
+        return (name) => arr(name, plainItem(child.slots[0]!, k, new Set()));
+      }
+      const body = child.slots.map((leaf, i) =>
+        plainItem(leaf, k + i, currencyNames(child.slots))(leaf.nameBytes),
+      );
+      return (name) => arr(name, (i) => sub(i, ...body));
+    }
+  }
+}
+
+/** The money-edge class's value for a money slot, or for a currency beside one. */
+function moneyItem(slot: SlotModel, k: number, currencies: ReadonlySet<string>): Item {
+  if (currencies.has(slot.name) && holds(slot, BSON_TYPE.string)) {
+    const currency = CURRENCIES[k % CURRENCIES.length]!;
+    return (name) => str(name, currency);
+  }
+  if (slot.money === null) return plainItem(slot, k, currencies);
+  const value = MONEY_DOUBLES[k % MONEY_DOUBLES.length]!;
+  if (slot.shape.kind === "money-text" && (slot.shape.tag === null || k % 2 === 1)) {
+    const text = MONEY_TEXTS[k % MONEY_TEXTS.length]!;
+    return (name) => str(name, text);
+  }
+  if (holds(slot, BSON_TYPE.double)) return (name) => double(name, value);
+  if (holds(slot, BSON_TYPE.int)) return (name) => int32(name, INT32_SPLITS[k % INT32_SPLITS.length]!);
+  if (holds(slot, BSON_TYPE.long)) return (name) => int64(name, INT64_SPLITS[k % INT64_SPLITS.length]!);
+  return plainItem(slot, k, currencies);
+}
+
+/** One edge class's value for one slot, or undefined to leave the slot out. */
+function edgeItem(
+  edge: EdgeClass,
+  variant: EdgeDocument["variant"],
+  slot: SlotModel,
+  k: number,
+  currencies: ReadonlySet<string>,
+): Item | undefined {
+  const shape = slot.shape;
+  if (edge === "missing") {
+    // Missing at the top here; 'typed' also leaves every child field out.
+    if (variant === "spread") return undefined;
+    if (shape.kind === "structured") return (name) => sub(name);
+    if (shape.kind === "children") {
+      return shape.child.scalarElement ? (name) => arr(name) : (name) => arr(name, (i) => sub(i));
+    }
+    return undefined;
+  }
+  if (edge === "duplicate-key" || isKeyClass(edge)) {
+    if (variant === "typed" || (shape.kind !== "structured" && shape.kind !== "children")) {
+      return plainItem(slot, k, currencies);
+    }
+    // 'spread' carries the names inside subdocuments and child elements too.
+    if (shape.kind === "structured") {
+      const body = plainExtras(edge, k);
+      return (name) => sub(name, ...body);
+    }
+    const child = shape.child;
+    if (child.scalarElement) return plainItem(slot, k, currencies);
+    const body = edgeFields(edge, "typed", child.slots, k, currencyNames(child.slots));
+    return (name) => arr(name, (i) => sub(i, ...body));
+  }
+  const nested = shape.kind === "structured" || shape.kind === "children";
+  // Null fits every column; 'typed' also puts it inside subdocuments and child elements.
+  if (variant === "spread" || (edge === "null" && !nested)) {
+    const values = classValues(edge);
+    return values[k % values.length]!;
+  }
+  if (edge === "money-edge" && !nested) {
+    return moneyItem(slot, k, currencies);
+  }
+  switch (shape.kind) {
+    case "id":
+      throw new Error("the id is generated on its own");
+    case "structured": {
+      // Mixed holds anything: every value of the class, plus the money copies.
+      const values = classValues(edge);
+      const fields = values.map((item, i) => item(`v${i}`));
+      const copies = shape.copies.map((copy, i) => {
+        const value =
+          edge === "money-edge" ? MONEY_DOUBLES[(k + i) % MONEY_DOUBLES.length]! : null;
+        const name = copy.below[copy.below.length - 1]!;
+        return value === null ? values[(k + i) % values.length]!(name) : double(name, value);
+      });
+      return (name) => sub(name, ...copies, ...fields);
+    }
+    case "children": {
+      const child = shape.child;
+      const childCurrencies = currencyNames(child.slots);
+      const items: Item[] = [0, 1].map((j) => {
+        if (child.scalarElement) {
+          return edgeItem(edge, "typed", child.slots[0]!, k + j, childCurrencies) ??
+            plainItem(child.slots[0]!, k + j, childCurrencies);
+        }
+        const body = edgeFields(edge, "typed", child.slots, k + j, childCurrencies);
+        return (name) => sub(name, ...body);
+      });
+      return (name) => arr(name, ...items);
+    }
+    default: {
+      const type = classType(edge)!;
+      if (!holds(slot, type)) return undefined;
+      const textType = shape.kind === "scalar" ? shape.type : BSON_TYPE.string;
+      if (shape.kind === "scalar" && shape.type === BSON_TYPE.regex) {
+        // A pattern is a C string: invalid UTF-8 fits, a NUL does not.
+        if (edge !== "invalid-utf8") return undefined;
+        const pattern = INVALID_UTF8[k % INVALID_UTF8.length]!;
+        return (name) => regex(name, pattern, "i");
+      }
+      const values = classValues(edge, textType);
+      return values[k % values.length]!;
+    }
+  }
+}
+
+/**
+ * Undeclared fields with the key classes' names, or one undeclared name twice:
+ * a contract with no paths still carries a duplicate, through the envelope.
+ */
+function plainExtras(edge: KeyClass | "duplicate-key", k: number): Uint8Array[] {
+  const names = isKeyClass(edge) ? KEY_NAMES[edge] : [`${EDGE_TEXT_PREFIX}dup`, `${EDGE_TEXT_PREFIX}dup`];
+  return names.map((name, i) => str(name, textBytes(k + i)));
+}
+
+/** The fields of one (sub)document for `slots` under one class and variant. */
+function edgeFields(
+  edge: EdgeClass,
+  variant: EdgeDocument["variant"],
+  slots: readonly SlotModel[],
+  k: number,
+  currencies: ReadonlySet<string>,
+): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  const twins: Uint8Array[] = [];
+  slots.forEach((slot, i) => {
+    if (slot.shape.kind === "id") return;
+    const item = edgeItem(edge, variant, slot, k + i, currencies);
+    if (item === undefined) return;
+    out.push(item(slot.nameBytes));
+    if (edge !== "duplicate-key") return;
+    // The same name again with another value: beside it, or after all others.
+    const twin = edgeItem(edge, "typed", slot, k + i + 1, currencies) ?? item;
+    (variant === "typed" ? out : twins).push(twin(slot.nameBytes));
+  });
+  if (edge === "duplicate-key" || isKeyClass(edge)) out.push(...plainExtras(edge, k));
+  return [...out, ...twins];
+}
+
+/**
+ * The 'spread' variant's undeclared fields: every value of the class on its
+ * own, then all of them in one array and in one subdocument.
+ */
+function spreadExtras(edge: EdgeClass): Uint8Array[] {
+  const values = classValues(edge);
+  if (values.length === 0) return [];
+  return [
+    ...values.map((item, i) => item(`edge_${i}`)),
+    arr("edge_array", ...values),
+    sub("edge_doc", ...values.map((item, i) => item(`v${i}`))),
+  ];
+}
+
+function edgeId(model: TransformModel, n: number): Uint8Array {
+  const shape = model.slots[0]!.shape;
+  if (shape.kind === "id" && shape.tag === null && shape.declared === BSON_TYPE.string) {
+    return str("_id", `${EDGE_TEXT_PREFIX}id-${n}`);
+  }
+  return objectId("_id", [0x64, 0x32, 0x65, 0x64, 0, 0, 0, 0, 0, 0, (n >> 8) & 0xff, n & 0xff]);
+}
+
+/**
+ * Deterministic documents for `model`, two per edge class ('typed' then
+ * 'spread', in EDGE_CLASSES order), each with its own _id of the key's
+ * declared type, so none is refused. Every value is a fixed literal.
+ */
+export function edgeDocuments(model: TransformModel): EdgeDocument[] {
+  const currencies = currencyNames(model.slots);
+  const out: EdgeDocument[] = [];
+  for (const edge of EDGE_CLASSES) {
+    for (const variant of ["typed", "spread"] as const) {
+      const id = edgeId(model, out.length);
+      const fields = edgeFields(edge, variant, model.slots, out.length, currencies);
+      const extras = variant === "spread" ? spreadExtras(edge) : [];
+      out.push({ edge, variant, raw: doc(id, ...fields, ...extras) });
+    }
+  }
+  return out;
 }
 
 // --------------------------------------------------------- PG-native rows
