@@ -329,6 +329,8 @@ const UNTAGGED_PERSONAL_DATA_ROWS = {
   "missionorders.note": ["free-text", "notice §6 rows 2, 5"],
   "missionorders.remarks": ["free-text", "notice §6 rows 2, 5"],
   "missionorders.notes": ["free-text", "notice §6 rows 2, 5"],
+  "missionorders.resolution_note": ["free-text", "notice §6 rows 2, 5"],
+  "missionorders.rejection_reason": ["free-text", "notice §6 rows 2, 5"],
   "usermycashbacks.email": ["contact"],
   "usermycashbacks.gender": ["demographic"],
   "usermycashbacks.note": ["free-text"],
@@ -349,6 +351,9 @@ test("the free-text and contact paths the patterns miss have register rows", () 
     assert.equal(entry.source, "code", path);
     assert.equal(entry.dataClass, dataClass, path);
     if (basis !== undefined) assert.equal(entry.basis, basis, path);
+    // Every one proposes keep-restricted: the most protective keep while a
+    // basis is open, and applyDisposition still copies the value unchanged.
+    assert.equal(entry.decision, "keep-restricted", path);
   }
 });
 
@@ -927,6 +932,33 @@ test("a required code row is a finding while its contract path has no row", () =
         path: "support_messages.body",
         "data class": "free-text",
         basis: "notice §6 row 5",
+      }),
+    ]),
+    [],
+  );
+  // A broader row covers a required path, as it covers a tagged one: one
+  // missionorders.customer_snapshot row keeps both contact copies.
+  const snapshot = [
+    ...FIXTURE_CONTRACTS,
+    contract(
+      "missionorders",
+      "customer_snapshot.email",
+      "customer_snapshot.phone",
+    ),
+  ];
+  const lintSnapshot = (rows) =>
+    lintRegister(parseRegister(register(rows)), snapshot);
+  assert.deepEqual(rules(lintSnapshot(BASELINE_ROWS)), [
+    "code-row-missing",
+    "code-row-missing",
+  ]);
+  assert.deepEqual(
+    lintSnapshot([
+      ...BASELINE_ROWS,
+      row({
+        path: "missionorders.customer_snapshot",
+        "data class": "contact",
+        basis: "notice §6 rows 2, 5",
       }),
     ]),
     [],

@@ -426,14 +426,14 @@
       "path": "sponsor_accounts.billing_email",
       "source": "code",
       "dataClass": "contact",
-      "decision": "keep",
+      "decision": "keep-restricted",
       "status": "proposed"
     },
     {
       "path": "sponsor_accounts.billing_phone",
       "source": "code",
       "dataClass": "contact",
-      "decision": "keep",
+      "decision": "keep-restricted",
       "status": "proposed"
     },
     {
@@ -459,6 +459,20 @@
     },
     {
       "path": "missionorders.notes",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.resolution_note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.rejection_reason",
       "source": "code",
       "dataClass": "free-text",
       "decision": "keep-restricted",

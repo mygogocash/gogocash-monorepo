@@ -189,6 +189,8 @@ export const REQUIRED_CODE_ROWS = [
   "missionorders.note",
   "missionorders.remarks",
   "missionorders.notes",
+  "missionorders.resolution_note",
+  "missionorders.rejection_reason",
   "usermycashbacks.email",
   "usermycashbacks.gender",
   "usermycashbacks.note",
