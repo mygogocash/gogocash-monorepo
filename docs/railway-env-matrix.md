@@ -35,8 +35,9 @@ to `<K_SERVICE>.cloudrun` on Cloud Run (the parked rollback host), and to `gogoc
 it only to override that, as a 1–128 character `[A-Za-z0-9._-]` token; any other value is ignored. An `appName=`
 already in the `MONGO_URI` query wins over all of these, because the API then sets no option. Both entry points log
 the result at boot as one `mongo app-name=<name> source=<uri|override|railway|cloudrun|local>` line (the URI and its
-value are never echoed). Scripts that boot `AppModule` resolve the name from their own environment, so inside a
-service container they announce that service's name.
+value are never echoed). The `apps/api` scripts that boot `AppModule` set `MONGO_APP_NAME` to their own
+`gogocash-script-<file>` name before loading it (#3015 G6 step 2), so inside a service container they announce
+the script, not the service; only an `appName=` in `MONGO_URI` still wins.
 
 ## gogocash-api — ready-to-paste
 

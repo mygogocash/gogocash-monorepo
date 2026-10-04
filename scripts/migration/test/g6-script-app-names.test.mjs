@@ -140,6 +140,15 @@ const API_NOT_SCRIPT_NAMED = new Set([
 ]);
 const apiScanned = connectingFiles(["apps/api/scripts", "apps/api/src"], API_SOURCE);
 const apiFiles = apiScanned.filter(({ rel }) => !API_NOT_SCRIPT_NAMED.has(rel));
+// apps/api scripts that boot AppModule name its connection by setting
+// process.env.MONGO_APP_NAME = "gogocash-script-<name>" before loading
+// app.module (the Jest sweep checks where and how). Some open no connection of
+// their own, so they claim their name here too.
+const MONGO_APP_NAME_ENV = /\bprocess\.env\.MONGO_APP_NAME\s*=\s*(['"`])gogocash-script-[a-z0-9-]+\1/;
+const apiEnvNamed = ["apps/api/scripts", "apps/api/src"]
+  .flatMap((dir) => listFiles(join(REPO, dir), API_SOURCE))
+  .filter((full) => MONGO_APP_NAME_ENV.test(readFileSync(full, "utf8")))
+  .map((full) => relative(REPO, full));
 
 test("the matcher sees a call inside a node heredoc in a shell script", () => {
   const source = [
@@ -208,6 +217,12 @@ test("the scan finds the root scripts that connect, so an empty scan cannot pass
   for (const rel of API_NOT_SCRIPT_NAMED) {
     assert.ok(apiRels.includes(rel), `${rel} no longer opens a connection`);
   }
+  for (const expected of [
+    "apps/api/scripts/reconcile-quest-task-events.ts",
+    "apps/api/scripts/generate-legacy-reward-evidence.ts",
+  ]) {
+    assert.ok(apiEnvNamed.includes(expected), `${expected} no longer sets MONGO_APP_NAME`);
+  }
 });
 
 test("every root connection site announces gogocash-script-<its file basename>", () => {
@@ -237,7 +252,8 @@ test("the own-appName allowlist names files that still set those names", () => {
 test("script appNames are unique across apps/api and scripts and survive the census redaction", () => {
   const owners = new Map();
   const claim = (name, rel) => owners.set(name, [...(owners.get(name) ?? []), rel]);
-  for (const { rel } of [...rootFiles, ...apiFiles]) {
+  const apiRels = new Set([...apiFiles.map(({ rel }) => rel), ...apiEnvNamed]);
+  for (const rel of [...rootFiles.map((file) => file.rel), ...apiRels]) {
     if (OWN_APP_NAMES[rel]) OWN_APP_NAMES[rel].names.forEach((name) => claim(name, rel));
     else claim(`${PREFIX}${scriptNameFor(rel)}`, rel);
   }

@@ -120,6 +120,11 @@ const SCRIPT_NAME = /^[a-z0-9][a-z0-9-]*$/;
  * throws rather than being repaired: dots are excluded so the census never
  * redacts the label as host-shaped. Kept free of non-erasable TypeScript so
  * `--experimental-strip-types` scripts can import it.
+ *
+ * A script that boots the whole AppModule cannot pass this option to its
+ * forRoot. It sets `process.env.MONGO_APP_NAME = 'gogocash-script-<name>'`
+ * before it first loads app.module instead (the sweep spec pins where), so
+ * there the service precedence applies and an appName in the URI still wins.
  */
 export function scriptMongoAppNameOption(name: string): { appName: string } {
   const appName = `${SCRIPT_MONGO_APP_NAME_PREFIX}${name}`;

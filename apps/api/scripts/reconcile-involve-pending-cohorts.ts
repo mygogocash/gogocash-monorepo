@@ -24,7 +24,6 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../src/app.module';
 import { JobService } from '../src/withdraw/cronjob/job.service';
 import {
   buildCohortAggregationPipeline,
@@ -116,6 +115,13 @@ async function runApply(months: number): Promise<void> {
     `[reconcile-involve-pending-cohorts] Starting APPLY reconciliation for past ${months} months...`,
   );
 
+  // AppModule's MongooseModule.forRoot reads MONGO_APP_NAME when app.module is
+  // first loaded, so name this script's connection before requiring it (#3015).
+  process.env.MONGO_APP_NAME =
+    'gogocash-script-reconcile-involve-pending-cohorts';
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded after the line above
+  const { AppModule } =
+    require('../src/app.module') as typeof import('../src/app.module');
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn', 'log'],
   });
