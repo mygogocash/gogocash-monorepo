@@ -45,9 +45,19 @@
  * printed. The script never prints a connection string, a document, an id or
  * a server error message; errors are reported by code name.
  *
+ * TRACKER EVIDENCE. The D4 exit tracker (d4-exit-status.mjs) ignores the
+ * report above; it reads `d4-coverage/v1` files. `--evidence-out <dir>` also
+ * writes one, `coverage-workload-preview.json` (environment preview, source
+ * workload, each planned collection's observed insert, update, replace and
+ * delete counts), mode 0600, into an existing directory. A file of that name
+ * already there is never overwritten: the run is refused (exit 2) before any
+ * target is reached. Only a PASS run writes it, so a run with a missing cell
+ * or an unexpected event never counts toward the tracker's coverage.
+ *
  * USAGE.
  *   WORKLOAD_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' \
- *     node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out "${TMPDIR:-/tmp}/d4p-coverage.json"
+ *     node scripts/migration/d4p-workload.mjs --initiate --per-op 2 --out "${TMPDIR:-/tmp}/d4p-coverage.json" \
+ *     --evidence-out "${TMPDIR:-/tmp}/d4p-evidence"
  *   WORKLOAD_IMAGE='mongo:8.0.28@sha256:…' \
  *     node scripts/migration/d4p-workload.mjs --fresh-container
  *
@@ -55,7 +65,8 @@
  * required, 4 the target was refused.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MongoClient, ObjectId } from "mongodb";
 
@@ -69,17 +80,19 @@ import {
 } from "./capture-probes/harness.mjs";
 import {
   CoverageReportError,
+  EVIDENCE_FILE,
   assertCoverageValueFree,
   coverageReport,
   renderCoverageTable,
   tallyEvents,
+  workloadEvidence,
 } from "./lib/workload-coverage.mjs";
 import { buildWorkloadPlan } from "./lib/workload-plan.mjs";
 import { loadCodeContracts } from "./lib/writer-map.mjs";
 
 const LOG = "[d4p-workload]";
 const USAGE =
-  "usage: d4p-workload.mjs [--fresh-container] [--initiate] [--per-op N] [--out <file>]";
+  "usage: d4p-workload.mjs [--fresh-container] [--initiate] [--per-op N] [--out <file>] [--evidence-out <dir>]";
 const IMAGE_REF = /^mongo:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/;
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const PER_OP = /^[1-9]\d{0,2}$/;
@@ -106,7 +119,7 @@ class WorkloadError extends Error {
 }
 
 export function parseArgs(argv) {
-  const args = { freshContainer: false, initiate: false, perOp: 1, out: null };
+  const args = { freshContainer: false, initiate: false, perOp: 1, out: null, evidenceOut: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--fresh-container") args.freshContainer = true;
@@ -116,6 +129,7 @@ export function parseArgs(argv) {
       if (!PER_OP.test(value) || Number(value) > MAX_PER_OP) return null;
       args.perOp = Number(value);
     } else if (arg === "--out" && argv[index + 1]) args.out = argv[++index];
+    else if (arg === "--evidence-out" && argv[index + 1]) args.evidenceOut = argv[++index];
     else return null;
   }
   return args;
@@ -166,6 +180,39 @@ function clientFor(uri) {
     throw new WorkloadError("WORKLOAD_MONGO_URI must name exactly one loopback host", 2);
   }
   return new MongoClient(uri, CLIENT_OPTIONS);
+}
+
+/**
+ * Refuse an `--evidence-out` that is not an existing directory, or that
+ * already holds an evidence file, before any target is reached. Neither
+ * message echoes the path.
+ */
+function assertEvidenceDir(dir) {
+  let isDirectory = false;
+  try {
+    isDirectory = statSync(dir).isDirectory();
+  } catch {
+    // Reported below without the path.
+  }
+  if (!isDirectory) throw new WorkloadError("--evidence-out must name an existing directory", 2);
+  if (existsSync(join(dir, EVIDENCE_FILE))) {
+    throw new WorkloadError(`--evidence-out already holds ${EVIDENCE_FILE}; refusing to overwrite it`, 2);
+  }
+}
+
+/**
+ * Write a PASS report's tracker evidence to `dir/coverage-workload-preview.json`
+ * with mode 0600 and return the path. The file is created exclusively, so an
+ * earlier file is never replaced (EEXIST). A FAIL report is refused by
+ * workloadEvidence before anything is written.
+ */
+export function writeWorkloadEvidence(dir, report) {
+  const evidence = workloadEvidence(report);
+  const path = join(dir, EVIDENCE_FILE);
+  writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+  // `mode` is subject to the umask; the file is ours, so set it exactly.
+  chmodSync(path, 0o600);
+  return path;
 }
 
 const workloadDbName = (runId) =>
@@ -221,6 +268,7 @@ async function run(argv, env) {
   if (!RUN_ID.test(runId)) {
     throw new WorkloadError("WORKLOAD_RUN_ID must match [A-Za-z0-9._-]{1,64}", 2);
   }
+  if (args.evidenceOut !== null) assertEvidenceDir(args.evidenceOut);
   let uri;
   if (args.freshContainer) {
     if (!IMAGE_REF.test(env.WORKLOAD_IMAGE ?? "")) {
@@ -297,6 +345,14 @@ async function run(argv, env) {
       writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
       // `mode` applies only when the file is created.
       chmodSync(args.out, 0o600);
+    }
+    if (args.evidenceOut !== null) {
+      if (report.status === "PASS") {
+        writeWorkloadEvidence(args.evidenceOut, report);
+        console.error(`${LOG} evidence: wrote ${EVIDENCE_FILE} (d4-coverage/v1, preview, workload)`);
+      } else {
+        console.error(`${LOG} evidence: none written; only a PASS run writes ${EVIDENCE_FILE}`);
+      }
     }
     const { cells, covered, missing, unexpected } = report.totals;
     console.log(renderCoverageTable(report));
