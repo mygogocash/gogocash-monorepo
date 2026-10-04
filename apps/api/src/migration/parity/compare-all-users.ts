@@ -41,10 +41,16 @@ import {
  * carries the same one. A side that offers a snapshot but has not pinned one
  * after that read stops the run (PARITY_SNAPSHOT_NOT_PINNED).
  *
- * Resume. After each fully compared page the driver reports a cursor, the
- * HMAC of the page's last member. A later run given `resumeAfter` lists from
- * the start, finds the member with that HMAC and continues after it, so no raw
- * id is ever written down. A cursor no listed member matches is refused.
+ * Resume. After each fully compared page the driver reports a resume token:
+ * the HMAC of the page's last member, the members compared and the members
+ * with a difference so far, and a keyed check over all three. A later run
+ * given `resumeAfter` lists from the start, finds the member with that HMAC
+ * and continues after it, so no raw id is ever written down. It starts its
+ * counts from the token's, so its summary and `equal` cover every run of the
+ * chain: a difference found before a failure still fails the resumed run, even
+ * when that run compares nothing. A token whose counts were edited, or that
+ * another key issued, is refused before any read, and so is one no listed
+ * member matches.
  *
  * Read only: a side gets read-only sources (`read-only-source.ts`), and the
  * driver itself never writes, logs or stores anything.
@@ -101,29 +107,45 @@ export type UserParity = RawGatherComparison & {
   readonly listed: { readonly a: boolean; readonly b: boolean };
 };
 
-export type ParityPage = {
+/** Counts since the first run of a resume chain. */
+export type ParityCounts = {
   readonly users_compared: number;
   readonly users_with_differences: number;
-  /** The HMAC of the page's last member: pass it as `resumeAfter`. */
+};
+
+export type ParityPage = ParityCounts & {
+  /** A resume token after the page's last member: pass it as `resumeAfter`. */
   readonly cursor: string;
 };
 
 export type ParitySummary = {
-  /** True only with no member difference and no ungatherable member. */
+  /**
+   * True only when no member compared in this run or in an earlier run of its
+   * resume chain differed, and no member is ungatherable.
+   */
   readonly equal: boolean;
   /** Every listed member after the resume point was compared. */
   readonly complete: true;
   readonly resumed: boolean;
+  /** What the resume token carried from the earlier runs; zero when fresh. */
+  readonly prior: ParityCounts;
   readonly backends: { readonly a: ParityBackend; readonly b: ParityBackend };
   readonly snapshots: { readonly a: string | null; readonly b: string | null };
+  /** Across the resume chain: `prior` plus this run. */
   readonly users_compared: number;
   readonly users_with_differences: number;
   readonly ungatherable_users: { readonly a: number; readonly b: number };
-  /** Members with a difference, per section; sections without one omitted. */
+  /**
+   * This run's members with a difference, per section; sections without one
+   * omitted. An earlier run's "user" findings name its own.
+   */
   readonly sections_with_differences: Readonly<
     Partial<Record<SectionName, number>>
   >;
-  /** The last member compared, as an HMAC; null when none was. */
+  /**
+   * A resume token after the last member compared (the one given, when this
+   * run compared none); null when no run of the chain compared a member.
+   */
   readonly cursor: string | null;
 };
 
@@ -131,7 +153,7 @@ export type CompareAllUsersOptions = {
   readonly a: ParitySide;
   readonly b: ParitySide;
   readonly hmacKey: HmacKey;
-  /** A cursor from an earlier run (64 lowercase hex). */
+  /** A resume token from an earlier run with the same key, as printed. */
   readonly resumeAfter?: string | null;
   /** Member ids listed per side per page; 1 to 10000, default 500. */
   readonly pageSize?: number;
@@ -168,7 +190,11 @@ const MAX_PAGE_SIZE = 10_000;
 const DEFAULT_CONCURRENCY = 4;
 const MAX_CONCURRENCY = 64;
 const MEMBER_HEX = /^[0-9a-f]{24}$/;
-const CURSOR_HEX = /^[0-9a-f]{64}$/;
+/** `<member HMAC>.<users compared>.<users with differences>.<check>`. */
+const RESUME_TOKEN =
+  /^([0-9a-f]{64})\.(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})\.([0-9a-f]{16})$/;
+/** Keeps the token check apart from every member HMAC under the same key. */
+const RESUME_CHECK_DOMAIN = 'gogocash.parity-resume.v1:';
 /** "_id" as bytes. */
 const ID_NAME = [0x5f, 0x69, 0x64] as const;
 
@@ -211,18 +237,34 @@ export async function compareAllUsers(
       `concurrency must be an integer from 1 to ${MAX_CONCURRENCY}.`,
     );
   }
-  if (
-    resumeAfter !== null &&
-    (typeof resumeAfter !== 'string' || !CURSOR_HEX.test(resumeAfter))
-  ) {
+  const resumeCounts =
+    resumeAfter === null ? null : resumeTokenCounts(resumeAfter);
+  if (resumeAfter !== null && resumeCounts === null) {
     throw new ParityDriverError(
       'PARITY_CONFIG',
-      'resumeAfter must be a cursor of 64 lowercase hex characters.',
+      'resumeAfter must be a resume token as an earlier run printed it.',
     );
   }
   const hmac = (hex: string) => hmacId(hmacKey, hex);
   // Refuses a missing or short key before any read.
   hmac('0'.repeat(24));
+  const resumeCursor =
+    resumeAfter === null
+      ? null
+      : resumeAfter.slice(0, resumeAfter.indexOf('.'));
+  if (
+    resumeAfter !== null &&
+    resumeToken(hmacKey, resumeCursor, resumeCounts) !== resumeAfter
+  ) {
+    throw new ParityDriverError(
+      'PARITY_CONFIG',
+      'resumeAfter carries counts this key did not issue; pass the token exactly as printed.',
+    );
+  }
+  const prior: ParityCounts = resumeCounts ?? {
+    users_compared: 0,
+    users_with_differences: 0,
+  };
 
   // The first read on each side, sent alone: it pins a snapshot session.
   const [ungatherableA, ungatherableB] = await Promise.all([
@@ -234,8 +276,8 @@ export async function compareAllUsers(
   let after: string | null = null;
   let skipping = resumeAfter !== null;
   let cursor: string | null = resumeAfter;
-  let compared = 0;
-  let differing = 0;
+  let compared = prior.users_compared;
+  let differing = prior.users_with_differences;
   const perSection = new Map<SectionName, number>();
 
   for (;;) {
@@ -261,7 +303,7 @@ export async function compareAllUsers(
 
     let ids = page;
     if (skipping) {
-      const index = page.findIndex((id) => hmac(id) === resumeAfter);
+      const index = page.findIndex((id) => hmac(id) === resumeCursor);
       ids = index === -1 ? [] : page.slice(index + 1);
       skipping = index === -1;
     }
@@ -288,12 +330,12 @@ export async function compareAllUsers(
       options.onFinding?.(finding);
     }
     if (!skipping) {
-      cursor = hmac(page[page.length - 1]);
-      options.onPage?.({
+      const counts = {
         users_compared: compared,
         users_with_differences: differing,
-        cursor,
-      });
+      };
+      cursor = resumeToken(hmacKey, hmac(page[page.length - 1]), counts);
+      options.onPage?.({ ...counts, cursor });
     }
     if (!fullA && !fullB) break;
     after = page[page.length - 1];
@@ -309,6 +351,7 @@ export async function compareAllUsers(
     equal: differing === 0 && ungatherableA === 0 && ungatherableB === 0,
     complete: true,
     resumed: resumeAfter !== null,
+    prior,
     backends: { a: a.backend, b: b.backend },
     snapshots,
     users_compared: compared,
@@ -321,6 +364,31 @@ export async function compareAllUsers(
     ),
     cursor,
   };
+}
+
+/**
+ * The counts a resume token carries, or null when it does not have a token's
+ * shape. Only `compareAllUsers` can tell whether its key issued them.
+ */
+export function resumeTokenCounts(token: string): ParityCounts | null {
+  const match = typeof token === 'string' ? RESUME_TOKEN.exec(token) : null;
+  if (match === null) return null;
+  const counts = {
+    users_compared: Number(match[2]),
+    users_with_differences: Number(match[3]),
+  };
+  return counts.users_with_differences <= counts.users_compared ? counts : null;
+}
+
+/** The token for a cursor and the chain's counts, with its keyed check. */
+function resumeToken(
+  hmacKey: HmacKey,
+  cursor: string,
+  counts: ParityCounts,
+): string {
+  const body = `${cursor}.${counts.users_compared}.${counts.users_with_differences}`;
+  const check = hmacId(hmacKey, `${RESUME_CHECK_DOMAIN}${body}`).slice(0, 16);
+  return `${body}.${check}`;
 }
 
 /**

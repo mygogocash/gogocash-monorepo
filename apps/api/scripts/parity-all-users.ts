@@ -10,9 +10,11 @@ import mongoose from 'mongoose';
 
 import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 import {
+  type ParityPage,
   type ParitySide,
   compareAllUsers,
   mongoParitySide,
+  resumeTokenCounts,
 } from '../src/migration/parity/compare-all-users';
 import { selectRawGatherer } from '../src/migration/parity/gather-for-user-raw';
 import { readOnlySource } from '../src/migration/read-only-source';
@@ -53,8 +55,10 @@ Side A is the Mongo source. Side B is the target:
   --target=mongo           a second Mongo store, e.g. a restored copy
 
 Options:
-  --resume-after=<cursor>  continue after the member an earlier run's last
-                           "page" line names
+  --resume-after=<token>   continue after the member an earlier run's last
+                           "page" line or resume hint names; the token carries
+                           that run's counts, so this run's summary and exit
+                           cover every run of the chain
   --page-size=<n>          member ids listed per side per page (1-10000, default 500)
   --concurrency=<n>        members gathered at once (1-64, default 4)
   --max-time-ms=<n>        time limit per read (1-3600000, default ${DEFAULT_MAX_TIME_MS})
@@ -72,15 +76,22 @@ Output on stdout, JSON lines, value-free: {"type":"user",...} for each member
 with a difference, {"type":"page",...} after each page, {"type":"summary",...}
 at the end. Members appear only as HMAC ids.
 
-Exit: 0 every member equal; 1 runtime error (resume with the last page cursor);
-2 usage or configuration, including a cursor no listed member matches;
-3 differences found.`;
+Exit: 0 every member equal, in this run and in every earlier run of its resume
+chain; 1 runtime error (resume with the token it prints); 2 usage or
+configuration, including a token that was edited, that another key issued or
+that no listed member matches; 3 differences found, in this run or an earlier
+run of its chain.`;
 
 type CliIo = {
   readonly argv: readonly string[];
   readonly env: NodeJS.ProcessEnv;
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
+  /**
+   * Specs only: opens a side in place of the Mongo connection, so the exit
+   * codes and resume hints are tested without a server. The CLI passes none.
+   */
+  readonly openSide?: (uri: string, maxTimeMS: number) => Promise<OpenSide>;
 };
 
 type Config = {
@@ -114,8 +125,9 @@ export async function parityAllUsersCli(io: CliIo): Promise<number> {
   }
 
   const uris = [config.sourceUri, config.targetUri];
+  const openSide = io.openSide ?? openMongoSide;
   const opened: OpenSide[] = [];
-  let lastCursor: string | null = null;
+  let lastPage: ParityPage | null = null;
   try {
     for (const [label, uri] of [
       ['a', config.sourceUri],
@@ -127,7 +139,7 @@ export async function parityAllUsersCli(io: CliIo): Promise<number> {
           target.database ?? '(driver default)'
         } (read-only, snapshot session)`,
       );
-      opened.push(await openMongoSide(uri, config.maxTimeMS));
+      opened.push(await openSide(uri, config.maxTimeMS));
     }
     const summary = await compareAllUsers({
       a: opened[0].side,
@@ -139,7 +151,7 @@ export async function parityAllUsersCli(io: CliIo): Promise<number> {
       onFinding: (finding) =>
         io.out(JSON.stringify({ type: 'user', ...finding })),
       onPage: (page) => {
-        lastCursor = page.cursor;
+        lastPage = page;
         io.out(JSON.stringify({ type: 'page', ...page }));
       },
     });
@@ -147,15 +159,22 @@ export async function parityAllUsersCli(io: CliIo): Promise<number> {
     return summary.equal ? 0 : 3;
   } catch (error) {
     io.err(`${NAME} failed: ${errorDetail(error, uris)}`);
-    if (
-      (error as { code?: unknown })?.code === 'PARITY_RESUME_CURSOR_NOT_FOUND'
-    ) {
-      // The cursor itself is wrong, so resuming from it cannot help.
+    const code = (error as { code?: unknown })?.code;
+    if (code === 'PARITY_RESUME_CURSOR_NOT_FOUND' || code === 'PARITY_CONFIG') {
+      // The token itself is wrong, so resuming from it cannot help.
       return 2;
     }
-    const resumeFrom = lastCursor ?? config.resumeAfter;
+    const resumeFrom = lastPage?.cursor ?? config.resumeAfter;
     if (resumeFrom !== null) {
       io.err(`${NAME}: resume with --resume-after=${resumeFrom}`);
+      // Every "user" line printed so far is counted in that token.
+      const differing =
+        resumeTokenCounts(resumeFrom)?.users_with_differences ?? 0;
+      if (differing > 0) {
+        io.err(
+          `${NAME}: ${differing} member${differing === 1 ? '' : 's'} with differences so far; the token carries them, so the resumed run cannot exit 0`,
+        );
+      }
     }
     return 1;
   } finally {
@@ -192,8 +211,10 @@ function readConfig({ argv, env }: CliIo): Config | null {
   if (target !== 'mongo') usage('--target must be postgres or mongo.');
 
   const resumeAfter = value('resume-after') ?? null;
-  if (resumeAfter !== null && !/^[0-9a-f]{64}$/.test(resumeAfter)) {
-    usage('--resume-after must be a cursor of 64 lowercase hex characters.');
+  if (resumeAfter !== null && resumeTokenCounts(resumeAfter) === null) {
+    usage(
+      '--resume-after must be a resume token exactly as an earlier run printed it.',
+    );
   }
   const pageSize = integerOption(value('page-size'), 'page-size', 10_000);
   const concurrency = integerOption(value('concurrency'), 'concurrency', 64);

@@ -127,6 +127,15 @@ function member(hex: string, extra: Sections = {}): Sections {
 const ID = (n: number) =>
   `64b0000000000000000000${n.toString(16).padStart(2, '0')}`;
 
+/**
+ * A resume token after member `n` with the chain's counts so far: the member's
+ * HMAC, the two counts and a keyed check.
+ */
+const TOKEN = (n: number, compared: number, differing: number, key = KEY) =>
+  new RegExp(
+    `^${hmacId(key, ID(n))}\\.${compared}\\.${differing}\\.[0-9a-f]{16}$`,
+  );
+
 function store(...ids: number[]): Store {
   return Object.fromEntries(ids.map((n) => [ID(n), member(ID(n))]));
 }
@@ -297,7 +306,7 @@ describe('compareAllUsers (#3011, every member)', () => {
         users_with_differences: 0,
         ungatherable_users: { a: 0, b: 0 },
         sections_with_differences: {},
-        cursor: hmacId(KEY, ID(5)),
+        cursor: expect.stringMatching(TOKEN(5, 5, 0)),
       }),
     );
     expect(sideA.gatheredIds).toEqual([1, 2, 3, 4, 5].map(ID));
@@ -379,32 +388,152 @@ describe('compareAllUsers (#3011, every member)', () => {
     expect(sideB.gatheredIds).toEqual(all);
   });
 
-  it('reports a cursor after each page and resumes after it', async () => {
+  it('reports a resume token after each page and resumes after it', async () => {
     const a = store(1, 2, 3, 4, 5);
     const first = await run(a, copy(a), { pageSize: 2 });
-    expect(first.pages.map((page) => page.cursor)).toEqual(
-      [2, 4, 5].map((n) => hmacId(KEY, ID(n))),
-    );
+    expect(first.pages).toEqual([
+      expect.objectContaining({
+        cursor: expect.stringMatching(TOKEN(2, 2, 0)),
+      }),
+      expect.objectContaining({
+        cursor: expect.stringMatching(TOKEN(4, 4, 0)),
+      }),
+      expect.objectContaining({
+        cursor: expect.stringMatching(TOKEN(5, 5, 0)),
+      }),
+    ]);
 
     const resumed = await run(a, copy(a), {
       pageSize: 2,
-      resumeAfter: hmacId(KEY, ID(2)),
+      resumeAfter: first.pages[0].cursor,
     });
 
     expect(resumed.sideA.gatheredIds).toEqual([3, 4, 5].map(ID));
     expect(resumed.summary).toEqual(
       expect.objectContaining({
+        equal: true,
         resumed: true,
-        users_compared: 3,
-        cursor: hmacId(KEY, ID(5)),
+        prior: { users_compared: 2, users_with_differences: 0 },
+        users_compared: 5,
+        users_with_differences: 0,
+        cursor: expect.stringMatching(TOKEN(5, 5, 0)),
       }),
     );
   });
 
-  it('refuses a resume cursor that names no listed member', async () => {
-    const a = store(1, 2);
-    const error = await run(a, copy(a), {
-      resumeAfter: hmacId(KEY, ID(9)),
+  it('carries earlier differences through the resume token, so a resumed run past them still fails', async () => {
+    const a = store(1, 2, 3, 4, 5);
+    const b = copy(a);
+    b[ID(1)].points[0].point = new Double(5);
+    const first = await run(a, b, { pageSize: 2 });
+    expect(first.pages[0].cursor).toMatch(TOKEN(2, 2, 1));
+
+    // Past the difference: members 3 to 5 are equal, and the run still fails.
+    const resumed = await run(a, b, {
+      pageSize: 2,
+      resumeAfter: first.pages[0].cursor,
+    });
+    expect(resumed.findings).toEqual([]);
+    expect(resumed.sideA.gatheredIds).toEqual([3, 4, 5].map(ID));
+    expect(resumed.summary).toEqual(
+      expect.objectContaining({
+        equal: false,
+        resumed: true,
+        prior: { users_compared: 2, users_with_differences: 1 },
+        users_compared: 5,
+        users_with_differences: 1,
+      }),
+    );
+
+    // From the last token nothing is left to compare, and it still fails.
+    const last = await run(a, b, {
+      pageSize: 2,
+      resumeAfter: first.summary.cursor,
+    });
+    expect(last.sideA.gatheredIds).toEqual([]);
+    expect(last.summary).toEqual(
+      expect.objectContaining({
+        equal: false,
+        users_compared: 5,
+        users_with_differences: 1,
+        cursor: first.summary.cursor,
+      }),
+    );
+  });
+
+  it('resumes a run that failed after reporting a difference into a failing verdict', async () => {
+    const a = store(1, 2, 3, 4, 5);
+    const b = copy(a);
+    b[ID(1)].points[0].point = new Double(5);
+    const pages: { cursor: string }[] = [];
+    // The read for member 4 fails, as SnapshotTooOld does on a long run.
+    const failing = fakeSide('mongo', b, {
+      gather: async (userId) => {
+        if (String(userId) === ID(4)) throw new Error('SnapshotTooOld');
+        return gathered('mongo', String(userId), b[String(userId)]);
+      },
+    }).side;
+    const error = await compareAllUsers({
+      a: fakeSide('mongo', a).side,
+      b: failing,
+      hmacKey: KEY,
+      pageSize: 2,
+      onPage: (page) => pages.push(page),
+    }).catch((thrown: unknown) => thrown);
+    expect((error as Error).message).toBe('SnapshotTooOld');
+    expect(pages.map((page) => page.cursor)).toEqual([
+      expect.stringMatching(TOKEN(2, 2, 1)),
+    ]);
+
+    const resumed = await run(a, b, {
+      pageSize: 2,
+      resumeAfter: pages[0].cursor,
+    });
+
+    expect(resumed.summary).toEqual(
+      expect.objectContaining({
+        equal: false,
+        users_compared: 5,
+        users_with_differences: 1,
+      }),
+    );
+  });
+
+  it('refuses a resume token whose counts were edited or that another key issued, before any read', async () => {
+    const a = store(1, 2, 3);
+    const b = copy(a);
+    b[ID(1)].points[0].point = new Double(5);
+    const { pages } = await run(a, b, { pageSize: 2 });
+    const token = pages[0].cursor;
+    const [cursor, compared, , check] = token.split('.');
+    const otherKey = await run(a, b, {
+      pageSize: 2,
+      hmacKey: Buffer.alloc(32, 8),
+    });
+
+    for (const forged of [
+      `${cursor}.${compared}.0.${check}`,
+      `${cursor}.9.1.${check}`,
+      otherKey.pages[0].cursor,
+    ]) {
+      const sideA = fakeSide('mongo', a);
+      const error = await compareAllUsers({
+        a: sideA.side,
+        b: fakeSide('mongo', b).side,
+        hmacKey: KEY,
+        resumeAfter: forged,
+      }).catch((thrown: unknown) => thrown);
+      expect((error as ParityDriverError).code).toBe('PARITY_CONFIG');
+      expect(sideA.listCalls).toEqual([]);
+    }
+  });
+
+  it('refuses a resume token that names no listed member', async () => {
+    const a = store(1, 2, 9);
+    const { pages } = await run(a, copy(a), { pageSize: 2 });
+    const later = { [ID(1)]: a[ID(1)], [ID(2)]: a[ID(2)] };
+    const error = await run(later, copy(later), {
+      resumeAfter: pages[pages.length - 1].cursor,
     }).catch((thrown: unknown) => thrown);
 
     expect(error).toBeInstanceOf(ParityDriverError);
@@ -549,7 +678,11 @@ describe('compareAllUsers (#3011, every member)', () => {
     ['a page size above 10000', { pageSize: 10_001 }],
     ['a zero concurrency', { concurrency: 0 }],
     ['a concurrency above 64', { concurrency: 65 }],
-    ['a malformed resume cursor', { resumeAfter: 'not-an-hmac' }],
+    ['a malformed resume token', { resumeAfter: 'not-an-hmac' }],
+    [
+      'a bare member HMAC without its counts',
+      { resumeAfter: hmacId(KEY, ID(1)) },
+    ],
   ])('refuses %s before any read', async (_label, options) => {
     const a = store(1);
     const sideA = fakeSide('mongo', a);
@@ -669,6 +802,7 @@ describe('parity-all-users CLI (#3011)', () => {
   // runs to remove it.
   const dir = join('/tmp', `parity-cli-spec-${randomUUID()}`);
   const keyFile = join(dir, 'key');
+  const CLI_KEY = Buffer.from('ab'.repeat(32), 'hex');
   const URI = 'mongodb://reader:s3cret-pass@127.0.0.1:1/source';
   const TARGET_URI = 'mongodb://reader:s3cret-pass@127.0.0.1:1/restored';
   const ENV = {
@@ -687,7 +821,11 @@ describe('parity-all-users CLI (#3011)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function cli(argv: string[], env: NodeJS.ProcessEnv) {
+  async function cli(
+    argv: string[],
+    env: NodeJS.ProcessEnv,
+    openSide?: Parameters<typeof parityAllUsersCli>[0]['openSide'],
+  ) {
     const out: string[] = [];
     const err: string[] = [];
     const code = await parityAllUsersCli({
@@ -695,9 +833,30 @@ describe('parity-all-users CLI (#3011)', () => {
       env,
       out: (line) => out.push(line),
       err: (line) => err.push(line),
+      openSide,
     });
     return { code, out, err, text: [...out, ...err].join('\n') };
   }
+
+  /** Fake sides in place of Mongo: the source URI opens `a`, the target `b`. */
+  function fakeOpen(
+    a: Store,
+    b: Store,
+    overrides: { a?: Partial<ParitySide>; b?: Partial<ParitySide> } = {},
+  ) {
+    return async (uri: string) => ({
+      side:
+        uri === URI
+          ? fakeSide('mongo', a, overrides.a).side
+          : fakeSide('mongo', b, overrides.b).side,
+      close: async () => undefined,
+    });
+  }
+
+  const lines = (out: string[], type: string) =>
+    out
+      .map((line) => JSON.parse(line) as { type: string } & Doc)
+      .filter((line) => line.type === type);
 
   it('prints usage for --help and exits 0', async () => {
     const { code, out } = await cli(['--help'], {});
@@ -730,11 +889,97 @@ describe('parity-all-users CLI (#3011)', () => {
     ['a bad page size', [...MONGO, '--page-size=0'], ENV],
     ['a bad concurrency', [...MONGO, '--concurrency=x'], ENV],
     ['a bad max-time-ms', [...MONGO, '--max-time-ms=-5'], ENV],
-    ['a malformed resume cursor', [...MONGO, '--resume-after=abc'], ENV],
+    ['a malformed resume token', [...MONGO, '--resume-after=abc'], ENV],
+    [
+      'a bare member HMAC as the resume token',
+      [...MONGO, `--resume-after=${'a'.repeat(64)}`],
+      ENV,
+    ],
   ])('refuses %s with exit 2 before connecting', async (_label, argv, env) => {
     const { code, text } = await cli(argv, env);
     expect(code).toBe(2);
     expect(text).not.toContain('s3cret-pass');
+  });
+
+  it('exits 3 when a run that failed after a difference is resumed, and its hint carries the count', async () => {
+    const a = store(1, 2, 3, 4, 5);
+    const b = copy(a);
+    b[ID(1)].points[0].point = new Double(5);
+    // The read for member 4 fails, as SnapshotTooOld does on a long run.
+    const failing: Partial<ParitySide> = {
+      gather: async (userId) => {
+        if (String(userId) === ID(4)) throw new Error('SnapshotTooOld');
+        return gathered('mongo', String(userId), b[String(userId)]);
+      },
+    };
+
+    const first = await cli(
+      [...MONGO, '--page-size=2'],
+      ENV,
+      fakeOpen(a, b, { b: failing }),
+    );
+    expect(first.code).toBe(1);
+    expect(lines(first.out, 'user')).toHaveLength(1);
+    const [page] = lines(first.out, 'page');
+    expect(page.cursor).toMatch(TOKEN(2, 2, 1, CLI_KEY));
+    expect(first.err).toContain(
+      `parity-all-users: resume with --resume-after=${page.cursor as string}`,
+    );
+    expect(first.err.join('\n')).toContain('1 member with differences so far');
+
+    const resumed = await cli(
+      [...MONGO, '--page-size=2', `--resume-after=${page.cursor as string}`],
+      ENV,
+      fakeOpen(a, b),
+    );
+    expect(resumed.code).toBe(3);
+    expect(lines(resumed.out, 'user')).toEqual([]);
+    expect(lines(resumed.out, 'summary')).toEqual([
+      expect.objectContaining({
+        equal: false,
+        resumed: true,
+        users_compared: 5,
+        users_with_differences: 1,
+      }),
+    ]);
+  });
+
+  it('exits 0 for a resumed run only when no run of its chain found a difference', async () => {
+    const a = store(1, 2, 3);
+    const first = await cli([...MONGO], ENV, fakeOpen(a, copy(a)));
+    expect(first.code).toBe(0);
+    const [summary] = lines(first.out, 'summary');
+
+    const resumed = await cli(
+      [...MONGO, `--resume-after=${summary.cursor as string}`],
+      ENV,
+      fakeOpen(a, copy(a)),
+    );
+
+    expect(resumed.code).toBe(0);
+    expect(lines(resumed.out, 'summary')).toEqual([
+      expect.objectContaining({ equal: true, users_compared: 3 }),
+    ]);
+  });
+
+  it('refuses an edited resume token with exit 2 and no resume hint', async () => {
+    const a = store(1, 2, 3);
+    const b = copy(a);
+    b[ID(1)].points[0].point = new Double(5);
+    const first = await cli([...MONGO, '--page-size=2'], ENV, fakeOpen(a, b));
+    const [cursor, compared, , check] = (
+      lines(first.out, 'page')[0].cursor as string
+    ).split('.');
+
+    const { code, err } = await cli(
+      [...MONGO, `--resume-after=${cursor}.${compared}.0.${check}`],
+      ENV,
+      fakeOpen(a, b),
+    );
+
+    expect(code).toBe(2);
+    expect(err.join('\n')).toContain('PARITY_CONFIG');
+    expect(err.join('\n')).not.toContain('resume with');
   });
 
   it('refuses the postgres target until its gatherer exists, before connecting', async () => {

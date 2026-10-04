@@ -58,6 +58,7 @@ describeWithMongo('compareAllUsers real-Mongo contract', () => {
     same: `parity_all_same_${suffix}`,
     planted: `parity_all_plant_${suffix}`,
     odd: `parity_all_odd_${suffix}`,
+    extra: `parity_all_extra_${suffix}`,
   };
   const seen: Seen[] = [];
   const members = [1, 2, 3, 4, 5].map(
@@ -212,6 +213,14 @@ describeWithMongo('compareAllUsers real-Mongo contract', () => {
     await odd
       .collection('users')
       .insertOne({ _id: 'legacy-string-id' } as never);
+    // A sixth member no other store holds: its resume token names a member
+    // the planted run never lists.
+    const extra = await seed(DB.extra);
+    await extra.collection('users').insertOne({
+      _id: new Types.ObjectId('64c000000000000000000006'),
+      email: 'member6@example.test',
+      lock_seq: new Int32(6),
+    });
   });
 
   afterAll(async () => {
@@ -233,7 +242,9 @@ describeWithMongo('compareAllUsers real-Mongo contract', () => {
         users_compared: 5,
         users_with_differences: 0,
         ungatherable_users: { a: 0, b: 0 },
-        cursor: hmacId(KEY, hex[4]),
+        cursor: expect.stringMatching(
+          new RegExp(`^${hmacId(KEY, hex[4])}\\.5\\.0\\.[0-9a-f]{16}$`),
+        ),
       }),
     );
     expect(summary.snapshots.a).toMatch(/^atClusterTime \d+\.\d+$/);
@@ -360,30 +371,54 @@ describeWithMongo('compareAllUsers real-Mongo contract', () => {
     expect(printed).not.toContain(KEY.toString('hex'));
   });
 
-  it('resumes from the CLI after a printed cursor', async () => {
+  it('resumes from the CLI after a printed token, and differences before it still fail the run', async () => {
     const first = await cli(DB.planted);
-    const cursor = first.lines.find((line) => line.type === 'page').cursor;
+    const token = first.lines.find((line) => line.type === 'page').cursor;
+    expect(token.startsWith(`${hmacId(KEY, hex[1])}.2.2.`)).toBe(true);
 
-    const resumed = await cli(DB.planted, [`--resume-after=${cursor}`]);
+    const resumed = await cli(DB.planted, [`--resume-after=${token}`]);
 
     expect(resumed.code).toBe(3);
-    const summary = resumed.lines[resumed.lines.length - 1];
-    expect(summary).toEqual(
+    expect(resumed.lines[resumed.lines.length - 1]).toEqual(
       expect.objectContaining({
         type: 'summary',
+        equal: false,
         resumed: true,
-        users_compared: 3,
+        prior: { users_compared: 2, users_with_differences: 2 },
+        users_compared: 5,
+        users_with_differences: 4,
       }),
     );
-    // Members 1 and 2 are behind the cursor; 3 and 4 still differ.
+    // Members 1 and 2 are behind the token; 3 and 4 still differ.
     expect(resumed.lines.filter((line) => line.type === 'user')).toHaveLength(
       2,
     );
+
+    // From the final token nothing is left to compare, and it still fails.
+    const final = first.lines[first.lines.length - 1].cursor;
+    const last = await cli(DB.planted, [`--resume-after=${final}`]);
+    expect(last.code).toBe(3);
+    expect(last.lines.filter((line) => line.type === 'user')).toEqual([]);
+    expect(last.lines[last.lines.length - 1]).toEqual(
+      expect.objectContaining({ equal: false, users_compared: 5 }),
+    );
+
+    // An equal store resumed from its final token stays equal.
+    const same = await cli(DB.same);
+    const sameFinal = same.lines[same.lines.length - 1].cursor;
+    const sameLast = await cli(DB.same, [`--resume-after=${sameFinal}`]);
+    expect(sameLast.code).toBe(0);
   });
 
-  it('refuses a well-formed cursor no listed member matches with exit 2 and no resume hint', async () => {
+  it('refuses a token no listed member matches with exit 2 and no resume hint', async () => {
+    const extra = await cli(DB.extra);
+    const afterSixth = extra.lines[extra.lines.length - 1].cursor;
+    expect(
+      afterSixth.startsWith(`${hmacId(KEY, '64c000000000000000000006')}.`),
+    ).toBe(true);
+
     const { code, err } = await cli(DB.planted, [
-      `--resume-after=${hmacId(KEY, new Types.ObjectId().toHexString())}`,
+      `--resume-after=${afterSixth}`,
     ]);
 
     expect(code).toBe(2);
