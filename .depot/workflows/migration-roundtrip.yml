@@ -341,8 +341,9 @@ jobs:
       # packages/data-model's test:roundtrip (node bin/roundtrip.ts), run
       # from the repository root with the arguments checked above, in the
       # pinned image: no network, a read-only root, the checkout, the archive
-      # and the canary mounted read-only at their own paths, no capabilities,
-      # no privilege escalation and the runner's uid. Exit 0 (no failure) and
+      # and canary.bson (never the token file) mounted read-only at their own
+      # paths, no capabilities, no privilege escalation and the runner's uid.
+      # Exit 0 (no failure) and
       # 1 (failures) both wrote the report, so the step records the exit code
       # and the counts and passes; the upload keeps the report and "Fail when
       # the round trip found failures" fails the job. Any other exit wrote no
@@ -369,7 +370,7 @@ jobs:
               --user "$runner_ids" \
               --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" \
               --volume "$ROUNDTRIP_WORK_DIR:$ROUNDTRIP_WORK_DIR:ro" \
-              --volume "$ROUNDTRIP_CANARY_DIR:$ROUNDTRIP_CANARY_DIR:ro" \
+              --volume "$ROUNDTRIP_CANARY_DIR/canary.bson:$ROUNDTRIP_CANARY_DIR/canary.bson:ro" \
               --workdir "$GITHUB_WORKSPACE" \
               "$ROUNDTRIP_NODE_IMAGE" \
               node packages/data-model/bin/roundtrip.ts \
@@ -454,14 +455,15 @@ jobs:
       # lib/canary-scan.mjs lists the forms: raw, hex, base64 and
       # JSON-escaped. A hit fails the step and names the sink file only; the
       # upload then does not run, the summary is withheld and stderr is never
-      # printed. A report with no canary document counted fails too: the
-      # canary never went through the round trip, so a clean scan would prove
-      # nothing.
+      # printed. A report the run step read (it recorded canary_documents,
+      # which the upload needs) with no canary document counted fails too:
+      # the canary never went through the round trip, so a clean scan would
+      # prove nothing. With no report read, the scan still covers every sink
+      # and, when clean, prints stderr for the diagnosis.
       - name: Scan every round-trip sink for the canary token
         id: canary_scan
         if: ${{ always() && steps.canary.outcome == 'success' }}
         env:
-          ROUNDTRIP_EXIT: ${{ steps.roundtrip.outputs.exit_code }}
           CANARY_DOCUMENTS: ${{ steps.roundtrip.outputs.canary_documents }}
         run: |
           set -euo pipefail
@@ -469,11 +471,9 @@ jobs:
           if [ -d "$ROUNDTRIP_OUT_DIR" ]; then
             sinks+=("$ROUNDTRIP_OUT_DIR")
           fi
-          if [ "$ROUNDTRIP_EXIT" = "0" ] || [ "$ROUNDTRIP_EXIT" = "1" ]; then
-            if ! printf '%s' "${CANARY_DOCUMENTS:-}" | grep -Eq '^[1-9][0-9]*$'; then
-              echo "::error::The round trip counted no canary document, so a clean scan would prove nothing"
-              exit 1
-            fi
+          if [ -n "${CANARY_DOCUMENTS:-}" ] && ! printf '%s' "$CANARY_DOCUMENTS" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "::error::The round trip counted no canary document, so a clean scan would prove nothing"
+            exit 1
           fi
           node scripts/migration/canary-scan.mjs scan --dir "$ROUNDTRIP_CANARY_DIR" "${sinks[@]}"
           if [ -f "$ROUNDTRIP_SINK_DIR/roundtrip-stderr.log" ]; then
