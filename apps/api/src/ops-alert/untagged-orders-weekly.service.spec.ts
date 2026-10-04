@@ -50,18 +50,44 @@ describe('UntaggedOrdersWeeklyService', () => {
     }
   });
 
-  function build(rows: DayRow[] | Error, dispatchStatus = 'sent') {
+  function build(
+    rows: DayRow[] | Error,
+    dispatchStatus = 'sent',
+    dispatch: jest.Mock = jest.fn().mockResolvedValue({
+      status: dispatchStatus,
+    }),
+  ) {
     const exec =
       rows instanceof Error
         ? jest.fn().mockRejectedValue(rows)
         : jest.fn().mockResolvedValue(rows);
     const aggregate = jest.fn().mockReturnValue({ exec });
-    const dispatch = jest.fn().mockResolvedValue({ status: dispatchStatus });
     const service = new UntaggedOrdersWeeklyService(
       { aggregate } as never,
       { dispatch } as never,
     );
     return { service, aggregate, dispatch };
+  }
+
+  /**
+   * The ops-alert ledger as `OpsAlertService.dispatch` uses it: the first
+   * dispatch of an occurrence id claims it and sends, every later one is a
+   * duplicate. Shared across sweeps, like the real collection.
+   */
+  function ledger() {
+    const claimed = new Set<string>();
+    const sent: Array<{ occurrenceId: string; table: string[][] }> = [];
+    const dispatch = jest.fn(
+      async (input: { occurrenceId: string; table: string[][] }) => {
+        if (claimed.has(input.occurrenceId)) {
+          return { status: 'skipped_duplicate' };
+        }
+        claimed.add(input.occurrenceId);
+        sent.push({ occurrenceId: input.occurrenceId, table: input.table });
+        return { status: 'sent' };
+      },
+    );
+    return { dispatch, sent };
   }
 
   // Lazada Talent: 6 this week (Mon + Thu), 1 last week.
@@ -245,28 +271,73 @@ describe('UntaggedOrdersWeeklyService', () => {
         table: [['Involve Asia', 'Lazada Talent', '6', '1']],
         batchSize: 1,
       });
-      expect(input.occurrenceId).toMatch(
-        /^untagged-orders:2026-W40:[0-9a-f]{16}$/,
-      );
+      // One claim per shop per week: the partner source and its offer id.
+      expect(input.occurrenceId).toBe('untagged-orders:2026-W40:involve:5030');
     });
 
-    it('does not send the same shops twice in a week, but does when another shop joins', async () => {
-      const first = build(burst);
-      await first.service.sweepAndAlert(now);
-      const again = build([
-        ...burst,
-        day(5030, 'Lazada Talent', '2026-10-02', 5),
-      ]);
-      await again.service.sweepAndAlert(now);
-      const joined = build([...burst, day(11, 'TikTok Shop', '2026-09-30', 5)]);
-      await joined.service.sweepAndAlert(now);
+    it('alerts a shop at most once per week, even when another shop crosses later', async () => {
+      const { dispatch, sent } = ledger();
 
-      const id = (d: jest.Mock) => d.mock.calls[0][0].occurrenceId;
-      expect(id(again.dispatch)).toBe(id(first.dispatch));
-      expect(id(joined.dispatch)).not.toBe(id(first.dispatch));
-      expect(joined.dispatch.mock.calls[0][0].table).toEqual([
-        ['Involve Asia', 'Lazada Talent', '6', '1'],
-        ['Involve Asia', 'TikTok Shop', '5', '0'],
+      // Morning 1: Lazada Talent crosses the level.
+      await build(burst, 'sent', dispatch).service.sweepAndAlert(now);
+      // Morning 2: Lazada Talent keeps growing; nothing new to say.
+      const grown = [...burst, day(5030, 'Lazada Talent', '2026-10-02', 5)];
+      await expect(
+        build(grown, 'sent', dispatch).service.sweepAndAlert(now),
+      ).resolves.toEqual({ shops: 1, status: 'skipped' });
+      // Morning 3: TikTok Shop crosses too. Only TikTok Shop is emailed.
+      const joined = [...grown, day(11, 'TikTok Shop', '2026-09-30', 5)];
+      await expect(
+        build(joined, 'sent', dispatch).service.sweepAndAlert(now),
+      ).resolves.toEqual({ shops: 2, status: 'sent' });
+
+      expect(sent).toEqual([
+        {
+          occurrenceId: 'untagged-orders:2026-W40:involve:5030',
+          table: [['Involve Asia', 'Lazada Talent', '6', '1']],
+        },
+        {
+          occurrenceId: 'untagged-orders:2026-W40:involve:11',
+          table: [['Involve Asia', 'TikTok Shop', '5', '0']],
+        },
+      ]);
+      for (const call of dispatch.mock.calls) {
+        expect(call[0]).toMatchObject({
+          vars: { count: '1' },
+          batchSize: 1,
+        });
+      }
+    });
+
+    it('alerts the same shop again in a new week', async () => {
+      const { dispatch, sent } = ledger();
+      await build(burst, 'sent', dispatch).service.sweepAndAlert(now);
+      // Thursday 8 Oct 2026, Bangkok: 2026-W41.
+      const nextWeek = new Date('2026-10-08T05:00:00.000Z');
+      await build(
+        [...burst, day(5030, 'Lazada Talent', '2026-10-06', 5)],
+        'sent',
+        dispatch,
+      ).service.sweepAndAlert(nextWeek);
+
+      expect(sent.map((alert) => alert.occurrenceId)).toEqual([
+        'untagged-orders:2026-W40:involve:5030',
+        'untagged-orders:2026-W41:involve:5030',
+      ]);
+    });
+
+    it('claims the same offer id separately on two networks', async () => {
+      const { service, dispatch } = build([
+        day(42, 'Shop A', '2026-09-29', 5, 'involve'),
+        day(42, 'Shop A', '2026-09-29', 6, 'optimise'),
+      ]);
+      await service.sweepAndAlert(now);
+
+      expect(
+        dispatch.mock.calls.map((call) => call[0].occurrenceId).sort(),
+      ).toEqual([
+        'untagged-orders:2026-W40:involve:42',
+        'untagged-orders:2026-W40:optimise:42',
       ]);
     });
 
@@ -280,7 +351,7 @@ describe('UntaggedOrdersWeeklyService', () => {
       });
       expect(dispatch).toHaveBeenCalledTimes(2);
       expect(dispatch.mock.calls[1][0]).toMatchObject({
-        occurrenceId: expect.stringMatching(/^untagged-orders:2026-W39:/),
+        occurrenceId: 'untagged-orders:2026-W39:involve:7',
         vars: { count: '1', threshold: '3', week: '21-09-2026 to 27-09-2026' },
         table: [['Involve Asia', 'Shopee TH', '3', '0']],
       });

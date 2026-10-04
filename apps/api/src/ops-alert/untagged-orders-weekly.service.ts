@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -51,6 +49,14 @@ export interface UntaggedShopWeek {
   previous_count: number;
 }
 
+/**
+ * A shop-week as read, with the partner source the alert claims on. Internal:
+ * the admin page gets `UntaggedShopWeek`, which leaves the source out.
+ */
+interface ShopWeekRead extends UntaggedShopWeek {
+  source: string;
+}
+
 export interface UntaggedWeeklyReport {
   timezone: 'Asia/Bangkok';
   threshold: number;
@@ -92,6 +98,28 @@ export class UntaggedOrdersWeeklyService {
     now: Date = new Date(),
     weeks: number = REPORT_WEEKS,
   ): Promise<UntaggedWeeklyReport> {
+    const read = await this.readWeeks(now, weeks);
+    return {
+      timezone: 'Asia/Bangkok',
+      threshold: resolveUntaggedOrderWeeklyThreshold().threshold,
+      alert_enabled: isUntaggedOrderAlertEnabled(),
+      weeks: read.weeks,
+      // Named fields, so nothing read for the alert reaches the page.
+      rows: read.rows.map((row) => ({
+        week: row.week,
+        network: row.network,
+        offer_id: row.offer_id,
+        shop: row.shop,
+        count: row.count,
+        previous_count: row.previous_count,
+      })),
+    };
+  }
+
+  private async readWeeks(
+    now: Date,
+    weeks: number,
+  ): Promise<{ weeks: UntaggedWeekSummary[]; rows: ShopWeekRead[] }> {
     const current = bangkokIsoWeek(now);
     const listed: BangkokIsoWeek[] = Array.from({ length: weeks }, (_, i) =>
       bangkokIsoWeek(new Date(current.start.getTime() - i * WEEK_MS)),
@@ -129,7 +157,7 @@ export class UntaggedOrdersWeeklyService {
       .exec()) as DayCount[];
 
     // week key → shop key → shop-week
-    const byWeek = new Map<string, Map<string, UntaggedShopWeek>>();
+    const byWeek = new Map<string, Map<string, ShopWeekRead>>();
     for (const day of days) {
       const dayKey = day._id?.day ?? '';
       const at = new Date(`${dayKey}T00:00:00.000+07:00`);
@@ -138,10 +166,11 @@ export class UntaggedOrdersWeeklyService {
       const source = String(day._id.source ?? 'involve');
       const offerId = Number(day._id.offer_id);
       const shopKey = `${source}:${offerId}`;
-      const shops = byWeek.get(week) ?? new Map<string, UntaggedShopWeek>();
+      const shops = byWeek.get(week) ?? new Map<string, ShopWeekRead>();
       byWeek.set(week, shops);
       const entry = shops.get(shopKey) ?? {
         week,
+        source,
         network: affiliateNetworkName(affiliateNetworkIdForSource(source)),
         offer_id: offerId,
         shop: String(day.offer_name ?? '').trim() || `Offer ${offerId}`,
@@ -152,12 +181,12 @@ export class UntaggedOrdersWeeklyService {
       shops.set(shopKey, entry);
     }
 
-    const rows: UntaggedShopWeek[] = [];
+    const rows: ShopWeekRead[] = [];
     const summaries: UntaggedWeekSummary[] = listed.map((week, i) => {
       const before = bangkokIsoWeek(
         new Date(week.start.getTime() - WEEK_MS),
       ).key;
-      const shops = byWeek.get(week.key) ?? new Map<string, UntaggedShopWeek>();
+      const shops = byWeek.get(week.key) ?? new Map<string, ShopWeekRead>();
       const previous = byWeek.get(before);
       let total = 0;
       const weekRows = [...shops.entries()].map(([shopKey, entry]) => {
@@ -183,22 +212,17 @@ export class UntaggedOrdersWeeklyService {
       };
     });
 
-    return {
-      timezone: 'Asia/Bangkok',
-      threshold: resolveUntaggedOrderWeeklyThreshold().threshold,
-      alert_enabled: isUntaggedOrderAlertEnabled(),
-      weeks: summaries,
-      rows,
-    };
+    return { weeks: summaries, rows };
   }
 
   /**
-   * One alert per week that has shops at or over the level, listing them all.
+   * One alert per shop per week, the morning after the shop reaches the level.
    *
    * Run daily over this week so far and last week, so a burst is caught the
    * morning after it crosses the level and a late Sunday order still counts.
-   * The occurrence is the week plus WHICH shops are listed: the same shops do
-   * not email twice in a week, and a shop joining them sends a new alert.
+   * The occurrence is the week plus the shop (partner source and offer id), so
+   * the ops-alert ledger lets each shop through once per ISO week: a shop that
+   * keeps growing, or another shop crossing later, never repeats it.
    *
    * Never throws; a failure resolves to `failed` and is logged.
    */
@@ -213,53 +237,47 @@ export class UntaggedOrdersWeeklyService {
           `untagged_orders_misconfigured setting=${UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV} fallback=${threshold}`,
         );
       }
-      const report = await this.weeklyReport(now, ALERT_WEEKS);
+      const read = await this.readWeeks(now, ALERT_WEEKS);
 
       let shops = 0;
       const outcomes: Array<'sent' | 'skipped' | 'failed'> = [];
-      for (const week of report.weeks) {
-        const over = report.rows.filter(
+      for (const week of read.weeks) {
+        const over = read.rows.filter(
           (row) => row.week === week.week && row.count >= threshold,
         );
-        if (over.length === 0) continue;
         shops += over.length;
-        const which = createHash('sha256')
-          .update(
-            over
-              .map((row) => `${row.network}:${row.offer_id}`)
-              .sort()
-              .join(','),
-          )
-          .digest('hex')
-          .slice(0, 16);
-        const result = await this.opsAlerts.dispatch({
-          event: 'ops.conversion.untagged_orders',
-          occurrenceId: `untagged-orders:${week.week}:${which}`,
-          vars: {
-            count: String(over.length),
-            threshold: String(threshold),
-            week: `${alertDay(week.starts_on)} to ${alertDay(week.ends_on)}`,
-          },
-          table: over.map((row) => [
-            row.network,
-            row.shop,
-            String(row.count),
-            String(row.previous_count),
-          ]),
-          batchSize: over.length,
-        });
-        const outcome =
-          result.status === 'sent'
-            ? 'sent'
-            : result.status === 'skipped_duplicate'
-              ? 'skipped'
-              : 'failed';
-        if (outcome === 'failed') {
-          this.logger.warn(
-            `Untagged-order alert not sent (${result.status}) week=${week.week} shops=${over.length}`,
-          );
+        for (const row of over) {
+          const result = await this.opsAlerts.dispatch({
+            event: 'ops.conversion.untagged_orders',
+            occurrenceId: `untagged-orders:${week.week}:${row.source}:${row.offer_id}`,
+            vars: {
+              count: '1',
+              threshold: String(threshold),
+              week: `${alertDay(week.starts_on)} to ${alertDay(week.ends_on)}`,
+            },
+            table: [
+              [
+                row.network,
+                row.shop,
+                String(row.count),
+                String(row.previous_count),
+              ],
+            ],
+            batchSize: 1,
+          });
+          const outcome =
+            result.status === 'sent'
+              ? 'sent'
+              : result.status === 'skipped_duplicate'
+                ? 'skipped'
+                : 'failed';
+          if (outcome === 'failed') {
+            this.logger.warn(
+              `Untagged-order alert not sent (${result.status}) week=${week.week} offer=${row.offer_id}`,
+            );
+          }
+          outcomes.push(outcome);
         }
-        outcomes.push(outcome);
       }
 
       const status = outcomes.includes('failed')

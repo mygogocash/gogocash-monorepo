@@ -918,7 +918,8 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   /**
    * #3130 slice C. Raised by `UntaggedOrdersWeeklyService` when a shop has at
    * least `UNTAGGED_ORDER_WEEKLY_THRESHOLD` (default 5) orders with no member
-   * tag in one Bangkok ISO week. One email per week per set of shops listed.
+   * tag in one Bangkok ISO week. At most one email per shop per week, each
+   * naming that one shop (occurrence `untagged-orders:<week>:<source>:<offer>`).
    *
    * Counts and shop names only: no order number, no member, no tag value. The
    * member's own recovery path is the missing-order claim, matched by order

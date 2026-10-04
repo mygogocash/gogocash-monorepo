@@ -13,12 +13,14 @@ import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
  *
  * Daily rather than weekly on purpose: it checks this week so far and last
  * week, so a burst is reported the morning after a shop crosses the level, not
- * up to seven days later. The occurrence id (week + listed shops) keeps it to
- * one email per week per set of shops.
+ * up to seven days later. The occurrence id (week + shop) keeps it to one
+ * email per shop per week.
  *
  * The timezone is PINNED: containers run UTC. Two gates: `CRON_ENABLED` makes
  * the worker the only sender; the opt-in `UNTAGGED_ORDER_ALERT_ENABLED`
- * decides whether it sends at all.
+ * decides whether it sends at all. That switch and the level are set on
+ * gogocash-api and gogocash-worker together: the worker sends, and the API
+ * shows the same values on the admin page.
  */
 @Injectable()
 export class UntaggedOrdersWeeklyCron {
