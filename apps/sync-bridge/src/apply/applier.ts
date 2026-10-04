@@ -64,10 +64,11 @@ import type { OpCount } from "../capture/grouper.ts";
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import { StoreError, tsToInt64 } from "../state/store.ts";
 import { EPOCH_FENCED, FENCED } from "../state/writer-lock.ts";
-import { createBinder, HaltError, type ImageSource } from "./bind.ts";
+import { createBinder, HaltError, type ImageSource, type WriteScope } from "./bind.ts";
 import { RebuildError, rebuildImage } from "./delta-rebuild.ts";
 import {
   changedOf,
+  checkSplitWrite,
   createForwardOwner,
   descriptionFields,
   imageFields,
@@ -294,7 +295,11 @@ export function createApplier(deps: {
     );
     if (target !== "raw-only") {
       const rows = toPg(target.model, doc);
-      const scope = forward.kind === "split" ? owner!.scopeOf(forward.spec, forward.withheld) : undefined;
+      let scope: WriteScope | undefined;
+      if (forward.kind === "split") {
+        await checkSplitWrite(tx, binder, forward.spec, forward.withheld, rows, documentKey);
+        scope = owner!.scopeOf(forward.spec, forward.withheld);
+      }
       await binder.writeRows(tx, ns, target, rows, clusterTime, imageSource, scope);
     }
   }
@@ -410,10 +415,14 @@ export function createApplier(deps: {
       case "delete": {
         if (forward.kind === "split") {
           // Deleting the row would delete the PG-owned groups; keeping it
-          // keeps the Mongo-owned ones. Only an already-gone row applies.
+          // keeps the Mongo-owned ones. Only an already-gone row applies,
+          // and the owned groups' child rows go with it (D1 has no foreign
+          // keys to take them).
           if (await binder.rowExists(tx, ns, forward.spec.target, documentKey)) {
             throw new HaltError("owned-group-delete", ns);
           }
+          const { children } = owner!.scopeOf(forward.spec, forward.withheld);
+          await binder.deleteChildRows(tx, ns, forward.spec.target, documentKey, children);
         } else if (target !== "raw-only") {
           await binder.deleteRows(tx, ns, target, documentKey);
         }

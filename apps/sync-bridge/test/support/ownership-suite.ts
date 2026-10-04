@@ -359,6 +359,16 @@ function serverToken(at: { readonly t: number; readonly i: number }): Uint8Array
   return new Uint8Array(BSON.serialize({ _data: `82${hex(at.t)}${hex(at.i)}2B0229296E5A1004` }));
 }
 
+const RAW_VALUES = { promoteValues: false, promoteBuffers: false, promoteLongs: false, bsonRegExp: true } as const;
+
+/** `doc` with `name` moved to the end and set to `value`. */
+function trailing(doc: Uint8Array, name: string, value: unknown): Uint8Array {
+  const fields = new Map(Object.entries(BSON.deserialize(doc, RAW_VALUES)));
+  fields.delete(name);
+  fields.set(name, value);
+  return new Uint8Array(BSON.serialize(fields));
+}
+
 /** What a sink event says, without the key and token bytes. */
 const summary = (event: OwnedEvent) => ({ op: event.op, paths: [...event.paths], groups: [...event.groups] });
 
@@ -688,13 +698,14 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
     assert.deepEqual((await checkpointOf(sql)).resume_token, tokenOf(1));
     assert.deepEqual(await ownedEventsOf(sql), [], "the halted group's sink rows rolled back with it");
 
-    // Postgres deletes the document; the reverse write's echo arrives.
-    await sql.query(`DELETE FROM ${ITEMS} WHERE parent_id = $1::text`, [ID_A]);
+    // Postgres deletes the parent row; the reverse write's echo arrives.
     await sql.query(`DELETE FROM ${CART} WHERE id = $1::text`, [ID_A]);
     await clearOutbox(sql);
+    assert.deepEqual(await itemsOf(sql, ID_A), ["first"]);
     const outcome = await applier.apply(groupOf(ct(20), 2, [deleteOf(CART_NS, ID_A)]));
     assert.equal(outcome.deletes, 1);
     assert.equal(await rawOf(sql, CART_NS, ID_A), undefined);
+    assert.deepEqual(await itemsOf(sql, ID_A), [], "the Mongo-owned child rows go with it: D1 has no foreign keys");
     assert.equal(await count(sql, "sync.delete_log"), 1);
     assert.deepEqual(await outboxOf(sql), []);
     assert.deepEqual(
@@ -729,16 +740,60 @@ export function ownershipSuite(makeSql: MakeSql, label: string): void {
       { op: "replace", paths: ["items", "status"], groups: ["items", "status"] },
       { op: "replace", paths: [], groups: [] },
     ]);
+    // A new document while items (a state column) is PG-owned halts; see owned-group-insert.
+    await setOwner(sql, "items", "mongo");
     await applier.apply({
       ...groupOf(ct(30), 3, [cartUpsert(ID_B, { status: "pg-native" })]),
       changes: [changeOf("insert", ID_B, cartDoc(ID_B, { status: "pg-native" }))],
     });
     assert.deepEqual(
       events.map(summary).at(-1),
-      { op: "insert", paths: ["items", "status"], groups: ["items", "status"] },
+      { op: "insert", paths: ["status"], groups: ["status"] },
       "a new document has no stored row, so every withheld field with a value changed",
     );
     assert.equal((await cartOf(sql, ID_B))?.status, null, "and its PG-owned fields are not written");
+  });
+
+  withDb("a new split document halts when a PG-owned group keeps a state column; with scalar groups only it is written", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    // items_state would be left NULL, which no D1 decode accepts.
+    await setOwner(sql, "items", "pg");
+    await assert.rejects(applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)])), isHalt("owned-group-insert", CART_NS));
+    assert.equal(await cartOf(sql, ID_A), undefined);
+    assert.equal(await rawOf(sql, CART_NS, ID_A), undefined);
+
+    await setOwner(sql, "items", "mongo");
+    await setOwner(sql, "status", "pg");
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
+    const row = await cartOf(sql, ID_A);
+    assert.deepEqual(
+      { status: row?.status, currency: row?.currency, itemsState: row?.itemsState },
+      { status: null, currency: "THB", itemsState: "value" },
+      "a PG-owned scalar is left absent",
+    );
+    // A stored row is written while items is PG-owned.
+    await setOwner(sql, "items", "pg");
+    await applier.apply(groupOf(ct(20), 2, [cartUpsert(ID_A, { currency: "USD" })]));
+    assert.equal((await cartOf(sql, ID_A))?.currency, "USD");
+    assert.deepEqual(await outboxOf(sql), []);
+  });
+
+  withDb("a PG-owned field's Mongo value that lands in the owned extras halts instead of sitting beside Postgres's value", async (sql, spec) => {
+    const applier = owned(sql, spec);
+    await applier.apply(groupOf(ct(10), 1, [cartUpsert(ID_A)]));
+    await setOwner(sql, "status", "pg");
+    const before = await cartText(sql, ID_A);
+    // status as an int32 fails its string slot, so D1 keeps it in _extra_ejson (core's).
+    const doc = trailing(cartDoc(ID_A, { currency: "USD" }), "status", new Int32(5));
+    await assert.rejects(
+      applier.apply(groupOf(ct(20), 2, [upsertOf(CART_NS, ID_A, doc)])),
+      isHalt("owned-field-in-extras", CART_NS),
+    );
+    assert.equal(await cartText(sql, ID_A), before);
+    // An undeclared field in the extras is core's, and applies.
+    await applier.apply(groupOf(ct(20), 2, [upsertOf(CART_NS, ID_A, trailing(cartDoc(ID_A), "note", "kept"))]));
+    assert.match((await cartText(sql, ID_A)) ?? "", /note/);
+    assert.deepEqual(await outboxOf(sql), []);
   });
 
   withDb("the sink runs in the group's transaction: a halt rolls its rows back and a re-delivered group adds none", async (sql, spec) => {

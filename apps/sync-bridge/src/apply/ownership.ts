@@ -151,6 +151,8 @@ interface FieldOwner {
   readonly columns: readonly string[];
   /** The child table of an array kept in rows. */
   readonly child: string | null;
+  /** Whether a <f>_state column carries its presence: NULL there is no D1 state. */
+  readonly stateful: boolean;
 }
 
 /** A split spec checked against its contract's model. */
@@ -231,7 +233,8 @@ function compileForwardSpec(spec: MirrorSpec, resolved: NsResolution): ForwardSp
       modelChildren.add(child);
       if (childGroup.get(child) !== group) fail("child");
     }
-    fields.push({ name: slot.name, group, columns: slot.columns, child });
+    const stateful = slot.shape.kind === "children" || (slot.shape.kind === "structured" && slot.shape.state !== null);
+    fields.push({ name: slot.name, group, columns: slot.columns, child, stateful });
   }
   for (const table of childGroup.keys()) if (!modelChildren.has(table)) fail("child");
   const fieldByName = new Map(fields.map((field) => [field.name, field]));
@@ -419,6 +422,37 @@ function groupOfPath(spec: ForwardSpec, path: string): string {
     if (under && (best === undefined || field.name.length > best.name.length)) best = field;
   }
   return best?.group ?? spec.extrasGroup;
+}
+
+/**
+ * Halts a split write that would leave its row undecodable. A withheld
+ * field's Mongo value that D1 keeps in the extras (a type it cannot type, or
+ * a repeated name) would be written into the owned _extra_ejson beside
+ * Postgres's typed value: owned-field-in-extras. A row this write would
+ * create leaves every withheld column NULL, and a NULL <f>_state is no D1
+ * state: owned-group-insert. Who creates documents in a split namespace is a
+ * founder question; until it is answered, that insert halts.
+ */
+export async function checkSplitWrite(
+  tx: SqlQueryable,
+  binder: Binder,
+  spec: ForwardSpec,
+  withheld: ReadonlySet<string>,
+  rows: PgRows,
+  documentKey: Uint8Array,
+): Promise<void> {
+  if (!withheld.has(spec.extrasGroup)) {
+    const cell = rows.parent.cells._extra_ejson;
+    for (const name of extrasByName(typeof cell === "string" ? cell : null).keys()) {
+      const field = spec.fieldByName.get(name);
+      if (field !== undefined && withheld.has(field.group)) throw new HaltError("owned-field-in-extras", spec.ns);
+    }
+  }
+  if (spec.fields.some((field) => field.stateful && withheld.has(field.group))) {
+    if (!(await binder.rowExists(tx, spec.ns, spec.target, documentKey))) {
+      throw new HaltError("owned-group-insert", spec.ns);
+    }
+  }
 }
 
 /** The group of a top-level field name. */

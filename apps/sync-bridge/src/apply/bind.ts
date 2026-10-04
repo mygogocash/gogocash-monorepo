@@ -124,6 +124,14 @@ export interface Binder {
     target: TypedTarget,
     documentKey: Uint8Array,
   ): Promise<void>;
+  /** Deletes the document's rows in `tables` (child tables of its model) and nothing else. */
+  deleteChildRows(
+    tx: SqlQueryable,
+    ns: string,
+    target: TypedTarget,
+    documentKey: Uint8Array,
+    tables: ReadonlySet<string>,
+  ): Promise<void>;
 }
 
 interface TableShape {
@@ -459,6 +467,11 @@ export function createBinder(): Binder {
       const statement = new Statement();
       const where = keyMatch(statement, ns, shape, cells, "");
       await tx.query(`DELETE FROM ${shape.name} WHERE ${where}`, statement.params);
+    },
+
+    async deleteChildRows(tx, ns, target, documentKey, tables) {
+      const { cells } = toPg(target.model, documentKey).parent;
+      await deleteChildren(tx, ns, target, cells[PARENT_KEY], tables);
     },
 
     async rowExists(tx, ns, target, documentKey) {
