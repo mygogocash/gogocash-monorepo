@@ -18,6 +18,7 @@
 //
 // Outside the CI glob: it needs a mongod (test/rs0/census-mongod-harness.mjs).
 //   CENSUS_MONGOD_BIN=<path to mongod 8.0.28> CENSUS_REQUIRE_MONGO=1 npm run test:census-rs0
+// Add CENSUS_MONGORESTORE_BIN=<path to mongorestore> to restore with it.
 // .depot/workflows/census-mongod-rs0.yml runs it on the pinned image, with the
 // image's own mongorestore and mongosh. Everything here is synthetic.
 import assert from "node:assert/strict";

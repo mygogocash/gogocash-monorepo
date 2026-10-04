@@ -344,7 +344,8 @@ The section adds four blockers, each a count:
   ```
 
   Without a backend the suite skips, and with `CENSUS_REQUIRE_MONGO=1` that
-  fails the run. A local binary is restored through the driver and runs the
+  fails the run. A local binary is restored through the driver, or through a
+  real `mongorestore` when `CENSUS_MONGORESTORE_BIN` names one, and runs the
   script through a synchronous driver bridge.
   `.depot/workflows/census-mongod-rs0.yml` runs the same suite on PRs against
   the pinned `mongo:8.0.28` image, with the image's own `mongorestore` and

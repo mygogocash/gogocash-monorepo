@@ -11,7 +11,8 @@
  *     index specs, as mongorestore does) and runs the script file unchanged
  *     with runMongoshScript over a synchronous driver bridge, since a
  *     developer machine need not have mongosh, mongorestore or a Docker
- *     engine.
+ *     engine. With CENSUS_MONGORESTORE_BIN=<mongorestore> as well, the
+ *     archive goes through that real mongorestore instead of the driver.
  *   - CENSUS_MONGO_CONTAINER=<name> with CENSUS_MONGO_URI (the container's
  *     loopback-published port) and CENSUS_MONGOSH_SCRIPT (the script's path
  *     inside the container): the pinned image in
@@ -49,6 +50,7 @@ import {
 } from "../../../../packages/data-model/src/archive/index.ts";
 
 const MONGOD_BIN = process.env.CENSUS_MONGOD_BIN;
+const MONGORESTORE_BIN = process.env.CENSUS_MONGORESTORE_BIN;
 const CONTAINER = process.env.CENSUS_MONGO_CONTAINER;
 const REQUIRED = process.env.CENSUS_REQUIRE_MONGO === "1";
 
@@ -195,6 +197,33 @@ export async function restoreWithDriver(client, archive) {
   }
 }
 
+/**
+ * Restores a gzipped archive with a local mongorestore, as the pinned image's
+ * runs in the workflow. Its log can quote values, so only the exit is
+ * reported, and a restore still running at COMMAND_TIMEOUT_MS is stopped.
+ */
+async function restoreWithMongorestore(mongorestoreBin, uri, archive) {
+  const child = spawn(mongorestoreBin, [`--uri=${uri}`, "--gzip", "--archive", "--stopOnError", "--quiet"], {
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGKILL");
+  }, COMMAND_TIMEOUT_MS);
+  const exit = new Promise((resolve) => {
+    child.once("exit", (code, signal) => resolve(code ?? signal));
+    child.once("error", () => resolve("a spawn error"));
+  });
+  // A mongorestore that stops early closes its stdin; the exit reports it.
+  child.stdin.on("error", () => {});
+  child.stdin.end(archive);
+  const status = await exit;
+  clearTimeout(timer);
+  if (timedOut) throw new Error(`mongorestore did not finish within ${COMMAND_TIMEOUT_MS / 1000} s`);
+  if (status !== 0) throw new Error(`mongorestore exited ${status}`);
+}
+
 // ---------------------------------------------------------------------------
 // The backends
 
@@ -294,7 +323,8 @@ async function startBinary(mongodBin) {
     return {
       kind: "binary",
       client,
-      restore: (archive) => restoreWithDriver(client, archive),
+      restore: (archive) =>
+        MONGORESTORE_BIN ? restoreWithMongorestore(MONGORESTORE_BIN, uri, archive) : restoreWithDriver(client, archive),
       runChecks: (source, plan) =>
         runMongoshScript(source, { runCommand: bridge.runCommand, env: { CENSUS_MONGOD_PLAN: plan } }),
       async stop() {
@@ -318,7 +348,11 @@ function dockerExec(args, { input, env } = {}) {
     maxBuffer: 256 * 1024 * 1024,
     timeout: COMMAND_TIMEOUT_MS,
   });
-  return { status: result.status, stdout: typeof result.stdout === "string" ? result.stdout : String(result.stdout ?? "") };
+  return {
+    status: result.status,
+    timedOut: result.error?.code === "ETIMEDOUT",
+    stdout: typeof result.stdout === "string" ? result.stdout : String(result.stdout ?? ""),
+  };
 }
 
 /** The pinned image the workflow started: its own mongorestore and mongosh. */
@@ -331,19 +365,22 @@ async function startContainer(container) {
     kind: "container",
     client,
     restore(archive) {
-      const { status } = dockerExec(["-i", container, "mongorestore", "--gzip", "--archive", "--stopOnError", "--quiet"], {
-        input: archive,
-      });
+      const { status, timedOut } = dockerExec(
+        ["-i", container, "mongorestore", "--gzip", "--archive", "--stopOnError", "--quiet"],
+        { input: archive },
+      );
       // Its log can quote values, so only the exit code is reported.
+      if (timedOut) throw new Error(`mongorestore did not finish within ${COMMAND_TIMEOUT_MS / 1000} s`);
       if (status !== 0) throw new Error(`mongorestore exited ${status}`);
     },
     // The container runs the committed file through its own mount; `source`
     // is the same file, read here only by the binary backend.
     runChecks(_source, plan) {
-      const { status, stdout } = dockerExec(
+      const { status, timedOut, stdout } = dockerExec(
         ["--env", "CENSUS_MONGOD_PLAN", container, "mongosh", "--quiet", "--file", script],
         { env: { CENSUS_MONGOD_PLAN: plan } },
       );
+      if (timedOut) throw new Error(`mongosh did not finish within ${COMMAND_TIMEOUT_MS / 1000} s`);
       if (status !== 0) throw new Error(`mongosh exited ${status}`);
       return stdout;
     },
