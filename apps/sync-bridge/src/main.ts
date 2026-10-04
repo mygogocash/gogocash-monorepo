@@ -11,6 +11,10 @@
  * and a rolled-back probe show the cause is gone (plan §7 errors, §7.3), and,
  * on production, only with the plan digest the founder approved.
  *
+ * While it applies, `run` pings the dead-man only when caught up to Mongo's
+ * operationTime, pages `lag-high` on the apply-lag p99 and prints a lag line
+ * every 5 minutes (plan §7.5; src/ops/lag.ts).
+ *
  * Everything the run touches is injected through `Deps`, and the ports are
  * declared here structurally, so the capture, state, apply and ops modules
  * can be built and tested apart. The real ports are composed only in
@@ -34,6 +38,7 @@ import {
   type StartMode,
 } from "./config.ts";
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
+import { LagMonitor, lagHighNote, lagReportLine } from "./ops/lag.ts";
 import type { HaltKind, WriterFence } from "./state/store.ts";
 import {
   EPOCH_FENCED,
@@ -85,7 +90,14 @@ export type ProbeResult =
   | { readonly ok: true; readonly applied: boolean }
   | { readonly ok: false; readonly code: string; readonly reseed: boolean };
 
-export type AlertKind = "halt" | "reseed-required" | "route-c-stale" | "image-rebuilt" | "halt-cleared" | "margin-low";
+export type AlertKind =
+  | "halt"
+  | "reseed-required"
+  | "route-c-stale"
+  | "image-rebuilt"
+  | "halt-cleared"
+  | "margin-low"
+  | "lag-high";
 
 /** A page, value-free: a kind, a code and a namespace or null. */
 export interface Alert {
@@ -162,6 +174,12 @@ export interface WriterLockPort {
 export interface Ports<Batch, Group> {
   readonly store: CheckpointStore;
   preOpen(start: StreamStart, options?: { readonly resumeAt?: OplogTs | null }): Promise<PreOpenResult>;
+  /**
+   * The lag gate (plan §7.5) reads each batch's `operationTime` and
+   * `resumeClusterTime` and each group's `maxClusterTime` as {t, i} when they
+   * are there (src/capture/stream.ts and grouper.ts set them); a batch or
+   * group without them reads as unknown, which keeps the dead-man silent.
+   */
   stream(start: StreamStart): AsyncIterable<Batch>;
   /**
    * Returns the groups each batch closes; an open group waits for later
@@ -309,6 +327,19 @@ const REBUILT_PAGE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** Per namespace: when it was last paged, and the rebuilt groups committed since. */
 type RebuiltPages = Map<string, { at: number; since: number }>;
+
+/** The code every lag-high page carries: the apply-lag p99 over the window exceeded the limit. */
+const LAG_HIGH_CODE = "apply-lag-p99-high";
+
+const isUint32 = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 0xffff_ffff;
+
+/** A batch's or a group's Mongo timestamp field, read as {t, i}; anything else is unknown (null). */
+function tsField(value: unknown, name: string): OplogTs | null {
+  const ts = field(value, name);
+  const t = field(ts, "t");
+  const i = field(ts, "i");
+  return isUint32(t) && isUint32(i) ? { t, i } : null;
+}
 
 /** The namespaces an apply outcome rebuilt from a delta (A's ApplyOutcome.rebuilt), checked one by one. */
 function rebuiltOf(outcome: unknown): string[] {
@@ -460,6 +491,18 @@ function pageRebuilt<Batch, Group>(context: Context<Batch, Group>, pages: Rebuil
   context.alert("image-rebuilt", "image-rebuilt", ns, note).catch(() => undefined);
 }
 
+/**
+ * Pages lag-high when the apply-lag p99 over the last 5 minutes exceeds 15 s,
+ * at most once per 5 minutes, and, like image-rebuilt, never waits for the
+ * page. The stderr line carries durations and counts only.
+ */
+function pageLagHigh<Batch, Group>(context: Context<Batch, Group>, lag: LagMonitor, at: number): void {
+  const page = lag.lagHighDue(at);
+  if (page === null) return;
+  // alert() catches the sink's failures; this catch covers a stderr that throws.
+  context.alert("lag-high", LAG_HIGH_CODE, null, lagHighNote(lag, page)).catch(() => undefined);
+}
+
 function stopHeartbeat<Batch, Group>({ deps, err }: Context<Batch, Group>): void {
   try {
     deps.heartbeat?.stop();
@@ -489,8 +532,10 @@ async function initOrRun<Batch, Group>(
   bounds: ArchiveBounds | null,
 ): Promise<number> {
   const progress: Progress = { batches: 0, groups: 0 };
+  // Kept across passes: the histogram, the last lag-high page and the lag line's period.
+  const lag = new LagMonitor(context.deps.now().getTime());
   if (config.command === "init") {
-    const pass = await onePass(context, config, bounds, null, progress);
+    const pass = await onePass(context, config, bounds, null, progress, lag);
     // Only a pass with a writer term retakes.
     return pass === RETAKE ? EXIT.NOT_WRITER : pass;
   }
@@ -502,7 +547,7 @@ async function initOrRun<Batch, Group>(
   for (let again = false; ; again = true) {
     const term = await takeWriterLock(context, again);
     if (typeof term === "number") return term;
-    const pass = await onePass(context, config, null, term, progress);
+    const pass = await onePass(context, config, null, term, progress, lag);
     if (pass !== RETAKE) return pass;
   }
 }
@@ -520,8 +565,9 @@ async function onePass<Batch, Group>(
   bounds: ArchiveBounds | null,
   term: WriterTerm | null,
   progress: Progress,
+  lag: LagMonitor,
 ): Promise<Pass> {
-  const { ports, out, err } = context;
+  const { deps, ports, out, err } = context;
   let fence: WriterFence | undefined;
   const rebuiltPages: RebuiltPages = new Map();
   try {
@@ -591,11 +637,15 @@ async function onePass<Batch, Group>(
     ports.applier.resumeFrom(state.token, fence!.epoch);
     out(start.kind === "resume" ? "resuming from the stored token" : `starting at the archive start ${formatTs(start.startAt)}`);
     const grouper = ports.grouper(state.t0);
+    // A new stream: its position is learnt again from its own replies.
+    lag.restart();
     // An idle stream still yields a batch per getMore (about a second), so a
     // lost lock is acted on within one batch even when nothing is written.
     for await (const batch of ports.stream(start)) {
       ensureWriter(ports);
       progress.batches += 1;
+      const batchAt = deps.now().getTime();
+      lag.observe(tsField(batch, "operationTime"));
       const closed = grouper.push(batch);
       for (const group of closed) {
         ensureWriter(ports);
@@ -604,12 +654,23 @@ async function onePass<Batch, Group>(
         // Committed, but by a process that has since lost the lock: stop
         // without the beat, so the dead-man hears only the lock holder.
         ensureWriter(ports);
-        // Committed: the checkpoint moved, so the bridge is healthy.
-        beat(context);
+        const at = deps.now().getTime();
+        lag.committed(tsField(group, "maxClusterTime"), at);
+        // Committed: the checkpoint moved. The bridge is healthy once that
+        // is within 60 s of operationTime and the group waited at most 60 s
+        // (plan §7.5); during a catch-up the dead-man stays silent.
+        if (lag.caughtUp(at, batchAt)) beat(context);
+        pageLagHigh(context, lag, at);
         for (const ns of rebuiltOf(outcome)) pageRebuilt(context, rebuiltPages, ns);
       }
-      // Idle and healthy: the batch closed nothing and nothing is pending.
-      if (closed.length === 0 && grouper.open === false) beat(context);
+      if (closed.length === 0 && grouper.open === false) {
+        // Idle: the batch closed nothing and nothing is pending, so every
+        // event up to its postBatchResumeToken is applied.
+        lag.consumedTo(tsField(batch, "resumeClusterTime"));
+        if (lag.caughtUp(deps.now().getTime(), batchAt)) beat(context);
+      }
+      const report = lag.reportDue(deps.now().getTime());
+      if (report !== null) out(lagReportLine(lag, report));
     }
     stopHeartbeat(context);
     // A group still open here was never committed, so the stored token

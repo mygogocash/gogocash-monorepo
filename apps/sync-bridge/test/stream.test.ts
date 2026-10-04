@@ -243,6 +243,60 @@ test("a whole raw reply (bytes, not a parsed top level) is parsed the same way",
   assertBytes(only!.postBatchResumeToken, pbrt, "PBRT");
 });
 
+// ------------------------------------------------------------------ #3020: the lag fields (plan §7.5)
+
+/** A server-shaped token: `_data` opens with 0x82 and the clusterTime, big-endian, as hex. */
+const TOKEN_AT = raw([["_data", "8265530F0A0000000B2B022C0100296E5A1004"]]);
+const TOKEN_AT_TS = { t: 0x65530f0a, i: 11 };
+const OPERATION_TIME = new Timestamp({ t: 1_700_000_500, i: 9 });
+
+test("each batch carries its reply's operationTime and the clusterTime its postBatchResumeToken encodes", async () => {
+  const { db } = fakeDb([
+    { ...cursorReply("firstBatch", [], 5, TOKEN_AT), operationTime: OPERATION_TIME },
+    { ...cursorReply("nextBatch", [event()], 0, raw([["_data", "8265530f0b00000001"]])), operationTime: new Timestamp({ t: 1_700_000_501, i: 1 }) },
+  ]);
+  const [first, second] = await drain(openChangeStream(db, RESUME));
+  assert.deepEqual(first!.operationTime, { t: 1_700_000_500, i: 9 });
+  assert.deepEqual(first!.resumeClusterTime, TOKEN_AT_TS);
+  // Lower-case hex and a token that ends right after the clusterTime read the same way.
+  assert.deepEqual(second!.operationTime, { t: 1_700_000_501, i: 1 });
+  assert.deepEqual(second!.resumeClusterTime, { t: 0x65530f0b, i: 1 });
+  assertBytes(first!.postBatchResumeToken, TOKEN_AT, "the token bytes are unchanged");
+
+  // A whole raw reply carries them too.
+  const whole = {
+    client: { startSession: () => ({ endSession: async () => {} }) },
+    command: async () => BSON.serialize({ ...cursorReply("firstBatch", [], 0, TOKEN_AT), operationTime: OPERATION_TIME }),
+  } as unknown as Db;
+  const [only] = await drain(openChangeStream(whole, RESUME));
+  assert.deepEqual(only!.operationTime, { t: 1_700_000_500, i: 9 });
+  assert.deepEqual(only!.resumeClusterTime, TOKEN_AT_TS);
+});
+
+test("an operationTime or a token clusterTime the reply does not carry reads as null (unknown), never as a halt", async () => {
+  const unknown: Array<[string, Document]> = [
+    ["no operationTime and no token", cursorReply("firstBatch", [], 0)],
+    ["an operationTime that is not a Timestamp", { ...cursorReply("firstBatch", [], 0, raw([["_data", "8266AABBCC"]])), operationTime: 1_700_000_500 }],
+    ["a token whose _data is not a string", { ...cursorReply("firstBatch", [], 0, raw([["_data", 82]])), operationTime: "sentinel-77ab01" }],
+    ["a token without _data", cursorReply("firstBatch", [], 0, raw([["other", "8265530F0A0000000B"]]))],
+    ["a _data that does not open with a Timestamp", cursorReply("firstBatch", [], 0, raw([["_data", "0165530F0A0000000B"]]))],
+    ["a _data cut inside the clusterTime", cursorReply("firstBatch", [], 0, raw([["_data", "8266AABBCC"]]))],
+    ["a _data with a character that is not hex", cursorReply("firstBatch", [], 0, raw([["_data", "8265530F0A000000xB"]]))],
+  ];
+  for (const [label, reply] of unknown) {
+    const [only] = await drain(openChangeStream(fakeDb([reply]).db, RESUME));
+    assert.equal(only!.operationTime, null, label);
+    assert.equal(only!.resumeClusterTime, null, label);
+    const whole = {
+      client: { startSession: () => ({ endSession: async () => {} }) },
+      command: async () => BSON.serialize(reply),
+    } as unknown as Db;
+    const [same] = await drain(openChangeStream(whole, RESUME));
+    assert.equal(same!.operationTime, null, `${label}, whole raw reply`);
+    assert.equal(same!.resumeClusterTime, null, `${label}, whole raw reply`);
+  }
+});
+
 const MALFORMED_REPLIES: Array<[string, Document]> = [
   ["no cursor", { ok: 1 }],
   ["a cursor that is not a document", { cursor: "x", ok: 1 }],

@@ -3,9 +3,10 @@
  * SYNC_BRIDGE_DEADMAN_URL, whose provider pages when the pings stop.
  *
  * The caller decides when the bridge is healthy: it beats only after a
- * committed group or an idle and healthy batch, and never after a halt, so a
- * halted, stalled or killed bridge goes silent and the provider's own timeout
- * pages. This module only limits the rate:
+ * committed group or an idle and healthy batch, only while it is caught up
+ * to Mongo's operationTime (./lag.ts), and never after a halt, so a halted,
+ * stalled, killed or lagging bridge goes silent and the provider's own
+ * timeout pages. This module only limits the rate:
  *
  * - beat() sends at most one ping per minIntervalMs (counted from the start
  *   of the previous ping, whether it succeeded or not) and never starts one

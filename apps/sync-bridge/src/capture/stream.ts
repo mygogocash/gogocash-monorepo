@@ -11,6 +11,11 @@
 // postBatchResumeToken and the cursor id, and copies every event out
 // unchanged. Resumption is the caller's: it passes the token it committed.
 //
+// Each batch also carries what the lag gate needs (plan §7.5): the reply's
+// operationTime and the clusterTime its postBatchResumeToken encodes. Either
+// one the reply does not carry reads as null (unknown), never as a halt:
+// unknown only keeps the dead-man silent.
+//
 // Nothing here logs. Errors carry a code only.
 
 import { BSON, Long, Timestamp, type Db, type Document } from "mongodb";
@@ -40,6 +45,18 @@ export interface StreamBatch {
   readonly events: readonly Uint8Array[];
   /** The batch's postBatchResumeToken as raw bytes, or null when the reply had none. */
   readonly postBatchResumeToken: Uint8Array | null;
+  /**
+   * The reply's operationTime: the server's newest oplog time when it
+   * answered. Null when the reply had none or it was not a Timestamp; absent
+   * on a batch not read from a reply (a test's).
+   */
+  readonly operationTime?: OplogTs | null;
+  /**
+   * The clusterTime the postBatchResumeToken encodes: the stream has
+   * delivered every event up to it. Null when there is no token or its
+   * `_data` does not open with a clusterTime; absent as above.
+   */
+  readonly resumeClusterTime?: OplogTs | null;
 }
 
 export interface StreamOptions {
@@ -77,6 +94,10 @@ function malformed(): CaptureError {
   return new CaptureError("malformed-event");
 }
 
+function uint32At(bytes: Uint8Array, offset: number): number {
+  return (bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16) | (bytes[offset + 3]! << 24)) >>> 0;
+}
+
 function find(bytes: Uint8Array, elements: readonly BsonElement[], name: string): BsonElement | undefined {
   return elements.find((el) => nameOf(bytes, el) === name);
 }
@@ -106,6 +127,38 @@ export function cursorBytes(reply: unknown): Uint8Array {
   return cursor;
 }
 
+/**
+ * A reply's top-level operationTime, or null when it has none or it is not a
+ * Timestamp: in the driver's raw form a parsed Timestamp, in a whole raw
+ * reply a timestamp element (low word the increment, high word the seconds).
+ */
+function operationTimeOf(reply: unknown): OplogTs | null {
+  if (reply instanceof Uint8Array) {
+    const el = find(reply, elementsOf(reply), "operationTime");
+    if (el === undefined || el.type !== BSON_TYPE.timestamp) return null;
+    return { t: uint32At(reply, el.valueStart + 4), i: uint32At(reply, el.valueStart) };
+  }
+  const value = (reply as { operationTime?: unknown } | null)?.operationTime;
+  return value instanceof Timestamp ? { t: value.t, i: value.i } : null;
+}
+
+/**
+ * A resume token's `_data` is the server's KeyString as hex: it opens with
+ * 0x82, the type byte of a Timestamp, then the clusterTime's seconds and
+ * increment, each 4 bytes big-endian. The bridge only reads it.
+ */
+const TOKEN_CLUSTER_TIME = /^82([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})/;
+const LATIN1 = new TextDecoder("latin1");
+
+/** The clusterTime a resume token encodes, or null when its `_data` is not a string that opens with one. */
+function tokenClusterTime(token: Uint8Array): OplogTs | null {
+  const el = find(token, elementsOf(token), "_data");
+  if (el === undefined || el.type !== BSON_TYPE.string) return null;
+  // A string value is its int32 length, the bytes and a NUL.
+  const match = TOKEN_CLUSTER_TIME.exec(LATIN1.decode(token.subarray(el.valueStart + 4, el.valueEnd - 1)));
+  return match === null ? null : { t: Number.parseInt(match[1]!, 16), i: Number.parseInt(match[2]!, 16) };
+}
+
 /** The batch, postBatchResumeToken and cursor id of an aggregate or getMore reply. */
 function parseCursorReply(reply: unknown, batchField: "firstBatch" | "nextBatch"): CursorPage {
   const bytes = cursorBytes(reply);
@@ -123,7 +176,11 @@ function parseCursorReply(reply: unknown, batchField: "firstBatch" | "nextBatch"
     events.push(copy(bytes, el));
   }
   const postBatchResumeToken = tokenEl === undefined ? null : copy(bytes, tokenEl);
-  return { batch: { events, postBatchResumeToken }, cursorId: int64At(bytes, idEl.valueStart) };
+  const resumeClusterTime = postBatchResumeToken === null ? null : tokenClusterTime(postBatchResumeToken);
+  return {
+    batch: { events, postBatchResumeToken, operationTime: operationTimeOf(reply), resumeClusterTime },
+    cursorId: int64At(bytes, idEl.valueStart),
+  };
 }
 
 /**

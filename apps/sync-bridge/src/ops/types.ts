@@ -8,7 +8,14 @@
  * dependencies main() receives.
  */
 
-export type AlertKind = "halt" | "reseed-required" | "route-c-stale" | "image-rebuilt" | "halt-cleared" | "margin-low";
+export type AlertKind =
+  | "halt"
+  | "reseed-required"
+  | "route-c-stale"
+  | "image-rebuilt"
+  | "halt-cleared"
+  | "margin-low"
+  | "lag-high";
 
 export interface Alert {
   readonly kind: AlertKind;
