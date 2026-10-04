@@ -175,6 +175,7 @@ count_deeplink_marker() {
 
       const client = new MongoClient(process.env.MONGO_URI, {
         serverSelectionTimeoutMS: Number(process.env.MONGO_COUNT_TIMEOUT_MS),
+        appName: "gogocash-script-staging-money-contract-qa",
       });
       const filter = {
         offer_id: Number(process.env.DEEPLINK_OFFER_ID),

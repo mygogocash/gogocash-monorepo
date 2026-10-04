@@ -242,7 +242,8 @@ orders: a preview copy of the role split comes before D4-P.
    separate change. Generate each password on the founder's machine and enter
    it through Railway's secret variable input, never a chat, an issue, a
    commit or a command argument. Give every consumer a distinct appName
-   (slice 1, already merged).
+   (the api and worker since slice 1; every script and CLI with its own
+   connection announces `gogocash-script-<file>` since slice 2).
 4. **Drop the shared principal.** After every consumer runs on its own user and
    the G0-b census shows no traffic on the shared principal, revoke or drop it
    (G6 step 3). The session caveat is in the private risk register.

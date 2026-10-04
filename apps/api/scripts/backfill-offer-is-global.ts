@@ -39,6 +39,7 @@ import mongoose, { Model, Types } from 'mongoose';
 import { Brand, BrandSchema } from '../src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { countriesToIso2Tokens } from '../src/utils/country';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Availability markers that mean "every market" in the legacy token contract. */
 const WORLDWIDE_TOKENS = ['INTERNATIONAL', 'GLOBAL'] as const;
@@ -134,7 +135,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('backfill-offer-is-global'),
+  );
   const OfferModel = (mongoose.models[Offer.name] ??
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;
   const BrandModel = (mongoose.models[Brand.name] ??

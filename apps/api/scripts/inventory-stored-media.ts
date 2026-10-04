@@ -6,6 +6,7 @@ import {
   StoredMediaKind,
 } from '../src/media/stored-media.util';
 import { STORED_MEDIA_TARGET_SPECS } from './stored-media-targets';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function emptyCounts(): Record<StoredMediaKind, number> {
   return {
@@ -27,7 +28,10 @@ async function main() {
     throw new Error('MONGO_URI is required');
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('inventory-stored-media'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     throw new Error('Mongo connection failed');

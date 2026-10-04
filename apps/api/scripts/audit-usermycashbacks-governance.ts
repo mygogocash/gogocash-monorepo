@@ -36,6 +36,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 type AuditDocument = Record<string, unknown>;
 
@@ -516,7 +517,12 @@ async function main() {
     // stderr, so a `--json` stdout stays parseable while the warning is seen.
     console.error(`warning: ${DATE_RANGE_NOTICE}`);
   }
-  const conn = await mongoose.createConnection(uri).asPromise();
+  const conn = await mongoose
+    .createConnection(
+      uri,
+      scriptMongoAppNameOption('audit-usermycashbacks-governance'),
+    )
+    .asPromise();
   try {
     const summary = await runMyCashbackGovernanceAudit(conn.db!, {
       includeDateRange: options.includeDateRange,

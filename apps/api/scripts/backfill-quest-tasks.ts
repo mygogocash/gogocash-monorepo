@@ -24,6 +24,7 @@ import {
   planQuestTaskBackfill,
   QuestTaskBackfillInput,
 } from '../src/point/quest-task-backfill';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 async function readQuests(
   questModel: Model<QuestDocument>,
@@ -44,7 +45,10 @@ async function main() {
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-quest-tasks'),
+  );
   const QuestModel = (mongoose.models[Quest.name] ??
     mongoose.model(Quest.name, QuestSchema)) as Model<QuestDocument>;
   const source = await readQuests(QuestModel);

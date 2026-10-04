@@ -22,6 +22,7 @@
 import 'dotenv/config';
 import { deriveCashbackRate } from './map-gototrack-merchants';
 import { defaultGototrackMerchants } from '../src/gototrack/seeds/default-gototrack-merchants';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export const SHOPEE_BRAND_SLUG = 'shopee';
 
@@ -292,7 +293,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   /* eslint-disable @typescript-eslint/no-var-requires */
   const mongoose = require('mongoose');
   /* eslint-enable @typescript-eslint/no-var-requires */
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-gototrack-shopee-offer'),
+  );
   try {
     /* eslint-disable @typescript-eslint/no-var-requires */
     const { NestFactory } = require('@nestjs/core');

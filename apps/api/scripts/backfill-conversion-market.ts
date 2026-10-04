@@ -38,6 +38,7 @@ import {
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import { conversionRowMarket } from '../src/involve/conversion-row-market';
 import type { Market } from '../src/utils/market';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type ConversionMarketBackfillOptions = { apply: boolean };
 
@@ -75,7 +76,10 @@ async function main() {
   log(
     options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-conversion-market'),
+  );
 
   const ConversionModel = (mongoose.models[Conversion.name] ??
     mongoose.model(Conversion.name, ConversionSchema)) as Model<Conversion>;

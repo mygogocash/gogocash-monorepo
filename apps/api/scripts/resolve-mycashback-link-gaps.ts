@@ -50,6 +50,7 @@ import {
 } from '../src/user/mycashback-withdraw-history';
 import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
 import { assertMyCashbackAccountLinkingEnabled } from '../src/user/mycashback-linking-availability';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Provenance stamped on every link this script creates (audit trail for #1120). */
 const LINKED_BY = 'backfill:gap-resolve-1120';
@@ -113,7 +114,10 @@ async function main() {
   console.log(
     `[resolve-mycashback-link-gaps] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('resolve-mycashback-link-gaps'),
+  );
 
   const UserModel = (mongoose.models[User.name] ??
     mongoose.model(User.name, UserSchema)) as Model<User>;

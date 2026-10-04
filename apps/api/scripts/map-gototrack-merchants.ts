@@ -66,6 +66,7 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type MapMerchantsMode = 'map' | 'enable';
 
@@ -872,7 +873,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     throw new Error('MONGO_URI is not set. Aborting.');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('map-gototrack-merchants'),
+  );
   try {
     // Lazy require so tests never pull the whole Nest DI graph.
     /* eslint-disable @typescript-eslint/no-var-requires */

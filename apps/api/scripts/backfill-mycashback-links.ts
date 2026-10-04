@@ -139,6 +139,7 @@ import {
 } from '../src/user/mycashback-withdraw-history';
 import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
 import { assertMyCashbackAccountLinkingEnabled } from '../src/user/mycashback-linking-availability';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Provenance stamped on every link this script creates (audit trail for #810). */
 const LINKED_BY = 'backfill:unambiguous-phone';
@@ -227,7 +228,10 @@ async function main() {
       userIdFilter ? `; focus user=${userIdFilter}` : ''
     })…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-mycashback-links'),
+  );
 
   const UserModel = (mongoose.models[User.name] ??
     mongoose.model(User.name, UserSchema)) as Model<User>;

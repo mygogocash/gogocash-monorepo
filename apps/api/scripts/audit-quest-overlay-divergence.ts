@@ -36,6 +36,7 @@ import {
   DivergenceQuestInput,
   planQuestOverlayDivergence,
 } from '../src/quest-provisional-score/quest-overlay-divergence';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /**
  * Mirrors ACTIVE_OFFER_FILTER in point/quest-service-shared.ts (itself a
@@ -52,7 +53,10 @@ async function main() {
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('audit-quest-overlay-divergence'),
+  );
   try {
     const QuestModel = (mongoose.models[Quest.name] ??
       mongoose.model(Quest.name, QuestSchema)) as Model<QuestDocument>;

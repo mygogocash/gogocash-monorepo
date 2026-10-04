@@ -38,6 +38,7 @@ import {
   reconcileReferralAttribution,
 } from '../src/user/referral-reconcile';
 import { advanceReferralMemberSteps } from '../src/user/referral-step-advance';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type ReferralReconcileOptions = { apply: boolean; limit: number };
 
@@ -59,7 +60,10 @@ async function main(): Promise<void> {
     throw new Error('MONGO_URI is required.');
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('reconcile-referral-attribution'),
+  );
   try {
     const db = mongoose.connection.db;
     if (!db) throw new Error('No database handle after connect.');

@@ -32,6 +32,7 @@ import {
   formatCohortAuditReport,
   CohortAuditStats,
 } from '../src/involve/involve-pending-audit.util';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function parseCliArgs(): {
   isApply: boolean;
@@ -61,7 +62,10 @@ async function runDryRun(mongoUri: string, asJson: boolean): Promise<void> {
   console.log(
     '[reconcile-involve-pending-cohorts] Running in DRY-RUN mode (read-only)...',
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('reconcile-involve-pending-cohorts'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     console.error(

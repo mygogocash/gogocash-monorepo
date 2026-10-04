@@ -11,6 +11,7 @@ import {
   runLegacyRewardReconciliation,
 } from '../src/tasks/legacy-reward-reconciliation';
 import { MongoLegacyRewardReconciliationStore } from '../src/tasks/legacy-reward-reconciliation.mongo';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export interface LegacyRewardCliOptions {
   mode: 'dry-run' | 'apply' | 'rollback';
@@ -163,7 +164,10 @@ async function main() {
   const uri = process.env.MONGO_URI?.trim();
   if (!uri) throw new Error('MONGO_URI is required');
   const targetFingerprint = legacyRewardTargetFingerprint(uri);
-  await mongoose.connect(uri, { autoIndex: false });
+  await mongoose.connect(uri, {
+    autoIndex: false,
+    ...scriptMongoAppNameOption('reconcile-legacy-quest-rewards'),
+  });
   try {
     if (!mongoose.connection.db) throw new Error('Mongo database unavailable');
     const store = new MongoLegacyRewardReconciliationStore(

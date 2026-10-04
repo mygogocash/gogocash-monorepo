@@ -35,6 +35,7 @@ import {
   type ShopMediaAuditRow,
   summarizeShopMediaAudit,
 } from '../src/offer/shop-media-audit';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export const LIVE_SHOP_FILTER = ACTIVE_OFFER_FILTER;
 
@@ -162,7 +163,7 @@ async function main() {
     throw new Error('MONGO_URI is required');
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(uri, scriptMongoAppNameOption('audit-shop-media'));
   try {
     const db = mongoose.connection.db;
     if (!db) {

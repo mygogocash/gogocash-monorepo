@@ -42,6 +42,7 @@ import {
   GototrackDetectionEvent,
   GototrackDetectionEventSchema,
 } from '../src/gototrack/schemas/gototrack-detection-event.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const RETENTION_MS =
   GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -141,7 +142,10 @@ async function main() {
   log(
     options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-gototrack-detection-retention'),
+  );
 
   const DetectionEventModel = (mongoose.models[GototrackDetectionEvent.name] ??
     mongoose.model(

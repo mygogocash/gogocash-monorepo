@@ -35,6 +35,7 @@
  */
 import 'dotenv/config';
 import { MongoClient } from 'mongodb';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 const COLLECTION = 'admin_notification_reads';
 const OLD_INDEX = 'uniq_admin_notification_read_item';
@@ -81,7 +82,10 @@ async function main() {
     throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-admin-notification-read-index'),
+  );
   await client.connect();
   try {
     const database = client.db();

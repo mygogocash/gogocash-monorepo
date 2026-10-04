@@ -6,6 +6,8 @@ import {
   mongoAppNameOption,
   mongoUriHasAppName,
   resolveMongoAppName,
+  SCRIPT_MONGO_APP_NAME_PREFIX,
+  scriptMongoAppNameOption,
 } from './mongo-app-name';
 
 const URI = 'mongodb://127.0.0.1:27017/gogocash';
@@ -173,6 +175,52 @@ describe('Mongo driver appName (#3015 S1)', () => {
     });
   });
 
+  describe('scriptMongoAppNameOption (#3015 step 2)', () => {
+    it('names the script under the gogocash-script- prefix', () => {
+      expect(SCRIPT_MONGO_APP_NAME_PREFIX).toBe('gogocash-script-');
+      expect(scriptMongoAppNameOption('backfill-referral-codes')).toEqual({
+        appName: 'gogocash-script-backfill-referral-codes',
+      });
+      expect(scriptMongoAppNameOption('missing-orders-cli')).toEqual({
+        appName: 'gogocash-script-missing-orders-cli',
+      });
+    });
+
+    it('ignores MONGO_APP_NAME, RAILWAY_SERVICE_NAME and K_SERVICE, so a script run on the API host never reads as the API', () => {
+      const saved = { ...process.env };
+      try {
+        process.env.MONGO_APP_NAME = 'from-env';
+        process.env.RAILWAY_SERVICE_NAME = 'gogocash-api';
+        process.env.K_SERVICE = 'gogocash-api';
+        expect(scriptMongoAppNameOption('seed-top-brands')).toEqual({
+          appName: 'gogocash-script-seed-top-brands',
+        });
+      } finally {
+        process.env = saved;
+      }
+    });
+
+    it('throws on a name that is not a lowercase [a-z0-9-] token or would pass the 128-byte limit', () => {
+      for (const bad of [
+        '',
+        '-leading-dash',
+        'Seed-Top-Brands',
+        'seed top brands',
+        'seed.top.brands',
+        'seed_top_brands',
+        'seed/top',
+        'ชื่อ',
+        'a'.repeat(128 - 'gogocash-script-'.length + 1),
+      ]) {
+        expect(() => scriptMongoAppNameOption(bad)).toThrow(
+          /script Mongo appName/,
+        );
+      }
+      const longest = 'a'.repeat(128 - 'gogocash-script-'.length);
+      expect(scriptMongoAppNameOption(longest).appName).toHaveLength(128);
+    });
+  });
+
   // The MongoClient constructor parses options without connecting, so these
   // pin the precedence of the driver copy mongoose loads (apps/api also has a
   // second, newer mongodb copy of its own), with no network.
@@ -200,6 +248,15 @@ describe('Mongo driver appName (#3015 S1)', () => {
       await expect(
         appNameOf(uri, mongoAppNameOption(uri, { MONGO_APP_NAME: 'from-env' })),
       ).resolves.toBe('from-uri');
+    });
+
+    it('lets the script name win over a URI appName, as a script inherits the API URI', async () => {
+      await expect(
+        appNameOf(
+          `${URI}?appName=gogocash-api`,
+          scriptMongoAppNameOption('seed-top-brands'),
+        ),
+      ).resolves.toBe('gogocash-script-seed-top-brands');
     });
 
     it('announces the resolved name when the URI carries none', async () => {

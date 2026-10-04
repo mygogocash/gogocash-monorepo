@@ -1456,7 +1456,10 @@ async function main() {
     );
   }
   const mongoose = require('mongoose');
-  await mongoose.connect(mongoUri, { autoIndex: false });
+  await mongoose.connect(mongoUri, {
+    autoIndex: false,
+    appName: 'gogocash-script-policy-category-integrity-migration',
+  });
   try {
     const result = await runPolicyCategoryIntegrityMigration({
       db: mongoose.connection.db,
