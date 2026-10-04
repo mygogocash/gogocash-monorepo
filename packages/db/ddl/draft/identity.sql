@@ -5,6 +5,46 @@
 
 CREATE SCHEMA IF NOT EXISTS "identity";
 
+-- The (type_class, canonical_value) unique key (plan §4), called by the key indexes below
+CREATE OR REPLACE FUNCTION "identity"."mongo_key"(tag smallint, value text, folded boolean) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE
+  n numeric;
+  digits text;
+  zeros integer;
+  class text;
+BEGIN
+  -- Missing (no tag), an explicit null (10) or undefined (6): Mongo keys all as null.
+  IF tag IS NULL OR tag IN (6, 10) THEN
+    IF tag IS NULL AND value IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'MK003', MESSAGE = '[mongo-key-presence] a value without a type tag cannot be keyed';
+    END IF;
+    RETURN 'null:';
+  END IF;
+  IF value IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'MK001', MESSAGE = '[mongo-key-bytes] the value is held in a fidelity column, so it cannot be keyed';
+  END IF;
+  IF tag IN (1, 16, 18, 19) THEN
+    IF value = 'NaN' THEN RETURN 'number:nan'; END IF;
+    IF value = 'Infinity' THEN RETURN 'number:inf'; END IF;
+    IF value = '-Infinity' THEN RETURN 'number:-inf'; END IF;
+    n := trim_scale(value::numeric);
+    IF n = 0 THEN RETURN 'number:0e0'; END IF;
+    -- <m>e<e>: the significant digits without leading or trailing zeros.
+    digits := ltrim(replace(abs(n)::text, '.', ''), '0');
+    zeros := length(digits) - length(rtrim(digits, '0'));
+    RETURN 'number:' || CASE WHEN n < 0 THEN '-' ELSE '' END || rtrim(digits, '0') || 'e' || (zeros - scale(n))::text;
+  END IF;
+  IF tag IN (2, 14) THEN
+    RETURN 'string:' || CASE WHEN folded THEN lower(value COLLATE "C") ELSE value END;
+  END IF;
+  class := CASE tag WHEN 3 THEN 'object' WHEN 4 THEN 'array' WHEN 5 THEN 'binData' WHEN 7 THEN 'objectId' WHEN 8 THEN 'bool' WHEN 9 THEN 'date' WHEN 11 THEN 'regex' WHEN 12 THEN 'dbPointer' WHEN 13 THEN 'javascript' WHEN 15 THEN 'javascriptWithScope' WHEN 17 THEN 'timestamp' WHEN 127 THEN 'maxKey' WHEN 255 THEN 'minKey' END;
+  IF class IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'MK004', MESSAGE = '[mongo-key-type] an unknown type tag cannot be keyed';
+  END IF;
+  RETURN class || ':' || value;
+END;
+$fn$;
+
 -- admin_activity_events (apps/api/src/admin/activity/schemas/admin-activity-event.schema.ts#AdminActivityEventSchema)
 CREATE TABLE "identity"."admin_activity_events" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -271,6 +311,8 @@ CREATE TABLE "identity"."admin_security_locks" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE UNIQUE INDEX "admin_security_locks___id_" ON "identity"."admin_security_locks" ("identity"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
 
 CREATE FUNCTION "identity"."admin_security_locks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
@@ -576,6 +618,8 @@ CREATE TABLE "identity"."gogopass_purchase_attempts" (
   PRIMARY KEY (id__t, id)
 );
 
+CREATE UNIQUE INDEX "gogopass_purchase_attempts___id_" ON "identity"."gogopass_purchase_attempts" ("identity"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
+
 CREATE FUNCTION "identity"."gogopass_purchase_attempts__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   RETURN NEW;
@@ -597,6 +641,8 @@ CREATE TABLE "identity"."gogopass_trial_waiver_claims" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE UNIQUE INDEX "gogopass_trial_waiver_claims___id_" ON "identity"."gogopass_trial_waiver_claims" ("identity"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
 
 CREATE FUNCTION "identity"."gogopass_trial_waiver_claims__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
@@ -1071,6 +1117,8 @@ CREATE TABLE "identity"."rate_limit_hits" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE UNIQUE INDEX "rate_limit_hits___id_" ON "identity"."rate_limit_hits" ("identity"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
 
 CREATE FUNCTION "identity"."rate_limit_hits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN

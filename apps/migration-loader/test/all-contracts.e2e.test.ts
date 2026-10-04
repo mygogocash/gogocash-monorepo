@@ -23,13 +23,17 @@
 //     purge-before-migrate are left out of the contracts it builds from (the
 //     load fails purged-path-present on any of them, as it must);
 //   - the edge documents give ordinary, per-document values to the fields a
-//     built unique or the link-owner key holds and to the user keys I3 groups
-//     money by, and keep money and currency values in their columns
-//     (EdgeOptions): two edge documents with one value in a unique field fail
-//     its build with 23505, and I3 fails a document closed when a money
-//     value, its currency or its user sits only in the fidelity columns. The
-//     property sweep (all-contracts.property.spec.ts) still runs every class
-//     in those slots through the codec.
+//     built unique or the link-owner key holds, to the fields a unique's
+//     partial filter reads and to the user keys I3 groups money by, and keep
+//     money and currency values in their columns (EdgeOptions): two edge
+//     documents with one value in a unique field fail its build with 23505;
+//     a filter field held twice (duplicate-key) is read by mongod from its
+//     first occurrence but sits only in the fidelity columns in Postgres,
+//     where the translated predicate cannot see it, so I6 rightly counts a
+//     document the partial index leaves out; and I3 fails a document closed
+//     when a money value, its currency or its user sits only in the fidelity
+//     columns. The property sweep (all-contracts.property.spec.ts) still runs
+//     every class in those slots through the codec.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -93,6 +97,15 @@ const seedContracts: Contract[] = inputs.contracts.map((contract) => ({
   ),
 }));
 
+/** The top-level fields a partial filter reads, through $and and $or. */
+function filterFields(filter: Record<string, unknown> | undefined): string[] {
+  return Object.entries(filter ?? {}).flatMap(([field, condition]) =>
+    field === "$and" || field === "$or"
+      ? (condition as Record<string, unknown>[]).flatMap(filterFields)
+      : [field.split(".")[0]!],
+  );
+}
+
 /** The edge documents for one contract (or the raw-only model), loadable as EdgeOptions says. */
 function loadableEdges(contract: Contract | null): Uint8Array[] {
   const model: TransformModel =
@@ -101,6 +114,7 @@ function loadableEdges(contract: Contract | null): Uint8Array[] {
   for (const index of contract?.indexes ?? []) {
     if (!index.unique) continue;
     for (const [field] of index.key) distinct.add(field.split(".")[0]!);
+    for (const field of filterFields(index.partialFilterExpression)) distinct.add(field);
   }
   if (model.linkField !== null) distinct.add(model.linkField);
   distinct.delete("_id");

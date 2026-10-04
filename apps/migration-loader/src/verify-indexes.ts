@@ -6,12 +6,15 @@
 // The build: every load-report constraint that FAILed is `build-failed`, and
 // every post-load step the plan builds (its sql is not null) without a PASS
 // or FAIL entry in the load report is `build-missing`. A step the plan
-// SKIPs (a unique the emitter still defers, unique-mixed say) is neither
-// built nor compared, and is not a failure here: the load reports it.
+// SKIPs (a unique whose partial filter the emitter cannot translate, say) is
+// neither built nor compared, and is not a failure here: the load reports it.
 //
 // The counts: each built unique step whose CREATE UNIQUE INDEX has a WHERE
 // (the sparse presence test, the translated partial filter, or both) is
-// mapped to its contract index and compared:
+// mapped to its contract index and compared. A unique over a Mixed or
+// multi-typed path keys on the (type_class, canonical_value) expression
+// (packages/db mongo-key.ts); only its predicate is counted, so it is
+// compared like any other:
 //   - the archive side is the #3029 census evaluator (uniqueMembership in
 //     scripts/migration/lib/uniqueness.mjs: the census's own spec and
 //     decision, so the census and this check cannot disagree on which

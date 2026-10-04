@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Contract } from "../src/contract.ts";
 import { parseDomains, type Domains } from "../src/ddl/domains.ts";
 import { emitContract } from "../src/ddl/emit.ts";
+import { keyFunctions } from "../src/ddl/mongo-key.ts";
 import {
   codeBaseline,
   compareIndexParity,
@@ -377,6 +378,126 @@ describe("waivers/index-parity.json rules", () => {
       "parity_orders.no_such_index: matches no index",
       "parity_orders.title_text: the emitter already defers it (text-index)",
       "parity_orders.uniq_email: the index now matches",
+    ]);
+  });
+});
+
+describe("the (type_class, canonical_value) key (plan §4)", () => {
+  // A multi-typed _id and uniques over a Mixed and a multi-typed path: the
+  // emitter keys them on mongo_key(...), and parity derives the same.
+  const keyed = () =>
+    contract(
+      "parity_keys",
+      [
+        path(["_id"], ["objectId", "string"]),
+        path(["user_id"], ["mixed"]),
+        path(["offer_id"], ["string", "int"]),
+        path(["source"], ["string"]),
+      ],
+      [
+        index("uniq_user", [["user_id", 1]], {
+          unique: true,
+          sparse: true,
+          source: "live",
+        }),
+        index(
+          "uniq_offer",
+          [
+            ["source", 1],
+            ["offer_id", 1],
+          ],
+          { unique: true, source: "live" },
+        ),
+      ],
+    );
+
+  async function keyedReport(
+    schema: string,
+    change = "",
+  ): Promise<ParityReport> {
+    const { sql, keyIndexes } = emitContract(keyed(), { schema });
+    await db.exec(
+      [
+        `CREATE SCHEMA "${schema}";`,
+        ...keyFunctions(schema),
+        sql,
+        keyIndexes,
+        change,
+      ].join("\n"),
+    );
+    return compareIndexParity(
+      codeBaseline([keyed()]),
+      await readIndexCatalog(db),
+      {
+        contracts: [keyed()],
+        domains: parseDomains({
+          version: 1,
+          schemas: { [schema]: "W0" },
+          modules: {},
+          collections: { parity_keys: schema },
+        }),
+        waivers: NO_WAIVERS,
+      },
+    );
+  }
+
+  it("matches the class-key uniques and the multi-typed _id's key index, which is not extra", async () => {
+    const report = await keyedReport("parity_keys_match");
+    expect(report.failures).toEqual([]);
+    expect(report.ok).toBe(true);
+    expect(outcome(report)).toEqual({
+      _id_: "match",
+      uniq_offer: "match",
+      uniq_user: "match",
+    });
+  });
+
+  it("classes a class-key unique rebuilt on its columns as a definition mismatch", async () => {
+    const schema = "parity_keys_column";
+    const report = await keyedReport(
+      schema,
+      `DROP INDEX "${schema}"."parity_keys__uniq_offer";
+       CREATE UNIQUE INDEX "parity_keys__uniq_offer" ON "${schema}"."parity_keys" ("source", "offer_id") NULLS NOT DISTINCT;`,
+    );
+    expect(report.failures.map((row) => [row.index, row.differences])).toEqual([
+      [
+        "uniq_offer",
+        [
+          "key 2: expected mongo_key(offer_id__t, offer_id, false), found column offer_id",
+        ],
+      ],
+    ]);
+  });
+
+  it("fails _id_ when the (id__t, id) primary key has no class-key index, or one on the wrong key", async () => {
+    const dropped = "parity_keys_dropped";
+    const missing = await keyedReport(
+      dropped,
+      `DROP INDEX "${dropped}"."parity_keys___id_";`,
+    );
+    expect(missing.failures.map((row) => [row.index, row.differences])).toEqual(
+      [
+        [
+          "_id_",
+          [
+            `primary key (id__t, id): expected the (type_class, canonical_value) unique index ${dropped}.parity_keys___id_, found none`,
+          ],
+        ],
+      ],
+    );
+    const plain = "parity_keys_plain";
+    const wrong = await keyedReport(
+      plain,
+      `DROP INDEX "${plain}"."parity_keys___id_";
+       CREATE UNIQUE INDEX "parity_keys___id_" ON "${plain}"."parity_keys" (id) NULLS NOT DISTINCT;`,
+    );
+    expect(wrong.failures.map((row) => [row.index, row.differences])).toEqual([
+      [
+        "_id_",
+        [
+          `${plain}.parity_keys___id_ key 1: expected mongo_key(id__t, id, false), found column id`,
+        ],
+      ],
     ]);
   });
 });

@@ -5,6 +5,46 @@
 
 CREATE SCHEMA IF NOT EXISTS "money_core";
 
+-- The (type_class, canonical_value) unique key (plan §4), called by the key indexes below
+CREATE OR REPLACE FUNCTION "money_core"."mongo_key"(tag smallint, value text, folded boolean) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE
+  n numeric;
+  digits text;
+  zeros integer;
+  class text;
+BEGIN
+  -- Missing (no tag), an explicit null (10) or undefined (6): Mongo keys all as null.
+  IF tag IS NULL OR tag IN (6, 10) THEN
+    IF tag IS NULL AND value IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'MK003', MESSAGE = '[mongo-key-presence] a value without a type tag cannot be keyed';
+    END IF;
+    RETURN 'null:';
+  END IF;
+  IF value IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'MK001', MESSAGE = '[mongo-key-bytes] the value is held in a fidelity column, so it cannot be keyed';
+  END IF;
+  IF tag IN (1, 16, 18, 19) THEN
+    IF value = 'NaN' THEN RETURN 'number:nan'; END IF;
+    IF value = 'Infinity' THEN RETURN 'number:inf'; END IF;
+    IF value = '-Infinity' THEN RETURN 'number:-inf'; END IF;
+    n := trim_scale(value::numeric);
+    IF n = 0 THEN RETURN 'number:0e0'; END IF;
+    -- <m>e<e>: the significant digits without leading or trailing zeros.
+    digits := ltrim(replace(abs(n)::text, '.', ''), '0');
+    zeros := length(digits) - length(rtrim(digits, '0'));
+    RETURN 'number:' || CASE WHEN n < 0 THEN '-' ELSE '' END || rtrim(digits, '0') || 'e' || (zeros - scale(n))::text;
+  END IF;
+  IF tag IN (2, 14) THEN
+    RETURN 'string:' || CASE WHEN folded THEN lower(value COLLATE "C") ELSE value END;
+  END IF;
+  class := CASE tag WHEN 3 THEN 'object' WHEN 4 THEN 'array' WHEN 5 THEN 'binData' WHEN 7 THEN 'objectId' WHEN 8 THEN 'bool' WHEN 9 THEN 'date' WHEN 11 THEN 'regex' WHEN 12 THEN 'dbPointer' WHEN 13 THEN 'javascript' WHEN 15 THEN 'javascriptWithScope' WHEN 17 THEN 'timestamp' WHEN 127 THEN 'maxKey' WHEN 255 THEN 'minKey' END;
+  IF class IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'MK004', MESSAGE = '[mongo-key-type] an unknown type tag cannot be keyed';
+  END IF;
+  RETURN class || ':' || value;
+END;
+$fn$;
+
 -- admin_money_operation_previews (apps/api/src/admin/money-operations/schemas/admin-money-operation.schema.ts#AdminMoneyOperationPreviewSchema)
 CREATE TABLE "money_core"."admin_money_operation_previews" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -2096,6 +2136,8 @@ CREATE TABLE "money_core"."withdraw_payout_identifier_rejections" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE UNIQUE INDEX "withdraw_payout_identifier_rejections___id_" ON "money_core"."withdraw_payout_identifier_rejections" ("money_core"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
 
 CREATE FUNCTION "money_core"."withdraw_payout_identifier_rejections__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN

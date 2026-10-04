@@ -91,7 +91,8 @@ the same checks as specs:
   `rate_limit_hits` and the `quest_conversion_score_operator_*` collections)
   have no model, so their contract has no paths and an `unknown` disposition,
   which blocks the D0 exit (§3). Their draft table holds only the fidelity
-  columns (`_extra_bson` included) and a `(id__t, id)` key, as the D3 loader's
+  columns (`_extra_bson` included), a `(id__t, id)` key and the
+  `(type_class, canonical_value)` unique on it (below), as the D3 loader's
   `raw__<db>` tables do.
 - **Money under a Mixed field.** An inventory money path below a Mixed field
   (`rewardlists.data.*.reward`) is recorded as a Mixed path with its scale; the
@@ -110,9 +111,63 @@ draft follows plan §4 and §4.1, with these choices:
   12 collections already have a real `expires_at` field. The purge is never
   emitted (`[ttl]`).
 - **Uniques Mongo is not known to enforce are deferred** (`[unique-not-live]`):
-  every code-declared unique, until #3033 and D0 confirm them live. Uniques over
-  Mixed or multi-typed text paths are always deferred (`[unique-mixed]`,
-  `[unique-multi-type]`).
+  every code-declared unique, until #3033 and D0 confirm them live. A live
+  unique over a Mixed or multi-typed path is built on the
+  `(type_class, canonical_value)` key below.
+- **The `(type_class, canonical_value)` key (#3026, `src/ddl/mongo-key.ts`).**
+  Postgres compares a typed column within its own type, and Mongo compares an
+  index key by BSON class and value. So a unique over a Mixed path (the 98
+  `type: Types.ObjectId` props among them), over a multi-typed path (every
+  `Number` path, which is `double` and `int`), or over a multi-typed `_id` is
+  an expression index on `<schema>.mongo_key(...)`, never on the columns. The
+  sparse presence test and the translated partial filter stay its predicate,
+  so an I6 count works on it unchanged. No column is added: the function reads
+  the cells the D2 codec already writes, `__t` with its value, or `<f>_ejson`
+  with `<f>_state`, so the codec, the loader and the reverse mirror do not
+  change. Each key field is one text, `<class>:<canonical>`, with the census
+  evaluator's semantics (`scripts/migration/lib/uniqueness.mjs`), and
+  `test/mongo-key.pglite.spec.ts` checks that Postgres refuses and accepts
+  exactly what the census decides on one fixture set:
+  - Int32, Int64, Double and Decimal128 are one class keyed by the shortest
+    round-trip decimal as `<m>e<e>`, so `5 = 5.0 = 5n`, `-0 = 0` and
+    `NaN = NaN`. A Double in canonical EJSON is spelled exactly, so it is
+    re-read through `float8`, whose output with `extra_float_digits = 1` (pinned
+    on the function) is the shortest round-trip text.
+  - A string or symbol keys by its exact text, ASCII-lowercased under a
+    strength-2 collation, as `lower()` does under `"C"`. A Mixed key under a
+    case-insensitive collation stays `[collation]`.
+  - null, undefined and a missing field key as null; a sparse or partial
+    index leaves a missing field out first, through its predicate.
+  - Every other type keys by its class and exact value, so an ObjectId never
+    equals its hex string. An empty array is its own key.
+  - A multi-typed `_id` keeps the `(id__t, id)` primary key, which the codec,
+    the loader and the bridge write by, and gets the unique index
+    `<table>___id_` on `mongo_key(id__t, id, false)` beside it. That index adds
+    Mongo's own `_id` equality (Int32 5 = Double 5.0), which the tag in the
+    primary key keeps apart. Index parity matches `_id_` to the pair. A
+    non-unique index over a multi-typed `_id` stays `[id-multi-type]`.
+
+  What the cells cannot answer fails closed with its own SQLSTATE instead of
+  being keyed by a guess. The loader reports only the SQLSTATE, and the
+  message holds the reason code and never a value:
+
+  | SQLSTATE | Reason code          | Meaning                                                                                                                                                                                                                                |
+  | -------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `MK001`  | `mongo-key-bytes`    | The value sits in a fidelity column or the row's extras: a `__t` with a NULL value, or a Mixed `<f>_state` of `value` or `empty` with a NULL `<f>_ejson` (NUL or invalid UTF-8, a NaN payload, a Decimal128 PG would print otherwise). |
+  | `MK002`  | `mongo-key-multikey` | A non-empty array in a Mixed key: Mongo keys each element, which one btree key cannot.                                                                                                                                                 |
+  | `MK003`  | `mongo-key-presence` | Cells that disagree on presence: a value without a `__t`, or `<f>_ejson` beside a missing or null state.                                                                                                                               |
+  | `MK004`  | `mongo-key-type`     | A `__t` or EJSON shape the key does not know.                                                                                                                                                                                          |
+
+  The functions are `IMMUTABLE`, pin `search_path` to `pg_catalog` like every
+  generated function, and are created with `CREATE OR REPLACE` once per schema,
+  ahead of the tables in its draft file (and by the D3 loader right after
+  `CREATE SCHEMA`). `emitContract` returns the key indexes in `keyIndexes` and
+  the overloads they call in `keyFunctions`, apart from `sql`, so `sql` stays
+  plain DDL. The roles that write a keyed table need `EXECUTE` on the
+  functions: PUBLIC holds it by default, so D1 final must grant it explicitly
+  if it revokes PUBLIC EXECUTE (#3024). Each class key adds a `[key-width]`
+  line, because the key is text whatever the column holds.
+
 - **Money stored as a string** keeps the original in `<f>_text` with a derived
   `numeric` (`numeric(78,0)` for on-chain base units) beside it, as plan §4
   maps decimal and atomic strings (`[money-text]`).

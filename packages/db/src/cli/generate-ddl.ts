@@ -1,6 +1,8 @@
 // Writes the D1 draft DDL (#3044 c, #3026) from the committed code contracts:
 // ddl/draft/<schema>.sql for every schema in ddl/domains.json (each table with
-// its §4.2 presence trigger; identity.sql also holds mycashback_link_owner),
+// its (type_class, canonical_value) key indexes and its §4.2 presence trigger,
+// after the schema's key functions, once; identity.sql also holds
+// mycashback_link_owner),
 // sync.sql (the money conversion anomalies register), write-rules.sql (the
 // append-only triggers), deferred-constraints.md listing what the draft leaves
 // out, and deferral-list.json (the §4.1 flip recipes). Apply the schema files
@@ -36,6 +38,7 @@ import {
   staleOverrides,
 } from "../ddl/domains.ts";
 import { anomaliesRegister, LINK_OWNER, linkOwnerTable } from "../ddl/money.ts";
+import { keyFunctions } from "../ddl/mongo-key.ts";
 import { DraftRuleError, writeRules } from "../ddl/triggers.ts";
 import { validateContract } from "../validate-contract.ts";
 
@@ -178,6 +181,10 @@ export function buildDraft(
 
   const files = new Map<string, string>();
   for (const [schema, tables] of bySchema) {
+    const functions = keyFunctions(
+      schema,
+      tables.flatMap(({ emitted }) => emitted.keyFunctions),
+    );
     const parts = [
       [
         `-- D1 draft DDL for the "${schema}" schema (${domains.schemas[schema]}), #3044, plan §4.`,
@@ -186,11 +193,21 @@ export function buildDraft(
         `-- ${DEFERRED_FILE}.`,
       ].join("\n"),
       `CREATE SCHEMA IF NOT EXISTS "${schema}";`,
+      ...(functions.length === 0
+        ? []
+        : [
+            `-- The (type_class, canonical_value) unique key (plan §4), called by the key indexes below\n${functions.join("\n\n")}`,
+          ]),
       ...tables
         .filter(({ emitted }) => emitted.sql !== "")
-        .map(
-          ({ contract, emitted }) =>
-            `-- ${contract.namespace.collection} (${origin(contract)})\n${emitted.sql.trimEnd()}\n\n${emitted.triggers.trimEnd()}`,
+        .map(({ contract, emitted }) =>
+          [
+            `-- ${contract.namespace.collection} (${origin(contract)})\n${emitted.sql.trimEnd()}`,
+            ...(emitted.keyIndexes === ""
+              ? []
+              : [emitted.keyIndexes.trimEnd()]),
+            emitted.triggers.trimEnd(),
+          ].join("\n\n"),
         ),
       ...(schema === LINK_OWNER.schema
         ? [
