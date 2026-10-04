@@ -270,9 +270,26 @@ the lock session will be dropped in normal operation.
 - A lock session that cannot be opened, or that fails while waiting or
   claiming, is waited out like a held lock: it is closed, and a new one is
   opened after the same backoff (`waiting for the writer lock (attempt n):
-  its session could not be opened or was lost`). Only what no wait fixes
-  ends `run`: a pooler (exit 6), a store without the schema (exit 5), or a
-  session refused with SQLSTATE class 28, 3D or 42 (exit 4).
+  its session could not be opened or was lost`). When the driver gave the
+  failure a transport code, the line names it (`(attempt n, cause
+  ECONNREFUSED)`, also `ETIMEDOUT`, `ECONNRESET`), never the host or the
+  message: a refused, timed-out or reset connection is what a failover looks
+  like, and also what a wrong port looks like, so an operator who sees the
+  same code on every 20th attempt should check `SYNC_BRIDGE_PG_URL`. Only
+  what no wait fixes ends `run`: a pooler (exit 6), a store without the
+  schema (exit 5), a session refused with SQLSTATE class 28, 3D or 42
+  (exit 4), a server certificate that fails verification under
+  `sslmode=verify-full` (exit 4, `could not take the writer lock (SqlError
+  DEPTH_ZERO_SELF_SIGNED_CERT)` or another certificate code such as
+  `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE`,
+  `CERT_HAS_EXPIRED` or `ERR_TLS_CERT_ALTNAME_INVALID`), or a host name that
+  does not resolve (exit 4, `ENOTFOUND`; a resolver that could not answer,
+  `EAI_AGAIN`, is waited out). Railway restarts on these exits up to its 3
+  `ON_FAILURE` retries, each failing the same way, and the service then stays
+  down until the URL or the certificate is fixed. A failure that carries no
+  code is still waited out: node-postgres reports a server that refuses TLS
+  (`The server does not support SSL connections`) without one, and the
+  bridge never reads a driver message.
 - The lock is confirmed on its session every 5 s. A session that ends, or a
   confirmation that fails, takes longer than 10 s or no longer sees the owner
   marker, marks the lock lost. `run` checks it on every batch (an idle stream

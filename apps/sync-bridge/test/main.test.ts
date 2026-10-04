@@ -15,8 +15,10 @@ import {
   type ProbeResult,
   type StreamStart,
 } from "../src/main.ts";
+import { sqlErrorOf } from "../src/sql/client.ts";
 import type { HaltKind, WriterFence } from "../src/state/store.ts";
-import type { LockWaitCause } from "../src/state/writer-lock.ts";
+import { createWriterLock, type LockWaitCause } from "../src/state/writer-lock.ts";
+import { LockServer } from "./support/lock-server.ts";
 import { MongoNetworkError, MongoNetworkTimeoutError, MongoServerSelectionError } from "mongodb";
 
 // Every value a fake hands back that must never reach stdout or stderr.
@@ -72,6 +74,8 @@ interface Options {
     waits?: number;
     /** Why each of those attempts waits, by attempt; "held" by default. */
     waitCauses?: readonly LockWaitCause[];
+    /** The transport code each of those attempts carries, by attempt; null by default. */
+    waitTransports?: readonly (string | null)[];
     /** Thrown by the first acquire. */
     acquireThrows?: unknown;
     /** In the first acquisition, `held` reads true this many times, then false until the next acquire: the lock was lost. */
@@ -172,7 +176,7 @@ class Fake {
           if (first) {
             this.callsBeforeAcquire = this.calls.length;
             for (let attempt = 1; attempt <= (lock.waits ?? 0); attempt += 1) {
-              onWait(attempt, 250, lock.waitCauses?.[attempt - 1] ?? "held");
+              onWait(attempt, 250, lock.waitCauses?.[attempt - 1] ?? "held", lock.waitTransports?.[attempt - 1] ?? null);
             }
             if (lock.acquireThrows !== undefined) throw lock.acquireThrows;
           }
@@ -1154,6 +1158,86 @@ test("only what no wait can fix stops run before it reads anything: a pooler exi
     assert.match(missing.stderr, /sync-bridge init --archive-meta <path>/);
     assertValueFree(missing);
   }
+});
+
+/**
+ * A transport failure as the pg driver reports it, through the adapter's
+ * sqlErrorOf: a code, with a message and fields that name the host.
+ */
+const transportFailure = (code: string) =>
+  sqlErrorOf(Object.assign(new Error(`${SENTINEL} ${code} ${HOST}:5432`), { code, syscall: "connect", hostname: HOST, host: HOST }));
+
+/** The real lock's rules over an in-memory lock table, whose first `failures` opens throw. */
+function realLock(failures: readonly unknown[]) {
+  const server = new LockServer();
+  let opens = 0;
+  const lock = createWriterLock(
+    async () => {
+      opens += 1;
+      if (opens <= failures.length) throw failures[opens - 1];
+      return server.open();
+    },
+    { initialBackoffMs: 1, maxBackoffMs: 2, heartbeatMs: 60_000, confirmTimeoutMs: 1_000 },
+  );
+  return { lock, opens: () => opens };
+}
+
+test("a lock session refused by TLS certificate verification, or by a host name that does not resolve, exits 4 at once with a value-free reason instead of waiting (#3020)", async () => {
+  for (const [code, why] of [
+    ["DEPTH_ZERO_SELF_SIGNED_CERT", /the server's TLS certificate failed verification/],
+    ["ERR_TLS_CERT_ALTNAME_INVALID", /the server's TLS certificate failed verification/],
+    ["ENOTFOUND", /the host name in SYNC_BRIDGE_PG_URL does not resolve/],
+  ] as const) {
+    // Three failures, then a free lock: a run that waited them out would
+    // take the lock and apply g1.
+    const { lock, opens } = realLock([transportFailure(code), transportFailure(code), transportFailure(code)]);
+    const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]] });
+    const exit = await main(["run"], fake.deps({ connect: async () => ({ ...fake.ports(), writerLock: lock }) }));
+    await lock.close();
+    assert.equal(exit, EXIT.HALTED, code);
+    assert.equal(opens(), 1, `${code}: one attempt`);
+    assert.doesNotMatch(fake.stderr, /waiting for the writer lock/, code);
+    assert.match(fake.stderr, new RegExp(`could not take the writer lock \\(SqlError ${code}\\)`), code);
+    assert.match(fake.stderr, why, code);
+    assert.match(fake.stderr, /no wait fixes it; no checkpoint was read or written/, code);
+    assert.deepEqual(fake.calls, [], `${code}: nothing read`);
+    assert.deepEqual(fake.applied, []);
+    assertValueFree(fake);
+  }
+});
+
+test("a refused, timed-out or reset lock session still waits, and the waiting line names the transport code: on attempt 1 and every 20th (#3020)", async () => {
+  // Through the real lock: two failures, then the lock.
+  const { lock, opens } = realLock([transportFailure("ECONNREFUSED"), transportFailure("ETIMEDOUT")]);
+  const fake = new Fake({ state: streaming(TOKEN), batches: [["g1"]] });
+  assert.equal(await main(["run"], fake.deps({ connect: async () => ({ ...fake.ports(), writerLock: lock }) })), EXIT.OK);
+  await lock.close();
+  assert.equal(opens(), 3);
+  assert.match(
+    fake.stderr,
+    /waiting for the writer lock \(attempt 1, cause ECONNREFUSED\): its session could not be opened or was lost/,
+  );
+  assert.doesNotMatch(fake.stderr, /\(attempt 2/);
+  assert.match(fake.stderr, /took the writer lock after 2 attempts/);
+  assert.deepEqual(fake.applied, ["g1"]);
+  assertValueFree(fake);
+
+  // The cadence: attempt 1, then every 20th, each with its code.
+  const long = new Fake({
+    state: streaming(TOKEN),
+    batches: [["g1"]],
+    lock: {
+      waits: 41,
+      waitCauses: Array.from({ length: 41 }, () => "session-failed" as const),
+      waitTransports: Array.from({ length: 41 }, (_, i) => (i < 19 ? "ECONNRESET" : "ECONNREFUSED")),
+    },
+  });
+  assert.equal(await main(["run"], long.deps()), EXIT.OK);
+  assert.match(long.stderr, /waiting for the writer lock \(attempt 1, cause ECONNRESET\)/);
+  assert.match(long.stderr, /waiting for the writer lock \(attempt 20, cause ECONNREFUSED\)/);
+  assert.match(long.stderr, /waiting for the writer lock \(attempt 40, cause ECONNREFUSED\)/);
+  assert.doesNotMatch(long.stderr, /\(attempt (2|19|21),/);
+  assertValueFree(long);
 });
 
 test("a lock lost mid-stream stops before the next apply and is taken again in process: the stream reopens at the stored checkpoint with a new epoch", async () => {

@@ -24,9 +24,12 @@
 //   same process, with the same backoff.
 // - A session that cannot be opened, or fails while waiting, is waited out
 //   like a held lock (a PlanetScale failover, resize or upgrade ends every
-//   direct connection). Only a failure no wait can fix rejects: a pooler
-//   (writer-lock-unconfirmed), or a SqlError of an authentication, catalog or
-//   schema class.
+//   direct connection; a refused, timed-out or reset connection is one), and
+//   the wait carries the failure's transport code. Only a failure no wait can
+//   fix rejects: a pooler (writer-lock-unconfirmed), a SqlError of an
+//   authentication, catalog or schema class, or one whose transport code is a
+//   certificate that fails verification or a host name that does not
+//   resolve.
 //
 // Losing the lock is noticed only after the fact, so the lock alone proves
 // nothing about a commit; the epoch and token fences in the applier are what
@@ -36,7 +39,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { SqlError, type SqlQueryable } from "../sql/client.ts";
+import { SqlError, TLS_VERIFY_CODES, type SqlQueryable } from "../sql/client.ts";
 
 /**
  * The advisory lock key: the bigint whose eight bytes are the ASCII of
@@ -190,13 +193,42 @@ export async function openSqlLockSession(sql: SqlQueryable, lifecycle: Lifecycle
  * SQLSTATE classes no wait can fix: 28 (invalid authorization: a wrong
  * password or role), 3D (invalid catalog name: no such database) and 42
  * (syntax error or access rule violation: no sync.checkpoint, no writer_epoch
- * column, or no privilege on it). Every other failure, a SqlError without a
- * SQLSTATE (a refused, reset or timed-out connection) included, is waited out.
+ * column, or no privilege on it).
  */
 const FATAL_SQLSTATE_CLASSES: ReadonlySet<string> = new Set(["28", "3D", "42"]);
 
+/** A transport failure no wait can fix: what run reports for it (src/main.ts). */
+export type FatalTransport = "tls-verify" | "host-not-found";
+
+/**
+ * Whether a SqlError's transport code is a failure no wait can fix, and which:
+ * - `tls-verify`: the server's certificate failed verification under
+ *   sslmode=verify-full (a self-signed certificate or chain, an unknown or
+ *   expired issuer, a host name the certificate does not name). Waiting does
+ *   not change the certificate or the trust store.
+ * - `host-not-found`: ENOTFOUND, the resolver's answer that the name does not
+ *   exist (a typo in SYNC_BRIDGE_PG_URL). A resolver that could not answer is
+ *   EAI_AGAIN, and is waited out.
+ * Every other code, and none, is waited out: ECONNREFUSED, ETIMEDOUT and
+ * ECONNRESET are what a failover, resize, upgrade or restart looks like from
+ * here (a wrong port refuses the same way), and the waiting line prints the
+ * code so an operator can tell.
+ */
+export function fatalTransport(transport: string | null): FatalTransport | null {
+  if (transport === null) return null;
+  if (TLS_VERIFY_CODES.has(transport) || transport.startsWith("ERR_TLS_CERT_ALTNAME_")) return "tls-verify";
+  if (transport === "ENOTFOUND") return "host-not-found";
+  return null;
+}
+
+/**
+ * Whether acquire() waits a failure out: only a SqlError, and only when
+ * neither its SQLSTATE class nor its transport code is one no wait can fix.
+ */
 function waitable(error: unknown): boolean {
-  return error instanceof SqlError && (error.sqlState === null || !FATAL_SQLSTATE_CLASSES.has(error.sqlState.slice(0, 2)));
+  if (!(error instanceof SqlError)) return false;
+  if (error.sqlState !== null) return !FATAL_SQLSTATE_CLASSES.has(error.sqlState.slice(0, 2));
+  return fatalTransport(error.transport) === null;
 }
 
 export interface WriterLockOptions {
@@ -216,16 +248,20 @@ export interface WriterLock {
    * another session holds the lock, and while a session cannot be opened or
    * fails, it waits with backoff, closing a failed session and opening a new
    * one after the wait; `onWait` hears each attempt that waits, the wait
-   * before the next one and why. Rejects with WriterLockError
-   * `writer-lock-unconfirmed` when the claim does not show the lock or the
-   * owner marker on the session, with `writer-lock-closed` once close() has
-   * run, and with the SqlError of a failure no wait can fix.
+   * before the next one, why, and for a failed session its transport code
+   * (null for a held lock, and for a failure without one). Rejects with
+   * WriterLockError `writer-lock-unconfirmed` when the claim does not show
+   * the lock or the owner marker on the session, with `writer-lock-closed`
+   * once close() has run, and with the SqlError of a failure no wait can
+   * fix (a fatal SQLSTATE class or transport code).
    *
    * Runs again after the lock is lost, and from a held lock, which it gives
    * up first: the old session is closed (releasing the lock, if the server
    * still has it on that session) before a new one is opened.
    */
-  acquire(onWait?: (attempt: number, nextInMs: number, cause: LockWaitCause) => void): Promise<bigint | null>;
+  acquire(
+    onWait?: (attempt: number, nextInMs: number, cause: LockWaitCause, transport: string | null) => void,
+  ): Promise<bigint | null>;
   /** True from a resolved acquire() until the lock is known lost or closed. */
   readonly held: boolean;
   /** One confirmation on the session; rejects with `writer-lock-lost` (and marks it lost) unless it holds the lock. */
@@ -368,6 +404,7 @@ export function createWriterLock(open: () => Promise<LockSession>, options: Writ
       let delayMs = initialBackoffMs;
       for (let attempt = 1; ; attempt += 1) {
         let cause: LockWaitCause;
+        let transport: string | null = null;
         try {
           const entry = await sessionForAttempt();
           if (await entry.session.tryLock()) {
@@ -392,8 +429,9 @@ export function createWriterLock(open: () => Promise<LockSession>, options: Writ
           }
           await dropSession();
           cause = "session-failed";
+          transport = (error as SqlError).transport;
         }
-        onWait?.(attempt, delayMs, cause);
+        onWait?.(attempt, delayMs, cause, transport);
         await backoff(delayMs);
         if (phaseNow() !== "acquiring") throw new WriterLockError("writer-lock-closed");
         delayMs = Math.min(delayMs * 2, maxBackoffMs);

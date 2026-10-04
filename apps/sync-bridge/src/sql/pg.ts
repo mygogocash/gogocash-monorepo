@@ -5,8 +5,9 @@
 // other pg user in the process is affected: int8 parses to bigint (the
 // default is a string) and bytea to a plain Uint8Array (the default is a
 // Buffer). Every failure is rethrown as a SqlError carrying the SQLSTATE
-// only; the driver's message, DETAIL and the connection string never leave
-// this file.
+// only, or the transport code of a failure that did not come from the server
+// (./client.ts sqlErrorOf); the driver's message, DETAIL, the host and the
+// connection string never leave this file.
 
 import pg from "pg";
 
@@ -177,7 +178,9 @@ async function endWithin(client: pg.Client): Promise<void> {
  * owner marker set at open (src/state/writer-lock.ts). `ended` settles on
  * the client's 'error' or 'end' (the server ended the session, the network
  * dropped it, or close()); TCP keepalive on the client side notices a dead
- * server. Failures are SqlErrors carrying the SQLSTATE only.
+ * server. Failures are SqlErrors carrying the SQLSTATE, or the transport code
+ * (a refused connection, a host that does not resolve, a certificate that
+ * fails verification), and nothing else.
  */
 export async function openPgLockSession(options: Omit<PgSqlClientOptions, "max">): Promise<LockSession> {
   const client = new pg.Client({

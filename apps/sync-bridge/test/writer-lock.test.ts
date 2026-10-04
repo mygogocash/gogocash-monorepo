@@ -6,10 +6,12 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { inspect } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
 
-import { SqlError, type SqlClient } from "../src/sql/client.ts";
+import { SqlError, sqlErrorOf, type SqlClient } from "../src/sql/client.ts";
+import { openPgLockSession } from "../src/sql/pg.ts";
 import { applySyncSchema, createCheckpointStore } from "../src/state/store.ts";
 import {
   createWriterLock,
@@ -22,6 +24,7 @@ import {
 } from "../src/state/writer-lock.ts";
 import { LockServer, type FakeLockSession } from "./support/lock-server.ts";
 import { pgliteSqlClient } from "./support/pglite.ts";
+import { refusedPort, selfSignedPgEndpoint } from "./support/tls-endpoint.ts";
 
 const FAST = { initialBackoffMs: 5, maxBackoffMs: 20, heartbeatMs: 20, confirmTimeoutMs: 200 } as const;
 
@@ -366,6 +369,162 @@ test("a failure no wait can fix rejects acquire() with its SqlError: authenticat
     assert.equal(server.holder, null);
     await lock.close();
   }
+});
+
+// ---------------------------------------------------------------- transport failures (#3020)
+
+/** A host that must never leave the adapter: Node puts it in the message and in hostname, address and host. */
+const SECRET_HOST = "sentinel-host.internal";
+
+/** A transport failure as Node reports it: a code, with a message and fields that name the host. */
+const transportError = (code: string) =>
+  Object.assign(new Error(`${code} ${SECRET_HOST}:5432`), {
+    code,
+    errno: -1,
+    syscall: "connect",
+    hostname: SECRET_HOST,
+    address: SECRET_HOST,
+    host: SECRET_HOST,
+  });
+
+const renderings = (error: unknown) => [
+  String(error),
+  String((error as Error).stack),
+  JSON.stringify(error),
+  inspect(error, { depth: 5 }),
+];
+
+test("a lock session failure no wait can fix rejects acquire() at once: a TLS certificate that fails verification, a host name that does not resolve (#3020)", async () => {
+  for (const code of [
+    "DEPTH_ZERO_SELF_SIGNED_CERT",
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+    "CERT_HAS_EXPIRED",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+    "ENOTFOUND",
+  ]) {
+    const server = new LockServer();
+    let opens = 0;
+    const waits: number[] = [];
+    // Three failures, then a session: a lock that waited it out would take
+    // the lock on the fourth attempt instead of rejecting.
+    const lock = createWriterLock(async () => {
+      opens += 1;
+      if (opens <= 3) throw sqlErrorOf(transportError(code));
+      return server.open();
+    }, FAST);
+    let thrown: unknown;
+    await assert.rejects(
+      lock.acquire((attempt) => waits.push(attempt)),
+      (error: unknown) => {
+        thrown = error;
+        return error instanceof SqlError && error.sqlState === null && error.transport === code;
+      },
+      code,
+    );
+    assert.equal(opens, 1, `${code}: one attempt, no wait`);
+    assert.deepEqual(waits, [], code);
+    assert.equal(lock.held, false);
+    assert.equal(server.holder, null);
+    for (const text of renderings(thrown)) assert.ok(!text.includes(SECRET_HOST), `${code}: the host never leaves the adapter`);
+    await lock.close();
+  }
+});
+
+test("a refused, timed-out or reset lock session is still waited out, and each wait carries its transport code (#3020)", async () => {
+  // A failover, resize, upgrade or restart refuses, times out or resets
+  // connections for a while; the code reaches onWait so run can print it.
+  const server = new LockServer();
+  server.openFailures.push(
+    sqlErrorOf(transportError("ECONNREFUSED")),
+    sqlErrorOf(transportError("ETIMEDOUT")),
+    sqlErrorOf(transportError("ECONNRESET")),
+    new SqlError(null),
+  );
+  const heard: Array<[LockWaitCause, string | null]> = [];
+  const lock = createWriterLock(async () => server.open(), FAST);
+  assert.equal(await lock.acquire((_attempt, _next, cause, transport) => heard.push([cause, transport])), 1n);
+  assert.deepEqual(heard, [
+    ["session-failed", "ECONNREFUSED"],
+    ["session-failed", "ETIMEDOUT"],
+    ["session-failed", "ECONNRESET"],
+    ["session-failed", null],
+  ]);
+
+  // A held lock is no transport failure.
+  const second = createWriterLock(async () => server.open(), FAST);
+  const waits: Array<[LockWaitCause, string | null]> = [];
+  const acquiring = second.acquire((_attempt, _next, cause, transport) => {
+    waits.push([cause, transport]);
+    if (waits.length === 1) server.holder!.kill();
+  });
+  assert.equal(await acquiring, 2n);
+  assert.deepEqual(waits, [["held", null]]);
+  await lock.close();
+  await second.close();
+});
+
+test("the real lock session: a self-signed certificate under sslmode=verify-full rejects acquire() after one connection, value-free (#3020)", async () => {
+  const endpoint = await selfSignedPgEndpoint();
+  const [PASSWORD, USER, DATABASE] = ["SENTINELpassword7c1e", "sentineluser", "sentineldb"];
+  const waits: Array<[LockWaitCause, string | null]> = [];
+  const lock = createWriterLock(
+    () =>
+      openPgLockSession({
+        connectionString: `postgres://${USER}:${PASSWORD}@127.0.0.1:${endpoint.port}/${DATABASE}?sslmode=verify-full`,
+        applicationName: "sync-bridge-test",
+      }),
+    FAST,
+  );
+  try {
+    let thrown: unknown;
+    await assert.rejects(
+      lock.acquire((_attempt, _next, cause, transport) => {
+        waits.push([cause, transport]);
+        // A lock that waits this out would loop; stop it after a few attempts.
+        if (waits.length >= 3) void lock.close();
+      }),
+      (error: unknown) => {
+        thrown = error;
+        return error instanceof SqlError && error.sqlState === null && error.transport === "DEPTH_ZERO_SELF_SIGNED_CERT";
+      },
+    );
+    assert.deepEqual(waits, []);
+    assert.equal(endpoint.connections(), 1);
+    for (const text of renderings(thrown)) {
+      for (const secret of [PASSWORD, USER, DATABASE, "127.0.0.1", String(endpoint.port)]) {
+        assert.ok(!text.includes(secret), "the lock session's error leaks the connection string");
+      }
+    }
+  } finally {
+    await lock.close();
+    await endpoint.close();
+  }
+});
+
+test("the real lock session: a refused connection is waited out, and each wait carries ECONNREFUSED (#3020)", async () => {
+  const port = await refusedPort();
+  const heard: Array<[LockWaitCause, string | null]> = [];
+  const lock = createWriterLock(
+    () =>
+      openPgLockSession({
+        connectionString: `postgres://sentineluser:SENTINELpassword7c1e@127.0.0.1:${port}/sentineldb?sslmode=verify-full`,
+        applicationName: "sync-bridge-test",
+      }),
+    FAST,
+  );
+  await assert.rejects(
+    lock.acquire((_attempt, _next, cause, transport) => {
+      heard.push([cause, transport]);
+      if (heard.length >= 2) void lock.close();
+    }),
+    isLockError("writer-lock-closed"),
+  );
+  assert.deepEqual(heard, [
+    ["session-failed", "ECONNREFUSED"],
+    ["session-failed", "ECONNREFUSED"],
+  ]);
 });
 
 test("a lost lock is taken again in process: acquire() after the loss opens a new session, waits while another holds it, and claims a new epoch", async () => {

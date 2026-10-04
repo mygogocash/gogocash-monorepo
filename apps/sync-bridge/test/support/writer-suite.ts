@@ -35,7 +35,9 @@ import {
 
 /** The writer lock as main() and the ports' close() use it (src/state/writer-lock.ts WriterLock). */
 export interface SuiteLock {
-  acquire(onWait?: (attempt: number, nextInMs: number, cause: LockWaitCause) => void): Promise<bigint | null>;
+  acquire(
+    onWait?: (attempt: number, nextInMs: number, cause: LockWaitCause, transport: string | null) => void,
+  ): Promise<bigint | null>;
   readonly held: boolean;
   confirm(): Promise<void>;
   close(): Promise<void>;

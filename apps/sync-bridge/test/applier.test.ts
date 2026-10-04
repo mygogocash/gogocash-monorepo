@@ -97,13 +97,57 @@ test("sqlErrorOf keeps the SQLSTATE of a server error and nothing else", () => {
   assert.equal(mapped.sqlState, "23505");
   assert.equal(mapped.message, "sql-error 23505");
   assert.equal(mapped.cause, undefined);
+  assert.equal(mapped.transport, null, "a server error is no transport failure");
   for (const text of renderings(mapped)) assert.ok(!text.includes(SENTINEL));
 
   // A socket error's code is not a SQLSTATE; nor is a code without a severity.
   assert.equal(sqlErrorOf(Object.assign(new Error("x"), { code: "ECONNREFUSED" })).sqlState, null);
   assert.equal(sqlErrorOf(Object.assign(new Error("x"), { code: "23505" })).sqlState, null);
+  assert.equal(sqlErrorOf(Object.assign(new Error("x"), { code: "23505" })).transport, null);
   assert.equal(sqlErrorOf("a string").message, "sql-error");
   assert.equal(sqlErrorOf(mapped), mapped);
+});
+
+test("sqlErrorOf keeps a transport failure's code and nothing else: no message, host, address or port (#3020)", () => {
+  const HOST = "sentinel-host.internal";
+  for (const code of [
+    "ECONNREFUSED",
+    "ENOTFOUND",
+    "ETIMEDOUT",
+    "ECONNRESET",
+    "EAI_AGAIN",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+    "DEPTH_ZERO_SELF_SIGNED_CERT",
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "CERT_HAS_EXPIRED",
+  ]) {
+    const driver = Object.assign(new Error(`${code} ${HOST}:5432`), {
+      code,
+      errno: -1,
+      syscall: "connect",
+      hostname: HOST,
+      address: HOST,
+      host: HOST,
+      port: 5432,
+    });
+    const mapped = sqlErrorOf(driver);
+    assert.equal(mapped.transport, code);
+    assert.equal(mapped.sqlState, null);
+    assert.equal(mapped.message, "sql-error", "the message is unchanged: the code is a field of its own");
+    assert.equal(mapped.cause, undefined);
+    for (const text of renderings(mapped)) {
+      assert.ok(!text.includes(HOST), `${code}: the host never leaves the adapter`);
+      assert.ok(!text.includes("5432"), `${code}: nor the port`);
+    }
+  }
+  // Anything that is not a code of those shapes is dropped: a message, a
+  // lower-case or spaced value, an over-long one, a number.
+  for (const code of [`connect ${HOST}`, "econnrefused", "E CONN", `E${"X".repeat(70)}`, "NOT_A_CODE", 42]) {
+    assert.equal(sqlErrorOf(Object.assign(new Error("x"), { code })).transport, null, String(code));
+  }
+  assert.equal(sqlErrorOf(new Error("Connection terminated unexpectedly")).transport, null);
+  assert.equal(new SqlError(null).transport, null);
 });
 
 test("the pg adapter never echoes the connection string: a refused loopback connection", async () => {
@@ -129,7 +173,13 @@ test("the pg adapter never echoes the connection string: a refused loopback conn
     ]) {
       await assert.rejects(attempt(), (error: unknown) => {
         failures.push(error);
-        return error instanceof SqlError && error.sqlState === null && error.message === "sql-error";
+        // The pool path gains the transport code; its message is unchanged.
+        return (
+          error instanceof SqlError &&
+          error.sqlState === null &&
+          error.message === "sql-error" &&
+          error.transport === "ECONNREFUSED"
+        );
       });
     }
     for (const error of failures) {

@@ -35,7 +35,14 @@ import {
 } from "./config.ts";
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
 import type { HaltKind, WriterFence } from "./state/store.ts";
-import { EPOCH_FENCED, FENCED, WriterLockError, type LockWaitCause } from "./state/writer-lock.ts";
+import {
+  EPOCH_FENCED,
+  fatalTransport,
+  FENCED,
+  WriterLockError,
+  type FatalTransport,
+  type LockWaitCause,
+} from "./state/writer-lock.ts";
 
 export const EXIT = {
   OK: 0,
@@ -138,10 +145,14 @@ export interface WriterLockPort {
    * Resolves with the writer epoch this acquisition claimed (null when there
    * is no checkpoint row) once this process holds the lock. Waits with
    * backoff while another session holds it and while its session cannot be
-   * opened or fails; `onWait` hears each such attempt, the next wait and why.
-   * Rejects only for what no wait fixes. Runs again after the lock is lost.
+   * opened or fails; `onWait` hears each such attempt, the next wait, why,
+   * and a failed session's transport code (ECONNREFUSED; null when there is
+   * none). Rejects only for what no wait fixes. Runs again after the lock is
+   * lost.
    */
-  acquire(onWait: (attempt: number, nextInMs: number, cause: LockWaitCause) => void): Promise<bigint | null>;
+  acquire(
+    onWait: (attempt: number, nextInMs: number, cause: LockWaitCause, transport: string | null) => void,
+  ): Promise<bigint | null>;
   /** False once the lock is known lost. */
   readonly held: boolean;
   /** One confirmation on the lock's own session; rejects unless it still holds the lock. */
@@ -653,6 +664,21 @@ function sqlStateOf(error: unknown): string | null {
   return typeof state === "string" && /^[0-9A-Z]{5}$/.test(state) ? state : null;
 }
 
+/** A transport code (ECONNREFUSED, DEPTH_ZERO_SELF_SIGNED_CERT) when it is printable: upper-case words, value-free. */
+const TRANSPORT_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
+
+function printableTransport(transport: unknown): string | null {
+  return typeof transport === "string" && transport.length <= 64 && TRANSPORT_CODE.test(transport) ? transport : null;
+}
+
+/** What to check for a lock session failure no wait fixes, by its transport class. */
+const FATAL_TRANSPORT_WHY: Readonly<Record<FatalTransport, string>> = {
+  "tls-verify":
+    "the server's TLS certificate failed verification under sslmode=verify-full; check the certificate chain and host name " +
+    "the server presents, and sslrootcert in SYNC_BRIDGE_PG_URL",
+  "host-not-found": "the host name in SYNC_BRIDGE_PG_URL does not resolve; check it for a typo",
+};
+
 /**
  * `run` only: takes the single-writer lock before anything is read, and again
  * after it was lost (`again`). While another bridge session holds it, or its
@@ -662,7 +688,10 @@ function sqlStateOf(error: unknown): string | null {
  * epoch once held, or the exit code of what no wait fixes: 6 for a lock its
  * claim cannot confirm on its own session (a pooler), 5 for a store without
  * the sync schema or the writer_epoch column, 4 for any other refused session
- * (as a failed connect; nothing marked).
+ * (as a failed connect; nothing marked), a server certificate that fails
+ * verification and a host name that does not resolve among them. A failed
+ * session's transport code is printed with the wait, so a refused, timed-out
+ * or reset connection that does not clear can be told apart from a failover.
  */
 async function takeWriterLock<Batch, Group>(context: Context<Batch, Group>, again: boolean): Promise<WriterTerm | number> {
   const { ports, err } = context;
@@ -670,12 +699,13 @@ async function takeWriterLock<Batch, Group>(context: Context<Batch, Group>, agai
   let lastCause: LockWaitCause | null = null;
   let epoch: bigint | null;
   try {
-    epoch = await ports.writerLock.acquire((attempt, _nextInMs, cause) => {
+    epoch = await ports.writerLock.acquire((attempt, _nextInMs, cause, transport) => {
       waited = attempt;
       if (attempt === 1 || attempt % WAIT_REPORT_EVERY === 0 || cause !== lastCause) {
+        const code = printableTransport(transport);
         err(
-          `waiting for the writer lock (attempt ${attempt}): ${WAIT_WHY[cause] ?? "it is not free"}; ` +
-            "nothing is read or applied until this process holds it",
+          `waiting for the writer lock (attempt ${attempt}${code === null ? "" : `, cause ${code}`}): ` +
+            `${WAIT_WHY[cause] ?? "it is not free"}; nothing is read or applied until this process holds it`,
         );
       }
       lastCause = cause;
@@ -697,7 +727,17 @@ async function takeWriterLock<Batch, Group>(context: Context<Batch, Group>, agai
       );
       return EXIT.NOT_INITIALISED;
     }
-    err(`could not take the writer lock (${errorName(error)}${state === null ? "" : ` ${state}`}); no checkpoint was read or written`);
+    const transport = state === null ? printableTransport(field(error, "transport")) : null;
+    const fatal = errorName(error) === "SqlError" ? fatalTransport(transport) : null;
+    if (fatal !== null) {
+      err(
+        `could not take the writer lock (SqlError ${transport}): ${FATAL_TRANSPORT_WHY[fatal]}; ` +
+          "no wait fixes it; no checkpoint was read or written",
+      );
+      return EXIT.HALTED;
+    }
+    const code = state ?? transport;
+    err(`could not take the writer lock (${errorName(error)}${code === null ? "" : ` ${code}`}); no checkpoint was read or written`);
     return EXIT.HALTED;
   }
   if (waited > 0 || again) {
