@@ -164,6 +164,7 @@ const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
 // registry on 2026-10-03.
 const PG17_IMAGE = 'postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f';
 const MIGRATION_REHEARSAL = '.depot/workflows/migration-rehearsal.yml';
+const MIGRATION_ROUNDTRIP = '.depot/workflows/migration-roundtrip.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -201,6 +202,7 @@ const ACTIVE_DEPOT = [
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
   MIGRATION_REHEARSAL,
+  MIGRATION_ROUNDTRIP,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -4312,6 +4314,615 @@ test('the loader spool, which holds disposed rows in plaintext, lives under the 
   assert.match(censusStepScript(raw, 'Fetch the archive and verify its checksum'), /^mkdir -p "\$REHEARSAL_WORK_DIR"$/m);
   const cleanup = censusStepScript(raw, 'Remove the containers and shred the archive');
   assert.match(cleanup, /^ {2}find "\$REHEARSAL_WORK_DIR" -type f -exec shred -u \{\} \+$/m);
+});
+
+// The D2 full-snapshot round trip (#3025) follows the census template: it
+// reads a production archive, so every gate the census runs before its fetch
+// runs here too, in the same order. The round trip itself runs the
+// data-model test:roundtrip CLI in the repository's digest-pinned Node image
+// with no network, and its W0 canary rides through the CLI (--canary-file).
+const ROUNDTRIP_LEDGER_STEP_IDS = ['g1-processor-transfer-update', 'g2-branch-protection', 'decision-6-relation-v1'];
+const ROUNDTRIP_CLI = 'node packages/data-model/bin/roundtrip.ts';
+const ROUNDTRIP_NODE_IMAGE = `node:26.5.1-slim@${NODE_SLIM_DIGEST}`;
+const ROUNDTRIP_RUN_STEP = 'Run the round trip with no network';
+const ROUNDTRIP_SCAN_STEP = 'Scan every round-trip sink for the canary token';
+// [step name, a marker its run block must contain (null for a uses: step)].
+const ROUNDTRIP_STEPS = [
+  ['Guard the dispatch inputs', '"$LEDGER_ACK" != "$LEDGER_ACK_PHRASE"'],
+  ['Check out the pinned main SHA', null],
+  ['Set up Node', null],
+  ['Prove the pinned SHA is on main', 'git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main'],
+  [
+    'Prove the ledger at the pinned SHA matches main',
+    'git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger',
+  ],
+  ['Scan every branch for hidden code', 'node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/'],
+  ['Verify lane commit provenance', 'node scripts/check-commit-provenance.mjs'],
+  ['Require the signed G1, G2 and decision-6 ledger entries', 'node scripts/check-migration-ledger.mjs'],
+  [REPOSITORY_NPM_STEP, `npm install --global npm@${repositoryNpmVersion}`],
+  ['Install only the round-trip dependency closure', 'npm ci --ignore-scripts'],
+  ['Plant the W0 canary', `${CANARY_SCAN_CLI} plant`],
+  ['Check the round-trip arguments at the pinned SHA', `${ROUNDTRIP_CLI} --check-args`],
+  ['Pull the pinned Node image', 'docker pull'],
+  ['Fetch the archive and verify its checksum', 'aws s3 cp'],
+  [ROUNDTRIP_RUN_STEP, 'docker run'],
+  ['Round-trip summary', '"$ROUNDTRIP_SINK_DIR/summary.md"'],
+  [ROUNDTRIP_SCAN_STEP, `${CANARY_SCAN_CLI} scan`],
+  ['Upload the value-free round-trip report', null],
+  ['Publish the round-trip summary', 'GITHUB_STEP_SUMMARY'],
+  ['Fail when the round trip found failures', 'exit 1'],
+  ['Shred the archive and remove the container', 'shred -u'],
+];
+
+test('the migration round-trip workflow is dispatch-only and waits on the G1, G2 and decision-6 ledger (#3025)', () => {
+  // The full-snapshot round trip reads a production archive. It is written
+  // and pinned now but never dispatched before G1 (#3031), G2 (#2785) and
+  // decision 6 (#3036) are ledgered: no schedule, push or PR trigger may
+  // reach it, and the dispatcher must type the acknowledgement.
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const source = stripComments(raw);
+  const on = /^on:\n((?: {2,}.*\n|\n)+)/m.exec(source);
+  assert.ok(on, 'the round-trip workflow must declare its triggers');
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
+    ['workflow_dispatch'],
+    'workflow_dispatch must be the only trigger',
+  );
+  assert.deepEqual(
+    [...on[1].matchAll(/^ {6}([a-z_]+):$/gm)].map((match) => match[1]),
+    ['archive_key', 'main_sha', 'ledger_ack'],
+    'exactly the three dispatch inputs',
+  );
+  for (const input of ['archive_key', 'main_sha', 'ledger_ack']) {
+    assert.match(
+      on[1],
+      new RegExp(`^ {6}${input}:\\n(?: {8}.*\\n)*? {8}required: true\\n`, 'm'),
+      `${input} must be a required input`,
+    );
+  }
+  assert.match(source, /^ {2}LEDGER_ACK_PHRASE: G1 G2 decision-6 ledgered$/m);
+  assert.match(source, new RegExp(`^ {2}LEDGER_STEP_IDS: ${ROUNDTRIP_LEDGER_STEP_IDS.join(' ')}$`, 'm'));
+  assert.match(source, /^ {2}BACKUP_LABEL: railway$/m);
+  assert.match(source, /^permissions:\n {2}contents: read\n(?!\s{2}\S)/m);
+  assert.doesNotMatch(source, /:\s*write\b/, 'the round trip needs no write permission');
+  assert.match(source, /concurrency:\s*\n\s*group: migration-roundtrip\s*\n\s*cancel-in-progress: false/);
+  assert.match(source, /^ {4}timeout-minutes: \d+$/m);
+  assert.match(source, /^ {4}runs-on: depot-ubuntu-24\.04(?:-\d+)?$/m);
+  const jobs = source.slice(source.indexOf('\njobs:\n'));
+  assert.deepEqual([...jobs.matchAll(/^ {2}([a-z0-9_-]+):\s*$/gm)].map((match) => match[1]), ['roundtrip'], 'one job');
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `migration-roundtrip\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `MONGO_BACKUP_R2_\*` \|$/m,
+    'the workflows README must list the round-trip workflow, its trigger and its secrets',
+  );
+  const index = read('docs/migration/README.md');
+  for (const id of ROUNDTRIP_LEDGER_STEP_IDS) {
+    assert.ok(index.includes(`\`${id}\``), `docs/migration/README.md must document the ${id} ledger step id`);
+  }
+
+  const steps = workflowSteps(raw);
+  assert.ok(
+    raw.split('\n').every((line) => !/^ {6}- (?!name: )/.test(line)),
+    'every round-trip step must be named, so the step contracts below can find it',
+  );
+  // Inputs reach scripts through env only: a ${{ inputs.* }} inside run is
+  // script injection.
+  for (const step of steps) {
+    if (!step.text.includes('        run: |')) continue;
+    const run = step.text.slice(step.text.indexOf('        run: |'));
+    assert.doesNotMatch(run, /\$\{\{\s*(?:inputs|github\.event)\./, `${step.name} interpolates an input`);
+  }
+
+  // The guard, run as written: only main, the exact phrase, a 40-hex SHA and
+  // an exact archive key get through.
+  const guard = censusStepScript(raw, 'Guard the dispatch inputs');
+  const good = {
+    GITHUB_REF: 'refs/heads/main',
+    LEDGER_ACK: 'G1 G2 decision-6 ledgered',
+    LEDGER_ACK_PHRASE: 'G1 G2 decision-6 ledgered',
+    MAIN_SHA: 'a'.repeat(40),
+    ARCHIVE_KEY: 'mongo/railway-2026-10-01T044029Z.archive.gz',
+    BACKUP_LABEL: 'railway',
+  };
+  const runGuard = (env) =>
+    spawnSync('bash', ['-c', guard], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...good, ...env } });
+  const ok = runGuard({});
+  assert.equal(ok.status, 0, ok.stdout);
+  for (const bad of [
+    { GITHUB_REF: 'refs/heads/feature' },
+    { LEDGER_ACK: 'G1 G2 decision-1 ledgered' },
+    { LEDGER_ACK: '' },
+    { MAIN_SHA: 'a'.repeat(39) },
+    { MAIN_SHA: 'A'.repeat(40) },
+    { ARCHIVE_KEY: 'mongo/railway-2026-10-01T044029Z.archive.gz; touch x' },
+    { ARCHIVE_KEY: 'mongo/other-2026-10-01T044029Z.archive.gz' },
+    { ARCHIVE_KEY: 'mongo/.incoming/railway-2026-10-01T044029Z.archive.gz' },
+    { ARCHIVE_KEY: '../mongo/railway-2026-10-01T044029Z.archive.gz' },
+  ]) {
+    const result = runGuard(bad);
+    assert.equal(result.status, 1, `the guard must refuse ${JSON.stringify(bad)}`);
+    assert.match(result.stdout, /^::error::/m);
+  }
+});
+
+test('the round trip runs the census gates in the census order: tripwires, the ledger and an --ignore-scripts install before the fetch (#3025)', () => {
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const census = read(MIGRATION_CENSUS);
+  const source = stripComments(raw);
+  const manifest = JSON.parse(read('package.json'));
+  assert.deepEqual(
+    workflowSteps(raw).map((step) => step.name),
+    ROUNDTRIP_STEPS.map(([name]) => name),
+    'the round-trip steps, in this exact order',
+  );
+  for (const [name, marker] of ROUNDTRIP_STEPS) {
+    if (marker !== null) assert.ok(censusStepScript(raw, name).includes(marker), `${name} must run ${marker}`);
+  }
+  // The tripwires run with node alone, exactly as package.json defines them,
+  // so no npm configuration from the checkout loads before they pass.
+  assert.equal(manifest.scripts['check:hidden-code:branches'], ROUNDTRIP_STEPS[5][1]);
+  assert.equal(manifest.scripts['check:provenance'], ROUNDTRIP_STEPS[6][1]);
+  assert.match(source, /PROVENANCE_EVENT: workflow_dispatch/);
+
+  const checkout = workflowSteps(raw).find((step) => step.name === 'Check out the pinned main SHA');
+  assert.match(checkout.text, /^ {8}uses: actions\/checkout@[0-9a-f]{40} # v[0-9.]+$/m);
+  assert.match(checkout.text, /^ {10}ref: \$\{\{ inputs\.main_sha \}\}$/m);
+  assert.match(checkout.text, /^ {10}fetch-depth: 0$/m);
+  assert.match(checkout.text, /^ {10}persist-credentials: false$/m);
+  const setup = workflowSteps(raw).find((step) => step.name === 'Set up Node');
+  assert.match(
+    setup.text,
+    /^ {8}uses: actions\/setup-node@[0-9a-f]{40} # v[0-9.]+\n {8}with:\n(?: {10}.*\n)*? {10}package-manager-cache: false\n/m,
+  );
+  assert.match(setup.text, /^ {10}node-version: "26\.5\.1"$/m);
+  assert.doesNotMatch(source, /^\s+cache:/m, 'no setup-node cache input');
+  assert.doesNotMatch(raw, /actions\/cache@/, 'no cache action');
+  assert.doesNotMatch(source, /\bcurl\b|\bwget\b/, 'the round trip downloads no tool');
+
+  // The pinned-SHA, ledger-equality and ledger-gate scripts are the census's
+  // word for word, so the census tests' behavioural proofs cover them here.
+  for (const [mine, theirs] of [
+    ['Prove the pinned SHA is on main', 'Prove the pinned SHA is on main'],
+    ['Prove the ledger at the pinned SHA matches main', 'Prove the ledger at the pinned SHA matches main'],
+    ['Require the signed G1, G2 and decision-6 ledger entries', 'Require the signed G1, G2 and decision-1 ledger entries'],
+  ]) {
+    assert.equal(censusStepScript(raw, mine), censusStepScript(census, theirs), `${mine} must run the census script`);
+  }
+  for (const name of ['Prove the pinned SHA is on main', 'Prove the ledger at the pinned SHA matches main']) {
+    const step = workflowSteps(raw).find((s) => s.name === name);
+    assert.match(step.text, /^ {8}env:\n(?: {10}.*\n)*? {10}MAIN_SHA: \$\{\{ inputs\.main_sha \}\}\n/m);
+  }
+
+  // data-model and db: the CLI checks every namespace's code contract with
+  // packages/db's validateContract, which needs ajv, and data-model alone
+  // installs no ajv (re-measured with npm 11.19.1 and 12.0.1: 28 packages
+  // without ajv, 33 with db, the census fixture's set).
+  assertInstallClosureStep(raw, 'Install only the round-trip dependency closure', ['@gogocash/data-model', '@gogocash/db']);
+  assert.match(
+    read('packages/data-model/src/roundtrip/namespaces.ts'),
+    /^import \{ validateContract \} from "\.\.\/\.\.\/\.\.\/db\/src\/validate-contract\.ts";$/m,
+  );
+  assert.match(read('packages/db/src/validate-contract.ts'), /^import \{ Ajv2020 \} from "ajv\/dist\/2020\.js";$/m);
+});
+
+test('the round trip gives MONGO_BACKUP_R2_* to the fetch step only, and names no production database secret (#3025)', () => {
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const steps = workflowSteps(raw);
+  const withSecrets = steps.filter((step) => /\bsecrets\./.test(stripComments(step.text)));
+  assert.deepEqual(withSecrets.map((step) => step.name), ['Fetch the archive and verify its checksum']);
+  for (const name of stripComments(withSecrets[0].text).matchAll(/secrets\.([A-Z0-9_]+)/g)) {
+    assert.match(name[1], /^MONGO_BACKUP_R2_/, `the fetch step may read only MONGO_BACKUP_R2_*, saw ${name[1]}`);
+  }
+  assert.doesNotMatch(raw.slice(0, raw.indexOf('\n    steps:')), /secrets\./, 'no workflow- or job-level secret');
+  assert.match(withSecrets[0].text, /grep -Eq '\^\[0-9a-f\]\{64\}\$'/);
+  assert.match(withSecrets[0].text, /sha256sum/);
+  assert.match(censusStepScript(raw, 'Fetch the archive and verify its checksum'), /^mkdir -p "\$ROUNDTRIP_WORK_DIR"$/m);
+  for (const banned of [/gogocash-prod/i, /PLANETSCALE/i, /\bNEON_/, /DATABASE_URL/, /PGPASSWORD/, /railway\.app/]) {
+    assert.doesNotMatch(raw, banned, `the round trip must not reference ${banned}`);
+  }
+});
+
+test('the round trip checks its exact arguments with the pinned CLI before the fetch, and runs test:roundtrip (#3025)', () => {
+  // A dispatch whose invocation the pinned CLI would refuse (an archive not
+  // newer than the last ledgered apply, an unusable canary file, a failing
+  // self-test) stops before production bytes are fetched. Both steps pass
+  // the same arguments.
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const checked = commandArgs(censusStepScript(raw, 'Check the round-trip arguments at the pinned SHA'), ROUNDTRIP_CLI);
+  const run = commandArgs(censusStepScript(raw, ROUNDTRIP_RUN_STEP), ROUNDTRIP_CLI);
+  assert.equal(checked[0], '--check-args');
+  assert.deepEqual(checked.slice(1), run, 'the check must pass exactly the arguments of the round trip');
+  assert.deepEqual(run, [
+    '--snapshot',
+    '"$ARCHIVE_PATH"',
+    '--archive-key',
+    '"$ARCHIVE_KEY"',
+    '--canary-file',
+    '"$ROUNDTRIP_CANARY_DIR/canary.bson"',
+    '--relation',
+    'v1',
+  ]);
+  // packages/data-model's test:roundtrip (plan §14), run with node from the
+  // repository root: npm inside the networkless container would be the
+  // image's npm, which the root devEngines gate does not pin.
+  const dataModel = JSON.parse(read('packages/data-model/package.json'));
+  assert.equal(dataModel.scripts['test:roundtrip'], 'node bin/roundtrip.ts');
+  const source = stripComments(raw);
+  assert.match(source, /^ {2}ROUNDTRIP_WORK_DIR: \/tmp\/roundtrip$/m);
+  assert.match(source, /^ {2}ARCHIVE_PATH: \/tmp\/roundtrip\/backup\.archive\.gz$/m);
+  // The archive rule (#3027) reads the key's stamp, so both steps take the
+  // guarded input through env and hold no secret.
+  for (const stepName of ['Check the round-trip arguments at the pinned SHA', ROUNDTRIP_RUN_STEP]) {
+    const step = workflowSteps(raw).find((s) => s.name === stepName);
+    assert.match(
+      step.text,
+      /^ {8}env:\n(?: {10}.*\n)*? {10}ARCHIVE_KEY: \$\{\{ inputs\.archive_key \}\}\n/m,
+      `${stepName} must take ARCHIVE_KEY from inputs.archive_key in env`,
+    );
+    assert.doesNotMatch(step.text, /secrets\./, `${stepName} must not see a secret`);
+  }
+  assert.match(censusStepScript(raw, 'Check the round-trip arguments at the pinned SHA'), /^set -euo pipefail$/m);
+});
+
+test('the round trip runs in the digest-pinned Node image with no network, read-only mounts and no privilege (#3025)', () => {
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const source = stripComments(raw);
+  assert.match(source, new RegExp(`^ {2}ROUNDTRIP_NODE_IMAGE: ${escapeRegExp(ROUNDTRIP_NODE_IMAGE)}$`, 'm'));
+  assert.match(read('apps/sync-bridge/Dockerfile'), new RegExp(`^FROM ${escapeRegExp(ROUNDTRIP_NODE_IMAGE)}`, 'm'));
+
+  // Pulled before the archive is on disk, and proven before it is used: its
+  // Node is the setup-node version, and --network none leaves it no
+  // interface but loopback.
+  const pull = censusStepScript(raw, 'Pull the pinned Node image');
+  assert.match(pull, /^set -euo pipefail$/m);
+  assert.match(pull, /^docker pull --quiet "\$ROUNDTRIP_NODE_IMAGE" >\/dev\/null$/m);
+  assert.match(pull, /"\$version" != "v26\.5\.1"/);
+  assert.match(pull, /docker run --rm --network none "\$ROUNDTRIP_NODE_IMAGE" node -e /);
+  const pullStep = workflowSteps(raw).find((s) => s.name === 'Pull the pinned Node image');
+  assert.doesNotMatch(pullStep.text, /secrets\.|^ {8}(?:if|env):/m);
+
+  const script = censusStepScript(raw, ROUNDTRIP_RUN_STEP);
+  const docker = commandArgs(script, 'docker run');
+  const image = docker.indexOf('"$ROUNDTRIP_NODE_IMAGE"');
+  assert.notEqual(image, -1, 'the round trip runs in ROUNDTRIP_NODE_IMAGE');
+  assert.deepEqual(docker.slice(0, image), [
+    '--rm',
+    '--name',
+    '"$container"',
+    '--network',
+    'none',
+    '--read-only',
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges',
+    '--user',
+    '"$runner_ids"',
+    '--volume',
+    '"$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro"',
+    '--volume',
+    '"$ROUNDTRIP_WORK_DIR:$ROUNDTRIP_WORK_DIR:ro"',
+    '--volume',
+    '"$ROUNDTRIP_CANARY_DIR:$ROUNDTRIP_CANARY_DIR:ro"',
+    '--workdir',
+    '"$GITHUB_WORKSPACE"',
+  ]);
+  assert.deepEqual(docker.slice(image + 1, image + 3), ROUNDTRIP_CLI.split(' '));
+  assert.match(script, /^runner_ids="\$\(id -u\):\$\(id -g\)"$/m);
+  assert.match(script, /^printf 'ROUNDTRIP_CONTAINER_NAME=%s\\n' "\$container" >> "\$GITHUB_ENV"$/m);
+  // The report and stderr go to files, never to the job log: the canary scan
+  // reads them first.
+  assert.match(script, /^\} >"\$ROUNDTRIP_OUT_DIR\/roundtrip\.json" 2>"\$ROUNDTRIP_SINK_DIR\/roundtrip-stderr\.log"$/m);
+  assert.doesNotMatch(stripComments(script), /\btee\b/);
+  assert.equal((source.match(/docker run /g) ?? []).length, 3, 'two image checks and the round trip');
+  for (const run of source.matchAll(/docker run [^\n]*/g)) {
+    assert.match(run[0], /docker run --rm --(?:network none|name)/, 'every container is removed and networkless');
+  }
+  assert.doesNotMatch(source, /--publish|\s-p\s+\d|--privileged|--network(?:=| )(?!none)|--env\b|\s-e [A-Z_]+=|--add-host/);
+  const cleanup = censusStepScript(raw, 'Shred the archive and remove the container');
+  assert.match(cleanup, /^ {2}docker rm -f -v "\$ROUNDTRIP_CONTAINER_NAME" >\/dev\/null 2>&1 \|\| true$/m);
+  assert.match(cleanup, /^ {2}find "\$ROUNDTRIP_WORK_DIR" -type f -exec shred -u \{\} \+$/m);
+  assert.match(cleanup, /^rm -rf "\$ROUNDTRIP_OUT_DIR" "\$ROUNDTRIP_CANARY_DIR" "\$ROUNDTRIP_SINK_DIR"$/m);
+  assert.match(raw, /- name: Shred the archive and remove the container\n\s+if: \$\{\{ always\(\) \}\}/);
+});
+
+test('the round-trip canary scan runs after every write and before the upload, and a hit withholds the report, the summary and stderr (#3025)', () => {
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const source = stripComments(raw);
+  assert.match(source, /^ {2}ROUNDTRIP_CANARY_DIR: \/tmp\/roundtrip-canary$/m);
+  assert.match(source, /^ {2}ROUNDTRIP_SINK_DIR: \/tmp\/roundtrip-sinks$/m);
+  assert.match(source, /^ {2}ROUNDTRIP_OUT_DIR: \/tmp\/roundtrip-out$/m);
+  const steps = workflowSteps(raw);
+  const names = steps.map((step) => step.name);
+  const step = (name) => steps.find((s) => s.name === name).text;
+
+  assert.match(step('Plant the W0 canary'), /^ {8}id: canary$/m);
+  assert.doesNotMatch(step('Plant the W0 canary'), /^ {8}if:/m, 'the plant runs only when every gate before it passed');
+  assert.equal(
+    censusStepScript(raw, 'Plant the W0 canary'),
+    'set -euo pipefail\numask 077\nmkdir -p "$ROUNDTRIP_SINK_DIR"\nnode scripts/migration/canary-scan.mjs plant --dir "$ROUNDTRIP_CANARY_DIR"\n',
+  );
+  assert.match(step(ROUNDTRIP_RUN_STEP), /^ {8}id: roundtrip$/m);
+
+  const scanAt = names.indexOf(ROUNDTRIP_SCAN_STEP);
+  assert.match(step(ROUNDTRIP_SCAN_STEP), /^ {8}id: canary_scan$/m);
+  assert.match(step(ROUNDTRIP_SCAN_STEP), /^ {8}if: \$\{\{ always\(\) && steps\.canary\.outcome == 'success' \}\}$/m);
+  const scan = censusStepScript(raw, ROUNDTRIP_SCAN_STEP);
+  assert.match(scan, /^set -euo pipefail$/m);
+  assert.doesNotMatch(stripComments(scan), /set \+e|\|\| true/, 'a hit must fail the step');
+  assert.deepEqual(commandArgs(scan, CANARY_SCAN_CLI), ['scan', '--dir', '"$ROUNDTRIP_CANARY_DIR"', '"${sinks[@]}"']);
+  assert.ok(
+    scan.indexOf(`${CANARY_SCAN_CLI} scan`) < scan.indexOf('cat "$ROUNDTRIP_SINK_DIR/roundtrip-stderr.log"'),
+    'the captured stderr is printed only after a clean scan',
+  );
+  assert.doesNotMatch(scan, /roundtrip\.json"?$/m, 'the report itself is never printed');
+
+  // Every step that writes a sink runs before the scan; after it only the
+  // upload, the summary publication, the failure gate and the cleanup.
+  const sinkWrite = /(?:>>?\s*"\$ROUNDTRIP_(?:SINK|OUT)_DIR\/|2>"\$ROUNDTRIP_SINK_DIR\/)/;
+  const writers = steps.filter(
+    (s) => s.text.includes('        run: |') && sinkWrite.test(stripComments(censusStepScript(raw, s.name))),
+  );
+  assert.deepEqual(writers.map((s) => s.name), [ROUNDTRIP_RUN_STEP, 'Round-trip summary']);
+  for (const writer of writers) assert.ok(names.indexOf(writer.name) < scanAt, `${writer.name} must run before the scan`);
+  assert.deepEqual(names.slice(scanAt + 1), [
+    'Upload the value-free round-trip report',
+    'Publish the round-trip summary',
+    'Fail when the round trip found failures',
+    'Shred the archive and remove the container',
+  ]);
+  assert.match(
+    step('Upload the value-free round-trip report'),
+    /^ {8}if: \$\{\{ steps\.canary_scan\.outcome == 'success' && \(steps\.roundtrip\.outputs\.exit_code == '0' \|\| steps\.roundtrip\.outputs\.exit_code == '1'\) \}\}$/m,
+  );
+  assert.match(step('Upload the value-free round-trip report'), /^ {10}path: \/tmp\/roundtrip-out\/$/m);
+  assert.match(step('Upload the value-free round-trip report'), /^ {10}retention-days: 7$/m);
+  assert.match(step('Upload the value-free round-trip report'), /^ {10}if-no-files-found: error$/m);
+  assert.deepEqual(
+    steps.filter((s) => s.text.includes('GITHUB_STEP_SUMMARY')).map((s) => s.name),
+    ['Publish the round-trip summary'],
+  );
+  assert.match(step('Round-trip summary'), /^ {8}if: \$\{\{ always\(\) \}\}$/m);
+  assert.match(step('Publish the round-trip summary'), /^ {8}if: \$\{\{ always\(\) \}\}$/m);
+  assert.match(step('Publish the round-trip summary'), /^ {10}CANARY_SCAN: \$\{\{ steps\.canary_scan\.outcome \}\}$/m);
+  assert.match(
+    step('Fail when the round trip found failures'),
+    /^ {8}if: \$\{\{ steps\.roundtrip\.outputs\.exit_code == '1' \}\}$/m,
+  );
+  // Counts only on the job page.
+  const summary = censusStepScript(raw, 'Round-trip summary');
+  assert.doesNotMatch(summary, /roundtrip\.json|roundtrip-stderr|\bcat\b|\bjq\b/);
+  for (const line of summary.split('\n').filter((l) => l.trim().startsWith('echo '))) {
+    assert.match(line.trim(), /^echo "[^"$`]*(?:\$\{[A-Z_]+(?::-n\/a)?\}[^"$`]*)*"$/, `unexpected summary line: ${line}`);
+  }
+});
+
+// A stand-in docker for the round-trip steps: it records every call, answers
+// the image checks, and for the round trip itself prints FAKE_REPORT and
+// FAKE_STDERR and exits FAKE_EXIT. The real CLI is proven in
+// packages/data-model/test/roundtrip/cli.spec.ts; this file stays
+// dependency-free.
+const ROUNDTRIP_FAKE_DOCKER = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.DOCKER_LOG, JSON.stringify(args) + '\\n');
+if (args[0] !== 'run') process.exit(0);
+if (args.includes('--version')) {
+  process.stdout.write((process.env.FAKE_NODE_VERSION ?? 'v26.5.1') + '\\n');
+  process.exit(0);
+}
+if (args.includes('-e')) {
+  process.stdout.write(process.env.FAKE_INTERFACES ?? 'lo');
+  process.exit(0);
+}
+if (process.env.FAKE_REPORT) process.stdout.write(fs.readFileSync(process.env.FAKE_REPORT));
+if (process.env.FAKE_STDERR) process.stderr.write(process.env.FAKE_STDERR);
+process.exit(Number(process.env.FAKE_EXIT ?? 0));
+`;
+
+test('the round-trip steps record the CLI exit, stage counts only, and a leak stops the upload naming only the sink (#3025)', () => {
+  // The real pull, plant, run, summary, scan and publish scripts, in order,
+  // over a temporary run with the stand-in docker. The token is read only to
+  // plant a leak; no assertion is handed a string that holds it.
+  const raw = read(MIGRATION_ROUNDTRIP);
+  const root = mkdtempSync(join(tmpdir(), 'roundtrip-steps-'));
+  try {
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'docker'), ROUNDTRIP_FAKE_DOCKER);
+    chmodSync(join(bin, 'docker'), 0o755);
+    const env = {
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      GITHUB_WORKSPACE: repoRoot,
+      GITHUB_ENV: join(root, 'github-env'),
+      GITHUB_OUTPUT: join(root, 'github-output'),
+      GITHUB_STEP_SUMMARY: join(root, 'step-summary.md'),
+      GITHUB_RUN_ID: '7',
+      GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_SHA: 'c'.repeat(40),
+      ARCHIVE_KEY: 'mongo/railway-2026-10-01T044029Z.archive.gz',
+      ROUNDTRIP_NODE_IMAGE,
+      DOCKER_LOG: join(root, 'docker.log'),
+    };
+    for (const [name, value] of Object.entries(rehearsalTmpEnv(raw))) env[name] = join(root, value);
+    const step = (name, extra = {}) => {
+      writeFileSync(env.GITHUB_OUTPUT, '');
+      const result = spawnSync('bash', ['-c', censusStepScript(raw, name)], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: { ...env, ...extra },
+        timeout: 120_000,
+      });
+      const outputs = Object.fromEntries(
+        readFileSync(env.GITHUB_OUTPUT, 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+      );
+      return { ...result, outputs };
+    };
+
+    let result = step('Pull the pinned Node image');
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    for (const extra of [{ FAKE_NODE_VERSION: 'v26.5.0' }, { FAKE_INTERFACES: 'eth0,lo' }]) {
+      result = step('Pull the pinned Node image', extra);
+      assert.equal(result.status, 1, JSON.stringify(extra));
+      assert.match(result.stdout, /^::error::/m);
+    }
+    // An empty interface list (loopback down) is as networkless as loopback alone.
+    assert.equal(step('Pull the pinned Node image', { FAKE_INTERFACES: '' }).status, 0);
+
+    result = step('Plant the W0 canary');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'canary-scan: planted 3 canary documents\n');
+    const token = readFileSync(join(env.ROUNDTRIP_CANARY_DIR, 'token'), 'utf8').trim();
+    const holds = (text) => text.includes(token);
+    mkdirSync(env.ROUNDTRIP_WORK_DIR, { recursive: true });
+
+    const reportFile = join(root, 'report.json');
+    const report = (fields) =>
+      writeFileSync(
+        reportFile,
+        `${JSON.stringify({
+          schema: 'roundtrip/v1',
+          self_test: { ok: true, types: [] },
+          relation: 'v1',
+          documents: 37,
+          checked: 35,
+          equal: 34,
+          excluded: 2,
+          failures: 1,
+          key_check_rejects: 1,
+          canary_documents: 3,
+          oplog_entries: 4,
+          namespaces: [{ ns: 'gogocash.users' }, { ns: 'sync_canary.roundtrip_w0' }],
+          sample: [{ kind: 'not-equivalent', ns: 'gogocash.users', path: '<key:undeclared>' }],
+          ...fields,
+        })}\n`,
+      );
+
+    // Exit 1 wrote a report: the step records the exit and the counts and
+    // passes, so the scan, the upload and the failure gate run.
+    report({});
+    result = step(ROUNDTRIP_RUN_STEP, {
+      FAKE_REPORT: reportFile,
+      FAKE_EXIT: '1',
+      FAKE_STDERR: 'roundtrip: key_check_rejects 1: documents that round-trip but whose row key the D1 key CHECK refuses\n',
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(result.outputs, {
+      exit_code: '1',
+      documents: '37',
+      checked: '35',
+      failures: '1',
+      excluded: '2',
+      key_check_rejects: '1',
+      canary_documents: '3',
+      namespaces: '2',
+      oplog_entries: '4',
+    });
+    assert.equal(result.stdout + result.stderr, '', 'the run step prints nothing of the report');
+    const counts = result.outputs;
+    assert.equal(readFileSync(env.GITHUB_ENV, 'utf8'), 'ROUNDTRIP_CONTAINER_NAME=gogocash-roundtrip-7-1\n');
+    const calls = readFileSync(env.DOCKER_LOG, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    const roundtrip = calls.at(-1);
+    assert.deepEqual(roundtrip.slice(0, 6), ['run', '--rm', '--name', 'gogocash-roundtrip-7-1', '--network', 'none']);
+    assert.ok(roundtrip.includes(`${repoRoot}:${repoRoot}:ro`));
+    assert.deepEqual(roundtrip.slice(-9), [
+      'packages/data-model/bin/roundtrip.ts',
+      '--snapshot',
+      env.ARCHIVE_PATH,
+      '--archive-key',
+      env.ARCHIVE_KEY,
+      '--canary-file',
+      join(env.ROUNDTRIP_CANARY_DIR, 'canary.bson'),
+      '--relation',
+      'v1',
+    ]);
+
+    const summaryEnv = {
+      ROUNDTRIP_EXIT: counts.exit_code,
+      DOCUMENTS: counts.documents,
+      CHECKED: counts.checked,
+      FAILURES: counts.failures,
+      EXCLUDED: counts.excluded,
+      KEY_CHECK_REJECTS: counts.key_check_rejects,
+      CANARY_DOCUMENTS: counts.canary_documents,
+      NAMESPACES: counts.namespaces,
+      OPLOG_ENTRIES: counts.oplog_entries,
+      JOB_STATUS: 'success',
+    };
+    result = step('Round-trip summary', summaryEnv);
+    assert.equal(result.status, 0, result.stderr);
+    const scanEnv = { ROUNDTRIP_EXIT: counts.exit_code, CANARY_DOCUMENTS: counts.canary_documents };
+    result = step(ROUNDTRIP_SCAN_STEP, scanEnv);
+    assert.equal(holds(result.stdout) || holds(result.stderr), false, 'the scan output must not hold the token');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.stdout,
+      'canary-scan: no sink holds the canary token (3 files scanned)\n' +
+        'roundtrip: key_check_rejects 1: documents that round-trip but whose row key the D1 key CHECK refuses\n',
+      'a clean scan prints the captured stderr and never the report',
+    );
+    result = step('Publish the round-trip summary', { CANARY_SCAN: 'success' });
+    assert.equal(result.status, 0, result.stderr);
+    const published = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    assert.match(published, /^## Migration round trip\n/);
+    assert.match(published, /^- Round-trip failures: 1$/m);
+    assert.match(published, /^- Key-check rejects: 1$/m);
+    assert.match(published, /^- Canary documents: 3$/m);
+    assert.match(published, /^- W0 canary scan: success$/m);
+    assert.doesNotMatch(published, /gogocash\.users|key:undeclared|not-equivalent/, 'no report content on the job page');
+
+    // A report with no canary document: the scan would prove nothing.
+    result = step(ROUNDTRIP_SCAN_STEP, { ...scanEnv, CANARY_DOCUMENTS: '0' });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^::error::The round trip counted no canary document/m);
+
+    // A deliberately leaking reporter: the token in the report, upper-case
+    // hex. The scan names that file only and prints neither it nor stderr.
+    report({ sample: [{ path: Buffer.from(token).toString('hex').toUpperCase() }] });
+    result = step(ROUNDTRIP_RUN_STEP, { FAKE_REPORT: reportFile, FAKE_EXIT: '1', FAKE_STDERR: 'roundtrip: stderr line\n' });
+    assert.equal(result.status, 0, result.stderr);
+    result = step(ROUNDTRIP_SCAN_STEP, scanEnv);
+    assert.equal(holds(result.stdout) || holds(result.stderr), false, 'the scan output must not hold the token');
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(
+      result.stderr,
+      `canary-scan: the canary token is in ${join(env.ROUNDTRIP_OUT_DIR, 'roundtrip.json')}\n` +
+        'canary-scan: 1 of 3 files hold the canary token\n',
+    );
+    writeFileSync(env.GITHUB_STEP_SUMMARY, '');
+    result = step('Publish the round-trip summary', { CANARY_SCAN: 'failure' });
+    assert.equal(result.status, 0, result.stderr);
+    const withheld = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    assert.match(withheld, /^- W0 canary scan: failure$/m);
+    assert.doesNotMatch(withheld, /Round-trip documents|Canary documents/, 'a failed scan withholds the staged summary');
+
+    // Exit 2, 3 or 4 wrote no report: the step stops the job with that exit
+    // and prints neither stdout nor stderr; the scan still reads both sinks.
+    for (const code of ['2', '3', '4']) {
+      result = step(ROUNDTRIP_RUN_STEP, { FAKE_EXIT: code, FAKE_STDERR: `roundtrip: refused ${code}\n` });
+      assert.equal(result.status, Number(code));
+      assert.deepEqual(result.outputs, { exit_code: code });
+      assert.match(result.stdout, new RegExp(`^::error::The round trip stopped without a report \\(exit ${code}\\)`, 'm'));
+      assert.doesNotMatch(result.stdout + result.stderr, /refused/);
+    }
+    result = step(ROUNDTRIP_SCAN_STEP, { ROUNDTRIP_EXIT: '2', CANARY_DOCUMENTS: '' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^canary-scan: no sink holds the canary token/m);
+    assert.match(result.stdout, /^roundtrip: refused 4$/m);
+
+    // A report that is not one roundtrip/v1 object fails without echoing it.
+    writeFileSync(reportFile, `not json ${'x'.repeat(40)}\n`);
+    result = step(ROUNDTRIP_RUN_STEP, { FAKE_REPORT: reportFile, FAKE_EXIT: '0' });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout + result.stderr, /::error::The round-trip report is not one roundtrip\/v1 object/);
+    assert.doesNotMatch(result.stdout + result.stderr, /not json|xxxx/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('ci.yml, pre-push and knip gate the migration-loader workspace (#3022)', () => {
