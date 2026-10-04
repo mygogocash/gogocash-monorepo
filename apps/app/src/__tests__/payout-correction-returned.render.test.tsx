@@ -141,6 +141,32 @@ describe("PayoutDetailCorrectionPanel for a returned transfer (#3113)", () => {
     expect(screen.queryByText("Could not update bank details. Please try again.")).toBeNull();
   });
 
+  // Two refusals a retry of the same panel cannot fix: the corrected account
+  // has its own unfixed returned transfer, or it is already saved as another
+  // payout method. Each gets the copy the withdraw and payout-method screens
+  // already show for it.
+  it.each([
+    [
+      "PAYOUT_ACCOUNT_RETURNED",
+      "Your bank returned the last transfer to this account. Update your bank details, or withdraw to a different account.",
+    ],
+    [
+      "WITHDRAW_METHOD_DUPLICATE",
+      "This withdrawal method is already saved. Edit the existing method or use a different account.",
+    ],
+  ])("when the API refuses with %s > shows its own copy instead of the generic retry", async (code, copy) => {
+    backend.patch.mockRejectedValue(new ApiError("Conflict", 409, code));
+    renderPanel([row({})]);
+
+    fireEvent.change(screen.getByLabelText("Bank account number"), {
+      target: { value: "99887766" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save updated bank details" }));
+
+    expect(await screen.findByText(copy)).toBeTruthy();
+    expect(screen.queryByText("Could not update bank details. Please try again.")).toBeNull();
+  });
+
   it("when any other refusal comes back > keeps the generic retry copy", async () => {
     backend.patch.mockRejectedValue(new ApiError("Conflict", 409, "SOMETHING_ELSE"));
     renderPanel([row({})]);

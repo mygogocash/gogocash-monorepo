@@ -17,7 +17,9 @@ import {
 } from "@mobile/screens/v2/activity/activityModel";
 import { supportSourceStatus } from "@mobile/screens/v2/activity/support/supportThreadModel";
 import {
+  PAYOUT_CORRECTION_METHOD_DUPLICATE_USER_COPY,
   isReturnedWithdrawStatus,
+  payoutCorrectionErrorCopy,
   selectAwaitingPayoutCorrections,
 } from "@mobile/withdraw/payoutDetailCorrection";
 
@@ -195,6 +197,18 @@ describe("withdraw refused because the account's last transfer came back", () =>
   });
 });
 
+describe("payout correction refused for the corrected account", () => {
+  it("maps the returned-account and duplicate-method refusals by code, and nothing else", () => {
+    expect(
+      payoutCorrectionErrorCopy(new ApiError("Conflict", 409, "PAYOUT_ACCOUNT_RETURNED")),
+    ).toBe(PAYOUT_ACCOUNT_RETURNED_USER_COPY);
+    expect(
+      payoutCorrectionErrorCopy(new ApiError("Conflict", 409, "WITHDRAW_METHOD_DUPLICATE")),
+    ).toBe(PAYOUT_CORRECTION_METHOD_DUPLICATE_USER_COPY);
+    expect(payoutCorrectionErrorCopy(new ApiError("Conflict", 409, "SOMETHING_ELSE"))).toBeNull();
+  });
+});
+
 describe("returned-transfer copy speaks Thai and Vietnamese (#3113)", () => {
   it.each([
     ["Returned", "ถูกตีกลับ", "Bị hoàn lại"],
@@ -223,6 +237,11 @@ describe("returned-transfer copy speaks Thai and Vietnamese (#3113)", () => {
       PAYOUT_ACCOUNT_RETURNED_USER_COPY,
       "ธนาคารตีกลับยอดโอนล่าสุดไปยังบัญชีนี้ อัปเดตข้อมูลบัญชีธนาคาร หรือถอนไปยังบัญชีอื่น",
       "Ngân hàng đã hoàn lại khoản chuyển gần nhất vào tài khoản này. Hãy cập nhật thông tin ngân hàng, hoặc rút tiền về một tài khoản khác.",
+    ],
+    [
+      PAYOUT_CORRECTION_METHOD_DUPLICATE_USER_COPY,
+      "ช่องทางรับเงินนี้ถูกบันทึกไว้แล้ว แก้ไขช่องทางเดิมหรือใช้บัญชีอื่น",
+      "Phương thức rút tiền này đã được lưu. Hãy chỉnh sửa phương thức hiện có hoặc dùng tài khoản khác.",
     ],
   ])("pins Thai and Vietnamese for %s", (english, thai, vietnamese) => {
     expect(translateCopy(english, "th")).toBe(thai);
