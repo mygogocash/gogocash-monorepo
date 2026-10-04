@@ -108,12 +108,12 @@ const check = (report: VerifyReport, id: string) => {
   return found;
 };
 
-test("a clean load verifies PASS: I1, I2, I3, I6 and I7 pass and every document is compared", async () => {
+test("a clean load verifies PASS: I1, I2, I3, I6, I7, orphans and anomalies pass and every document is compared", async () => {
   const report = await verifyAfter();
   assert.equal(report.version, 1);
   assert.equal(report.relation, "v1");
   assert.equal(report.result, "PASS", JSON.stringify(report.checks.filter((c) => c.result === "FAIL")));
-  for (const id of ["I1", "I2", "I3", "I6", "I7"]) {
+  for (const id of ["I1", "I2", "I3", "I6", "I7", "orphans", "anomalies"]) {
     assert.equal(check(report, id).result, "PASS", id);
     assert.equal(check(report, id).failures, 0, id);
     assert.deepEqual(check(report, id).sample, [], id);
@@ -130,7 +130,20 @@ test("a clean load verifies PASS: I1, I2, I3, I6 and I7 pass and every document 
   // The fixture's money: 0.1 + 0.2, -0 and an int32 in usermycashbacks
   // balances, and one money copy.
   assert.equal(check(report, "I3").values, 4);
-  for (const id of ["orphans", "anomalies", "frozen-counts", "media"]) {
+  // Orphans compare the census's scan 7 on both sides (verify-orphans.test.ts).
+  assert.equal(check(report, "orphans").oracle, "census-evaluator");
+  // The register's one row (0.1 + 0.2 THB) against the census money rules
+  // on the withdraws (17) and usermycashbacks (2) inventory fields
+  // (verify-anomalies.test.ts).
+  assert.equal(check(report, "anomalies").oracle, "census-evaluator");
+  assert.deepEqual(check(report, "anomalies").reconciliation, {
+    paths: 19,
+    register_rows: expected.anomalies,
+    census_rows: expected.anomalies,
+    currency_unjudged: 0,
+    untyped: 0,
+  });
+  for (const id of ["frozen-counts", "media"]) {
     assert.equal(check(report, id).result, "SKIPPED", id);
     assert.equal(check(report, id).reason, FOLLOW_UP_REASON);
   }
@@ -267,6 +280,8 @@ test("a lost link-owner row and a lost anomaly row each fail I1 against the toPg
   ]);
   assert.equal(check(report, "I1").rows!["identity.mycashback_link_owner"], expected.linkOwners - 1);
   assert.equal(check(report, "I1").rows!["sync.money_conversion_anomalies"], expected.anomalies - 1);
+  // The anomaly reconciliation sees the lost row too.
+  assert.equal(check(report, "anomalies").result, "FAIL");
   assert.equal(check(report, "I2").result, "PASS");
   assert.equal(check(report, "I7").result, "PASS");
 });
@@ -382,7 +397,7 @@ test("verify on the CLI: load to a PGlite dir, verify it, write verify-report.js
   const report = JSON.parse(text) as VerifyReport;
   assert.equal(report.result, "PASS");
   assert.equal(report.checked, report.documents);
-  assert.match(verify.out, /^verify: PASS \(I1 PASS, I2 PASS, I3 PASS, I6 PASS, I7 PASS; 4 SKIPPED; \d+ documents, \d+ checked\)/m);
+  assert.match(verify.out, /^verify: PASS \(I1 PASS, I2 PASS, I3 PASS, I6 PASS, I7 PASS, orphans PASS, anomalies PASS; 2 SKIPPED; \d+ documents, \d+ checked\)/m);
   for (const [where, body] of [["verify-report.json", text], ["the CLI output", `${load.out}\n${load.err}\n${verify.out}\n${verify.err}`]]) {
     assertNoCanary(body!, where!);
   }
@@ -414,6 +429,7 @@ test("verify refuses a missing or invalid --load-report with exit 2, and a plant
   await db.close();
   const verify = await cli(["verify", ...common, "--load-report", join(dir, "load", "load-report.json"), "--out", join(dir, "verify")]);
   assert.equal(verify.code, 1, verify.err);
-  assert.match(verify.out, /^verify: FAIL \(I1 FAIL, I2 PASS, I3 PASS, I6 PASS, I7 FAIL; 4 SKIPPED;/m);
+  // No scan 7 source references the deleted user, so orphans stays PASS.
+  assert.match(verify.out, /^verify: FAIL \(I1 FAIL, I2 PASS, I3 PASS, I6 PASS, I7 FAIL, orphans PASS, anomalies PASS; 2 SKIPPED;/m);
   assertNoCanary(`${verify.out}\n${verify.err}`, "the CLI output");
 });

@@ -67,9 +67,39 @@ older than 7 days.
      count on the restored copy belongs to the census mongod slice (#3029).
    - **I7**: the id sets. An archive id with no row is `missing` (its HMAC
      id); a row with no archive document is `extra` (an HMAC of its key).
-   - **SKIPPED for now**: orphans against the D0 census, the anomaly
-     reconciliation, frozen counts and the media-reference report. They need
-     the restored mongod or the D0 census and are a #3022 follow-up.
+   - **orphans**: the census's scan 7 (`scripts/migration/lib/references.mjs`,
+     the user-key map) runs over the disposed archive documents the load
+     wrote and again over the documents rebuilt from the target, extra rows
+     included. For each (namespace, path, relation) the two sides must agree
+     on the target collection's status and on references, resolvable,
+     matched, orphans, orphan_targets and unresolvable. A difference fails
+     as `<relation>:<field>`, and a source on one side only as
+     `<relation>:archive-only` or `<relation>:target-only`. An orphan that
+     is in the archive and on the target is not a failure. The report
+     carries the archive side's totals and `oracle: "census-evaluator"`. No
+     mongod is needed, because scan 7 reads only the documents.
+   - **anomalies**: the anomaly reconciliation. The census's money rules
+     (`scripts/migration/lib/money-rules.mjs`) run over the disposed
+     archive documents the load wrote, and their residue buckets are compared
+     with `sync.money_conversion_anomalies` per (collection, path,
+     residue_class). The buckets count doubles only (`le_1e_7`, `le_1e_6`,
+     `gt_1e_6`), and NaN and the infinities count against the rows with a
+     NULL `residue_class`. Numeric strings and Decimal128 values are not
+     compared, because the register never holds them. On a path where the
+     census and `toPg` read every currency at one scale, each class must
+     match exactly (founder decision on #3022, 2026-10-04). Some rows are
+     read at two scales: a missing, null or unrecognised currency, a case or
+     space variant such as `" thb"`, or a market currency such as VND. On a
+     path with such rows, each class and the total may differ by at most
+     their number, which the report gives as `currency_unjudged`; I3 still
+     checks every register row one by one. A money path that the model keeps
+     only in its ejson has no register rows by design. Its census counts are
+     reported as `untyped`, and a register row on it fails. A difference
+     fails as `<class>`, `<class>:unjudged-bound`, `total:unjudged-bound`,
+     `non-finite`, `register-only` or `unknown-class`. The report carries
+     `oracle: "census-evaluator"` and the counts in `reconciliation`.
+   - **SKIPPED for now**: frozen counts and the media-reference report. They
+     need the restored mongod or the D0 census and are a #3022 follow-up.
 
    It writes `verify-report.json`. Exit 0 means every check that ran passed.
 

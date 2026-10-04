@@ -91,6 +91,31 @@ table: `target-not-empty`).
   cross-check belongs to the census mongod slice (#3029). Only built uniques
   with a `WHERE` are compared; a unique the emitter still defers is SKIPPED
   in the load report and is not an I6 failure.
+- The plan's "orphans = the D0 census" is checked without mongod and
+  without the census's `census.json`. The verify runs the census's scan 7
+  (`referencesScan` in `scripts/migration/lib/references.mjs`) through the
+  census engine twice: over the disposed archive documents the load wrote,
+  and over the documents rebuilt from the target with `toMongo`. Per
+  (namespace, path, relation) the two must agree on references, resolvable,
+  matched, orphans, orphan targets and unresolvable references. The verify
+  report says so with `oracle: "census-evaluator"`, following the I6
+  decision. A `census.json` is not compared: it records no archive key, and
+  its scan 7 runs before the disposition over every namespace, so its totals
+  can differ from the loaded documents' for a correct load.
+- The anomaly reconciliation compares the register with the census's money
+  rules (`moneyRulesScan` in `scripts/migration/lib/money-rules.mjs`), run
+  through the census engine over the disposed archive documents the load
+  wrote. It does not compare the plan's `not_exact_at_scale`, which also
+  counts numeric strings. It compares the residue buckets, which count
+  doubles only, plus NaN and the infinities, per (collection, path,
+  residue_class). The check is exact where the census and `toPg` read every
+  currency at one scale. Where they read some rows at two scales, each class
+  may differ by at most those rows' count, `currency_unjudged`. Paths kept
+  only in ejson are reported as `untyped`. The founder decisions on #3022 of
+  2026-10-04 set these rules, and plan erratum 11 records them. The verify
+  report says `oracle: "census-evaluator"`. A `census.json` is not compared
+  here either: that waits until it records an archive identity, in the
+  census slice (#3029).
 
 ## Image and Railway
 

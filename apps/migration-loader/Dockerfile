@@ -123,9 +123,14 @@ COPY packages/db/ddl ./packages/db/ddl
 COPY docs/migration/disposition-register.json ./docs/migration/disposition-register.json
 COPY docs/migration/ledger ./docs/migration/ledger
 COPY scripts/migration/lib/archive-age.mjs ./scripts/migration/lib/archive-age.mjs
-# The verify's I6 count runs the census evaluator (uniqueness.mjs) and its
-# imports, copied one file each.
+# The verify's I6 count, its orphans check and its anomaly reconciliation
+# run the census evaluators (uniqueness.mjs, references.mjs, money-rules.mjs)
+# and their imports, copied one file each; money-rules.mjs reads the money
+# field inventory from apps/api/scripts.
 COPY scripts/migration/lib/uniqueness.mjs ./scripts/migration/lib/uniqueness.mjs
+COPY scripts/migration/lib/references.mjs ./scripts/migration/lib/references.mjs
+COPY scripts/migration/lib/money-rules.mjs ./scripts/migration/lib/money-rules.mjs
+COPY apps/api/scripts/money-field-inventory.ts ./apps/api/scripts/money-field-inventory.ts
 COPY scripts/migration/lib/engine.mjs ./scripts/migration/lib/engine.mjs
 COPY scripts/migration/lib/hmac-ids.mjs ./scripts/migration/lib/hmac-ids.mjs
 COPY scripts/migration/lib/walker.mjs ./scripts/migration/lib/walker.mjs
