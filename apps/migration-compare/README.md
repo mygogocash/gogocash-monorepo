@@ -150,6 +150,41 @@ whatever its payload bits, so under the default options a NaN whose payload
 changed is the only row v1 calls equal while its bytes differ; only a writer
 that re-encodes documents produces one, and the raw zone must never do so.
 
+### Disposition register
+
+A bridge that applies the disposition register writes
+`applyDisposition(post-image)` into raw.docs, so the compare must dispose its
+truth the same way or every registered field is an unplanned diff and I2
+cannot hold. `--register <file>` (the register export, in the shape of
+`docs/migration/disposition-register.json`) turns it on
+(`src/disposition.ts`): every archive document, dumped or from the window,
+becomes `applyDisposition(raw, register, { collection, hmacKey })`, where
+`collection` is the namespace after its first dot, exactly as the bridge's
+`transform-registry` calls it. The report then says `disposition: applied`
+and the outcome records `disposition_register_sha256`, the sha256 of the
+register file's bytes (null without `--register`).
+
+It is opt-in, with no default path, like the bridge CLI today. Both sides
+must use the same register file and the same key; configured differently,
+every document the register changes is a diff, so the night is FAIL (or
+crashes) instead of passing. Checked before any connection, each refusal
+exits 2 naming a flag or variable and a code:
+
+- `--register-status signed` (the default) refuses a register with any row
+  still `proposed` (`register-not-signed`); `any` is for synthetic runs.
+- A register with an `hmac` row needs `COMPARE_HMAC_KEY_FILE`
+  (`hmac-key-required`): a regular file, opened without following a link,
+  of mode 0600 (`hmac-key-mode`), holding at least 64 hex characters
+  (`hmac-key-invalid`). The key, its text and its path are never printed.
+- `--register-status` or `COMPARE_HMAC_KEY_FILE` without `--register` is
+  refused, so a half-configured register never compares undisposed truth.
+
+A document the register cannot dispose (a `purge-before-migrate` field
+present, or a field a sensitive pattern tags with no row) crashes the night
+(exit 70, `crash: DispositionError <code>` or
+`crash: UnregisteredFieldError unregistered-field`): the bridge halts on the
+same document, so nothing is recorded and the dead-man is not pinged.
+
 ### Dead-man and fallback
 
 The outcome is recorded first; the dead-man (`COMPARE_DEADMAN_URL`, https
@@ -201,6 +236,7 @@ passed on a command line. A missing variable is reported by name only.
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `COMPARE_PG_URL`                 | Required. The Postgres connection string the compare reads (sessions are read-only by default). It must set `sslmode=verify-full` exactly once, written as is, and its only query parameters may be `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, each written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused because it turns off certificate checks. Any refusal exits 2 before any connection, value not echoed (`src/sql/pg-url.ts`). |
 | `COMPARE_CANARY_PUBLIC_KEY_FILE` | Required. An Ed25519 public key (SPKI PEM) that verifies the canary manifest's signature.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `COMPARE_HMAC_KEY_FILE`          | With a `--register` that has an `hmac` row, required: the file holding the register's HMAC key, the same key the bridge uses. A regular file of mode 0600, opened without following a link, holding at least 64 hex characters (surrounding whitespace ignored). Where the file lives is the key-custody decision (C4). Set without `--register`, it is refused. Never printed, nor is its path.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `COMPARE_DEADMAN_URL`            | Optional, https only. Pinged only after a recorded COUNTING or FAIL; unset logs `deadman not configured`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `COMPARE_FALLBACK_RECHECK`       | `1` asks for the plan §7.4 production recheck; unset, empty or `0` is off. Enabled is refused (not built).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `COMPARE_FALLBACK_LEDGER_ENTRY`  | The `YYYY-MM-DD-kebab-case` ledger entry the fallback flag requires.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -220,25 +256,29 @@ node apps/migration-compare/bin/migration-compare.ts night \
   --archive <file.gz> --archive-key mongo/<env>-<YYYY-MM-DD>T<HHMMSS>Z.archive.gz \
   --sha256-file <file> --manifest <manifest.json> --signature <manifest.sig> \
   --out <outcome.json> --provider local --snapshot <pg_export_snapshot id> \
-  --database <the bridge's database>
+  --database <the bridge's database> \
+  [--register <disposition-register.json> [--register-status signed|any]]
 unset COMPARE_PG_URL
 ```
 
 `--provider planetscale` is refused (exit 4, `provider-unverified`), and any
-`--*url*` flag or URL-shaped argument is refused without echo (exit 2). The
-outcome (`migration-compare-night/v1`: the verdict and its counts, the
-report, the expected seq and the target time) is written to `--out` through a
-synced temporary file and printed on stdout. Exit codes:
+`--*url*` flag or URL-shaped argument is refused without echo (exit 2).
+`--register` and `--register-status` apply the disposition register (see
+[Disposition register](#disposition-register); with a register that has an
+`hmac` row, also export `COMPARE_HMAC_KEY_FILE`). The outcome
+(`migration-compare-night/v1`: the verdict and its counts, the report, the
+expected seq, the target time and `disposition_register_sha256`) is written
+to `--out` through a synced temporary file and printed on stdout. Exit codes:
 
-| Code | Meaning                                                                                                                                                                                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | COUNTING: the diff set equals the canary manifest exactly; the night counts toward the exit.                                                                                                                                                            |
-| 1    | FAIL: a diff that no canary explains, a truncated diff list, or a raw.docs row that is v1-equal to the truth but not byte-exact.                                                                                                                        |
-| 2    | Usage or configuration error, including a `COMPARE_PG_URL` the verify-full guard refuses (see `COMPARE_PG_URL` above) or `NODE_TLS_REJECT_UNAUTHORIZED=0`, refused before any connection.                                                               |
-| 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                        |
-| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`. |
-| 70   | Crash: an unexpected error; only its name and code are printed. Nothing is recorded and the dead-man is not pinged.                                                                                                                                     |
-| 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                     |
+| Code | Meaning                                                                                                                                                                                                                                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | COUNTING: the diff set equals the canary manifest exactly; the night counts toward the exit.                                                                                                                                                               |
+| 1    | FAIL: a diff that no canary explains, a truncated diff list, or a raw.docs row that is v1-equal to the truth but not byte-exact.                                                                                                                           |
+| 2    | Usage or configuration error, including a `COMPARE_PG_URL` the verify-full guard refuses (see `COMPARE_PG_URL` above), `NODE_TLS_REJECT_UNAUTHORIZED=0`, or a disposition register or HMAC key file the compare cannot use, refused before any connection. |
+| 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                           |
+| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`.    |
+| 70   | Crash: an unexpected error, including a document the disposition register cannot dispose; only its name and code are printed. Nothing is recorded and the dead-man is not pinged.                                                                          |
+| 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                        |
 
 ## Value-free output (plan §14.1)
 
@@ -290,5 +330,7 @@ checklist confirm the real API.
 - Reading typed rows back from the D1 tables (blocked by #3026); the CLI
   reports `typed: not-checked`, and the typed check runs only through the
   `TypedRowsReader` interface in tests.
-- Applying the disposition register before the compare (the key custody is
-  a decision); the CLI reports `disposition: none`.
+- Deploy-time disposition: the C4 key custody (where the HMAC key file
+  lives) and the bridge's matching register wiring (#3020, B-1). The CLI
+  applies a register only with `--register`; all rows of the committed
+  register are `proposed` today, so the default `signed` mode refuses it.
