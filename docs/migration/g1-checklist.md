@@ -31,7 +31,8 @@ The notice wording is in the
 ## 0. Preconditions
 
 - [ ] Counsel is engaged and named in [plan §2.0](./zero-loss-plan.md#20-executors)
-      (#3034), and counsel brief questions 3, 4, 5 and 6 have answers.
+      (#3034), and counsel brief questions 3, 4, 5, 6 and 7 have answers.
+      Question 7 settles addendum placeholder P12, which step 6 needs.
 - [ ] The intended provisioning and billing route is recorded
       ([A1.7](./approved-program.md#a17-open-decision-g3)): Cloudflare-billed
       or a direct PlanetScale account. A1.7 decides the route at G3, but G1
@@ -98,6 +99,11 @@ than guess.
       as region codes. The G7 ledger template proposed in #3146 records the
       same value as `runner_region`; record it once and cite it in both
       entries.
+- [ ] Record whether Depot's terms or DPA say that each job's machine and
+      disk are destroyed when the job ends, and for how long Depot keeps them
+      if not. Together with the drill removing its data volume
+      (`docker rm -f -v`, [data inventory note 5](./data-inventory.md#notes)),
+      this fills placeholder P13.
 - [ ] Note in the assessment that the weekly restore drill already restores
       production archives on Depot under the standing exception
       [D-0](./zero-loss-plan.md#d-0). G1 is the step that names Depot in the
@@ -125,17 +131,24 @@ is UNVERIFIED, so write `unreported` if it shows none.
       brief question 7 needs it.
 - [ ] Do not create tokens or apply the lifecycle and lock rules here: step 5
       of the pg-backup runbook's founder steps does that after G2 and G3.
+- [ ] Record who can read each backup bucket, from the members of each
+      Cloudflare account and its R2 tokens, as roles (for example "founder",
+      "backup job", "restore drill"), never a person's name or address. It
+      fills placeholder P15.
 - [ ] Names go to the private risk register only.
 
 ## 6. Notice wording and windows
 
 - [ ] Counsel settles the
       [addendum](../legal/thai-alignment/drafts/privacy-notice-migration-processors-addendum.bilingual.md)
-      in English and Thai, and every placeholder it lists (P1 to P12) is
+      in English and Thai, and every placeholder it lists (P1 to P15) is
       filled or removed.
-- [ ] Each window the revision states is in force on the day it takes
-      effect, or the revision states the window that does apply. The
-      addendum's window cross-check lists which windows are configured today.
+- [ ] Each window and each mechanism the revision states is in force on the
+      day it takes effect. Otherwise the revision states the window that does
+      apply, or drops the sentence. The mechanisms include the Depot teardown
+      (P13), the restore replay and the deletion records (P14), and who can
+      read the copies (P15); none is in force today. The addendum's window
+      cross-check lists what is configured today.
       In particular the 30-day MongoDB backup window needs
       `BACKUP_RETENTION_DAYS=30` (decision 5, after the G0-a verdict), and the
       Railway native backups need a recorded retention
@@ -156,9 +169,13 @@ G1 asks that ops alerts and tickets stay value-free.
       bucket name, hostname, account id or connection string.
 - [ ] The step summaries of the Depot restore drill and the capture probes hold
       only names, counts, digests and run ids.
-- [ ] `npm run check:links` passes on main. It covers `docs/migration` only, so
-      also read the open migration issues (#3009 and its sub-issues) for a
-      hostname, bucket name, account id, connection string or person.
+- [ ] `npm run check:links` passes on main. Its redaction rules cover only
+      `zero-loss-plan.md`, `approved-program.md`, `data-inventory.md` and
+      `d4p-preview-checklist.md`. Every other `docs/migration` page gets link,
+      anchor and vendor CLI checks only, and the drafts under `docs/legal` get
+      a link check that ignores anchors. Read those pages and the open
+      migration issues (#3009 and its sub-issues) by hand for a hostname,
+      bucket name, account id, connection string or person.
 - [ ] Record the date and PASS or FAIL in the ledger body, never a finding's
       text. A finding is removed first and treated under the leak warning.
 
