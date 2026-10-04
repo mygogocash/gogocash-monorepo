@@ -216,8 +216,11 @@ export function planCanaries(input: CanaryPlanInput): CanaryPlan {
   const keyNight = nightOfArchiveKey(archiveKey);
   if (keyNight === null) throw new CanaryPlanError("archive-key-invalid");
   if (keyNight !== night) throw new CanaryPlanError("night-mismatch");
-  if (!Number.isSafeInteger(createdAtMs)) throw new CanaryPlanError("created-at-invalid");
-  const createdAt = new Date(createdAtMs).toISOString();
+  const created = new Date(createdAtMs);
+  if (!Number.isSafeInteger(createdAtMs) || Number.isNaN(created.getTime())) {
+    throw new CanaryPlanError("created-at-invalid");
+  }
+  const createdAt = created.toISOString();
   const manifestBytes = new TextEncoder().encode(
     `${JSON.stringify({
       format: MANIFEST_FORMAT,
