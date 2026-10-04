@@ -25,6 +25,21 @@
 // enabled fallback flag is refused because the production recheck is not
 // built. Output is value-free: the outcome JSON (names, counts, seq numbers),
 // error codes and error names.
+//
+// The canary manifest's tooling (K10, src/canary/plan.ts and sign.ts), none of
+// which connects to anything:
+//
+//   migration-compare canary plan --night <YYYY-MM-DD> --database <name>
+//     --seed <hex> --out <plan.json> [--count <n>]
+//     [--archive-key <key> --manifest-out <manifest.json>]
+//   migration-compare canary sign --manifest <file> --signature-out <file>
+//   migration-compare canary verify --manifest <file> --signature <file>
+//     --archive-key <key> --database <name>
+//
+// sign reads the Ed25519 private key from the file COMPARE_CANARY_SIGNING_KEY_FILE
+// names (regular, mode 0600, no link), and verify the public key from
+// COMPARE_CANARY_PUBLIC_KEY_FILE, as the night does. Neither key, nor its path,
+// is ever printed.
 
 import { randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
@@ -39,6 +54,13 @@ import {
   nightOfArchiveKey,
   type ManifestVerifier,
 } from "./canary/manifest.ts";
+import { CanaryPlanError, planCanaries, seedOfHex } from "./canary/plan.ts";
+import {
+  CanarySignError,
+  checkBeforeSigning,
+  readSigningKey,
+  signatureFileOf,
+} from "./canary/sign.ts";
 import { isUserDatabase } from "./compare/database.ts";
 import { runCompare } from "./compare/run-compare.ts";
 import { sqlTargetReader } from "./compare/target.ts";
@@ -130,9 +152,30 @@ const USAGE =
   "--database <name> [--register <file> [--register-status signed|any]] " +
   "[--evidence-out <file.json> --environment preview|production]";
 
-/** The flag values; every error names a flag or a rule, never a value. */
-function parseArgs(argv: readonly string[]): Map<Flag, string> {
-  // Before anything else, so no later message can quote one.
+const CANARY_USAGE =
+  "usage: migration-compare canary plan --night <YYYY-MM-DD> --database <name> --seed <hex> " +
+  "--out <plan.json> [--count <n>] [--archive-key <key> --manifest-out <manifest.json>] | " +
+  "canary sign --manifest <file> --signature-out <file> | " +
+  "canary verify --manifest <file> --signature <file> --archive-key <key> --database <name>";
+
+/** Each canary command's flags, then which of them are optional. */
+const CANARY_COMMANDS = {
+  plan: {
+    flags: ["--night", "--database", "--seed", "--out", "--count", "--archive-key", "--manifest-out"],
+    optional: ["--count", "--archive-key", "--manifest-out"],
+  },
+  sign: { flags: ["--manifest", "--signature-out"], optional: [] },
+  verify: { flags: ["--manifest", "--signature", "--archive-key", "--database"], optional: [] },
+} as const satisfies Record<string, { flags: readonly string[]; optional: readonly string[] }>;
+type CanaryCommand = keyof typeof CANARY_COMMANDS;
+/** Canaries planted per night without --count: one of each mode. */
+const DEFAULT_CANARY_COUNT = 3;
+
+/**
+ * Refuses a --*url* flag or a URL-shaped argument. Run before anything else,
+ * so no later message can quote one.
+ */
+function refuseUrlArguments(argv: readonly string[]): void {
   for (const arg of argv) {
     const name = arg.startsWith("--") ? arg.split("=", 1)[0]!.toLowerCase() : "";
     if (name.includes("url") || URL_SHAPED.test(arg)) {
@@ -141,25 +184,38 @@ function parseArgs(argv: readonly string[]): Map<Flag, string> {
       );
     }
   }
-  if (argv[0] !== "night") throw new UsageError(USAGE);
-  const values = new Map<Flag, string>();
-  for (let at = 1; at < argv.length; at += 2) {
-    const flag = argv[at]!;
-    const value = argv[at + 1];
-    if (!(FLAGS as readonly string[]).includes(flag)) {
+}
+
+/** `--flag value` pairs; every error names a flag or a rule, never a value. */
+function parseFlagValues<F extends string>(
+  args: readonly string[],
+  flags: readonly F[],
+  optional: ReadonlySet<F>,
+): Map<F, string> {
+  const values = new Map<F, string>();
+  for (let at = 0; at < args.length; at += 2) {
+    const flag = args[at]!;
+    const value = args[at + 1];
+    if (!(flags as readonly string[]).includes(flag)) {
       throw new UsageError("unknown flag or argument (not echoed)");
     }
-    if (values.has(flag as Flag)) throw new UsageError(`${flag} given twice`);
+    if (values.has(flag as F)) throw new UsageError(`${flag} given twice`);
     if (value === undefined || value === "" || value.startsWith("--")) {
       throw new UsageError(`${flag} needs a value`);
     }
-    values.set(flag as Flag, value);
+    values.set(flag as F, value);
   }
-  for (const flag of FLAGS) {
-    if (OPTIONAL_FLAGS.has(flag)) continue;
+  for (const flag of flags) {
+    if (optional.has(flag)) continue;
     if (!values.has(flag)) throw new UsageError(`${flag} is required`);
   }
   return values;
+}
+
+/** The night's flag values; every error names a flag or a rule, never a value. */
+function parseArgs(argv: readonly string[]): Map<Flag, string> {
+  if (argv[0] !== "night") throw new UsageError(USAGE);
+  return parseFlagValues(argv.slice(1), FLAGS, OPTIONAL_FLAGS);
 }
 
 function readText(path: string): string | null {
@@ -290,12 +346,12 @@ function evidenceTargetOf(
   return { path, environment, runId };
 }
 
-/** Writes `text` to `path` through a synced temporary file and a rename. */
-async function writeDurably(path: string, text: string): Promise<void> {
+/** Writes exactly `bytes` to `path` through a synced temporary file and a rename. */
+async function writeBytesDurably(path: string, bytes: Uint8Array | string): Promise<void> {
   const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   const handle = await open(temporary, "wx", 0o600);
   try {
-    await handle.writeFile(`${text}\n`);
+    await handle.writeFile(bytes);
     await handle.sync();
   } finally {
     await handle.close();
@@ -305,6 +361,180 @@ async function writeDurably(path: string, text: string): Promise<void> {
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
+  }
+}
+
+/** Writes `text` and a newline to `path` through a synced temporary file and a rename. */
+async function writeDurably(path: string, text: string): Promise<void> {
+  await writeBytesDurably(path, `${text}\n`);
+}
+
+/**
+ * The canary manifest verifier from COMPARE_CANARY_PUBLIC_KEY_FILE, or a
+ * usage message naming the variable only.
+ */
+function verifierFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): ManifestVerifier | { readonly refused: string } {
+  const keyFile = env.COMPARE_CANARY_PUBLIC_KEY_FILE;
+  if (keyFile === undefined || keyFile === "") {
+    return { refused: "COMPARE_CANARY_PUBLIC_KEY_FILE is not set" };
+  }
+  const pem = readText(keyFile);
+  if (pem === null) return { refused: "COMPARE_CANARY_PUBLIC_KEY_FILE cannot be read" };
+  try {
+    return ed25519Verifier(pem);
+  } catch {
+    return { refused: "COMPARE_CANARY_PUBLIC_KEY_FILE is not an Ed25519 public key" };
+  }
+}
+
+function readBytes(path: string): Uint8Array | null {
+  try {
+    return new Uint8Array(readFileSync(path));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One canary command (K10): plan, sign or verify. Exit 0 when done, 1 when
+ * verify finds the manifest invalid, 2 for a usage or configuration error
+ * (nothing written), 70 for a crash. Output names counts, codes, flags and
+ * variables, never a path, a seed or key material.
+ */
+async function canaryMain(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  io: Io,
+): Promise<number> {
+  const usage = (message: string) => {
+    io.stderr(`migration-compare: ${message}`);
+    return EXIT.USAGE;
+  };
+  const command = argv[0];
+  if (command === undefined || !Object.hasOwn(CANARY_COMMANDS, command)) return usage(CANARY_USAGE);
+  const spec = CANARY_COMMANDS[command as CanaryCommand];
+  let values: Map<string, string>;
+  try {
+    values = parseFlagValues<string>(argv.slice(1), spec.flags, new Set<string>(spec.optional));
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    return usage(error.message);
+  }
+  try {
+    if (command === "plan") return await canaryPlan(values, io, usage);
+    if (command === "sign") return await canarySign(values, env, io, usage);
+    return canaryVerify(values, env, io, usage);
+  } catch (error) {
+    io.stderr(`migration-compare: ${crashLine(error)}`);
+    return EXIT.CRASH;
+  }
+}
+
+type Usage = (message: string) => number;
+
+async function canaryPlan(values: ReadonlyMap<string, string>, io: Io, usage: Usage): Promise<number> {
+  const out = values.get("--out")!;
+  const seed = seedOfHex(values.get("--seed")!);
+  if (seed === null) return usage("--seed must be 32 to 128 lowercase hex digits (not echoed)");
+  const countText = values.get("--count") ?? String(DEFAULT_CANARY_COUNT);
+  if (!/^[0-9]{1,7}$/.test(countText)) return usage("--count must be a whole number (not echoed)");
+  const archiveKey = values.get("--archive-key");
+  const manifestOut = values.get("--manifest-out");
+  if ((archiveKey === undefined) !== (manifestOut === undefined)) {
+    return usage("--archive-key and --manifest-out go together");
+  }
+  if (manifestOut !== undefined && resolve(manifestOut) === resolve(out)) {
+    return usage("--manifest-out must differ from --out");
+  }
+  let plan: ReturnType<typeof planCanaries>;
+  try {
+    plan = planCanaries({
+      night: values.get("--night")!,
+      database: values.get("--database")!,
+      seed,
+      count: Number(countText),
+      ...(archiveKey === undefined ? {} : { manifest: { archiveKey, createdAtMs: Date.now() } }),
+    });
+  } catch (error) {
+    if (!(error instanceof CanaryPlanError)) throw error;
+    return usage(`canary plan refused: ${error.code}`);
+  }
+  await writeBytesDurably(out, plan.planText);
+  if (manifestOut !== undefined && plan.manifestBytes !== null) {
+    await writeBytesDurably(manifestOut, plan.manifestBytes);
+  }
+  io.stderr(
+    `migration-compare: canary plan: ${plan.canaries.length} canaries in ${plan.ns}` +
+      (plan.manifestBytes === null ? ", no manifest (no --archive-key)" : ", manifest written"),
+  );
+  return 0;
+}
+
+async function canarySign(
+  values: ReadonlyMap<string, string>,
+  env: Readonly<Record<string, string | undefined>>,
+  io: Io,
+  usage: Usage,
+): Promise<number> {
+  const keyFile = env.COMPARE_CANARY_SIGNING_KEY_FILE;
+  if (keyFile === undefined || keyFile === "") return usage("COMPARE_CANARY_SIGNING_KEY_FILE is not set");
+  const manifestPath = values.get("--manifest")!;
+  const out = values.get("--signature-out")!;
+  if (resolve(out) === resolve(manifestPath)) return usage("--signature-out must differ from --manifest");
+  const bytes = readBytes(manifestPath);
+  if (bytes === null) return usage("--manifest cannot be read");
+  let entries: number;
+  try {
+    entries = checkBeforeSigning(bytes).entries.length;
+  } catch (error) {
+    if (!(error instanceof ManifestError)) throw error;
+    return usage(`--manifest: manifest-invalid ${error.code}`);
+  }
+  // The key is read last, so it is in memory only for the signing itself.
+  let signature: Uint8Array;
+  try {
+    signature = signatureFileOf(bytes, readSigningKey(keyFile));
+  } catch (error) {
+    if (!(error instanceof CanarySignError)) throw error;
+    return usage(`COMPARE_CANARY_SIGNING_KEY_FILE: ${error.code}`);
+  }
+  await writeBytesDurably(out, signature);
+  io.stderr(`migration-compare: canary manifest signed: ${entries} entries`);
+  return 0;
+}
+
+function canaryVerify(
+  values: ReadonlyMap<string, string>,
+  env: Readonly<Record<string, string | undefined>>,
+  io: Io,
+  usage: Usage,
+): number {
+  const archiveKey = values.get("--archive-key")!;
+  const night = nightOfArchiveKey(archiveKey);
+  if (night === null) return usage("--archive-key is not a nightly archive key (not echoed)");
+  const database = values.get("--database")!;
+  if (!isUserDatabase(database)) return usage("--database is not a user database name (not echoed)");
+  const verifier = verifierFromEnv(env);
+  if ("refused" in verifier) return usage(verifier.refused);
+  const bytes = readBytes(values.get("--manifest")!);
+  if (bytes === null) return usage("--manifest cannot be read");
+  const signature = readBytes(values.get("--signature")!);
+  if (signature === null) return usage("--signature cannot be read");
+  try {
+    const manifest = loadCanaryManifest(bytes, signature, verifier, {
+      night,
+      archiveKey,
+      runStartedAtMs: Date.now(),
+      database,
+    });
+    io.stderr(`migration-compare: canary verify PASS: ${manifest.entries.length} entries`);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof ManifestError)) throw error;
+    io.stderr(`migration-compare: manifest invalid: ${error.code}`);
+    return EXIT.FAIL;
   }
 }
 
@@ -320,6 +550,14 @@ export async function main(
   io: Io = processIo,
   { connect = connectPg }: { readonly connect?: (connectionString: string) => Promise<PgConnection> } = {},
 ): Promise<number> {
+  try {
+    refuseUrlArguments(argv);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    io.stderr(`migration-compare: ${error.message}`);
+    return EXIT.USAGE;
+  }
+  if (argv[0] === "canary") return canaryMain(argv.slice(1), env, io);
   let values: Map<Flag, string>;
   try {
     values = parseArgs(argv);
@@ -378,18 +616,9 @@ export async function main(
     return usage(error.message);
   }
 
-  const keyFile = env.COMPARE_CANARY_PUBLIC_KEY_FILE;
-  if (keyFile === undefined || keyFile === "") {
-    return usage("COMPARE_CANARY_PUBLIC_KEY_FILE is not set");
-  }
-  const pem = readText(keyFile);
-  if (pem === null) return usage("COMPARE_CANARY_PUBLIC_KEY_FILE cannot be read");
-  let verifier: ManifestVerifier;
-  try {
-    verifier = ed25519Verifier(pem);
-  } catch {
-    return usage("COMPARE_CANARY_PUBLIC_KEY_FILE is not an Ed25519 public key");
-  }
+  const canaryVerifier = verifierFromEnv(env);
+  if ("refused" in canaryVerifier) return usage(canaryVerifier.refused);
+  const verifier: ManifestVerifier = canaryVerifier;
 
   const deadmanUrl = env.COMPARE_DEADMAN_URL;
   if (deadmanUrl !== undefined && deadmanUrl !== "") {
