@@ -1,8 +1,8 @@
 # D0 census runbook (#3029)
 
 The D0 census reads one mongodump archive and reports its namespaces, shapes,
-edge cases, ids, dates, money rules and writer map, then emits one live data
-contract per namespace ([zero-loss plan §3](./zero-loss-plan.md#3-stage-d0-census-and-data-contracts-counts-and-shapes-only--2--3-ew)).
+edge cases, ids, dates, money rules, indexes and writer map, then emits one
+live data contract per namespace ([zero-loss plan §3](./zero-loss-plan.md#3-stage-d0-census-and-data-contracts-counts-and-shapes-only--2--3-ew)).
 Its outputs hold only namespaces, normalised paths, BSON type names, counts
 and HMAC ids under a per-run key that is never written anywhere
 ([§14.1](./zero-loss-plan.md#141-output-contract)).
@@ -23,6 +23,7 @@ and [decision 1](./zero-loss-plan.md#decision-1) (#3036) ledger entries exist
 | 4 Ids, 5 Dates             | `lib/id-date-census.mjs`                   | `ids` and `dates` sections         |
 | 6 Uniqueness, 7 References | `lib/uniqueness.mjs`, `lib/references.mjs` | their own sections                 |
 | 8 Money                    | `lib/money-rules.mjs`                      | `money` section                    |
+| 8 Indexes                  | `lib/index-reconcile.mjs`                  | `indexes` section                  |
 | 10 Writer map              | `lib/writer-map.mjs`                       | `writer_map` section               |
 | Contracts                  | `lib/contracts.mjs`                        | `contracts/<db>.<collection>.json` |
 
@@ -38,8 +39,9 @@ collisions across documents under each final parent path:
 `level_truncation_collisions` and `level_names_unchecked`.
 
 Scan 9 (sizes) and the mongod-side counts (`validate`, `dbHash`, hinted
-indexed counts, and the index half of scan 8) need the restored mongod and
-come in a later slice.
+indexed counts, and a `listIndexes` cross-check of the index half of scan 8,
+which reads the archive's metadata) need the restored mongod and come in a
+later slice.
 
 ### Money rules (scan 8)
 
@@ -61,6 +63,56 @@ value scale of each finite value, and per-currency rows for by-field scales.
 A missing or unrecognised currency, and every finite Decimal128, is counted
 in `scale_unchecked` instead of being judged against a guessed scale. The
 module header in `lib/money-rules.mjs` defines every counter.
+
+### Indexes (scan 8)
+
+The index half of scan 8 reads each namespace's live indexes from the
+archive's namespace metadata and joins them with the indexes its code
+contract declares (matched by collection name, in any database). The `_id_`
+index is left out on both sides. Each index gets one status:
+
+- `match`: a live index with the code index's name and definition;
+- `definition-mismatch`: the code index's name, another definition. The row
+  lists the names of the differing options (`key`, `unique`, `sparse`,
+  `partialFilterExpression`, `expireAfterSeconds`, `collation`, `weights`,
+  `default_language`, `language_override`), never their values;
+- `name-mismatch`: the code index's definition under another name, reported
+  by the code name;
+- `code-only` and `live-only`: no counterpart.
+
+A definition compares the key (field order and direction), unique, sparse,
+the partial filter (numbers by value, key order ignored, a `$type` operand by
+its sorted type names), the TTL, the collation (on the fields code sets, the
+rest against ICU's root defaults, which are the `en` ones; the simple locale
+is no collation) and the text options. A locale whose own defaults differ,
+such as `th` (alternate `shifted`), and a semantic equal spelled differently,
+such as a redundant `$exists: true` beside `$type`, report a
+`definition-mismatch` even when Mongo would treat both sides the same. That
+fails safe: the code index keeps `source: "code"`.
+
+Rows stay value-free. Code index names are code. A live-only row prints its
+normalised name and key paths, its option names, a TTL that is a count, and
+its partial filter only when every term is a `$type` or `$exists` test. A
+live-only index that a contract cannot hold that way is `withheld`, with the
+reason: `name` or `field` (normalised to a token), `key` (a key kind a
+contract cannot hold value-free: `text`, whose weights and language options
+have no contract field, or `2d` and `geoHaystack`), `partial_filter` (a
+literal or another operator), `collation` (its locale is a literal) or `ttl`
+(not a count). Each namespace also lists `enforced`: the paths with a
+single-field live unique or TTL index that has no partial filter, since a
+partial one guards only the documents its filter selects. A namespace with
+no prelude entry, or with an entry that lists no index at all (not even
+`_id_`, which the archive reader cannot tell from absent index metadata), is
+reported as `metadata: missing`. The section counts statuses and withheld
+indexes. Mismatches are reported, not blocking: scan 6 re-checks every live
+and code unique over the documents.
+
+A withheld index is in no contract, so it is not in the D1 DDL either, and
+`deferred-constraints.md` does not list it. Before D1 is reviewed, check every
+withheld `live-only` row whose `options` include `unique` or `ttl`: Mongo
+enforces it, and the DDL alone will not show it. In the synthetic fixture,
+`withdraws` `tx_hash_1` (a case-insensitive partial unique) is such a row,
+and its code counterpart `uniq_withdraw_tx_hash_ci` is `code-only`.
 
 ### Writer map (scan 10)
 
@@ -90,16 +142,28 @@ contracts, and validates each with `validateContract` from `@gogocash/db`:
 - observed paths carry `observed_types` and presence counts from the key
   census; declared paths the census never saw stay, with `source: "code"`,
   `observed_types: {}` and `presence: null`;
-- code refs, options, indexes, declared types, money scales and constraints
-  come from the code contract. Indexes keep `source: "code"` until the index
-  half of scan 8 reads the live ones;
+- code refs, options, declared types, money scales and constraints come from
+  the code contract;
+- indexes come from the `indexes` section, sorted by name. A code index the
+  archive holds (`match`, or `name-mismatch` under code's name) carries the
+  run's `source`; a `code-only` or `definition-mismatch` one keeps
+  `source: "code"` and its code definition, so a live option that differs
+  from code never enters a contract. Each live-only index that was not
+  withheld is rebuilt from its row, with the run's `source` and
+  `autoIndex_effective: false`. From a `--source live` run, `generate-ddl`
+  therefore creates a live-confirmed unique instead of deferring it as
+  `[unique-not-live]`;
 - every disposition is `unknown`: D0 decides them.
 
 `mongo_enforced` is filled only where the census knows it. Without a
 validator, Mongo enforces none of `required`, `enum`, `min`, `max` and
 `match`, so they are `no`. With a validator they are `unknown`, which the
 schema refuses for a live contract, so a live run fails closed until someone
-evaluates the validator.
+evaluates the validator. A `unique` or `ttl` constraint is `yes` when its
+path has a single-field live unique or TTL index without a partial filter
+(`enforced`) and `no` otherwise, so a partial live unique gives `no`. For a
+namespace whose index metadata is missing it is `unknown`, so a live run
+fails closed there too.
 
 ## Run it on the synthetic fixture
 

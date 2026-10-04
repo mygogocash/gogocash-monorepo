@@ -3,9 +3,22 @@
 // code contracts, and validated with @gogocash/db's validateContract. Types
 // and presence counts come from the census; every disposition is left
 // `unknown` for D0 to decide; mongo_enforced is filled only where the census
-// knows it.
+// knows it. Indexes are the census's index section joined with the code
+// indexes: the archive's own carry the run's source.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { validateContract } from "../../../packages/db/src/validate-contract.ts";
@@ -18,12 +31,14 @@ import {
 import { SCANS, censusFromArchive } from "../census.mjs";
 import { ContractEmitError, emitContracts } from "../lib/contracts.mjs";
 import { createCensus } from "../lib/engine.mjs";
+import { createIndexScan } from "../lib/index-reconcile.mjs";
 import { keyCensusScan } from "../lib/key-census.mjs";
 import { namespacesScan } from "../lib/namespaces.mjs";
 import { pointerOf } from "../lib/walker.mjs";
 import {
   CANARIES,
   FIXTURE_DB,
+  INDEX_CANARIES,
   fixtureArchive,
 } from "./fixtures/synthetic-archive-writer.mjs";
 
@@ -119,11 +134,10 @@ test("observed types and presence counts are the key census's, path by path", ()
   assert.deepEqual(undeclared.constraints, []);
 });
 
-test("a code-known collection keeps its code refs, options, indexes and declared facts", () => {
+test("a code-known collection keeps its code refs, options and declared facts", () => {
   const users = contractOf(`${FIXTURE_DB}.users`);
   assert.deepEqual(users.code_refs, code.users.code_refs);
   assert.deepEqual(users.options, code.users.options);
-  assert.deepEqual(users.indexes, code.users.indexes);
   assert.equal(users.contract_version, code.users.contract_version);
   assert.equal(users.transform_version, code.users.transform_version);
   const email = pathOf(users, "/email");
@@ -142,6 +156,329 @@ test("a code-known collection keeps its code refs, options, indexes and declared
   assert.equal(amount.type_tag, declared.type_tag);
   assert.equal(amount.fidelity, declared.fidelity);
   assert.deepEqual(amount.observed_types, { double: 2, int: 1 });
+});
+
+const indexOf = (contract, name) =>
+  contract.indexes.find((index) => index.name === name);
+
+test("a code index confirmed live, by name or by definition, takes the run's source; the rest of code stays code", () => {
+  for (const collection of ["users", "withdraws", "usermycashbacks"]) {
+    const contract = contractOf(`${FIXTURE_DB}.${collection}`);
+    for (const declared of code[collection].indexes) {
+      const emitted = indexOf(contract, declared.name);
+      assert.ok(emitted, `${collection} lost ${declared.name}`);
+      const { source: _live, ...definition } = emitted;
+      const { source: _code, ...expected } = declared;
+      assert.deepEqual(definition, expected, `${collection} ${declared.name}`);
+    }
+  }
+  const sourceOf = (collection, name, list = live) =>
+    indexOf(contractOf(`${FIXTURE_DB}.${collection}`, list), name).source;
+  // Identical live: a match.
+  assert.equal(sourceOf("users", "uniq_user_referral_code"), "live");
+  // The same definition live as status_created_desc: code's name is kept.
+  assert.equal(sourceOf("withdraws", "status_1_createdAt_-1"), "live");
+  // Its name live with another filter: not confirmed, and the live filter
+  // never enters the contract.
+  assert.equal(sourceOf("withdraws", "withdraw_mode_1_status_1"), "code");
+  // Code-only.
+  assert.equal(sourceOf("users", "id_firebase_1"), "code");
+  assert.equal(sourceOf("withdraws", "uniq_withdraw_tx_hash_ci"), "code");
+  const confirmed = live.flatMap(({ contract }) =>
+    contract.indexes
+      .filter((index) => index.source === "live" && index.autoIndex_effective)
+      .map((index) => `${contract.namespace.collection}.${index.name}`),
+  );
+  assert.deepEqual(confirmed, [
+    "users.uniq_user_referral_code",
+    "withdraws.status_1_createdAt_-1",
+  ]);
+
+  const preview = emitContracts(result, { source: "preview" });
+  assert.equal(sourceOf("users", "uniq_user_referral_code", preview), "preview");
+  assert.equal(sourceOf("users", "id_firebase_1", preview), "code");
+});
+
+test("a live-only index is emitted with the run's source, rebuilt from its value-free row; a withheld one is left out", () => {
+  const users = contractOf(`${FIXTURE_DB}.users`);
+  assert.deepEqual(indexOf(users, "email_1"), {
+    name: "email_1",
+    key: [["email", 1]],
+    unique: true,
+    sparse: true,
+    source: "live",
+    autoIndex_effective: false,
+  });
+  assert.deepEqual(indexOf(users, "phone_1"), {
+    name: "phone_1",
+    key: [["phone", 1]],
+    unique: true,
+    sparse: false,
+    partialFilterExpression: { phone: { $type: "string" } },
+    source: "live",
+    autoIndex_effective: false,
+  });
+  // A filter literal: withheld.
+  assert.equal(indexOf(users, "nickname_1"), undefined);
+  const names = users.indexes.map((index) => index.name);
+  assert.deepEqual(names, [...names].sort());
+
+  const withdraws = contractOf(`${FIXTURE_DB}.withdraws`);
+  assert.deepEqual(indexOf(withdraws, "user_id_1"), {
+    name: "user_id_1",
+    key: [["user_id", 1]],
+    unique: false,
+    sparse: false,
+    partialFilterExpression: { user_id: { $type: "objectId" } },
+    source: "live",
+    autoIndex_effective: false,
+  });
+  // A collation and a filter literal: withheld. A live name for a code
+  // definition: the code index stands for it.
+  assert.equal(indexOf(withdraws, "tx_hash_1"), undefined);
+  assert.equal(indexOf(withdraws, "status_created_desc"), undefined);
+
+  assert.deepEqual(contractOf(`${FIXTURE_DB}.rate_limit_hits`).indexes, [
+    {
+      name: "expiresAt_1",
+      key: [["expiresAt", 1]],
+      unique: false,
+      sparse: false,
+      expireAfterSeconds: 0,
+      source: "live",
+      autoIndex_effective: false,
+    },
+  ]);
+  assert.deepEqual(contractOf("scratch.tmp").indexes, []);
+
+  const preview = emitContracts(result, { source: "preview" });
+  assert.equal(
+    indexOf(contractOf(`${FIXTURE_DB}.users`, preview), "email_1").source,
+    "preview",
+  );
+});
+
+const GENERATE_DDL = fileURLToPath(
+  new URL("../../../packages/db/src/cli/generate-ddl.ts", import.meta.url),
+);
+const DRAFT_DEFERRED = new URL(
+  "../../../packages/db/ddl/draft/deferred-constraints.md",
+  import.meta.url,
+);
+
+test("the D1 DDL from a live users contract creates its live-confirmed unique instead of deferring it [unique-not-live]", (t) => {
+  // From the code contracts alone, the draft defers it.
+  assert.match(
+    readFileSync(DRAFT_DEFERRED, "utf8"),
+    /^- \[unique-not-live\] unique uniq_user_referral_code:/m,
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), "contracts-ddl-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const contracts = join(dir, "contracts");
+  const out = join(dir, "out");
+  mkdirSync(contracts);
+  for (const name of readdirSync(CODE_DIR).filter((n) => n.endsWith(".json"))) {
+    copyFileSync(new URL(name, CODE_DIR), join(contracts, name));
+  }
+  const users = live.find((c) => c.ns === `${FIXTURE_DB}.users`);
+  writeFileSync(join(contracts, "users.json"), users.json);
+
+  const run = spawnSync(
+    process.execPath,
+    [GENERATE_DDL, "--contracts", contracts, "--out", out],
+    { encoding: "utf8", timeout: 170_000 },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const deferred = readFileSync(join(out, "deferred-constraints.md"), "utf8");
+  assert.doesNotMatch(deferred, /\[unique-not-live\] unique uniq_user_referral_code:/);
+  // Code-only uniques stay deferred.
+  assert.match(deferred, /^- \[unique-not-live\] unique uniq_user_id_line:/m);
+  const sql = readdirSync(out)
+    .filter((name) => name.endsWith(".sql"))
+    .map((name) => readFileSync(join(out, name), "utf8"))
+    .join("\n");
+  const created = sql
+    .split("\n")
+    .filter((line) => line.includes("uniq_user_referral_code"));
+  assert.equal(created.length, 1, created.join("\n"));
+  assert.match(created[0], /^CREATE UNIQUE INDEX "[^"]*users__uniq_user_referral_code" ON /);
+  for (const canary of [...CANARIES, ...INDEX_CANARIES]) {
+    assert.ok(!sql.includes(canary) && !deferred.includes(canary), `the DDL leaked ${canary}`);
+  }
+});
+
+/** A code-contract path with one constraint, as the generator writes it. */
+const constrained = (segments, declared, kind, ref) => ({
+  segments,
+  declared_types: [declared],
+  observed_types: null,
+  presence: null,
+  disposition: "migrate",
+  null_meaning_post_flip: "undecided",
+  fidelity: "none",
+  type_tag: false,
+  money: null,
+  constraints: [{ kind, mongo_enforced: "unknown", ref }],
+  source: "code",
+});
+const codeIndex = (name, field, options = {}) => ({
+  name,
+  key: [[field, 1]],
+  unique: false,
+  sparse: false,
+  ...options,
+  source: "code",
+  autoIndex_effective: true,
+});
+const THINGS = {
+  contract_version: 1,
+  transform_version: 0,
+  relation: "v1",
+  namespace: { db: null, collection: "things" },
+  source: "code",
+  code_refs: [],
+  options: {
+    timestamps: false,
+    autoIndex: true,
+    versionKey: false,
+    strict: true,
+    collection_resolution: "explicit",
+  },
+  paths: [
+    constrained(["code"], "string", "unique", "code_1"),
+    constrained(["expires"], "date", "ttl", "expires_1"),
+    constrained(["handle"], "string", "unique", "handle_1"),
+    constrained(["slug"], "string", "unique", "slug_1"),
+  ],
+  indexes: [
+    codeIndex("code_1", "code", { unique: true }),
+    codeIndex("expires_1", "expires", { expireAfterSeconds: 60 }),
+    codeIndex("handle_1", "handle", { unique: true }),
+  ],
+  collection_disposition: "unknown",
+};
+
+/** The same collection in a database the prelude never listed. */
+const UNLISTED = "archive.things";
+
+/**
+ * `unlisted` adds archive.things with documents and either no prelude entry
+ * ("no-entry") or an entry that lists no index ("no-indexes"): either way
+ * Mongo's indexes there are unknown.
+ */
+function thingsCensus({ unlisted = null } = {}) {
+  const codeContracts = [THINGS];
+  const census = createCensus({
+    runKey: new Uint8Array(32).fill(4),
+    scans: [namespacesScan, keyCensusScan, createIndexScan({ codeContracts })],
+    options: { expectedDatabases: [FIXTURE_DB], codeContracts },
+  });
+  census.namespace(`${FIXTURE_DB}.things`, {
+    type: "collection",
+    options: {},
+    indexes: [
+      { v: 2, key: { _id: 1 }, name: "_id_" },
+      { v: 2, key: { code: 1 }, name: "code_1", unique: true },
+      { v: 2, key: { expires: 1 }, name: "expires_1", expireAfterSeconds: 60 },
+      // The code unique's name and key, not unique live.
+      { v: 2, key: { handle: 1 }, name: "handle_1" },
+      // A live unique on the filtered documents only.
+      {
+        v: 2,
+        key: { slug: 1 },
+        name: "slug_1",
+        unique: true,
+        partialFilterExpression: { slug: { $type: "string" } },
+      },
+    ],
+  });
+  census.push(
+    `${FIXTURE_DB}.things`,
+    doc(objectId("_id", new Uint8Array(12).fill(2)), str("code", "canary-code")),
+  );
+  if (unlisted === "no-indexes") {
+    census.namespace(UNLISTED, { type: "collection", options: {}, indexes: [] });
+  }
+  if (unlisted !== null) {
+    census.push(UNLISTED, doc(objectId("_id", new Uint8Array(12).fill(3))));
+  }
+  return { census: census.finish(), codeContracts };
+}
+
+/** Each constrained path's constraints as kind:mongo_enforced (_id is undeclared). */
+const enforcedOf = (contract) =>
+  contract.paths
+    .filter((p) => p.constraints.length > 0)
+    .map((p) => [
+      pointerOf(p.segments),
+      ...p.constraints.map((c) => `${c.kind}:${c.mongo_enforced}`),
+    ]);
+
+test("mongo_enforced for unique and ttl constraints comes from the live indexes", () => {
+  const { census, codeContracts } = thingsCensus();
+  const [things] = emitContracts(census, { source: "live", codeContracts });
+  assert.ok(validateContract(things.contract).ok);
+  // handle_1 is not unique live; slug_1 is unique on the filtered documents only.
+  assert.deepEqual(enforcedOf(things.contract), [
+    ["/code", "unique:yes"],
+    ["/expires", "ttl:yes"],
+    ["/handle", "unique:no"],
+    ["/slug", "unique:no"],
+  ]);
+  // A code unique whose live index is not unique stays code, so generate-ddl
+  // defers it as [unique-not-live] (packages/db/src/ddl/emit.ts defers every
+  // unique whose source is not live).
+  assert.deepEqual(
+    things.contract.indexes.map((index) => [index.name, index.source, index.unique]),
+    [
+      ["code_1", "live", true],
+      ["expires_1", "live", false],
+      ["handle_1", "code", true],
+      ["slug_1", "live", true],
+    ],
+  );
+  assert.ok(!things.json.includes("canary"));
+});
+
+test("without the namespace's index metadata, unique and ttl enforcement is unknown: live fails closed, preview records it", () => {
+  for (const unlisted of ["no-entry", "no-indexes"]) {
+    const { census, codeContracts } = thingsCensus({ unlisted });
+    let failure = null;
+    try {
+      emitContracts(census, { source: "live", codeContracts });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof ContractEmitError, `${unlisted}: live must refuse unknown enforcement`);
+    assert.equal(failure.code, "CONTRACT_INVALID");
+    for (const f of failure.failures) {
+      assert.equal(f.ns, UNLISTED);
+      assert.ok(
+        /^\/paths\/\d+\/constraints\/0\/mongo_enforced$/.test(f.at) ||
+          (f.at === "/" && f.rule === "if"),
+        `${unlisted}: ${f.at} ${f.rule}`,
+      );
+    }
+
+    const preview = emitContracts(census, { source: "preview", codeContracts });
+    assert.deepEqual(
+      enforcedOf(contractOf(`${FIXTURE_DB}.things`, preview))[0],
+      ["/code", "unique:yes"],
+    );
+    const contract = contractOf(UNLISTED, preview);
+    assert.deepEqual(
+      enforcedOf(contract),
+      [
+        ["/code", "unique:unknown"],
+        ["/expires", "ttl:unknown"],
+        ["/handle", "unique:unknown"],
+        ["/slug", "unique:unknown"],
+      ],
+      unlisted,
+    );
+    assert.ok(contract.indexes.every((index) => index.source === "code"), unlisted);
+  }
 });
 
 test("a declared path the census never saw stays, marked as code with nothing observed", () => {
@@ -214,19 +551,22 @@ test("the source is required and is preview or live", () => {
   }
 });
 
-test("a result without the namespaces and keys sections is refused", () => {
-  const { keys: _keys, ...rest } = result.sections;
-  assert.throws(
-    () => emitContracts({ ...result, sections: rest }, { source: "live" }),
-    (error) =>
-      error instanceof ContractEmitError && error.code === "SECTION_MISSING",
-  );
+test("a result without the namespaces, keys and indexes sections is refused", () => {
+  for (const section of ["namespaces", "keys", "indexes"]) {
+    const { [section]: _dropped, ...rest } = result.sections;
+    assert.throws(
+      () => emitContracts({ ...result, sections: rest }, { source: "live" }),
+      (error) =>
+        error instanceof ContractEmitError && error.code === "SECTION_MISSING",
+      section,
+    );
+  }
 });
 
 test("a validator makes schema constraints unknown: live fails closed, preview records it", () => {
   const census = createCensus({
     runKey: new Uint8Array(32).fill(4),
-    scans: [namespacesScan, keyCensusScan],
+    scans: [namespacesScan, keyCensusScan, createIndexScan()],
   });
   census.namespace(`${FIXTURE_DB}.users`, {
     type: "collection",
@@ -290,7 +630,7 @@ test("a validator makes schema constraints unknown: live fails closed, preview r
 test("no contract carries a fixture value", () => {
   assert.equal(live.length, 6);
   for (const { json } of live) {
-    for (const canary of CANARIES) {
+    for (const canary of [...CANARIES, ...INDEX_CANARIES]) {
       assert.ok(!json.includes(canary), `a contract leaked ${canary}`);
     }
   }
