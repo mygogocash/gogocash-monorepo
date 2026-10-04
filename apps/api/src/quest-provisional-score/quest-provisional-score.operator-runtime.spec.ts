@@ -1,3 +1,5 @@
+import { NestFactory } from '@nestjs/core';
+import { MongooseModule } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { questScoreChecksum } from 'src/tasks/quest-conversion-score-operator';
 
@@ -17,6 +19,7 @@ import {
   questScoreOperationalEvidenceHash,
   questScoreReconciliationManifestHashes,
   QuestProvisionalScoreOperatorRuntime,
+  createQuestScoreOperatorRuntimeContext,
   questScoreResumeSourceCandidates,
   resolveQuestScoreSourceCursorProgress,
   selectQuestScoreCanary,
@@ -1453,5 +1456,37 @@ describe('Quest provisional-score operator runtime', () => {
       ),
     ).rejects.toThrow(/later active cursor dependency/i);
     expect(updateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('createQuestScoreOperatorRuntimeContext', () => {
+  const previousService = process.env.RAILWAY_SERVICE_NAME;
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (previousService === undefined) delete process.env.RAILWAY_SERVICE_NAME;
+    else process.env.RAILWAY_SERVICE_NAME = previousService;
+  });
+
+  it('given the operator CLI run inside the API service env > then its connection announces the script appName (#3015)', async () => {
+    // `railway ssh` hands the CLI the API's environment; the census must
+    // still see the operator, not gogocash-api.
+    process.env.RAILWAY_SERVICE_NAME = 'gogocash-api';
+    const forRoot = jest.spyOn(MongooseModule, 'forRoot');
+    jest
+      .spyOn(NestFactory, 'createApplicationContext')
+      .mockRejectedValue(new Error('stopped before connecting'));
+    const uri = 'mongodb://127.0.0.1:27017/quest-score-operator-test';
+
+    await expect(createQuestScoreOperatorRuntimeContext(uri)).rejects.toThrow(
+      'stopped before connecting',
+    );
+
+    expect(forRoot).toHaveBeenCalledTimes(1);
+    expect(forRoot).toHaveBeenCalledWith(uri, {
+      autoCreate: false,
+      autoIndex: false,
+      appName: 'gogocash-script-quest-provisional-score-operator-runtime',
+    });
   });
 });

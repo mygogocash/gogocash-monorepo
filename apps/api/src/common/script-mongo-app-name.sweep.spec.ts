@@ -11,8 +11,9 @@ import { basename, join, relative, resolve } from 'node:path';
  *
  * The rule, checked on the raw source of apps/api/scripts and non-spec
  * apps/api/src: each `mongoose.connect(`, `mongoose.createConnection(`,
- * `new MongoClient(` or `MongoClient.connect(` call passes, inside its own
- * argument list, `scriptMongoAppNameOption('<name>')` or the literal
+ * `new MongoClient(`, `MongoClient.connect(`, `MongooseModule.forRoot(` or
+ * `MongooseModule.forRootAsync(` call passes, inside its own argument list,
+ * `scriptMongoAppNameOption('<name>')` or the literal
  * `appName: 'gogocash-script-<name>'`, where `<name>` is the file's basename
  * without its extension, lowercased, with any character outside [a-z0-9-]
  * turned into `-` (`missing-orders.cli.ts` → `missing-orders-cli`). Tying the
@@ -22,6 +23,13 @@ import { basename, join, relative, resolve } from 'node:path';
  *
  * The scripts that set an appName before this rule keep theirs, so their
  * census labels do not churn; they are on the allowlist below.
+ *
+ * The API and worker are not scripts: their one connection, the
+ * MongooseModule.forRoot in src/app.module.ts, announces the service appName
+ * from mongoAppNameOption (#3015 S1, #3089). It is on the service list below,
+ * which checks it uses that helper instead. Any other forRoot is a script
+ * context (a CLI that boots its own Nest module, such as the quest score
+ * operator runtime) and follows the script rule.
  */
 const API_ROOT = resolve(__dirname, '../..');
 const SCAN_ROOTS = ['scripts', 'src'] as const;
@@ -65,10 +73,20 @@ const LEGACY_APP_NAMES: Readonly<Record<string, LegacyAppName>> = {
   },
 };
 
+/**
+ * `path from apps/api` → why its connection announces the service appName.
+ * Each site there must pass mongoAppNameOption(...) and set no appName key.
+ */
+const SERVICE_CONNECTIONS: Readonly<Record<string, string>> = {
+  'src/app.module.ts':
+    'the API and worker connection; RAILWAY_SERVICE_NAME names it gogocash-api or gogocash-worker (#3015 S1, #3089)',
+};
+
 const CONNECTION_CALL =
-  /\bmongoose\s*\.\s*(?:connect|createConnection)\s*\(|\bnew\s+MongoClient\s*\(|\bMongoClient\s*\.\s*connect\s*\(/g;
+  /\bmongoose\s*\.\s*(?:connect|createConnection)\s*\(|\bnew\s+MongoClient\s*\(|\bMongoClient\s*\.\s*connect\s*\(|\bMongooseModule\s*\.\s*forRoot(?:Async)?\s*\(/g;
 const APP_NAME_KEY = /\bappName\s*:/;
 const APP_NAME_KEYS = new RegExp(APP_NAME_KEY.source, 'g');
+const SERVICE_APP_NAME_HELPER = /\bmongoAppNameOption\s*\(/;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -132,6 +150,15 @@ function namesScript(args: string, name: string): boolean {
     `\\bappName\\s*:\\s*(['"\`])${escapeRegExp(PREFIX + name)}\\1`,
   );
   return literal.test(args) && appNameKeys === 1;
+}
+
+/** True when the argument list announces the service appName, not a script's. */
+function namesService(args: string): boolean {
+  return (
+    SERVICE_APP_NAME_HELPER.test(args) &&
+    !args.includes('scriptMongoAppNameOption') &&
+    !APP_NAME_KEY.test(args)
+  );
 }
 
 function listSourceFiles(dir: string): string[] {
@@ -236,6 +263,53 @@ describe('script Mongo appName sweep pattern', () => {
     }
   });
 
+  it('given a MongooseModule.forRoot with no appName > then it is a site that does not name the script', () => {
+    const source = [
+      'imports: [',
+      '  MongooseModule.forRoot(uri, {',
+      '    autoCreate: false,',
+      '    autoIndex: false,',
+      '  }),',
+      ']',
+    ].join('\n');
+    const sites = connectionSites(source);
+    expect(sites.map((site) => site.line)).toEqual([2]);
+    expect(namesScript(sites[0].args, 'demo-runtime')).toBe(false);
+  });
+
+  it('given a MongooseModule.forRoot or forRootAsync with the helper > then it names the script', () => {
+    for (const source of [
+      "MongooseModule.forRoot(uri, { autoIndex: false, ...scriptMongoAppNameOption('demo-runtime') })",
+      "MongooseModule.forRootAsync({ useFactory: () => ({ uri, ...scriptMongoAppNameOption('demo-runtime') }) })",
+    ]) {
+      const [site] = connectionSites(source);
+      expect(namesScript(site.args, 'demo-runtime')).toBe(true);
+    }
+  });
+
+  it('given prose that names MongooseModule.forRoot without parentheses > then it is not a site', () => {
+    expect(
+      connectionSites(
+        ' * the app-level MongooseModule.forRoot leaves autoIndex at its default',
+      ),
+    ).toEqual([]);
+  });
+
+  it('given the service forRoot > then only the service helper with no appName key passes', () => {
+    const [service] = connectionSites(
+      'MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true, ...mongoAppNameOption(process.env.MONGO_URI) })',
+    );
+    expect(namesService(service.args)).toBe(true);
+    for (const source of [
+      'MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true })',
+      "MongooseModule.forRoot(uri, { ...mongoAppNameOption(uri), appName: 'x' })",
+      "MongooseModule.forRoot(uri, { ...scriptMongoAppNameOption('demo') })",
+    ]) {
+      const [site] = connectionSites(source);
+      expect(namesService(site.args)).toBe(false);
+    }
+  });
+
   it('given a file name > then the script name is its basename as a safe token', () => {
     expect(scriptNameFor('scripts/seed-local-admin.ts')).toBe(
       'seed-local-admin',
@@ -256,6 +330,7 @@ describe('script Mongo appName sweep (apps/api scripts and CLIs)', () => {
       expect.arrayContaining([
         'src/admin/missing-orders/missing-orders.cli.ts',
         'src/admin/membership/membership-tier-assignment-migration.ts',
+        'src/quest-provisional-score/quest-provisional-score.operator-runtime.ts',
         'scripts/seed-local-admin.ts',
       ]),
     );
@@ -264,6 +339,7 @@ describe('script Mongo appName sweep (apps/api scripts and CLIs)', () => {
   it('every connection site > then announces gogocash-script-<its file basename>', () => {
     const offenders: string[] = [];
     for (const { rel, sites } of files) {
+      if (SERVICE_CONNECTIONS[rel]) continue;
       const legacy = LEGACY_APP_NAMES[rel];
       const name = scriptNameFor(rel);
       for (const site of sites) {
@@ -286,6 +362,7 @@ describe('script Mongo appName sweep (apps/api scripts and CLIs)', () => {
     const claim = (name: string, rel: string) =>
       owners.set(name, [...(owners.get(name) ?? []), rel]);
     for (const { rel } of files) {
+      if (SERVICE_CONNECTIONS[rel]) continue;
       const legacy = LEGACY_APP_NAMES[rel];
       if (legacy) legacy.names.forEach((name) => claim(name, rel));
       else claim(`${PREFIX}${scriptNameFor(rel)}`, rel);
@@ -305,6 +382,24 @@ describe('script Mongo appName sweep (apps/api scripts and CLIs)', () => {
     ]) {
       expect(owners.has(service)).toBe(false);
     }
+  });
+
+  it('service list > given an entry > then every site announces the service appName', () => {
+    const byRel = new Map(files.map((file) => [file.rel, file.sites]));
+    const wrong: string[] = [];
+    for (const rel of Object.keys(SERVICE_CONNECTIONS)) {
+      const sites = byRel.get(rel) ?? [];
+      if (sites.length === 0) wrong.push(`${rel}: no connection site`);
+      for (const site of sites) {
+        if (!namesService(site.args)) {
+          wrong.push(
+            `${rel}:${site.line}: pass mongoAppNameOption(uri) and no appName key`,
+          );
+        }
+      }
+    }
+
+    expect(wrong).toEqual([]);
   });
 
   it('allowlist > given an entry > then the file still connects with its own appName and the names are real', () => {

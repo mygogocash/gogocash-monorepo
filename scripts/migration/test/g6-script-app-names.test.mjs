@@ -4,9 +4,10 @@
 //
 // The rule, on the raw source of scripts/** (.mjs, .cjs, .js, .ts and the node
 // heredocs inside .sh files; tests, fixtures and node_modules excluded): each
-// `mongoose.connect(`, `mongoose.createConnection(`, `new MongoClient(` or
-// `MongoClient.connect(` call carries, inside its own argument list, the
-// literal `appName: "gogocash-script-<name>"`, where `<name>` is the file's
+// `mongoose.connect(`, `mongoose.createConnection(`, `new MongoClient(`,
+// `MongoClient.connect(`, `MongooseModule.forRoot(` or
+// `MongooseModule.forRootAsync(` call carries, inside its own argument list,
+// the literal `appName: "gogocash-script-<name>"`, where `<name>` is the file's
 // basename without its extension, lowercased, with any character outside
 // [a-z0-9-] turned into `-`. apps/api has the same rule as a Jest sweep
 // (apps/api/src/common/script-mongo-app-name.sweep.spec.ts), where scripts
@@ -53,7 +54,7 @@ const OWN_APP_NAMES = {
 };
 
 const CONNECTION_CALL =
-  /\bmongoose\s*\.\s*(?:connect|createConnection)\s*\(|\bnew\s+MongoClient\s*\(|\bMongoClient\s*\.\s*connect\s*\(/g;
+  /\bmongoose\s*\.\s*(?:connect|createConnection)\s*\(|\bnew\s+MongoClient\s*\(|\bMongoClient\s*\.\s*connect\s*\(|\bMongooseModule\s*\.\s*forRoot(?:Async)?\s*\(/g;
 const APP_NAME_KEY = /\bappName\s*:/;
 const APP_NAME_KEYS = /\bappName\s*:/g;
 
@@ -127,16 +128,18 @@ function connectingFiles(dirs, accept) {
 
 const rootFiles = connectingFiles(["scripts"], ROOT_SOURCE);
 // apps/api's own sweep owns its rule; here its files only feed the cross-tree
-// name checks. Its pre-#3015 names are on that sweep's allowlist.
-const API_LEGACY = new Set([
+// name checks. Its pre-#3015 names are on that sweep's allowlist, and the
+// API/worker connection in app.module.ts announces the service appName
+// (#3089), not a script name; that sweep's service list checks it.
+const API_NOT_SCRIPT_NAMED = new Set([
   "apps/api/scripts/audit-money-precision.ts",
   "apps/api/scripts/audit-referral-cap-overpayment.ts",
   "apps/api/scripts/export-mongo-index-baseline.ts",
   "apps/api/scripts/read-only-audit-cli.ts",
+  "apps/api/src/app.module.ts",
 ]);
-const apiFiles = connectingFiles(["apps/api/scripts", "apps/api/src"], API_SOURCE).filter(
-  ({ rel }) => !API_LEGACY.has(rel),
-);
+const apiScanned = connectingFiles(["apps/api/scripts", "apps/api/src"], API_SOURCE);
+const apiFiles = apiScanned.filter(({ rel }) => !API_NOT_SCRIPT_NAMED.has(rel));
 
 test("the matcher sees a call inside a node heredoc in a shell script", () => {
   const source = [
@@ -155,6 +158,19 @@ test("the matcher sees a call inside a node heredoc in a shell script", () => {
     [3],
   );
   assert.equal(namesScript(sites[0].args, "demo-qa"), true);
+});
+
+test("the matcher sees MongooseModule.forRoot and forRootAsync calls, not prose naming them", () => {
+  const [bare] = connectionSites("MongooseModule.forRoot(uri, { autoCreate: false, autoIndex: false })");
+  assert.equal(namesScript(bare.args, "demo"), false);
+  for (const source of [
+    'MongooseModule.forRoot(uri, { autoIndex: false, appName: "gogocash-script-demo" })',
+    'MongooseModule.forRootAsync({ useFactory: () => ({ uri, appName: "gogocash-script-demo" }) })',
+  ]) {
+    const [site] = connectionSites(source);
+    assert.equal(namesScript(site.args, "demo"), true, source);
+  }
+  assert.deepEqual(connectionSites("// the app-level MongooseModule.forRoot leaves autoIndex on"), []);
 });
 
 test("the matcher refuses a missing, unprefixed, copied or overridden appName", () => {
@@ -182,6 +198,16 @@ test("the scan finds the root scripts that connect, so an empty scan cannot pass
     assert.ok(rels.includes(expected), `${expected} was not scanned`);
   }
   assert.ok(apiFiles.length > 90, `only ${apiFiles.length} apps/api files scanned`);
+  const apiRels = apiScanned.map(({ rel }) => rel);
+  for (const expected of [
+    "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+    "apps/api/src/app.module.ts",
+  ]) {
+    assert.ok(apiRels.includes(expected), `${expected} was not scanned`);
+  }
+  for (const rel of API_NOT_SCRIPT_NAMED) {
+    assert.ok(apiRels.includes(rel), `${rel} no longer opens a connection`);
+  }
 });
 
 test("every root connection site announces gogocash-script-<its file basename>", () => {
