@@ -148,6 +148,8 @@ Lint bans the following in transforms and comparators: `stableValue`, `checksumR
 | **Counsel**    | `<firm>`, engaged by `<date>`                                               | Dispositions for national IDs, legacy credentials and the 1.41M legacy rows; notice timing |
 | **Finance**    | The Founder, unless an accountant is named                                  | Money waivers                                                                              |
 
+Counsel's open questions, each with the plan default, the evidence and the date an answer is needed, are in the [counsel brief](./counsel-brief.md) (#3034).
+
 **Standing exception [D-0](#d-0)** (a ledgered founder decision, needed now). The existing weekly drill keeps restoring production archives on Depot on its current basis. Before G1 it may add **only value-free outputs**: counts, `dbHash`, the archive-prelude server version, and the first and last oplog ts. Everything else in D0 waits for G1 + G2, with no waiver.
 
 ### 2.1 Gates
