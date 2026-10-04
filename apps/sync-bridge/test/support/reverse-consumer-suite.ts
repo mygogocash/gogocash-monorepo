@@ -173,6 +173,27 @@ const keyHex = (key: unknown) => Buffer.from(BSON.serialize({ _id: key })).toStr
 /** The hex id of `op`'s document, for asserting write order. */
 const opDoc = (op: MongoOp) => (op.key as ObjectId).toHexString();
 
+/** What the driver throws for a unique index violation: code 11000, its message quoting the value. */
+const duplicateKey = () =>
+  Object.assign(new Error('E11000 duplicate key error dup key: { email: "synthetic@example.invalid" }'), {
+    code: 11000,
+  });
+
+/**
+ * A failWhen predicate for unique values moving between documents: the write
+ * of each key of `needs` fails until the document it names has been written,
+ * as a unique index refuses a value until its holder lets go of it.
+ */
+function uniqueChain(needs: ReadonlyMap<string, string>): (op: MongoOp) => boolean {
+  const written = new Set<string>();
+  return (op) => {
+    const holder = needs.get(opDoc(op));
+    if (holder !== undefined && !written.has(holder)) return true;
+    written.add(opDoc(op));
+    return false;
+  };
+}
+
 /**
  * An in-memory Mongo with the semantics the consumer relies on, over
  * BSON-serialized documents: $set replaces an existing field in place and
@@ -566,7 +587,8 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
         });
         assert.deepEqual(await outboxSeqs(sql), before);
       }
-      assert.deepEqual(target.log.map(opDoc), [ID_A, ID_B, ID_A, ID_B]);
+      // Each batch writes A, gets E11000 for B, retries B once after A, and stops.
+      assert.deepEqual(target.log.map(opDoc), [ID_A, ID_B, ID_B, ID_A, ID_B, ID_B]);
 
       target.failWhen(null);
       assert.equal((await consumer.consumeBatch()).documents, 2);
@@ -758,6 +780,60 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
 
       await setOwners(sql, { profile: "pg", links: "pg" });
       assert.deepEqual(await consumer.consumeBatch(), { ...ZERO, rows: 1, documents: 1, replaced: 1, upserted: 1 });
+    });
+  });
+
+  test(`${label}: an E11000 write is retried after the batch's other writes, in rounds while a round writes one`, async () => {
+    await withDb(makeSql, async ({ sql }) => {
+      await prepareAccounts(sql);
+      for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic" });
+      await setOwners(sql, { profile: "pg" });
+      for (const id of [ID_B, ID_A, ID_C]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+      // A chain of unique moves against the write order: B takes the value A
+      // releases, and A takes the value C releases.
+      const target = memoryTarget();
+      target.failWhen(uniqueChain(new Map([[ID_B, ID_A], [ID_A, ID_C]])), duplicateKey());
+
+      assert.deepEqual(await consumerFor(sql, target).consumeBatch(), {
+        ...ZERO,
+        rows: 3,
+        documents: 3,
+        updated: 3,
+        upserted: 3,
+      });
+      assert.deepEqual(target.log.map(opDoc), [ID_B, ID_A, ID_C, ID_B, ID_A, ID_B]);
+      assert.deepEqual(await outboxKeys(sql), []);
+    });
+  });
+
+  test(`${label}: a round where every write gets E11000 rejects, rows kept; other write errors are never retried`, async () => {
+    await withDb(makeSql, async ({ sql }) => {
+      await prepareAccounts(sql);
+      for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic" });
+      await setOwners(sql, { profile: "pg" });
+      for (const id of [ID_A, ID_B, ID_C]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+      const before = await outboxSeqs(sql);
+
+      // A swap: A and B each need the other's write to land first; C does not.
+      const swap = memoryTarget();
+      swap.failWhen(uniqueChain(new Map([[ID_A, ID_B], [ID_B, ID_A]])), duplicateKey());
+      await rejectsReverse(consumerFor(sql, swap).consumeBatch(), "mongo-write-failed", (error) => {
+        assert.equal(error.message, `mongo-write-failed ${ACCOUNTS_NS} 11000`);
+      });
+      assert.deepEqual(swap.log.map(opDoc), [ID_A, ID_B, ID_C, ID_A, ID_B]);
+      assert.deepEqual(await outboxSeqs(sql), before);
+
+      // A write conflict is not a duplicate: the batch stops at it.
+      const conflict = memoryTarget();
+      conflict.failWhen(
+        (op) => opDoc(op) === ID_A,
+        Object.assign(new Error("synthetic write conflict"), { code: 112 }),
+      );
+      await rejectsReverse(consumerFor(sql, conflict).consumeBatch(), "mongo-write-failed", (error) => {
+        assert.equal(error.detail, 112);
+      });
+      assert.deepEqual(conflict.log.map(opDoc), [ID_A]);
+      assert.deepEqual(await outboxSeqs(sql), before);
     });
   });
 

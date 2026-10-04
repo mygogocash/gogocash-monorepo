@@ -11,7 +11,8 @@
 //   SELECT the outbox, ORDER BY xid, seq LIMIT batchSize        -- the snapshot starts here
 //   SELECT the PG-owned groups, then each document through its codec
 //   per document: SELECT 1 (the session is alive), then one Mongo write
-//     acknowledged with w:'majority', j:true
+//     acknowledged with w:'majority', j:true; a write refused with E11000
+//     is retried after the others, in rounds while a round writes one
 //   DELETE exactly the outbox rows read, by seq
 //   COMMIT
 //
@@ -26,6 +27,11 @@
 // - At least once. A crash between a Mongo write and COMMIT leaves the rows;
 //   the next batch rewrites the same or a newer state, and every write is
 //   idempotent (an upsert to the snapshot's image, or a delete).
+// - Unique moves. Every image comes from the one snapshot, so a document can
+//   take a unique value that a document written after it releases. Its
+//   E11000 sends it behind the round's other writes, and the retry lands once
+//   the holder is written. A swap, or a value nothing in the batch releases,
+//   still rejects (ADR-0002, Unique values that move).
 // - Fail closed, before any write. Every document in the batch is planned
 //   first; a row whose group is not PG-owned in the snapshot, an unconfigured
 //   namespace or group, an extras-owning group under partial ownership, a
@@ -36,9 +42,10 @@
 //   namespace and a number, SQLSTATE, group or class name; no Postgres or
 //   Mongo message is kept.
 //
-// Not in V2: the HALTED state, paging, retry and skip (V3), echo matching
-// through sync.mirror_writes (V4), the stray-write detector (V5), ownership
-// writes and the flip and rollback planners (V6), erasure ordering (V7).
+// Not in V2: the HALTED state, paging, batch retry and skip (V3), echo
+// matching through sync.mirror_writes (V4), the stray-write detector (V5),
+// ownership writes and the flip and rollback planners (V6), erasure ordering
+// (V7).
 // Nothing here is wired into main.ts yet; the wiring slice constructs a
 // consumer with the bridge_reverse Postgres role (SELECT on the mirrored
 // tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, UPDATE
@@ -144,6 +151,10 @@ const DEFAULT_BATCH = 100;
 const MAX_BATCH = 10_000;
 const DEFAULT_IDLE_MS = 60_000;
 const LOCK_NOT_AVAILABLE = "55P03";
+/** Mongo's code for a write a unique index refused. */
+const DUPLICATE_KEY = 11000;
+
+const duplicateKey = (error: ReverseError) => error.code === "mongo-write-failed" && error.detail === DUPLICATE_KEY;
 
 interface Configured {
   readonly ns: string;
@@ -364,13 +375,35 @@ export function createReverseConsumer(options: ReverseConsumerOptions): ReverseC
     for (const doc of documents.values()) ops.push(await plan(tx, doc, owned));
 
     const counts = zero();
-    for (const op of ops) {
-      // The session must still hold the lock before each write: a session
-      // killed for idling has released it, and another consumer may already
-      // have written a newer snapshot. It also keeps the idle gap to one write.
-      await tx.query("SELECT 1");
-      tally(counts, await write(op));
-      await hooks?.afterMongoWrite?.(op);
+    // Each document gets its image from one snapshot, so a unique value it
+    // takes from another document of the batch is free in Mongo only once
+    // that document is written, whichever was changed first. A write a unique
+    // index refuses waits for the round's other writes and is retried, in
+    // order, in rounds; a round that writes nothing rejects with its first
+    // refusal. That ends a cycle (a swap) and a value no write of the batch
+    // releases. Every round but the last writes at least one document, so a
+    // batch of n documents runs at most n rounds.
+    let pending = ops;
+    while (pending.length > 0) {
+      const refused: { readonly op: MongoOp; readonly error: ReverseError }[] = [];
+      for (const op of pending) {
+        // The session must still hold the lock before each write: a session
+        // killed for idling has released it, and another consumer may already
+        // have written a newer snapshot. It also keeps the idle gap to one write.
+        await tx.query("SELECT 1");
+        let result: WriteResult;
+        try {
+          result = await write(op);
+        } catch (error) {
+          if (!(error instanceof ReverseError) || !duplicateKey(error)) throw error;
+          refused.push({ op, error });
+          continue;
+        }
+        tally(counts, result);
+        await hooks?.afterMongoWrite?.(op);
+      }
+      if (refused.length === pending.length) throw refused[0]!.error;
+      pending = refused.map(({ op }) => op);
     }
 
     const seqs = rows.map((row) => String(row.seq));
