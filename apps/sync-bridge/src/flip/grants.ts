@@ -1,0 +1,293 @@
+// The reverse path's table and column grants, per field-group ownership
+// (#3016 V6d; plan section 8.1, rollback step 5, and ADR-0002). Plan 8.1:
+// "Forward writes only Mongo-owned groups and reverse only PG-owned groups,
+// both enforced by column grants."
+//
+// For the three roles of packages/db/roles/roles.sql that the reverse path
+// uses, generated from the MirrorSpecs and the ownership rows:
+//
+// - bridge_rw, the forward bridge, on each mirrored table: SELECT on every
+//   column; INSERT on the key, the Mongo-owned groups' columns and the
+//   metadata; UPDATE on the same minus the key, which no one updates (an
+//   UPDATE of the key is a different document, ADR-0002); DELETE only while
+//   no group of the namespace is PG-owned, since a delete removes every
+//   group. A child table is writable (INSERT, DELETE: the binder replaces
+//   child rows) only while its group is Mongo-owned. Every group PG-owned
+//   leaves SELECT. _null_present holds every group's presence names, so no
+//   column grant can split it: while any group is Mongo-owned bridge_rw may
+//   write it, and keeping the PG-owned names is the forward binder's job.
+// - bridge_reverse, the consumer, on each mirrored table: SELECT on every
+//   column, and nothing else, so it cannot write an app table.
+// - mirror_fn_owner, the owner of the SECURITY DEFINER enqueue functions:
+//   nothing on any app table. It needs USAGE on their schema, for the
+//   %ROWTYPE they declare, which domain_usage gives it.
+// - On sync.*: USAGE on the schema for all three. The consumer's documented
+//   set (ADR-0002, consumer role grants): ownership SELECT, mirror_outbox
+//   SELECT and DELETE, mirror_consumer SELECT and UPDATE, plus INSERT on V4's
+//   mirror_writes. The function owner: mirror_outbox INSERT, ownership
+//   SELECT, and SELECT on the outbox's (ns, doc_id, field_group, xid), since
+//   PostgreSQL checks SELECT on the arbiter columns of the functions'
+//   ON CONFLICT (xid, ns, doc_id, field_group) DO NOTHING; without it every
+//   captured write fails 42501. Those four columns are value-free. bridge_rw:
+//   ownership SELECT (forward apply reads it in each group's snapshot),
+//   mirror_writes SELECT and UPDATE (echoed_at) for echo matching, and
+//   stray_writes INSERT.
+//
+// Set semantics: each touched table first loses every privilege the three
+// roles hold on it (REVOKE ALL on a table also revokes its column
+// privileges), then gets exactly the generated set, so applying twice
+// changes nothing, a flip removes bridge_rw's writes on the flipped groups,
+// and a rollback to Mongo ownership restores them. REVOKE removes only
+// grants made by the applying role, or by the owner when a superuser
+// applies; apply as the tables' owner. Nothing here grants a privilege to
+// PUBLIC, an app role or a group: a table privilege granted to domain_usage
+// would reach every manifest role, the function owner included.
+//
+// Columns are the tables' columns as `columns` gives them (readTableColumns),
+// checked by the capture's own spec check first, so the grants cover exactly
+// the columns the triggers diff. A column added later is outside every grant
+// until the install and this run again, so a forward or reverse read or
+// write that names it fails 42501: a halt, never a silent write.
+//
+// Domain-table grants for the Workers wait for D1 final (#3026). The forward
+// state's own tables (sync.checkpoint and the rest, raw.docs) are not here.
+// Handing the enqueue functions to the function owner (ALTER FUNCTION ...
+// OWNER TO) is the install's step, not this file's: a non-superuser can do
+// it only if it may SET ROLE to the owner and the owner has CREATE on sync.
+
+import { quoteIdent } from "../../../../packages/db/src/index.ts";
+import type { SqlQueryable } from "../sql/client.ts";
+import {
+  enqueueTriggerStatements,
+  MIRROR_METADATA_COLUMNS,
+  readTableColumns,
+  type MirrorSpec,
+  type TableColumns,
+} from "../reverse/enqueue-trigger.ts";
+
+/** The three roles the grants name; roles.sql creates them. */
+export interface GrantRoles {
+  /** The forward bridge. */
+  readonly forward: string;
+  /** The reverse-mirror consumer. */
+  readonly reverse: string;
+  /** The NOLOGIN owner of the enqueue functions. */
+  readonly functionOwner: string;
+}
+
+/** The role names in packages/db/roles/roles.sql. */
+export const MANIFEST_ROLES: GrantRoles = {
+  forward: "bridge_rw",
+  reverse: "bridge_reverse",
+  functionOwner: "mirror_fn_owner",
+};
+
+/** One sync.ownership row; a group with no row is Mongo-owned. */
+export interface OwnershipRow {
+  readonly ns: string;
+  readonly fieldGroup: string;
+  readonly owner: "mongo" | "pg";
+}
+
+/** One mirrored namespace: its capture spec and every column of each table it names. */
+export interface GrantNamespace {
+  readonly spec: MirrorSpec;
+  readonly columns: TableColumns;
+}
+
+export type GrantSpecErrorCode =
+  | "role-name"
+  | "roles-not-distinct"
+  | "ns-duplicate"
+  | "table-duplicate"
+  | "ownership-owner"
+  | "ownership-duplicate"
+  | "ownership-unknown";
+
+/** Input the generator refuses. The message is the code and identifiers only. */
+export class GrantSpecError extends Error {
+  // A plain field, not a parameter property, so Node's type stripping can run
+  // this file directly.
+  readonly code: GrantSpecErrorCode;
+
+  constructor(code: GrantSpecErrorCode, detail: string) {
+    super(`${code} ${detail}`);
+    this.name = "GrantSpecError";
+    this.code = code;
+  }
+}
+
+/** The reverse path's sync tables, in statement order; V4 and V5 add the last two. */
+const SYNC_TABLES = [
+  "sync.ownership",
+  "sync.mirror_outbox",
+  "sync.mirror_consumer",
+  "sync.mirror_writes",
+  "sync.stray_writes",
+] as const;
+
+const NULL_PRESENT = "_null_present";
+const DEFAULT_ID = "id";
+/** A role name as roles.sql writes them; pg_ is reserved and PUBLIC is not a role. */
+const ROLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
+
+const relation = (schema: string, table: string) => `${quoteIdent(schema)}.${quoteIdent(table)}`;
+const columnList = (columns: readonly string[]) => columns.map(quoteIdent).join(", ");
+
+/** The three role names, checked and quoted. */
+function checkRoles(roles: GrantRoles): GrantRoles {
+  const names = [roles.forward, roles.reverse, roles.functionOwner];
+  for (const name of names) {
+    if (typeof name !== "string" || !ROLE_NAME.test(name) || name.startsWith("pg_") || name === "public") {
+      throw new GrantSpecError("role-name", "role");
+    }
+  }
+  if (new Set(names).size !== names.length) throw new GrantSpecError("roles-not-distinct", "roles");
+  return {
+    forward: quoteIdent(roles.forward),
+    reverse: quoteIdent(roles.reverse),
+    functionOwner: quoteIdent(roles.functionOwner),
+  };
+}
+
+/** The PG-owned groups per namespace; refuses a row that names no spec group. */
+function pgOwnedGroups(
+  namespaces: readonly GrantNamespace[],
+  ownership: readonly OwnershipRow[],
+): Map<string, Set<string>> {
+  const groups = new Map(namespaces.map(({ spec }) => [spec.ns, new Set(spec.groups.map((group) => group.name))]));
+  const owned = new Map(namespaces.map(({ spec }) => [spec.ns, new Set<string>()]));
+  const seen = new Set<string>();
+  for (const row of ownership) {
+    const key = `${row.ns}.${row.fieldGroup}`;
+    if (row.owner !== "mongo" && row.owner !== "pg") throw new GrantSpecError("ownership-owner", key);
+    if (seen.has(key)) throw new GrantSpecError("ownership-duplicate", key);
+    seen.add(key);
+    if (!groups.get(row.ns)?.has(row.fieldGroup)) throw new GrantSpecError("ownership-unknown", key);
+    if (row.owner === "pg") owned.get(row.ns)!.add(row.fieldGroup);
+  }
+  return owned;
+}
+
+/** GRANT `privileges` (each `NAME` or `NAME (columns)`, empty ones left out) on `target` to `to`. */
+function grant(privileges: readonly (readonly [string, readonly string[] | null])[], target: string, to: string): string[] {
+  const clauses = privileges.flatMap(([name, columns]) => {
+    if (columns === null) return [name];
+    return columns.length === 0 ? [] : [`${name} (${columnList(columns)})`];
+  });
+  return clauses.length === 0 ? [] : [`GRANT ${clauses.join(", ")} ON ${target} TO ${to}`];
+}
+
+/** One namespace's tables: REVOKE ALL from the three roles, then the generated set. */
+function namespaceStatements(
+  { spec, columns }: GrantNamespace,
+  pgOwned: ReadonlySet<string>,
+  forward: string,
+  reverse: string,
+  all: string,
+): string[] {
+  const reads = `${forward}, ${reverse}`;
+  const parentColumns = columns.get(spec.table)!;
+  const idColumn = spec.idColumn ?? DEFAULT_ID;
+  const mongoColumns = new Set(spec.groups.filter((group) => !pgOwned.has(group.name)).flatMap((group) => group.columns));
+  const metadata = new Set([...MIRROR_METADATA_COLUMNS, NULL_PRESENT]);
+  // Table order, so the statements are deterministic.
+  const writable =
+    mongoColumns.size === 0
+      ? []
+      : parentColumns.filter((column) => column === idColumn || mongoColumns.has(column) || metadata.has(column));
+  const parent = relation(spec.schema, spec.table);
+  const statements = [
+    `REVOKE ALL ON ${parent} FROM ${all}`,
+    ...grant([["SELECT", parentColumns]], parent, reads),
+    ...grant(
+      [
+        ["INSERT", writable],
+        ["UPDATE", writable.filter((column) => column !== idColumn)],
+        ...(pgOwned.size === 0 ? [["DELETE", null] as const] : []),
+      ],
+      parent,
+      forward,
+    ),
+  ];
+  for (const child of spec.children ?? []) {
+    const childColumns = columns.get(child.table)!;
+    const target = relation(spec.schema, child.table);
+    statements.push(
+      `REVOKE ALL ON ${target} FROM ${all}`,
+      ...grant([["SELECT", childColumns]], target, reads),
+      ...(pgOwned.has(child.group) ? [] : grant([["INSERT", childColumns], ["DELETE", null]], target, forward)),
+    );
+  }
+  return statements;
+}
+
+/**
+ * The grant SQL for the reverse path under `ownership`, one statement per
+ * entry, to run in one transaction with the ownership rows it reflects (a
+ * flip, or rollback step 5). `namespaces` must hold every mirrored namespace,
+ * each with every column of its tables (readTableColumns); an ownership row
+ * that names a namespace or group no spec defines is refused. Needs the
+ * sync tables of V1 to V5.
+ */
+export function flipGrantStatements(
+  namespaces: readonly GrantNamespace[],
+  ownership: readonly OwnershipRow[],
+  roles: GrantRoles = MANIFEST_ROLES,
+): string[] {
+  const { forward, reverse, functionOwner: owner } = checkRoles(roles);
+  const all = `${forward}, ${reverse}, ${owner}`;
+
+  const nsSeen = new Set<string>();
+  const tablesSeen = new Set<string>();
+  for (const { spec, columns } of namespaces) {
+    // The capture's own check: the grants cover exactly the columns it diffs.
+    enqueueTriggerStatements(spec, columns);
+    if (nsSeen.has(spec.ns)) throw new GrantSpecError("ns-duplicate", spec.ns);
+    nsSeen.add(spec.ns);
+    for (const table of [spec.table, ...(spec.children ?? []).map((child) => child.table)]) {
+      const key = `${spec.schema}.${table}`;
+      if (tablesSeen.has(key)) throw new GrantSpecError("table-duplicate", key);
+      tablesSeen.add(key);
+    }
+  }
+  const pgOwned = pgOwnedGroups(namespaces, ownership);
+
+  return [
+    `GRANT USAGE ON SCHEMA sync TO ${all}`,
+    `REVOKE ALL ON ${SYNC_TABLES.join(", ")} FROM ${all}`,
+    `GRANT SELECT ON sync.ownership TO ${all}`,
+    `GRANT INSERT, SELECT (ns, doc_id, field_group, xid) ON sync.mirror_outbox TO ${owner}`,
+    `GRANT SELECT, DELETE ON sync.mirror_outbox TO ${reverse}`,
+    `GRANT SELECT, UPDATE ON sync.mirror_consumer TO ${reverse}`,
+    `GRANT INSERT ON sync.mirror_writes TO ${reverse}`,
+    `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO ${forward}`,
+    `GRANT INSERT ON sync.stray_writes TO ${forward}`,
+    ...namespaces.flatMap((namespace) =>
+      namespaceStatements(namespace, pgOwned.get(namespace.spec.ns)!, forward, reverse, all),
+    ),
+  ];
+}
+
+/**
+ * Applies the grants for the ownership sync.ownership holds in `tx`, with
+ * each table's live columns read in the same transaction. Run it in the
+ * transaction that writes the ownership rows, so the two never disagree.
+ * `specs` must be every mirrored namespace.
+ */
+export async function applyFlipGrants(
+  tx: SqlQueryable,
+  specs: readonly MirrorSpec[],
+  roles: GrantRoles = MANIFEST_ROLES,
+): Promise<void> {
+  const namespaces: GrantNamespace[] = [];
+  for (const spec of specs) {
+    const tables = [spec.table, ...(spec.children ?? []).map((child) => child.table)];
+    namespaces.push({ spec, columns: await readTableColumns(tx, spec.schema, tables) });
+  }
+  const { rows } = await tx.query<{ ns: string; field_group: string; owner: OwnershipRow["owner"] }>(
+    "SELECT ns, field_group, owner FROM sync.ownership ORDER BY ns, field_group",
+  );
+  const ownership = rows.map((row) => ({ ns: row.ns, fieldGroup: row.field_group, owner: row.owner }));
+  for (const statement of flipGrantStatements(namespaces, ownership, roles)) await tx.query(statement);
+}

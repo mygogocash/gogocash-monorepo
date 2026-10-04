@@ -67,7 +67,7 @@
 -- signer_ro        service      LOGIN    domain_usage  gogocash-signer Worker, SELECT-only (§3, §4)
 -- bridge_rw        service      LOGIN    domain_usage  Sync bridge (approved program §4; zero-loss plan §7)
 -- bridge_reverse   service      LOGIN    domain_usage  Reverse-mirror consumer, Postgres to Mongo (zero-loss plan §8.1; ADR-0002, consumer role grants)
--- mirror_fn_owner  owner        NOLOGIN  domain_usage  Owner of the reverse-mirror enqueue functions: INSERT on sync.mirror_outbox, SELECT on sync.ownership (ADR-0002)
+-- mirror_fn_owner  owner        NOLOGIN  domain_usage  Owner of the reverse-mirror enqueue functions: INSERT (and SELECT on its ON CONFLICT key) on sync.mirror_outbox, SELECT on sync.ownership (ADR-0002)
 -- shadow_ro        service      LOGIN    domain_usage  Live shadow of safe reads (approved program §4, P3-P9)
 -- ops_ro           service      LOGIN    domain_usage  ops-run, read-only (approved program §4, script path)
 -- ops_break_glass  break-glass  NOLOGIN  domain_usage  Time-boxed ops-run break-glass; LOGIN only during a ledgered break-glass
