@@ -7,8 +7,10 @@
  *     --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --fixture --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --check-args <any of the above>
+ *   node scripts/migration/census.mjs --mongod-plan --expect-db <name> [--expect-db <name> ...]
  *
- * Any form also takes --canary-file <file> (the W0 canary scan, below).
+ * Any form also takes --canary-file <file> (the W0 canary scan, below) and
+ * --mongod-checks <file> (the mongod-side checks, below).
  *
  * WHAT IT READS. A mongodump --archive stream (gzipped or not) through the
  * #3046 reader in @gogocash/data-model: the prelude's namespace metadata, then
@@ -49,9 +51,21 @@
  *
  * `--check-args` parses the arguments, applies the archive rule and checks
  * `--out` as above without creating or writing anything or reading the
- * archive (only the ledger entries and any canary file), so a workflow can
+ * archive (only the ledger entries and any canary file; a --mongod-checks
+ * file does not exist yet at that point and is not read), so a workflow can
  * prove its census invocation is valid at the pinned commit before it
  * fetches an archive.
+ *
+ * THE MONGOD CHECKS (plan §3, scan 9). `--mongod-checks` names the one-line
+ * output of scripts/migration/mongod-checks/checks.mongosh.js, run on the
+ * restored copy of the same archive with the plan `--mongod-plan` prints (the
+ * expected databases and the code contracts' uniques, code-derived only). It
+ * is read and parsed strictly before `--out` is created, and never echoed:
+ * it holds index specs and dbHash md5s. The census then adds the `mongod`
+ * section (lib/mongod-checks.mjs): validate counts, each dbHash as an HMAC
+ * under the run key, the archive's document counts against the restored
+ * ones, the sizes, the archive's index specs against listIndexes, and every
+ * unique check scan 6 evaluated against its hinted count on the restore.
  *
  * THE W0 CANARY (approved program §13 W0, plan §14.1). `--canary-file` names
  * the canary.bson that `canary-scan.mjs plant` wrote: synthetic documents
@@ -67,17 +81,19 @@
  *
  * Scans: 1 namespaces, 2 keys, 3 BSON edges, 4 ids, 5 dates, 6 uniqueness,
  * 7 references, 8 money rules and indexes (live indexes from the archive's
- * namespace metadata, joined with the code indexes), 10 writer map.
+ * namespace metadata, joined with the code indexes), 10 writer map; with
+ * --mongod-checks, the mongod-side checks and 9 sizes.
  *
- * Exit 0 written with no blockers, 3 written with blockers (any of the seven
- * counters in result.blockers: malformed_documents,
- * unexpected_nonempty_databases, namespaces_without_metadata,
- * unknown_namespace_types, unique_checks_not_evaluated,
- * unique_checks_with_parallel_arrays, type_index_checks_not_evaluated), 1 the
- * archive, the census or a contract check failed, 2 a usage error, an archive
- * the archive rule refuses (or a ledger it cannot read), a missing or
- * malformed canary file or a refused --out (including one that changed during
- * the run).
+ * Exit 0 written with no blockers, 3 written with blockers (any counter in
+ * result.blockers: malformed_documents, unexpected_nonempty_databases,
+ * namespaces_without_metadata, unknown_namespace_types,
+ * unique_checks_not_evaluated, unique_checks_with_parallel_arrays,
+ * type_index_checks_not_evaluated and, with --mongod-checks,
+ * validate_invalid_documents, count_mismatch, restored_index_mismatch and
+ * indexed_count_mismatch), 1 the archive, the census or a contract check
+ * failed, 2 a usage error, an archive the archive rule refuses (or a ledger it
+ * cannot read), a missing or malformed canary or mongod checks file or a
+ * refused --out (including one that changed during the run).
  *
  * Path segments follow the rule in lib/engine.mjs: a contracted collection
  * prints only the names its code contract declares at that parent path, and
@@ -94,6 +110,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -121,6 +138,13 @@ import { createRunKey } from "./lib/hmac-ids.mjs";
 import { dateCensusScan, idCensusScan } from "./lib/id-date-census.mjs";
 import { indexScan } from "./lib/index-reconcile.mjs";
 import { keyCensusScan } from "./lib/key-census.mjs";
+import {
+  MongodChecksError,
+  createMongodChecksScan,
+  crossCheckIndexedDocuments,
+  mongodChecksPlan,
+  parseMongodChecks,
+} from "./lib/mongod-checks.mjs";
 import { moneyRulesScan } from "./lib/money-rules.mjs";
 import { namespacesScan } from "./lib/namespaces.mjs";
 import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
@@ -154,7 +178,11 @@ export const CANARY_NAMESPACE = "sync_canary.census_w0";
 const SOURCES = Object.freeze(["preview", "live"]);
 
 const USAGE =
-  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository> [--canary-file <canary.bson>]\n";
+  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository> [--canary-file <canary.bson>] [--mongod-checks <checks output>]\n" +
+  "       node scripts/migration/census.mjs --mongod-plan --expect-db <name> ...\n";
+
+/** The largest --mongod-checks file read; the line for the live set is far smaller. */
+const MONGOD_CHECKS_MAX_BYTES = 64 * 1024 * 1024;
 
 /** The database the synthetic fixture holds its code-known collections in. */
 const FIXTURE_DATABASE = "gogocash";
@@ -193,12 +221,17 @@ function assertNotCanary(ns) {
  * not) and returns the value-free CensusResult. `canary`, when given, is the
  * raw documents of a canary file: they follow the archive in
  * CANARY_NAMESPACE, which the scans count but keep out of the blockers and the
- * reconciliation.
+ * reconciliation. `mongodChecks`, when given, is a parsed --mongod-checks
+ * line: the `mongod` section is added and cross-checked with scan 6.
  */
-export async function censusFromArchive(input, { runKey, expectedDatabases, scans = SCANS, canary = null }) {
+export async function censusFromArchive(
+  input,
+  { runKey, expectedDatabases, scans = SCANS, canary = null, mongodChecks = null },
+) {
   const options = { expectedDatabases };
   if (canary !== null) options.canaryNamespaces = [CANARY_NAMESPACE];
-  const census = createCensus({ runKey, scans, options });
+  const all = mongodChecks === null ? scans : [...scans, createMongodChecksScan(mongodChecks)];
+  const census = createCensus({ runKey, scans: all, options });
   for await (const event of readArchive(archiveSource(input))) {
     if (event.kind === "prelude") {
       for (const entry of event.prelude.namespaces) {
@@ -216,7 +249,8 @@ export async function censusFromArchive(input, { runKey, expectedDatabases, scan
     census.namespace(CANARY_NAMESPACE, { type: "collection", options: {}, indexes: [] });
     for (const bytes of canary) census.push(CANARY_NAMESPACE, bytes);
   }
-  return census.finish();
+  const result = census.finish();
+  return mongodChecks === null ? result : crossCheckIndexedDocuments(result);
 }
 
 function parseArgs(argv) {
@@ -228,6 +262,7 @@ function parseArgs(argv) {
     source: null,
     out: null,
     canaryFile: null,
+    mongodChecks: null,
     expectDb: [],
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -245,6 +280,7 @@ function parseArgs(argv) {
     else if (flag === "--source" && args.source === null) args.source = value;
     else if (flag === "--out" && args.out === null) args.out = value;
     else if (flag === "--canary-file" && args.canaryFile === null) args.canaryFile = value;
+    else if (flag === "--mongod-checks" && args.mongodChecks === null) args.mongodChecks = value;
     else if (flag === "--expect-db") args.expectDb.push(value);
     else return null;
     i += 1;
@@ -258,6 +294,40 @@ function parseArgs(argv) {
   if ((args.archive !== null) !== (args.archiveKey !== null)) return null;
   if (!args.expectDb.every(isReportableDatabase)) return null;
   return args;
+}
+
+/**
+ * `--mongod-plan --expect-db <name> ...`: the databases, null for any other
+ * argument, undefined when the first argument is not --mongod-plan.
+ */
+function parsePlanArgs(argv) {
+  if (argv[0] !== "--mongod-plan") return undefined;
+  const databases = [];
+  for (let i = 1; i < argv.length; i += 2) {
+    const value = argv[i + 1];
+    if (argv[i] !== "--expect-db" || value === undefined || value.startsWith("--")) return null;
+    databases.push(value);
+  }
+  return databases.length > 0 && databases.every(isReportableDatabase) ? databases : null;
+}
+
+/** A --mongod-checks file, parsed; errors name a code, never the path or a byte of it. */
+function readMongodChecks(path, expectedDatabases) {
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch (error) {
+    throw new MongodChecksError("MONGOD_CHECKS_UNREADABLE", error?.code ?? "the file");
+  }
+  if (!stat.isFile()) throw new MongodChecksError("MONGOD_CHECKS_UNREADABLE", "a regular file is required");
+  if (stat.size > MONGOD_CHECKS_MAX_BYTES) throw new MongodChecksError("MONGOD_CHECKS_TOO_LARGE", "$");
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    throw new MongodChecksError("MONGOD_CHECKS_UNREADABLE", error?.code ?? "the file");
+  }
+  return parseMongodChecks(text, { expectedDatabases });
 }
 
 // Containment, by filesystem identity: realPathOf, insideAny and
@@ -449,6 +519,15 @@ export async function main(argv, deps = {}) {
   const stdout = deps.stdout ?? ((text) => process.stdout.write(text));
   const stderr = deps.stderr ?? ((text) => process.stderr.write(text));
   const beforeWrite = deps.beforeWrite ?? (() => {});
+  const planDatabases = parsePlanArgs(argv);
+  if (planDatabases !== undefined) {
+    if (planDatabases === null) {
+      stderr(USAGE);
+      return 2;
+    }
+    stdout(`${JSON.stringify(mongodChecksPlan({ expectedDatabases: planDatabases }))}\n`);
+    return 0;
+  }
   const args = parseArgs(argv);
   if (args === null) {
     stderr(USAGE);
@@ -470,6 +549,11 @@ export async function main(argv, deps = {}) {
     // The canary is checked before --out, like the archive rule: a run with
     // a canary file it cannot use creates nothing.
     const canary = args.canaryFile === null ? null : readCanaryFile(args.canaryFile);
+    const expectedDatabases = args.fixture && args.expectDb.length === 0 ? [FIXTURE_DATABASE] : args.expectDb;
+    // So are the mongod checks, except under --check-args: the workflow runs
+    // that before the restore, so the file does not exist yet.
+    const mongodChecks =
+      args.mongodChecks === null || args.checkOnly ? null : readMongodChecks(args.mongodChecks, expectedDatabases);
     if (args.checkOnly) {
       checkOut(args.out, roots);
       stdout("census: arguments ok\n");
@@ -482,9 +566,8 @@ export async function main(argv, deps = {}) {
     if (args.fixture) input = fixtureInput();
     else if (args.archive === "-") input = process.stdin;
     else input = createReadStream(args.archive);
-    const expectedDatabases = args.fixture && args.expectDb.length === 0 ? [FIXTURE_DATABASE] : args.expectDb;
 
-    const result = await censusFromArchive(input, { runKey: createRunKey(), expectedDatabases, canary });
+    const result = await censusFromArchive(input, { runKey: createRunKey(), expectedDatabases, canary, mongodChecks });
     // Everything is rendered and validated before the first write, so a
     // failed check leaves the directory empty.
     const { json, markdown } = renderReport(result);
@@ -498,10 +581,17 @@ export async function main(argv, deps = {}) {
     );
     return blockers > 0 ? 3 : 0;
   } catch (error) {
-    if (error instanceof OutRefusal || error instanceof ArchiveAgeError || error instanceof CanaryError) {
+    if (
+      error instanceof OutRefusal ||
+      error instanceof ArchiveAgeError ||
+      error instanceof CanaryError ||
+      error instanceof MongodChecksError
+    ) {
       // An ArchiveAgeError names a code, step ids, entry names and UTC times,
       // never the key, a path or an entry's contents; a CanaryError names a
-      // code and a document index, never the file's path or bytes.
+      // code and a document index, never the file's path or bytes; a
+      // MongodChecksError names a code and a location built from the line's
+      // known keys and indices, never the path or a value.
       stderr(`census: ${error.message}\n`);
       return 2;
     }

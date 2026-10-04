@@ -25,6 +25,7 @@ and [decision 1](./zero-loss-plan.md#decision-1) (#3036) ledger entries exist
 | 8 Money                    | `lib/money-rules.mjs`                      | `money` section                    |
 | 8 Indexes                  | `lib/index-reconcile.mjs`                  | `indexes` section                  |
 | 10 Writer map              | `lib/writer-map.mjs`                       | `writer_map` section               |
+| 9 Sizes, mongod checks     | `lib/mongod-checks.mjs`                    | `mongod` section                   |
 | Contracts                  | `lib/contracts.mjs`                        | `contracts/<db>.<collection>.json` |
 
 Path segments are value-free by construction. In a collection with a code
@@ -38,10 +39,8 @@ collisions across documents under each final parent path:
 `level_case_collisions`, `level_suffix_collisions`,
 `level_truncation_collisions` and `level_names_unchecked`.
 
-Scan 9 (sizes) and the mongod-side counts (`validate`, `dbHash`, hinted
-indexed counts, and a `listIndexes` cross-check of the index half of scan 8,
-which reads the archive's metadata) need the restored mongod and come in a
-later slice.
+Scan 9 (sizes) and the mongod-side checks need the restored mongod: see
+[the mongod checks](#the-mongod-checks-scan-9-and-the-restored-copy).
 
 ### Money rules (scan 8)
 
@@ -196,11 +195,133 @@ the workflow uses it before it fetches an archive.
 Exit 0 means written with no blockers, 3 written with blockers (the fixture
 trips two on purpose), 1 a failure (the archive, the census or a contract
 check), 2 a usage error, an archive the archive rule refuses, a missing or
-malformed `--canary-file` or a refused `--out`. The blockers are the seven counters in `census.json`'s `blockers`
-object: `malformed_documents`, `unexpected_nonempty_databases`,
+malformed `--canary-file` or `--mongod-checks` file or a refused `--out`. The
+blockers are the counters in `census.json`'s `blockers` object:
+`malformed_documents`, `unexpected_nonempty_databases`,
 `namespaces_without_metadata`, `unknown_namespace_types`,
 `unique_checks_not_evaluated`, `unique_checks_with_parallel_arrays` and
-`type_index_checks_not_evaluated`.
+`type_index_checks_not_evaluated`, and with `--mongod-checks` also
+`validate_invalid_documents`, `count_mismatch`, `restored_index_mismatch` and
+`indexed_count_mismatch` ([the mongod checks](#the-mongod-checks-scan-9-and-the-restored-copy)).
+
+## The mongod checks (scan 9 and the restored copy)
+
+The census reads the archive's raw documents. Plan §3 also uses the restored
+mongod, for counts, hinted index counts, `validate` and `dbHash` only, and
+scan 9 reads its sizes there. The committed mongosh script
+`scripts/migration/mongod-checks/checks.mongosh.js` runs on the restored copy,
+and `census.mjs --mongod-checks <file>` compares its one-line output with what
+the census read from the same archive.
+
+```sh
+node scripts/migration/census.mjs --mongod-plan --expect-db gogocash > plan.json
+CENSUS_MONGOD_PLAN="$(cat plan.json)" docker exec --env CENSUS_MONGOD_PLAN <container> \
+  mongosh --quiet --file /census/mongod-checks/checks.mongosh.js > mongod-checks.json
+node scripts/migration/census.mjs <archive arguments> --mongod-checks mongod-checks.json
+```
+
+- **The plan.** `--mongod-plan` prints the expected databases and every
+  unique index the committed code contracts declare (185 today, about 27 KB).
+  It is code-derived and holds no data. The script reads it from
+  `CENSUS_MONGOD_PLAN`.
+- **The script.** `docker exec` only, so the container stays off the network.
+  It runs an `fsync` first, so `validate` does not skip a table the restore
+  still holds open. Then, for every collection outside `admin`, `config` and
+  `local` (names starting with `system.` are left out), it runs
+  `validate({ full: true, checkBSONConformance: true })` (the valid flag and
+  counts only, never a message), `dbHash`, an exact aggregate count,
+  `collStats` (count, size, storageSize, totalIndexSize, avgObjSize),
+  `listIndexes`, and a count hinted to each live unique index. It also runs
+  `dbStats` per database. Last, for each code unique of the plan whose
+  collection exists, it builds a temporary **non-unique** twin with the code
+  definition, counts through it and drops it. A non-unique build cannot stop on
+  a duplicate, and so no build error can quote a value. These temporary indexes
+  are the only write, and they go to the throwaway copy after `listIndexes` has
+  run. A failed command is recorded by its server error code only.
+- **The line is sensitive.** It holds index specs (a partial filter can hold a
+  literal) and the `dbHash` md5s, so it is handled like the archive: written
+  next to it, never printed, and shredded with it. The census reads it before
+  it creates `--out` (not under `--check-args`, which runs before the restore)
+  and parses it strictly. Every key must be known, every count a non-negative
+  safe integer and every name a plain namespace, and each code unique must sit
+  at its position in this checkout's plan. Anything else exits 2 with a fixed
+  code and a location built from known keys, never a value.
+
+The `mongod` section is value-free like every other: namespaces, labels,
+counts, normalised index names, the names of the index options that differ,
+and HMAC ids. Per namespace it reports:
+
+- `validate`: `valid`, `invalid` or `failed`, with the invalid and
+  non-compliant document, corrupt record, error and index-entry counts.
+  Warnings are counted, not judged;
+- `db_hash`: the collection's md5 as an HMAC under the run key, so it compares
+  only within one run;
+- `documents`: the archive's count against the restored exact count;
+- `sizes` (scan 9), plus `databases` with each database's `dbStats` sizes;
+- `indexes`: the archive metadata's specs against `listIndexes`, by name. A
+  spec matches when every option the archive states is equal on the restore.
+  Numbers compare by value, objects in any key order, and the key in order.
+  The restore may add the values mongod fills in itself (`v` 2, the text and
+  2dsphere defaults, the collation fields a locale leaves to its defaults), a
+  simple-locale collation matches none, and a text key compares in mongod's
+  `_fts`/`_ftsx` form;
+- `hinted`: every unique check scan 6 evaluated, joined with its hinted count.
+  A live or live-and-code check is counted through its live index, and a
+  live-and-code check also through its code twin (both counts must agree). A
+  code-only check is counted through its twin.
+
+**The I6 cross-check** (the founder decision on #3022). For every unique check
+scan 6 evaluated, the hinted count on the restore must equal scan 6's
+`indexed_documents` (`lib/uniqueness.mjs`). The D3 verify check I6 relies on
+that evaluator, so a mismatch invalidates I6's PASS, and it blocks here.
+There are two non-blocking statuses. `not_buildable` is a code unique mongod
+refuses to build, such as `mycashbackclaimotps.uniq_live_mycashback_claim_contact`
+with its `$ne` filter: mongod can hold no such index and the D1 emitter defers
+a code-only unique, so I6 never compares it either. `no_census_check` is a
+hinted count for no evaluated check.
+
+The section adds four blockers, each a count:
+
+- `validate_invalid_documents`: invalid, non-compliant and corrupt documents,
+  and at least 1 for each collection whose `validate` failed or was not valid;
+- `count_mismatch`: namespaces whose presence, type or document count differs
+  between the archive and the restore, or whose count failed;
+- `restored_index_mismatch`: indexes missing on the restore, extra on it or
+  defined differently, plus each `listIndexes` that failed;
+- `indexed_count_mismatch`: evaluated unique checks whose hinted count differs,
+  is missing or failed, or whose name is ambiguous after normalisation.
+
+### Test tiers
+
+- **Unit**, in `npm run test:migration-scripts`:
+  `scripts/migration/test/mongod-checks.test.mjs` runs the script file
+  unchanged against a model of a restored fixture. It covers the parser and
+  its refusals, the value-free outputs (no md5, literal or canary) and each
+  negative control.
+- **Real mongod.** `scripts/migration/test/rs0/census-mongod.rs0.test.mjs`
+  restores the synthetic seed archive (`lib/synthetic-seed.mjs`
+  `buildSeedArchive`), runs the script and the census CLI with a planted W0
+  canary, and requires a hinted count equal to `indexed_documents` for every
+  unique. Its negative controls each raise their own blocker:
+  - an index dropped after the restore gives `restored_index_mismatch`;
+  - a document inserted into a partial unique's filter gives
+    `indexed_count_mismatch`, with `count_mismatch` for the extra document;
+  - a document moved out of that filter, with the count unchanged, gives
+    `indexed_count_mismatch` alone;
+  - a count drift gives `count_mismatch`.
+
+  Every run's outputs pass the canary scan.
+
+  ```sh
+  CENSUS_MONGOD_BIN=<path to mongod 8.0.28> CENSUS_REQUIRE_MONGO=1 npm run test:census-rs0
+  ```
+
+  Without a backend the suite skips, and with `CENSUS_REQUIRE_MONGO=1` that
+  fails the run. A local binary is restored through the driver and runs the
+  script through a synchronous driver bridge.
+  `.depot/workflows/census-mongod-rs0.yml` runs the same suite on PRs against
+  the pinned `mongo:8.0.28` image, with the image's own `mongorestore` and
+  `mongosh`.
 
 ## The W0 canary scan
 

@@ -3691,6 +3691,172 @@ test('the W0 canary steps pass a clean census run and stop a leaking one, naming
   }
 });
 
+// The census mongod-side checks (#3029): the committed mongosh script runs
+// on the restored copy, and its real-engine tier runs in its own workflow.
+const CENSUS_MONGOD_RS0 = '.depot/workflows/census-mongod-rs0.yml';
+const CENSUS_MONGOD_SCRIPT = 'scripts/migration/mongod-checks/checks.mongosh.js';
+
+test('the census mongod rs0 tier has its own script, outside ci.yml and pre-push (#3029)', () => {
+  // The tier needs a mongod 8.0.28 (a local binary or the pinned image), so
+  // it runs by hand or in census-mongod-rs0.yml; test:migration-scripts runs
+  // the unit tier and does not recurse into test/rs0.
+  const manifest = JSON.parse(read('package.json'));
+  assert.equal(
+    manifest.scripts['test:census-rs0'],
+    'node --test --test-concurrency=1 scripts/migration/test/rs0/census-mongod.rs0.test.mjs',
+  );
+  assert.ok(exists('scripts/migration/test/rs0/census-mongod.rs0.test.mjs'));
+  assert.ok(exists('scripts/migration/test/mongod-checks.test.mjs'), 'the unit tier runs in test:migration-scripts');
+  assert.ok(exists(CENSUS_MONGOD_SCRIPT));
+  for (const file of [CI, PRE_PUSH]) {
+    assert.doesNotMatch(read(file), /test:census-rs0/, `${file} must not run the census mongod rs0 tier`);
+  }
+});
+
+test('the census mongod rs0 tier runs in its own lean, secret-free Depot workflow on the pinned image (#3029)', () => {
+  const raw = read(CENSUS_MONGOD_RS0);
+  const w = stripComments(raw);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the census mongod rs0 workflow triggers on a PR and on dispatch only',
+  );
+  assert.deepEqual(
+    [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]),
+    [
+      'scripts/migration/census.mjs',
+      'scripts/migration/lib/**',
+      'scripts/migration/mongod-checks/**',
+      'scripts/migration/test/rs0/census-mongod*.mjs',
+      'packages/db/contracts/code/**',
+      'packages/data-model/src/**',
+      CENSUS_MONGOD_RS0,
+      'package.json',
+      'package-lock.json',
+      E2E_COMPOSE,
+    ],
+    'the workflow runs on a PR touching the census, its libraries, the script, the tier, the code contracts, the archive reader, itself, the manifests or the mongo pin',
+  );
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the census mongod rs0 workflow has no schedule and no push trigger');
+
+  // Every permissions block is exactly contents: read, and no secret reaches it.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(permissionBlocks.some((block) => block.indent === 0), 'the workflow declares top-level permissions');
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'the census mongod rs0 workflow must not receive a secret');
+
+  const job = jobBlock(w, 'rs0');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*20\s*$/m);
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['rs0'],
+    'the census mongod rs0 workflow has exactly one job',
+  );
+
+  // Only the two pinned actions run; checkout keeps no token, setup-node no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const ref of uses) assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+  const chunks = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const usingAction = (action) => chunks.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(usingAction('checkout').length, 1);
+  assert.match(usingAction('checkout')[0], /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+  assert.equal(usingAction('setup-node').length, 1);
+  assert.match(usingAction('setup-node')[0], /^\s+package-manager-cache:\s*false\s*$/m);
+  assert.match(usingAction('setup-node')[0], /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  assert.doesNotMatch(usingAction('setup-node')[0], /^\s+cache(?:-dependency-path)?:/m);
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache may carry test data');
+  assert.doesNotMatch(w, /continue-on-error/, 'no step may be advisory');
+
+  // The automatic token reaches exactly one place: the provenance step's env.
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  const provenance = chunks.filter((step) => step.includes('node scripts/check-commit-provenance.mjs'));
+  assert.equal(provenance.length, 1);
+  assert.match(provenance[0], /^\s+GH_TOKEN:\s*\$\{\{ github\.token \}\}\s*$/m);
+  assert.match(provenance[0], /^\s+PROVENANCE_EVENT:\s*\$\{\{ github\.event_name \}\}\s*$/m);
+
+  // Every Mongo image is the docker-compose.e2e.yml pin, the census's own.
+  const e2ePin = /image:\s*(mongo:\S+)/.exec(read(E2E_COMPOSE))[1];
+  const images = [...w.matchAll(/\bmongo:[^\s"']+/g)].map((match) => match[0]);
+  assert.ok(images.length > 0);
+  for (const image of images) assert.equal(image, e2ePin, `${image} must be the docker-compose.e2e.yml pin`);
+
+  // The order: hidden code, provenance, the npm pin, npm ci with no lifecycle
+  // scripts, and only then the container.
+  const at = (text) => w.indexOf(text);
+  assert.ok(at('node scripts/check-hidden-code.mjs') > 0);
+  assert.ok(at('node scripts/check-commit-provenance.mjs') > at('node scripts/check-hidden-code.mjs'));
+  assert.ok(at('npm install --global npm@12.0.1') > at('node scripts/check-commit-provenance.mjs'));
+  assert.ok(at('npm ci --ignore-scripts') > at('npm install --global npm@12.0.1'));
+  assert.ok(at('docker run -d') > at('npm ci --ignore-scripts'));
+  assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
+
+  // mongod as the census runs it: standalone, TTL monitor off, on the
+  // runner's loopback only, with the committed script directory read-only.
+  const publishes = [...w.matchAll(/(?:^|\s)(?:-p|--publish)[ =](\S+)/g)].map((match) => match[1]);
+  assert.deepEqual(publishes, ['127.0.0.1:27017:27017'], 'exactly one published port, on 127.0.0.1');
+  const run = /docker run -d --name census-rs0-mongo [^\n]+/.exec(w)?.[0] ?? '';
+  assert.match(run, /--setParameter ttlMonitorEnabled=false/);
+  assert.match(run, /--volume "\$GITHUB_WORKSPACE\/scripts\/migration\/mongod-checks:\/census\/mongod-checks:ro"/);
+  assert.doesNotMatch(run, /--replSet/);
+
+  // The tools and the TTL monitor are proven before the tier, which cannot
+  // pass by skipping and ends its step.
+  const steps = workflowSteps(raw);
+  const names = steps.map((step) => step.name);
+  const tools = 'Database tools and the TTL monitor in the pinned image';
+  const tierName = 'Census mongod rs0 tier';
+  assert.ok(names.indexOf(tools) !== -1 && names.indexOf(tools) < names.indexOf(tierName));
+  const toolsScript = censusStepScript(raw, tools);
+  assert.match(toolsScript, /for tool in mongorestore mongosh; do/);
+  assert.match(toolsScript, /getParameter: 1, ttlMonitorEnabled: 1/);
+  assert.match(toolsScript, /if \[ "\$ttl" != "false" \]; then/);
+  const tier = steps.find((step) => step.name === tierName);
+  assert.doesNotMatch(tier.text, /^\s+if:/m, 'the tier step must not be conditional');
+  assert.match(tier.text, /^ {10}CENSUS_MONGO_CONTAINER: "census-rs0-mongo"$/m);
+  assert.match(tier.text, /^ {10}CENSUS_MONGO_URI: "mongodb:\/\/127\.0\.0\.1:27017\/\?directConnection=true"$/m);
+  assert.match(tier.text, /^ {10}CENSUS_MONGOSH_SCRIPT: "\/census\/mongod-checks\/checks\.mongosh\.js"$/m);
+  assert.match(tier.text, /^ {10}CENSUS_REQUIRE_MONGO: "1"$/m);
+  const tierLines = censusStepScript(raw, tierName).split('\n').map((line) => line.trim()).filter(Boolean);
+  assert.deepEqual(tierLines, ['set -euo pipefail', 'npm run test:census-rs0']);
+
+  // The container and its anonymous volumes go last, whatever happened.
+  assert.equal(names.at(-1), 'Remove the container and its volumes');
+  assert.match(steps.at(-1).text, /^ {8}if: always\(\)$/m);
+  assert.match(steps.at(-1).text, /--filter "name=\^census-rs0-"/);
+  assert.match(steps.at(-1).text, /docker rm -f -v/);
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `a workflow expression may only feed env, a name or a group: ${line.trim()}`);
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `census-mongod-rs0\.yml` \| [^|\n]+\| [^|\n]+\| none \|$/m,
+    'the workflows README must list the census mongod rs0 workflow, its trigger and that it has no secrets',
+  );
+});
+
 // The D3 rehearsal workflow (#3022) follows the census template: it loads a
 // restored production archive into an ephemeral postgres 17, so every gate
 // the census runs before its fetch runs here too, in the same order.
