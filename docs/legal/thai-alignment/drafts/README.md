@@ -35,6 +35,23 @@ turning on GoGoPass.
   anonymisation test for on-chain-linkable ids, and Thai/English equivalence.
   Its masking clause waits on the #3005 engineering items.
 
+## Migration processor and transfer candidate (#3031)
+
+- `privacy-notice-migration-processors-addendum.bilingual.md` contains the
+  proposed §10.1 and §11 rows for the Mongo → PlanetScale Postgres 17
+  migration (gate G1 of #3009): PlanetScale as the new database, Depot as the
+  CI service that restores backups for verification, the Cloudflare R2 row
+  widened to cover database backups, and a backup paragraph that states each
+  zero-loss plan §11.1 window. Every unverified fact is a `‹‹…››` placeholder
+  listed at the top, including the PlanetScale sub-processors and the DPA
+  counterparty if the database is billed through Cloudflare. It must be live,
+  and its §20 period over or waived by a counsel memo, before any
+  production-derived data reaches PlanetScale or a new location.
+  Founder/counsel must settle the placeholders, the transfer bases, whether
+  §20 applies and Thai/English equivalence; the open questions are in
+  `docs/migration/counsel-brief.md` and the publication steps in
+  `docs/migration/g1-checklist.md`.
+
 ## Cookies Notice publication candidate (#1877)
 
 - `cookie-notice.bilingual.md` is a standalone, publish-ready bilingual Cookies
