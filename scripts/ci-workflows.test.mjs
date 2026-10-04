@@ -3400,6 +3400,28 @@ test('a change to the D4 runbook or the migration index runs the test that reads
   }
 });
 
+test('a change to the cutover runbook runs the test that reads it (#3011)', () => {
+  // cutover-runbook.test.mjs reads docs/migration/cutover-runbook.md (and the
+  // migration index, already a trigger above). It runs in the migration
+  // scripts suite, so a PR that edits only the runbook must run it there.
+  const ci = stripComments(read(CI));
+  const deliveryFilter = ci.slice(
+    ci.indexOf('\n            delivery:'),
+    ci.indexOf('\n            workflows:', ci.indexOf('\n            delivery:')),
+  );
+  assert.match(
+    deliveryFilter,
+    /^\s+- 'docs\/migration\/cutover-runbook\.md'\s*$/m,
+    'docs/migration/cutover-runbook.md must trigger the delivery job',
+  );
+  const pattern = "touched '^docs/migration/cutover-runbook\\.md$' && MIGRATION_SCRIPTS=1";
+  assert.match(
+    stripComments(read(PRE_PUSH)),
+    new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'),
+    pattern,
+  );
+});
+
 test('the census workflow restores and saves no package-manager cache', () => {
   const raw = read(MIGRATION_CENSUS);
   const setup = workflowSteps(raw).find((step) => step.name === 'Set up Node');
