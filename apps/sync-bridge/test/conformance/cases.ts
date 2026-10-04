@@ -336,7 +336,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a CDC restart at T_rb",
     status: "pending",
     reason:
-      "The rollback order that records T_rb and restarts forward CDC there (plan §8.1, #3016) is not built. A forward resume from a stored token with no gap and no duplicate is covered (stream.rs0).",
+      "The rollback that records T_rb and restarts forward CDC there (plan §8, rollback steps 3 and 8; the #3016 V6 planners) is not built. Forward apply honouring a flip back at T_rb lands in #3239, after this registry's base; a forward resume from a stored token with no gap and no duplicate is covered (stream.rs0).",
   },
   {
     id: "reverse.identity-null-with-money-in-flight",
