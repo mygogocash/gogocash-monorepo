@@ -316,19 +316,45 @@ export const CASES: readonly ConformanceCase[] = [
     ],
   },
   {
+    id: "reverse.echo-race-detector",
+    group: "reverse",
+    plan: "an echo race (V1, V2 before V1's echo → no false stray)",
+    status: "covered",
+    scope:
+      "The write ledger and the stray-write detector on postgres:17 (#3016 V4a, V5a), with the consumer's projected writes recorded write-ahead and synthetic forward events whose post-images the real keyed hasher matches: V1's echo marks only V1 and V2's marks V2, neither event is a stray, and no write is left lost, for updates and for whole-document replaces.",
+    tests: [
+      pg("reverse-echo", "the echo race: V1 then V2 before V1's echo; V1's echo marks only V1, V2's marks V2, nothing is left"),
+      pg("reverse-stray", "an echo is never a stray: the echo race (V1, V2 before V1's echo), an upsert, a delete and a Mongo-owned update"),
+      pg("reverse-stray", "Route B whole-store mode: any write the mirror did not produce is a stray, an identical rewrite included"),
+    ],
+  },
+  {
     id: "reverse.echo-race",
     group: "reverse",
     plan: "an echo race (V1, V2 before V1's echo → no false stray)",
     status: "pending",
     reason:
-      "Echo matching through sync.mirror_writes (plan §8.1, #3016) is not built. The enqueue side is covered: a forward-applied write enqueues no echo (pg reverse-enqueue).",
+      "End to end: the consumer's two writes on rs0 with the forward run's OwnedEventSink handing their real change events to the detector. That needs the consumer's write-ahead intents (V4b) and the detector wired into the forward run (V5b, src/main.ts). The enqueue side is covered: a forward-applied write enqueues no echo (pg reverse-enqueue).",
+  },
+  {
+    id: "reverse.stray-script-write-detector",
+    group: "reverse",
+    plan: "a stray script write on a split users document",
+    status: "covered",
+    scope:
+      "The stray-write detector on postgres:17 (#3016 V5a) with a synthetic forward event: a script's update of PG-owned paths on a split document is recorded in sync.stray_writes value-free (an HMAC of the key, the token and the path names) and pages reverse.stray-write exactly once; a field named by a value is stored as $undeclared; Route B flags any write the mirror did not make.",
+    tests: [
+      pg("reverse-stray", "a stray script write on a PG-owned path of a split document is recorded value-free and pages exactly once"),
+      pg("reverse-stray", "Route B whole-store mode: any write the mirror did not produce is a stray, an identical rewrite included"),
+    ],
   },
   {
     id: "reverse.stray-script-write",
     group: "reverse",
     plan: "a stray script write on a split users document",
     status: "pending",
-    reason: "The stray-write detector (plan §8.2, #3016) is not built.",
+    reason:
+      "End to end: a script's write to a split users document on rs0 reaching the detector through the forward run's OwnedEventSink, which is the wiring slice (V5b, src/main.ts). The detector's classification, record and page are covered on postgres:17 (reverse-stray.pg); the unit tier covers the classifier table (reverse-stray.test.ts).",
   },
   {
     id: "reverse.fence-db-wide-grant",
@@ -336,7 +362,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a fence against a db-wide grant",
     status: "pending",
     reason:
-      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). Missing: the stray-write detector (plan §8.2, #3016) that shows the fence holding against a db-wide grant, and a fence proof in URI mode: a reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
+      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). Missing: the stray-write detector wired into the forward run (V5a built it, V5b wires it) to show the fence holding against a db-wide grant, and a fence proof in URI mode: a reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
   },
   {
     id: "reverse.cdc-restart-at-t-rb",
