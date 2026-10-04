@@ -12,6 +12,7 @@ import {
   AD_REWARD_ACTION,
   AD_REWARD_PLACEMENT_DAILY_BONUS,
   AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+  describeRewardedAdsPermitIssuance,
   isRewardedAdsPermitIssuancePaused,
 } from './rewarded-ads-enabled';
 import { RewardedAdsSsvError } from './rewarded-ads-ssv';
@@ -516,6 +517,18 @@ describe('RewardedAdsService', () => {
         expect(permitModel.create).toHaveBeenCalledTimes(1);
       },
     );
+
+    it('states the switch in one boot line, never echoing a raw value', () => {
+      expect(describeRewardedAdsPermitIssuance({})).toBe(
+        'rewarded-ads permit-issuance=open config=unset',
+      );
+      expect(describeRewardedAdsPermitIssuance({ [PAUSE_ENV]: '1' })).toBe(
+        'rewarded-ads permit-issuance=paused config=1',
+      );
+      expect(
+        describeRewardedAdsPermitIssuance({ [PAUSE_ENV]: 'raw-typo-value' }),
+      ).toBe('rewarded-ads permit-issuance=open config=other');
+    });
 
     it('is set by the committed freeze manifest at T-15 on the API, the only service that serves the permit route', () => {
       const manifest = JSON.parse(

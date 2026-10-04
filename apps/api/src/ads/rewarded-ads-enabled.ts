@@ -55,15 +55,31 @@ export function isRewardedAdsEnabled(
  * #3011 — the cutover's issue-vs-redeem gate (inbound manifest strategy
  * `stop-issuance` for GET and POST /ads/rewarded/ssv). Only the literal `"1"`
  * pauses permit issuance; the SSV callback keeps redeeming permits issued
- * before the pause until their 15-minute TTL ends. Set at T-15 (the freeze
+ * before the pause until their 15-minute TTL ends. Live by T-15 (the freeze
  * manifest's `t_minus_15_settings`), it leaves no redeemable permit at T-0
  * without dropping a mint, which turning REWARDED_ADS_ENABLED off would do.
- * Read per request; unset or any other value changes nothing.
+ * Live, not set: a Railway variable change redeploys the service, and a permit
+ * issued until the new deployment serves stays redeemable for its TTL, so the
+ * plan §9.4 runbook applies it early enough to cover the redeploy. Read per
+ * request; unset or any other value changes nothing.
  */
 export function isRewardedAdsPermitIssuancePaused(
   env: NodeJS.Dict<string> = process.env,
 ): boolean {
   return env[REWARDED_ADS_PERMIT_ISSUANCE_PAUSED_ENV] === '1';
+}
+
+/**
+ * One boot line for the switch, so the deployment that carries it can be
+ * confirmed without issuing a permit. The raw value is never echoed.
+ */
+export function describeRewardedAdsPermitIssuance(
+  env: NodeJS.Dict<string> = process.env,
+): string {
+  const raw = env[REWARDED_ADS_PERMIT_ISSUANCE_PAUSED_ENV];
+  const config = raw === undefined ? 'unset' : raw === '1' ? '1' : 'other';
+  const state = isRewardedAdsPermitIssuancePaused(env) ? 'paused' : 'open';
+  return `rewarded-ads permit-issuance=${state} config=${config}`;
 }
 
 function parsePositiveInt(

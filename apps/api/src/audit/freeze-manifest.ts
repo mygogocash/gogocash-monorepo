@@ -143,8 +143,9 @@ export interface T0Settings {
 }
 
 /**
- * Settings applied at T-15 (plan §9.4), ahead of the T-0 settings, and held
- * through the window: the T-0 settings add to them, never replace them.
+ * Settings that must be live by T-15 (plan §9.4, whose T-15 row checks them),
+ * ahead of the T-0 settings, and held through the window: the T-0 settings add
+ * to them, never replace them.
  */
 export interface TMinus15Settings {
   readonly env: Readonly<Record<string, string>>;
@@ -485,6 +486,14 @@ const T0_SETTINGS: T0Settings = {
  * whose 15-minute TTL ends by T-0; turning rewarded ads off instead would drop
  * those mints. Only the API serves the permit route, so only it gets the
  * setting. The ads specs pin it to the runtime gate.
+ *
+ * The switch must be live by T-15, not set then. A Railway variable change
+ * redeploys the service, and the switch takes effect only once the new
+ * deployment serves; a permit issued before that stays redeemable for its TTL,
+ * past T-0. The §9.4 runbook owns the exact time. The API's boot line
+ * `rewarded-ads permit-issuance=paused` confirms the deployment, and once it
+ * shows, an authenticated POST /ads/rewarded/permit answers 503 MAINTENANCE
+ * while rewarded ads are enabled.
  */
 const T_MINUS_15_SETTINGS: TMinus15Settings = {
   env: {

@@ -56,8 +56,13 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # Only 1 pauses: POST /ads/rewarded/permit answers 503 MAINTENANCE with
 # Retry-After, while the SSV callback keeps minting permits already issued
 # (15 min TTL). Unset or any other value changes nothing (read per request).
-# Set at T-15 by the freeze manifest's t_minus_15_settings; unsetting it
-# resumes issuance, and the timed cutover runbook (plan §9.4) owns when.
+# Must be LIVE by T-15 (the freeze manifest's t_minus_15_settings), not set
+# then: this change redeploys the service, and a permit issued until the new
+# deployment serves stays redeemable past T-0. Apply it early enough to cover
+# the redeploy, confirm the boot line `rewarded-ads permit-issuance=paused
+# config=1`, then (with rewarded ads enabled) an authenticated POST
+# /ads/rewarded/permit answering 503 MAINTENANCE. Unsetting it resumes
+# issuance. The timed cutover runbook (plan §9.4) owns both times.
 # railway variables --set 'REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
 # railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
@@ -331,10 +336,13 @@ else). The freeze manifest's T-0 settings (`docs/migration/freeze-manifest.json`
 in its `boot_line_all_off` list off; the two referral money switches are left as they are. They
 also set `SOLANA_WITHDRAW_ENABLED=false`, which stops the Solana rail status timer: it runs outside
 the cron gate and writes halt causes, and its own `solana-withdraw rail=` boot line reports it.
-Fifteen minutes earlier, its T-15 settings set `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1` on
-`gogocash-api` only: new rewarded-ad permits are refused with MAINTENANCE while issued ones still
-redeem, so none is left to redeem at T-0. The T-0 settings add to the T-15 ones; they do not
-replace them.
+The manifest's T-15 settings put `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1` on `gogocash-api` only,
+and that switch must be live by T-15, not set then. The variable change redeploys the service, and a permit
+issued until the new deployment serves stays redeemable for its 15-minute TTL, past T-0. Apply it
+early enough to cover the redeploy, and confirm it from the `rewarded-ads permit-issuance=paused`
+boot line before T-15; the plan §9.4 runbook owns the exact time. From then on, new rewarded-ad
+permits are refused with MAINTENANCE while issued ones still redeem, so none is left to redeem at
+T-0. The T-0 settings add to the T-15 ones; they do not replace them.
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
