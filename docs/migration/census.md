@@ -253,8 +253,9 @@ this order:
    that the workspaces' devDependencies reach and that other workspaces use
    at runtime, so the lockfile does not mark them dev and `--omit=dev` keeps
    them: `postcss`, `lightningcss` with its platform binary, `tinyglobby`,
-   `magic-string` and similar build tooling. The closure is 22 packages on
-   darwin-arm64 and 23 on linux-x64. On linux-x64 npm installs both
+   `magic-string` and similar build tooling, and the `mongodb` driver with
+   its dependencies (a data-model devDependency for its rs0 tier, #3046). The
+   closure is 33 packages on darwin-arm64 and 34 on linux-x64. On linux-x64 npm installs both
    `lightningcss-linux-x64-gnu` and `lightningcss-linux-x64-musl`, because
    the lockfile records no `libc` for either.
 
@@ -318,6 +319,7 @@ Plan §3 expects that commit; this runbook does not authorise it.
   purge. This is follow-up work outside #3027 S4 and S6, and it is listed
   with the `ops-run` open decisions in
   [apps/ops-run/README.md](../../apps/ops-run/README.md).
+
 - Custody of the per-run HMAC key, or a recompute path, so that `ops-run`
   can act on duplicate and orphan tickets.
 - The ledgered decision to commit live contracts with presence counts.

@@ -163,8 +163,9 @@ The job runs these steps in order, and the order is the control
    workspaces use at runtime, so the lockfile does not mark them dev and
    `--omit=dev` keeps them: `@types/pg`, which also brings `@types/node` and
    `undici-types`, then `postcss`, `lightningcss` with its platform binary,
-   `tinyglobby`, `magic-string` and similar build tooling. The closure is 39
-   packages on darwin-arm64 and 40 on linux-x64. On linux-x64 npm installs
+   `tinyglobby`, `magic-string` and similar build tooling, and the `mongodb`
+   driver with its dependencies (a data-model devDependency for its rs0 tier,
+   #3046). The closure is 50 packages on darwin-arm64 and 51 on linux-x64. On linux-x64 npm installs
    both `lightningcss-linux-x64-gnu` and `lightningcss-linux-x64-musl`,
    because the lockfile records no `libc` for either.
 
