@@ -5,9 +5,10 @@
 # Floating lane tags are applied by images.yml *after* scanning exact digests.
 # Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
 # The migration targets (migration-loader, ops-run, sync-bridge) are in no
-# group and carry no registry tag: migration-image-publish.yml, on a founder
-# dispatch from main, supplies the GHCR repository, pushes by digest only and
-# tags the digest after its Trivy scan.
+# group and carry no GHCR tag, only their Depot Registry tag:
+# migration-image-publish.yml, on a founder dispatch from main, replaces that
+# tag with the GHCR repository, pushes by digest only and tags the digest
+# after its Trivy scan.
 
 variable "COMMIT_SHA" {
   default = "depot-cache-warm"

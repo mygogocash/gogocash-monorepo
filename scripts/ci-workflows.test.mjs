@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1681,6 +1681,7 @@ const MIGRATION_PUBLISH_VERIFY_STEPS = [
 const MIGRATION_PUBLISH_STEPS = [
   'Check out the SHA',
   'Prove the checkout is the SHA',
+  "Read main's Trivy policy",
   'Set up Node',
   'Resolve the image repository',
   'Set up Depot',
@@ -1721,7 +1722,12 @@ const permissionBlocksOf = (source) => {
   });
   return blocks;
 };
-/** A directory with a fake `docker` on PATH that answers from FAKE_* variables and logs its argv. */
+/**
+ * A directory with a fake `docker` on PATH that answers from FAKE_* variables
+ * and logs its argv, and a fake `git` whose `rev-parse HEAD` answers FAKE_HEAD.
+ * A missing tag answers as buildx does (`ERROR: <ref>: not found`);
+ * FAKE_INSPECT_ERROR replaces that answer with any other inspect failure.
+ */
 function fakeDockerSandbox() {
   const root = mkdtempSync(join(tmpdir(), 'migration-publish-docker-'));
   mkdirSync(join(root, 'bin'));
@@ -1741,7 +1747,8 @@ function fakeDockerSandbox() {
       '  *)',
       '    if [ -e "$FAKE_STATE/created" ]; then printf \'{"digest":"%s"}\' "$FAKE_PROMOTED_DIGEST"',
       '    elif [ "${FAKE_TAG_EXISTS:-0}" = "1" ]; then printf \'{"digest":"%s"}\' "$FAKE_PROMOTED_DIGEST"',
-      '    else echo "not found" >&2; exit 1',
+      '    elif [ -n "${FAKE_INSPECT_ERROR:-}" ]; then printf "%s\\n" "$FAKE_INSPECT_ERROR" >&2; exit 1',
+      '    else echo "ERROR: ${ref}: not found" >&2; exit 1',
       '    fi',
       '    ;;',
       'esac',
@@ -1749,6 +1756,11 @@ function fakeDockerSandbox() {
     ].join('\n'),
   );
   chmodSync(join(root, 'bin', 'docker'), 0o755);
+  writeFileSync(
+    join(root, 'bin', 'git'),
+    ['#!/usr/bin/env bash', 'if [ "$*" = "rev-parse HEAD" ]; then printf "%s\\n" "$FAKE_HEAD"; exit 0; fi', 'exit 1', ''].join('\n'),
+  );
+  chmodSync(join(root, 'bin', 'git'), 0o755);
   mkdirSync(join(root, 'state'));
   const digest = `sha256:${'d'.repeat(64)}`;
   const env = {
@@ -1765,6 +1777,7 @@ function fakeDockerSandbox() {
     PUBLISH_REGISTRY: 'ghcr.io/mygogocash',
     PUBLISH_TARGET: 'sync-bridge',
     PUBLISH_SHA: 'a'.repeat(40),
+    FAKE_HEAD: 'a'.repeat(40),
     IMAGE_REPO: 'ghcr.io/mygogocash/gogocash-sync-bridge',
     IMAGE_DIGEST: digest,
   };
@@ -1777,6 +1790,32 @@ function fakeDockerSandbox() {
   };
   return { root, env, digest, run };
 }
+// Preloaded with --import, this replaces fetch for the provenance step's two
+// node runs: every commit is GitHub-verified on main unless FAKE_UNVERIFIED
+// names its ref, FAKE_MISSING refs answer 404, and each request path is
+// logged to FAKE_FETCH_LOG. No request leaves the machine.
+const PROVENANCE_FETCH_STUB = `import { appendFileSync } from 'node:fs';
+const listed = (name) => new Set((process.env[name] ?? '').split(',').filter(Boolean));
+const answer = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+globalThis.fetch = async (url) => {
+  const { pathname, search } = new URL(url);
+  appendFileSync(process.env.FAKE_FETCH_LOG, pathname + search + '\\n');
+  const commit = /\\/commits\\/([^/]+)$/.exec(pathname);
+  if (commit) {
+    const ref = decodeURIComponent(commit[1]);
+    if (listed('FAKE_MISSING').has(ref)) return answer({ message: 'Not Found' }, 404);
+    const verified = !listed('FAKE_UNVERIFIED').has(ref);
+    return answer({
+      sha: /^[0-9a-f]{40}$/.test(ref) ? ref : 'c'.repeat(40),
+      commit: { verification: { verified, reason: verified ? 'valid' : 'unsigned' }, committer: { name: 'Synthetic', email: 'synthetic@example.invalid' } },
+      parents: [],
+    });
+  }
+  if (pathname.includes('/compare/')) return answer({ status: 'identical', total_commits: 0, commits: [] });
+  if (pathname.endsWith('/activity')) return answer([]);
+  return answer({ message: 'unexpected request' }, 404);
+};
+`;
 
 test('migration images publish only from a founder dispatch on main, never on a push, PR or schedule (#3042, #3020)', () => {
   const raw = read(MIGRATION_IMAGE_PUBLISH);
@@ -1816,17 +1855,25 @@ test('migration images publish only from a founder dispatch on main, never on a 
   assert.equal((w.match(/packages:\s*write/g) ?? []).length, 1, 'packages: write appears on the publish job only');
   assert.doesNotMatch(w, /write-all|permissions:\s*\{/, 'no blanket permissions');
 
-  // Both jobs refuse any ref but main; publish runs only after verify passed.
+  // verify has no job-level if:, so a dispatch from another branch reaches
+  // its guard and fails with an annotated error instead of a silent skip;
+  // publish skips any ref but main and runs only after verify passed.
   const verifyJob = jobBlock(w, 'verify');
   const publishJob = jobBlock(w, 'publish');
-  for (const job of [verifyJob, publishJob]) assert.match(job, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.doesNotMatch(verifyJob, /^ {4}if:/m, 'verify must run, so its guard annotates a dispatch from another branch');
+  assert.match(publishJob, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
   assert.match(publishJob, /^ {4}needs: verify$/m);
   assert.match(verifyJob, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
   assert.match(verifyJob, /^ {4}timeout-minutes: 10$/m);
   assert.match(publishJob, /^ {4}runs-on: depot-ubuntu-24\.04-4$/m);
   assert.match(publishJob, /^ {4}timeout-minutes: 45$/m);
-  // One publish per target at a time, and a queued one is never cancelled.
-  assert.match(w, /^concurrency:\n {2}group: migration-image-publish-\$\{\{ inputs\.target \}\}\n {2}cancel-in-progress: false$/m);
+  // At most one run per target is in progress, and it is never cancelled; a
+  // newer dispatch replaces one still pending.
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: migration-image-publish-\$\{\{ inputs\.target \}\}\n {2}cancel-in-progress: false$/m,
+    'one run in progress per target, never cancelled (a newer dispatch replaces a pending one)',
+  );
 
   // The actions images.yml already runs, at the same pins.
   const images = read(IMAGES);
@@ -1906,8 +1953,65 @@ test('the publish proves the SHA is a main commit and runs the hidden-code and p
   const provenance = step('Verify lane commit provenance');
   assert.match(provenance, /^ {10}GH_TOKEN: \$\{\{ github\.token \}\}$/m);
   assert.match(provenance, /^ {10}PROVENANCE_EVENT: workflow_dispatch$/m);
-  assert.match(provenance, /^ {8}run: node scripts\/check-commit-provenance\.mjs$/m);
   assert.equal((stripComments(raw).match(/github\.token/g) ?? []).length, 1, 'the workflow token reaches the provenance step only');
+
+  // The lane audit checks the lane tips and recorded force pushes, never the
+  // dispatched SHA, and the push-time audit cannot stop a push, so the step
+  // also requires GitHub's verification of that exact commit (#2785: the
+  // forged commits on main's first-parent chain were unsigned). Run as
+  // written against a stubbed GitHub API.
+  const provenanceScript = censusStepScript(verify, 'Verify lane commit provenance');
+  assert.deepEqual(stripComments(provenanceScript).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3), [
+    'set -euo pipefail',
+    'node scripts/check-commit-provenance.mjs',
+    "node --input-type=module -e '",
+  ]);
+  assert.match(provenanceScript, /^ {2}import \{ githubApi \} from "\.\/scripts\/check-commit-provenance\.mjs";$/m);
+  const stubDir = mkdtempSync(join(tmpdir(), 'migration-publish-provenance-'));
+  try {
+    const stub = join(stubDir, 'fetch-stub.mjs');
+    writeFileSync(stub, PROVENANCE_FETCH_STUB);
+    const fetchLog = join(stubDir, 'fetch.log');
+    const sha = 'b'.repeat(40);
+    const runProvenance = (extra = {}) => {
+      writeFileSync(fetchLog, '');
+      const result = spawnSync('bash', ['-c', provenanceScript], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        timeout: 60_000,
+        env: {
+          PATH: process.env.PATH ?? '',
+          NODE_OPTIONS: `--import=${pathToFileURL(stub).href}`,
+          FAKE_FETCH_LOG: fetchLog,
+          GITHUB_REPOSITORY: 'synthetic/repository',
+          GH_TOKEN: 'synthetic-token',
+          PROVENANCE_EVENT: 'workflow_dispatch',
+          PUBLISH_SHA: sha,
+          ...extra,
+        },
+      });
+      return { ...result, requests: readFileSync(fetchLog, 'utf8').split('\n').filter(Boolean) };
+    };
+    const commitPath = (ref) => `/repos/synthetic/repository/commits/${ref}`;
+    const clean = runProvenance();
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    assert.ok(clean.requests.includes(commitPath('main')), 'the lane audit still runs');
+    assert.equal(clean.requests.at(-1), commitPath(sha), 'the dispatched SHA itself is checked, after the lane audit');
+
+    const forged = runProvenance({ FAKE_UNVERIFIED: sha });
+    assert.equal(forged.status, 1, 'a main commit GitHub has not verified is refused (#2785)');
+    assert.match(forged.stdout, new RegExp(`^::error::${sha} is not a GitHub-verified commit \\(unsigned\\)`, 'm'));
+
+    const unreadable = runProvenance({ FAKE_MISSING: sha });
+    assert.equal(unreadable.status, 2, 'a verification GitHub cannot answer fails closed');
+    assert.match(unreadable.stdout, /^::error::Could not read the GitHub verification of /m);
+
+    const lane = runProvenance({ FAKE_UNVERIFIED: 'main' });
+    assert.equal(lane.status, 1, 'a lane violation still fails the step');
+    assert.ok(!lane.requests.includes(commitPath(sha)), 'the lane audit runs first and stops the step');
+  } finally {
+    rmSync(stubDir, { recursive: true, force: true });
+  }
 
   // The guard, run as written.
   const guard = censusStepScript(verify, 'Guard the dispatch inputs');
@@ -2015,11 +2119,62 @@ test('the publish pushes by digest, scans that exact digest and only then tags i
     assert.ok(publish.includes(`\n      ${line}\n`), `the publish job env sets ${line}`);
   }
 
-  // The build context is the dispatched SHA, proven.
+  // The build context is the dispatched SHA, proven. Every branch is
+  // fetched too, so main's scan policy can be read below.
   const checkout = step('Check out the SHA');
   assert.match(checkout, /^ {10}ref: \$\{\{ inputs\.sha \}\}$/m);
+  assert.match(checkout, /^ {10}fetch-depth: 0$/m);
   assert.match(checkout, /^ {10}persist-credentials: false$/m);
   assert.match(script('Prove the checkout is the SHA'), /^if \[ "\$\(git rev-parse HEAD\)" != "\$PUBLISH_SHA" \]; then$/m);
+
+  // The scan honours main's exception policy at the dispatched main tip (the
+  // tree verify trusted), not the SHA's own copy, so an acceptance main has
+  // revoked does not survive on an older SHA. The copy keeps the .yaml
+  // suffix, which is how Trivy picks its YAML ignore-file parser.
+  assert.match(step("Read main's Trivy policy"), /^ {10}MAIN_SHA: \$\{\{ github\.sha \}\}$/m);
+  assert.deepEqual(script("Read main's Trivy policy").split('\n').map((l) => l.trim()).filter(Boolean), [
+    'set -euo pipefail',
+    'git show "${MAIN_SHA}:.trivyignore.yaml" > "$RUNNER_TEMP/trivyignore.yaml"',
+  ]);
+  {
+    const root = mkdtempSync(join(tmpdir(), 'migration-publish-policy-'));
+    const runner = mkdtempSync(join(tmpdir(), 'migration-publish-policy-runner-'));
+    const env = {
+      PATH: process.env.PATH ?? '',
+      HOME: runner,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_AUTHOR_NAME: 'Synthetic',
+      GIT_AUTHOR_EMAIL: 'synthetic@example.invalid',
+      GIT_COMMITTER_NAME: 'Synthetic',
+      GIT_COMMITTER_EMAIL: 'synthetic@example.invalid',
+    };
+    try {
+      const git = (...args) => {
+        const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env });
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.trim();
+      };
+      const commitPolicy = (body, message) => {
+        writeFileSync(join(root, '.trivyignore.yaml'), body);
+        git('add', '.trivyignore.yaml');
+        git('commit', '--quiet', '--no-gpg-sign', '-m', message);
+        return git('rev-parse', 'HEAD');
+      };
+      git('init', '--quiet', '--initial-branch=main');
+      const old = commitPolicy('vulnerabilities:\n  - id: CVE-0000-0001\n', 'an acceptance');
+      const tip = commitPolicy('vulnerabilities: []\n', 'the acceptance revoked');
+      git('checkout', '--quiet', '--detach', old);
+      const readPolicy = (mainSha) =>
+        spawnSync('bash', ['-c', script("Read main's Trivy policy")], { cwd: root, encoding: 'utf8', env: { ...env, RUNNER_TEMP: runner, MAIN_SHA: mainSha } });
+      const policy = readPolicy(tip);
+      assert.equal(policy.status, 0, policy.stderr);
+      assert.equal(readFileSync(join(runner, 'trivyignore.yaml'), 'utf8'), 'vulnerabilities: []\n', "the scan reads main's policy, not the checkout's");
+      assert.notEqual(readPolicy('f'.repeat(40)).status, 0, 'a policy that cannot be read stops the publish');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(runner, { recursive: true, force: true });
+    }
+  }
 
   // Every step before the logout runs unconditionally; the logout always.
   for (const s of steps.slice(0, -1)) assert.doesNotMatch(s.text, /^ {8}if:/m, `${s.name} must not be conditional`);
@@ -2074,6 +2229,24 @@ test('the publish pushes by digest, scans that exact digest and only then tags i
   // The target maps to its repository; anything else is refused.
   const sandbox = fakeDockerSandbox();
   try {
+    // A checkout that is not the dispatched SHA stops the publish.
+    const proveCheckout = script('Prove the checkout is the SHA');
+    assert.equal(sandbox.run(proveCheckout).status, 0, 'the checkout is the SHA');
+    const elsewhere = sandbox.run(proveCheckout, { FAKE_HEAD: 'b'.repeat(40) });
+    assert.equal(elsewhere.status, 1, 'a checkout of another commit is refused');
+    assert.match(elsewhere.stdout, /^::error::The checkout is not the dispatched SHA$/m);
+
+    // No GHCR_TOKEN, no publish; a present one is never echoed.
+    const requireToken = script('Require GHCR_TOKEN for Depot CI');
+    for (const extra of [{ GHCR_TOKEN: '' }, {}]) {
+      const missing = sandbox.run(requireToken, extra);
+      assert.equal(missing.status, 1, 'an empty or unset GHCR_TOKEN is refused');
+      assert.match(missing.stdout, /^::error::GHCR_TOKEN is required/m);
+    }
+    const present = sandbox.run(requireToken, { GHCR_TOKEN: 'synthetic-ghcr-marker' });
+    assert.equal(present.status, 0, present.stderr);
+    assert.doesNotMatch(present.stdout + present.stderr, /synthetic-ghcr-marker/, 'the token value is never printed');
+
     for (const [target, image] of Object.entries(MIGRATION_PUBLISH_TARGETS)) {
       const result = sandbox.run(script('Resolve the image repository'), { PUBLISH_TARGET: target });
       assert.equal(result.status, 0, result.stderr);
@@ -2083,11 +2256,30 @@ test('the publish pushes by digest, scans that exact digest and only then tags i
     assert.equal(sandbox.run(script('Resolve the image repository'), { PUBLISH_TARGET: 'pg-backup' }).status, 1);
 
     // A SHA already published for the image is refused before the build.
+    // Only the registry's not-found answer counts as absent: an outage, a
+    // rate limit or an auth error stops the run, so the tag check never
+    // fails open.
     const refuse = script('Refuse a SHA already published for this image');
     assert.equal(sandbox.run(refuse).status, 0, 'an unpublished SHA proceeds');
     const taken = sandbox.run(refuse, { FAKE_TAG_EXISTS: '1' });
     assert.equal(taken.status, 1, 'a published tag is never moved');
     assert.match(taken.docker, new RegExp(`^buildx imagetools inspect ghcr\\.io/mygogocash/gogocash-sync-bridge:${'a'.repeat(40)}$`, 'm'));
+    const tagRef = `ghcr.io/mygogocash/gogocash-sync-bridge:${'a'.repeat(40)}`;
+    const absentAnswers = [`ERROR: ${tagRef}: MANIFEST_UNKNOWN: manifest unknown`];
+    const unknownAnswers = [
+      `ERROR: unexpected status from HEAD request to https://ghcr.io/v2/mygogocash/gogocash-sync-bridge/manifests/${'a'.repeat(40)}: 503 Service Unavailable`,
+      'ERROR: failed to authorize: failed to fetch oauth token: unexpected status from GET request to https://ghcr.io/token: 401 Unauthorized',
+      'ERROR: failed to authorize: failed to fetch anonymous token: unexpected status: 404 Not Found',
+      'ERROR: toomanyrequests: retry-after: 1s',
+    ];
+    for (const answer of absentAnswers) {
+      assert.equal(sandbox.run(refuse, { FAKE_INSPECT_ERROR: answer }).status, 0, `a not-found answer is absence: ${answer}`);
+    }
+    for (const answer of unknownAnswers) {
+      const result = sandbox.run(refuse, { FAKE_INSPECT_ERROR: answer });
+      assert.equal(result.status, 1, `an inspect failure that is not a not-found answer stops the publish: ${answer}`);
+      assert.match(result.stdout, /^::error::Could not tell whether /m);
+    }
 
     // The digest comes from the bake metadata, and the registry must serve
     // it with an SBOM and a provenance attestation.
@@ -2128,6 +2320,15 @@ test('the publish pushes by digest, scans that exact digest and only then tags i
     const moved = sandbox.run(tag, { FAKE_TAG_EXISTS: '1' });
     assert.equal(moved.status, 1, 'a tag that appeared during the run is not moved');
     assert.doesNotMatch(moved.docker, /imagetools create/);
+    for (const answer of absentAnswers) {
+      assert.equal(sandbox.run(tag, { FAKE_INSPECT_ERROR: answer }).status, 0, `a not-found answer is absence: ${answer}`);
+    }
+    for (const answer of unknownAnswers) {
+      const result = sandbox.run(tag, { FAKE_INSPECT_ERROR: answer });
+      assert.equal(result.status, 1, `the re-check fails closed: ${answer}`);
+      assert.match(result.stdout, /^::error::Could not tell whether /m);
+      assert.doesNotMatch(result.docker, /imagetools create/, `no tag is created after: ${answer}`);
+    }
     assert.equal(sandbox.run(tag, { FAKE_PROMOTED_DIGEST: `sha256:${'e'.repeat(64)}` }).status, 1, 'a tag that resolves elsewhere fails');
 
     // The digest, the image and the SHA go to the step summary.
@@ -2150,7 +2351,7 @@ test('the publish pushes by digest, scans that exact digest and only then tags i
     '"$TRIVY_CACHE_DIR"',
     '--skip-db-update',
     '--ignorefile',
-    '.trivyignore.yaml',
+    '"$RUNNER_TEMP/trivyignore.yaml"',
     '"${IMAGE_REPO}@${IMAGE_DIGEST}"',
   ]);
   assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL findings still block the publish');
@@ -2161,14 +2362,15 @@ test('the publish pushes by digest, scans that exact digest and only then tags i
   assert.equal((w.match(/--tag\b/g) ?? []).length, 1, 'only the tag step names a tag');
   assert.doesNotMatch(w, /docker (?:push|tag)\b|depot push|--push\b/, 'nothing else pushes or tags');
 
-  // The targets stay in no group with no registry tag in docker-bake.hcl;
-  // the publish supplies the repository, so a bare `depot bake` pushes
-  // nothing (the per-target pins are above and in loader-image.test.mjs).
+  // The targets stay in no group with no GHCR tag (only their Depot Registry
+  // tag) in docker-bake.hcl; the publish supplies the repository, so a bare
+  // `depot bake` publishes nothing (the per-target pins are above and in
+  // loader-image.test.mjs).
   const bakeFile = read(DOCKER_BAKE);
   for (const target of Object.keys(MIGRATION_PUBLISH_TARGETS)) {
     const block = new RegExp(`^target "${escapeRegExp(target)}" \\{\\n([\\s\\S]*?)^\\}`, 'm').exec(bakeFile);
     assert.ok(block, `docker-bake.hcl declares target "${target}"`);
-    assert.doesNotMatch(block[1], /ghcr|GHCR_PREFIX|PUBLISH_REGISTRY|output\s*=/i, `${target} has no registry tag or output of its own`);
+    assert.doesNotMatch(block[1], /ghcr|GHCR_PREFIX|PUBLISH_REGISTRY|output\s*=/i, `${target} has no GHCR tag or output of its own`);
   }
 });
 

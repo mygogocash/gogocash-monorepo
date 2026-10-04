@@ -7,7 +7,8 @@ name: Migration Image Publish
 # triggers it: no push, PR or schedule. It never touches Railway: pointing a
 # service at the digest is the founder's deploy step (#3012, #3022, #3042).
 #
-# Targets, each in no group and with no registry tag in docker-bake.hcl:
+# Targets, each in no group in docker-bake.hcl and with no GHCR tag there
+# (only its Depot Registry tag, which the publish replaces):
 # sync-bridge (#3020), ops-run (#3042 S9) and migration-loader (#3022). The
 # pg-backup producer joins once the founder picks "image by digest" for #3023
 # S6; until then scripts/pg-backup/producer-image.test.mjs pins that only its
@@ -18,7 +19,8 @@ name: Migration Image Publish
 # founder decision 3042-F1 (GHCR or the Depot Registry).
 #
 # Order is the control. scripts/ci-workflows.test.mjs pins all of it.
-#   verify (contents: read, no secret):
+#   verify (contents: read, no secret; no job-level if:, so a dispatch from
+#   another branch fails the guard with an annotated error):
 #     1. guard the inputs: the main ref, a listed target, a 40-hex SHA;
 #     2. check out main's tip with every branch and prove the SHA is on main's
 #        first-parent chain, a commit main itself pointed at; for the loader,
@@ -28,23 +30,29 @@ name: Migration Image Publish
 #        over the SHA's tree, read from the object store, before anything
 #        executes;
 #     4. the lane provenance audit (npm run check:provenance), always as a
-#        dispatch audit, with the read-only workflow token.
+#        dispatch audit, then GitHub's verification of the SHA itself, both
+#        with the read-only workflow token.
 #   publish (needs verify; contents: read, id-token: write for Depot OIDC,
 #   packages: write; GHCR_TOKEN reaches the guard and login steps only):
-#     5. check out the SHA and prove the checkout is it;
+#     5. check out the SHA, prove the checkout is it, and read main's
+#        .trivyignore.yaml at the dispatched main tip (the tree verify
+#        trusted);
 #     6. log in to GHCR and refuse a SHA already published for the image, so a
-#        published tag is never moved;
+#        published tag is never moved; only a not-found answer counts as
+#        absent, and any other inspect failure stops the run;
 #     7. install and warm Trivy before anything is pushed;
 #     8. COMMIT_SHA=<sha> depot bake <target>, pushed by digest only, with an
 #        SBOM and max provenance attached;
 #     9. read the digest from the bake metadata and prove the registry serves
 #        it with both attestations;
-#    10. Trivy HIGH/CRITICAL on that exact digest with the shared
-#        .trivyignore.yaml and no --ignore-unfixed;
+#    10. Trivy HIGH/CRITICAL on that exact digest with main's exception policy
+#        and no --ignore-unfixed;
 #    11. only then tag it <image>:<sha>, prove the tag resolves to the scanned
 #        digest, and print the digest to the step summary.
-# A failed scan leaves an untagged version in the package that no tag or
-# summary names.
+# The scan runs after the push, so a failed scan leaves an untagged version in
+# the package. No tag or step summary names it, but the failed run's log does
+# (the bake metadata and the scan step print the digest): never pin a digest
+# from a failed run.
 
 on:
   workflow_dispatch:
@@ -65,6 +73,8 @@ on:
 permissions:
   contents: read
 
+# At most one run per target is in progress, and it is never cancelled; a
+# newer dispatch for the same target replaces one that is still pending.
 concurrency:
   group: migration-image-publish-${{ inputs.target }}
   cancel-in-progress: false
@@ -75,7 +85,6 @@ env:
 jobs:
   verify:
     name: Prove the SHA is on main, then hidden code and provenance
-    if: github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -123,9 +132,12 @@ jobs:
       - name: Prove the SHA is a main commit
         run: |
           set -euo pipefail
-          # main's first-parent chain is every commit main itself pointed at,
-          # each checked by the push-time provenance audit. A merged branch's
-          # own commits are reachable from main but were never its tip.
+          # main's first-parent chain is every commit main itself pointed at;
+          # a merged branch's own commits are reachable from main but were
+          # never its tip. Membership alone proves nothing about who made the
+          # commit: the push-time provenance audit cannot stop a push, so
+          # the provenance step below also requires GitHub's verification of
+          # the SHA itself.
           git rev-list --first-parent refs/remotes/origin/main > "$RUNNER_TEMP/main-first-parent"
           if ! grep -qxF "$PUBLISH_SHA" "$RUNNER_TEMP/main-first-parent"; then
             echo "::error::The SHA is not a commit on main's first-parent chain"
@@ -149,12 +161,35 @@ jobs:
           node scripts/check-hidden-code.mjs
           node scripts/check-hidden-code.mjs --ref "$PUBLISH_SHA"
 
-      # A literal event, so the lane audit always runs.
+      # A literal event, so the lane audit always runs. It checks the lane
+      # tips and the recorded force pushes, never the dispatched SHA, so the
+      # step then requires GitHub's verification of that exact commit: the
+      # #2785 forgeries on main's first-parent chain were unsigned, and
+      # GitHub signs its own merge and squash commits. githubApi retries a
+      # transient 5xx or 429, then fails closed on any non-2xx answer.
       - name: Verify lane commit provenance
         env:
           GH_TOKEN: ${{ github.token }}
           PROVENANCE_EVENT: workflow_dispatch
-        run: node scripts/check-commit-provenance.mjs
+        run: |
+          set -euo pipefail
+          node scripts/check-commit-provenance.mjs
+          node --input-type=module -e '
+            import { githubApi } from "./scripts/check-commit-provenance.mjs";
+            const sha = process.env.PUBLISH_SHA;
+            let commit;
+            try {
+              commit = await githubApi({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GH_TOKEN }).commit(sha);
+            } catch (error) {
+              console.log(`::error::Could not read the GitHub verification of ${sha} (${error.message}); refusing to publish`);
+              process.exit(2);
+            }
+            if (commit.sha !== sha || !commit.verified) {
+              console.log(`::error::${sha} is not a GitHub-verified commit (${commit.reason ?? "unknown"}); refusing to publish (#2785)`);
+              process.exit(1);
+            }
+            console.log(`${sha} is a GitHub-verified commit (${commit.reason}).`);
+          '
 
   publish:
     name: Push by digest, scan the exact digest, then tag
@@ -180,6 +215,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+          # Every branch too, so main's scan policy can be read below with no
+          # credential (.git is outside the build context: .dockerignore).
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Prove the checkout is the SHA
@@ -189,6 +227,18 @@ jobs:
             echo "::error::The checkout is not the dispatched SHA"
             exit 1
           fi
+
+      # The scan honours main's exception policy at the dispatched main tip,
+      # the tree verify trusted, not the SHA's own copy: an acceptance main
+      # has since revoked must not survive on an older SHA. The copy keeps
+      # the .yaml suffix, which is how Trivy picks its YAML ignore-file
+      # parser.
+      - name: Read main's Trivy policy
+        env:
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git show "${MAIN_SHA}:.trivyignore.yaml" > "$RUNNER_TEMP/trivyignore.yaml"
 
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -237,11 +287,25 @@ jobs:
 
       # One SHA, one published digest per image: a re-dispatch would build a
       # new digest (the provenance differs), and moving the tag to it would
-      # make the tag name two images over time.
+      # make the tag name two images over time. Only the registry's not-found
+      # answer counts as absent; an outage, a rate limit or an auth error
+      # stops the run rather than reading as "not published".
       - name: Refuse a SHA already published for this image
         run: |
           set -euo pipefail
-          if docker buildx imagetools inspect "${IMAGE_REPO}:${PUBLISH_SHA}" >/dev/null 2>&1; then
+          tag_absent() {
+            local err
+            if err="$(docker buildx imagetools inspect "$1" 2>&1 >/dev/null)"; then
+              return 1
+            fi
+            if grep -qF "$1: not found" <<<"$err" || grep -qE 'MANIFEST_UNKNOWN|manifest unknown' <<<"$err"; then
+              return 0
+            fi
+            echo "::error::Could not tell whether $1 exists, so nothing is published. The registry answered:"
+            printf '%s\n' "$err"
+            exit 1
+          }
+          if ! tag_absent "${IMAGE_REPO}:${PUBLISH_SHA}"; then
             echo "::error::${IMAGE_REPO}:${PUBLISH_SHA} already exists, and a published tag is never moved. Its digest is in the step summary of the run that published it."
             exit 1
           fi
@@ -351,7 +415,7 @@ jobs:
           echo "IMAGE_DIGEST=${digest}" >> "$GITHUB_ENV"
 
       # Every HIGH/CRITICAL finding blocks except the exact, purl-scoped,
-      # expiring acceptances in .trivyignore.yaml, as in images.yml.
+      # expiring acceptances in main's .trivyignore.yaml, as in images.yml.
       # --skip-db-update pins the DB warmed above, so a non-zero exit is a
       # finding and never a download failure.
       - name: Scan the exact digest (HIGH/CRITICAL block)
@@ -360,7 +424,7 @@ jobs:
           trivy image --severity CRITICAL,HIGH --exit-code 1 \
             --cache-dir "$TRIVY_CACHE_DIR" \
             --skip-db-update \
-            --ignorefile .trivyignore.yaml "${IMAGE_REPO}@${IMAGE_DIGEST}"
+            --ignorefile "$RUNNER_TEMP/trivyignore.yaml" "${IMAGE_REPO}@${IMAGE_DIGEST}"
 
       - name: Tag the scanned digest
         run: |
@@ -376,8 +440,20 @@ jobs:
               });
             '
           }
+          tag_absent() {
+            local err
+            if err="$(docker buildx imagetools inspect "$1" 2>&1 >/dev/null)"; then
+              return 1
+            fi
+            if grep -qF "$1: not found" <<<"$err" || grep -qE 'MANIFEST_UNKNOWN|manifest unknown' <<<"$err"; then
+              return 0
+            fi
+            echo "::error::Could not tell whether $1 exists, so it is not tagged. The registry answered:"
+            printf '%s\n' "$err"
+            exit 1
+          }
           tagged="${IMAGE_REPO}:${PUBLISH_SHA}"
-          if docker buildx imagetools inspect "$tagged" >/dev/null 2>&1; then
+          if ! tag_absent "$tagged"; then
             echo "::error::$tagged appeared during this run; a published tag is never moved"
             exit 1
           fi

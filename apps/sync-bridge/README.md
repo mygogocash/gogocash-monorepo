@@ -1190,11 +1190,12 @@ wait for is in place ([Single writer](#single-writer)).
 Publishing is a founder dispatch of
 [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
 from main with target `sync-bridge` and a 40-hex main SHA. It proves the SHA
-is on main's first-parent chain, runs the hidden-code scan and the lane
-provenance audit, then runs `COMMIT_SHA=<sha> depot bake sync-bridge` pushed
+is on main's first-parent chain and GitHub-verified, runs the hidden-code
+scan and the lane provenance audit, then runs `COMMIT_SHA=<sha> depot bake sync-bridge` pushed
 to `ghcr.io/mygogocash/gogocash-sync-bridge` by digest only, with an SBOM and
-provenance attached. Trivy HIGH/CRITICAL runs on that exact digest before the
-`gogocash-sync-bridge:<sha>` tag exists, and the step summary prints
+provenance attached. Trivy HIGH/CRITICAL runs on that exact digest, with
+main's `.trivyignore.yaml`, before the `gogocash-sync-bridge:<sha>` tag
+exists, and the step summary prints
 `ghcr.io/mygogocash/gogocash-sync-bridge@sha256:<digest>`: pin the service to
 that, never the tag. The workflow never touches Railway, and the registry is
 pending founder decision 3042-F1.
