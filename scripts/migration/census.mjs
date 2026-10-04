@@ -8,6 +8,8 @@
  *   node scripts/migration/census.mjs --fixture --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --check-args <any of the above>
  *
+ * Any form also takes --canary-file <file> (the W0 canary scan, below).
+ *
  * WHAT IT READS. A mongodump --archive stream (gzipped or not) through the
  * #3046 reader in @gogocash/data-model: the prelude's namespace metadata, then
  * every document as raw bytes. Nothing is decoded into JS objects, nothing
@@ -47,8 +49,21 @@
  *
  * `--check-args` parses the arguments, applies the archive rule and checks
  * `--out` as above without creating or writing anything or reading the
- * archive (only the ledger entries), so a workflow can prove its census
- * invocation is valid at the pinned commit before it fetches an archive.
+ * archive (only the ledger entries and any canary file), so a workflow can
+ * prove its census invocation is valid at the pinned commit before it
+ * fetches an archive.
+ *
+ * THE W0 CANARY (approved program §13 W0, plan §14.1). `--canary-file` names
+ * the canary.bson that `canary-scan.mjs plant` wrote: synthetic documents
+ * that carry a per-run token the census never sees as such. It is read and
+ * checked before `--out` is created, and its documents are appended to the
+ * archive stream in CANARY_NAMESPACE, so every scan walks them like archive
+ * documents. They are counted (totals, the namespaces and key sections) but
+ * kept out of every blocker, out of the writer map's reconciliation and out
+ * of the contracts: the namespaces section lists them under `canary`, their
+ * database gets the status "canary" and the writer map "canary". An archive
+ * that already holds CANARY_NAMESPACE stops the run. Afterwards
+ * `canary-scan.mjs scan` searches every sink for the token.
  *
  * Scans: 1 namespaces, 2 keys, 3 BSON edges, 4 ids, 5 dates, 6 uniqueness,
  * 7 references, 8 money rules and indexes (live indexes from the archive's
@@ -60,8 +75,9 @@
  * unknown_namespace_types, unique_checks_not_evaluated,
  * unique_checks_with_parallel_arrays, type_index_checks_not_evaluated), 1 the
  * archive, the census or a contract check failed, 2 a usage error, an archive
- * the archive rule refuses (or a ledger it cannot read) or a refused --out
- * (including one that changed during the run).
+ * the archive rule refuses (or a ledger it cannot read), a missing or
+ * malformed canary file or a refused --out (including one that changed during
+ * the run).
  *
  * Path segments follow the rule in lib/engine.mjs: a contracted collection
  * prints only the names its code contract declares at that parent path, and
@@ -97,6 +113,7 @@ import {
 import { LEDGER_ENTRIES_DIR } from "../check-migration-ledger.mjs";
 
 import { ArchiveAgeError, archiveStampFromKey, assertArchiveNewerThanLastApply } from "./lib/archive-age.mjs";
+import { CanaryError, readCanaryFile } from "./lib/canary-scan.mjs";
 import { ContractEmitError, emitContracts } from "./lib/contracts.mjs";
 import { edgeCensusScan } from "./lib/edge-census.mjs";
 import { CensusError, createCensus } from "./lib/engine.mjs";
@@ -130,11 +147,14 @@ export const SCANS = Object.freeze([
   writerMapScan,
 ]);
 
+/** The synthetic namespace a --canary-file is counted in (lib/canary-scan.mjs). */
+export const CANARY_NAMESPACE = "sync_canary.census_w0";
+
 /** The contract sources a census run may claim; "code" is the generator's. */
 const SOURCES = Object.freeze(["preview", "live"]);
 
 const USAGE =
-  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository>\n";
+  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository> [--canary-file <canary.bson>]\n";
 
 /** The database the synthetic fixture holds its code-known collections in. */
 const FIXTURE_DATABASE = "gogocash";
@@ -163,20 +183,38 @@ function metadataOf(entry) {
   };
 }
 
+/** The canary namespace belongs to the run, never to the archive. */
+function assertNotCanary(ns) {
+  if (ns === CANARY_NAMESPACE) throw new CensusError("CANARY_NAMESPACE_IN_ARCHIVE", CANARY_NAMESPACE);
+}
+
 /**
  * Runs the census over archive bytes (an async iterable of chunks, gzipped or
- * not) and returns the value-free CensusResult.
+ * not) and returns the value-free CensusResult. `canary`, when given, is the
+ * raw documents of a canary file: they follow the archive in
+ * CANARY_NAMESPACE, which the scans count but keep out of the blockers and the
+ * reconciliation.
  */
-export async function censusFromArchive(input, { runKey, expectedDatabases, scans = SCANS }) {
-  const census = createCensus({ runKey, scans, options: { expectedDatabases } });
+export async function censusFromArchive(input, { runKey, expectedDatabases, scans = SCANS, canary = null }) {
+  const options = { expectedDatabases };
+  if (canary !== null) options.canaryNamespaces = [CANARY_NAMESPACE];
+  const census = createCensus({ runKey, scans, options });
   for await (const event of readArchive(archiveSource(input))) {
     if (event.kind === "prelude") {
       for (const entry of event.prelude.namespaces) {
-        census.namespace(`${entry.db}.${entry.collection}`, metadataOf(entry));
+        const ns = `${entry.db}.${entry.collection}`;
+        if (canary !== null) assertNotCanary(ns);
+        census.namespace(ns, metadataOf(entry));
       }
     } else if (event.kind === "document") {
-      census.push(`${event.db}.${event.collection}`, event.bytes);
+      const ns = `${event.db}.${event.collection}`;
+      if (canary !== null) assertNotCanary(ns);
+      census.push(ns, event.bytes);
     }
+  }
+  if (canary !== null) {
+    census.namespace(CANARY_NAMESPACE, { type: "collection", options: {}, indexes: [] });
+    for (const bytes of canary) census.push(CANARY_NAMESPACE, bytes);
   }
   return census.finish();
 }
@@ -189,6 +227,7 @@ function parseArgs(argv) {
     archiveKey: null,
     source: null,
     out: null,
+    canaryFile: null,
     expectDb: [],
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -205,6 +244,7 @@ function parseArgs(argv) {
     else if (flag === "--archive-key" && args.archiveKey === null) args.archiveKey = value;
     else if (flag === "--source" && args.source === null) args.source = value;
     else if (flag === "--out" && args.out === null) args.out = value;
+    else if (flag === "--canary-file" && args.canaryFile === null) args.canaryFile = value;
     else if (flag === "--expect-db") args.expectDb.push(value);
     else return null;
     i += 1;
@@ -427,6 +467,9 @@ export async function main(argv, deps = {}) {
         entriesDir: deps.ledgerEntriesDir ?? join(repoRoot, LEDGER_ENTRIES_DIR),
       });
     }
+    // The canary is checked before --out, like the archive rule: a run with
+    // a canary file it cannot use creates nothing.
+    const canary = args.canaryFile === null ? null : readCanaryFile(args.canaryFile);
     if (args.checkOnly) {
       checkOut(args.out, roots);
       stdout("census: arguments ok\n");
@@ -441,21 +484,24 @@ export async function main(argv, deps = {}) {
     else input = createReadStream(args.archive);
     const expectedDatabases = args.fixture && args.expectDb.length === 0 ? [FIXTURE_DATABASE] : args.expectDb;
 
-    const result = await censusFromArchive(input, { runKey: createRunKey(), expectedDatabases });
+    const result = await censusFromArchive(input, { runKey: createRunKey(), expectedDatabases, canary });
     // Everything is rendered and validated before the first write, so a
     // failed check leaves the directory empty.
     const { json, markdown } = renderReport(result);
-    const contracts = emitContracts(result, { source: args.source });
+    // The canary is synthetic: D0 decides no disposition for it.
+    const contracts = emitContracts(result, { source: args.source }).filter((c) => c.ns !== CANARY_NAMESPACE);
     writeOutputs(out, roots, { json, markdown, contracts }, beforeWrite);
     const blockers = Object.values(result.blockers).reduce((a, b) => a + b, 0);
+    const canaryCount = canary === null ? "" : `, ${canary.length} canary documents`;
     stdout(
-      `census: wrote census.json, census.md and ${contracts.length} contracts to ${out.path} (${result.totals.namespaces} namespaces, ${result.totals.documents} documents, ${blockers} blockers)\n`,
+      `census: wrote census.json, census.md and ${contracts.length} contracts to ${out.path} (${result.totals.namespaces} namespaces, ${result.totals.documents} documents, ${blockers} blockers${canaryCount})\n`,
     );
     return blockers > 0 ? 3 : 0;
   } catch (error) {
-    if (error instanceof OutRefusal || error instanceof ArchiveAgeError) {
+    if (error instanceof OutRefusal || error instanceof ArchiveAgeError || error instanceof CanaryError) {
       // An ArchiveAgeError names a code, step ids, entry names and UTC times,
-      // never the key, a path or an entry's contents.
+      // never the key, a path or an entry's contents; a CanaryError names a
+      // code and a document index, never the file's path or bytes.
       stderr(`census: ${error.message}\n`);
       return 2;
     }

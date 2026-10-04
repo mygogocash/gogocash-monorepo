@@ -2360,6 +2360,8 @@ test('the census workflow checks its exact census arguments with the pinned cens
     '"$CENSUS_SOURCE"',
     '--out',
     '"$CENSUS_OUT_DIR"',
+    '--canary-file',
+    '"$CENSUS_CANARY_DIR/canary.bson"',
   ]);
   assert.match(stripComments(raw), /^ {2}CENSUS_SOURCE: live$/m);
   // The archive rule (#3027 S6) reads the key's stamp, so both steps take the
@@ -2571,6 +2573,208 @@ test('the census workflow summary and artifact are value-free', () => {
   assert.match(counts, /--out "\$CENSUS_OUT_DIR"/);
   assert.match(census, /retention-days: 7/);
   assert.match(census, /path: \/tmp\/census-out\//);
+});
+
+// The W0 canary-token scan (#3029; approved program §13 W0, plan §14.1). A
+// per-run token rides through the census in synthetic documents
+// (--canary-file); after every write and before the upload, every sink the
+// run wrote is searched for it. scripts/migration/test/canary-scan.test.mjs
+// proves the helper; these pin where the workflow plants, feeds and scans.
+const CANARY_SCAN_STEP = 'Scan every census sink for the canary token';
+const CANARY_SCAN_CLI = 'node scripts/migration/canary-scan.mjs';
+
+test('the census workflow plants a per-run W0 canary before the argument check and feeds it to the census (#3029)', () => {
+  const raw = read(MIGRATION_CENSUS);
+  const source = stripComments(raw);
+  assert.match(source, /^ {2}CENSUS_CANARY_DIR: \/tmp\/census-canary$/m);
+  assert.match(source, /^ {2}CENSUS_SINK_DIR: \/tmp\/census-sinks$/m);
+
+  const steps = workflowSteps(raw);
+  const names = steps.map((step) => step.name);
+  const plant = steps.find((step) => step.name === 'Plant the W0 canary');
+  assert.ok(plant, 'missing census step: Plant the W0 canary');
+  assert.match(plant.text, /^ {8}id: canary$/m);
+  assert.doesNotMatch(plant.text, /^ {8}if:/m, 'the plant runs only when every gate before it passed');
+  assert.doesNotMatch(plant.text, /secrets\./);
+  const script = censusStepScript(raw, 'Plant the W0 canary');
+  assert.match(script, /^set -euo pipefail$/m);
+  assert.match(script, /^umask 077$/m);
+  assert.match(script, /^mkdir -p "\$CENSUS_SINK_DIR"$/m);
+  assert.match(script, new RegExp(`^${escapeRegExp(CANARY_SCAN_CLI)} plant --dir "\\$CENSUS_CANARY_DIR"$`, 'm'));
+  assert.ok(
+    names.indexOf('Install only the census dependency closure') < names.indexOf('Plant the W0 canary') &&
+      names.indexOf('Plant the W0 canary') < names.indexOf('Check the census arguments at the pinned SHA'),
+    'the canary is planted after the install and before the argument check reads it',
+  );
+
+  // Both census calls pass the planted file, so --check-args proves it usable
+  // before the fetch.
+  for (const stepName of ['Check the census arguments at the pinned SHA', 'Run the census']) {
+    const args = commandArgs(censusStepScript(raw, stepName), 'node scripts/migration/census.mjs');
+    assert.deepEqual(args.slice(-2), ['--canary-file', '"$CENSUS_CANARY_DIR/canary.bson"'], stepName);
+  }
+
+  // The census prints into a sink file, never straight into the job log: the
+  // scan reads it first and prints it only when it holds no token.
+  const run = censusStepScript(raw, 'Run the census');
+  assert.match(run, /^\{\n {2}node scripts\/migration\/census\.mjs \\\n(?: {4}.*\\\n)* {4}.*\n\} >"\$CENSUS_SINK_DIR\/census-output\.log" 2>&1$/m);
+  assert.doesNotMatch(stripComments(run), /\btee\b/);
+  assert.match(run, /canary_documents=/, 'the census step reports how many canary documents the census counted');
+});
+
+test('the W0 canary scan runs after every census write and before the upload, and a hit withholds the upload, the summary and the output (#3029)', () => {
+  const raw = read(MIGRATION_CENSUS);
+  const steps = workflowSteps(raw);
+  const names = steps.map((step) => step.name);
+  const scanAt = names.indexOf(CANARY_SCAN_STEP);
+  assert.notEqual(scanAt, -1, `missing census step: ${CANARY_SCAN_STEP}`);
+  const scanStep = steps[scanAt];
+  assert.match(scanStep.text, /^ {8}id: canary_scan$/m);
+  assert.match(scanStep.text, /^ {8}if: \$\{\{ always\(\) && steps\.canary\.outcome == 'success' \}\}$/m);
+  assert.doesNotMatch(scanStep.text, /secrets\./);
+  const scan = censusStepScript(raw, CANARY_SCAN_STEP);
+  assert.match(scan, /^set -euo pipefail$/m);
+  assert.doesNotMatch(stripComments(scan), /set \+e|\|\| true/, 'a hit must fail the step');
+  assert.deepEqual(commandArgs(scan, CANARY_SCAN_CLI), ['scan', '--dir', '"$CENSUS_CANARY_DIR"', '"${sinks[@]}"']);
+  assert.match(scan, /^sinks=\("\$CENSUS_SINK_DIR"\)$/m);
+  assert.match(scan, /^ {2}sinks\+=\("\$CENSUS_OUT_DIR"\)$/m);
+  assert.ok(
+    scan.indexOf(`${CANARY_SCAN_CLI} scan`) < scan.indexOf('cat "$CENSUS_SINK_DIR/census-output.log"'),
+    'the captured census output is printed only after a clean scan',
+  );
+
+  // Every step that writes a sink runs before the scan; after it only the
+  // upload, the summary publication and the cleanup touch them.
+  const sinkWrite = /(?:>>?\s*"\$CENSUS_SINK_DIR\/|--out "\$CENSUS_OUT_DIR")/;
+  const writers = steps.filter((step) => step.text.includes('        run: |') && sinkWrite.test(stripComments(censusStepScript(raw, step.name))));
+  assert.deepEqual(
+    writers.map((step) => step.name),
+    ['Check the census arguments at the pinned SHA', 'Run the census', 'Census summary'],
+  );
+  for (const step of writers) assert.ok(names.indexOf(step.name) < scanAt, `${step.name} must run before the scan`);
+  assert.deepEqual(names.slice(scanAt + 1), [
+    'Upload the value-free census outputs',
+    'Publish the census summary',
+    'Fail when the census found blockers',
+    'Shred the archive and remove the mongod with its volumes',
+  ]);
+
+  // The upload needs a clean scan; the step summary is staged, scanned, and
+  // published only when the scan passed (or never ran, with no census run).
+  const upload = steps.find((step) => step.name === 'Upload the value-free census outputs');
+  assert.match(
+    upload.text,
+    /^ {8}if: \$\{\{ steps\.canary_scan\.outcome == 'success' && \(steps\.census\.outputs\.exit_code == '0' \|\| steps\.census\.outputs\.exit_code == '3'\) \}\}$/m,
+  );
+  const summary = censusStepScript(raw, 'Census summary');
+  assert.match(summary, /^\} > "\$CENSUS_SINK_DIR\/summary\.md"$/m);
+  assert.doesNotMatch(summary, /GITHUB_STEP_SUMMARY/, 'the summary is staged for the scan, not published');
+  assert.deepEqual(
+    steps.filter((step) => step.text.includes('GITHUB_STEP_SUMMARY')).map((step) => step.name),
+    ['Publish the census summary'],
+  );
+  const publishStep = steps.find((step) => step.name === 'Publish the census summary');
+  assert.match(publishStep.text, /^ {8}if: \$\{\{ always\(\) \}\}$/m);
+  assert.match(publishStep.text, /^ {10}CANARY_SCAN: \$\{\{ steps\.canary_scan\.outcome \}\}$/m);
+
+  const cleanup = censusStepScript(raw, 'Shred the archive and remove the mongod with its volumes');
+  assert.match(cleanup, /^rm -rf "\$CENSUS_CANARY_DIR" "\$CENSUS_SINK_DIR"$/m);
+});
+
+test('the W0 canary steps pass a clean census run and stop a leaking one, naming only the sink file (#3029)', () => {
+  // The real plant, summary, scan and publish scripts, run in order over a
+  // temporary census run with stand-in outputs. The token is read only to
+  // plant a leak; no assertion is handed a string that holds it.
+  const raw = read(MIGRATION_CENSUS);
+  const root = mkdtempSync(join(tmpdir(), 'census-canary-steps-'));
+  try {
+    const env = {
+      PATH: process.env.PATH ?? '',
+      CENSUS_CANARY_DIR: join(root, 'canary'),
+      CENSUS_SINK_DIR: join(root, 'sinks'),
+      CENSUS_OUT_DIR: join(root, 'out'),
+      GITHUB_STEP_SUMMARY: join(root, 'step-summary.md'),
+      GITHUB_SHA: 'c'.repeat(40),
+    };
+    const step = (name, extra = {}) =>
+      spawnSync('bash', ['-c', censusStepScript(raw, name)], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: { ...env, ...extra },
+        timeout: 120_000,
+      });
+    let result = step('Plant the W0 canary');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'canary-scan: planted 3 canary documents\n');
+    const token = readFileSync(join(env.CENSUS_CANARY_DIR, 'token'), 'utf8').trim();
+    const holds = (text) => text.includes(token);
+
+    // A census run that wrote its outputs and its captured output.
+    mkdirSync(join(env.CENSUS_OUT_DIR, 'contracts'), { recursive: true });
+    writeFileSync(join(env.CENSUS_OUT_DIR, 'census.json'), '{"totals":{"documents":34}}\n');
+    writeFileSync(join(env.CENSUS_OUT_DIR, 'census.md'), '# Migration census\n');
+    writeFileSync(join(env.CENSUS_OUT_DIR, 'contracts', 'gogocash.users.json'), '{}\n');
+    writeFileSync(join(env.CENSUS_SINK_DIR, 'census-output.log'), 'census: wrote census.json (3 canary documents)\n');
+    const counts = { CENSUS_EXIT: '3', NAMESPACES: '9', DOCUMENTS: '34', BLOCKERS: '2', CANARY_DOCUMENTS: '3', JOB_STATUS: 'success' };
+    result = step('Census summary', counts);
+    assert.equal(result.status, 0, result.stderr);
+
+    result = step(CANARY_SCAN_STEP, counts);
+    assert.equal(holds(result.stdout) || holds(result.stderr), false, 'the scan output must not hold the token');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^canary-scan: no sink holds the canary token \(5 files scanned\)\n/);
+    assert.match(result.stdout, /census: wrote census\.json \(3 canary documents\)\n$/, 'a clean scan prints the census output');
+    result = step('Publish the census summary', { CANARY_SCAN: 'success' });
+    assert.equal(result.status, 0, result.stderr);
+    const published = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    assert.match(published, /^## Migration census\n/);
+    assert.match(published, /^- Canary documents: 3$/m);
+    assert.match(published, /^- W0 canary scan: success$/m);
+
+    // Outputs written but no canary document counted: the scan would prove
+    // nothing, so it fails.
+    result = step(CANARY_SCAN_STEP, { ...counts, CANARY_DOCUMENTS: '0' });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^::error::The census counted no canary document/m);
+
+    // A deliberately leaking reporter: the token in a contract, as upper-case
+    // hex. The scan names that file only, and neither the census output nor
+    // the summary is printed.
+    const leak = join(env.CENSUS_OUT_DIR, 'contracts', 'gogocash.leaky.json');
+    writeFileSync(leak, `{"path":"${Buffer.from(token).toString('hex').toUpperCase()}"}\n`);
+    result = step(CANARY_SCAN_STEP, counts);
+    assert.equal(holds(result.stdout) || holds(result.stderr), false, 'the scan output must not hold the token');
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(
+      result.stderr,
+      `canary-scan: the canary token is in ${leak}\ncanary-scan: 1 of 6 files hold the canary token\n`,
+    );
+    rmSync(leak);
+
+    // A leak into the captured census output is a hit too, and is not printed.
+    writeFileSync(join(env.CENSUS_SINK_DIR, 'census-output.log'), `census: ${token}\n`);
+    result = step(CANARY_SCAN_STEP, counts);
+    assert.equal(holds(result.stdout) || holds(result.stderr), false, 'the scan output must not hold the token');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^canary-scan: the canary token is in .*\/sinks\/census-output\.log$/m);
+
+    writeFileSync(env.GITHUB_STEP_SUMMARY, '');
+    result = step('Publish the census summary', { CANARY_SCAN: 'failure' });
+    assert.equal(result.status, 0, result.stderr);
+    const withheld = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    assert.match(withheld, /^- W0 canary scan: failure$/m);
+    assert.doesNotMatch(withheld, /Census documents|Canary documents/, 'a failed scan withholds the staged summary');
+
+    // With no census run (a gate failed), the scan reads the staged summary
+    // alone and passes.
+    rmSync(join(env.CENSUS_SINK_DIR, 'census-output.log'));
+    result = step(CANARY_SCAN_STEP, { CENSUS_EXIT: '', CANARY_DOCUMENTS: '' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^canary-scan: no sink holds the canary token \(1 files scanned\)\n$/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // The D3 rehearsal workflow (#3022) follows the census template: it loads a
