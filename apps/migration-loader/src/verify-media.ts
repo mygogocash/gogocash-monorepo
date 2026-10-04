@@ -26,7 +26,9 @@
 // other BSON type is `other`: the api classifies String(value), which this
 // walk does not decode, and no such value names an R2 object. An array field
 // counts each item of an array value and nothing for any other value, as the
-// api's inventory does. A name stored twice is read at its first copy.
+// api's inventory does. A name stored twice is read at its last copy, the
+// one the api sees (js-bson keeps the last), not the first that mongod and
+// the census read.
 //
 // The report is value-free: namespaces, the spec's field names, kinds and
 // counts; id is null.
@@ -74,15 +76,17 @@ const keyOf = (ns: string, field: string) => `${ns}\u0000${field}`;
 const zero = (): Counts => Object.fromEntries(MEDIA_KINDS.map((kind) => [kind, 0])) as Counts;
 const dangling = (counts: Readonly<Counts>) => DANGLING_KINDS.reduce((sum, kind) => sum + counts[kind], 0);
 
+/** The last element named `name`: js-bson, through which the api reads, keeps a duplicated name's last copy. */
 function named(raw: Uint8Array, elements: readonly BsonElement[], name: Uint8Array): BsonElement | null {
+  let found: BsonElement | null = null;
   outer: for (const el of elements) {
     if (el.nameEnd - el.nameStart !== name.length) continue;
     for (let i = 0; i < name.length; i += 1) {
       if (raw[el.nameStart + i] !== name[i]) continue outer;
     }
-    return el;
+    found = el;
   }
-  return null;
+  return found;
 }
 
 function kindOf(raw: Uint8Array, el: BsonElement | null): MediaKind {

@@ -420,6 +420,26 @@ test("MediaCheck with a previous report: a field that report does not name count
   assert.deepEqual(failures, [{ ns: `${EXPECT_DB}.users`, id: null, path: "avatar_url", kind: "dangling-increase:previous" }]);
 });
 
+test("MediaCheck: a field name stored twice is read at its last copy, as the api's js-bson reads it", () => {
+  const media = new MediaCheck(EXPECT_DB);
+  media.archive(`${EXPECT_DB}.users`, doc(str("avatar_url", GCS), str("avatar_url", R2)));
+  media.target(`${EXPECT_DB}.users`, doc(str("avatar_url", R2)));
+  media.archive(
+    `${EXPECT_DB}.missionorders`,
+    doc(arr("attachments", (i) => str(i, GCS)), arr("attachments", (i) => str(i, R2), (i) => str(i, R2))),
+  );
+  const failures: unknown[] = [];
+  const report = media.finish(null, (entries) => failures.push(...entries));
+  assert.deepEqual(
+    report.fields.map(({ ns, field, archive, target }) => ({ ns, field, archive, target })),
+    [
+      { ns: `${EXPECT_DB}.missionorders`, field: "attachments", archive: counts({ r2: 2 }), target: counts({}) },
+      { ns: `${EXPECT_DB}.users`, field: "avatar_url", archive: counts({ r2: 1 }), target: counts({ r2: 1 }) },
+    ],
+  );
+  assert.deepEqual(failures, []);
+});
+
 // ---------------------------------------------------------------- drift against the api
 
 const drift = mkdtempSync(join(tmpdir(), "loader-media-drift-"));
