@@ -551,7 +551,14 @@ test('capture probes run in their own lean, secret-free Depot workflow (#3045)',
   // The PR trigger may list more inputs (the E2E compose pin, the lockfile),
   // but it must include the probes and this workflow itself.
   const paths = [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]);
-  for (const required of ['scripts/migration/capture-probes/**', CAPTURE_PROBES]) {
+  // Probe 6 pipes its dump through the #3046 archive reader's CLI, so a PR
+  // that changes the reader re-runs the probes.
+  for (const required of [
+    'scripts/migration/capture-probes/**',
+    CAPTURE_PROBES,
+    'packages/data-model/src/archive/**',
+    'packages/data-model/bin/archive-meta.ts',
+  ]) {
     assert.ok(paths.includes(required), `capture probes must run on a PR touching ${required}`);
   }
   assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'capture probes have no schedule and no push trigger');
@@ -632,7 +639,8 @@ test('capture probes run in their own lean, secret-free Depot workflow (#3045)',
   assert.ok(install > scan, 'the hidden-code scan must precede npm ci');
   assert.doesNotMatch(w, /npm ci(?! --ignore-scripts)/, 'every npm ci must pass --ignore-scripts');
 
-  assert.match(w, /npm run probes:capture -- --fresh-container --probes 1-5/);
+  // Probes 1-6: probe 6 runs mongodump and mongorestore from the pinned image.
+  assert.match(w, /npm run probes:capture -- --fresh-container --probes 1-6 /);
   // The summary carries the table and the validated results JSON (collapsed),
   // which is the only way the Linux rows reach the evidence doc.
   assert.match(

@@ -317,3 +317,162 @@ export function valueSetLabel(values) {
   const rank = (label) => (label === "absent" ? 2 : label === "present" ? 1 : 0);
   return [...labels].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0)).join("+");
 }
+
+/**
+ * Probe 6: where each write into the dumped collection falls against the
+ * archive's oplog bounds [first, last] (§6.1: the stream starts at first, and
+ * T0 is last). `writes` are `{ id, ts }` inserts read from the source oplog;
+ * `scannedIds` are the ids the dump's collection scan holds. Counts, plus:
+ * - `scanned-after-last`: the scan holds a write after T0, so the snapshot
+ *   is not a point at T0;
+ * - `scanned-not-written`: the scan holds an id no write produced, so the
+ *   write list is incomplete and no other count can be trusted;
+ * - `inverted-bounds`.
+ * A missing write before first is counted only; `checkOplogBounds` is the
+ * check that fails on it. `earliestInWindowMissing` anchors the control in
+ * `tightenedBoundFlagged`, and never leaves the probe.
+ */
+export function classifyDumpWindow(writes, scannedIds, first, last) {
+  const counts = {
+    writes: writes.length,
+    scanned: 0,
+    missingBeforeFirst: 0,
+    inWindowMissing: 0,
+    inWindowScanned: 0,
+    afterLast: 0,
+    scannedAfterLast: 0,
+  };
+  if (tsCompare(first, last) > 0) {
+    return { ok: false, findings: [{ rule: "inverted-bounds" }], counts, earliestInWindowMissing: null };
+  }
+  const findings = [];
+  const written = new Set();
+  let earliestInWindowMissing = null;
+  for (const write of writes) {
+    written.add(write.id);
+    const scanned = scannedIds.has(write.id);
+    if (scanned) counts.scanned += 1;
+    if (tsCompare(write.ts, last) > 0) {
+      counts.afterLast += 1;
+      if (scanned) {
+        counts.scannedAfterLast += 1;
+        findings.push({ rule: "scanned-after-last", id: write.id });
+      }
+    } else if (tsCompare(write.ts, first) >= 0) {
+      if (scanned) {
+        counts.inWindowScanned += 1;
+      } else {
+        counts.inWindowMissing += 1;
+        earliestInWindowMissing = earliestInWindowMissing
+          ? tsMin(earliestInWindowMissing, write.ts)
+          : write.ts;
+      }
+    } else if (!scanned) {
+      counts.missingBeforeFirst += 1;
+    }
+  }
+  for (const id of scannedIds) {
+    if (!written.has(id)) findings.push({ rule: "scanned-not-written", id });
+  }
+  return { ok: findings.length === 0, findings, counts, earliestInWindowMissing };
+}
+
+/**
+ * Probe 6 control: rerun `checkOplogBounds` on the real data with first moved
+ * one increment past the earliest in-window write the scan missed. It must
+ * flag `missing-before-first`; otherwise the bound check could not have
+ * caught an archive whose first ts came too late. No anchor: false.
+ */
+export function tightenedBoundFlagged(writes, scannedIds, earliest, last) {
+  if (!earliest) return false;
+  const first = { t: earliest.t, i: earliest.i + 1 };
+  const { findings } = checkOplogBounds(writes, scannedIds, first, tsMax(first, last));
+  return findings.some((finding) => finding.rule === "missing-before-first");
+}
+
+/**
+ * Probe 6: the restore with `--oplogReplay` must equal exactly the writes
+ * with ts <= last (T0), each byte-equal to its source document. `restored`
+ * and `expected` map an id to a content hash (SHA-256 of the raw BSON).
+ * - `lost-at-or-before-last`: a write at or before T0 is not restored;
+ * - `present-after-last`: a write after T0 is restored;
+ * - `content-mismatch`: a restored write's hash differs from its source
+ *   document's, or the source has no document to compare against;
+ * - `unexpected-doc`: a restored id no write produced.
+ */
+export function checkReplay({ writes, restored, expected, last }) {
+  const findings = [];
+  const written = new Set();
+  let atOrBeforeLast = 0;
+  for (const write of writes) {
+    written.add(write.id);
+    const present = restored.has(write.id);
+    if (tsCompare(write.ts, last) <= 0) {
+      atOrBeforeLast += 1;
+      if (!present) findings.push({ rule: "lost-at-or-before-last", id: write.id });
+      else if (!expected.has(write.id) || restored.get(write.id) !== expected.get(write.id)) {
+        findings.push({ rule: "content-mismatch", id: write.id });
+      }
+    } else if (present) {
+      findings.push({ rule: "present-after-last", id: write.id });
+    }
+  }
+  for (const id of restored.keys()) {
+    if (!written.has(id)) findings.push({ rule: "unexpected-doc", id });
+  }
+  return { ok: findings.length === 0, findings, counts: { atOrBeforeLast, restored: restored.size } };
+}
+
+const ARCHIVE_META_SCHEMA = "archive-meta/v1";
+const isOplogTs = (ts) =>
+  Boolean(ts) && Number.isInteger(ts.t) && Number.isInteger(ts.i) && ts.t >= 0 && ts.i >= 0;
+
+/**
+ * Probe 6: read one line of `archive-meta/v1` (packages/data-model
+ * bin/archive-meta.ts, #3046) for the oplog bounds, the oplog entry count and
+ * the dumped count of one namespace. A refusal is a reason enum, never a
+ * value: `not-json`, `wrong-schema`, `empty-oplog` (first_ts null: no write
+ * landed in the dump window), `bad-ts`, `bad-oplog` (bounds but no entry
+ * count), `inverted-bounds`,
+ * `missing-namespace`, `namespace-not-terminated` (no EOF block).
+ */
+export function parseArchiveMeta(text, { db, collection }) {
+  const refuse = (reason) => ({
+    ok: false,
+    reason,
+    first: null,
+    last: null,
+    entries: null,
+    docs: null,
+    toolVersion: null,
+  });
+  let meta;
+  try {
+    meta = JSON.parse(text);
+  } catch {
+    return refuse("not-json");
+  }
+  if (!meta || typeof meta !== "object" || meta.schema !== ARCHIVE_META_SCHEMA) {
+    return refuse("wrong-schema");
+  }
+  const oplog = meta.oplog ?? {};
+  if (oplog.first_ts === null) return refuse("empty-oplog");
+  if (!isOplogTs(oplog.first_ts) || !isOplogTs(oplog.last_ts)) return refuse("bad-ts");
+  if (!Number.isInteger(oplog.entries) || oplog.entries < 1) return refuse("bad-oplog");
+  const first = { t: oplog.first_ts.t, i: oplog.first_ts.i };
+  const last = { t: oplog.last_ts.t, i: oplog.last_ts.i };
+  if (tsCompare(first, last) > 0) return refuse("inverted-bounds");
+  const namespaces = Array.isArray(meta.namespaces) ? meta.namespaces : [];
+  const ns = namespaces.find((entry) => entry?.db === db && entry?.collection === collection);
+  if (!ns || !Number.isInteger(ns.docs) || ns.docs < 0) return refuse("missing-namespace");
+  if (ns.eof !== true) return refuse("namespace-not-terminated");
+  return {
+    ok: true,
+    reason: null,
+    first,
+    last,
+    entries: oplog.entries,
+    docs: ns.docs,
+    toolVersion: typeof meta.tool_version === "string" ? meta.tool_version : null,
+  };
+}

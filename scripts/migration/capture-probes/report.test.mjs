@@ -109,6 +109,67 @@ for (const [label, canary] of CANARIES) {
   });
 }
 
+/** A probe-6 row as the dump-under-load probe writes it on PASS. */
+const probe6Pass = () => ({
+  probe: 6,
+  name: "dump-under-load",
+  status: "PASS",
+  variant: "missing-before-first=0, scanned-after-last=0, replay=exact, tools=mongodump 100.12.2",
+  control: "in-window-missing=7; after-last=2002; tightened-bound=flagged; scan-count=match; oplog-entries=72",
+  observed: {
+    seedDocs: 20000,
+    writers: 4,
+    writesEachSide: 500,
+    dumpAttempts: 1,
+    archiveBytes: 12582912,
+    dumpMs: 840,
+    oplogEntries: 72,
+    archiveDocs: 22042,
+    scannedDocs: 22042,
+    restoredDocs: 22049,
+    sourceDocs: 24049,
+    writes: 24049,
+    inWindowMissing: 7,
+    inWindowScanned: 65,
+    afterLast: 2002,
+    maxRssMiB: 340.7,
+  },
+});
+
+test("a probe-6 row validates and renders: counts and a tools version only", () => {
+  const doc = results({ probes: [probe6Pass()] });
+  assert.doesNotThrow(() => validateResults(doc));
+  assert.match(
+    renderTable([doc]),
+    /\| 6 \| dump-under-load \| `mongo:8\.0\.28@sha256:[0-9a-f]{64}` \| linux-x86_64 \| 8\.0\.28 \| PASS \| `missing-before-first=0, scanned-after-last=0, replay=exact, tools=mongodump 100\.12\.2` \| in-window-missing=7; after-last=2002;/,
+  );
+});
+
+test("a probe-6 row carrying an oplog ts or an id assignment is refused, without echoing it", () => {
+  for (const [rule, leak] of [
+    ["timestamp", "first=1790000000:3"],
+    ["timestamp", "earliest-missing 1790000001:12"],
+    ["id-assignment", "id=p6-w0-17"],
+    ["id-assignment", "key=p6-s-3"],
+  ]) {
+    const doc = results({ probes: [probe6Pass()] });
+    doc.probes[0].control = `${doc.probes[0].control}; ${leak}`;
+    assert.throws(
+      () => validateResults(doc),
+      (error) => {
+        assert.match(error.message, new RegExp(`probes\\[0\\]\\.control: refused \\(rule ${rule}\\)`));
+        assert.ok(!error.message.includes(leak), "the error must not echo the value");
+        return true;
+      },
+      leak,
+    );
+  }
+  // A ts in observed is an object, which only counts and flags may be.
+  const ts = results({ probes: [probe6Pass()] });
+  ts.probes[0].observed.firstTs = { t: 1790000000, i: 3 };
+  assert.throws(() => validateResults(ts), /probes\[0\]\.observed\.firstTs/);
+});
+
 test("long option and field names in a variant are not mistaken for base64", () => {
   for (const cell of [
     "implicit-create=emitted, drop-operationDescription=absent, modify-events=2",

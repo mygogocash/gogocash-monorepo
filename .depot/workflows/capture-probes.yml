@@ -7,10 +7,13 @@ name: Capture Probes
 # never run Mongo (scripts/ci-workflows.test.mjs), so the probes run here.
 #
 # Triggers: a PR that touches the probes, this workflow, the E2E compose pin
-# the matrix mirrors, or the lockfile that pins the driver; and manual
-# dispatch. No weekly schedule. The production server_version joins the matrix, pinned by digest,
-# once decision D-0 lets the restore drill record it (S9). Probe 6 (mongodump
-# under load) is deferred until the runner has pinned database tools (S7).
+# the matrix mirrors, the lockfile that pins the driver, or the #3046 archive
+# reader probe 6 reads its dump with; and manual dispatch. No weekly schedule.
+# The production server_version joins the matrix, pinned by digest, once
+# decision D-0 lets the restore drill record it (S9). Probe 6 (mongodump under
+# load, S7) runs mongodump and mongorestore with `docker exec` inside the
+# probe containers, so the tools are the pinned image's; a missing tool fails
+# the probe, it never skips here.
 
 on:
   pull_request:
@@ -19,6 +22,8 @@ on:
       - ".depot/workflows/capture-probes.yml"
       - "docker-compose.e2e.yml"
       - "package-lock.json"
+      - "packages/data-model/src/archive/**"
+      - "packages/data-model/bin/archive-meta.ts"
   workflow_dispatch:
 
 permissions:
@@ -75,12 +80,14 @@ jobs:
           PROBE_IMAGE: ${{ matrix.image }}
         run: docker pull --quiet "$PROBE_IMAGE"
 
-      - name: Run probes 1-5 in a fresh container
+      # Probe 6 also starts a second throwaway container (capture-probe-*) to
+      # restore its dump into; the cleanup step below removes it either way.
+      - name: Run probes 1-6 in a fresh container
         env:
           PROBE_IMAGE: ${{ matrix.image }}
           PROBE_RUN_ID: depot-${{ github.run_id }}-${{ github.run_attempt }}
           PROBE_REQUIRE_MONGO: "1"
-        run: npm run probes:capture -- --fresh-container --probes 1-5 --out "$RUNNER_TEMP/capture-probes.json"
+        run: npm run probes:capture -- --fresh-container --probes 1-6 --out "$RUNNER_TEMP/capture-probes.json"
 
       # The table, then the validated results JSON in a collapsed block: save
       # it and pass it to `probes:report --in` with the local results to

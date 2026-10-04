@@ -11,16 +11,20 @@ import test from "node:test";
 import {
   checkGroupContiguity,
   checkOplogBounds,
+  checkReplay,
+  classifyDumpWindow,
   classifyStraddle,
   clusterTimeStats,
   countRules,
   eventKey,
   fieldEnum,
   groupEvents,
+  parseArchiveMeta,
   rangesInterleave,
   reassembleSplit,
   sharedClusterTimes,
   shaLabel,
+  tightenedBoundFlagged,
   tsCompare,
   tsKey,
   valueSetLabel,
@@ -340,4 +344,174 @@ test("a set of per-entry values reduces to a label; missing values read `absent`
   assert.equal(valueSetLabel([]), "none");
   // Only small integers and flags are labels; anything else is refused.
   assert.throws(() => valueSetLabel(["650f1c2e9b1e8a0012345678"]), /value-set/);
+});
+
+// Probe 6: a dump under write load. The archive's oplog section is
+// [first, last]; plan §6.1 starts the stream at first and takes T0 = last.
+// Writes are inserts read from the source oplog: { id, ts }.
+const dumpWrites = [
+  { id: "s1", ts: ts(90, 1) }, // seeded before the dump: scanned
+  { id: "w1", ts: ts(100, 0) }, // at first, scanned
+  { id: "w2", ts: ts(105, 2) }, // in the window, missed by the scan
+  { id: "w3", ts: ts(110, 0) }, // in the window, missed by the scan
+  { id: "w4", ts: ts(115, 0) }, // in the window, scanned
+  { id: "w5", ts: ts(120, 0) }, // at last, missed by the scan
+  { id: "w6", ts: ts(121, 0) }, // after last: the stream's job
+  { id: "w7", ts: ts(130, 4) }, // after last
+];
+const dumpScanned = new Set(["s1", "w1", "w4"]);
+
+test("probe 6: every write is placed against the dump's oplog bounds", () => {
+  const window = classifyDumpWindow(dumpWrites, dumpScanned, ts(100, 0), ts(120, 0));
+  assert.equal(window.ok, true);
+  assert.deepEqual(window.findings, []);
+  assert.deepEqual(window.counts, {
+    writes: 8,
+    scanned: 3,
+    missingBeforeFirst: 0,
+    inWindowMissing: 3,
+    inWindowScanned: 2,
+    afterLast: 2,
+    scannedAfterLast: 0,
+  });
+  // The earliest in-window write the scan missed anchors the tightened-bound control.
+  assert.deepEqual(window.earliestInWindowMissing, ts(105, 2));
+
+  // A missing write before first is counted here and flagged by checkOplogBounds.
+  const lost = [...dumpWrites, { id: "w0", ts: ts(99, 9) }];
+  const counted = classifyDumpWindow(lost, dumpScanned, ts(100, 0), ts(120, 0));
+  assert.equal(counted.counts.missingBeforeFirst, 1);
+  assert.equal(countRules(checkOplogBounds(lost, dumpScanned, ts(100, 0), ts(120, 0)).findings)["missing-before-first"], 1);
+});
+
+test("probe 6: a scanned write after last means the snapshot is not a point at T0", () => {
+  const window = classifyDumpWindow(dumpWrites, new Set([...dumpScanned, "w6"]), ts(100, 0), ts(120, 0));
+  assert.equal(window.ok, false);
+  assert.deepEqual(countRules(window.findings), { "scanned-after-last": 1 });
+  assert.equal(window.counts.scannedAfterLast, 1);
+  assert.equal(window.counts.afterLast, 2);
+});
+
+test("probe 6: a scanned id the write list lacks makes the window untrustworthy", () => {
+  const window = classifyDumpWindow(dumpWrites, new Set([...dumpScanned, "ghost"]), ts(100, 0), ts(120, 0));
+  assert.equal(window.ok, false);
+  assert.deepEqual(countRules(window.findings), { "scanned-not-written": 1 });
+});
+
+test("probe 6: inverted bounds are refused, and no in-window miss leaves nothing to anchor", () => {
+  const inverted = classifyDumpWindow(dumpWrites, dumpScanned, ts(120, 0), ts(100, 0));
+  assert.equal(inverted.ok, false);
+  assert.deepEqual(inverted.findings.map((f) => f.rule), ["inverted-bounds"]);
+  const allScanned = classifyDumpWindow(
+    dumpWrites,
+    new Set(dumpWrites.map((write) => write.id)),
+    ts(100, 0),
+    ts(130, 4),
+  );
+  assert.equal(allScanned.counts.inWindowMissing, 0);
+  assert.equal(allScanned.earliestInWindowMissing, null);
+});
+
+test("probe 6: the bound check flags a first ts moved just past the earliest in-window miss", () => {
+  const window = classifyDumpWindow(dumpWrites, dumpScanned, ts(100, 0), ts(120, 0));
+  assert.equal(tightenedBoundFlagged(dumpWrites, dumpScanned, window.earliestInWindowMissing, ts(120, 0)), true);
+  // Anchored on the last ts itself, the moved bound passes last: still flagged.
+  const atLast = [{ id: "x", ts: ts(120, 0) }];
+  assert.equal(tightenedBoundFlagged(atLast, new Set(), ts(120, 0), ts(120, 0)), true);
+  // Nothing missing in the window: nothing to flag, so the control does not fire.
+  assert.equal(tightenedBoundFlagged(dumpWrites, dumpScanned, null, ts(120, 0)), false);
+});
+
+/** id → content hash for the given writes, optionally overridden. */
+const hashes = (ids, overrides = {}) => new Map(ids.map((id) => [id, overrides[id] ?? `h-${id}`]));
+const upToLast = ["s1", "w1", "w2", "w3", "w4", "w5"];
+const everyWrite = [...upToLast, "w6", "w7"];
+
+test("probe 6: restore plus replay equals exactly the writes at or before last, byte for byte", () => {
+  const result = checkReplay({
+    writes: dumpWrites,
+    restored: hashes(upToLast),
+    expected: hashes(everyWrite),
+    last: ts(120, 0),
+  });
+  assert.deepEqual(result, { ok: true, findings: [], counts: { atOrBeforeLast: 6, restored: 6 } });
+});
+
+test("probe 6: replay findings name lost, late, changed and unknown documents", () => {
+  const last = ts(120, 0);
+  const expected = hashes(everyWrite);
+  const rules = (restored) =>
+    countRules(checkReplay({ writes: dumpWrites, restored, expected, last }).findings);
+
+  assert.deepEqual(rules(hashes(upToLast.filter((id) => id !== "w3"))), { "lost-at-or-before-last": 1 });
+  assert.deepEqual(rules(hashes([...upToLast, "w6"])), { "present-after-last": 1 });
+  assert.deepEqual(rules(hashes(upToLast, { w2: "h-other" })), { "content-mismatch": 1 });
+  assert.deepEqual(rules(hashes([...upToLast, "ghost"])), { "unexpected-doc": 1 });
+  // A restored write with no source document to compare against is a mismatch, not a pass.
+  const noSource = checkReplay({
+    writes: dumpWrites,
+    restored: hashes(upToLast),
+    expected: hashes(everyWrite.filter((id) => id !== "w4")),
+    last,
+  });
+  assert.deepEqual(countRules(noSource.findings), { "content-mismatch": 1 });
+});
+
+const archiveMeta = (overrides = {}) =>
+  JSON.stringify({
+    schema: "archive-meta/v1",
+    format_version: "0.1",
+    server_version: "8.0.28",
+    tool_version: "100.12.2",
+    concurrent_collections: 4,
+    bytes_compressed: 10,
+    bytes_uncompressed: 20,
+    sha256: "0".repeat(64),
+    namespaces: [
+      { db: "admin", collection: "system.version", type: "collection", docs: 1, bytes: 59, max_doc_bytes: 59, eof: true },
+      { db: "capture_probes_r", collection: "p6_load", type: "collection", docs: 20480, bytes: 1, max_doc_bytes: 1, eof: true },
+      { db: "", collection: "oplog", type: "collection", docs: 0, bytes: 0, max_doc_bytes: 0, eof: true },
+    ],
+    oplog: { entries: 812, first_ts: { t: 100, i: 3 }, last_ts: { t: 101, i: 7 }, apply_ops_entries: 0, partial_txn_entries: 0 },
+    ...overrides,
+  });
+const target = { db: "capture_probes_r", collection: "p6_load" };
+
+test("probe 6: archive-meta/v1 gives the oplog bounds and the collection's dumped count", () => {
+  assert.deepEqual(parseArchiveMeta(archiveMeta(), target), {
+    ok: true,
+    reason: null,
+    first: { t: 100, i: 3 },
+    last: { t: 101, i: 7 },
+    entries: 812,
+    docs: 20480,
+    toolVersion: "100.12.2",
+  });
+});
+
+test("probe 6: archive-meta refusals are reasons, never values", () => {
+  const reason = (text) => parseArchiveMeta(text, target).reason;
+  assert.equal(reason("{not json"), "not-json");
+  assert.equal(reason(archiveMeta({ schema: "archive-meta/v2" })), "wrong-schema");
+  assert.equal(
+    reason(archiveMeta({ oplog: { entries: 0, first_ts: null, last_ts: null, apply_ops_entries: 0, partial_txn_entries: 0 } })),
+    "empty-oplog",
+  );
+  assert.equal(
+    reason(archiveMeta({ oplog: { entries: 2, first_ts: { t: 101, i: 8 }, last_ts: { t: 101, i: 7 } } })),
+    "inverted-bounds",
+  );
+  assert.equal(reason(archiveMeta({ oplog: { entries: 2, first_ts: { t: "100", i: 1 }, last_ts: { t: 101, i: 7 } } })), "bad-ts");
+  assert.equal(reason(archiveMeta({ oplog: { entries: 0, first_ts: { t: 100, i: 1 }, last_ts: { t: 101, i: 7 } } })), "bad-oplog");
+  assert.equal(reason(archiveMeta({ namespaces: [] })), "missing-namespace");
+  assert.equal(
+    reason(archiveMeta({ namespaces: [{ db: "capture_probes_r", collection: "p6_load", docs: 3, eof: false }] })),
+    "namespace-not-terminated",
+  );
+  for (const text of ["{not json", archiveMeta({ namespaces: [] })]) {
+    const parsed = parseArchiveMeta(text, target);
+    assert.equal(parsed.ok, false);
+    assert.equal(parsed.first, null);
+    assert.equal(parsed.docs, null);
+  }
 });
