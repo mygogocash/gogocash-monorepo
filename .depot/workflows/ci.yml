@@ -266,6 +266,8 @@ jobs:
               # migration index, so an edit to either alone must run it.
               - 'docs/migration/d4-production-runbook.md'
               - 'docs/migration/README.md'
+              # #3011: the cutover runbook's pin test reads the runbook.
+              - 'docs/migration/cutover-runbook.md'
               # #3015: the G6 ops-role pin reads the ops-run step registry, command guard and manifests,
               # and its runbook pins read the G6 runbook, so an edit to any of them alone must run it.
               # The G6 step 5 lock test regenerates docs/migration/g6-plan.lock.json, so a hand edit
