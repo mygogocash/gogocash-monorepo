@@ -176,10 +176,11 @@ psql "$PGCONN" -X -c 'SHOW server_version;'
 Preview applies [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql)
 (#3151), the same manifest as production, so preview runs the production role
 set. The file names no database, so it applies to preview unchanged. It
-creates 13 roles (the five per-Worker roles, `bridge_rw`, `shadow_ro`,
-`ops_ro`, the NOLOGIN break-glass role `ops_break_glass`, `etl_loader`,
-`verify_ro`, `backup_ro` and the NOLOGIN group `domain_usage`) and the eight D1
-draft schemas; it grants no table privilege and sets no password. [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
+creates 15 roles (the five per-Worker roles, `bridge_rw`, the reverse-mirror
+consumer `bridge_reverse`, the NOLOGIN function owner `mirror_fn_owner`,
+`shadow_ro`, `ops_ro`, the NOLOGIN break-glass role `ops_break_glass`,
+`etl_loader`, `verify_ro`, `backup_ro` and the NOLOGIN group `domain_usage`)
+and the eight D1 draft schemas; it grants no table privilege and sets no password. [G3 step 5](./g3-checklist.md#5-apply-the-role-manifest)
 lists what each role is for.
 
 ```sh
@@ -191,7 +192,8 @@ psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
       carries the manifest's SHA-256 (`inputs.manifest_sha256`).
 - [ ] Set no password. Each login role stays unusable until its preview
       service exists and its credential is issued through the secure
-      workflow: `bridge_rw` with the sync bridge (#3020), `verify_ro` with the
+      workflow: `bridge_rw` with the sync bridge (#3020), `bridge_reverse`
+      with the reverse-mirror wiring (#3016), `verify_ro` with the
       compare service (#3017), `ops_ro` with ops-run (#3042) and `etl_loader`
       with the migration loader (#3022).
 - [ ] Until D1 final (#3026), the PostgreSQL 17 default grants stay in place

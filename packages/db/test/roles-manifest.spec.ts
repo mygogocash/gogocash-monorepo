@@ -61,6 +61,11 @@ const PROVIDER = JSON.parse(
 // read role. PostgreSQL reserves the pg_ prefix, so it is backup_ro.
 const PLAN_ROLES = ["etl_loader", "verify_ro", "backup_ro"];
 const GROUP_ROLES = ["domain_usage"];
+// The reverse mirror (zero-loss plan §8.1, ADR-0002): the consumer's login
+// role, and the NOLOGIN owner of the enqueue functions (ADR-0002's "Function
+// owner" row). Their table and column grants come from the sync bridge's
+// flip grant generator (apps/sync-bridge/src/flip/grants.ts), not from here.
+const REVERSE_ROLES = ["bridge_reverse", "mirror_fn_owner"];
 
 function approvedRoles(): string[] {
   const doc = readFileSync(PROGRAM_PATH, "utf8");
@@ -119,6 +124,7 @@ const KINDS: Record<string, boolean> = {
   group: false,
   service: true,
   "break-glass": false,
+  owner: false,
 };
 
 function stripComments(sql: string): string {
@@ -424,12 +430,25 @@ describe("roles.sql static guards", () => {
     expect(checkManifest(MANIFEST, SCHEMAS)).toEqual([]);
   });
 
-  it("lists exactly the approved, plan and group roles", () => {
+  it("lists exactly the approved, plan, reverse-mirror and group roles", () => {
     const approved = approvedRoles();
     expect(approved).toHaveLength(9);
     expect([...LISTED_NAMES].sort()).toEqual(
-      [...approved, ...PLAN_ROLES, ...GROUP_ROLES].sort(),
+      [...approved, ...PLAN_ROLES, ...REVERSE_ROLES, ...GROUP_ROLES].sort(),
     );
+  });
+
+  it("lists the reverse-mirror consumer as a service and the function owner as a NOLOGIN owner, both only in domain_usage", () => {
+    expect(LISTED.find((r) => r.name === "bridge_reverse")).toMatchObject({
+      kind: "service",
+      login: true,
+      memberOf: ["domain_usage"],
+    });
+    expect(LISTED.find((r) => r.name === "mirror_fn_owner")).toMatchObject({
+      kind: "owner",
+      login: false,
+      memberOf: ["domain_usage"],
+    });
   });
 
   it("keeps ops_break_glass NOLOGIN until a ledgered break-glass", () => {
@@ -599,6 +618,21 @@ describe("roles.sql static guards", () => {
           "('ops_break_glass', true)",
         ),
       /drift check list differs from the documented role list/,
+    ],
+    [
+      "a function owner that can log in",
+      (s) =>
+        replaceOnce(
+          s,
+          "CREATE ROLE mirror_fn_owner NOLOGIN NOINHERIT;",
+          "CREATE ROLE mirror_fn_owner LOGIN NOINHERIT;",
+        ),
+      /mirror_fn_owner: LOGIN differs from the documented list/,
+    ],
+    [
+      "a drift check that omits a reverse-mirror role",
+      (s) => dropLine(s, "('bridge_reverse', true)"),
+      /drift check list differs from the documented role list: missing bridge_reverse:LOGIN/,
     ],
     [
       "a drift check after a GRANT",
@@ -794,6 +828,24 @@ describe("roles.sql on PostgreSQL 17 as the bootstrap superuser", () => {
     }
   });
 
+  it("creates both reverse-mirror roles with no elevated attribute, and the function owner without LOGIN", () => {
+    const rows = first.roles.filter((r) => REVERSE_ROLES.includes(r.rolname));
+    expect(rows.map((r) => r.rolname).sort()).toEqual(
+      [...REVERSE_ROLES].sort(),
+    );
+    for (const row of rows) {
+      expect(row, row.rolname).toMatchObject({
+        rolsuper: false,
+        rolinherit: false,
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        rolcanlogin: row.rolname === "bridge_reverse",
+      });
+    }
+  });
+
   it("creates exactly the listed memberships, inherited and without SET or ADMIN", () => {
     expect([...first.members].sort(byPair)).toEqual(
       [...manifestMemberships(), ...postgresMemberships()].sort(byPair),
@@ -911,6 +963,62 @@ describe("roles.sql over pre-existing roles", () => {
             set_option: true,
           },
         ].sort(byPair),
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("adopts existing reverse-mirror roles that match the manifest", async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        CREATE ROLE domain_usage NOLOGIN NOINHERIT;
+        CREATE ROLE bridge_reverse LOGIN NOINHERIT;
+        CREATE ROLE mirror_fn_owner NOLOGIN NOINHERIT;
+        GRANT domain_usage TO bridge_reverse WITH INHERIT TRUE, SET FALSE;
+      `);
+      await apply(db);
+      const { members } = await snapshot(db);
+      expect(
+        members.filter((m) => REVERSE_ROLES.includes(m.member)).sort(byPair),
+      ).toEqual(
+        manifestMemberships()
+          .filter((m) => REVERSE_ROLES.includes(m.member))
+          .sort(byPair),
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
+  it.each([
+    [
+      "a function owner that can log in",
+      "CREATE ROLE mirror_fn_owner LOGIN NOINHERIT",
+      "mirror_fn_owner",
+    ],
+    [
+      "a consumer that bypasses row security",
+      "CREATE ROLE bridge_reverse LOGIN NOINHERIT BYPASSRLS",
+      "bridge_reverse",
+    ],
+    [
+      "a function owner that inherits by default",
+      "CREATE ROLE mirror_fn_owner NOLOGIN INHERIT",
+      "mirror_fn_owner",
+    ],
+    [
+      "a consumer that is a member of pg_read_all_data",
+      "CREATE ROLE bridge_reverse LOGIN NOINHERIT; GRANT pg_read_all_data TO bridge_reverse",
+      "bridge_reverse",
+    ],
+  ])("refuses to adopt %s", async (_name, setup, role) => {
+    const db = new PGlite();
+    try {
+      await db.exec(setup);
+      await expect(apply(db)).rejects.toThrow(
+        new RegExp(`existing roles differ from the manifest: ${role}$`),
       );
     } finally {
       await db.close();
