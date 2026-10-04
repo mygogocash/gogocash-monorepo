@@ -1,0 +1,198 @@
+name: Sync Bridge Image
+
+# The sync-bridge image proof (#3020 packaging), synthetic values only:
+# apps/sync-bridge/Dockerfile built on the runner's own engine, never pushed
+# and with no registry login, then smoke-tested with no network:
+#
+# - the image config: user 10001:10001, no exposed port, the exec-form
+#   ENTRYPOINT ["node", "/app/apps/sync-bridge/bin/sync-bridge.ts"] and
+#   CMD ["run"], workdir /app/apps/sync-bridge; the container runs as uid
+#   10001;
+# - refusals before any connection, each exit 2: no environment
+#   (MONGO_URI_MISSING), `--start now` (START_NOW_REFUSED) and a connection
+#   string as an argument (not echoed);
+# - well-formed synthetic targets on closed loopback ports exit 4 ("could not
+#   connect"), with neither the marker credential nor the host in stderr;
+# - the transform registry loads every code contract and the domain map from
+#   the image layout, and export-evidence without arguments exits 2;
+# - no test files, lockfile, npm config, compiler, PGlite, scanner or
+#   install-closure check is in the image, and nothing under /app is writable
+#   by uid 10001.
+#
+# ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs), so the
+# build runs here; ci.yml runs the image's static contract
+# (apps/sync-bridge/test/image.test.ts) in the unit tier.
+#
+# Triggers: a PR that touches the workspace, a repository file the image
+# copies or runs (packages/data-model, packages/db, packages/money, the
+# archive-age helper, the ledger checker, the hidden-code scan and the
+# install-closure check), this workflow or the install inputs (the lockfile,
+# .npmrc and every workspace's package.json, which the build stage copies so
+# that npm ci installs the closure install-closure computes); and manual
+# dispatch. No schedule and no push. Nothing is
+# published, and no Railway service is touched: the service, its variables
+# and the image publish are deploy steps under #3012. The lane provenance
+# audit receives the automatic read-only workflow token (contents: read)
+# through env: it exits 0 on a PR and audits the lanes on dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "apps/sync-bridge/**"
+      - "packages/data-model/**"
+      - "packages/db/**"
+      - "packages/money/**"
+      - "scripts/migration/lib/**"
+      - "scripts/migration/install-closure.mjs"
+      - "scripts/check-migration-ledger.mjs"
+      - "scripts/check-hidden-code.mjs"
+      - ".depot/workflows/sync-bridge-image.yml"
+      - "package-lock.json"
+      - ".npmrc"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-bridge-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: sync-bridge · image build + smoke
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before Docker or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      # Built into the runner's own engine: no push, no registry login, no
+      # Depot builder. The Dockerfile's build stage runs its own hidden-code
+      # scan, then npm ci and the install-closure check in one RUN, so the
+      # build fails when the installed tree differs from the lockfile's
+      # closure.
+      - name: Build the sync-bridge image (no push, no registry login)
+        run: |
+          set -euo pipefail
+          docker build --file apps/sync-bridge/Dockerfile --tag sync-bridge-image:smoke .
+
+      # Every container runs with --network none and --rm. The connection
+      # strings are synthetic, reach docker by name only (--env NAME), and
+      # point at port 1 on the container's own loopback, where nothing
+      # listens. not-a-secret is the marker that must never be echoed.
+      - name: Smoke the image
+        env:
+          SYNC_BRIDGE_MONGO_URI: "mongodb://127.0.0.1:1/smoke"
+          SYNC_BRIDGE_PG_URL: "postgres://smoke:not-a-secret@127.0.0.1:1/smoke?sslmode=verify-full"
+        run: |
+          set -euo pipefail
+          err="$RUNNER_TEMP/sync-bridge-smoke.err"
+
+          # 1. The image config: the user, no exposed port, the entry, the
+          # default command and the workdir.
+          meta="$(docker image inspect --format '{{json .Config.User}} {{json .Config.ExposedPorts}} {{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.WorkingDir}}' sync-bridge-image:smoke)"
+          if [ "$meta" != '"10001:10001" null ["node","/app/apps/sync-bridge/bin/sync-bridge.ts"] ["run"] "/app/apps/sync-bridge"' ]; then
+            echo "::error::the image config differs from the pins: $meta"
+            exit 1
+          fi
+
+          # 2. The container user is uid 10001.
+          if [ "$(docker run --rm --network none --entrypoint id sync-bridge-image:smoke -u)" = "10001" ]; then
+            echo "the container runs as uid 10001"
+          else
+            echo "::error::the container does not run as uid 10001"
+            exit 1
+          fi
+
+          # 3. No environment at all: refused before anything connects.
+          if docker run --rm --network none sync-bridge-image:smoke 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -q 'MONGO_URI_MISSING' "$err"; }; then
+            echo "::error::run without the environment exited $code; expected 2 with MONGO_URI_MISSING"
+            exit 1
+          fi
+
+          # 4. A start point from argv is refused.
+          if docker run --rm --network none sync-bridge-image:smoke --start now 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -q 'START_NOW_REFUSED' "$err"; }; then
+            echo "::error::--start now exited $code; expected 2 with START_NOW_REFUSED"
+            exit 1
+          fi
+
+          # 5. A connection string as an argument is refused and not echoed.
+          if docker run --rm --network none sync-bridge-image:smoke run "$SYNC_BRIDGE_PG_URL" 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && ! grep -q 'not-a-secret' "$err"; }; then
+            echo "::error::a connection string argument exited $code, or was echoed; expected 2, unechoed"
+            exit 1
+          fi
+
+          # 6. Well-formed targets the container cannot reach: the connect
+          # fails (exit 4, nothing marked) and neither value is echoed.
+          if docker run --rm --network none --env SYNC_BRIDGE_MONGO_URI --env SYNC_BRIDGE_PG_URL sync-bridge-image:smoke 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 4 ] && grep -qF 'could not connect or prepare the targets (MongoServerSelectionError)' "$err"; }; then
+            echo "::error::run against closed targets exited $code; expected 4, could not connect"
+            exit 1
+          fi
+          if grep -q 'not-a-secret' "$err" || grep -q '127\.0\.0\.1' "$err"; then
+            echo "::error::the connect failure echoed a connection-string value"
+            exit 1
+          fi
+
+          # 7. The transform registry reads every code contract and the domain
+          # map from the image layout.
+          if ! docker run --rm --network none --entrypoint node sync-bridge-image:smoke -e "import('/app/apps/sync-bridge/src/apply/transform-registry.ts').then((m) => { m.createTransformRegistry(); })"; then
+            echo "::error::the transform registry did not load from the image"
+            exit 1
+          fi
+
+          # 8. export-evidence without arguments is a usage refusal.
+          if docker run --rm --network none --entrypoint node sync-bridge-image:smoke /app/apps/sync-bridge/bin/export-evidence.ts 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -q '^export-evidence: USAGE' "$err"; }; then
+            echo "::error::export-evidence without arguments exited $code; expected 2"
+            exit 1
+          fi
+
+          # 9. Nothing the runtime does not need, and nothing under /app the
+          # bridge user can write.
+          docker run --rm --network none --entrypoint /bin/sh sync-bridge-image:smoke -c '
+            set -eu
+            for path in /app/apps/sync-bridge/test /app/package-lock.json /app/.npmrc /app/node_modules/typescript /app/node_modules/@electric-sql /app/scripts/check-hidden-code.mjs /app/scripts/migration/install-closure.mjs; do
+              if [ -e "$path" ]; then echo "::error::$path is in the image"; exit 1; fi
+            done
+            writable="$(find /app -writable -print -quit)"
+            if [ -n "$writable" ]; then echo "::error::uid 10001 can write under /app"; exit 1; fi
+          '
+
+          echo "sync-bridge image smoke: uid 10001, no exposed port, exec-form entry; refusals exit 2 (no environment, --start, URI argument); closed targets exit 4 with no value echoed; contracts load; no test, lockfile or compiler; /app read-only to the bridge user." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the smoke containers and image
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "ancestor=sync-bridge-image:smoke" | xargs --no-run-if-empty docker rm -f -v
+          if docker image inspect sync-bridge-image:smoke >/dev/null 2>&1; then
+            docker image rm --force sync-bridge-image:smoke
+          fi

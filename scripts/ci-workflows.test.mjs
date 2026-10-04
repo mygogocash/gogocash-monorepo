@@ -152,6 +152,8 @@ const SYNC_BRIDGE_CONFORMANCE = '.depot/workflows/sync-bridge-conformance.yml';
 const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 // ops-run's rs0 tier and image smoke (#3042 S9).
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
+// The sync-bridge image build and smoke (#3020 packaging).
+const SYNC_BRIDGE_IMAGE = '.depot/workflows/sync-bridge-image.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
 const PG_BACKUP_ROUNDTRIP = '.depot/workflows/pg-backup-roundtrip.yml';
 const PG_RESTORE_DRILL = '.depot/workflows/pg-restore-drill.yml';
@@ -191,6 +193,7 @@ const ACTIVE_DEPOT = [
   CAPTURE_PROBES,
   SYNC_BRIDGE_CONFORMANCE,
   OPS_RUN_RS0,
+  SYNC_BRIDGE_IMAGE,
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
@@ -238,6 +241,7 @@ test('Node Docker builders pin the patched 26.5.1 images by multi-arch digest', 
     'apps/admin/Dockerfile',
     'apps/app/Dockerfile.web.depot',
     'apps/app/Dockerfile.web.railway',
+    'apps/sync-bridge/Dockerfile',
   ]) {
     assert.match(read(file), new RegExp(`^FROM node:26\\.5\\.1-slim@${NODE_SLIM_DIGEST}`, 'm'));
   }
@@ -1288,6 +1292,248 @@ test('docker-bake.hcl builds ops-run in no group and pushes nowhere (#3042 S9)',
   for (const file of [IMAGES, DOCKER_CACHE]) {
     assert.doesNotMatch(read(file), /ops-run/, `${file} must not build or publish ops-run`);
   }
+});
+
+test('docker-bake.hcl builds sync-bridge in no group and pushes nowhere (#3020)', () => {
+  // Like migration-loader and ops-run: only an explicit `depot bake
+  // sync-bridge` builds it, into the Depot Registry. Publishing a
+  // digest-pinned image and creating the Railway service are deploy steps
+  // under #3012.
+  const bake = read(DOCKER_BAKE);
+  const block = /^target "sync-bridge" \{\n([\s\S]*?)^\}/m.exec(bake);
+  assert.ok(block, 'docker-bake.hcl declares target "sync-bridge"');
+  assert.deepEqual(
+    block[1]
+      .split('\n')
+      .map((line) => line.trim().replace(/\s*=\s*/, ' = '))
+      .filter(Boolean),
+    [
+      'context = "."',
+      'dockerfile = "apps/sync-bridge/Dockerfile"',
+      'platforms = ["linux/amd64"]',
+      'tags = ["gogocash-sync-bridge-depot"]',
+    ],
+    'the sync-bridge target builds one platform into one Depot Registry tag, with no args',
+  );
+  assert.doesNotMatch(block[1], /\b(?:args|inherits|secret)\b|ghcr|GHCR_PREFIX/i, 'no build args, parent, secret or GHCR tag');
+  for (const group of bake.matchAll(/^group "([^"]+)" \{\n([\s\S]*?)^\}/gm)) {
+    assert.doesNotMatch(group[2], /"sync-bridge"/, `sync-bridge must not be in group ${group[1]}`);
+  }
+  const code = bake
+    .replace(block[0], '')
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+  assert.doesNotMatch(code, /sync-bridge/, 'nothing else names the sync-bridge target');
+  for (const file of [IMAGES, DOCKER_CACHE]) {
+    assert.doesNotMatch(read(file), /sync-bridge/, `${file} must not build or publish sync-bridge`);
+  }
+});
+
+test('the sync-bridge image build and smoke run in their own lean, secret-free Depot workflow (#3020)', () => {
+  // The image needs a Docker engine, which ci.yml may never run. The workflow
+  // builds apps/sync-bridge/Dockerfile on the runner, never pushes it, and
+  // smoke-tests it with no network and synthetic values only. ci.yml runs the
+  // image's static contract (apps/sync-bridge/test/image.test.ts) in the unit
+  // tier. The only token the workflow sees is the automatic read-only
+  // workflow token, and only in the provenance step.
+  const raw = read(SYNC_BRIDGE_IMAGE);
+  const w = stripComments(raw);
+  assert.match(w, /^name: Sync Bridge Image$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the sync-bridge image workflow triggers on a PR and on dispatch only',
+  );
+  assert.deepEqual(
+    [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]),
+    [
+      'apps/sync-bridge/**',
+      'packages/data-model/**',
+      'packages/db/**',
+      'packages/money/**',
+      'scripts/migration/lib/**',
+      'scripts/migration/install-closure.mjs',
+      'scripts/check-migration-ledger.mjs',
+      'scripts/check-hidden-code.mjs',
+      SYNC_BRIDGE_IMAGE,
+      'package-lock.json',
+      '.npmrc',
+      // The build stage copies every workspace manifest (npm ci needs them
+      // all to install the closure install-closure computes), so a change to
+      // any of them can break the install and must rebuild the image.
+      'apps/*/package.json',
+      'packages/*/package.json',
+    ],
+    'the workflow runs on a PR touching the workspace, a file the image copies or runs, itself or the install inputs, every workspace manifest included',
+  );
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the sync-bridge image workflow has no schedule and no push trigger');
+
+  // Every permissions block, top-level or job-level, is exactly contents: read.
+  const lines = w.split('\n');
+  const permissionBlocks = [];
+  lines.forEach((line, index) => {
+    const head = /^(\s*)permissions:(.*)$/.exec(line);
+    if (!head) return;
+    const body = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === '') continue;
+      if (next.length - next.trimStart().length <= head[1].length) break;
+      body.push(next.trim());
+    }
+    permissionBlocks.push({ indent: head[1].length, inline: head[2].trim(), body });
+  });
+  assert.ok(permissionBlocks.some((block) => block.indent === 0), 'the workflow declares top-level permissions');
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'the sync-bridge image workflow must not receive a secret');
+
+  // One job, sized and bounded for a single image build.
+  const job = jobBlock(w, 'image');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*15\s*$/m);
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['image'],
+    'the sync-bridge image workflow has exactly one job',
+  );
+
+  // Only the two pinned actions run. Checkout keeps no token, and setup-node
+  // restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const ref of uses) assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+  const chunks = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const usingAction = (action) => chunks.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.equal(usingAction('checkout').length, 1);
+  assert.match(usingAction('checkout')[0], /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+  assert.equal(usingAction('setup-node').length, 1);
+  assert.match(usingAction('setup-node')[0], /^\s+package-manager-cache:\s*false\s*$/m);
+  assert.match(usingAction('setup-node')[0], /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  assert.doesNotMatch(usingAction('setup-node')[0], /^\s+cache(?:-dependency-path)?:/m);
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache');
+  assert.doesNotMatch(w, /continue-on-error/, 'no step may be advisory');
+  assert.doesNotMatch(w, /\bnpm (?:ci|install|run|exec)\b|\bnpx\b/, 'the runner installs nothing: npm runs only inside the image build');
+
+  // The automatic token reaches exactly one place: the provenance step's env.
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  const steps = workflowSteps(raw);
+  const named = (name) => {
+    const step = steps.find((s) => s.name === name);
+    assert.ok(step, `missing step: ${name}`);
+    return step;
+  };
+  const provenance = named('Verify lane commit provenance').text;
+  assert.match(provenance, /^\s+GH_TOKEN:\s*\$\{\{ github\.token \}\}\s*$/m);
+  assert.match(provenance, /^\s+PROVENANCE_EVENT:\s*\$\{\{ github\.event_name \}\}\s*$/m);
+  assert.match(provenance, /^\s+run:\s*node scripts\/check-commit-provenance\.mjs\s*$/m);
+
+  const order = [
+    'Hidden code (before anything executes)',
+    'Verify lane commit provenance',
+    'Build the sync-bridge image (no push, no registry login)',
+    'Smoke the image',
+    'Remove the smoke containers and image',
+  ];
+  assert.deepEqual(steps.map((s) => s.name), order, 'the steps run in this order, with nothing in between');
+  assert.match(named(order[0]).text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
+
+  // The image is built on the runner's own engine and never leaves it.
+  assert.deepEqual(
+    stripComments(censusStepScript(raw, order[2])).split('\n').map((l) => l.trim()).filter(Boolean),
+    ['set -euo pipefail', 'docker build --file apps/sync-bridge/Dockerfile --tag sync-bridge-image:smoke .'],
+  );
+  assert.doesNotMatch(w, /docker (?:push|login)|\bbuildx\b|--push\b|depot (?:build|bake)|ghcr\.io/i, 'the image is never pushed');
+
+  // The smoke: no network, no published port, connection strings by name
+  // only, synthetic values from the step env.
+  const smokeStep = named('Smoke the image').text;
+  assert.match(smokeStep, /^ {10}SYNC_BRIDGE_MONGO_URI: "mongodb:\/\/127\.0\.0\.1:1\/smoke"$/m);
+  assert.match(smokeStep, /^ {10}SYNC_BRIDGE_PG_URL: "postgres:\/\/smoke:not-a-secret@127\.0\.0\.1:1\/smoke\?sslmode=verify-full"$/m);
+  assert.doesNotMatch(smokeStep, /^\s+if:/m, 'the smoke step must not be conditional');
+  const smoke = stripComments(censusStepScript(raw, 'Smoke the image'));
+  assert.match(smoke, /^set -euo pipefail$/m);
+  const runs = smoke.split('\n').filter((line) => /\bdocker run\b/.test(line));
+  assert.ok(runs.length >= 8, 'every smoke case is its own docker run');
+  for (const line of runs) {
+    assert.match(line, /docker run --rm --network none /, `every smoke container runs with no network and is removed: ${line.trim()}`);
+    assert.doesNotMatch(line, /(?:^|\s)(?:-p|--publish|-P|--publish-all)\b/, 'the image publishes no port');
+    assert.doesNotMatch(line, /SYNC_BRIDGE_[A-Z_]+=/, 'a connection string is passed by name, never as a value on a command line');
+    assert.doesNotMatch(line, /--privileged|--cap-add|--user\b|-u 0\b/, 'no smoke container gains privileges or changes user');
+  }
+  // The image config: uid 10001, nothing exposed, the exec-form entry and command.
+  assert.match(smoke, /docker image inspect --format '\{\{json \.Config\.User\}\} \{\{json \.Config\.ExposedPorts\}\} \{\{json \.Config\.Entrypoint\}\} \{\{json \.Config\.Cmd\}\} \{\{json \.Config\.WorkingDir\}\}' sync-bridge-image:smoke/);
+  assert.ok(
+    smoke.includes(`'"10001:10001" null ["node","/app/apps/sync-bridge/bin/sync-bridge.ts"] ["run"] "/app/apps/sync-bridge"'`),
+    'the inspected config must equal the pinned user, ports, entry, command and workdir',
+  );
+  assert.match(smoke, /docker run --rm --network none --entrypoint id sync-bridge-image:smoke -u\)" = "10001"/);
+  // Refusals before any connection, each exit 2.
+  assert.match(smoke, /docker run --rm --network none sync-bridge-image:smoke 2>"\$err"/, 'no environment at all');
+  assert.match(smoke, /grep -q 'MONGO_URI_MISSING' "\$err"/);
+  assert.match(smoke, /docker run --rm --network none sync-bridge-image:smoke --start now 2>"\$err"/);
+  assert.match(smoke, /grep -q 'START_NOW_REFUSED' "\$err"/);
+  assert.match(smoke, /docker run --rm --network none sync-bridge-image:smoke run "\$SYNC_BRIDGE_PG_URL" 2>"\$err"/, 'a URI as an argument');
+  // Well-formed targets the container cannot reach: exit 4, no value echoed.
+  assert.match(
+    smoke,
+    /docker run --rm --network none --env SYNC_BRIDGE_MONGO_URI --env SYNC_BRIDGE_PG_URL sync-bridge-image:smoke 2>"\$err"/,
+  );
+  assert.match(smoke, /grep -qF 'could not connect or prepare the targets \(MongoServerSelectionError\)' "\$err"/);
+  assert.equal((smoke.match(/grep -q 'not-a-secret' "\$err"/g) ?? []).length, 2, 'both the argument and the env case check the marker');
+  assert.match(smoke, /grep -q '127\\\.0\\\.0\\\.1' "\$err"/, 'no host is echoed either');
+  for (const code of ['2', '4']) assert.match(smoke, new RegExp(`\\[ "\\$code" -eq ${code} \\]`));
+  // The contracts and domain map load from the image layout.
+  assert.match(
+    smoke,
+    /docker run --rm --network none --entrypoint node sync-bridge-image:smoke -e "import\('\/app\/apps\/sync-bridge\/src\/apply\/transform-registry\.ts'\)\.then\(\(m\) => \{ m\.createTransformRegistry\(\); \}\)"/,
+  );
+  assert.match(smoke, /docker run --rm --network none --entrypoint node sync-bridge-image:smoke \/app\/apps\/sync-bridge\/bin\/export-evidence\.ts 2>"\$err"/);
+  assert.match(smoke, /grep -q '\^export-evidence: USAGE' "\$err"/);
+  // What the runtime must not hold, and nothing under /app writable by uid 10001.
+  assert.match(smoke, /docker run --rm --network none --entrypoint \/bin\/sh sync-bridge-image:smoke -c '/);
+  for (const path of [
+    '/app/apps/sync-bridge/test',
+    '/app/package-lock.json',
+    '/app/.npmrc',
+    '/app/node_modules/typescript',
+    '/app/node_modules/@electric-sql',
+    '/app/scripts/check-hidden-code.mjs',
+    '/app/scripts/migration/install-closure.mjs',
+  ]) {
+    assert.ok(smoke.includes(` ${path}`), `the smoke must check that ${path} is absent`);
+  }
+  assert.match(smoke, /find \/app -writable -print -quit/);
+  assert.match(smoke, />> "\$GITHUB_STEP_SUMMARY"/);
+  assert.doesNotMatch(smoke.split('\n').filter((l) => l.includes('GITHUB_STEP_SUMMARY')).join('\n'), /\$SYNC_BRIDGE|not-a-secret|\$err/, 'the summary line is value-free');
+
+  // The image and any container left by a cancelled run go, whatever happened before.
+  const cleanup = named('Remove the smoke containers and image').text;
+  assert.match(cleanup, /^\s+if:\s*always\(\)\s*$/m);
+  const cleanupScript = stripComments(censusStepScript(raw, 'Remove the smoke containers and image'));
+  assert.match(cleanupScript, /docker ps --all --quiet --filter "ancestor=sync-bridge-image:smoke" \| xargs --no-run-if-empty docker rm -f -v/);
+  assert.match(cleanupScript, /docker image rm --force sync-bridge-image:smoke/);
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `a workflow expression may only feed env, a name or a group: ${line.trim()}`);
+  }
+
+  // ci.yml stays lean, and pre-push never needs Docker.
+  for (const file of [CI, PRE_PUSH]) {
+    assert.ok(!read(file).includes('apps/sync-bridge/Dockerfile'), `${file} must not build the sync-bridge image`);
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `sync-bridge-image\.yml` \| PR touching `apps\/sync-bridge\/\*\*`[^|\n]+\+ manual \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the sync-bridge image workflow, its trigger and that it has no secrets',
+  );
 });
 
 test('the capture-probe analyzers and report run in the delivery suite; the probes do not', () => {

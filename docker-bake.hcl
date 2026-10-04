@@ -165,6 +165,19 @@ target "ops-run" {
   }
 }
 
+# --- sync-bridge (#3020): a static contract, in no group ---
+# Only an explicit `depot bake sync-bridge` builds it, into the Depot Registry
+# tag below; it has no GHCR tag and is never published or deployed from here.
+# Publishing a digest-pinned image is a deploy step under #3012.
+# scripts/ci-workflows.test.mjs pins this block.
+
+target "sync-bridge" {
+  context    = "."
+  dockerfile = "apps/sync-bridge/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-sync-bridge-depot"]
+}
+
 # --- preview deploy (GHCR) ---
 
 target "api-preview" {
