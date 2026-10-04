@@ -312,7 +312,8 @@ export class RawClient {
     this.socket.write(message);
     const bytes = await reply;
     if (bytes.readInt32LE(12) !== OP_MSG || bytes[20] !== 0) throw new RawWriteError("the reply is not an OP_MSG body", null);
-    return BSON.deserialize(bytes.subarray(21), { promoteValues: true });
+    // The body by its own length: a checksum or another section may follow.
+    return BSON.deserialize(bytes.subarray(21, 21 + bytes.readInt32LE(21)), { promoteValues: true });
   }
 
   /** Inserts `docs` one command each, as written; throws on any refusal. */
