@@ -639,7 +639,7 @@ It reads `census.json` and `contracts/*.json` (each checked with
 | `namespaces-have-contracts`            | every namespace the writer map reconciles has a contract; those no code names are also listed, and their dispositions decide them |
 | `dispositions-decided`                 | no contract and no contract path is `unknown`                                                                                     |
 | `edges-disposed`                       | every nonzero edge counter has a table disposition that is neither `block` nor `unknown`                                          |
-| `duplicates-ticketed`                  | no duplicate key and no cross-user mycashback collision is left                                                                   |
+| `duplicates-ticketed`                  | no duplicate key and no cross-user mycashback collision is left, and every unique check was evaluated                             |
 | `orphans-ticketed`                     | no orphan or unresolvable reference of a listed user-key-map source is left                                                       |
 | `reconciled-count-recorded`            | the writer-map reconciliation counts are in the census                                                                            |
 | `user-key-map-recorded`                | the user-key map has at least one source                                                                                          |
@@ -648,11 +648,20 @@ It reads `census.json` and `contracts/*.json` (each checked with
 The exit is `met` only when all nine are; it then exits 0, and otherwise 3,
 with the report and drafts written either way. Exit 1 is a malformed census,
 an invalid contract or a failed value-free check, and exit 2 a usage error,
-an unreadable census directory or a refused `--out`. Everything is evaluated
-before `--out` is created, so a failure writes nothing. `--out` follows the
-census's rules: outside the repository and its worktrees, new or empty, not a
-symbolic link, mode 700, files mode 600 written exclusively, re-checked
-before each write.
+a census directory without `census.json` or `contracts/`, a census file the
+process cannot read (reported by error code only) or a refused `--out`.
+Everything is evaluated before `--out` is created, so a failure writes
+nothing. `--out` follows the census's rules: outside the repository and its
+worktrees, new or empty, not a symbolic link, mode 700, files mode 600
+written exclusively, re-checked before each write.
+
+**Unevaluated unique checks.** A unique the census could not evaluate
+(`unsupported_key`, `unsupported_filter` or `metadata_after_documents`)
+carries no tickets or counts. It is not a malformed census: it trips the
+census blocker `unique_checks_not_evaluated`, keeps `duplicates-ticketed`
+`not_met` with the reason `checks-not-evaluated` (its duplicates are
+unknown), is counted under `tickets.unique_checks_not_evaluated`, and gets no
+draft.
 
 **The edge-disposition table.** `scripts/migration/lib/edge-dispositions.mjs`
 maps each of the 39 counter kinds of the edge census to `fidelity`,

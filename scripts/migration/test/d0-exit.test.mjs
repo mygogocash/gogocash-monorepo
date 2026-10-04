@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -624,6 +625,77 @@ test("duplicates and orphans the census left out of its tickets fail closed", ()
     report.criteria.find((c) => c.criterion === "orphans-ticketed"),
     { criterion: "orphans-ticketed", status: "not_met", count: 4, reason: "groups-left-out" },
   );
+
+});
+
+// What uniqueness.mjs (reportCheck) emits for a unique it could not
+// evaluate (`unsupported_key`, `unsupported_filter` or
+// `metadata_after_documents`): no tickets, duplicate_keys or
+// tickets_omitted, and no key_classes on its fields.
+const NOT_EVALUATED = Object.freeze({
+  index: { segments: ["x_1"] },
+  source: "live",
+  fields: [{ path: ["x"] }],
+  options: [],
+  status: "not_evaluated",
+  reason: "unsupported_filter",
+});
+
+test("a unique check the census could not evaluate keeps the exit not met (exit 3), not malformed", async (t) => {
+  const inputs = metInputs();
+  inputs.census.blockers.unique_checks_not_evaluated = 1;
+  inputs.census.sections.uniqueness.namespaces[0].checks.push(structuredClone(NOT_EVALUATED));
+  const { report, drafts } = evaluateD0Exit(inputs);
+  const status = Object.fromEntries(report.criteria.map((c) => [c.criterion, [c.status, c.count, c.reason ?? null]]));
+  assert.deepEqual(status["census-blockers"], ["not_met", 1, "census-blockers"]);
+  // Its duplicates are unknown, so the criterion cannot be met either.
+  assert.deepEqual(status["duplicates-ticketed"], ["not_met", 1, "checks-not-evaluated"]);
+  assert.equal(report.tickets.unique_checks_not_evaluated, 1);
+  assert.equal(report.tickets.duplicate_groups, 0);
+  assert.deepEqual(drafts, []);
+  assert.equal(report.exit, "not_met");
+
+  const dir = scratch(t);
+  const out = join(dir, "out");
+  const run = await d0Exit(["--census", writeCensusDir(join(dir, "census"), inputs), "--out", out]);
+  assert.equal(run.status, 3, run.stderr);
+  assert.equal(run.stderr, "");
+  assert.deepEqual(filesUnder(out), ["d0-exit.json", "d0-exit.md"]);
+  const written = JSON.parse(readFileSync(join(out, "d0-exit.json"), "utf8"));
+  assert.deepEqual(
+    written.criteria.find((c) => c.criterion === "duplicates-ticketed"),
+    { criterion: "duplicates-ticketed", status: "not_met", count: 1, reason: "checks-not-evaluated" },
+  );
+
+  // Beside an evaluated check with a duplicate, the unevaluated one decides
+  // the reason and both are counted; the duplicate still gets its draft.
+  const both = metInputs();
+  both.census.sections.uniqueness.namespaces[0].checks.push(structuredClone(NOT_EVALUATED), {
+    ...structuredClone(NOT_EVALUATED),
+    index: { segments: ["y_1"] },
+    fields: [{ path: ["y"], key_classes: {} }],
+    status: "evaluated",
+    indexed_documents: 2,
+    duplicate_keys: 1,
+    duplicate_documents: 2,
+    tickets: [{ documents: 2, ids: [], ids_omitted: 2 }],
+    tickets_omitted: 0,
+  });
+  delete both.census.sections.uniqueness.namespaces[0].checks[1].reason;
+  const mixed = evaluateD0Exit(both);
+  assert.deepEqual(
+    mixed.report.criteria.find((c) => c.criterion === "duplicates-ticketed"),
+    { criterion: "duplicates-ticketed", status: "not_met", count: 2, reason: "checks-not-evaluated" },
+  );
+  assert.deepEqual(mixed.drafts.map((d) => d.file), ["duplicate-001.md"]);
+
+  // A status the census never emits is malformed.
+  const odd = metInputs();
+  odd.census.sections.uniqueness.namespaces[0].checks.push({ ...structuredClone(NOT_EVALUATED), status: "skipped" });
+  assert.throws(
+    () => evaluateD0Exit(odd),
+    /^D0ExitError: CENSUS_SHAPE sections\.uniqueness\.namespaces\[0\]\.checks\[0\]\.status$/,
+  );
 });
 
 test("usage errors, a refused --out and an unreadable census exit 2 and write nothing", async (t) => {
@@ -658,6 +730,24 @@ test("usage errors, a refused --out and an unreadable census exit 2 and write no
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /CENSUS_UNREADABLE/);
   assert.equal(existsSync(out), false);
+});
+
+test("a census.json or a contract the process cannot read exits 2 and writes nothing", async (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip("root reads a mode-000 file");
+    return;
+  }
+  const dir = scratch(t);
+  const out = join(dir, "out");
+  for (const target of ["census.json", join("contracts", "test.usermycashbacks.json")]) {
+    const censusDir = writeCensusDir(join(dir, target.replace(/\W/g, "-")), metInputs());
+    chmodSync(join(censusDir, target), 0o000);
+    const run = await d0Exit(["--census", censusDir, "--out", out]);
+    chmodSync(join(censusDir, target), 0o600);
+    assert.equal(run.status, 2, `${target}: ${run.stderr}`);
+    assert.match(run.stderr, /^d0-exit: CENSUS_UNREADABLE .*\(EACCES\)\n$/, target);
+    assert.equal(existsSync(out), false, target);
+  }
 });
 
 test("a malformed census or an invalid contract exits 1 and writes nothing", async (t) => {

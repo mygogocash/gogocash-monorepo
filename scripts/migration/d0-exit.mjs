@@ -23,7 +23,8 @@
  *                            `block` nor `unknown`; a kind with no entry
  *                            fails closed
  *   duplicates-ticketed      no duplicate key and no cross-user mycashback
- *                            collision is left: each needs a filed ticket
+ *                            collision is left: each needs a filed ticket;
+ *                            and every unique check was evaluated
  *   orphans-ticketed         no orphan or unresolvable reference of a listed
  *                            source is left, likewise
  *   reconciled-count-recorded, user-key-map-recorded and
@@ -35,8 +36,10 @@
  * and cannot see filed ones, so a duplicate or an orphan keeps its criterion
  * not met (`drafts-to-file`) until it is fixed in Mongo and a new census no
  * longer finds it; a group the census left out of its tickets is
- * `groups-left-out`. A `pending` decision in the table (decision 12 for -0)
- * is listed under pending_decisions and does not block the exit.
+ * `groups-left-out`, and a unique check the census could not evaluate (its
+ * duplicates unknown) is `checks-not-evaluated`. A `pending` decision in the
+ * table (decision 12 for -0) is listed under pending_decisions and does not
+ * block the exit.
  *
  * WHAT IT WRITES. In `--out`: d0-exit.json and d0-exit.md, the value-free
  * report, and tickets/<kind>-<NNN>.md, one draft per duplicate check,
@@ -58,8 +61,9 @@
  *
  * Exit 0 the exit is met (report written), 3 not met (report and drafts
  * written), 1 a census or contract that is malformed or invalid, or a
- * value-free check that failed, 2 a usage error, an unreadable census
- * directory or a refused --out.
+ * value-free check that failed, 2 a usage error, a census directory without
+ * census.json or contracts/, a census file the process cannot read (by error
+ * code only) or a refused --out.
  */
 import {
   closeSync,
@@ -120,6 +124,7 @@ const REASONS = [
   "blocking-or-undisposed",
   "drafts-to-file",
   "groups-left-out",
+  "checks-not-evaluated",
   "missing",
   "no-contract",
   "undecided",
@@ -429,6 +434,7 @@ function ticketDrafts(census) {
     duplicateLeftOut: 0,
     orphanLeftOut: 0,
     candidates: 0,
+    notEvaluated: 0,
   };
 
   arrayAt(uniqueness.namespaces, "sections.uniqueness.namespaces").forEach((n, i) => {
@@ -436,7 +442,15 @@ function ticketDrafts(census) {
     const ns = nsAt(n?.ns, `${at}.ns`);
     arrayAt(n.checks, `${at}.checks`).forEach((check, j) => {
       const where = `${at}.checks[${j}]`;
-      const tickets = arrayAt(check?.tickets, `${where}.tickets`);
+      // A unique the census could not evaluate carries no tickets or counts:
+      // its duplicates are unknown, which census-blockers counts and
+      // duplicates-ticketed keeps not met.
+      expect(check?.status === "evaluated" || check?.status === "not_evaluated", `${where}.status`);
+      if (check.status === "not_evaluated") {
+        totals.notEvaluated += 1;
+        return;
+      }
+      const tickets = arrayAt(check.tickets, `${where}.tickets`);
       const keys = countAt(check.duplicate_keys, `${where}.duplicate_keys`);
       const leftOut = Math.max(countAt(check.tickets_omitted, `${where}.tickets_omitted`), keys - tickets.length);
       totals.duplicate += tickets.length;
@@ -546,8 +560,13 @@ export function evaluateD0Exit({ census, contracts }, { dispositions = EDGE_DISP
 
   // 5 and 6. Duplicates and orphans, as drafts.
   const { files, totals } = ticketDrafts(census);
-  const ticketCriterion = (id, groups, leftOut) =>
-    criterion(id, groups + leftOut === 0, groups + leftOut, leftOut > 0 ? "groups-left-out" : "drafts-to-file");
+  const ticketCriterion = (id, groups, leftOut, notEvaluated = 0) =>
+    criterion(
+      id,
+      groups + leftOut + notEvaluated === 0,
+      groups + leftOut + notEvaluated,
+      notEvaluated > 0 ? "checks-not-evaluated" : leftOut > 0 ? "groups-left-out" : "drafts-to-file",
+    );
 
   // 7 to 9. What the exit must record.
   const reconciled = ["code_collections", "code_known_namespaces", "unknown_namespaces", "code_only_collections"].every(
@@ -567,7 +586,12 @@ export function evaluateD0Exit({ census, contracts }, { dispositions = EDGE_DISP
     ),
     criterion("dispositions-decided", unknownCount === 0, unknownCount, "unknown-dispositions"),
     criterion("edges-disposed", edgeGaps === 0, edgeGaps, "blocking-or-undisposed"),
-    ticketCriterion("duplicates-ticketed", totals.duplicate + totals.moneyRisk, totals.duplicateLeftOut),
+    ticketCriterion(
+      "duplicates-ticketed",
+      totals.duplicate + totals.moneyRisk,
+      totals.duplicateLeftOut,
+      totals.notEvaluated,
+    ),
     ticketCriterion("orphans-ticketed", totals.orphan, totals.orphanLeftOut),
     criterion(
       "reconciled-count-recorded",
@@ -597,6 +621,7 @@ export function evaluateD0Exit({ census, contracts }, { dispositions = EDGE_DISP
       orphan_groups: totals.orphan,
       groups_left_out: totals.leftOut,
       candidate_orphans: totals.candidates,
+      unique_checks_not_evaluated: totals.notEvaluated,
       drafts: files.map((d) => d.file),
     },
   };
@@ -651,6 +676,7 @@ function vocabularyFor(report) {
     "orphan_groups",
     "groups_left_out",
     "candidate_orphans",
+    "unique_checks_not_evaluated",
     "drafts",
     ...report.tickets.drafts,
   ]);
@@ -682,29 +708,49 @@ function parsed(text, code, detail) {
   }
 }
 
+/** `read()`, a filesystem error refused as an unreadable census (exit 2), by code only. */
+function readable(label, read) {
+  try {
+    return read();
+  } catch (error) {
+    if (typeof error?.code === "string" && /^E[A-Z]+$/.test(error.code)) {
+      throw new Refusal("CENSUS_UNREADABLE", `${label} cannot be read (${error.code})`);
+    }
+    throw error;
+  }
+}
+
 /** census.json and every contracts/*.json of a census output directory. */
 function readCensusDir(dir) {
   const censusFile = join(dir, "census.json");
   const contractsDir = join(dir, "contracts");
-  const file = lstatOrNull(censusFile);
-  const directory = lstatOrNull(contractsDir);
+  const file = readable("the census directory", () => lstatOrNull(censusFile));
+  const directory = readable("the census directory", () => lstatOrNull(contractsDir));
   if (file === null || !file.isFile() || directory === null || !directory.isDirectory()) {
     throw new Refusal(
       "CENSUS_UNREADABLE",
       "--census must name a census output directory holding census.json and contracts/ (no symbolic links)",
     );
   }
-  const census = parsed(readFileSync(censusFile, "utf8"), "CENSUS_SHAPE", "census.json is not JSON");
-  const contracts = readdirSync(contractsDir)
+  const census = parsed(
+    readable("census.json", () => readFileSync(censusFile, "utf8")),
+    "CENSUS_SHAPE",
+    "census.json is not JSON",
+  );
+  const contracts = readable("contracts/", () => readdirSync(contractsDir))
     .filter((name) => name.endsWith(".json"))
     .sort()
     .map((name) => {
       const label = CONTRACT_FILE.test(name) ? name : "a contract file";
-      const stat = lstatSync(join(contractsDir, name));
+      const stat = readable(label, () => lstatSync(join(contractsDir, name)));
       if (!stat.isFile()) throw new D0ExitError("CONTRACT_INVALID", label);
       return {
         file: name,
-        contract: parsed(readFileSync(join(contractsDir, name), "utf8"), "CONTRACT_INVALID", label),
+        contract: parsed(
+          readable(label, () => readFileSync(join(contractsDir, name), "utf8")),
+          "CONTRACT_INVALID",
+          label,
+        ),
       };
     });
   return { census, contracts };
