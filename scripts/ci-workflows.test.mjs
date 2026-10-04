@@ -4603,7 +4603,8 @@ test('the round trip runs in the digest-pinned Node image with no network, read-
     '--volume',
     '"$ROUNDTRIP_WORK_DIR:$ROUNDTRIP_WORK_DIR:ro"',
     '--volume',
-    '"$ROUNDTRIP_CANARY_DIR:$ROUNDTRIP_CANARY_DIR:ro"',
+    // canary.bson only: the token file never enters the container.
+    '"$ROUNDTRIP_CANARY_DIR/canary.bson:$ROUNDTRIP_CANARY_DIR/canary.bson:ro"',
     '--workdir',
     '"$GITHUB_WORKSPACE"',
   ]);
@@ -4828,6 +4829,9 @@ test('the round-trip steps record the CLI exit, stage counts only, and a leak st
     const roundtrip = calls.at(-1);
     assert.deepEqual(roundtrip.slice(0, 6), ['run', '--rm', '--name', 'gogocash-roundtrip-7-1', '--network', 'none']);
     assert.ok(roundtrip.includes(`${repoRoot}:${repoRoot}:ro`));
+    const canaryBson = join(env.ROUNDTRIP_CANARY_DIR, 'canary.bson');
+    assert.ok(roundtrip.includes(`${canaryBson}:${canaryBson}:ro`));
+    assert.ok(!roundtrip.some((arg) => arg.includes(join(env.ROUNDTRIP_CANARY_DIR, 'token'))), 'the token is never mounted');
     assert.deepEqual(roundtrip.slice(-9), [
       'packages/data-model/bin/roundtrip.ts',
       '--snapshot',
@@ -4854,7 +4858,7 @@ test('the round-trip steps record the CLI exit, stage counts only, and a leak st
     };
     result = step('Round-trip summary', summaryEnv);
     assert.equal(result.status, 0, result.stderr);
-    const scanEnv = { ROUNDTRIP_EXIT: counts.exit_code, CANARY_DOCUMENTS: counts.canary_documents };
+    const scanEnv = { CANARY_DOCUMENTS: counts.canary_documents };
     result = step(ROUNDTRIP_SCAN_STEP, scanEnv);
     assert.equal(holds(result.stdout) || holds(result.stderr), false, 'the scan output must not hold the token');
     assert.equal(result.status, 0, result.stderr);
@@ -4909,17 +4913,23 @@ test('the round-trip steps record the CLI exit, stage counts only, and a leak st
       assert.match(result.stdout, new RegExp(`^::error::The round trip stopped without a report \\(exit ${code}\\)`, 'm'));
       assert.doesNotMatch(result.stdout + result.stderr, /refused/);
     }
-    result = step(ROUNDTRIP_SCAN_STEP, { ROUNDTRIP_EXIT: '2', CANARY_DOCUMENTS: '' });
+    result = step(ROUNDTRIP_SCAN_STEP, { CANARY_DOCUMENTS: '' });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^canary-scan: no sink holds the canary token/m);
     assert.match(result.stdout, /^roundtrip: refused 4$/m);
 
-    // A report that is not one roundtrip/v1 object fails without echoing it.
+    // A report that is not one roundtrip/v1 object (here exit 1 from a
+    // crash before main) fails without echoing it and records no count, so
+    // the scan still runs and, when clean, prints stderr for the diagnosis.
     writeFileSync(reportFile, `not json ${'x'.repeat(40)}\n`);
-    result = step(ROUNDTRIP_RUN_STEP, { FAKE_REPORT: reportFile, FAKE_EXIT: '0' });
+    result = step(ROUNDTRIP_RUN_STEP, { FAKE_REPORT: reportFile, FAKE_EXIT: '1', FAKE_STDERR: 'node: crashed\n' });
     assert.equal(result.status, 1);
+    assert.deepEqual(result.outputs, { exit_code: '1' });
     assert.match(result.stdout + result.stderr, /::error::The round-trip report is not one roundtrip\/v1 object/);
-    assert.doesNotMatch(result.stdout + result.stderr, /not json|xxxx/);
+    assert.doesNotMatch(result.stdout + result.stderr, /not json|xxxx|crashed/);
+    result = step(ROUNDTRIP_SCAN_STEP, { CANARY_DOCUMENTS: '' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^node: crashed$/m);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
