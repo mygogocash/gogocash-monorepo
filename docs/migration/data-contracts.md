@@ -65,6 +65,7 @@ the same checks as specs:
 | `LINK_OWNER_SOURCE_MISSING`                                       | `users` is missing, is outside `identity` or lacks `mycashback_linked_ids`. Fix the contract or domain; never drop the link owner silently.                    |
 | `WRITE_RULE_TARGET_MISSING` / `WRITE_RULE_COLUMN_MISSING`         | `terms_decisions` or `pdpa-consent` has no table, or `pdpa-consent.method` is not one string column. Revisit the append-only rule.                             |
 | `DEFERRAL_UNMAPPED`                                               | A constraint kind with no §4.1 recipe, or a constrained path with no column. Add the recipe in `src/ddl/deferral.ts`.                                          |
+| `CODEC_COLUMN_UNAVAILABLE <column>`                               | A codec column's name is held by an earlier Mongo field (case-insensitively) or is over 63 bytes. The codec writes that exact name, so it is never suffixed.   |
 
 ## Decisions recorded in the generator
 
@@ -90,7 +91,8 @@ the same checks as specs:
   `rate_limit_hits` and the `quest_conversion_score_operator_*` collections)
   have no model, so their contract has no paths and an `unknown` disposition,
   which blocks the D0 exit (§3). Their draft table holds only the fidelity
-  columns and a `(id__t, id)` key.
+  columns (`_extra_bson` included) and a `(id__t, id)` key, as the D3 loader's
+  `raw__<db>` tables do.
 - **Money under a Mixed field.** An inventory money path below a Mixed field
   (`rewardlists.data.*.reward`) is recorded as a Mixed path with its scale; the
   draft keeps it in fidelity JSON and defers its numeric column to #3026.
@@ -117,6 +119,25 @@ draft follows plan §4 and §4.1, with these choices:
 - **Split tables** (`users`, whose money group flips at W7, and `offers`, whose
   `extra_point` does) are recorded in `domains.json` `splits`; the draft lists
   them as `[split-table]`, and the per-group metadata columns come in #3026.
+- **Codec columns (#3026).** The D2 codec (`packages/data-model` `toPg`)
+  writes three kinds of cell besides the typed columns, and each has a draft
+  column. `_extra_bson bytea` is on every table, child tables included: the
+  verbatim-bytes envelope for key order, irregular extras and an `_id` the
+  typed columns cannot carry. `<c>_neg_zero boolean` follows each column whose
+  text can be a Double `-0` (decision 12): a money double's `numeric` column,
+  every tagged column, and a tagged money string's `<f>_text`. A
+  `double precision` column keeps `-0` itself, and the codec keeps a
+  Decimal128 `-0` in `_extra_bson`. `<c>__subtype smallint` follows each
+  `bytea` column. The names are the codec's own, so the codec and the draft
+  cannot disagree. `_extra_bson` is reserved like the other metadata names,
+  and a later Mongo field named like a codec column is suffixed. A codec name
+  that is already taken, or over 63 bytes, fails generation with
+  `CODEC_COLUMN_UNAVAILABLE`. The layout lists only the Mongo paths' own
+  columns, and `ROW_COLUMNS_NOT_IN_DDL` stays empty. The D3 loader creates
+  these columns from the draft and adds none of its own. `_extra_bson` is a
+  fidelity column, like `_extra_ejson`, `_extra` and `<f>_ejson`: app and
+  reporting roles never get it (plan §4, Grants). The draft emits no table or
+  column grants yet, so the D1-final grants must leave all of them out.
 - **Text primary keys** (string and multi-typed `_id`) get a `[key-width]` line:
   Postgres rejects btree entries over 2704 bytes and Mongo does not.
 - **Non-money subdocument arrays stay `jsonb`** (`[subdocument-array]`); child

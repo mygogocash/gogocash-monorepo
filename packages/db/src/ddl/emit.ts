@@ -19,7 +19,7 @@ import {
   type ColumnKind,
   type FilterColumn,
 } from "./partial-filter.ts";
-import { presenceTrigger } from "./triggers.ts";
+import { DraftRuleError, presenceTrigger } from "./triggers.ts";
 
 export interface EmitOptions {
   /** The Postgres schema (domain) the table belongs to. */
@@ -48,7 +48,10 @@ export interface ColumnLayout {
   readonly state: string | null;
   /** The json fidelity column holding the source value, when there is one. */
   readonly fidelity: string | null;
-  /** Every column the path occupies, in table order. */
+  /**
+   * Every column the path occupies, in table order. Its codec cells
+   * (<c>_neg_zero, <c>__subtype) are named from these and not listed.
+   */
   readonly columns: readonly string[];
 }
 
@@ -96,10 +99,16 @@ const SCALAR: Readonly<Partial<Record<BsonTypeName, string>>> = {
   javascript: "text",
 };
 
-/** Columns every table carries, reserved before any Mongo field is named. */
+/**
+ * Columns every table carries, reserved before any Mongo field is named.
+ * `_extra_bson` is the codec's verbatim-bytes envelope (key order, irregular
+ * extras, an _id the typed columns cannot carry), a fidelity column like
+ * `_extra_ejson`.
+ */
 const METADATA = [
   "_null_present text[] NOT NULL DEFAULT '{}'",
   "_extra_ejson json",
+  "_extra_bson bytea",
   "_extra jsonb",
   "_src_ts bigint",
   "_image_source text",
@@ -113,7 +122,47 @@ const CHILD_RESERVED = [
   "ordinal",
   "_null_present",
   "_extra_ejson",
+  "_extra_bson",
 ];
+
+/**
+ * The cells packages/data-model toPg writes beside a typed column, named
+ * from the column's own name: <c>_neg_zero for a Double -0 in a numeric or
+ * text column, whose text is '0' (decision 12), and <c>__subtype for a
+ * non-zero binary subtype in a bytea column.
+ */
+type CodecSuffix = "_neg_zero" | "__subtype";
+const CODEC_TYPE: Readonly<Record<CodecSuffix, string>> = {
+  _neg_zero: "boolean",
+  __subtype: "smallint",
+};
+
+/**
+ * The codec cells of a single-typed column. Only a money double's numeric
+ * column needs the -0 flag: a double precision column keeps -0 itself, an
+ * integer has none, and the codec keeps a Decimal128 -0 in _extra_bson
+ * because numeric has no negative zero. A tagged column always needs it,
+ * because the codec writes any number it meets there as its shortest text.
+ */
+function scalarCodec(
+  type: BsonTypeName | undefined,
+  money: boolean,
+): CodecSuffix[] {
+  if (money && type === "double") return ["_neg_zero"];
+  return type === "binData" ? ["__subtype"] : [];
+}
+
+/**
+ * Takes a codec cell's name from the table's allocator. The codec writes the
+ * name it derives, so a name already held by a Mongo field (case-insensitively)
+ * or over 63 bytes cannot be suffixed or truncated: it fails closed.
+ */
+function takeCodec(take: (name: string) => string, name: string): string {
+  if (take(name) !== name) {
+    throw new DraftRuleError("CODEC_COLUMN_UNAVAILABLE", name);
+  }
+  return name;
+}
 
 const moneyMixed = (at: string) =>
   `[money-mixed] money ${at}: the schema types it Mixed, so its numeric column is decided in #3026`;
@@ -310,7 +359,22 @@ function childTableBody(field: Field): {
         : { ...entry, deeper: true },
     );
   }
-  const columns: { name: string; sql: (column: string) => string }[] = [];
+  const columns: {
+    name: string;
+    sql: (column: string) => string;
+    /** A codec cell: its owner's position in `columns`; named from the owner. */
+    codecOf?: number;
+  }[] = [];
+  /** The leaf column at `owner` gets these codec cells, after the leaf's columns. */
+  const codec = (owner: number, suffixes: readonly CodecSuffix[]) => {
+    for (const suffix of suffixes) {
+      columns.push({
+        name: suffix,
+        sql: () => CODEC_TYPE[suffix],
+        codecOf: owner,
+      });
+    }
+  };
   /** Each leaf's columns, as positions in `columns`, until names are allocated. */
   const leafColumns: {
     mongoPath: string;
@@ -361,6 +425,8 @@ function childTableBody(field: Field): {
         first + (tagged ? 1 : 0),
         tagged ? first : null,
       );
+      // Only a tagged money string can hold a number, and so a -0.
+      if (tagged) codec(first + 1, ["_neg_zero"]);
       return;
     }
     if (deeper || types.some((type) => SCALAR[type] === undefined)) {
@@ -379,12 +445,14 @@ function childTableBody(field: Field): {
             : "text",
       });
       record("tagged", first + 1, first);
+      codec(first + 1, ["_neg_zero"]);
     } else {
       columns.push({
         name,
         sql: (column) => scalarSql(types[0], money, column),
       });
       record("scalar", first, null);
+      codec(first, scalarCodec(types[0], money));
     }
   };
   // A scalar element is the value itself; an element with leaves is a
@@ -398,7 +466,14 @@ function childTableBody(field: Field): {
   }
   const take = nameAllocator();
   for (const reserved of CHILD_RESERVED) take(reserved);
-  const names = columns.map(({ name }) => take(name));
+  const names: string[] = [];
+  for (const { name, codecOf } of columns) {
+    names.push(
+      codecOf === undefined
+        ? take(name)
+        : takeCodec(take, `${names[codecOf]!}${name}`),
+    );
+  }
   const body = [
     '  parent_id text COLLATE "C" NOT NULL',
     "  ordinal integer NOT NULL",
@@ -408,6 +483,7 @@ function childTableBody(field: Field): {
     }),
     "  _null_present text[] NOT NULL DEFAULT '{}'",
     "  _extra_ejson json",
+    "  _extra_bson bytea",
     "  PRIMARY KEY (parent_id, ordinal)",
   ];
   const layout = leafColumns.map((leaf) => ({
@@ -435,6 +511,13 @@ function buildFields(
     byField: new Map(),
     deferred: [],
     layout: [],
+  };
+  /** The codec cells of the column named `owner`, right after the field's columns. */
+  const codec = (owner: string, suffixes: readonly CodecSuffix[]) => {
+    for (const suffix of suffixes) {
+      const name = takeCodec(take, `${owner}${suffix}`);
+      out.columns.push(`${quoteIdent(name)} ${CODEC_TYPE[suffix]}`);
+    }
   };
   const lay = (
     field: Field,
@@ -562,6 +645,8 @@ function buildFields(
       });
       if (tag !== null) out.columns.push(`${tag} smallint`);
       out.columns.push(`${text} text`, `${value} ${moneyNumeric(field.path)}`);
+      // Only a tagged money string can hold a number, and so a -0.
+      if (tag !== null) codec(textName, ["_neg_zero"]);
       out.deferred.push(moneyText(field.name, text, value));
       out.byField.set(field.name, {
         filter: {
@@ -591,6 +676,7 @@ function buildFields(
       });
       out.columns.push(`${tag} smallint`);
       out.columns.push(`${value} ${shape.numeric ? "numeric" : "text"}`);
+      codec(valueName, ["_neg_zero"]);
       out.byField.set(field.name, {
         filter: {
           column: value,
@@ -616,6 +702,7 @@ function buildFields(
     });
     const money = field.path?.money !== null && field.path?.money !== undefined;
     out.columns.push(`${value} ${scalarSql(shape.type, money, value)}`);
+    codec(valueName, scalarCodec(shape.type, money));
     out.byField.set(field.name, {
       filter: {
         column: value,

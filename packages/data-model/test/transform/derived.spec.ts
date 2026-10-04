@@ -1,17 +1,32 @@
 import { describe, expect, it } from "vitest";
 
+import { readdirSync } from "node:fs";
+
 import { emitContract } from "../../../db/src/ddl/emit.ts";
 import type { Contract } from "../../../db/src/contract.ts";
+import { BSON_TYPE } from "../../src/bson-walk.ts";
 import { equivalentV1 } from "../../src/equivalence.ts";
 import {
+  EXTRA_BSON,
   modelFor,
+  negZeroCell,
   ROW_COLUMNS_NOT_IN_DDL,
+  subtypeCell,
+  type SlotModel,
   type TransformModel,
 } from "../../src/transform/model.ts";
 import type { PgRows } from "../../src/transform/rows.ts";
 import { toMongo } from "../../src/transform/to-mongo.ts";
 import { toPg } from "../../src/transform/to-pg.ts";
-import { arr, date, doc, objectId, str } from "../fixtures/raw-bson-writer.ts";
+import {
+  arr,
+  binary,
+  date,
+  doc,
+  double,
+  objectId,
+  str,
+} from "../fixtures/raw-bson-writer.ts";
 import {
   allTypesContract,
   generateDocument,
@@ -135,45 +150,163 @@ describe("identity.mycashback_link_owner", () => {
   });
 });
 
-/** Column names per table, parsed from the emitted CREATE TABLE statements. */
-function ddlColumns(contract: Contract): Map<string, Set<string>> {
-  const tables = new Map<string, Set<string>>();
+/** Column name to SQL type per table, parsed from the emitted CREATE TABLE statements. */
+function ddlColumns(contract: Contract): Map<string, Map<string, string>> {
+  const tables = new Map<string, Map<string, string>>();
   const statement = /CREATE TABLE "d2"\."([^"]+)" \(\n([\s\S]*?)\n\);/g;
   for (const [, table, body] of emitContract(contract, {
     schema: "d2",
   }).sql.matchAll(statement)) {
-    const columns = new Set<string>();
+    const columns = new Map<string, string>();
     for (const line of body!.split("\n")) {
-      const text = line.trim();
+      const text = line.trim().replace(/,$/, "");
       if (text.startsWith("PRIMARY KEY")) continue;
       const quoted = /^"((?:[^"]|"")+)"/.exec(text);
-      columns.add(
-        quoted ? quoted[1]!.replaceAll('""', '"') : text.split(" ")[0]!,
-      );
+      const name = quoted
+        ? quoted[1]!.replaceAll('""', '"')
+        : text.split(" ")[0]!;
+      const head = quoted ? quoted[0].length : name.length;
+      columns.set(name, text.slice(head).trim());
     }
     tables.set(table!, columns);
   }
   return tables;
 }
 
+/**
+ * The codec cells toPg can write beside one table's slots, with their SQL
+ * types, mirroring codec.ts: <c>_neg_zero where a column's text can be a
+ * Double -0 (a money double's numeric column, every tagged column, a tagged
+ * money string's <f>_text), <c>__subtype beside a bytea column, and the
+ * _extra_bson envelope on every table.
+ */
+function codecCells(slots: readonly SlotModel[]): Map<string, string> {
+  const cells = new Map<string, string>([[EXTRA_BSON, "bytea"]]);
+  for (const { shape } of slots) {
+    if (shape.kind === "scalar") {
+      if (shape.sql === "numeric" && shape.type === BSON_TYPE.double) {
+        cells.set(negZeroCell(shape.column), "boolean");
+      }
+      if (shape.sql === "bytea")
+        cells.set(subtypeCell(shape.column), "smallint");
+    } else if (shape.kind === "tagged") {
+      cells.set(negZeroCell(shape.column), "boolean");
+    } else if (shape.kind === "money-text" && shape.tag !== null) {
+      cells.set(negZeroCell(shape.text), "boolean");
+    }
+  }
+  return cells;
+}
+
+/** Every table of `model`: the parent, then each child table, with its slots. */
+function tablesOf(model: TransformModel): [string, readonly SlotModel[]][] {
+  return [
+    [model.table, model.slots],
+    ...model.slots.flatMap((slot): [string, readonly SlotModel[]][] =>
+      slot.shape.kind === "children"
+        ? [[slot.shape.child.table, slot.shape.child.slots]]
+        : [],
+    ),
+  ];
+}
+
+/** The row columns that are neither a slot's column nor a codec cell. */
+const ROW_COLUMNS = new Set([
+  "id",
+  "id__t",
+  "parent_id",
+  "ordinal",
+  "_null_present",
+  "_extra_ejson",
+  "_extra",
+  "_src_ts",
+  "_image_source",
+  "_migrated_at",
+  "_row_hash",
+  "_ttl_expires_at",
+]);
+
+const CODE_CONTRACTS = new URL("../../../db/contracts/code/", import.meta.url);
+
 // Each case loads the D1 draft DDL; under machine load that alone can pass
 // vitest's 5 s default.
 describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
-  it("pins the in-memory cells the emitter does not have yet", () => {
-    expect(ROW_COLUMNS_NOT_IN_DDL).toEqual([
-      "_extra_bson",
-      "<column>_neg_zero",
-      "<column>__subtype",
-    ]);
-    // Still a gap: when #3026 adds them, this pin must shrink with it.
-    const columns = ddlColumns(loadContract("usermycashbacks"));
-    expect(columns.get("usermycashbacks")?.has("_extra_bson")).toBe(false);
-    expect(columns.get("usermycashbacks__balance")?.has("_extra_bson")).toBe(
-      false,
+  it("keeps no in-memory cell outside the DDL (#3026)", () => {
+    expect(ROW_COLUMNS_NOT_IN_DDL).toEqual([]);
+  });
+
+  it("gives every codec cell a DDL column of its type, and the DDL no other, in every committed contract", () => {
+    const contracts = [
+      allTypesContract(),
+      ...readdirSync(CODE_CONTRACTS)
+        .filter((name) => name.endsWith(".json"))
+        .sort()
+        .map((name) => loadContract(name.slice(0, -".json".length))),
+    ].filter(
+      (contract) => contract.collection_disposition !== "exclude-ephemeral",
     );
+    expect(contracts.length).toBe(187);
+    const counted = { tables: 0, negZero: 0, subtype: 0 };
+    for (const contract of contracts) {
+      const columns = ddlColumns(contract);
+      const model = modelFor(contract);
+      for (const [table, slots] of tablesOf(model)) {
+        const ddl = columns.get(table);
+        expect(ddl, table).toBeDefined();
+        const expected = codecCells(slots);
+        const slotColumns = new Set(slots.flatMap((slot) => slot.columns));
+        const codec = new Map(
+          [...ddl!].filter(
+            ([name]) => !slotColumns.has(name) && !ROW_COLUMNS.has(name),
+          ),
+        );
+        expect(codec, table).toEqual(expected);
+        counted.tables += 1;
+        for (const name of expected.keys()) {
+          if (name.endsWith("_neg_zero")) counted.negZero += 1;
+          if (name.endsWith("__subtype")) counted.subtype += 1;
+        }
+      }
+    }
+    // The committed draft's 195 contract tables, plus all-types' three.
+    expect(counted).toEqual({ tables: 198, negZero: 344, subtype: 4 });
+  });
+
+  it("writes -0 flags, a binary subtype and the envelope into those columns (all-types)", () => {
+    const contract = allTypesContract();
+    const model = modelFor(contract);
+    const columns = ddlColumns(contract);
+    // f_num before f_bin is out of layout order, so the envelope keeps it.
+    const bytes = doc(
+      ID(),
+      double("f_num", -0),
+      binary("f_bin", 4, new Uint8Array(16)),
+      double("f_tag", -0),
+      double("f_atomic", -0),
+      arr("vals", (i) => double(i, -0)),
+    );
+    const rows = roundTrip(model, bytes);
+    const parent = rows.parent.cells;
+    expect(parent.f_num_neg_zero).toBe(true);
+    expect(parent.f_tag_neg_zero).toBe(true);
+    expect(parent.f_atomic_text_neg_zero).toBe(true);
+    expect(parent.f_bin__subtype).toBe(4);
+    expect(parent._extra_bson).toBeInstanceOf(Uint8Array);
+    expect(rows.children.map((row) => row.cells.value_neg_zero)).toEqual([
+      true,
+    ]);
+    for (const row of [rows.parent, ...rows.children]) {
+      const ddl = columns.get(row.table)!;
+      for (const name of Object.keys(row.cells)) {
+        expect(ddl.has(name), `${row.table}.${name}`).toBe(true);
+      }
+    }
+    const types = columns.get(model.table)!;
     expect(
-      columns.get("usermycashbacks__balance")?.has("amount_neg_zero"),
-    ).toBe(false);
+      ["f_num_neg_zero", "f_bin__subtype", "_extra_bson"].map((name) =>
+        types.get(name),
+      ),
+    ).toEqual(["boolean", "smallint", "bytea"]);
   });
 
   const contracts: [string, Contract][] = [
@@ -189,7 +322,7 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
   ];
 
   for (const [label, contract] of contracts) {
-    it(`writes only DDL columns or pinned in-memory cells (${label})`, () => {
+    it(`writes only DDL columns (${label})`, () => {
       const model = modelFor(contract);
       const columns = ddlColumns(contract);
       const seen = new Map<string, Set<string>>();
@@ -222,12 +355,7 @@ describe("row cells against the D1 draft DDL", { timeout: 60_000 }, () => {
       for (const [table, names] of seen) {
         const ddl = columns.get(table);
         expect(ddl, table).toBeDefined();
-        const stray = [...names].filter((name) => {
-          if (ddl!.has(name)) return false;
-          if (name === "_extra_bson") return false;
-          const owner = /^(.+)(?:_neg_zero|__subtype)$/.exec(name)?.[1];
-          return owner === undefined || !ddl!.has(owner);
-        });
+        const stray = [...names].filter((name) => !ddl!.has(name));
         expect(stray, table).toEqual([]);
       }
     });

@@ -5,8 +5,9 @@
 //   collapse into one; the text is the only place the full name exists.
 //   Generated SQL must also never cast through float8 on its way to numeric.
 // - The catalog after the draft is applied: names that differ only in case,
-//   the metadata and TTL columns every contract table carries, and the column
-//   type of every money path.
+//   the metadata and TTL columns every contract table carries, the row
+//   fidelity columns of every child table, and the column type of every
+//   money path.
 //
 // Every problem is one line starting with a bracketed code. Problems name
 // schemas, tables, columns and contract paths, never a value.
@@ -145,11 +146,18 @@ export function lintSqlText(files: readonly SqlFile[]): string[] {
 const METADATA: readonly (readonly [string, string])[] = [
   ["_null_present", "text[]"],
   ["_extra_ejson", "json"],
+  ["_extra_bson", "bytea"],
   ["_extra", "jsonb"],
   ["_src_ts", "bigint"],
   ["_image_source", "text"],
   ["_migrated_at", "timestamp(3) with time zone"],
   ["_row_hash", "bytea"],
+];
+/** The row columns every child table carries beside its leaves (emit.ts childTableBody). */
+const CHILD_METADATA: readonly (readonly [string, string])[] = [
+  ["_null_present", "text[]"],
+  ["_extra_ejson", "json"],
+  ["_extra_bson", "bytea"],
 ];
 const TTL_COLUMN = "_ttl_expires_at";
 const TTL_TYPE = "timestamp(3) with time zone";
@@ -229,16 +237,35 @@ export function lintCatalog(
     }
     const column = (name: string, inTable = table) =>
       columns.get(`${schema}.${inTable}.${name}`);
-
-    for (const [name, type] of METADATA) {
-      const found = column(name);
-      if (found === undefined) {
-        problems.push(`[metadata-column] ${at}.${name} is missing`);
-      } else if (found.type !== type) {
-        problems.push(
-          `[metadata-column] ${at}.${name} is ${found.type}; it must be ${type}`,
-        );
+    const emitted = emitContract(contract, { schema });
+    const metadata = (
+      inTable: string,
+      expected: readonly (readonly [string, string])[],
+    ) => {
+      for (const [name, type] of expected) {
+        const found = column(name, inTable);
+        const where = `${schema}.${inTable}.${name}`;
+        if (found === undefined) {
+          problems.push(`[metadata-column] ${where} is missing`);
+        } else if (found.type !== type) {
+          problems.push(
+            `[metadata-column] ${where} is ${found.type}; it must be ${type}`,
+          );
+        }
       }
+    };
+
+    metadata(table, METADATA);
+    // The codec writes a child row's undeclared keys and its _extra_bson
+    // envelope there too.
+    const children = new Set(emitted.layout.map((entry) => entry.table));
+    children.delete(table);
+    for (const child of children) {
+      if (tables.has(`${schema}.${child}`)) metadata(child, CHILD_METADATA);
+      else
+        problems.push(
+          `[missing-table] ${schema}.${child} is not in the catalog`,
+        );
     }
 
     const ttl = contract.indexes.some(
@@ -269,7 +296,7 @@ export function lintCatalog(
       );
     }
 
-    const deferred = moneyDeferred(emitContract(contract, { schema }).deferred);
+    const deferred = moneyDeferred(emitted.deferred);
     for (const path of contract.paths) {
       if (path.money === null) continue;
       const dotted = path.segments.join(".");
