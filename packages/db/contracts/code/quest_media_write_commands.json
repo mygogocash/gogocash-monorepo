@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -8,6 +8,16 @@
   },
   "source": "code",
   "code_refs": [
+    {
+      "file": "apps/api/src/migration/cutover/precheck.ts",
+      "symbol": "'quest_media_write_commands'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/read-only-source.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
+    },
     {
       "file": "apps/api/src/point/schemas/quest-media-write-command.schema.ts",
       "symbol": "QuestMediaWriteCommandSchema",

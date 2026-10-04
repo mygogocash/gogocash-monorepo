@@ -1,5 +1,5 @@
 {
-  "contract_version": 1,
+  "contract_version": 2,
   "transform_version": 0,
   "relation": "v1",
   "namespace": {
@@ -12,6 +12,16 @@
       "file": "apps/api/src/admin/schemas/admin-invite-state.schema.ts",
       "symbol": "AdminInviteStateSchema",
       "kind": "createForClass"
+    },
+    {
+      "file": "apps/api/src/migration/cutover/precheck.ts",
+      "symbol": "'admin_invite_states'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/migration/read-only-source.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
     }
   ],
   "options": {
