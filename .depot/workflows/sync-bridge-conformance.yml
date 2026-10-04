@@ -73,12 +73,22 @@ jobs:
       - name: Install dependencies (no lifecycle scripts)
         run: npm ci --ignore-scripts --include=dev
 
+      # Plan §14.2-B case registry (#3018): every plan case is mapped to the
+      # tier tests that prove it, or is pending or n/a with a reason, and every
+      # test it names still exists in the tiers below. It lists the tests
+      # without running them, so it needs no engine.
+      - name: §14.2-B case registry (completeness)
+        run: npm run test:conformance -w @gogocash/sync-bridge
+
       # The docker-compose.e2e.yml pin. The rs0 harness initiates the set
-      # (SYNC_BRIDGE_TEST_MONGO_INITIATE) and connects directly.
+      # (SYNC_BRIDGE_TEST_MONGO_INITIATE) and connects directly. Both mongods
+      # start with GLIBC_TUNABLES=glibc.pthread.rseq=1, the SERVER-121912
+      # workaround the Railway mongod and capture-probes.yml run with
+      # (docs/railway-mongo-replica-set.md); rseq=0 reproduces the failure.
       - name: Start mongod 8.0.28 as replica set rs0
         run: |
           set -euo pipefail
-          docker run -d --name sync-bridge-mongo --publish 127.0.0.1:27017:27017 mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --replSet rs0 --bind_ip_all
+          docker run -d --name sync-bridge-mongo --publish 127.0.0.1:27017:27017 --env GLIBC_TUNABLES=glibc.pthread.rseq=1 mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --replSet rs0 --bind_ip_all
 
       # #3020, #3015: a second mongod with access control on and a keyFile, for
       # the bridge_cdc privilege test. The rs0 harness creates the first user
@@ -89,7 +99,7 @@ jobs:
       - name: Start mongod 8.0.28 with access control as replica set rs0 (keyFile)
         run: |
           set -euo pipefail
-          docker run -d --name sync-bridge-mongo-auth --network host --entrypoint bash mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd -c 'set -eu; umask 077; head -c 48 /dev/urandom | base64 -w0 > /tmp/keyfile; chown mongodb:mongodb /tmp/keyfile; exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip 127.0.0.1 --port 27018 --auth --keyFile /tmp/keyfile'
+          docker run -d --name sync-bridge-mongo-auth --network host --entrypoint bash mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd -c 'set -eu; umask 077; head -c 48 /dev/urandom | base64 -w0 > /tmp/keyfile; chown mongodb:mongodb /tmp/keyfile; export GLIBC_TUNABLES=glibc.pthread.rseq=1; exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip 127.0.0.1 --port 27018 --auth --keyFile /tmp/keyfile'
 
       # postgres:17.11, the index digest of postgres:17 on 2026-10-03.
       - name: Start Postgres 17 (C.UTF-8 builtin locale)
@@ -128,19 +138,30 @@ jobs:
           echo "::error::the auth-enabled mongod did not become ready"
           exit 1
 
+      # Each tier also writes a results file through the case reporter
+      # (apps/sync-bridge/test/conformance/case-reporter.ts): the file, name
+      # and outcome of each top-level test, no value, error or output. spec
+      # still writes the log. npm and the bridge processes the tests spawn
+      # inherit NODE_OPTIONS too; they are not test runners and ignore it.
       - name: rs0 tier
         env:
           SYNC_BRIDGE_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
           SYNC_BRIDGE_TEST_AUTH_MONGO_URI: "mongodb://127.0.0.1:27018/?directConnection=true"
           SYNC_BRIDGE_TEST_MONGO_INITIATE: "1"
           SYNC_BRIDGE_REQUIRE_MONGO: "1"
-        run: npm run test:rs0 -w @gogocash/sync-bridge
+        run: |
+          set -euo pipefail
+          export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/conformance/case-reporter.ts --test-reporter-destination=$RUNNER_TEMP/conformance-rs0.jsonl"
+          npm run test:rs0 -w @gogocash/sync-bridge
 
       - name: Postgres tier
         env:
           SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
           SYNC_BRIDGE_REQUIRE_PG: "1"
-        run: npm run test:pg -w @gogocash/sync-bridge
+        run: |
+          set -euo pipefail
+          export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/conformance/case-reporter.ts --test-reporter-destination=$RUNNER_TEMP/conformance-pg.jsonl"
+          npm run test:pg -w @gogocash/sync-bridge
 
       # Crash consistency (#3018): bridge processes SIGKILLed at every stage on
       # rs0 and Postgres 17, the ambiguous-COMMIT, mid-group backend-loss and
@@ -153,7 +174,33 @@ jobs:
           SYNC_BRIDGE_REQUIRE_MONGO: "1"
           SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
           SYNC_BRIDGE_REQUIRE_PG: "1"
-        run: npm run test:e2e -w @gogocash/sync-bridge
+        run: |
+          set -euo pipefail
+          export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/conformance/case-reporter.ts --test-reporter-destination=$RUNNER_TEMP/conformance-e2e.jsonl"
+          npm run test:e2e -w @gogocash/sync-bridge
+
+      # Plan §14.2-B evidence (#3018): the tiers' results files against the
+      # case registry, as the table the founder copies into the
+      # d4-conformance-14-2-b ledger entry. Value-free: the commit, the image
+      # pins read back from the containers, case ids, statuses and counts; no
+      # test name. It fails when a tier wrote no file or a covered case did
+      # not pass (failed, never ran, or only skipped).
+      - name: §14.2-B step summary (value-free)
+        if: always()
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          image_of() { docker inspect --format '{{.Config.Image}}' "$1" 2>/dev/null || echo unknown; }
+          node apps/sync-bridge/test/conformance/summary.ts \
+            --commit "$(git rev-parse HEAD)" \
+            --pr-head "${PR_HEAD_SHA:-}" \
+            --run-id "${GITHUB_RUN_ID:-unknown}-${GITHUB_RUN_ATTEMPT:-1}" \
+            --mongo-image "$(image_of sync-bridge-mongo)" \
+            --pg-image "$(image_of sync-bridge-postgres)" \
+            --results "rs0=$RUNNER_TEMP/conformance-rs0.jsonl" \
+            --results "pg=$RUNNER_TEMP/conformance-pg.jsonl" \
+            --results "e2e=$RUNNER_TEMP/conformance-e2e.jsonl" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the containers and their volumes
         if: always()

@@ -881,6 +881,71 @@ test('sync-bridge conformance runs the bridge_cdc privilege test on an auth-enab
   assert.match(cleanup, /--filter "name=\^sync-bridge-"/);
 });
 
+test('sync-bridge conformance gates the §14.2-B case registry and writes its value-free step summary (#3018)', () => {
+  // The case registry (apps/sync-bridge/test/conformance/) maps every plan
+  // §14.2-B case to conformance-tier tests. Its completeness test needs no
+  // engine, so it runs before the containers start. Each tier also writes a
+  // results file (file, test name and outcome per test, no value) through
+  // the case reporter, and a final step turns the three files into the
+  // per-case table the founder copies into the d4-conformance-14-2-b ledger
+  // entry: the commit, the image pins, ids and counts.
+  const w = stripComments(read(SYNC_BRIDGE_CONFORMANCE));
+  const steps = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const indexOf = (needle) => steps.findIndex((step) => step.includes(needle));
+
+  const manifest = JSON.parse(read('apps/sync-bridge/package.json'));
+  assert.equal(manifest.scripts['test:conformance'], 'node --test test/conformance/*.test.ts');
+  const registry = indexOf('npm run test:conformance -w @gogocash/sync-bridge');
+  assert.ok(registry >= 0, 'the registry completeness test runs');
+  assert.doesNotMatch(steps[registry], /^\s+env:/m, 'it needs no engine and gets no target');
+  assert.ok(registry > indexOf('npm ci --ignore-scripts'), 'after the install');
+  assert.ok(registry < indexOf('docker run -d'), 'before any container starts');
+
+  const tiers = ['rs0', 'pg', 'e2e'];
+  for (const tier of tiers) {
+    const step = steps[indexOf(`npm run test:${tier} -w @gogocash/sync-bridge`)];
+    const exported = `export NODE_OPTIONS="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/conformance/case-reporter.ts --test-reporter-destination=$RUNNER_TEMP/conformance-${tier}.jsonl"`;
+    const lines = step.split('\n').map((line) => line.trim());
+    assert.ok(lines.includes('set -euo pipefail'), `the ${tier} tier runs under set -euo pipefail`);
+    assert.ok(lines.includes(exported), `the ${tier} tier keeps spec on stdout and writes conformance-${tier}.jsonl`);
+    assert.ok(
+      lines.indexOf(exported) < lines.indexOf(`npm run test:${tier} -w @gogocash/sync-bridge`),
+      `the ${tier} reporter is set before the tier runs`,
+    );
+  }
+
+  const summaries = steps.filter((step) => step.includes('node apps/sync-bridge/test/conformance/summary.ts'));
+  assert.equal(summaries.length, 1, 'one step writes the §14.2-B summary');
+  const summary = summaries[0];
+  assert.match(summary, /^\s+if:\s*always\(\)\s*$/m, 'the summary is written whatever the tiers did');
+  assert.match(summary, /--commit "\$\(git rev-parse HEAD\)"/);
+  assert.match(summary, /--mongo-image "\$\(image_of sync-bridge-mongo\)"/);
+  assert.match(summary, /--pg-image "\$\(image_of sync-bridge-postgres\)"/);
+  assert.match(summary, /image_of\(\) \{ docker inspect --format '\{\{\.Config\.Image\}\}' "\$1" 2>\/dev\/null \|\| echo unknown; \}/);
+  for (const tier of tiers) {
+    assert.ok(summary.includes(`--results "${tier}=$RUNNER_TEMP/conformance-${tier}.jsonl"`), `the summary reads the ${tier} file`);
+  }
+  assert.match(summary, />> "\$GITHUB_STEP_SUMMARY"\s*$/m, 'it appends to the step summary, and nothing else');
+  assert.doesNotMatch(summary, /upload|curl|wget|gh /, 'the summary goes nowhere else');
+  const summaryAt = steps.indexOf(summary);
+  assert.ok(summaryAt > indexOf('npm run test:e2e -w @gogocash/sync-bridge'), 'after the last tier');
+  assert.ok(summaryAt < indexOf('docker rm -f -v'), 'before the cleanup, while the containers can still be inspected');
+
+  // SERVER-121912 parity with capture-probes.yml and the Railway start
+  // command: every mongod the workflow starts has glibc.pthread.rseq=1, set
+  // with --env or exported in the container's own command, and never rseq=0.
+  const mongods = steps.filter((step) => /docker run -d[^\n]*\bmongo:/.test(step));
+  assert.equal(mongods.length, 2, 'the rs0 mongod and the auth-enabled one');
+  for (const step of mongods) {
+    const run = /docker run -d .*$/m.exec(step)[0];
+    assert.ok(
+      run.includes('--env GLIBC_TUNABLES=glibc.pthread.rseq=1 ') || run.includes('export GLIBC_TUNABLES=glibc.pthread.rseq=1; exec '),
+      `${/--name (\S+)/.exec(run)?.[1]} starts with GLIBC_TUNABLES=glibc.pthread.rseq=1`,
+    );
+  }
+  assert.doesNotMatch(w, /rseq=0/, 'rseq=0 reproduces SERVER-121912');
+});
+
 test('the archive reader rs0 tier runs in its own lean, secret-free Depot workflow (#3046)', () => {
   // The mongodump archive reader's real-dump tier needs a replica set and the
   // database tools, which ci.yml may never run, so it gets its own workflow,

@@ -765,7 +765,8 @@ stderr.
 
 ## Tests
 
-Four tiers. Only the first runs in `ci.yml` and pre-push.
+Four tiers, plus the §14.2-B case registry check. Only the first tier runs
+in `ci.yml` and pre-push.
 
 ```bash
 # Unit: config guards, exit codes and fakes; the applier on in-process PGlite;
@@ -799,6 +800,10 @@ SYNC_BRIDGE_TEST_PG_URL='postgres://postgres@127.0.0.1:5432/postgres' \
 # terminate cases need it and are skipped on PGlite). A few minutes.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:e2e -w @gogocash/sync-bridge
+
+# §14.2-B case registry (#3018): every plan case has an entry, and every test
+# an entry names is still defined in the three tiers above. No engine.
+npm run test:conformance -w @gogocash/sync-bridge
 ```
 
 `SYNC_BRIDGE_TEST_MONGOD` names the mongod binary. The rs0 harness starts it
@@ -970,6 +975,46 @@ break-glass root user whose random password stays in the test process, so
 each run needs a fresh server. Without either it skips, and with
 `SYNC_BRIDGE_REQUIRE_MONGO=1` it fails.
 
+### §14.2-B case registry
+
+[`test/conformance/cases.ts`](test/conformance/cases.ts) (#3018) maps every
+case of the plan's
+[§14.2-B suite](../../docs/migration/zero-loss-plan.md#142-conformance-and-chaos)
+(capture and apply, reverse mirror, fidelity, ops, model test) to the tests
+that prove it, or marks it `pending` or `n/a` with a reason. A test is named
+by the (file, name) pair `node:test` reports for it, and only tests of the
+rs0, Postgres and e2e tiers count: those run on the real engines. A unit-tier
+test proves the logic, so it is named in a pending reason, never as coverage.
+When only part of a case is proven, the case has several entries, each
+saying which part: the A1 primary failover's direct-connection half is
+covered, and its PgBouncer half is pending spike S1.
+
+`test/conformance/registry.test.ts` fails when a plan case has no entry, when
+an entry answers no plan case (the plan was reworded), or when a test an entry
+names is no longer defined (renamed, removed, or moved out of the tiers'
+files). It lists the tests without running them
+(`test/conformance/list-tests.ts`): a child process imports every file of
+`test:rs0`, `test:pg` and `test:e2e`, read from `package.json`, with
+`node:test` replaced by a recorder, and with a placeholder loopback Postgres
+URL so the Postgres suites register; nothing connects to it.
+
+The conformance workflow turns a run into evidence. Each tier runs with
+[`test/conformance/case-reporter.ts`](test/conformance/case-reporter.ts) next
+to `spec`, which writes one JSON line per top-level test: the test file that
+ran it, its name and `pass`, `fail`, `skip` or `todo`, never an error, skip
+reason or output. [`test/conformance/summary.ts`](test/conformance/summary.ts)
+reads the three files against the registry and writes the step summary: the
+commit tested, the PR head, the run id, the mongod and Postgres image pins as
+the containers report them, a row per tier and per case, the pending and
+`n/a` reasons, and a `post_counts` line for the `d4-conformance-14-2-b`
+ledger entry (production runbook section 11). Test names stay out, and a run
+field that is not a commit sha, a digest-pinned image or a run id prints as
+`unrecognized`. A covered case is `PASS` when its tests ran, at least one
+passed and none failed; `FAIL`, `NOT RUN` or `SKIPPED` (every test skipped)
+otherwise. The summary exits 1, failing the job, unless every tier wrote a
+well-formed file and every covered case is `PASS`, so a run cannot pass with
+a registered test missing or skipped.
+
 ### Conformance workflow
 
 [`.depot/workflows/sync-bridge-conformance.yml`](../../.depot/workflows/sync-bridge-conformance.yml)
@@ -983,7 +1028,11 @@ dispatch; it has no schedule. It starts the
 `docker-compose.e2e.yml` mongod pin (`mongo:8.0.28@sha256:5351bff2…`) as `rs0`
 and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
 the runner's loopback, after the hidden-code scan and `npm ci
---ignore-scripts`. It sets both `REQUIRE` variables, has `contents: read` and
+--ignore-scripts`, and the [case registry](#142-b-case-registry) check before
+any container starts. Every mongod runs with
+`GLIBC_TUNABLES=glibc.pthread.rseq=1`, the SERVER-121912 workaround the
+Railway mongod and `capture-probes.yml` use
+([railway-mongo-replica-set.md](../../docs/railway-mongo-replica-set.md)). It sets both `REQUIRE` variables, has `contents: read` and
 no secrets, uploads no artifact, and removes the containers with
 `docker rm -f -v` under `if: always()`. For the
 [bridge_cdc privilege test](#bridge_cdc-privileges) it also starts the same
@@ -992,7 +1041,9 @@ network bound to `127.0.0.1:27018`, because a published port does not reach
 the localhost exception; the rs0 tier names it in
 `SYNC_BRIDGE_TEST_AUTH_MONGO_URI`. After the Postgres tier it runs the
 e2e crash tier against both engines with both `REQUIRE` variables (job
-timeout 30 minutes). `scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
+timeout 30 minutes). Each tier writes its results file, and a last step under
+`if: always()`, before the cleanup, writes the §14.2-B step summary.
+`scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
 means changing the pin in the same review. The pin cannot prove a digest is
 real offline: this one is the `postgres:17` index digest Docker Hub reported
 on 2026-10-03.
