@@ -49,8 +49,9 @@ export type ArchiveEvent =
     };
 
 /**
- * mongodump writes the --oplog entries as this namespace (UNVERIFIED until the
- * rs0 tier runs; see docs/migration/archive-reader.md).
+ * mongodump writes the --oplog entries as this namespace (verified on mongod
+ * 8.0.28 / database tools 100.17.0 by archive-reader-rs0.yml, 2026-10-04;
+ * docs/migration/archive-reader.md keeps the run ids).
  */
 export const OPLOG_DB = "";
 export const OPLOG_COLLECTION = "oplog";
@@ -119,8 +120,9 @@ export async function* readArchive(
   yield { kind: "prelude", prelude };
 
   // Views carry metadata only and get no body. Every other namespace must
-  // close with an EOF header (UNVERIFIED for empty collections until the rs0
-  // tier runs; see docs/migration/archive-reader.md).
+  // close with an EOF header, empty collections included (verified on mongod
+  // 8.0.28 / database tools 100.17.0 by archive-reader-rs0.yml, 2026-10-04;
+  // docs/migration/archive-reader.md keeps the run ids).
   const open = new Set(
     prelude.namespaces
       .filter((ns) => ns.type !== "view")
