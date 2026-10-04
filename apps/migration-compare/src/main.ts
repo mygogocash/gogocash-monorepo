@@ -3,13 +3,16 @@
 //   migration-compare night --archive <file.gz> --archive-key <key>
 //     --sha256-file <file> --manifest <file> --signature <file> --out <file>
 //     --provider local --snapshot <id> --database <name>
+//     [--register <file> [--register-status signed|any]]
 //
 // --database names the one database the bridge mirrors: the only database
-// compared, and the one every canary must live in.
+// compared, and the one every canary must live in. --register applies the
+// disposition register the bridge applies to the truth before the compare
+// (src/disposition.ts); without it the truth is the archive as dumped.
 //
 // Connection strings and secrets come only from the environment, read by
 // name and never printed: COMPARE_PG_URL, COMPARE_CANARY_PUBLIC_KEY_FILE,
-// COMPARE_DEADMAN_URL, COMPARE_FALLBACK_RECHECK and
+// COMPARE_HMAC_KEY_FILE, COMPARE_DEADMAN_URL, COMPARE_FALLBACK_RECHECK and
 // COMPARE_FALLBACK_LEDGER_ENTRY. COMPARE_PG_URL must set sslmode=verify-full
 // (G3, #3024); any other URL is refused with exit 2 before any connection,
 // without echo (src/sql/pg-url.ts). A --*url* flag or any URL-shaped argument
@@ -35,6 +38,11 @@ import { isUserDatabase } from "./compare/database.ts";
 import { runCompare } from "./compare/run-compare.ts";
 import { sqlTargetReader } from "./compare/target.ts";
 import { pingDeadman } from "./deadman.ts";
+import {
+  DispositionInputError,
+  loadDisposition,
+  type Disposition,
+} from "./disposition.ts";
 import { FallbackError, fallbackAuthorityFromEnv } from "./fallback.ts";
 import { runNight, type NightDeps, type NightOutcome } from "./night.ts";
 import { readHistoryWindow } from "./point/history.ts";
@@ -42,6 +50,7 @@ import { localSnapshotProvider } from "./point/local-snapshot.ts";
 import type { ComparePointProvider } from "./point/provider.ts";
 import { connectPg } from "./sql/pg.ts";
 import { PgUrlError, verifiedPgUrlFromEnv } from "./sql/pg-url.ts";
+import type { PgConnection } from "./sql/session.ts";
 
 export const EXIT = {
   COUNTING: 0,
@@ -70,8 +79,16 @@ const FLAGS = [
   "--provider",
   "--snapshot",
   "--database",
+  "--register",
+  "--register-status",
 ] as const;
 type Flag = (typeof FLAGS)[number];
+/** Optional flags; --snapshot is checked against the provider in main. */
+const OPTIONAL_FLAGS: ReadonlySet<Flag> = new Set([
+  "--snapshot",
+  "--register",
+  "--register-status",
+]);
 
 interface Io {
   stdout(line: string): void;
@@ -93,7 +110,7 @@ class UsageError extends Error {
 const USAGE =
   "usage: migration-compare night --archive <file.gz> --archive-key <key> --sha256-file <file> " +
   "--manifest <file> --signature <file> --out <file> --provider local --snapshot <id> " +
-  "--database <name>";
+  "--database <name> [--register <file> [--register-status signed|any]]";
 
 /** The flag values; every error names a flag or a rule, never a value. */
 function parseArgs(argv: readonly string[]): Map<Flag, string> {
@@ -121,7 +138,7 @@ function parseArgs(argv: readonly string[]): Map<Flag, string> {
     values.set(flag as Flag, value);
   }
   for (const flag of FLAGS) {
-    if (flag === "--snapshot") continue;
+    if (OPTIONAL_FLAGS.has(flag)) continue;
     if (!values.has(flag)) throw new UsageError(`${flag} is required`);
   }
   return values;
@@ -136,7 +153,7 @@ function readText(path: string): string | null {
 }
 
 /** The error's name and a printable code, never its message. */
-function crashLine(error: unknown): string {
+export function crashLine(error: unknown): string {
   const name = error instanceof Error ? error.name : "non-Error";
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && PRINTABLE_CODE.test(code)
@@ -161,6 +178,62 @@ function summaryOf(outcome: NightOutcome): string {
     : `night REFUSED ${outcome.reason}`;
 }
 
+/**
+ * The recorded outcome: one OUTCOME_SCHEMA JSON line. The register's sha256
+ * is null when no register was applied.
+ */
+export function outcomeText(
+  fields: {
+    readonly night: string;
+    readonly archiveKey: string;
+    readonly registerSha256: string | null;
+  },
+  outcome: NightOutcome,
+): string {
+  return JSON.stringify({
+    schema: OUTCOME_SCHEMA,
+    night: fields.night,
+    archive_key: fields.archiveKey,
+    disposition_register_sha256: fields.registerSha256,
+    ...outcome,
+  });
+}
+
+/**
+ * The disposition the bridge applies, or null without --register. A
+ * --register-status or a COMPARE_HMAC_KEY_FILE without --register is refused,
+ * so a half-configured register never silently compares undisposed truth.
+ * Returns a usage message on refusal; the key and its path are never in it.
+ */
+function dispositionOf(
+  values: ReadonlyMap<Flag, string>,
+  env: Readonly<Record<string, string | undefined>>,
+): Disposition | null | { readonly refused: string } {
+  const registerFile = values.get("--register");
+  const registerStatus = values.get("--register-status");
+  const keyFile = env.COMPARE_HMAC_KEY_FILE;
+  const keySet = keyFile !== undefined && keyFile !== "";
+  if (registerFile === undefined) {
+    if (registerStatus !== undefined) return { refused: "--register-status needs --register" };
+    if (keySet) return { refused: "COMPARE_HMAC_KEY_FILE is set without --register" };
+    return null;
+  }
+  if (registerStatus !== undefined && registerStatus !== "signed" && registerStatus !== "any") {
+    return { refused: "--register-status must be signed or any" };
+  }
+  try {
+    return loadDisposition({
+      registerFile,
+      registerStatus: registerStatus ?? "signed",
+      ...(keySet ? { hmacKeyFile: keyFile } : {}),
+    });
+  } catch (error) {
+    if (!(error instanceof DispositionInputError)) throw error;
+    const source = error.code.startsWith("hmac-key-") ? "COMPARE_HMAC_KEY_FILE" : "--register";
+    return { refused: `${source}: ${error.message}` };
+  }
+}
+
 /** Writes `text` to `path` through a synced temporary file and a rename. */
 async function writeDurably(path: string, text: string): Promise<void> {
   const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
@@ -179,10 +252,17 @@ async function writeDurably(path: string, text: string): Promise<void> {
   }
 }
 
+/**
+ * Runs one CLI command and returns its exit code. `connect` opens every
+ * Postgres session the night uses (the history read and the compare point);
+ * it defaults to connectPg and is replaced only by tests, which stand
+ * Postgres in with PGlite to drive main end to end.
+ */
 export async function main(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   io: Io = processIo,
+  { connect = connectPg }: { readonly connect?: (connectionString: string) => Promise<PgConnection> } = {},
 ): Promise<number> {
   let values: Map<Flag, string>;
   try {
@@ -266,6 +346,10 @@ export async function main(
     if (!https) return usage("COMPARE_DEADMAN_URL must be an https URL (not echoed)");
   }
 
+  // Before any connection, like every other input.
+  const disposition = dispositionOf(values, env);
+  if (disposition !== null && "refused" in disposition) return usage(disposition.refused);
+
   const shaText = readText(values.get("--sha256-file")!);
   const sha = shaText === null ? null : SHA256_FILE.exec(shaText);
   if (sha === null) return usage("--sha256-file does not hold one lowercase sha256");
@@ -274,7 +358,7 @@ export async function main(
   let pointProvider: ComparePointProvider;
   try {
     pointProvider = localSnapshotProvider({
-      connect: () => connectPg(pgUrl),
+      connect: () => connect(pgUrl),
       snapshotId: values.get("--snapshot")!,
     });
   } catch {
@@ -294,7 +378,7 @@ export async function main(
     },
     expectedSha256: async () => expectedSha,
     async history(t0Key) {
-      const session = await connectPg(pgUrl);
+      const session = await connect(pgUrl);
       try {
         return await readHistoryWindow(session, t0Key);
       } finally {
@@ -318,14 +402,16 @@ export async function main(
       }
     },
     compare: (archive, session, t0) =>
-      runCompare(archive, sqlTargetReader(session), { t0, database }),
+      runCompare(archive, sqlTargetReader(session), {
+        t0,
+        database,
+        ...(disposition === null ? {} : { dispose: disposition.dispose }),
+      }),
     async record(outcome) {
-      const text = JSON.stringify({
-        schema: OUTCOME_SCHEMA,
-        night,
-        archive_key: archiveKey,
-        ...outcome,
-      });
+      const text = outcomeText(
+        { night, archiveKey, registerSha256: disposition?.registerSha256 ?? null },
+        outcome,
+      );
       await writeDurably(outPath, text);
       io.stdout(text);
     },

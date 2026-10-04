@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { EXIT, main } from "../src/main.ts";
+import {
+  DispositionError,
+  UnregisteredFieldError,
+} from "../../../packages/data-model/src/index.ts";
+import { DispositionInputError } from "../src/disposition.ts";
+import { crashLine, EXIT, main, outcomeText } from "../src/main.ts";
+import { writeKeyFile, writeRegister, type RowSpec } from "./support/disposition.ts";
 
 // Every path below is a throwaway file; no command reaches a database.
 let dir: string;
@@ -218,4 +224,94 @@ test("an unreadable archive crashes (exit 70) printing an error name and code on
   assert.equal(code, EXIT.CRASH);
   assert.match(text, /crash: Error ENOENT/);
   assert.ok(!text.includes(dir), "the crash line names a path");
+});
+
+// --- The disposition register (#3017 K6) -----------------------------------
+
+const ENV = () => ({ COMPARE_PG_URL: PG_SENTINEL, COMPARE_CANARY_PUBLIC_KEY_FILE: keyFile });
+const SIGNED_ROWS: readonly RowSpec[] = [
+  { path: "users.note", decision: "exclude-from-transform" },
+  { path: "users.handle", decision: "hmac" },
+];
+
+test("--register and --register-status are optional; misuse of either exits 2 before any connection", async () => {
+  const register = writeRegister(dir, "usage-register.json", SIGNED_ROWS);
+  const key = writeKeyFile(dir, "usage.key");
+  for (const [argv, env, rule] of [
+    [[...ARGV(), "--register", register, "--register", register], ENV(), /--register given twice/],
+    [[...ARGV(), "--register-status", "any"], ENV(), /--register-status needs --register/],
+    [[...ARGV(), "--register", register, "--register-status", "SENTINEL"], { ...ENV(), COMPARE_HMAC_KEY_FILE: key.path }, /--register-status must be signed or any/],
+    [ARGV(), { ...ENV(), COMPARE_HMAC_KEY_FILE: key.path }, /COMPARE_HMAC_KEY_FILE is set without --register/],
+  ] as const) {
+    const { code, text } = await run(argv, env);
+    assert.equal(code, EXIT.USAGE, text);
+    assert.match(text, rule);
+    assert.ok(!text.includes(key.hex), "the key was echoed");
+  }
+});
+
+test("a register the compare cannot apply exits 2 before any connection, never echoing the key", async () => {
+  const unsigned = writeRegister(dir, "unsigned.json", [
+    { path: "users.note", decision: "exclude-from-transform", status: "proposed" },
+  ]);
+  const signed = writeRegister(dir, "signed.json", SIGNED_ROWS);
+  const good = writeKeyFile(dir, "cli-good.key");
+  const wide = writeKeyFile(dir, "cli-wide.key", { mode: 0o644 });
+  for (const [argv, env, rule, hex] of [
+    // Default --register-status is signed.
+    [[...ARGV(), "--register", unsigned], ENV(), /--register: register-not-signed: unsigned\.json/, null],
+    [[...ARGV(), "--register", signed], ENV(), /COMPARE_HMAC_KEY_FILE: hmac-key-required/, null],
+    [[...ARGV(), "--register", signed], { ...ENV(), COMPARE_HMAC_KEY_FILE: "" }, /COMPARE_HMAC_KEY_FILE: hmac-key-required/, null],
+    [[...ARGV(), "--register", signed], { ...ENV(), COMPARE_HMAC_KEY_FILE: wide.path }, /COMPARE_HMAC_KEY_FILE: hmac-key-mode/, wide.hex],
+    [[...ARGV(), "--register", join(dir, "absent.json")], { ...ENV(), COMPARE_HMAC_KEY_FILE: good.path }, /--register: register-unreadable: absent\.json/, good.hex],
+  ] as const) {
+    const { code, text } = await run(argv, env);
+    assert.equal(code, EXIT.USAGE, text);
+    assert.match(text, rule);
+    assert.ok(!text.includes(dir), "an error named a directory");
+    if (hex !== null) assert.ok(!text.includes(hex), "the key was echoed");
+  }
+});
+
+test("a valid register and key pass the startup checks (the night then reads the archive)", async () => {
+  const signed = writeRegister(dir, "startup.json", SIGNED_ROWS);
+  const key = writeKeyFile(dir, "startup.key");
+  for (const extra of [[], ["--register-status", "signed"], ["--register-status", "any"]]) {
+    const { code, text } = await run([...ARGV(), "--register", signed, ...extra], {
+      ...ENV(),
+      COMPARE_HMAC_KEY_FILE: key.path,
+    });
+    // The archive is absent, so reaching it proves every input was accepted.
+    assert.equal(code, EXIT.CRASH, text);
+    assert.match(text, /crash: Error ENOENT/);
+    assert.ok(!text.includes(key.hex), "the key was echoed");
+  }
+});
+
+test("a disposition failure mid-compare crashes printing the error name and code only", () => {
+  assert.equal(
+    crashLine(new DispositionError("purged-path-present", "users", "users.id_card")),
+    "crash: DispositionError purged-path-present",
+  );
+  assert.equal(
+    crashLine(new UnregisteredFieldError("users", ["users.SENTINEL_value"], ["secret"])),
+    "crash: UnregisteredFieldError unregistered-field",
+  );
+  assert.equal(
+    crashLine(new DispositionInputError("ns-malformed")),
+    "crash: DispositionInputError ns-malformed",
+  );
+});
+
+test("the outcome records the register's sha256, or null without a register", () => {
+  const outcome = { kind: "refuse", reason: "archive-sha-mismatch" } as const;
+  const fields = { night: "2026-10-02", archiveKey: "mongo/gogocash-production-2026-10-02T190000Z.archive.gz" };
+  const sha = "b".repeat(64);
+  const withRegister = JSON.parse(outcomeText({ ...fields, registerSha256: sha }, outcome));
+  assert.equal(withRegister.schema, "migration-compare-night/v1");
+  assert.equal(withRegister.disposition_register_sha256, sha);
+  assert.equal(withRegister.reason, "archive-sha-mismatch");
+  const without = JSON.parse(outcomeText({ ...fields, registerSha256: null }, outcome));
+  assert.ok(Object.hasOwn(without, "disposition_register_sha256"));
+  assert.equal(without.disposition_register_sha256, null);
 });

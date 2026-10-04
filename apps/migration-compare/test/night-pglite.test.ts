@@ -1,15 +1,21 @@
 // The night end to end on PGlite: the real point selection, seq guard,
 // compare, HMAC ids and verdict, with a signed manifest. Only the provider is
 // a stand-in (PGlite has one session, so it serves the point directly; the
-// snapshot import is the real-Postgres tier's job). Synthetic data only.
+// snapshot import is the real-Postgres tier's job). Synthetic data, synthetic
+// disposition registers and random HMAC keys only.
 
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 
+import {
+  applyDisposition,
+  DispositionError,
+  parseDispositionRegister,
+} from "../../../packages/data-model/src/index.ts";
 import {
   ed25519Verifier,
   loadCanaryManifest,
@@ -17,6 +23,7 @@ import {
 } from "../src/canary/manifest.ts";
 import { runCompare } from "../src/compare/run-compare.ts";
 import { sqlTargetReader } from "../src/compare/target.ts";
+import { loadDisposition } from "../src/disposition.ts";
 import { runNight, type NightOutcome } from "../src/night.ts";
 import { oplogTsKey, readHistoryWindow } from "../src/point/history.ts";
 import type { ComparePointProvider } from "../src/point/provider.ts";
@@ -32,6 +39,7 @@ import {
   seedRawDocs,
   str,
 } from "./support/archives.ts";
+import { writeKeyFile, writeRegister } from "./support/disposition.ts";
 import { applySyncSchema, pgliteConnection } from "./support/pglite.ts";
 
 const OID = Uint8Array.from([0x65, 0x70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
@@ -81,9 +89,12 @@ type Conn = Awaited<ReturnType<typeof pgliteConnection>>;
 let conn: Conn;
 /** No code contracts: every namespace is raw-only. */
 let noContracts: string;
+/** Registers and key files, kept out of the contracts directory. */
+let fixtures: string;
 
 before(async () => {
   noContracts = mkdtempSync(join(tmpdir(), "night-pglite-"));
+  fixtures = mkdtempSync(join(tmpdir(), "night-pglite-fixtures-"));
   conn = await pgliteConnection();
   await applySyncSchema(conn);
   for (const [t, at] of [
@@ -105,9 +116,17 @@ beforeEach(async () => {
 after(async () => {
   await conn.end();
   rmSync(noContracts, { recursive: true, force: true });
+  rmSync(fixtures, { recursive: true, force: true });
 });
 
-async function night(): Promise<{ outcome: NightOutcome; log: string[] }> {
+interface NightOptions {
+  readonly archive?: Uint8Array;
+  readonly dispose?: (ns: string, raw: Uint8Array) => Uint8Array;
+}
+
+async function night(
+  options: NightOptions = {},
+): Promise<{ outcome: NightOutcome; log: string[] }> {
   const log: string[] = [];
   // History row 2 is the next group; restore "to" it by hiding it, as a
   // point-in-time restore before that group would.
@@ -126,7 +145,7 @@ async function night(): Promise<{ outcome: NightOutcome; log: string[] }> {
     },
   };
   const outcome = await runNight({
-    archive: () => archiveStream(ARCHIVE),
+    archive: () => archiveStream(options.archive ?? ARCHIVE),
     archiveMeta: async () => ({ sha256: "x", t0: T0 }),
     expectedSha256: async () => "x",
     history: (t0Key) => readHistoryWindow(conn, t0Key),
@@ -139,7 +158,12 @@ async function night(): Promise<{ outcome: NightOutcome; log: string[] }> {
         database: "gogocash",
       }),
     compare: (archive, session, t0) =>
-      runCompare(archive, sqlTargetReader(session), { t0, database: "gogocash", contractsDir: noContracts }),
+      runCompare(archive, sqlTargetReader(session), {
+        t0,
+        database: "gogocash",
+        contractsDir: noContracts,
+        ...(options.dispose === undefined ? {} : { dispose: options.dispose }),
+      }),
     record: async () => {
       log.push("record");
     },
@@ -195,4 +219,80 @@ test("a real diff beside the canaries is FAIL; a canary the compare missed is VO
   assert.equal(missed.outcome.verdict.kind, "VOID");
   assert.deepEqual(missed.outcome.verdict.reasons, ["missed-canary"]);
   assert.deepEqual(missed.log, ["record"]);
+});
+
+// --- The disposition register (#3017 K6) -----------------------------------
+
+const USER_WITH_FIELDS = doc(
+  objectId("_id", USER_OID),
+  int32("v", 0),
+  str("note", "synthetic note"),
+  str("handle", "synthetic-handle"),
+);
+const DISPOSITION_ARCHIVE = archiveOf(
+  [
+    { db: "gogocash", collection: "sync_canary", docs: [canaryA(0), canaryB] },
+    { db: "gogocash", collection: "users", docs: [USER_WITH_FIELDS] },
+  ],
+  [entry(T0.t, T0.i, noopOp())],
+);
+
+/** raw.docs as a bridge with the same register writes it. */
+function bridgeWritten(registerFile: string, keyHex: string): Uint8Array {
+  const register = parseDispositionRegister(JSON.parse(readFileSync(registerFile, "utf8")));
+  return applyDisposition(USER_WITH_FIELDS, register, {
+    collection: "users",
+    hmacKey: Uint8Array.from(Buffer.from(keyHex, "hex")),
+  });
+}
+
+test("with the bridge's register applied, disposed raw.docs rows make a COUNTING night", async () => {
+  const registerFile = writeRegister(fixtures, "register.json", [
+    { path: "users.note", decision: "exclude-from-transform" },
+    { path: "users.handle", decision: "hmac" },
+  ]);
+  const key = writeKeyFile(fixtures, "hmac.key");
+  const disposed = bridgeWritten(registerFile, key.hex);
+  assert.notDeepEqual(disposed, USER_WITH_FIELDS);
+  await seedRawDocs(conn, [
+    { ns: "gogocash.sync_canary", doc: canaryA(1), clusterTime: at },
+    { ns: "gogocash.users", doc: disposed, clusterTime: at },
+  ]);
+
+  const { dispose } = loadDisposition({ registerFile, registerStatus: "signed", hmacKeyFile: key.path });
+  const applied = await night({ archive: DISPOSITION_ARCHIVE, dispose });
+  assert.ok(applied.outcome.kind === "verdict");
+  assert.equal(applied.outcome.verdict.kind, "COUNTING");
+  assert.equal(applied.outcome.report.disposition, "applied");
+  assert.equal(applied.outcome.report.raw_bytes_differ, 0);
+  assert.deepEqual(applied.log, ["record", "ping"]);
+
+  // The same rows without the register: every disposed field is a diff.
+  const none = await night({ archive: DISPOSITION_ARCHIVE });
+  assert.ok(none.outcome.kind === "verdict");
+  assert.equal(none.outcome.verdict.kind, "FAIL");
+  assert.ok(none.outcome.verdict.reasons.includes("unplanned-diff"));
+  assert.equal(none.outcome.report.disposition, "none");
+});
+
+test("a document the register cannot dispose crashes the night: no record, no ping, the point closed", async () => {
+  const registerFile = writeRegister(fixtures, "purge.json", [
+    { path: "users.note", decision: "purge-before-migrate" },
+  ]);
+  await seedRawDocs(conn, [
+    { ns: "gogocash.sync_canary", doc: canaryA(1), clusterTime: at },
+    { ns: "gogocash.users", doc: USER_WITH_FIELDS, clusterTime: at },
+  ]);
+  const { dispose } = loadDisposition({ registerFile, registerStatus: "signed" });
+  let log: string[] = [];
+  await assert.rejects(
+    async () => {
+      log = (await night({ archive: DISPOSITION_ARCHIVE, dispose })).log;
+    },
+    (error: unknown) => error instanceof DispositionError && error.code === "purged-path-present",
+  );
+  assert.deepEqual(log, []);
+  // The provider rolled back: the hidden history row is back.
+  const { rows } = await conn.query<{ n: number }>("SELECT count(*)::int AS n FROM sync.checkpoint_history");
+  assert.equal(rows[0]!.n, 2);
 });
