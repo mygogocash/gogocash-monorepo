@@ -352,9 +352,20 @@ export const CASES: readonly ConformanceCase[] = [
     id: "fidelity.raw-bson-fixtures",
     group: "fidelity",
     plan: "raw-BSON fixtures",
-    status: "pending",
-    reason:
-      "A curated raw-BSON corpus through the real stream (every BSON type, binary subtypes, Decimal128 and double edges, key order, a document near 16 MiB) is not built. Byte-exact capture of key order is covered by stream.rs0.",
+    status: "covered",
+    tests: [
+      rs0(
+        "fidelity",
+        "the corpus has every BSON type, binary subtypes 0-8 and 0x80, the named edges and a document near 16 MiB, each _id first",
+      ),
+      rs0("fidelity", "raw path: every corpus document reaches raw.docs as the bytes written, which are the bytes mongod stores"),
+      rs0("fidelity", "typed path: each corpus entry is exact through _extra_ejson or halts with the code the corpus names"),
+      rs0(
+        "fidelity",
+        "delta rebuild: an update of each corpus document without a post-image is rebuilt, verified and stored as the source's bytes",
+      ),
+      rs0("stream", "byte-exact: a document inserted from a Map with keys b, 2, 1 arrives as the stored bytes"),
+    ],
   },
   {
     id: "fidelity.pg-native-timestamps-objectids",

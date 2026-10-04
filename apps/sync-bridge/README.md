@@ -777,9 +777,9 @@ npm run typecheck -w @gogocash/sync-bridge
 
 # rs0: against a throwaway local mongod 8.0.28 replica set, including the
 # empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
-# drill and the dead-man's lag gate on a backlog over 60 s old (it waits
+# drill, the dead-man's lag gate on a backlog over 60 s old (it waits
 # about a minute on the server's clock) through main() with the real ports
-# and PGlite.
+# and PGlite, and the raw-BSON fidelity corpus (below).
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus
@@ -974,6 +974,38 @@ over the localhost exception the harness initiates rs0 and creates a
 break-glass root user whose random password stays in the test process, so
 each run needs a fresh server. Without either it skips, and with
 `SYNC_BRIDGE_REQUIRE_MONGO=1` it fails.
+
+### Raw-BSON fidelity corpus
+
+[`test/rs0/fidelity.rs0.test.ts`](test/rs0/fidelity.rs0.test.ts) (#3018,
+plan §14.2-B "raw-BSON fixtures") streams a curated corpus
+([`test/support/fidelity-corpus.ts`](test/support/fidelity-corpus.ts)) through
+the bridge: every BSON type including the deprecated ones (DBPointer, Symbol,
+Undefined, code with scope, MinKey, MaxKey), binary subtypes 0 to 8 and 0x80,
+Decimal128 edges and non-canonical encodings, `-0.0`, NaN payloads, the
+number 1 as int32, int64, double and Decimal128 side by side, stored field
+order, integer-like, empty, dotted and `$` names, 100 levels of nesting,
+`_id`s of nine types besides strings, invalid UTF-8 and a document 4 KiB
+under 16 MiB. The documents are
+built byte by byte with packages/data-model's raw-bson-writer and sent to
+mongod as OP_MSG sequences over the loopback socket, so the driver never
+re-serializes them; each has its `_id` first, as mongod stores it.
+
+- **Raw path:** on a collection with no contract, `raw.docs` holds the bytes
+  written, and those are the bytes mongod stores.
+- **Typed path:** each entry's values ride as extra fields of a `siwenonces`
+  document. The entry names the outcome: `exact`, where `_extra_ejson` holds
+  the text toPg writes and it decodes back to the source elements, or the
+  halt `column-not-in-ddl`, where the values need `_extra_bson`, which has no
+  column until #3026 (NUL or invalid UTF-8 strings, Undefined, DBPointer,
+  dates outside the JS range, non-canonical Decimal128, NaN payloads,
+  integer-like, dotted and `$` names). A different outcome fails the test.
+- **Delta rebuild:** on a collection without images, a `$set` on every
+  document arrives without a post-image, is rebuilt from the `raw.docs` base,
+  verified against the source and stored as the source's bytes.
+
+mongod 8.0.28 refuses a subtype-7 binary that is not a valid BSON column
+(code 378), so the corpus holds a one-value column.
 
 ### §14.2-B case registry
 
