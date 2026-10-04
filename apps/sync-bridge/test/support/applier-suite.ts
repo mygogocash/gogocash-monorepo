@@ -15,12 +15,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { BSON, ObjectId } from "mongodb";
+import { Binary, BSON, Double, ObjectId } from "mongodb";
 
 import {
+  modelFor,
   parseDispositionRegister,
+  toPg,
   type FoldResult,
 } from "../../../../packages/data-model/src/index.ts";
+import { allTypesContract } from "../../../../packages/data-model/test/property/generators.ts";
 import type { BridgeFoldResult, ImageRebuild } from "../../src/capture/fold.ts";
 import type { OpCount } from "../../src/capture/grouper.ts";
 import type { OplogTs } from "../../../../packages/data-model/src/archive/oplog.ts";
@@ -34,6 +37,7 @@ import {
   type ApplyGroup,
   type SourceImageReader,
 } from "../../src/apply/applier.ts";
+import { createBinder, type WriteScope } from "../../src/apply/bind.ts";
 import {
   createTransformRegistry,
   type TransformRegistry,
@@ -741,20 +745,114 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     assert.equal((await historyOf(sql)).length, 0);
   });
 
-  withDb("a cell with no column (key order needs _extra_bson) halts and rolls back", async (sql) => {
-    await assert.rejects(
-      applierFor(sql).apply(
-        groupOf(ct(10), 1, [
-          upsertOf(NS, ID_A, siweDoc(ID_A, "good")),
-          upsertOf(NS, ID_B, misorderedDoc(ID_B, "bad")),
-        ]),
-      ),
-      isHalt("column-not-in-ddl", NS),
+  withDb("a misordered post-image keeps its key order in _extra_bson; a later in-order one clears it", async (sql) => {
+    const applier = applierFor(sql);
+    const misordered = misorderedDoc(ID_B, "b1");
+    await applier.apply(
+      groupOf(ct(10), 1, [upsertOf(NS, ID_A, siweDoc(ID_A, "a1")), upsertOf(NS, ID_B, misordered)]),
     );
-    assert.equal((await siweRowsOf(sql)).length, 0);
-    assert.equal((await rawDocsOf(sql)).length, 0);
-    assert.equal((await checkpointOf(sql)).resume_token, null);
-    assert.equal((await historyOf(sql)).length, 0);
+    const envelope = toPg(modelFor(loadContract("siwenonces.json")), misordered).parent.cells._extra_bson;
+    assert.ok(envelope instanceof Uint8Array);
+    const envelopes = async () =>
+      (
+        await sql.query<{ id: string; _extra_bson: Uint8Array | null }>(
+          "SELECT id, _extra_bson FROM identity.siwenonces ORDER BY id",
+        )
+      ).rows.map((row) => [row.id, row._extra_bson === null ? null : bytes(row._extra_bson)]);
+    assert.deepEqual(await envelopes(), [
+      [ID_A, null],
+      [ID_B, bytes(envelope)],
+    ]);
+    // The in-order image has no _extra_bson cell: the upsert writes NULL
+    // there, or toMongo would read the old envelope's key order back.
+    await applier.apply(groupOf(ct(11), 2, [upsertOf(NS, ID_B, siweDoc(ID_B, "b2"))]));
+    assert.deepEqual(await envelopes(), [
+      [ID_A, null],
+      [ID_B, null],
+    ]);
+    assert.deepEqual(
+      (await siweRowsOf(sql)).map((row) => [row.id, row.nonce]),
+      [
+        [ID_A, "a1"],
+        [ID_B, "b2"],
+      ],
+    );
+  });
+
+  withDb("a parent upsert sets each codec column it has no cell for to NULL; a scoped one only those it owns", async (sql) => {
+    // The all-types contract has every kind of codec column: _extra_bson,
+    // f_money_neg_zero (a tagged money double) and f_bin__subtype (bytea).
+    const schema = "codec_probe";
+    const model = modelFor(allTypesContract());
+    const target = { model, schema };
+    await sql.query(`CREATE SCHEMA ${schema}`);
+    for (const statement of statementsOf(emitContract(allTypesContract(), { schema }).sql)) {
+      await sql.query(statement);
+    }
+    const id = new ObjectId(ID_A);
+    // currency before f_bin is out of column order, so this one needs every codec cell.
+    const flagged = bytes(
+      BSON.serialize({
+        _id: id,
+        currency: "THB",
+        f_bin: new Binary(Uint8Array.from([1, 2, 3]), 4),
+        f_money: new Double(-0),
+      }),
+    );
+    const plain = bytes(
+      BSON.serialize({ _id: id, f_bin: new Binary(Uint8Array.from([1, 2, 3])), currency: "THB", f_money: new Double(1) }),
+    );
+    assert.deepEqual(
+      ["_extra_bson", "f_money_neg_zero", "f_bin__subtype"].map((cell) => [
+        cell in toPg(model, flagged).parent.cells,
+        cell in toPg(model, plain).parent.cells,
+      ]),
+      [
+        [true, false],
+        [true, false],
+        [true, false],
+      ],
+    );
+    const binder = createBinder();
+    const write = (doc: Uint8Array, srcTs: bigint, scope?: WriteScope) =>
+      sql.transaction((tx) =>
+        binder.writeRows(tx, "gogocash.d2_all_types", target, toPg(model, doc), srcTs, "post-image", scope),
+      );
+    const stored = async () =>
+      (
+        await sql.query(
+          `SELECT f_money::text AS money, f_money_neg_zero AS neg_zero, f_bin__subtype AS subtype,
+                  _extra_bson IS NOT NULL AS envelope
+           FROM ${schema}.d2_all_types`,
+        )
+      ).rows;
+
+    await write(flagged, 1n);
+    assert.deepEqual(await stored(), [{ money: "0", neg_zero: true, subtype: 4, envelope: true }]);
+    await write(plain, 2n);
+    assert.deepEqual(await stored(), [{ money: "1", neg_zero: null, subtype: null, envelope: false }]);
+
+    // With a scope, a codec column is the write's only when the scope's
+    // columns list it. f_money's group is withheld, so its -0 flag stays with
+    // its value; _extra_bson is in no group here (its cell would halt
+    // ownership-column-unowned), so it stays too; f_bin__subtype is owned.
+    await write(flagged, 3n);
+    const { rows } = await sql.query<{ column_name: string }>(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'd2_all_types'",
+      [schema],
+    );
+    const withheld = new Set(["f_money__t", "f_money", "f_money_neg_zero"]);
+    const scope: WriteScope = {
+      columns: new Set(
+        rows.map((row) => row.column_name).filter((column) => !withheld.has(column) && column !== "_extra_bson"),
+      ),
+      withheld,
+      keptPresence: ["f_money"],
+      children: new Set(["d2_all_types__lines", "d2_all_types__vals"]),
+      anomaly: () => true,
+    };
+    await write(plain, 4n, scope);
+    assert.deepEqual(await stored(), [{ money: "0", neg_zero: true, subtype: null, envelope: true }]);
   });
 
   withDb("a delete removes the row and raw.docs and logs id and time only", async (sql) => {
@@ -1296,6 +1394,8 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     };
     const applier = applierFor(sql);
     await sql.query(`CREATE UNIQUE INDEX siwe_nonce_unique ON identity.siwenonces (nonce)`);
+    // As on a database built before #3026: a cell with no column halts.
+    await sql.query("ALTER TABLE identity.siwenonces DROP COLUMN _extra_bson");
     await applier.apply(groupOf(ct(10), 1, [upsertOf(NS, ID_S, siweDoc(ID_S, SENTINEL))]));
 
     // A unique violation: the server's DETAIL quotes the value.
