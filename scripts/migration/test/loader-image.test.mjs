@@ -133,10 +133,13 @@ test("the runtime copies the loader and the pinned inputs it reads", () => {
     "docs/migration/disposition-register.json",
     "docs/migration/ledger",
     "scripts/migration/lib/archive-age.mjs",
-    // The census evaluators of I6 (uniqueMembership) and of the orphans
-    // check (referencesScan), and their imports, one file each.
+    // The census evaluators of I6 (uniqueMembership), of the orphans check
+    // (referencesScan) and of the anomaly reconciliation (moneyRulesScan),
+    // and their imports, one file each.
     "scripts/migration/lib/uniqueness.mjs",
     "scripts/migration/lib/references.mjs",
+    "scripts/migration/lib/money-rules.mjs",
+    "apps/api/scripts/money-field-inventory.ts",
     "scripts/migration/lib/engine.mjs",
     "scripts/migration/lib/hmac-ids.mjs",
     "scripts/migration/lib/walker.mjs",

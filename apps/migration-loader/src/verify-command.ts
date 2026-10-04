@@ -74,7 +74,7 @@ function summary(report: VerifyReport): string {
   const skipped = report.checks.filter((check) => check.result === "SKIPPED").length;
   return (
     `verify: ${report.result} (I1 ${result("I1")}, I2 ${result("I2")}, I3 ${result("I3")}, I6 ${result("I6")}, I7 ${result("I7")}, ` +
-    `orphans ${result("orphans")}; ` +
+    `orphans ${result("orphans")}, anomalies ${result("anomalies")}; ` +
     `${skipped} SKIPPED; ${report.documents} documents, ${report.checked} checked) ` +
     `in ${Math.round(report.timings.t_verify_ms)} ms`
   );
