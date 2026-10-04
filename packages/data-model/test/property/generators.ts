@@ -1132,22 +1132,72 @@ function plainExtras(edge: KeyClass | "duplicate-key", k: number): Uint8Array[] 
   return names.map((name, i) => str(name, textBytes(k + i)));
 }
 
-/** The fields of one (sub)document for `slots` under one class and variant. */
+export interface EdgeOptions {
+  /**
+   * Top-level fields whose value must differ in every document and be stored
+   * in its column (a unique index's keys, the link-owner field, a key I3
+   * groups money by): each takes an ordinary value numbered by its document
+   * instead of the class's, so a target with its uniques built still loads
+   * every edge document. The numbers start at DISTINCT_BASE, clear of the
+   * synthetic seed's indexes.
+   */
+  readonly distinct?: ReadonlySet<string>;
+  /**
+   * Money slots and their currency fields, at any depth, keep values their
+   * columns hold: a money slot takes only its column's types and no twin,
+   * a currency an ordinary currency. The loader's I3 fails a document closed
+   * when a money value or its currency sits only in the fidelity columns;
+   * the sweep spec leaves this off, so the codec still meets every class in
+   * every money slot.
+   */
+  readonly moneyInColumn?: boolean;
+}
+
+/** Set for the length of one edgeDocuments call (EdgeOptions.moneyInColumn). */
+let moneyInColumn = false;
+
+/** Where `distinct` values start: above every index the synthetic seed writes. */
+const DISTINCT_BASE = 1000;
+
+/** Whether a slot holds money: itself, a field of its elements, or a copy below it. */
+function holdsMoney(slot: SlotModel): boolean {
+  const shape = slot.shape;
+  if (slot.money !== null) return true;
+  if (shape.kind === "children") return shape.child.slots.some(holdsMoney);
+  return shape.kind === "structured" && shape.copies.length > 0;
+}
+
+/**
+ * The fields of one (sub)document for `slots` under one class and variant.
+ * A `distinct` slot takes an ordinary value numbered by `k` instead, once.
+ */
 function edgeFields(
   edge: EdgeClass,
   variant: EdgeDocument["variant"],
   slots: readonly SlotModel[],
   k: number,
   currencies: ReadonlySet<string>,
+  distinct: ReadonlySet<string> = new Set(),
 ): Uint8Array[] {
   const out: Uint8Array[] = [];
   const twins: Uint8Array[] = [];
   slots.forEach((slot, i) => {
     if (slot.shape.kind === "id") return;
-    const item = edgeItem(edge, variant, slot, k + i, currencies);
+    if (distinct.has(slot.name)) {
+      out.push(plainItem(slot, DISTINCT_BASE + k, currencies)(slot.nameBytes));
+      return;
+    }
+    // I3 reads a money value, and the currency it is summed under, from their
+    // columns; a twin moves the field, and any money below it, to the extras.
+    if (moneyInColumn && currencies.has(slot.name)) {
+      out.push(moneyItem(slot, k + i, currencies)(slot.nameBytes));
+      return;
+    }
+    const money = moneyInColumn && holdsMoney(slot);
+    const item = edgeItem(edge, money ? "typed" : variant, slot, k + i, currencies);
     if (item === undefined) return;
     out.push(item(slot.nameBytes));
-    if (edge !== "duplicate-key") return;
+    if (edge !== "duplicate-key" || money) return;
     // The same name again with another value: beside it, or after all others.
     const twin = edgeItem(edge, "typed", slot, k + i + 1, currencies) ?? item;
     (variant === "typed" ? out : twins).push(twin(slot.nameBytes));
@@ -1183,16 +1233,21 @@ function edgeId(model: TransformModel, n: number): Uint8Array {
  * 'spread', in EDGE_CLASSES order), each with its own _id of the key's
  * declared type, so none is refused. Every value is a fixed literal.
  */
-export function edgeDocuments(model: TransformModel): EdgeDocument[] {
+export function edgeDocuments(model: TransformModel, options: EdgeOptions = {}): EdgeDocument[] {
   const currencies = currencyNames(model.slots);
   const out: EdgeDocument[] = [];
-  for (const edge of EDGE_CLASSES) {
-    for (const variant of ["typed", "spread"] as const) {
-      const id = edgeId(model, out.length);
-      const fields = edgeFields(edge, variant, model.slots, out.length, currencies);
-      const extras = variant === "spread" ? spreadExtras(edge) : [];
-      out.push({ edge, variant, raw: doc(id, ...fields, ...extras) });
+  moneyInColumn = options.moneyInColumn ?? false;
+  try {
+    for (const edge of EDGE_CLASSES) {
+      for (const variant of ["typed", "spread"] as const) {
+        const id = edgeId(model, out.length);
+        const fields = edgeFields(edge, variant, model.slots, out.length, currencies, options.distinct);
+        const extras = variant === "spread" ? spreadExtras(edge) : [];
+        out.push({ edge, variant, raw: doc(id, ...fields, ...extras) });
+      }
     }
+  } finally {
+    moneyInColumn = false;
   }
   return out;
 }
