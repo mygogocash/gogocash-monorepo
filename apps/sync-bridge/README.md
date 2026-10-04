@@ -765,7 +765,8 @@ stderr.
 
 ## Tests
 
-Four tiers. Only the first runs in `ci.yml` and pre-push.
+Four tiers, plus the §14.2-B case registry check. Only the first tier runs
+in `ci.yml` and pre-push.
 
 ```bash
 # Unit: config guards, exit codes and fakes; the applier on in-process PGlite;
@@ -776,9 +777,9 @@ npm run typecheck -w @gogocash/sync-bridge
 
 # rs0: against a throwaway local mongod 8.0.28 replica set, including the
 # empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
-# drill and the dead-man's lag gate on a backlog over 60 s old (it waits
+# drill, the dead-man's lag gate on a backlog over 60 s old (it waits
 # about a minute on the server's clock) through main() with the real ports
-# and PGlite.
+# and PGlite, and the raw-BSON fidelity corpus (below).
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus
@@ -799,6 +800,10 @@ SYNC_BRIDGE_TEST_PG_URL='postgres://postgres@127.0.0.1:5432/postgres' \
 # terminate cases need it and are skipped on PGlite). A few minutes.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:e2e -w @gogocash/sync-bridge
+
+# §14.2-B case registry (#3018): every plan case has an entry, and every test
+# an entry names is still defined in the three tiers above. No engine.
+npm run test:conformance -w @gogocash/sync-bridge
 ```
 
 `SYNC_BRIDGE_TEST_MONGOD` names the mongod binary. The rs0 harness starts it
@@ -901,7 +906,9 @@ SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aar
 
 The store is a file-backed PGlite under the temp directory, or a fresh
 database on `SYNC_BRIDGE_TEST_PG_URL` (a loopback Postgres, never argv) for
-the real-engine variant. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
+the real-engine variant. The rs0-tier soak picks its store the same way, and
+the [conformance workflow](#conformance-workflow) gives it the URL, so there
+it runs on postgres:17. Exit 0 is PASS, 1 FAIL, 2 a bad invocation. The 1 h
 result (verdict, kills, diffs) is recorded on #3020.
 
 ### bridge_cdc privileges
@@ -970,6 +977,86 @@ break-glass root user whose random password stays in the test process, so
 each run needs a fresh server. Without either it skips, and with
 `SYNC_BRIDGE_REQUIRE_MONGO=1` it fails.
 
+### Raw-BSON fidelity corpus
+
+[`test/rs0/fidelity.rs0.test.ts`](test/rs0/fidelity.rs0.test.ts) (#3018,
+plan §14.2-B "raw-BSON fixtures") streams a curated corpus
+([`test/support/fidelity-corpus.ts`](test/support/fidelity-corpus.ts)) through
+the bridge: every BSON type including the deprecated ones (DBPointer, Symbol,
+Undefined, code with scope, MinKey, MaxKey), binary subtypes 0 to 8 and 0x80,
+Decimal128 edges and non-canonical encodings, `-0.0`, NaN payloads, the
+number 1 as int32, int64, double and Decimal128 side by side, stored field
+order, integer-like, empty, dotted and `$` names, 100 levels of nesting,
+`_id`s of nine types besides strings, invalid UTF-8 and a document 4 KiB
+under 16 MiB. The documents are
+built byte by byte with packages/data-model's raw-bson-writer and sent to
+mongod as OP_MSG sequences over the loopback socket, so the driver never
+re-serializes them; each has its `_id` first, as mongod stores it.
+
+- **Raw path:** on a collection with no contract, `raw.docs` holds the bytes
+  written, and those are the bytes mongod stores.
+- **Typed path:** each entry's values ride as extra fields of a `siwenonces`
+  document. The entry names the outcome: `exact`, where `_extra_ejson` holds
+  the text toPg writes and it decodes back to the source elements, or the
+  halt `column-not-in-ddl`, where the values need `_extra_bson`, which has no
+  column until #3026 (NUL or invalid UTF-8 strings, Undefined, DBPointer,
+  dates outside the JS range, non-canonical Decimal128, NaN payloads,
+  integer-like, dotted and `$` names). A different outcome fails the test.
+- **Delta rebuild:** on a collection without images, a `$set` on every
+  document arrives without a post-image, is rebuilt from the `raw.docs` base,
+  verified against the source and stored as the source's bytes.
+
+mongod 8.0.28 refuses a subtype-7 binary that is not a valid BSON column
+(code 378), so the corpus holds a one-value column.
+
+### §14.2-B case registry
+
+[`test/conformance/cases.ts`](test/conformance/cases.ts) (#3018) maps every
+case of the plan's
+[§14.2-B suite](../../docs/migration/zero-loss-plan.md#142-conformance-and-chaos)
+(capture and apply, reverse mirror, fidelity, ops, model test) to the tests
+that prove it, or marks it `pending` or `n/a` with a reason. A test is named
+by the (file, name) pair `node:test` reports for it, and only tests of the
+conformance workflow's tiers (rs0, Postgres and e2e) count. In that workflow
+an rs0 test proves the Mongo side on mongod 8.0.28, and its Postgres side
+runs on PGlite unless the test takes `SYNC_BRIDGE_TEST_PG_URL`: the soak
+does, so the model case runs on postgres:17, while the fidelity corpus's
+`raw.docs` and typed checks run on PGlite. Postgres-tier tests run on
+postgres:17 and e2e tests on both. A unit-tier test proves the logic, so it
+is named in a pending reason, never as coverage.
+When only part of a case is proven, the case has several entries, each
+saying which part: the A1 primary failover's direct-connection half is
+covered, and its PgBouncer half is pending spike S1.
+
+`test/conformance/registry.test.ts` fails when a plan case has no entry, when
+an entry answers no plan case (the plan was reworded), or when a test an entry
+names is no longer defined (renamed, removed, or moved out of the tiers'
+files). It lists the tests without running them
+(`test/conformance/list-tests.ts`): a child process imports every file of
+`test:rs0`, `test:pg` and `test:e2e`, read from `package.json`, with
+`node:test` replaced by a recorder, and with a placeholder loopback Postgres
+URL so the Postgres suites register; nothing connects to it.
+
+The conformance workflow turns a run into evidence. Each tier runs with
+[`test/conformance/case-reporter.ts`](test/conformance/case-reporter.ts) next
+to `spec`, which writes one JSON line per top-level test: the test file that
+ran it, its name and `pass`, `fail`, `skip` or `todo`, never an error, skip
+reason or output. [`test/conformance/summary.ts`](test/conformance/summary.ts)
+reads the three files against the registry and writes the step summary: the
+commit tested, the PR head, the run id, the mongod and Postgres image pins as
+the containers report them, a row per tier and per case, the pending and
+`n/a` reasons, and for the `d4-conformance-14-2-b` ledger entry (production
+runbook section 11) a `post_counts` line and the entry's result: PASS only
+when the verdict is PASS and no case is pending, since a run with pending
+cases is not the whole suite. Test names stay out, and a run
+field that is not a commit sha, a digest-pinned image or a run id prints as
+`unrecognized`. A covered case is `PASS` only when every test it names ran
+and passed. It is `FAIL` when one failed, `NOT RUN` when one has no result,
+and `SKIPPED` when one skipped or is todo. The summary exits 1, failing the
+job, unless every tier wrote a well-formed file and every covered case is
+`PASS`, so a run cannot pass with a registered test failed, missing or
+skipped.
+
 ### Conformance workflow
 
 [`.depot/workflows/sync-bridge-conformance.yml`](../../.depot/workflows/sync-bridge-conformance.yml)
@@ -978,21 +1065,31 @@ workflow, `package-lock.json` (the pg and mongodb driver closures),
 `packages/data-model`, `packages/db` or `packages/money` (the D2 transforms,
 the D1 DDL and the money codec the applier binds against),
 `scripts/migration/lib` or `scripts/check-migration-ledger.mjs` (the
-archive-age helper and the ledger checker the bridge imports), and on manual
-dispatch; it has no schedule. It starts the
+archive-age helper and the ledger checker the bridge imports) or
+`docs/migration/zero-loss-plan.md` (the §14.2-B list the case registry
+reads), and on manual dispatch; it has no schedule. It starts the
 `docker-compose.e2e.yml` mongod pin (`mongo:8.0.28@sha256:5351bff2…`) as `rs0`
 and `postgres:17.11@sha256:d74eeac9…` with the C.UTF-8 builtin locale, both on
 the runner's loopback, after the hidden-code scan and `npm ci
---ignore-scripts`. It sets both `REQUIRE` variables, has `contents: read` and
+--ignore-scripts`, and the [case registry](#142-b-case-registry) check before
+any container starts. Every mongod runs with
+`GLIBC_TUNABLES=glibc.pthread.rseq=1`, the SERVER-121912 workaround the
+Railway mongod and `capture-probes.yml` use
+([railway-mongo-replica-set.md](../../docs/railway-mongo-replica-set.md)). It sets both `REQUIRE` variables, has `contents: read` and
 no secrets, uploads no artifact, and removes the containers with
 `docker rm -f -v` under `if: always()`. For the
 [bridge_cdc privilege test](#bridge_cdc-privileges) it also starts the same
 image with `--auth` and a keyFile made inside the container, on the host
 network bound to `127.0.0.1:27018`, because a published port does not reach
 the localhost exception; the rs0 tier names it in
-`SYNC_BRIDGE_TEST_AUTH_MONGO_URI`. After the Postgres tier it runs the
+`SYNC_BRIDGE_TEST_AUTH_MONGO_URI`. The rs0 tier also gets
+`SYNC_BRIDGE_TEST_PG_URL`, so its [soak](#soak) stores into the Postgres
+container; the other rs0 tests keep their Postgres side on PGlite. After the
+Postgres tier it runs the
 e2e crash tier against both engines with both `REQUIRE` variables (job
-timeout 30 minutes). `scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
+timeout 30 minutes). Each tier writes its results file, and a last step under
+`if: always()`, before the cleanup, writes the §14.2-B step summary.
+`scripts/ci-workflows.test.mjs` pins all of it, including the exact Postgres image string, so changing the digest
 means changing the pin in the same review. The pin cannot prove a digest is
 real offline: this one is the `postgres:17` index digest Docker Hub reported
 on 2026-10-03.
