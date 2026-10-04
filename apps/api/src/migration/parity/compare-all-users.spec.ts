@@ -271,6 +271,46 @@ describe('compareRawGathers (#3011, per member)', () => {
     );
   });
 
+  it('counts identical unkeyed rows on both sides as a difference', () => {
+    const a = member(HEX);
+    delete a.withdraws[0]._id;
+    const b = copy({ [HEX]: a });
+
+    const [section] = compareRawGathers(
+      gathered('mongo', HEX, a),
+      gathered('postgres', HEX, b[HEX]),
+    ).sections;
+
+    expect(section).toEqual(
+      expect.objectContaining({
+        name: 'withdraws',
+        unkeyed_a: 1,
+        unkeyed_b: 1,
+        only_a: 0,
+        only_b: 0,
+        changed: 0,
+      }),
+    );
+  });
+
+  it('reports a row side A returns twice under one _id as a duplicate', () => {
+    const a = member(HEX);
+    a.withdraws.push({ ...a.withdraws[0] });
+
+    const result = compareRawGathers(
+      gathered('mongo', HEX, a),
+      gathered('postgres', HEX, copy({ [HEX]: member(HEX) })[HEX]),
+    );
+
+    expect(result.sections).toEqual([
+      expect.objectContaining({
+        name: 'withdraws',
+        duplicate_a: 1,
+        duplicate_b: 0,
+      }),
+    ]);
+  });
+
   it('keeps at most 20 diffs per section and counts the rest', () => {
     const wide: Doc = { _id: new Types.ObjectId(`${HEX.slice(0, 22)}c1`) };
     for (let i = 0; i < 25; i += 1) wide[`f${i}`] = new Int32(i);
@@ -574,6 +614,63 @@ describe('compareAllUsers (#3011, every member)', () => {
 
     expect(summary.equal).toBe(false);
     expect(summary.ungatherable_users).toEqual({ a: 0, b: 2 });
+
+    const onA = await run(a, copy(a), {
+      a: fakeSide('mongo', a, { countUngatherableUsers: async () => 1 }).side,
+    });
+    expect(onA.summary.equal).toBe(false);
+    expect(onA.summary.ungatherable_users).toEqual({ a: 1, b: 0 });
+  });
+
+  it('reports a member a side lists but gathers absent, or gathers but never listed', async () => {
+    const a = store(1, 2);
+    const absent = (base: Store): Partial<ParitySide> => ({
+      // Both sides list member 1, and both gathers come back without it.
+      gather: async (userId) =>
+        gathered(
+          'mongo',
+          String(userId),
+          String(userId) === ID(1) ? undefined : base[String(userId)],
+        ),
+    });
+    const listedAbsent = await run(a, copy(a), {
+      a: fakeSide('mongo', a, absent(a)).side,
+      b: fakeSide('mongo', copy(a), absent(a)).side,
+    });
+    expect(listedAbsent.findings).toEqual([
+      expect.objectContaining({
+        user: hmacId(KEY, ID(1)),
+        user_present: { a: false, b: false },
+        listed: { a: true, b: true },
+        sections: [],
+      }),
+    ]);
+
+    // Side B gathers member 2 in full but its listing leaves it out.
+    const unlisted = await run(a, copy(a), {
+      b: fakeSide('mongo', copy(a), {
+        listUserIds: async (after) => (after === null ? [ID(1)] : []),
+      }).side,
+    });
+    expect(unlisted.findings).toEqual([
+      expect.objectContaining({
+        user: hmacId(KEY, ID(2)),
+        user_present: { a: true, b: true },
+        listed: { a: true, b: false },
+        sections: [],
+      }),
+    ]);
+  });
+
+  it('refuses a gather that answers for another member (PARITY_SIDE_CONTRACT)', async () => {
+    const a = store(1, 2);
+    const error = await run(a, copy(a), {
+      b: fakeSide('mongo', copy(a), {
+        gather: async () => gathered('mongo', ID(2), a[ID(2)]),
+      }).side,
+    }).catch((thrown: unknown) => thrown);
+
+    expect((error as ParityDriverError).code).toBe('PARITY_SIDE_CONTRACT');
   });
 
   it('reports each side snapshot and refuses a side that did not pin one', async () => {
@@ -617,6 +714,43 @@ describe('compareAllUsers (#3011, every member)', () => {
     });
 
     expect(order.slice(0, 2).sort()).toEqual(['a:count', 'b:count']);
+  });
+
+  it('sends a side no list or gather call until its first read settles', async () => {
+    const a = store(1, 2, 3);
+    const events: string[] = [];
+    const slowCount = (name: string, base: ParitySide, ms: number) => ({
+      ...base,
+      countUngatherableUsers: async () => {
+        events.push(`${name}:count-start`);
+        await new Promise((done) => setTimeout(done, ms));
+        events.push(`${name}:count-settled`);
+        return 0;
+      },
+      listUserIds: async (after: string | null, limit: number) => {
+        events.push(`${name}:list`);
+        return base.listUserIds(after, limit);
+      },
+      gather: async (userId: Parameters<ParitySide['gather']>[0]) => {
+        events.push(`${name}:gather`);
+        return base.gather(userId);
+      },
+    });
+
+    await compareAllUsers({
+      a: slowCount('a', fakeSide('mongo', a).side, 40),
+      b: slowCount('b', fakeSide('mongo', copy(a)).side, 5),
+      hmacKey: KEY,
+    });
+
+    for (const name of ['a', 'b']) {
+      const settled = events.indexOf(`${name}:count-settled`);
+      const firstOther = events.findIndex(
+        (event) => event === `${name}:list` || event === `${name}:gather`,
+      );
+      expect(settled).toBeGreaterThan(-1);
+      expect(firstOther).toBeGreaterThan(settled);
+    }
   });
 
   it('keeps at most `concurrency` members in flight', async () => {
