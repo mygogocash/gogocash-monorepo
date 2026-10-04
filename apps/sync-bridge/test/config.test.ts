@@ -7,7 +7,7 @@ import { inspect } from "node:util";
 
 import pg from "pg";
 
-import { ConfigError, parseArchiveMeta, parseConfig, type ConfigErrorCode } from "../src/config.ts";
+import { ConfigError, parseArchiveMeta, parseConfig, parseStatusConfig, type ConfigErrorCode } from "../src/config.ts";
 
 // Sentinels: none of these may ever appear in an error, a printed config or
 // an inspected config. The user names and the parameter value are sentinels
@@ -599,4 +599,103 @@ test("ConfigError carries its code as a plain field", () => {
   assert.equal(error.name, "ConfigError");
   assert.equal(error.code, "USAGE");
   assert.ok(Object.keys(error).includes("code"));
+});
+
+// ---------------------------------------------------------------------------
+// The operator commands (#3020): `init --archive-meta -` and `status`.
+// ---------------------------------------------------------------------------
+
+test("init takes - for --archive-meta: the archive-meta/v1 line comes from stdin", () => {
+  assert.equal(parseConfig(["init", "--archive-meta", "-"], ENV).archiveMetaPath, "-");
+  assert.equal(parseConfig(["init", "--archive-meta=-"], ENV).archiveMetaPath, "-");
+  assert.equal(parseConfig(["init", "--archive-meta", "-", "--archive-key", KEY], ENV).archiveKey, KEY);
+});
+
+function statusCode(argv: readonly string[], env: Record<string, string | undefined>): ConfigErrorCode {
+  const error = refusal(() => parseStatusConfig(argv, env));
+  assertValueFree(error);
+  return error.code;
+}
+
+test("status parses with no flags, --json, both waits and --timeout, keeping the connection strings off every printable surface", () => {
+  const plain = parseStatusConfig(["status"], ENV);
+  assert.equal(plain.command, "status");
+  assert.deepEqual(plain.status, { json: false, waitLagZero: false, waitPast: null, timeoutSeconds: null });
+  assert.equal(plain.mongo.database, "gogocash");
+  assert.equal(plain.mongo.uri, MONGO_URI);
+  assert.equal(plain.pg.url, PG_URL);
+  assert.equal(plain.mongo.fingerprint, parseConfig(["run"], ENV).mongo.fingerprint);
+  for (const text of [JSON.stringify(plain), inspect(plain), inspect(plain, { depth: null })]) {
+    for (const sentinel of SENTINELS) assert.ok(!text.includes(sentinel), "a printed status config must not carry a connection-string part");
+  }
+
+  const both = parseStatusConfig(["status", "--json", "--wait-lag-zero", "--wait-past", "Timestamp(1700000000, 7)", "--timeout", "600"], ENV);
+  assert.deepEqual(both.status, { json: true, waitLagZero: true, waitPast: { t: 1_700_000_000, i: 7 }, timeoutSeconds: 600 });
+  // The printed form without the space, the short t:i form, and flag=value.
+  assert.deepEqual(parseStatusConfig(["status", "--wait-past", "Timestamp(1700000000,7)", "--timeout", "1"], ENV).status.waitPast, { t: 1_700_000_000, i: 7 });
+  assert.deepEqual(parseStatusConfig(["status", "--wait-past=1700000000:0", "--timeout=604800"], ENV).status, {
+    json: false,
+    waitLagZero: false,
+    waitPast: { t: 1_700_000_000, i: 0 },
+    timeoutSeconds: 604_800,
+  });
+  assert.deepEqual(parseStatusConfig(["status", "--timeout", "30", "--wait-lag-zero"], ENV).status, {
+    json: false,
+    waitLagZero: true,
+    waitPast: null,
+    timeoutSeconds: 30,
+  });
+  assert.deepEqual(parseStatusConfig(["status", "--wait-past", "4294967295:4294967295", "--timeout", "5"], ENV).status.waitPast, {
+    t: 0xffff_ffff,
+    i: 0xffff_ffff,
+  });
+});
+
+test("status refuses a wait without --timeout, --timeout without a wait, a switch with a value and a malformed value, never echoing it", () => {
+  for (const argv of [
+    ["status", "--wait-lag-zero"],
+    ["status", "--wait-past", "1700000000:1"],
+    ["status", "--timeout", "5"],
+    ["status", "--json=yes"],
+    ["status", "--wait-lag-zero=1", "--timeout", "5"],
+    ["status", "--json", "--json"],
+    ["status", "--wait-lag-zero", "--wait-lag-zero", "--timeout", "5"],
+    ["status", "--wait-lag-zero", "--timeout"],
+    ["status", "--wait-lag-zero", "--timeout", "0"],
+    ["status", "--wait-lag-zero", "--timeout", "604801"],
+    ["status", "--wait-lag-zero", "--timeout", "1.5"],
+    ["status", "--wait-lag-zero", "--timeout", "-1"],
+    ["status", "--wait-lag-zero", "--timeout", "010"],
+    ["status", "--wait-past", "Timestamp(4294967296, 0)", "--timeout", "5"],
+    ["status", "--wait-past", "1700000000", "--timeout", "5"],
+    ["status", "--wait-past", "Timestamp(1700000000)", "--timeout", "5"],
+    ["status", "--wait-past", PASSWORD, "--timeout", "5"],
+    ["status", "--wait-past", "1:1", "--wait-past", "1:2", "--timeout", "5"],
+    ["status", "--archive-meta", "/m.json"],
+    ["status", "--reason", "x"],
+    ["status", "extra"],
+    ["status", `--${PASSWORD}`],
+  ]) {
+    assert.equal(statusCode(argv, ENV), "USAGE", JSON.stringify(argv));
+  }
+  // Before the environment is read, and a connection string is refused unechoed.
+  assert.equal(statusCode(["status", "--wait-lag-zero"], {}), "USAGE");
+  assert.equal(statusCode(["status", MONGO_URI], ENV), "USAGE");
+  assert.equal(statusCode(["status", "--wait-past", PG_URL, "--timeout", "5"], ENV), "USAGE");
+  assert.equal(statusCode(["status", "--start", "now"], ENV), "START_NOW_REFUSED");
+  // Only status: another command is not parsed here.
+  for (const argv of [[], ["run"], ["init", "--archive-meta", "/m.json"]]) assert.equal(statusCode(argv, ENV), "USAGE", JSON.stringify(argv));
+});
+
+test("status applies the bridge's environment rules to both targets", () => {
+  assert.equal(statusCode(["status"], {}), "MONGO_URI_MISSING");
+  assert.equal(statusCode(["status"], mongoWith(`mongodb://${MONGO_USER}:${PASSWORD}@${MONGO_HOST}:27017/admin`)), "MONGO_URI_SERVER_DATABASE");
+  assert.equal(statusCode(["status"], pgWith(PG_BASE)), "PG_URL_SSLMODE");
+  assert.equal(statusCode(["status"], pgWith(`postgresql://${PG_USER}:${PASSWORD}@${PG_HOST}:6432/gogocash?sslmode=verify-full`)), "PG_URL_POOLER");
+  assert.equal(statusCode(["status"], { ...ENV, NODE_TLS_REJECT_UNAUTHORIZED: "0" }), "PG_TLS_VERIFY_DISABLED");
+});
+
+test("parseConfig never takes status, so main() can never run the bridge for it", () => {
+  assert.equal(configCode(["status"], ENV), "USAGE");
+  assert.equal(configCode(["status", "--json"], ENV), "USAGE");
 });

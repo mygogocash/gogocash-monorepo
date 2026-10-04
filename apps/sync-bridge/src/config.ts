@@ -1,6 +1,10 @@
 /**
  * The bridge configuration: the command from argv, the two targets from the
- * environment, and nothing else.
+ * environment, and nothing else. `parseConfig` reads the commands main()
+ * runs; `parseStatusConfig` reads the read-only `status` command
+ * (src/status/status.ts), which bin/sync-bridge.ts dispatches before main(),
+ * so main() refuses `status` as a usage error and can never run the bridge
+ * for it.
  *
  * Connection strings come only from SYNC_BRIDGE_MONGO_URI and
  * SYNC_BRIDGE_PG_URL, never from argv, so they stay out of shell history and
@@ -83,7 +87,10 @@ export interface ClearHaltArgs {
 
 export interface BridgeConfig {
   readonly command: Command;
-  /** The archive-meta/v1 file for `init`; null otherwise. */
+  /**
+   * The archive-meta/v1 file for `init`, or `-` for stdin
+   * (bin/sync-bridge.ts reads it); null otherwise.
+   */
   readonly archiveMetaPath: string | null;
   /**
    * The seeding archive's final object key for `init`, needed only when the
@@ -92,6 +99,25 @@ export interface BridgeConfig {
   readonly archiveKey: string | null;
   /** The `clear-halt` arguments; null for the other commands. */
   readonly clearHalt: ClearHaltArgs | null;
+  readonly mongo: MongoTarget;
+  readonly pg: PgTarget;
+}
+
+/** The `status` arguments (src/status/status.ts), each checked against its shape. */
+export interface StatusArgs {
+  /** One JSON object on stdout instead of the text lines. */
+  readonly json: boolean;
+  /** Wait until the lag is 0 s. */
+  readonly waitLagZero: boolean;
+  /** Wait until every change event at or before this clusterTime is committed; null for no such wait. */
+  readonly waitPast: OplogTs | null;
+  /** The longest a wait may take, in seconds: set exactly when a wait is. */
+  readonly timeoutSeconds: number | null;
+}
+
+export interface StatusConfig {
+  readonly command: "status";
+  readonly status: StatusArgs;
   readonly mongo: MongoTarget;
   readonly pg: PgTarget;
 }
@@ -117,9 +143,10 @@ const MONGO_ENV = "SYNC_BRIDGE_MONGO_URI";
 const PG_ENV = "SYNC_BRIDGE_PG_URL";
 
 const USAGE_TEXT =
-  "usage: sync-bridge init --archive-meta <path> [--archive-key <key>] | sync-bridge run | " +
+  "usage: sync-bridge init --archive-meta <path|-> [--archive-key <key>] | sync-bridge run | " +
   "sync-bridge clear-halt --reason <code> --operator <name> --environment <preview|production> " +
-  "[--confirm-plan-digest <plan_digest>] " +
+  "[--confirm-plan-digest <plan_digest>] | " +
+  "sync-bridge status [--json] [--wait-lag-zero] [--wait-past <Timestamp(t, i)|t:i>] [--timeout <seconds>] " +
   `(connection strings come from ${MONGO_ENV} and ${PG_ENV} only)`;
 
 const CONNECTION_STRING = /[a-z][a-z0-9+.-]*:\/\//i;
@@ -158,6 +185,15 @@ export const OPERATOR = /^[a-z0-9._-]{1,64}$/;
 const ENVIRONMENTS: readonly string[] = ["preview", "production"];
 /** A plan digest as clear-halt prints it: 16 lowercase hex characters. */
 const PLAN_DIGEST = /^[0-9a-f]{16}$/;
+/**
+ * A clusterTime for --wait-past: Timestamp(t, i) as the bridge prints it, or
+ * t:i, each a decimal uint32 without a sign or a leading zero.
+ */
+const WAIT_PAST = /^(?:Timestamp\(\s*(0|[1-9][0-9]{0,9})\s*,\s*(0|[1-9][0-9]{0,9})\s*\)|(0|[1-9][0-9]{0,9}):(0|[1-9][0-9]{0,9}))$/;
+/** --timeout: whole seconds, at least 1. */
+const TIMEOUT = /^[1-9][0-9]{0,6}$/;
+/** Seven days: a catch-up from an archive near the 48 h window fits well inside it. */
+const MAX_TIMEOUT_SECONDS = 604_800;
 /**
  * Known connection-pooler endpoints (#3020, #3012): PgBouncer's port 6432
  * (PlanetScale's local and dedicated primary bouncers), a host label ending in
@@ -355,12 +391,20 @@ interface ParsedArgs {
   clearHalt: ClearHaltArgs | null;
 }
 
-/** The flags each command takes. Every flag takes one value and may appear once. */
+/**
+ * The flags each command takes. Every flag takes one value, except a switch,
+ * which takes none, and may appear once.
+ */
 const FLAGS: Readonly<Record<Command, readonly string[]>> = {
   init: ["--archive-meta", "--archive-key"],
   run: [],
   "clear-halt": ["--reason", "--operator", "--environment", "--confirm-plan-digest"],
 };
+
+const STATUS_FLAGS: readonly string[] = ["--json", "--wait-lag-zero", "--wait-past", "--timeout"];
+
+/** The flags that take no value. */
+const SWITCHES: ReadonlySet<string> = new Set(["--json", "--wait-lag-zero"]);
 
 const COMMANDS = Object.keys(FLAGS) as Command[];
 
@@ -368,15 +412,26 @@ function isCommand(value: string | undefined): value is Command {
   return value !== undefined && (COMMANDS as string[]).includes(value);
 }
 
-/** Flag to value, every flag one the command takes, each at most once. Values are never echoed. */
-function readFlags(command: Command, rest: readonly string[]): Map<string, string> {
+/**
+ * Flag to value, every flag one the command takes, each at most once; a
+ * switch maps to "". Values are never echoed.
+ */
+function readFlags(command: Command | "status", rest: readonly string[]): Map<string, string> {
+  const allowed = command === "status" ? STATUS_FLAGS : FLAGS[command];
   const values = new Map<string, string>();
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]!;
     const eq = arg.indexOf("=");
     const flag = eq === -1 ? arg : arg.slice(0, eq);
-    if (!FLAGS[command].includes(flag)) {
+    if (!allowed.includes(flag)) {
       throw new ConfigError("USAGE", `unexpected argument for ${command} (not echoed). ${USAGE_TEXT}`);
+    }
+    // The flag is one the command takes, so it is safe to print.
+    if (SWITCHES.has(flag)) {
+      if (eq !== -1) throw new ConfigError("USAGE", `${flag} takes no value`);
+      if (values.has(flag)) throw new ConfigError("USAGE", `${flag} was given more than once`);
+      values.set(flag, "");
+      continue;
     }
     let value: string | undefined = eq === -1 ? undefined : arg.slice(eq + 1);
     if (value === undefined) {
@@ -422,7 +477,8 @@ function parseClearHalt(values: ReadonlyMap<string, string>): ClearHaltArgs {
   });
 }
 
-function parseArgs(argv: readonly string[]): ParsedArgs {
+/** The refusals every command applies to argv before anything else. */
+function guardArgv(argv: readonly string[]): void {
   // Before anything else, so no later error can echo one.
   if (argv.some((arg) => CONNECTION_STRING.test(arg))) {
     throw new ConfigError(
@@ -438,7 +494,10 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
       "the bridge never takes a start point from argv; it resumes from its stored token or starts at the archive-meta oplog start",
     );
   }
+}
 
+function parseArgs(argv: readonly string[]): ParsedArgs {
+  guardArgv(argv);
   const [command, ...rest] = argv;
   if (!isCommand(command)) throw new ConfigError("USAGE", USAGE_TEXT);
   const values = readFlags(command, rest);
@@ -466,6 +525,52 @@ export function parseConfig(argv: readonly string[], env: Readonly<Record<string
     mongo,
     pg,
   });
+}
+
+/** The --wait-past clusterTime; the value is never echoed. */
+function parseWaitPast(value: string): OplogTs {
+  const match = WAIT_PAST.exec(value);
+  const t = Number(match?.[1] ?? match?.[3]);
+  const i = Number(match?.[2] ?? match?.[4]);
+  if (match === null || !isUint32(t) || !isUint32(i)) {
+    throw new ConfigError("USAGE", "--wait-past must be a clusterTime, Timestamp(<t>, <i>) or <t>:<i>, each a uint32 (value not echoed)");
+  }
+  return { t, i };
+}
+
+function parseStatusArgs(argv: readonly string[]): StatusArgs {
+  guardArgv(argv);
+  const [command, ...rest] = argv;
+  if (command !== "status") throw new ConfigError("USAGE", USAGE_TEXT);
+  const values = readFlags(command, rest);
+  const waitLagZero = values.has("--wait-lag-zero");
+  const pastValue = values.get("--wait-past");
+  const waitPast = pastValue === undefined ? null : parseWaitPast(pastValue);
+  const timeoutValue = values.get("--timeout");
+  const waiting = waitLagZero || waitPast !== null;
+  // A wait always ends: it needs a timeout, and a timeout needs a wait.
+  if (waiting && timeoutValue === undefined) {
+    throw new ConfigError("USAGE", "--wait-lag-zero and --wait-past need --timeout <seconds>, so the wait always ends");
+  }
+  if (!waiting && timeoutValue !== undefined) {
+    throw new ConfigError("USAGE", "--timeout is only for --wait-lag-zero or --wait-past");
+  }
+  let timeoutSeconds: number | null = null;
+  if (timeoutValue !== undefined) {
+    timeoutSeconds = TIMEOUT.test(timeoutValue) ? Number(timeoutValue) : 0;
+    if (timeoutSeconds < 1 || timeoutSeconds > MAX_TIMEOUT_SECONDS) {
+      throw new ConfigError("USAGE", `--timeout must be whole seconds from 1 to ${MAX_TIMEOUT_SECONDS} (value not echoed)`);
+    }
+  }
+  return Object.freeze({ json: values.has("--json"), waitLagZero, waitPast, timeoutSeconds });
+}
+
+/** The `status` command's configuration: argv first, then the same environment rules as parseConfig. */
+export function parseStatusConfig(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): StatusConfig {
+  const status = parseStatusArgs(argv);
+  const mongo = parseMongoUri(env[MONGO_ENV]);
+  const pg = parsePgUrl(env);
+  return Object.freeze({ command: "status", status, mongo, pg });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
