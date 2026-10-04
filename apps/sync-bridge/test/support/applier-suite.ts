@@ -229,6 +229,16 @@ function loadContract(name: string) {
  * siwenonces tables, then an initialised checkpoint.
  */
 export async function prepareDatabase(sql: SqlClient): Promise<void> {
+  await prepareContractTables(sql);
+  await createCheckpointStore(sql).init({ startAt: START, t0: T0 });
+}
+
+/**
+ * The bridge state, the D1 money register and the siwenonces tables, without
+ * a checkpoint: what the loader leaves for the bridge's own `init` (#3018 e2e,
+ * #3020 soak).
+ */
+export async function prepareContractTables(sql: SqlClient): Promise<void> {
   await applySyncSchema(sql);
   const draft = readFileSync(new URL("packages/db/ddl/draft/sync.sql", ROOT), "utf8");
   for (const statement of statementsOf(draft)) await sql.query(statement);
@@ -241,7 +251,6 @@ export async function prepareDatabase(sql: SqlClient): Promise<void> {
   for (const statement of statementsOf(emitContract(contract, { schema }).sql)) {
     await sql.query(statement);
   }
-  await createCheckpointStore(sql).init({ startAt: START, t0: T0 });
 }
 
 /**

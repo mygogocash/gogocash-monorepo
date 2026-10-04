@@ -1,11 +1,12 @@
 name: Sync Bridge Conformance
 
-# The sync bridge's real-engine tiers (#3020): the rs0 tests against the
-# docker-compose.e2e.yml mongod 8.0.28 pin as a single-member replica set, and
+# The sync bridge's real-engine tiers (#3020, #3018): the rs0 tests against
+# the docker-compose.e2e.yml mongod 8.0.28 pin as a single-member replica set,
 # the Postgres tests against a digest-pinned postgres:17 with the C.UTF-8
-# builtin locale. Synthetic data only, no secrets, and nothing leaves the
-# runner. ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs),
-# so these tiers run here; ci.yml runs the unit tier.
+# builtin locale, and the e2e crash tier against both. Synthetic data only,
+# no secrets, and nothing leaves the runner. ci.yml may never run Docker
+# engines (scripts/ci-workflows.test.mjs), so these tiers run here; ci.yml
+# runs the unit tier.
 #
 # Triggers: a PR that touches the workspace, this workflow, or the code the
 # tiers bind against outside the workspace (the lockfile that pins the pg and
@@ -40,7 +41,7 @@ jobs:
   conformance:
     name: sync-bridge conformance · rs0 + Postgres 17
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +114,19 @@ jobs:
           SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
           SYNC_BRIDGE_REQUIRE_PG: "1"
         run: npm run test:pg -w @gogocash/sync-bridge
+
+      # Crash consistency (#3018): bridge processes SIGKILLed at every stage on
+      # rs0 and Postgres 17, the ambiguous-COMMIT, mid-group backend-loss and
+      # duplicate-delivery cases, with the oracle after every restart. Both
+      # engines are required, so the tier cannot pass by skipping.
+      - name: e2e tier (kill -9 at every stage)
+        env:
+          SYNC_BRIDGE_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
+          SYNC_BRIDGE_TEST_MONGO_INITIATE: "1"
+          SYNC_BRIDGE_REQUIRE_MONGO: "1"
+          SYNC_BRIDGE_TEST_PG_URL: "postgres://postgres@127.0.0.1:5432/postgres"
+          SYNC_BRIDGE_REQUIRE_PG: "1"
+        run: npm run test:e2e -w @gogocash/sync-bridge
 
       - name: Remove the containers and their volumes
         if: always()
