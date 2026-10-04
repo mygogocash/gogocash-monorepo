@@ -28,10 +28,12 @@ used, in tests. What is not built yet is listed under [Not built](#not-built).
    the expected seq. A wrong restore point aborts the night instead of
    producing false diffs.
 4. **Compare** every archive document of the bridge's database
-   (`--database`) with the matching rows, through `toMongo` and
-   `equivalentV1`, emitting value-free diffs (`src/compare/run-compare.ts`),
-   then **close** the point: the branch is deleted (PlanetScale) or the
-   snapshot transaction is rolled back (local).
+   (`--database`) with its raw.docs row and, in a namespace with a code
+   contract, with its typed D1 rows through `toMongo` (see
+   [Typed check](#typed-check)), under `equivalentV1`, emitting value-free
+   diffs (`src/compare/run-compare.ts`), then **close** the point: the branch
+   is deleted (PlanetScale) or the snapshot transaction is rolled back
+   (local).
 5. **Judge** the diff set against the signed canary manifest
    (`src/canary/`), record the outcome (and, with `--evidence-out`, the D4
    exit evidence), and only then, for COUNTING or FAIL, ping the dead-man
@@ -140,6 +142,39 @@ dumped document as the base, which needs a decision and a proof that
 replaying every in-window delta from any state the dump could have read
 converges (as `mongorestore --oplogReplay` assumes).
 
+### Typed check
+
+A namespace with a code contract (not `exclude-ephemeral`) is compared twice:
+raw, against raw.docs, and typed, against `toMongo(model, rows)` of the D1
+rows the bridge's binder wrote (`src/compare/typed-reader.ts`). The report
+then says `typed: checked`, and a typed diff carries target `typed`.
+
+- **Where.** The tables are in the schema the contract's domain resolves to
+  (`packages/db/ddl/domains.json`, `resolveDomain`), as the bridge's
+  transform registry and the D3 loader resolve it. Every contract is placed
+  before any connection; a contract or domain the repository cannot place
+  exits 70 (`crash: TypedReadError domain-unmapped`) without connecting.
+- **What.** Per batch of keys, one statement per table: the parent rows by
+  the id column, matching each key's id cells as `toPg` computes them for the
+  key document (a type-tagged key on `id__t` too), then each child table's
+  rows by `parent_id` in `ordinal` order. Each cell is read through an
+  expression no driver or session setting changes (text as UTF-8 hex, so a
+  leading U+FEFF survives; float8 through `float8send`, so -0 survives;
+  timestamptz as exact epoch microseconds; bytea as hex), and a NULL codec
+  cell (`_extra_bson`, `<column>_neg_zero`, `<column>__subtype`) is left out,
+  as `toPg` leaves it out. A key with no parent row is a typed
+  `missing-in-target`.
+- **Fail closed.** A table the session cannot see, a column the model's cells
+  need, a codec column the codec can write, a type the reader does not read,
+  stored text its type cannot give back, a key two rows hold, and a model
+  whose child rows would join a type-tagged key crash the night (exit 70,
+  `crash: TypedReadError <code>`): nothing is recorded and the dead-man is not
+  pinged. A role sees only the columns it may SELECT, so `verify_ro` needs
+  SELECT on every D1 table and column, the codec columns included (the
+  #3026 grants).
+- **Draft.** It reads the D1 draft DDL (`packages/db` `emitContract`, codec
+  columns included since #3250); re-pin it when #3026 finalizes D1.
+
 ### Canary manifest and verdict
 
 The manifest (`src/canary/manifest.ts`, format `gogocash-compare-canary/v1`)
@@ -151,8 +186,8 @@ exact: `format`, `night` (`YYYY-MM-DD`, the archive key's stamp date),
 started) and 1 to 1000 `entries` of `{ns, id, target, path, kind}`: `ns` is
 `<database>.sync_canary` for the `--database` the night compares; `id` is
 `objectId:<24 hex>` or `string:<hex of the UTF-8 bytes>`; `target` is `raw`
-(`sync_canary` has no code contract, so it is compared raw-only, and the CLI
-runs no typed check); `kind` is one the compare can produce there, so not
+(`sync_canary` has no code contract, so it is compared raw-only and never
+typed); `kind` is one the compare can produce there, so not
 `unresolved`, `numeric-value` (no normalized path is ever set) or
 `transform-error` (typed only); `path` is `''` exactly for
 `missing-in-target`, `extra-in-target` and `malformed`; no tuple repeats. An
@@ -294,10 +329,10 @@ production recheck, a Gate-2 read that is not built: the CLI refuses it.
 
 Two tiers, both synthetic:
 
-| Tier    | Command                                          | Runs                                                                                                                                                                                                                       | Where                                                                                                       |
-| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, manifest, verdict, night, CLI, the S4/S5 spike harness                                              | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
-| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard, the spike reader against a snapshot exported between two markers | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
+| Tier    | Command                                          | Runs                                                                                                                                                                                                                                                                 | Where                                                                                                       |
+| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, the typed reader over D1 rows the bridge's own applier wrote, canary plan and signing, manifest, verdict, night, CLI, the S4/S5 spike harness | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
+| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard, the spike reader against a snapshot exported between two markers                                           | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
 
 The real-PG tier skips without `COMPARE_TEST_PG_URL` and fails when
 `COMPARE_REQUIRE_PG=1`, so the conformance workflow cannot pass by skipping.
@@ -385,15 +420,15 @@ file, while two files for one night end the streak (`duplicate-night`).
 
 Exit codes:
 
-| Code | Meaning                                                                                                                                                                                                                                                    |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | COUNTING: the diff set equals the canary manifest exactly; the night counts toward the exit.                                                                                                                                                               |
-| 1    | FAIL: a diff that no canary explains, a truncated diff list, or a raw.docs row that is v1-equal to the truth but not byte-exact.                                                                                                                           |
-| 2    | Usage or configuration error, including a `COMPARE_PG_URL` the verify-full guard refuses (see `COMPARE_PG_URL` above), `NODE_TLS_REJECT_UNAUTHORIZED=0`, or a disposition register or HMAC key file the compare cannot use, refused before any connection. |
-| 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                           |
-| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`.    |
-| 70   | Crash: an unexpected error, including a document the disposition register cannot dispose; only its name and code are printed. Nothing is recorded (except the outcome, when only the evidence write failed) and the dead-man is not pinged.                |
-| 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                        |
+| Code | Meaning                                                                                                                                                                                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | COUNTING: the diff set equals the canary manifest exactly; the night counts toward the exit.                                                                                                                                                                                                     |
+| 1    | FAIL: a diff that no canary explains, a truncated diff list, or a raw.docs row that is v1-equal to the truth but not byte-exact.                                                                                                                                                                 |
+| 2    | Usage or configuration error, including a `COMPARE_PG_URL` the verify-full guard refuses (see `COMPARE_PG_URL` above), `NODE_TLS_REJECT_UNAUTHORIZED=0`, or a disposition register or HMAC key file the compare cannot use, refused before any connection.                                       |
+| 3    | VOID: an incomplete run, no valid manifest, a missed canary or an unresolved document; the night proves nothing.                                                                                                                                                                                 |
+| 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`.                                          |
+| 70   | Crash: an unexpected error, including a document the disposition register cannot dispose and a D1 table or column the typed check cannot read; only its name and code are printed. Nothing is recorded (except the outcome, when only the evidence write failed) and the dead-man is not pinged. |
+| 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                                                              |
 
 ## Value-free output (plan §14.1)
 
@@ -509,9 +544,10 @@ lines hold no value and can be kept as the spike's evidence.
   decision 11); the CLI refuses `--provider planetscale`.
 - Replaying an in-window `$v:2` update whose base is the dumped document
   (it still VOIDs the night; see [The dump window](#the-dump-window)).
-- Reading typed rows back from the D1 tables (blocked by #3026); the CLI
-  reports `typed: not-checked`, and the typed check runs only through the
-  `TypedRowsReader` interface in tests.
+- The `verify_ro` SELECT grants on the D1 tables (#3026); without them, a
+  night with a contracted namespace crashes (`TypedReadError table-missing`
+  or `fidelity-column-missing`). A typed check after a flip, once Postgres
+  owns field groups (plan section 8.1), is not designed.
 - Deploy-time disposition: the C4 key custody (where the HMAC key file
   lives) and the bridge's matching register wiring (#3020, B-1). The CLI
   applies a register only with `--register`; all rows of the committed

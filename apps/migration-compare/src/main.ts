@@ -64,6 +64,7 @@ import {
 import { isUserDatabase } from "./compare/database.ts";
 import { runCompare } from "./compare/run-compare.ts";
 import { sqlTargetReader } from "./compare/target.ts";
+import { loadD1Schemas, sqlTypedRowsReader, type D1Schemas } from "./compare/typed-reader.ts";
 import { pingDeadman } from "./deadman.ts";
 import {
   DispositionInputError,
@@ -646,6 +647,17 @@ export async function main(
   if (sha === null) return usage("--sha256-file does not hold one lowercase sha256");
   const expectedSha = sha[1]!;
 
+  // Where each contracted namespace's D1 tables live, so the compare checks
+  // it typed (K12). Resolved before any connection: a contract or domain the
+  // repository cannot place is a broken build, not a night.
+  let d1: D1Schemas;
+  try {
+    d1 = loadD1Schemas();
+  } catch (error) {
+    io.stderr(`migration-compare: ${crashLine(error)}`);
+    return EXIT.CRASH;
+  }
+
   let pointProvider: ComparePointProvider;
   try {
     pointProvider = localSnapshotProvider({
@@ -699,6 +711,7 @@ export async function main(
       runCompare(archive, sqlTargetReader(session), {
         t0,
         database,
+        typed: sqlTypedRowsReader(session, d1),
         ...(disposition === null ? {} : { dispose: disposition.dispose }),
       }),
     async record(outcome) {
