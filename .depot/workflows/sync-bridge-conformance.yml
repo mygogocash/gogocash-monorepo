@@ -13,8 +13,8 @@ name: Sync Bridge Conformance
 # mongodb driver closures, the D2 transforms in packages/data-model, the D1
 # DDL in packages/db, the money codec in packages/money, and the migration
 # scripts the bridge imports: the archive-age helper in scripts/migration/lib
-# and the ledger checker), and manual dispatch. No schedule and no push. Both
-# containers listen on the runner's loopback only and are removed, with their
+# and the ledger checker), and manual dispatch. No schedule and no push. Every
+# container listens on the runner's loopback only and is removed, with its
 # anonymous volumes, at the end.
 
 on:
@@ -80,6 +80,17 @@ jobs:
           set -euo pipefail
           docker run -d --name sync-bridge-mongo --publish 127.0.0.1:27017:27017 mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --replSet rs0 --bind_ip_all
 
+      # #3020, #3015: a second mongod with access control on and a keyFile, for
+      # the bridge_cdc privilege test. The rs0 harness creates the first user
+      # over the localhost exception, which a published port cannot reach (it
+      # arrives from the bridge gateway), so this one runs on the host network
+      # bound to 127.0.0.1 only. The keyFile is random, made inside the
+      # container, and never leaves it; no credential exists before the test.
+      - name: Start mongod 8.0.28 with access control as replica set rs0 (keyFile)
+        run: |
+          set -euo pipefail
+          docker run -d --name sync-bridge-mongo-auth --network host --entrypoint bash mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd -c 'set -eu; umask 077; head -c 48 /dev/urandom | base64 -w0 > /tmp/keyfile; chown mongodb:mongodb /tmp/keyfile; exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip 127.0.0.1 --port 27018 --auth --keyFile /tmp/keyfile'
+
       # postgres:17.11, the index digest of postgres:17 on 2026-10-03.
       - name: Start Postgres 17 (C.UTF-8 builtin locale)
         run: |
@@ -102,9 +113,25 @@ jobs:
           echo "::error::mongod or Postgres did not become ready"
           exit 1
 
+      # ping needs no user, and nothing here creates one, so the harness still
+      # finds the localhost exception open.
+      - name: Wait for the auth-enabled mongod
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if docker exec sync-bridge-mongo-auth mongosh --port 27018 --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; then
+              echo "the auth-enabled mongod is ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the auth-enabled mongod did not become ready"
+          exit 1
+
       - name: rs0 tier
         env:
           SYNC_BRIDGE_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
+          SYNC_BRIDGE_TEST_AUTH_MONGO_URI: "mongodb://127.0.0.1:27018/?directConnection=true"
           SYNC_BRIDGE_TEST_MONGO_INITIATE: "1"
           SYNC_BRIDGE_REQUIRE_MONGO: "1"
         run: npm run test:rs0 -w @gogocash/sync-bridge
