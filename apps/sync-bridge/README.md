@@ -1097,9 +1097,11 @@ on 2026-10-03.
 ## Image and Railway config
 
 [`Dockerfile`](Dockerfile) builds the bridge image from the monorepo root;
-nothing publishes or deploys it. `docker-bake.hcl` has a `sync-bridge` target
-in no group with no GHCR tag, so only an explicit `depot bake sync-bridge`
-builds it, into the Depot Registry.
+nothing deploys it. `docker-bake.hcl` has a `sync-bridge` target in no group
+with no GHCR tag, so only an explicit `depot bake sync-bridge` builds it, into
+the Depot Registry, and only a founder dispatch of
+[`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
+publishes it (see the deploy steps below).
 
 - **Base and install.** Both stages are the `node:26.5.1-slim` digest
   `apps/admin/Dockerfile` pins. The build stage scans every copied file with
@@ -1179,12 +1181,23 @@ registry loading every contract, `export-evidence` usage, no test files,
 lockfile or compiler in the image, and nothing under `/app` writable by the
 bridge user.
 
-Deploy steps under #3012, none done here: publishing a digest-pinned image
-(with a Trivy image scan at publish time), creating the Railway service from
-that digest, setting its variables, and registering it in
-`scripts/railway-config-drift.mjs` and `scripts/railway-lane-check.mjs`. The
-single-writer guarantee they used to wait for is in place
-([Single writer](#single-writer)).
+Deploy steps under #3012, none done here: publishing a digest-pinned image,
+creating the Railway service from that digest, setting its variables, and
+registering it in `scripts/railway-config-drift.mjs` and
+`scripts/railway-lane-check.mjs`. The single-writer guarantee they used to
+wait for is in place ([Single writer](#single-writer)).
+
+Publishing is a founder dispatch of
+[`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
+from main with target `sync-bridge` and a 40-hex main SHA. It proves the SHA
+is on main's first-parent chain, runs the hidden-code scan and the lane
+provenance audit, then runs `COMMIT_SHA=<sha> depot bake sync-bridge` pushed
+to `ghcr.io/mygogocash/gogocash-sync-bridge` by digest only, with an SBOM and
+provenance attached. Trivy HIGH/CRITICAL runs on that exact digest before the
+`gogocash-sync-bridge:<sha>` tag exists, and the step summary prints
+`ghcr.io/mygogocash/gogocash-sync-bridge@sha256:<digest>`: pin the service to
+that, never the tag. The workflow never touches Railway, and the registry is
+pending founder decision 3042-F1.
 
 ## Out of scope
 
