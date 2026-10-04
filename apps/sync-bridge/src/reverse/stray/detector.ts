@@ -1,9 +1,12 @@
 // The stray-write detector (#3016 V5a; plan sections 8.1 "Echoes", 8.2 and
 // 11.2) in report mode: it records each stray write and each lost reverse
 // write in sync.stray_writes (./schema.ts) and pages them, and never halts
-// or blocks a write because of one. Enforcing is the role fence's job: if
-// the detector fires in report mode, the flipped fields move to their own
-// collection (a Gate 2 step) before the fence is enforced (§8.2).
+// or blocks a write because of one. Its fail-closed refusals (a
+// contradiction in the ownership rows, the spec or the ledger; see
+// ./classify.ts) do halt the forward group, as any throw from the sink
+// does. Enforcing is the role fence's job: if the detector fires in report
+// mode, the flipped fields move to their own collection (a Gate 2 step)
+// before the fence is enforced (§8.2).
 //
 //   inspect     the forward bridge, as bridge_rw, for each event on a
 //               namespace with a withheld group, inside the group's
@@ -20,35 +23,60 @@
 //               lost-reverse-write as reverse.lost-write
 //   purge       paged rows older than 30 days (§11.2)
 //   exitCount   the strays on a group's paths since the soak window began;
-//               a field-group flip exits its soak only at 0
+//               a field-group flip exits its soak only at 0, read after
+//               barrier lag zero (below)
 //
-// - Paged exactly once per row. A row pages only after the transaction that
-//   wrote it commits, and the scan that pages it marks it in the same
-//   transaction, so a row is never paged for a group that rolled back, and
-//   never twice. One page per (code, namespace) per sendPages call covers
-//   all of that call's rows: a burst of strays in one collection is one
-//   page, and its report line counts the rows. The AlertSink never rejects
-//   (a delivery failure is its own report line), so a page lost in delivery
-//   is not retried; the row and the line keep the evidence. With no pager,
-//   the line is the only notice, as for the forward bridge's alerts.
+// - One page per (code, namespace) per committed sendPages call. A row pages
+//   only after the transaction that wrote it commits, so a row is never
+//   paged for a group that rolled back, and the scan marks the rows it pages
+//   in the transaction it pages them in. That is at least once, not exactly
+//   once: the pages go out before that transaction commits, so a crash or a
+//   failed COMMIT after a send pages the rows again on the next call, as
+//   does a sink that throws (the call rolls back as page-failed and the
+//   next takes the rows again, re-sending any page that call had already
+//   sent). One page covers all of a call's rows of its code and namespace:
+//   a burst of strays in one collection is one page, and its report line
+//   counts the rows. The AlertSink contract is never to reject (a delivery
+//   failure is the sink's own report line), so a page that fails delivery
+//   inside the sink is marked paged and not retried; the row and the
+//   sink's report line keep the evidence. With no pager, the report line is
+//   the only notice and counts as paged, as for the forward bridge's
+//   alerts, so the 30-day purge then applies to the row.
+// - The exit counter and the soak. The count filters on detected_at, when
+//   the forward run handled the event, so run it only after barrier lag
+//   zero (status --wait-lag-zero), or a stray still in the forward backlog
+//   is not counted yet. The table keeps rows 30 days (§11.2) and a
+//   production flip soaks 30 days (§8 step 5), so one call cannot cover a
+//   production soak: at the exit, since = T_switch raises 22023. Until a
+//   founder decision lands (./schema.ts), count twice, each after lag zero:
+//   before day 30 with since = T_switch, and at the exit with since inside
+//   the first count's window. Both must be 0.
 // - The page's kind is the caller's. src/ops has no stray kind yet; adding
 //   one there and to src/main.ts's copy belongs to the wiring slice (V5b),
 //   which passes it in. The codes are fixed.
-// - Value-free. Rows hold what ./schema.ts allows; the document key is
-//   stored only as HMAC-SHA-256 over a fixed domain, the namespace and the
-//   key's text, with a key that is injected (custody: founder item
-//   3016-FD-KEYS), at least 32 bytes, copied into a KeyObject at
-//   construction, never logged, and never generated here. Pages carry the
-//   code and the namespace; report lines carry codes, namespaces, group
-//   names and counts. Errors are a StrayError (a code and a namespace) or
-//   the adapter's SqlError (a SQLSTATE).
+// - No field values; the token holds the key. Rows hold what ./schema.ts
+//   allows. id_hmac is HMAC-SHA-256 over a fixed domain, the namespace and
+//   the document key's text, with a key that is injected (custody: founder
+//   item 3016-FD-KEYS), at least 32 bytes, copied into a KeyObject at
+//   construction, never logged, and never generated here. But a stray row
+//   also keeps the forward group's resume token, which contains the
+//   document key of the group's last event in readable form (an ObjectId
+//   as hex), as sync.checkpoint does. So while the full token is kept, a
+//   stray row is not pseudonymous to anyone who can read the table, and
+//   id_hmac only gives erasure and joins a stable key; the custody of the
+//   HMAC key does not protect the document key. Pages carry the code and
+//   the namespace; report lines carry codes, namespaces, group names and
+//   counts. Errors are a StrayError (a code and a namespace) or the
+//   adapter's SqlError (a SQLSTATE); a sink's error never travels on.
 //
 // Not here, for the wiring slice (V5b), which should take these as
 // acceptance: building a StrayEvent and a MatchEcho from the forward run's
 // OwnedEventSink (the document key's text as the outbox writes it, the
 // post-image or delete hashed by ../echo/paths-hash.ts) and calling inspect
 // from the sink in main.ts; running recordLost, sendPages and purge
-// periodically with a dead-man on them; the lost-write recheck against
+// periodically with a dead-man on them, with bridge_rw granted EXECUTE on
+// sync.stray_writes_take_unpaged(integer) and sync.stray_writes_purge() by
+// the install (nothing grants them yet); the lost-write recheck against
 // Mongo's current hash (../echo/ledger.ts, "the write that changes nothing
 // in Mongo") before recordLost, so a no-op reverse write does not page; the
 // dedicated page kind; and a group flipped back at rollback. inspect reads
@@ -176,7 +204,8 @@ export interface StrayDetector {
   /**
    * The strays on `group`'s paths (and on undeclared fields, for the extras
    * group) found since `since`, which must lie inside the 30-day retention
-   * (else the SqlError 22023). Needs EXECUTE on
+   * (else the SqlError 22023, so a 30-day production soak takes two counts;
+   * see the header). Run it after barrier lag zero. Needs EXECUTE on
    * sync.stray_writes_count(text, text[], timestamptz).
    */
   exitCount(q: SqlQueryable, target: { readonly ns: string; readonly group: string; readonly since: Date }): Promise<number>;

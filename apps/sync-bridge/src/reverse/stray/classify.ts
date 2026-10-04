@@ -49,10 +49,14 @@
 //   that write's echo, as a stray that writes exactly a pending reverse
 //   write's values does (ledger: "A, a stray B, A").
 // - Fail closed. An ownership row for a group the spec lacks, a malformed
-//   event, or a matchEcho answer that is not a boolean throws a StrayError
-//   (a code and a namespace, never a value); a matchEcho failure propagates.
-//   The forward sink's throw halts the group (../../apply/ownership.ts
-//   OwnedEventSink), so nothing is guessed.
+//   event, whole-store mode on a partly PG-owned namespace, or a matchEcho
+//   answer that is not a boolean throws a StrayError (a code and a
+//   namespace, never a value); a matchEcho failure propagates. The forward
+//   sink's throw halts the group (../../apply/ownership.ts OwnedEventSink),
+//   so nothing is guessed. Report mode never halts for a stray; these are
+//   contradictions in the configuration or the ledger, and they do halt the
+//   forward group until an operator fixes the ownership rows, the spec or
+//   the mode.
 
 import type { ChangeOp } from "../../../../../packages/data-model/src/index.ts";
 import type { MirrorSpec } from "../enqueue-trigger.ts";
