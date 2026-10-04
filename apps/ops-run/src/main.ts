@@ -1,10 +1,12 @@
 /**
  * ops-run: plan → digest → print, or plan → recompute → confirm → G4 →
- * pre-apply dump (a step that declares one, #3027) → apply → verify → wait
- * for pending deletions (a step whose apply arms them) → draft ledger entry
- * with `applied_at`. A run that changed the target and then failed prints the
- * `applied_at` its FAIL entry needs, or says why it is withheld. A read-only
- * check (#3013) is plan → digest → print → evaluate, and has no apply at all.
+ * pre-apply dump (a step that declares one, #3027) → apply → verify →
+ * applied facts (a step that reports them, such as the sync barrier's _id
+ * and operationTime) → wait for pending deletions (a step whose apply arms
+ * them) → draft ledger entry with `applied_at`. A run that changed the
+ * target and then failed prints the `applied_at` its FAIL entry needs, or
+ * says why it is withheld. A read-only check (#3013) is plan → digest →
+ * print → evaluate, and has no apply at all.
  *
  * Everything the run touches is injected through `Deps`, so tests drive it
  * in-process with a recording fake database and a fake G4 source. The real
@@ -27,6 +29,7 @@ import {
 } from "./digest.ts";
 import { describeG4, evaluateG4, type DrillEvidenceSource } from "./g4.ts";
 import { formatAppliedAt, formatCounts, ledgerDraftProblems, renderLedgerDraft, type LedgerDraftInput } from "./ledger-draft.ts";
+import { ledgerValueViolations } from "./ledger-rules.ts";
 import {
   PRE_APPLY_DUMP_PREFIX_ENV,
   PRE_APPLY_DUMP_RETENTION_ENV,
@@ -122,6 +125,7 @@ const CHECK_FORBIDDEN = [
   "apply",
   "verify",
   "appliedCounts",
+  "appliedFacts",
   "requiresPreApplyDump",
   "preApplyDump",
   "preApplyDumpCoverage",
@@ -129,6 +133,12 @@ const CHECK_FORBIDDEN = [
 ] as const;
 /** The shape of a ledger count key, as `formatCounts` requires. */
 const COUNT_KEY = /^[a-z][a-z0-9_]{0,63}$/;
+/**
+ * The shape of an applied fact's value, such as a barrier id or
+ * `Timestamp(t, i)`: one short line with no `@`, `/`, quote or `$`, so an
+ * email, a URI or a JSON fragment cannot pass for one.
+ */
+const FACT_VALUE = /^[A-Za-z0-9][A-Za-z0-9 ,.:()_-]{0,127}$/;
 
 function isCheck(step: RegisteredStep): step is CheckStep {
   return (step as { kind?: unknown }).kind === "check";
@@ -225,6 +235,9 @@ export function createRegistry(steps: readonly RegisteredStep[]): StepRegistry {
     if (step.pendingDeletions !== undefined && typeof step.pendingDeletions !== "function") {
       throw new Error(`step registry: ${step.id} pendingDeletions must be a function when present`);
     }
+    if (step.appliedFacts !== undefined && typeof step.appliedFacts !== "function") {
+      throw new Error(`step registry: ${step.id} appliedFacts must be a function when present`);
+    }
     // A dump spec belongs to an irreversible step only. The reverse is allowed:
     // requiresPreApplyDump alone binds a key without taking a dump, and a test
     // pins that every irreversible step in the real registry declares one.
@@ -255,12 +268,21 @@ class PendingDeletionsError extends Error {
   }
 }
 
+/** A step's `appliedFacts` answered a key or value main() will not print. Its message is fixed and never quotes the fact. */
+class AppliedFactsError extends Error {
+  constructor() {
+    super("the step reported an applied fact that is not a lower snake case key with a short, value-free value");
+    this.name = "AppliedFactsError";
+  }
+}
+
 /** A value-free label for any thrown value: our own refusals in full, anything else by name and server code name only. */
 function errorLabel(error: unknown): string {
   if (error instanceof CommandRefusedError) return error.message;
   // Its messages are fixed strings naming a rule, a part or an errno code.
   if (error instanceof PreApplyDumpError) return `${error.name} (${error.code}): ${error.message}`;
   if (error instanceof PendingDeletionsError) return `${error.name}: ${error.message}`;
+  if (error instanceof AppliedFactsError) return `${error.name}: ${error.message}`;
   if (!(error instanceof Error)) return "a non-Error value was thrown";
   const name = ERROR_NAME.test(error.name) ? error.name : "Error";
   const codeName = (error as { codeName?: unknown }).codeName;
@@ -289,6 +311,24 @@ function applyArgs(options: CliOptions, step: Step, deps: Deps): ApplyArgs | str
     );
   }
   return { operator: options.operator, environment: options.environment };
+}
+
+/**
+ * The `applied: <key> <value>` lines of a step's `appliedFacts`, every one
+ * checked before any is printed. Throws AppliedFactsError for a key that is
+ * not lower snake case or a value outside FACT_VALUE or the ledger
+ * checker's value rules (a 24-hex id, an internal hostname).
+ */
+function appliedFactLines(step: Step, plan: unknown): string[] {
+  if (step.appliedFacts === undefined) return [];
+  const facts: unknown = step.appliedFacts(plan);
+  if (facts === null || typeof facts !== "object" || Array.isArray(facts)) throw new AppliedFactsError();
+  return Object.entries(facts).map(([key, value]: [string, unknown]) => {
+    if (!COUNT_KEY.test(key) || typeof value !== "string" || !FACT_VALUE.test(value) || ledgerValueViolations(value).length > 0) {
+      throw new AppliedFactsError();
+    }
+    return `applied: ${key} ${value}`;
+  });
 }
 
 /** How many deletions a step armed were still pending when the wait ended (zero when done), and how long it waited. */
@@ -641,6 +681,12 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     }
     out("verify: PASS");
 
+    // Facts the operator needs next that are not counts (the sync barrier's
+    // _id and operationTime, for the bridge's barrier wait), only after
+    // verify passed, and every one checked before any is printed.
+    phase = "applied facts";
+    for (const line of appliedFactLines(step, plan)) out(line);
+
     // A step whose apply arms deletions the server carries out later (the
     // GoGoTrack stamp arms TTL deletion) has finished only once they are
     // done: an archive taken before then still holds the rows it expired.
@@ -682,13 +728,19 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
           "The target was changed; record this run in the ledger as FAIL.",
       );
       err(`ops-run: applied_at withheld: reading the pending deletions failed. ${WITHHELD_ADVICE}`);
-    } else if (phase === "apply" || phase === "verify" || phase === "re-plan") {
+    } else if (phase === "apply" || phase === "verify" || phase === "applied facts" || phase === "re-plan") {
+      // The guard counts a write before it hands it to the driver, so zero
+      // means none was sent: a refusal before the first write (such as
+      // sync-barrier's CollectionMissing) changed nothing, so it gets no
+      // "partly changed" or FAIL-entry advice and has no apply time.
+      const wrote = guard.sent.writes > 0;
       err(
         `ops-run: ${phase} failed after ${guard.sent.writes} write commands: ${errorLabel(error)}. ` +
-          "The target may be partly changed: re-run the dry-run to see what remains, and record this run in the ledger as FAIL.",
+          (wrote
+            ? "The target may be partly changed: re-run the dry-run to see what remains, and record this run in the ledger as FAIL."
+            : "Nothing was written, so the target is unchanged."),
       );
-      // A run that wrote nothing changed nothing, so it has no apply time to record.
-      if (guard.sent.writes > 0 && !isCheck(step)) await reportFailAppliedAt(step, ctx, plan, deps, deletionsDone, out, err);
+      if (wrote && !isCheck(step)) await reportFailAppliedAt(step, ctx, plan, deps, deletionsDone, out, err);
     } else if (phase === "verify report") {
       // reportFailAppliedAt catches its own read errors; this is a bug, so say so and withhold the time.
       err(`ops-run: reporting applied_at failed after ${guard.sent.writes} write commands: ${errorLabel(error)}.`);

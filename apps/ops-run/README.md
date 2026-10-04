@@ -33,6 +33,7 @@ step's `--apply` exits 2 before that, until a
 | `oplog-window`             | **A read-only check, with no apply** (#3013). It reports the G5 retention horizon as two verdicts, `config` and `window`, and PASS or FAIL; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `images-coverage`          | **A read-only check, with no apply** (#3012). It proves `changeStreamPreAndPostImages.enabled: true` on every regular collection in every non-system database, the plan §7 exit's zero namespaces without images; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
 | `preimage-storage`         | **A read-only check, with no apply** (#3014). It records D4-P's collMod storage impact: pre-image totals, oplog size and maximum, filesystem headroom and each regular collection's sizes and `avgObjSize`, once before `images-on` and once with `--post-apply` after it; see below. `--apply` exits 2 before connecting. | Nothing to undo: it never writes |
+| `sync-barrier`             | One `insert` of a `{_id, at}` barrier document into `sync_barrier`, as the insert-only `ops_barrier` role, with `w: "majority"`; then it prints the `_id` and the insert's `operationTime` for the bridge's lag-0 wait (#3016, plan §8 step 2, §8.1 flip step 1, §9.4 T+15); see below. | No, but nothing removes a barrier: `ops_barrier` cannot |
 
 `oplog-retention` reads the minimum retention in effect from
 `serverStatus().oplogTruncation.oplogMinRetentionHours`, and the startup flag
@@ -286,6 +287,71 @@ the admin reads; the smallest built-in role is UNVERIFIED, as for
 action yet ([g6-identities.md](../../docs/migration/g6-identities.md)), so as
 a user holding only that role the check halts with exit 1 and writes nothing.
 
+### The sync barrier
+
+Lag 0 in the plan (§8 step 2, §8.1 flip step 1, §9.4 T+15) means a
+`sync_barrier` document written by `ops_barrier` has been applied by the
+forward bridge: every write committed before it is then in Postgres.
+`sync-barrier` writes that document, and
+[`apps/sync-bridge/src/flip/barrier.ts`](../sync-bridge/src/flip/barrier.ts)
+waits for it.
+
+- **Where.** `<db>.sync_barrier`, where `<db>` is the database
+  `OPS_RUN_MONGO_URI` names. Which database holds `sync_barrier` is a founder
+  fact (decision 10 below), so it is that configuration, not a step input.
+- **As whom.** The step is built to run as a user holding only the generated
+  `ops_barrier` role (`insert` on `sync_barrier`, nothing else, not even
+  `find`). Its plan sends `hello`, which needs no privilege, and
+  `listCollections {filter: {name: "sync_barrier"}, nameOnly: true,
+  authorizedCollections: true}`, which lists the collections the user holds a
+  privilege on. The guard allows `insert` into `sync_barrier` and nowhere
+  else, one `{_id, at}` document per command, with an `_id` of the shape
+  below; any other insert is refused before it is sent. The rs0 suite runs the
+  step as that role on an auth-enabled mongod (`G6_MONGOD_BIN`): no code 13
+  for the step, code 13 for every other write and for a read of
+  `sync_barrier`. That case runs locally only: no CI workflow sets
+  `G6_MONGOD_BIN`, so CI skips it.
+- **The plan** is `{ns, collection_exists, replica_set, barrier_insert}` and
+  has no counts: every apply writes a new barrier, so the digest binds the
+  state (the namespace, whether `sync_barrier` is a regular collection, and
+  whether `hello` names a replica set), never the barrier itself.
+- **Apply refuses before the insert**, exit 1, with
+  `SyncBarrierRefusal (CollectionMissing)` when `sync_barrier` is not a
+  regular collection, and `SyncBarrierRefusal (NotReplicaSet)` when the
+  target is not a replica set member. The insert would otherwise create the
+  collection itself (measured on 8.0.28: `insert` on the collection is
+  enough), without pre- and post-images, so `images-coverage` would fail on
+  it and its `create` event would reach the bridge as an unmapped event.
+  Create it once, with a privileged user and
+  `changeStreamPreAndPostImages: {enabled: true}`, before the §7 coverage
+  check (decision 10).
+- **The barrier.** `{_id: "barrier-<YYYYMMDDTHHMMSSZ>-<8 hex>", at: <date>}`:
+  the UTC second of the write and 32 random bits. The `_id` is a string, so
+  the bridge keys its `raw.docs` row by the exact BSON of `{_id: <id>}`, and
+  never a 24-hex id the ledger checker refuses.
+- **Verify** reads the insert's own reply: one document inserted and an
+  `operationTime`. It cannot read the collection back as `ops_barrier`. A
+  write error or a write concern error halts apply after the write, exit 1,
+  by code only (`SyncBarrierWriteError (Code11000)`,
+  `SyncBarrierWriteConcernError (WriteConcernFailed)`), with the `applied_at`
+  the FAIL entry needs.
+- **Output.** Once verify passes, ops-run prints the two facts the wait
+  needs, then the ledger draft (`post_counts:
+  {"barrier_documents_inserted":1}`):
+
+  ```text
+  applied: barrier_id barrier-20261004T101500Z-3f9a0c12
+  applied: operation_time Timestamp(1791108901, 7)
+  ```
+
+  `operation_time` is the insert's `operationTime`: the ts of its oplog
+  entry, which is the `clusterTime` of the change event the bridge mirrors
+  (the rs0 suite checks the two are equal). A step prints such lines through
+  `Step.appliedFacts`; main() prints them only after verify passes, and
+  refuses (exit 1, `AppliedFactsError`) a key that is not lower snake case or
+  a value with an `@`, a `/`, a quote or anything the ledger checker's value
+  rules reject.
+
 ## Usage
 
 ```bash
@@ -316,6 +382,10 @@ OPS_RUN_MONGO_URI=... node bin/ops-run.ts images-coverage --environment preview
 # and a sample of writes. Exit 0 is PASS, 6 is FAIL; it has no --apply.
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview
 OPS_RUN_MONGO_URI=... node bin/ops-run.ts preimage-storage --environment preview --post-apply
+# The sync barrier, as an ops_barrier user: dry-run, then apply the digest it printed.
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts sync-barrier --environment preview
+OPS_RUN_MONGO_URI=... node bin/ops-run.ts sync-barrier --apply \
+  --operator <name> --environment preview --confirm-plan-digest <plan_digest>
 ```
 
 The digest binds `--environment`, `--pre-apply-dump` and, for an irreversible
@@ -415,7 +485,7 @@ first.
 | Code | Meaning                                                                                                             |
 | ---- | ------------------------------------------------------------------------------------------------------------------- |
 | 0    | Dry-run printed, or apply verified and the ledger draft printed.                                                    |
-| 1    | Unexpected error: a step threw, a command was refused by the allowlist, or the connection failed. Names only. Also the pre-apply dump failed (`pre-apply dump failed before any write`), for example on a part whose `_id`s have more than one BSON type (`ID_TYPES`): zero writes, and the partial key directory is removed. After a write (`apply failed after N write commands`, or the same for `verify`, `re-plan` or `pending deletions`), ops-run also prints the `applied_at` the FAIL entry needs, or why it is withheld. |
+| 1    | Unexpected error: a step threw, a command was refused by the allowlist, or the connection failed. Names only. Also `sync-barrier`'s refusals before the insert (`SyncBarrierRefusal (CollectionMissing)` or `(NotReplicaSet)`, zero writes) and a rejected barrier insert. A failure with zero writes (`apply failed after 0 write commands`) says `Nothing was written, so the target is unchanged.` with no `applied_at` and no FAIL-entry advice, because it changed nothing. Also the pre-apply dump failed (`pre-apply dump failed before any write`), for example on a part whose `_id`s have more than one BSON type (`ID_TYPES`): zero writes, and the partial key directory is removed. After a write (`apply failed after N write commands`, or the same for `verify`, `re-plan` or `pending deletions`), ops-run also prints the `applied_at` the FAIL entry needs, or why it is withheld. |
 | 2    | Usage or target error: unknown step or flag, a missing apply flag, a URI without a database, a value the ledger checker would reject, `NODE_OPTIONS`/node flags set, a malformed pre-apply dump configuration, or an irreversible step's `--apply` with no dump location configured. Zero writes; most are refused before connecting. |
 | 3    | Plan digest mismatch: one digest input differs from the dry-run you confirmed (step version, target, live state, image, step inputs including the dump parts and retention days, G4 run, environment or pre-apply dump key). Zero writes and no dump; the fresh digest is printed. |
 | 4    | G4 refused: no scheduled drill PASS no older than 7 days, or the evidence could not be read. Zero writes.           |
@@ -494,7 +564,9 @@ or a write is classified as what the server receives.
   `hello`, `ping`, `getCmdLineOpts`, and `dbStats` on the target only.
 - Writes, allowed only after the digest and G4 checks pass and only until
   `apply` returns (never in `plan` or `verify`): `collMod` and `update` on the
-  target database (never on `system.*`), `replSetResizeOplog` and
+  target database (never on `system.*`), `insert` on the target into
+  `sync_barrier` only, as one `{_id: <barrier id>, at: <date>}` document
+  ([the sync barrier](#the-sync-barrier)), and `replSetResizeOplog` and
   `setClusterParameter` on `admin`.
 - On the server's own `local` and `config` databases, four fixed reads and
   nothing else, matched byte for byte against the wire copy: the first and
@@ -708,6 +780,13 @@ Start the throwaway `mongod` with `--setParameter enableTestCommands=1`: the
 `oplog-window` timeout test uses a `failCommand` fail point, and it skips
 itself (it does not fail) on a server without test commands.
 
+One `sync-barrier` test needs authorization, which the tier's mongod does not
+enforce, so it starts its own auth-enabled mongod through the G6 harness
+(`scripts/migration/test/rs0/g6-auth-harness.mjs`) and is gated like the G6
+suite: add `G6_MONGOD_BIN=<path to mongod 8.0.28>` to run it (with
+`G6_REQUIRE_MONGO=1`, a missing binary fails it); without the binary it skips,
+as it does in CI.
+
 `test:rs0` runs its files one at a time (`--test-concurrency=1`): the
 `oplog-retention` and `oplog-window` suites both change server-wide retention
 settings, so in parallel they would race. The GoGoTrack suites also turn the
@@ -811,3 +890,10 @@ image.
    gains the field, then `scripts/check-migration-ledger.mjs` requires it on
    `purge-` and `backfill-` entries. Until then, keep the draft's `applied_at`
    in the entry when it is signed.
+10. **The sync barrier's database, collection and credential.** Which
+    database holds `sync_barrier` (#3177 question 4; the plan assumes the
+    application database), who creates it with pre- and post-images and when
+    (recommended: the founder, as part of the G6 role setup, before the §7
+    `images-coverage` run), and how an `ops_barrier` user's
+    `OPS_RUN_MONGO_URI` reaches the service (with decision 3). `sync-barrier`
+    refuses until the collection exists.

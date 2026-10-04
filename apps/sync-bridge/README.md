@@ -748,6 +748,48 @@ no table grant (runbook section 9).
   from PUBLIC first, so the fixture's grant is what lets the applier read the
   WAL position.
 
+## The lag-0 barrier wait
+
+Lag 0 in the plan (§8 step 2, §8.1 flip step 1, §9.4 T+15) means a
+`sync_barrier` document written by `ops_barrier` has been applied: every write
+committed before it is then in Postgres. ops-run's `sync-barrier` step
+([apps/ops-run/README.md](../ops-run/README.md#the-sync-barrier)) inserts one
+`{_id, at}` document and prints `applied: barrier_id <id>` and
+`applied: operation_time Timestamp(<t>, <i>)`.
+`waitForBarrier(sql, {database, id, clusterTime}, {timeoutMs})` in
+`src/flip/barrier.ts` waits for it; `parseOperationTime` reads the printed
+time.
+
+- **Applied** means, in one `SELECT` (one snapshot): the barrier's `raw.docs`
+  row, keyed by the BSON of `{_id: <id>}`, at or past the barrier's
+  clusterTime, and the last `sync.checkpoint_history` row at or past it too.
+  `sync_barrier` has no code contract (`packages/db/contracts/code`), so the
+  applier writes it to `raw.docs` only, in the group's own transaction. A row
+  written outside the stream, with the checkpoint behind it, is not lag 0.
+- **The database is a parameter**: which database holds `sync_barrier` is a
+  founder fact (#3177 question 4), named by the caller as ops-run names it in
+  `OPS_RUN_MONGO_URI`.
+- **Bounded.** It reads every `intervalMs` (500 ms by default) until
+  `timeoutMs`, at most an hour, and each read must answer within what is left
+  of `timeoutMs`, so a read that hangs (a partition, a lock queued behind
+  DDL) ends the wait at the bound too; that read is not cancelled, and its
+  late answer is dropped. It resolves to `{lag: 0, appliedAt,
+  checkpointAt, waitedMs, polls}`, or rejects with a `BarrierError` whose
+  message is its code: `barrier-timeout` at the bound (a stopped or lagging
+  bridge), `barrier-halted` or `barrier-reseed-required` at once, even when the
+  barrier was applied before the halt, because the flip must not go on over a
+  halted bridge, `barrier-not-initialised` without a checkpoint row, and
+  `barrier-invalid`, before any read, for a database, id, clusterTime or bound
+  outside its shape. A failed read rejects with its `SqlError` (a SQLSTATE
+  only). The id is never printed.
+
+`test/barrier.test.ts` covers each outcome on PGlite with the real applier.
+`test/rs0/barrier.rs0.test.ts` runs the bridge through `main()` on the real
+ports, holds the barrier's group before it is applied, and shows the wait
+polling without lag 0 until that group commits; then, with the bridge stopped,
+a new barrier times out with `barrier-timeout`. Nothing calls the wait yet: a
+command for it is a later slice.
+
 ## Value safety
 
 Logs and errors carry codes, namespaces, counts, operator names and archive
@@ -778,8 +820,9 @@ npm run typecheck -w @gogocash/sync-bridge
 # rs0: against a throwaway local mongod 8.0.28 replica set, including the
 # empty-oplog fallback, a real clear-halt probe, the §7.3 Timestamp(1,1)
 # drill, the dead-man's lag gate on a backlog over 60 s old (it waits
-# about a minute on the server's clock) through main() with the real ports
-# and PGlite, and the raw-BSON fidelity corpus (below).
+# about a minute on the server's clock) and the lag-0 barrier wait
+# through main() with the real ports and PGlite, and the raw-BSON fidelity
+# corpus (below).
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus
@@ -1201,6 +1244,8 @@ single-writer guarantee they used to wait for is in place
   clear-halt probe), the schema and trigger set-up and the grouper, and the
   flip and rollback planners that write ownership rows (#3016 V5b, V6; see
   [Field-group ownership](#field-group-ownership)).
+- A command that runs the [lag-0 barrier wait](#the-lag-0-barrier-wait) in a
+  flip: `src/flip/barrier.ts` is a library until then.
 - Every Railway or real-database step: the service, its credentials, the
   paging route and dead-man check, the `changeStreamPreAndPostImages` collMod
   (through ops-run, #3042) and any real data.
