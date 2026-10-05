@@ -46,7 +46,13 @@ type IndexDefinition = {
 };
 
 const OFFER_BRAND_COUNTRY_KEY = { brand_id: 1, countries: 1 };
-const REQUIRED_INDEXES: readonly IndexDefinition[] = [
+/**
+ * The indexes this migration owns. Exported so the code-vs-live index diff
+ * (#3044) reads them as a migration table: each entry states its options in
+ * full, because the runner below passes its name and `unique` and nothing
+ * else.
+ */
+export const REQUIRED_INDEXES: readonly IndexDefinition[] = [
   {
     collection: 'offers',
     key: OFFER_BRAND_COUNTRY_KEY,

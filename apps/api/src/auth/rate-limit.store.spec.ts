@@ -269,6 +269,21 @@ describe('MongoRateLimitHitStore', () => {
       recent: [1_000_000, 1_000_001],
     });
   });
+
+  it('ensureIndexes builds only the expiresAt TTL on rate_limit_hits', async () => {
+    const createIndex = jest.fn(
+      async (_key: Record<string, number>, _options?: object) => 'expiresAt_1',
+    );
+    const collection = jest.fn((_name: string) => ({ createIndex }));
+    const store = new MongoRateLimitHitStore({ collection } as never);
+
+    await store.ensureIndexes();
+
+    expect(collection.mock.calls).toEqual([['rate_limit_hits']]);
+    expect(createIndex.mock.calls).toEqual([
+      [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
+    ]);
+  });
 });
 
 describe('RateLimitSharedModule', () => {

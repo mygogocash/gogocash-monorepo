@@ -10,6 +10,14 @@ import {
   type CodeIndexInventory,
   type CreateIndexScan,
 } from '../../scripts/data-contracts/code-indexes';
+import {
+  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
+  MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
+} from '../offer/manual-offer-provider-identity';
+import {
+  SUPPORT_MESSAGE_INDEXES,
+  SUPPORT_THREAD_INDEXES,
+} from '../support-inbox/support-inbox-indexes';
 
 const REPO_ROOT = join(__dirname, '../../../..');
 const USER_SCHEMA_REF = 'apps/api/src/user/schemas/user.schema.ts#UserSchema';
@@ -423,6 +431,322 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ),
       }),
     ]);
+  });
+
+  it('lists the rate_limit_hits TTL under migration-const as well', () => {
+    expect(
+      find(inventory.declarations, {
+        collection: 'rate_limit_hits',
+        source: 'migration-const',
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        name: 'expiresAt_1',
+        defaultName: true,
+        key: [['expiresAt', 1]],
+        expireAfterSeconds: 0,
+        unstated: ['unique', 'sparse', 'partialFilterExpression', 'collation'],
+        ref: 'apps/api/src/auth/rate-limit-hits.indexes.ts#RATE_LIMIT_HITS_TTL_INDEX',
+      }),
+    ]);
+  });
+
+  it('lists every brand affiliate index under migration-const', () => {
+    const file = 'apps/api/src/brand/brand-affiliate-index.migration.ts';
+    expect(
+      find(inventory.declarations, { source: 'migration-const' })
+        .filter((declaration) => declaration.ref.startsWith(`${file}#`))
+        .map(({ collection, name, key, unique, unstated, ref }) => ({
+          collection,
+          name,
+          key,
+          unique,
+          unstated,
+          ref,
+        })),
+    ).toEqual([
+      {
+        collection: 'affiliate_product_imports',
+        name: 'affiliate_product_import_brand_status_updated',
+        key: [
+          ['brand_id', 1],
+          ['status', 1],
+          ['updatedAt', -1],
+        ],
+        unique: false,
+        unstated: [],
+        ref: `${file}#REQUIRED_INDEXES[4]`,
+      },
+      {
+        collection: 'affiliate_product_imports',
+        name: 'affiliate_product_import_external_identity_unique',
+        key: [
+          ['brand_id', 1],
+          ['integration_id', 1],
+          ['external_product_id', 1],
+        ],
+        unique: true,
+        unstated: [],
+        ref: `${file}#REQUIRED_INDEXES[3]`,
+      },
+      {
+        collection: 'brand_routes',
+        name: 'brand_route_country_integration_unique',
+        key: [
+          ['brand_id', 1],
+          ['country', 1],
+          ['integration_id', 1],
+        ],
+        unique: true,
+        unstated: [],
+        ref: `${file}#REQUIRED_INDEXES[1]`,
+      },
+      {
+        collection: 'brand_routes',
+        name: 'brand_route_resolver_priority',
+        key: [
+          ['brand_id', 1],
+          ['country', 1],
+          ['enabled', 1],
+          ['priority', 1],
+          ['createdAt', 1],
+        ],
+        unique: false,
+        unstated: [],
+        ref: `${file}#REQUIRED_INDEXES[2]`,
+      },
+      {
+        collection: 'offers',
+        name: 'brand_country_lookup',
+        key: [
+          ['brand_id', 1],
+          ['countries', 1],
+        ],
+        unique: false,
+        unstated: [],
+        ref: `${file}#REQUIRED_INDEXES[0]`,
+      },
+    ]);
+    // AffiliateProductImportSchema declares the key of REQUIRED_INDEXES[4]
+    // under Mongo's default name, brand_id_1_status_1_updatedAt_-1, so the
+    // diff still reports that schema declaration as name-mismatch. Naming the
+    // schema index is a #3044 follow-up; nothing here pins the split.
+  });
+
+  it('lists the payout shadow indexes under migration-const and resolves the calls that build them', () => {
+    const constants =
+      'apps/api/src/withdraw/payout-shadow-histogram.indexes.ts';
+    const store =
+      'apps/api/src/withdraw/mongo-payout-shadow-histogram.store.ts';
+    expect(
+      find(inventory.declarations, {
+        collection: 'withdraw_payout_identifier_rejections',
+      }).map(({ name, key, source, expireAfterSeconds, unstated, ref }) => ({
+        name,
+        key,
+        source,
+        expireAfterSeconds,
+        unstated,
+        ref: ref.replace(/:\d+$/, ':<line>'),
+      })),
+    ).toEqual([
+      {
+        name: 'day_1_field_1_reason_1',
+        key: [
+          ['day', 1],
+          ['field', 1],
+          ['reason', 1],
+        ],
+        source: 'create-index-call',
+        expireAfterSeconds: null,
+        unstated: [],
+        ref: `${store}:<line>`,
+      },
+      {
+        name: 'day_1_field_1_reason_1',
+        key: [
+          ['day', 1],
+          ['field', 1],
+          ['reason', 1],
+        ],
+        source: 'migration-const',
+        expireAfterSeconds: null,
+        unstated: [
+          'unique',
+          'sparse',
+          'partialFilterExpression',
+          'expireAfterSeconds',
+          'collation',
+        ],
+        ref: `${constants}#PAYOUT_SHADOW_DAY_FIELD_REASON_INDEX`,
+      },
+      {
+        name: 'expiresAt_1',
+        key: [['expiresAt', 1]],
+        source: 'create-index-call',
+        expireAfterSeconds: 0,
+        unstated: [],
+        ref: `${store}:<line>`,
+      },
+      {
+        name: 'expiresAt_1',
+        key: [['expiresAt', 1]],
+        source: 'migration-const',
+        expireAfterSeconds: 0,
+        unstated: ['unique', 'sparse', 'partialFilterExpression', 'collation'],
+        ref: `${constants}#PAYOUT_SHADOW_TTL_INDEX`,
+      },
+    ]);
+    expect(
+      inventory.unresolvedSites.filter((site) => site.file === store),
+    ).toEqual([]);
+  });
+
+  // The index each unresolved runtime createIndex site builds, with the
+  // options that call passes. Every static declaration under the same name
+  // must carry the same definition, or the diff would report the live index
+  // as definition-mismatch.
+  const runtimeIndexes: readonly {
+    collection: string;
+    name: string;
+    key: Record<string, number>;
+    unique?: true;
+    sparse?: true;
+    partialFilterExpression?: Record<string, unknown>;
+    expireAfterSeconds?: number;
+  }[] = [
+    // involve.service.ts, ensureManualProviderIdentityIndex
+    {
+      collection: 'offers',
+      name: 'manual_offer_provider_identity_unique_v1',
+      key: MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
+      unique: true,
+      partialFilterExpression: MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
+    },
+    // involve.service.ts, ensureMintReservationRetentionIndex
+    {
+      collection: 'affiliate_mint_reservations',
+      name: 'affiliate_mint_reservation_safe_expiry_v3',
+      key: { expires_at: 1 },
+      expireAfterSeconds: 0,
+      partialFilterExpression: {
+        status: {
+          $in: [
+            'reserved',
+            'committed',
+            'pre_mint_failed',
+            'provider_rejected',
+          ],
+        },
+      },
+    },
+    // involve.service.ts, ensureStuckReservationSweepIndex
+    {
+      collection: 'affiliate_mint_reservations',
+      name: 'affiliate_mint_reservation_stuck_sweep_v1',
+      key: { status: 1, lease_expires_at: 1, ops_alerted_at: 1 },
+    },
+    // involve.service.ts, ensureDestinationIdentityIndex
+    {
+      collection: 'deeplinks',
+      name: 'affiliate_destination_identity_unique_v1',
+      key: {
+        source: 1,
+        user_id: 1,
+        offer_id: 1,
+        merchant_id: 1,
+        destination_hash: 1,
+      },
+      unique: true,
+      partialFilterExpression: {
+        destination_hash: { $type: 'string' },
+        source: { $type: 'string' },
+      },
+    },
+    // landing-rail-market-index.reporter.ts
+    {
+      collection: 'landingrailconfigs',
+      name: 'uniq_railid_market',
+      key: { railId: 1, market: 1 },
+      unique: true,
+    },
+    // specific-page-banner-market-index.reporter.ts
+    {
+      collection: 'specific_page_banners',
+      name: 'uniq_specific_page_banner_target_market',
+      key: { target: 1, market: 1 },
+      unique: true,
+      sparse: true,
+    },
+    // admin-notification-read-index.ts
+    {
+      collection: 'admin_notification_reads',
+      name: 'uniq_admin_notification_read_item_admin',
+      key: { item_key: 1, read_by_admin_id: 1 },
+      unique: true,
+    },
+    // conversion-provider-index.migration.ts (both calls)
+    {
+      collection: 'conversions',
+      name: 'uniq_conversion_provider_identity',
+      key: { source: 1, provider_account: 1, provider_conversion_id: 1 },
+      unique: true,
+      partialFilterExpression: {
+        provider_account: { $type: 'string' },
+        provider_conversion_id: { $type: 'string' },
+      },
+    },
+    {
+      collection: 'conversions',
+      name: 'conversion_id_1',
+      key: { conversion_id: 1 },
+    },
+  ];
+
+  it.each(
+    runtimeIndexes.map(
+      (index) => [index.collection, index.name, index] as const,
+    ),
+  )(
+    '%s.%s, built at an unresolved runtime site, has a static declaration with the same definition',
+    (collection, name, runtime) => {
+      const declared = find(inventory.declarations, { collection, name });
+      expect(declared.length).toBeGreaterThan(0);
+      for (const declaration of declared) {
+        expect({
+          key: declaration.key,
+          unique: declaration.unique,
+          sparse: declaration.sparse,
+          partialFilterExpression: declaration.partialFilterExpression,
+          expireAfterSeconds: declaration.expireAfterSeconds,
+        }).toEqual({
+          key: Object.entries(runtime.key),
+          unique: runtime.unique ?? false,
+          sparse: runtime.sparse ?? false,
+          partialFilterExpression: runtime.partialFilterExpression ?? null,
+          expireAfterSeconds: runtime.expireAfterSeconds ?? null,
+        });
+      }
+    },
+  );
+
+  it('finds every index the support inbox bootstrap builds declared by its schema', () => {
+    const tables = [
+      ['support_threads', SUPPORT_THREAD_INDEXES],
+      ['support_messages', SUPPORT_MESSAGE_INDEXES],
+    ] as const;
+    for (const [collection, specs] of tables) {
+      for (const spec of specs) {
+        const name = Object.entries(spec.keys)
+          .map(([field, direction]) => `${field}_${direction}`)
+          .join('_');
+        expect(
+          find(inventory.declarations, { collection, name, source: 'schema' }),
+        ).toEqual([
+          expect.objectContaining({ unique: spec.options?.unique === true }),
+        ]);
+      }
+    }
   });
 
   it('reports the sites it cannot resolve with a reason, never a guess', () => {

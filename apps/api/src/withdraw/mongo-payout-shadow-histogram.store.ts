@@ -8,6 +8,10 @@ import type {
 } from '@gogocash/contracts';
 
 import {
+  PAYOUT_SHADOW_DAY_FIELD_REASON_INDEX,
+  PAYOUT_SHADOW_TTL_INDEX,
+} from './payout-shadow-histogram.indexes';
+import {
   isPersistableShadowHit,
   PAYOUT_SHADOW_COLLECTION,
   PAYOUT_SHADOW_TTL_MS,
@@ -62,8 +66,16 @@ export class MongoPayoutShadowHistogramStore implements PayoutShadowHistogramSto
 
   async ensureIndexes(): Promise<void> {
     try {
-      await this.col().createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-      await this.col().createIndex({ day: 1, field: 1, reason: 1 });
+      // `.collection(<const>)` rather than col(), so the index diff (#3044)
+      // resolves these calls statically. It is the same collection.
+      const collection = this.connection.collection(PAYOUT_SHADOW_COLLECTION);
+      await collection.createIndex(
+        { ...PAYOUT_SHADOW_TTL_INDEX.key },
+        { expireAfterSeconds: PAYOUT_SHADOW_TTL_INDEX.expireAfterSeconds },
+      );
+      await collection.createIndex({
+        ...PAYOUT_SHADOW_DAY_FIELD_REASON_INDEX.key,
+      });
     } catch (error) {
       this.logger.warn(
         `payout-shadow TTL index skipped: ${
