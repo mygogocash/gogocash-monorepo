@@ -514,14 +514,55 @@ test("r2ConfigFromEnv names a missing or malformed variable and never echoes a v
   }
 });
 
+/** aws's whole environment, by name: PATH, the credentials, the endpoint and R2's settings. */
+const AWS_CHILD_KEYS = [
+  "AWS_ACCESS_KEY_ID",
+  "AWS_DEFAULT_REGION",
+  "AWS_EC2_METADATA_DISABLED",
+  "AWS_ENDPOINT_URL",
+  "AWS_MAX_ATTEMPTS",
+  "AWS_PAGER",
+  "AWS_REQUEST_CHECKSUM_CALCULATION",
+  "AWS_RESPONSE_CHECKSUM_VALIDATION",
+  "AWS_RETRY_MODE",
+  "AWS_SECRET_ACCESS_KEY",
+  "PATH",
+];
+
+/**
+ * The variables the runner's own process holds in production, set on this
+ * process for the duration of `body`: the Postgres URL, the dead-man URL,
+ * and an unrelated variable an inherited environment would also carry.
+ */
+async function withProcessSentinels(body: () => Promise<void>): Promise<void> {
+  const sentinels: Record<string, string> = {
+    COMPARE_PG_URL: "postgres://u:SENTINEL_PW@h/db?sslmode=verify-full",
+    COMPARE_DEADMAN_URL: "https://deadman.invalid/SENTINEL_TOKEN",
+    SENTINEL_INHERITED: "SENTINEL_INHERITED_VALUE",
+  };
+  const saved = Object.fromEntries(Object.keys(sentinels).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, sentinels);
+  try {
+    await body();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
 test("the aws-cli store lists and fetches with credentials and endpoint in the child's environment only", async () => {
   const root = mkdtempSync(join(scratch, "aws-"));
   const { bin, log } = fakeAws(root, JSON.stringify(["mongo/a-2026-10-02T170000Z.archive.gz", "mongo/b"]));
   const store = awsCliObjectStore(r2ConfigFromEnv(R2_ENV), { awsBin: bin });
-  assert.deepEqual(await store.list("mongo/a-2026-10-02T"), ["mongo/a-2026-10-02T170000Z.archive.gz", "mongo/b"]);
   const destination = join(root, "archive.gz");
-  await store.fetch("mongo/a-2026-10-02T170000Z.archive.gz", destination);
+  await withProcessSentinels(async () => {
+    assert.deepEqual(await store.list("mongo/a-2026-10-02T"), ["mongo/a-2026-10-02T170000Z.archive.gz", "mongo/b"]);
+    await store.fetch("mongo/a-2026-10-02T170000Z.archive.gz", destination);
+  });
   assert.equal(readFileSync(destination, "utf8"), "FETCHED");
+  assert.equal(process.env.COMPARE_PG_URL, undefined, "the sentinels are removed again");
 
   const [list, fetch] = logLines(log);
   assert.deepEqual(list!.args, [
@@ -555,11 +596,14 @@ test("the aws-cli store lists and fetches with credentials and endpoint in the c
     assert.equal(call.env.AWS_REQUEST_CHECKSUM_CALCULATION, "when_required");
     assert.equal(call.env.AWS_RESPONSE_CHECKSUM_VALIDATION, "when_required");
     assert.equal(call.env.AWS_EC2_METADATA_DISABLED, "true");
-    assert.deepEqual(
-      call.keys.filter((key) => key.startsWith("COMPARE_")),
-      [],
-      "no COMPARE_ variable reaches aws",
-    );
+    // macOS's CoreFoundation sets __CF_USER_TEXT_ENCODING inside the fake
+    // aws's own node process when it starts; it is not inherited (the
+    // SENTINEL_INHERITED variable above is not), and Linux never sets it.
+    const keys = call.keys.filter((key) => key !== "__CF_USER_TEXT_ENCODING").sort();
+    assert.deepEqual(keys, AWS_CHILD_KEYS, "aws's environment is exactly PATH and the AWS_* names");
+    assert.ok(!JSON.stringify(call).includes("SENTINEL_PW"), "the Postgres URL reached aws");
+    assert.ok(!JSON.stringify(call).includes("SENTINEL_TOKEN"), "the dead-man URL reached aws");
+    assert.ok(!JSON.stringify(call).includes("SENTINEL_INHERITED"), "this process's environment reached aws");
   }
 });
 
