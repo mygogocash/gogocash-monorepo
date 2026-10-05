@@ -827,9 +827,11 @@ test("a change at or before the T-60 barrier, with a key that is not an {_id} do
     documents: async () => new Map(),
   };
   for (const live of [early, badKey, badRename]) {
+    await conn.query("TRUNCATE raw.docs");
     await conn.query("TRUNCATE sync.checkpoint_history");
+    // A row of the database, before the T-60 barrier: the mirrored one.
     await assert.rejects(
-      verify(live, []),
+      verify(live, [row("app.users", user(1))]),
       (error) => error instanceof DeltaInputError && error.code === "change-invalid",
     );
   }
@@ -1063,6 +1065,73 @@ test("a scoped collection that is not a contracted, compared collection is refus
   assert.deepEqual(run.report.reasons, ["diff"]);
 });
 
+test("a database the mirror holds no row of is refused before any verdict-bearing read, scoped or not", async () => {
+  // A code contract matches its collection in any database (db: null), so a
+  // mistyped database still resolves the wave's collections; it then lists
+  // nothing on either side and would pass. Here user 4's insert is missing
+  // in Postgres.
+  const live = liveDouble(LIVE, CHANGES());
+  const session = recording(conn);
+  await seedRawDocs(conn, withoutKey(APPLIED, user(4)));
+  await seedCheckpoint(conn, clusterTimeOf(UNTIL.t, UNTIL.i));
+  const sources = {
+    live,
+    target: sqlTargetReader(session),
+    changed: sqlChangedRowsReader(session),
+  };
+  const base: DeltaOptions = {
+    since: SINCE,
+    until: UNTIL,
+    database: "app",
+    contractsDir: contractsOf("users"),
+    collections: ["users"],
+  };
+  const mistyped = ["ap", "App", "app2", "app-x"];
+  for (const database of mistyped) {
+    await assert.rejects(
+      runDeltaVerify(sources, { ...base, database }),
+      (error) =>
+        error instanceof DeltaInputError &&
+        error.code === "database-unknown" &&
+        error.message === "database-unknown",
+      database,
+    );
+  }
+  // One probe per run, before the checkpoint, the counts or the live side.
+  assert.equal(session.calls.length, mistyped.length);
+  assert.ok(
+    session.calls.every(
+      (call) => /\bFROM raw\.docs\b/.test(call.text) && /\bEXISTS\b/.test(call.text),
+    ),
+  );
+  assert.deepEqual(live.reads, []);
+  // Named right, the same stores fail.
+  const run = await runDeltaVerify(sources, base);
+  assert.deepEqual(run.report.reasons, ["diff"]);
+
+  // Unscoped, a mistyped database fails on the bridge's rows after the
+  // barrier (extra-in-target). With none, it would pass while the live side,
+  // read for the wrong database, hides the writes the bridge never applied.
+  await conn.query("TRUNCATE raw.docs");
+  await seedRawDocs(conn, [row("app.users", user(1)), row("app.users", user(2))]);
+  const whole = { since: SINCE, until: UNTIL, contractsDir: EMPTY };
+  await assert.rejects(
+    runDeltaVerify(sources, { ...whole, database: "ap" }),
+    (error) => error instanceof DeltaInputError && error.code === "database-unknown",
+  );
+  // No live read either: these two are the scoped run's.
+  assert.deepEqual(live.reads, [SINCE, UNTIL]);
+  const stalled = await runDeltaVerify(sources, { ...whole, database: "app" });
+  assert.deepEqual(stalled.report.reasons, ["diff"]);
+  assert.deepEqual(
+    stalled.diffs.map((d) => [d.ns, d.kind]),
+    [
+      ["app.users", "missing-in-target"],
+      ["app.users", "missing-in-target"],
+    ],
+  );
+});
+
 test("a Route A scope still fails a drop or rename anywhere in the database, and ignores another database", async () => {
   const run = await verify(
     liveDouble(SERVING_LIVE, [
@@ -1199,6 +1268,34 @@ test("checkpointAt reads the newest group's cluster time, and null with no group
   await seedCheckpoint(conn, clusterTimeOf(50, 1));
   await seedCheckpoint(conn, clusterTimeOf(40, 1));
   assert.equal(await reader.checkpointAt(), clusterTimeOf(40, 1));
+});
+
+test("databaseHasRows finds a raw.docs row of the database alone, by its 'db.' prefix in byte order, whenever written", async () => {
+  // Names that share a prefix with app, differ only in case, or sort right
+  // next to "app." in byte order; and a delete logged in app, which is no
+  // raw.docs row.
+  await seedRawDocs(conn, [
+    row("app-x.users", user(1)),
+    row("app2.users", user(2)),
+    row("App.users", user(3), 4900),
+    row("apq.users", user(4)),
+    row("a.pp", user(5)),
+  ]);
+  await seedDeletes(conn, [deleted("app.users", user(6), 2000)]);
+  const session = recording(conn);
+  const reader = sqlChangedRowsReader(session);
+  for (const database of ["app", "ap", "App2", "pp"]) {
+    assert.equal(await reader.databaseHasRows(database), false, database);
+  }
+  for (const database of ["app-x", "app2", "App", "apq", "a"]) {
+    assert.equal(await reader.databaseHasRows(database), true, database);
+  }
+  // A row of app written before the T-60 barrier is enough.
+  await seedRawDocs(conn, [row("app.users", user(7), 10)]);
+  assert.equal(await reader.databaseHasRows("app"), true);
+  // One statement per call, the database its only parameter.
+  assert.equal(session.calls.length, 10);
+  assert.ok(session.calls.every((call) => call.params.length === 1));
 });
 
 test("sqlChangedRowsReader refuses a batch size that is not a positive integer", () => {

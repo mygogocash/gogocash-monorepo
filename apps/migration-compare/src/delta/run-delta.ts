@@ -50,6 +50,15 @@
 // database still fails: its keys cannot be listed, and a rename's two ends
 // can sit on either side of the scope.
 //
+// The database must be the one the bridge mirrors. A code contract matches
+// its collection in any database (db: null), so a mistyped database passes
+// the collection check. The live side is then read for a database with no
+// changes, and the target side lists nothing (scoped), or only rows of
+// another database (unscoped; none when the bridge applied nothing in the
+// window), so a loss can pass. Before any verdict-bearing read, raw.docs
+// must hold a row of `database`, written at any time, or the run is refused
+// (database-unknown), scoped or not.
+//
 // Postgres is read on one read-only session; the reading role needs SELECT
 // on raw.docs, sync.delete_log and sync.checkpoint_history.
 //
@@ -297,6 +306,8 @@ export type DeltaInputErrorCode =
   | "collections-invalid"
   /** A scoped collection that is not a contracted, compared one (mistyped, raw-only or excluded). */
   | "collection-unknown"
+  /** A database raw.docs holds no row of: not the one the bridge mirrors. */
+  | "database-unknown"
   | "batch-size-invalid"
   | "diff-cap-invalid"
   | "dispose-not-bytes"
@@ -566,7 +577,12 @@ export async function runDeltaVerify(
     entry[side] = true;
   };
 
-  // 1. Lag 0, and no row past the in-window barrier: read before anything else.
+  // 0. The mirrored database: one raw.docs row of it, before any other read.
+  if (!(await changed.databaseHasRows(database))) {
+    throw new DeltaInputError("database-unknown");
+  }
+
+  // 1. Lag 0, and no row past the in-window barrier.
   const checkpoint = await changed.checkpointAt();
   const rowsAfterUntilStart = await rowsAfter(untilKey);
 
