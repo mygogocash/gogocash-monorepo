@@ -28,6 +28,8 @@ any new gate evidence by hand before it lands here.
 
 ## Runbooks
 
+[g0a-fingerprint.md](./g0a-fingerprint.md): G0-a, the value-free `usermycashbacks` fingerprint, a dispatch-only step of the restore drill (#3038), and how the founder dispatches it over historical archives, compares the runs and records the frozen verdict.
+
 [g0b-auth-census.md](./g0b-auth-census.md): gate G0-b, the 7-day census of which principals authenticate to production MongoDB and from which appName. `scripts/migration/mongo-auth-census.mjs` reduces Railway log lines to value-free `(user, appName)` pairs as they stream through it; raw lines are never saved.
 
 [g6-identities.md](./g6-identities.md): gate G6 (#3015), one least-privilege MongoDB identity per consumer. `scripts/migration/g6-roles.mjs` generates idempotent role definitions from the writer map (never a credential), `mongo-auth-census.mjs --grants` reduces `usersInfo`/`rolesInfo` to names and privileges, and `g6-negative-probe.mjs` proves a principal gets code 13 for every write outside its role. `npm run test:g6-rs0` proves all three on an auth-enabled throwaway mongod; every step against preview or production is the founder's.
