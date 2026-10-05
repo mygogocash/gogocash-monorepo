@@ -68,7 +68,7 @@ FROM mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a9
 # install until the pin is bumped by PR: it never floats. gpg is needed only
 # to read the key's fingerprint; the apt-mark lines remove it and anything
 # else this step added that psql does not need.
-ARG PSQL_VERSION=17.11-1.pgdg24.04+1
+ARG PSQL_VERSION=17.11-1.pgdg24.04+2
 # The PGDG archive signing key (key id ACCC4CF8), as published at
 # https://www.postgresql.org/download/linux/ubuntu/.
 ARG PGDG_SIGNER_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
