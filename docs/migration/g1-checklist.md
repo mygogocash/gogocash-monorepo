@@ -214,32 +214,35 @@ of recipient or a materially longer retention period) takes effect.
 
 ## 10. Ledger entry
 
-A dedicated G1 ledger template (`ledger/templates/g1-processor-transfer-update.md`)
-is the next ledger follow-up. #3146 created `templates/` with the G7 entry.
-The G1 file lives under `docs/migration/ledger/**`, so it needs a founder
-merge. Until that template exists:
+Ledger `g1-processor-transfer-update`. The template is
+[`templates/g1-processor-transfer-update.md`](./ledger/templates/g1-processor-transfer-update.md).
+No signed entry exists until counsel steps 1 to 9 are done and the founder
+signs the preview and production entries. The file lives under
+`docs/migration/ledger/**`, so a ledger change needs a founder merge.
 
-- [ ] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) with
-      `step_id: g1-processor-transfer-update`, the id
-      `scripts/migration/d4-exit-status.mjs` reads (`STEP_IDS.g1`),
-      `plan_digest: none`, `run_id: dashboard`, `pre_counts: none`, and in
-      `post_counts` the dispatch counts or `none` when a memo applies.
+- [ ] Copy the template. Its `step_id` is `g1-processor-transfer-update`, the
+      id `scripts/migration/d4-exit-status.mjs` reads (`STEP_IDS.g1`). Keep
+      `plan_digest: none`, `run_id: dashboard` and `pre_counts: none`. In
+      `post_counts`, write the dispatch counts or `none` when a memo applies.
+      Fill `environment` on each entry; the template leaves the placeholder.
 - [ ] Write one entry per environment the exit tracker checks: `preview`
       (the D4-P exit reads it) and `production` (printed as `info`), with the
       same evidence ([D4 runbook](./d4-production-runbook.md)). Name them
       `entries/<date>-g1-processor-transfer-update-preview.md` and
       `-production.md`.
 - [ ] `result: PASS` only when steps 1 to 9 are done and the effective date has
-      passed. The body names the DPA counterparty, the revision's version,
-      effective date and content digest, the Depot runner region, each bucket's
-      role and region, the sub-processor channels, the ops-alert check and the
-      §20 outcome. It cites the evidence key and SHA-256 of every filed
-      document. No hostname, bucket name, account id, credential or person.
+      passed. Fill the template's evidence fields: the DPA counterparty, the
+      revision's version, effective date and content digest, the Depot runner
+      region, each bucket's role and region, the sub-processor channels, the
+      ops-alert check and the §20 outcome, plus the evidence key and SHA-256
+      of every filed document. No hostname, bucket name, account id,
+      credential or person.
 - [ ] Sign each entry as the [ledger README](./ledger/README.md) describes.
 
 ## Out of scope
 
-- The G1 ledger template and its checker rules (unblocked by #3146).
+- Checker rules that judge a filled G1 entry's evidence-field shapes. The
+  template to copy is section 10.
 - Shipping the new notice inside the app and moving its baseline pin
   (`apps/api/src/legal-documents/legal-baseline-hashes.ts`), and adding the
   new vendors to `data-processor-registry.ts` once code reaches them: agent
