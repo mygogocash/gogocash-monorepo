@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
-import { afterAll, describe, expect, it } from "vitest";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { ContractIndex } from "../src/contract.ts";
 import { emitContract } from "../src/ddl/emit.ts";
@@ -14,7 +15,11 @@ import { contract, index, OBJECT_ID, path, rawOnly } from "./fixtures.ts";
 // construct from the code base, and every emitted statement is applied to
 // PGlite (PostgreSQL 17), so "the SQL is valid" is proven, not assumed.
 
-const db = new PGlite();
+// pg_trgm backs the text index (§4); PGlite ships it as a contrib extension.
+const db = new PGlite({ extensions: { pg_trgm } });
+beforeAll(async () => {
+  await db.exec(`CREATE EXTENSION IF NOT EXISTS "pg_trgm";`);
+});
 afterAll(async () => {
   await db.close();
 });
@@ -191,7 +196,7 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     );
   });
 
-  it("defers $type on a Mixed path instead of reading it as IS NOT NULL", async () => {
+  it("reads $type on a Mixed path from its derived jsonb, never as IS NOT NULL", async () => {
     const { sql, deferred } = emitContract(
       contract(
         "withdrawmethods",
@@ -204,10 +209,67 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       ),
       { schema: "f_type" },
     );
-    expect(sql).not.toContain("CREATE INDEX");
-    expect(deferred).toContain(
-      "[type-on-mixed] index status_1: $type on a mixed path, needs review",
+    expect(deferred.filter((line) => line.startsWith("[type-on-mixed]"))).toEqual([]);
+    expect(sql).toContain(
+      `CREATE INDEX "withdrawmethods__status_1" ON "f_type"."withdrawmethods" ("status") WHERE ("user_id_state" IN ('empty', 'value') AND ("user_id" IS NULL OR (jsonb_typeof("user_id") = 'object' AND "user_id" ?| ARRAY['$oid']) OR (jsonb_typeof("user_id") = 'array' AND "user_id" @? 'strict $[*] ? (exists(@."$oid"))')));`,
     );
+    await apply("f_type", sql);
+    // Which documents the predicate selects, as Mongo's filter would: an
+    // ObjectId or an array holding one; a value held in bytes (jsonb NULL
+    // beside a set state) is selected because the cells cannot tell.
+    const rows: [string, string | null, string][] = [
+      ["oid", `{"$oid":"6d6b00000000000000000001"}`, "value"],
+      ["oid-in-array", `["x",{"$oid":"6d6b00000000000000000002"}]`, "value"],
+      ["string", `"6d6b00000000000000000003"`, "value"],
+      ["array-of-strings", `["x"]`, "value"],
+      ["nested-array", `[[{"$oid":"6d6b00000000000000000004"}]]`, "value"],
+      ["subdocument", `{"k":{"$oid":"6d6b00000000000000000005"}}`, "value"],
+      ["empty-array", "[]", "empty"],
+      ["bytes", null, "value"],
+      ["null", null, "null"],
+      ["missing", null, "missing"],
+    ];
+    for (const [n, [, jsonb, state]] of rows.entries()) {
+      await db.query(
+        `INSERT INTO "f_type"."withdrawmethods" (id, user_id, user_id_state) VALUES ($1, $2::jsonb, $3)`,
+        [n.toString(16).padStart(24, "0"), jsonb, state],
+      );
+    }
+    const where = / WHERE (.+);$/m.exec(sql)![1]!;
+    const { rows: selected } = await db.query<{ id: string }>(
+      `SELECT id FROM "f_type"."withdrawmethods" WHERE ${where} ORDER BY id`,
+    );
+    expect(selected.map(({ id }) => rows[parseInt(id, 16)]![0])).toEqual([
+      "oid",
+      "oid-in-array",
+      "bytes",
+    ]);
+
+    const mixed = {
+      column: `"m"`,
+      presenceName: "m",
+      typeTag: null,
+      kind: "structured" as const,
+      state: `"m_state"`,
+      jsonb: `"m"`,
+    };
+    const translate = (spec: unknown) =>
+      translatePartialFilter({ m: { $type: spec } }, () => mixed);
+    expect(translate("number")).toContain(
+      `"m" ?| ARRAY['$numberInt', '$numberLong', '$numberDouble', '$numberDecimal']`,
+    );
+    expect(translate(["string", "bool"])).toContain(
+      `(jsonb_typeof("m") = 'string') OR (jsonb_typeof("m") = 'boolean')`,
+    );
+    // Aliases canonical EJSON does not tell apart, or no derived jsonb (an
+    // array kept in a child table), stay deferred.
+    for (const alias of ["null", "object", "array", "binData", "missing"]) {
+      expect(() => translate(alias)).toThrow(UnsupportedFilterError);
+    }
+    const { jsonb: _jsonb, ...noJsonb } = mixed;
+    expect(() =>
+      translatePartialFilter({ m: { $type: "objectId" } }, () => noJsonb),
+    ).toThrow(/no derived jsonb/);
 
     const scalar = (field: string) => ({
       column: `"${field}"`,
@@ -225,7 +287,6 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     expect(translatePartialFilter({ name: { $type: "string" } }, scalar)).toBe(
       `"name" IS NOT NULL`,
     );
-    await apply("f_type", sql);
   });
 
   it("tests presence on Mixed, object and array columns through <f>_state", async () => {
@@ -344,8 +405,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     await apply("f_collation", sql);
   });
 
-  it("gives nested, multikey, text and geo index keys their own reason codes", () => {
-    const { deferred } = emitContract(
+  it("still gives multikey, geo and unmappable nested and text keys their own reason codes", () => {
+    const { deferred, extensions } = emitContract(
       contract(
         "policy_media_write_commands",
         [
@@ -356,14 +417,26 @@ describe("draft DDL fixes (census #3044 [2])", () => {
           path(["planned_assets", "*", "asset", "object_key"], ["string"]),
           path(["profile"], ["object"]),
           path(["profile", "city"], ["string"]),
+          path(["profile", "tags"], ["array"]),
+          path(["profile", "tags", "*"], ["string"]),
+          path(["profile", "links"], ["mixed"]),
           path(["shopName"], ["string"]),
+          path(["code"], ["string", "int"]),
         ],
         [
           index("planned_assets.asset.object_key_1", [
             ["planned_assets.asset.object_key", 1],
           ]),
-          index("profile.city_1", [["profile.city", 1]]),
-          index("shopName_text", [["shopName", "text"]]),
+          index("profile.tags_1", [["profile.tags", 1]]),
+          index("profile.0.city_1", [["profile.0.city", 1]]),
+          index("shopName.first_1", [["shopName.first", 1]]),
+          index("profile.city_sparse", [["profile.city", 1]], { sparse: true }),
+          index("shopName_text_status", [
+            ["shopName", "text"],
+            ["code", 1],
+          ]),
+          index("code_text", [["code", "text"]]),
+          index("profile.city_text", [["profile.city", "text"]]),
           index("loc_2dsphere", [["loc", "2dsphere"]]),
         ],
       ),
@@ -372,11 +445,131 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     expect(deferred).toEqual(
       expect.arrayContaining([
         "[multikey] index planned_assets.asset.object_key_1: an array path is multikey in Mongo, mapped in #3026",
-        "[nested-key] index profile.city_1: nested key, mapped in #3026",
-        "[text-index] index shopName_text: text index, maps to tsvector/pg_trgm in #3026 (§4)",
+        "[multikey] index profile.tags_1: an array path is multikey in Mongo, mapped in #3026",
+        "[nested-key] index profile.0.city_1: a positional or empty path segment, needs review",
+        "[nested-key] index shopName.first_1: the path's root is not a subdocument or Mixed field, needs review",
+        "[nested-key] index profile.city_sparse: a sparse index over a nested key, needs review",
+        "[text-index] index shopName_text_status: a text index with other keys, needs review (§4)",
+        "[text-index] index code_text: a text key on a field that is not a single-typed string, needs review (§4)",
+        "[text-index] index profile.city_text: a text key on a field that is not a single-typed string, needs review (§4)",
         "[geo-or-hashed] index loc_2dsphere: 2dsphere key, mapped in #3026",
       ]),
     );
+    expect(extensions).toEqual([]);
+  });
+
+  it("maps a nested key under a subdocument or Mixed field to an expression on its derived jsonb", async () => {
+    const emitted = emitContract(
+      contract(
+        "admin_activity_events",
+        [
+          OBJECT_ID,
+          path(["metadata"], ["mixed"]),
+          path(["occurred_at"], ["date"]),
+          path(["asset"], ["object"]),
+          path(["asset", "object_key"], ["string"]),
+          path(["cleanup_key"], ["string"]),
+        ],
+        [
+          index("metadata.subject_ids_1_occurred_at_-1", [
+            ["metadata.subject_ids", 1],
+            ["occurred_at", -1],
+          ]),
+          index("metadata.a.b'c_1", [["metadata.a.b'c", 1]]),
+          index("cleanup_key_1_asset.object_key_1", [
+            ["cleanup_key", 1],
+            ["asset.object_key", 1],
+          ]),
+        ],
+      ),
+      { schema: "f_nested_jsonb" },
+    );
+    expect(emitted.sql).toContain(
+      `CREATE INDEX "admin_activity_events__metadata.subject_ids_1_occurred_at_-1" ON "f_nested_jsonb"."admin_activity_events" (("metadata" -> 'subject_ids'), "occurred_at" DESC);`,
+    );
+    expect(emitted.sql).toContain(
+      `ON "f_nested_jsonb"."admin_activity_events" (("metadata" -> 'a' -> 'b''c'));`,
+    );
+    expect(emitted.sql).toContain(
+      `ON "f_nested_jsonb"."admin_activity_events" ("cleanup_key", ("asset" -> 'object_key'));`,
+    );
+    // The derived jsonb is wide, so the census must bound each key.
+    expect(emitted.deferred).toEqual(
+      expect.arrayContaining([
+        "[key-width] index metadata.subject_ids_1_occurred_at_-1: key width unverified; the census must show max indexed bytes < 2704 (§4.1)",
+        "[key-width] index cleanup_key_1_asset.object_key_1: key width unverified; the census must show max indexed bytes < 2704 (§4.1)",
+      ]),
+    );
+    expect(emitted.deferred.filter((line) => line.startsWith("[nested-key]"))).toEqual([]);
+    expect(emitted.keyIndexes).toBe("");
+    await apply("f_nested_jsonb", emitted.sql);
+  });
+
+  it("keys a unique over a nested path on the class key of the path in <f>_ejson", async () => {
+    const emitted = emitContract(
+      contract(
+        "quest_media_cleanup",
+        [
+          OBJECT_ID,
+          path(["asset"], ["object"]),
+          path(["asset", "object_key"], ["string"]),
+          path(["cleanup_key"], ["string"]),
+        ],
+        [
+          index(
+            "cleanup_key_1_asset_object_key_1",
+            [
+              ["cleanup_key", 1],
+              ["asset.object_key", 1],
+            ],
+            { unique: true, source: "live" },
+          ),
+          index("code_unique", [["asset.object_key", 1]], { unique: true }),
+        ],
+      ),
+      { schema: "f_nested_unique" },
+    );
+    expect(emitted.keyIndexes).toBe(
+      `CREATE UNIQUE INDEX "quest_media_cleanup__cleanup_key_1_asset_object_key_1" ON "f_nested_unique"."quest_media_cleanup" ("cleanup_key", "f_nested_unique"."mongo_key"("asset_ejson", "asset_state", 'object_key', false)) NULLS NOT DISTINCT;\n`,
+    );
+    expect(emitted.keyFunctions).toEqual(["path"]);
+    // A code-declared unique is still not enforced while Mongo owns the table.
+    expect(emitted.uniqueNotLive).toEqual(["code_unique"]);
+    await apply(
+      "f_nested_unique",
+      ...keyFunctions("f_nested_unique", emitted.keyFunctions),
+      emitted.sql,
+      emitted.keyIndexes,
+    );
+  });
+
+  it("maps a text index on a string field to a pg_trgm GIN index and lists the extension", async () => {
+    const emitted = emitContract(
+      contract(
+        "involve_shops",
+        [OBJECT_ID, path(["shopName"], ["string"]), path(["status"], ["string"])],
+        [
+          index("shopName_text", [["shopName", "text"]]),
+          index("shopName_text_open", [["shopName", "text"]], {
+            partialFilterExpression: { status: "open" },
+          }),
+        ],
+      ),
+      { schema: "f_text" },
+    );
+    expect(emitted.sql).toContain(
+      `CREATE INDEX "involve_shops__shopName_text" ON "f_text"."involve_shops" USING gin ("shopName" gin_trgm_ops);`,
+    );
+    expect(emitted.sql).toContain(
+      `CREATE INDEX "involve_shops__shopName_text_open" ON "f_text"."involve_shops" USING gin ("shopName" gin_trgm_ops) WHERE "status" = 'open';`,
+    );
+    expect(emitted.extensions).toEqual(["pg_trgm"]);
+    expect(emitted.deferred.filter((line) => line.startsWith("[text-index]"))).toEqual([]);
+    await apply("f_text", emitted.sql);
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_catalog.pg_indexes WHERE schemaname = 'f_text' AND indexdef LIKE '%gin_trgm_ops%'`,
+    );
+    expect(rows[0]!.n).toBe(2);
   });
 
   it("emits identical duplicate indexes once and defers a name declared with two definitions", async () => {
@@ -558,8 +751,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     );
   });
 
-  it("copies a money leaf in a single-nested subdocument to a numeric column", async () => {
-    const { sql, deferred } = emitContract(
+  it("copies a money leaf in a single-nested subdocument to a derived numeric column; the subdocument's ejson stays authoritative", async () => {
+    const { sql, deferred, layout } = emitContract(
       contract("usermycashback_meta", [
         OBJECT_ID,
         path(["metadata"], ["object"]),
@@ -570,9 +763,18 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       { schema: "f_money_nested" },
     );
     expect(sql).toContain(`  "metadata__firstTimeBonusAmount" numeric,\n`);
-    expect(deferred).toContain(
-      `[money-subdocument] money metadata.firstTimeBonusAmount: copied to "metadata__firstTimeBonusAmount" numeric; which column is authoritative is decided in #3026`,
-    );
+    // #3026 decided it: metadata_ejson is authoritative until the flip and
+    // the copy is derived, so nothing is left out.
+    expect(deferred.filter((line) => line.startsWith("[money-"))).toEqual([]);
+    expect(layout.find((entry) => entry.mongoPath === "metadata")).toMatchObject({
+      fidelity: "metadata_ejson",
+      columns: [
+        "metadata_ejson",
+        "metadata",
+        "metadata_state",
+        "metadata__firstTimeBonusAmount",
+      ],
+    });
     await apply("f_money_nested", sql);
   });
 
@@ -695,8 +897,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     await apply("f_live", live.sql);
   });
 
-  it("defers the column type of a money path the schema types as Mixed", async () => {
-    const { sql, deferred } = emitContract(
+  it("gives a Mixed money leaf in a child table a derived numeric beside its ejson, and still defers a top-level one", async () => {
+    const { sql, deferred, layout } = emitContract(
       contract("rewardlists", [
         OBJECT_ID,
         path(["data"], ["array"]),
@@ -706,14 +908,25 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       ]),
       { schema: "f_money_mixed" },
     );
-    expect(deferred).toContain(
-      "[money-mixed] money data.*.reward: the schema types it Mixed, so its numeric column is decided in #3026",
-    );
+    // The ejson keeps the value (authoritative until the flip); the numeric
+    // is derived from a number, never typed as json (plan §4).
+    expect(sql).toContain(`  "reward_ejson" json,\n  "reward" numeric,\n`);
+    expect(deferred.filter((line) => line.includes("data.*.reward"))).toEqual([]);
+    expect(layout.find((entry) => entry.mongoPath === "data.*.reward")).toEqual({
+      table: "rewardlists__data",
+      mongoPath: "data.*.reward",
+      presenceName: "reward",
+      column: "reward_ejson",
+      kind: "structured",
+      typeTag: null,
+      state: null,
+      fidelity: "reward_ejson",
+      columns: ["reward_ejson", "reward"],
+    });
+    // No committed contract has a top-level Mixed money field: it stays deferred.
     expect(deferred).toContain(
       "[money-mixed] money bonus: the schema types it Mixed, so its numeric column is decided in #3026",
     );
-    expect(sql).toContain(`  "reward_ejson" json,\n`);
-    expect(sql).not.toMatch(/"reward" (numeric|jsonb)/);
     await apply("f_money_mixed", sql);
   });
 

@@ -36,9 +36,10 @@
 // A money path whose value the model gives no numeric cell (a structured
 // field with no money copy, kept in its ejson) has no register row by
 // design: its census counts are reported as `untyped` and not compared, and a
-// register row on it fails as `register-only`. A path whose currency toPg
-// would read from anywhere but the census's sibling field fails closed as
-// `not-evaluated`; no committed contract has one.
+// register row on it fails as `register-only`. No committed contract has one
+// since #3026 gave the Mixed rewardlists data.*.reward a derived numeric. A
+// path whose currency toPg would read from anywhere but the census's sibling
+// field fails closed as `not-evaluated`; no committed contract has one.
 //
 // Failures, one per (namespace, path), with an entry per difference:
 // `<class>` on an exact path, `<class>:unjudged-bound` and
@@ -114,10 +115,14 @@ interface MoneySection {
   readonly namespaces: readonly { readonly ns: string; readonly fields: readonly CensusField[] }[];
 }
 
-/** A money slot toPg registers: its rule, and whether it is a structured field's copy. */
+/** A money slot toPg registers: its rule, and whether it is a subdocument's copy. */
 export interface RegisteredMoney {
   readonly rule: MoneyRule;
-  /** A copy's currency is read from the root document (codec registerMoney). */
+  /**
+   * A subdocument's copy reads its currency from the root document (codec
+   * registerMoney); a Mixed money leaf's copy of its own value reads it
+   * beside the value, like a plain slot, so it is not one here.
+   */
   readonly copy: boolean;
 }
 
@@ -133,7 +138,9 @@ export function registeredMoney(model: TransformModel): Map<string, RegisteredMo
     for (const slot of slots) {
       const shape = slot.shape;
       if (shape.kind === "structured") {
-        for (const copy of shape.copies) out.set(copy.mongoPath, { rule: copy.rule, copy: true });
+        for (const copy of shape.copies) {
+          out.set(copy.mongoPath, { rule: copy.rule, copy: copy.below.length > 0 });
+        }
       } else if (shape.kind === "children") {
         visit(shape.child.slots);
       } else if (slot.money !== null) {

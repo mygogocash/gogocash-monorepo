@@ -91,6 +91,8 @@ CREATE INDEX "admin_activity_events__entity_type_1" ON "identity"."admin_activit
 
 CREATE INDEX "admin_activity_events__entity_type_1_entity_id_1_occurred_at_-1" ON "identity"."admin_activity_events" ("entity_type", "entity_id", "occurred_at" DESC);
 
+CREATE INDEX "admin_activity_events__metadata.subject_ids_1_occurred_at_-1" ON "identity"."admin_activity_events" (("metadata" -> 'subject_ids'), "occurred_at" DESC);
+
 CREATE INDEX "admin_activity_events__occurred_at_-1" ON "identity"."admin_activity_events" ("occurred_at" DESC);
 
 CREATE INDEX "admin_activity_events__occurred_at_1" ON "identity"."admin_activity_events" ("occurred_at");
@@ -567,6 +569,8 @@ CREATE TABLE "identity"."gogopass_billing_events" (
 CREATE INDEX "gogopass_billing_events__gogopass_billing_app_user" ON "identity"."gogopass_billing_events" ("app_user_id") WHERE "app_user_id" IS NOT NULL;
 
 CREATE INDEX "gogopass_billing_events__gogopass_billing_reconciliation" ON "identity"."gogopass_billing_events" ("event_type", "expires_at", id);
+
+CREATE INDEX "gogopass_billing_events__gogopass_billing_user_events" ON "identity"."gogopass_billing_events" ("user_id", "event_type", "observed_at") WHERE ("user_id_state" IN ('empty', 'value') AND ("user_id" IS NULL OR (jsonb_typeof("user_id") = 'object' AND "user_id" ?| ARRAY['$oid']) OR (jsonb_typeof("user_id") = 'array' AND "user_id" @? 'strict $[*] ? (exists(@."$oid"))')));
 
 CREATE FUNCTION "identity"."gogopass_billing_events__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN

@@ -20,8 +20,10 @@ store, and a lock connection ended by a failover is taken again in process
 ([Single writer](#single-writer)). The read-only `status` command reports the
 state and the lag and holds the runbook's lag-0 and empty-oplog waits, and
 `init --archive-meta -` takes the archive-meta line on stdin
-([Status and waits](#status-and-waits)). What is still out of scope is listed
-at the end of this page.
+([Status and waits](#status-and-waits)). The reverse mirror (#3016) runs as a
+service of its own from the same image, `reverse-init` and `reverse-run`, with
+its own credentials and dead-man ([Reverse mirror service](#reverse-mirror-service)).
+What is still out of scope is listed at the end of this page.
 
 ## Usage
 
@@ -74,6 +76,31 @@ node bin/sync-bridge.ts status --wait-past 'Timestamp(<t>, <i>)' --timeout <seco
 unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_DEADMAN_URL
 ```
 
+The reverse mirror (#3016) is a separate service with its own variables; the
+forward ones are never read for it ([Reverse mirror service](#reverse-mirror-service)):
+
+```bash
+read -rs SYNC_BRIDGE_REVERSE_PG_URL && export SYNC_BRIDGE_REVERSE_PG_URL
+# Once, as the schema owner (the owner's URL in SYNC_BRIDGE_REVERSE_PG_URL for
+# this one command): the reverse schema, the write ledger and the stray table.
+node bin/sync-bridge.ts reverse-init
+
+# Then the service, as bridge_reverse on both sides.
+read -rs SYNC_BRIDGE_REVERSE_MONGO_URI && export SYNC_BRIDGE_REVERSE_MONGO_URI
+export SYNC_BRIDGE_ECHO_KEY_FILE=<absolute path of the echo key file, mode 0600>
+read -rs SYNC_BRIDGE_REVERSE_DEADMAN_URL && export SYNC_BRIDGE_REVERSE_DEADMAN_URL
+node bin/sync-bridge.ts reverse-run
+
+# After a reverse halt, once the cause is fixed (same variables): the first
+# run re-plans, checks and prints the plan and its plan_digest. On production
+# it stops there (exit 2) until the founder approves that plan_digest; then
+# rerun with it. Preview clears on the first run.
+node bin/sync-bridge.ts reverse-clear-halt --reason <code>[.<detail>] --operator <name> --environment <preview|production>
+node bin/sync-bridge.ts reverse-clear-halt --reason <code>[.<detail>] --operator <name> --environment production --confirm-plan-digest <plan_digest>
+
+unset SYNC_BRIDGE_REVERSE_MONGO_URI SYNC_BRIDGE_REVERSE_PG_URL SYNC_BRIDGE_ECHO_KEY_FILE SYNC_BRIDGE_REVERSE_DEADMAN_URL
+```
+
 | Command | What it does |
 | ------- | ------------ |
 | `init --archive-meta <path\|-> [--archive-key <key>]` | Reads the file, or stdin for `-` (a terminal on stdin is refused, `StdinIsATerminal`), and refuses it before connecting unless it is archive-meta/v1 with either both `oplog.first_ts` and `oplog.last_ts` (first ≤ last) or both null. With bounds, `first_ts` is the inclusive stream start and `last_ts` is T0, and a key is refused (`ARCHIVE_KEY_UNEXPECTED`). With both null, the key is required (see [the empty-oplog fallback](#the-empty-oplog-fallback)). Then applies the bridge's schema (`CREATE ... IF NOT EXISTS`, then the `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` control columns) only if one of its schemas, tables or columns is missing, and otherwise runs no DDL, so `bridge_rw` can init on the schema the owner created ([Least privilege](#least-privilege)). Then it refuses an already-initialised store, records the bounds and the start mode, and prints the mode, the start and T0, then the sha256 of the exact bytes it read (as `sha256sum` prints for a saved copy) for the ledger. The key and the file's content are never printed. |
@@ -81,6 +108,9 @@ unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_
 | `clear-halt --reason <code> --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` store to `STREAMING` once a read-only check and a rolled-back probe show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Never runs DDL, and never clears `RESEED_REQUIRED`. See [Clearing a halt](#clearing-a-halt). |
 | `bin/export-evidence.ts --environment <env> --out <dir>` | A separate, read-only command: writes the two evidence files of [Evidence exports](#evidence-exports). |
 | `status [--json] [--wait-lag-zero] [--wait-past <clusterTime>] [--timeout <seconds>]` | Read-only: prints the state, the halt code and kind, the writer epoch, the checkpoint's clusterTime and its age, the lag against Mongo's operationTime, the Route C stale mark, the last history seq and the stream-count totals, and waits for lag 0 or for a clusterTime to be passed. Never writes, takes the writer lock, pages or pings the dead-man. See [Status and waits](#status-and-waits). |
+| `reverse-init` | The reverse mirror's schema, run once by the schema owner: `sync.ownership`, `sync.mirror_outbox`, the TRUNCATE guard, `sync.mirror_consumer` with its state columns and row, `sync.mirror_writes` and `sync.stray_writes`, every statement idempotent. Installs no capture trigger, and never connects to Mongo. See [Reverse mirror service](#reverse-mirror-service). |
+| `reverse-run` | The reverse mirror: copies the PG-owned field groups the outbox names back to Mongo as `bridge_reverse`, until a halt or SIGTERM. Refuses a `HALTED` reverse mirror at start without a page. See [Reverse mirror service](#reverse-mirror-service). |
+| `reverse-clear-halt --reason <code>[.<detail>] --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` reverse mirror to `RUNNING` once a rolled-back re-plan of the kept batch and read-only Mongo checks show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Skips and deletes no outbox row. See [Clearing a reverse halt](#clearing-a-reverse-halt). |
 
 There is no start flag. Any argument beginning with `--start` (for example
 `--start now`) is refused with `START_NOW_REFUSED`: the bridge starts only from
@@ -91,7 +121,11 @@ its stored resume token or the archive-derived start (plan §7.3).
 | `SYNC_BRIDGE_MONGO_URI` | The MongoDB connection string, from the environment only. It must name the application database (`/<db>`); `admin`, `local` and `config` are refused, and so is a URI with no database, because the driver's default (`test`) is a real database name on preview. |
 | `SYNC_BRIDGE_PG_URL`    | The Postgres connection string, from the environment only: `postgres://` or `postgresql://`, one host, an explicit database, and `sslmode=verify-full` exactly once, written as is. Other query parameters are refused except `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, because node-postgres would let `host`, `port`, `user` or `database` in the query override the URL; each name must be written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused (`PG_TLS_VERIFY_DISABLED`) because it turns off certificate checks. A known connection pooler is refused (`PG_URL_POOLER`): port 6432 (PgBouncer, PlanetScale's local and dedicated bouncers), a host label ending in `-pooler` or equal to `pooler`, or a `*.hyperdrive.local` host, because the writer lock needs one server session; use the direct endpoint (port 5432 on PlanetScale). Any refusal exits 2 before any connection, value not echoed. These are the same rules as `COMPARE_PG_URL` in `apps/migration-compare` (`src/sql/pg-url.ts`), kept as a separate copy in `src/config.ts`. |
 | `SYNC_BRIDGE_PAGE_URL`  | Optional. The paging webhook: one JSON POST per alert, body exactly `{source, kind, code, ns, at}`. No paging vendor is named; choosing one is a Gate-1 item. Unset or blank, alerts are only printed to stderr. |
-| `SYNC_BRIDGE_DEADMAN_URL` | Optional. The dead-man check, the same provider as `BACKUP_DEADMAN_URL` and `OPS_HEARTBEAT_PING_URL` (plan §7.5). Unset or blank, nothing is pinged. |
+| `SYNC_BRIDGE_DEADMAN_URL` | Optional. The dead-man check, the same provider as `BACKUP_DEADMAN_URL` and `OPS_HEARTBEAT_PING_URL` (plan §7.5). Unset or blank, nothing is pinged. The reverse commands never read it. |
+| `SYNC_BRIDGE_REVERSE_MONGO_URI` | `reverse-run` and `reverse-clear-halt`: the Mongo connection string of `bridge_reverse`, under the same rules as `SYNC_BRIDGE_MONGO_URI` (an application database, the one every mirrored namespace is in). |
+| `SYNC_BRIDGE_REVERSE_PG_URL` | The reverse commands' Postgres connection string, under the same rules as `SYNC_BRIDGE_PG_URL`, a pooler included (`PG_URL_POOLER`): the reverse mirror reads its state and the outbox age outside its batches, which a pooler may serve from another backend or a cache. `bridge_reverse` for `reverse-run`; the schema owner for `reverse-init`. |
+| `SYNC_BRIDGE_ECHO_KEY_FILE` | `reverse-run` and `reverse-clear-halt` (whose re-plan hashes as the consumer does): the absolute path of the echo key file, the key of the keyed paths hash every write intent records (`src/reverse/echo/paths-hash.ts`). A regular file of mode 0600, opened without following a link, holding at least 64 hex characters (surrounding whitespace ignored). Unset is `ECHO_KEY_FILE_MISSING`, a relative path `ECHO_KEY_FILE_INVALID`, and a file that breaks a rule `echo-key-unreadable`, `echo-key-mode` or `echo-key-invalid`, each exit 2 before anything connects. Neither the key nor its path is ever printed. Where the file lives is founder item 3016-FD-KEYS. |
+| `SYNC_BRIDGE_REVERSE_DEADMAN_URL` | Optional, `reverse-run` only: the reverse mirror's own dead-man check. It must not be the forward check (`DEADMAN_URL_INVALID` when it equals `SYNC_BRIDGE_DEADMAN_URL` in the same environment): one check pinged by both services stays green on the forward pings while the reverse mirror stalls. Pages share `SYNC_BRIDGE_PAGE_URL`. |
 
 Both ops URLs are credentials: a token can sit in the userinfo, path or query.
 Each must be `https` (`PAGE_URL_NOT_HTTPS`, `DEADMAN_URL_NOT_HTTPS`) and a URL
@@ -609,10 +643,10 @@ printed to stderr and, when `SYNC_BRIDGE_PAGE_URL` is set, also posted there.
 | `reseed-required` | This run, or `clear-halt`, marked `RESEED_REQUIRED`.                                     |
 | `route-c-stale`   | Sent with every `reseed-required`: Route C readers are stale.                            |
 | `image-rebuilt`   | A committed group rebuilt a post-image in a namespace: at most once per namespace per hour, the stderr line counting the groups since the last page. Sent without waiting, so paging never adds to apply lag. |
-| `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code).                                   |
+| `halt-cleared`    | `clear-halt` cleared the halt (with the cleared code), or `reverse-clear-halt` a reverse halt (`reverse.<reason>`, with its namespace). |
 | `margin-low`      | `clear-halt`'s check, or `run`'s 5-minute window check, found the resume point under the 24 h margin (`RESUME_MARGIN_LOW`); from the 5-minute check also a resume point already outside a window (`RESUME_BEFORE_OPLOG`, `RESUME_TOO_OLD_FOR_IMAGES`), or, before the first commit, the archive start's own refusal (`START_BEFORE_OPLOG`, `START_MARGIN_TOO_SMALL`, `START_TOO_OLD_FOR_IMAGES`, `PREIMAGE_EXPIRY_OFF`). [Source checks](#source-checks-every-5-minutes). |
 | `images-missing`  | `run`'s 5-minute check found regular collections without `changeStreamPreAndPostImages` (`images-missing`, with the namespace when it is the only one). [Source checks](#source-checks-every-5-minutes). |
-| `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. Expect it every 5 minutes for the whole initial catch-up, and after a restart or redeploy that leaves a backlog over 15 s. It stops within about 5 minutes of the catch-up ending (the `lag:` line shows the stream 0 s behind), once the slow groups have left the window. |
+| `lag-high`        | The apply-lag p99 over the last 5 minutes is above 15 s (`apply-lag-p99-high`): at most once per 5 minutes, the stderr line giving the p99's bucket and how many groups took longer. Sent without waiting, like `image-rebuilt`. Expect it every 5 minutes for the whole initial catch-up, and after a restart or redeploy that leaves a backlog over 15 s. It stops within about 5 minutes of the catch-up ending (the `lag:` line shows the stream 0 s behind), once the slow groups have left the window. From `reverse-run`: the oldest outbox row is 5 minutes old or more (`reverse-lag-high`, plan §7.5), or 1 hour or more (`reverse-outbox-age-high` instead, §11.2), each at most once per 5 minutes ([Reverse mirror service](#reverse-mirror-service)). |
 
 A run that refuses an already `HALTED` or `RESEED_REQUIRED` store at start
 sends nothing: the run that marked it already paged.
@@ -643,7 +677,9 @@ healthy and caught up (plan §7.5, runbook section 8; `src/ops/lag.ts`):
 
 The other two plan §7.5 conditions are left to the services that measure
 them: the outbox lag (the oldest `mirror_outbox` row under 60 s) to the
-reverse mirror, #3016, and the derive lag to #3019.
+reverse mirror, whose `reverse-run` pings its own check only under it
+([Reverse mirror service](#reverse-mirror-service)), and the derive lag to
+#3019.
 
 **Lag metrics.** Each committed group adds its apply lag (commit time minus
 its maxClusterTime) to a rolling 5-minute histogram of fixed buckets, kept in
@@ -656,6 +692,143 @@ stream is behind operationTime, for example `lag: 412 groups committed in
 the last 5 min, apply lag p50 at most 250 ms and p99 at most 2 s; the stream
 is 0 s behind operationTime`. The histogram and the last page outlive a
 re-taken lock; the stream position does not. Durations and counts only.
+
+## Reverse mirror service
+
+The reverse mirror (#3016, plan §8.1, ADR-0002) copies the field groups
+Postgres owns back to Mongo, so a rollback stays lossless. Its parts are in
+`src/reverse/`; `src/reverse/service.ts` runs them as two commands of the
+same image, which `bin/sync-bridge.ts` dispatches before `main()`.
+
+- **A service of its own.** `reverse-run` runs beside the forward `run`, never
+  inside it: its own credentials (`bridge_reverse` on Mongo, the
+  `SYNC_BRIDGE_REVERSE_*` variables; the forward variables are never read for
+  it and vice versa), its own dead-man (`SYNC_BRIDGE_REVERSE_DEADMAN_URL`) and
+  its own halt (`sync.mirror_consumer`), so a reverse halt never stops the
+  forward bridge, nor a forward halt the reverse mirror. Its clients are named
+  `sync-bridge-reverse` (appName and `application_name`), with a pool of 3, so
+  a write intent always finds a connection beside the batch's.
+- **`reverse-init`** applies, in order and each idempotent, the reverse
+  schema (`applyReverseSchema`), the write ledger (`applyMirrorWritesSchema`)
+  and the stray-write table (`applyStrayWritesSchema`), then prints the state
+  row. Run it as the schema owner: `CREATE ... IF NOT EXISTS` fails with
+  42501 for a role without CREATE on `sync` even when the object exists. It
+  installs no capture trigger (`installEnqueueTriggers` is a Gate 2 step of
+  the flip) and never reads `SYNC_BRIDGE_REVERSE_MONGO_URI`.
+- **Start-up.** Before connecting, `reverse-run` reads the echo key file and
+  refuses a configured namespace outside the database
+  `SYNC_BRIDGE_REVERSE_MONGO_URI` names (`ns-outside-database`). It then
+  connects Mongo (a target that cannot be reached is a failed start, exit 4,
+  rather than a client the driver has closed, whose every write would fail
+  with `MongoTopologyClosedError` and halt as a rejection) and reads the state
+  row: `HALTED` stops it with exit 4, nothing mirrored and nothing paged (the
+  run that marked it paged); a missing reverse schema exits 5.
+- **The loop.** The consumer (`src/reverse/consumer.ts`) with the write
+  intents keyed by the echo key, and the runner (`src/reverse/runner.ts`)
+  with the pager and the dead-man: one REPEATABLE READ batch at a time,
+  transient failures retried for up to 60 s and then halted, rejections and
+  refusals halted at once, each halt marked and paged exactly once (`halt`,
+  `reverse.<code>[.<detail>]`; ADR-0002 "Rejections and the HALTED state").
+  Each write waits at most 30 s (`timeoutMS`), under the batch's 60 s idle
+  timeout. The mirrored namespaces come with the contracted reverse specs
+  (#3016 W3a); until then none is configured, and a queued outbox row halts as
+  `ns-unconfigured` rather than being skipped.
+- **The outbox checks.** After a successful batch, at most every 10 s, one
+  read-only statement reads the state row, the outbox's size and its oldest
+  row's age on Postgres's clock. The dead-man is pinged (at most once a
+  minute) only while the state is `RUNNING` and the outbox is empty or its
+  oldest row is under 60 s old (plan §7.5). An oldest row of 5 minutes or
+  more pages `lag-high` with `reverse-lag-high`, and of 1 hour or more with
+  `reverse-outbox-age-high` instead (§11.2), each at most once per 5 minutes
+  and without waiting for the page. Every 5 minutes stdout carries one line,
+  for example `reverse outbox: 0 outbox rows, the oldest none`. A failing or
+  waiting batch (another consumer holds the lock) checks and pings nothing, so
+  a stalled, halted or killed consumer goes silent and the dead-man pages.
+- **SIGTERM** (a Railway stop or redeploy) or SIGINT aborts the run between
+  batches: a batch in flight finishes or fails as usual, a sleep ends at once,
+  and the run exits 0. A kill mid-batch loses nothing: the batch rolls back
+  and its rows are mirrored again (at least once, every write idempotent).
+
+### Clearing a reverse halt
+
+`reverse-clear-halt` carries out the founder decision of 2026-10-04 (a
+production reverse clear needs the founder's plan digest and a ledger draft)
+and mirrors [Clearing a halt](#clearing-a-halt). In order:
+
+1. **Ledger draft check.** The draft it would print, from the planned values,
+   is checked against `validateEntry` (`scripts/check-migration-ledger.mjs`)
+   before anything connects, then the echo key file is read; a refusal exits
+   2.
+2. **State.** Exit 5 without the reverse schema. The row must be `HALTED`
+   with exactly `--reason`: the halt's code, or its code, a dot and its detail
+   (`mongo-write-failed.11000`), as `sync.mirror_consumer` stores it. A
+   `RUNNING` row or another reason is `halt-changed` (exit 2), the code V3's
+   compare-and-set uses for both.
+3. **The rolled-back re-plan.** In one REPEATABLE READ transaction that is
+   always rolled back, the row is set back to `RUNNING` (a compare-and-set on
+   the whole halt, its kind and time included: a halt that changed is
+   `halt-changed`) and the consumer itself plans the kept batch as the next
+   batch would: the ownership in that snapshot, each codec read, each
+   projection and each write's paths hash. The writes are only recorded and
+   the intents go nowhere, so the row, the outbox, `sync.mirror_writes` and
+   Mongo are left as they were. A planning refusal that is still there exits 4
+   with `cause-persists (reverse.<code>[.<detail>])`. An empty outbox is
+   `probe-no-rows` (exit 4) for a rejection or refusal halt, whose batch kept
+   its rows (an empty outbox means they were removed outside the bridge,
+   which plan §15 allows only with a ledger entry); a transient or unexpected
+   halt can come from an empty outbox and goes on (`no-rows`).
+4. **Read-only Mongo checks**, never a write (Mongo has no dry-run write):
+   - always `connectionStatus` with its privileges: Mongo that cannot be
+     reached exits 4 `cause-persists (<error class>)`, and a namespace the
+     planned writes need `insert`, `update` or `remove` on and the
+     authenticated user lacks exits 4 `cause-persists (write-privileges-missing)`
+     (with no authenticated user it says so and goes on);
+   - for a rejection, its own rule: 11000 looks for another document holding
+     the value a unique index needs for each planned image (the image read
+     from Mongo with the update applied; each index's own collation;
+     `_id` not counted), and exits 4 `cause-persists (unique-value-held)` when
+     one is outside the first `maxBatchSize` kept rows; 10334 and 17420 exit 4
+     `cause-persists (image-too-large)` for an image over 16 MiB; 13 is the
+     privilege check above (unchecked with no authenticated user). What reads cannot decide is printed as
+     `<check> unchecked` and makes the re-plan `planned-unchecked`: a partial
+     or non-ascending index, a null, an array or a partly absent compound key,
+     a holder that is itself a kept row (the batch may move it first),
+     `listIndexes` refused (`bridge_reverse` holds only `find`, `insert`,
+     `update` and `remove` in the G6 plan), a 121 (no read evaluates a
+     validator) and any other code.
+5. **The plan and its digest.** One stdout line names the environment, the
+   reason, the namespace, the halt kind and time, the re-plan's outcome (with
+   the kept rows and documents it planned, which are not in the digest, so
+   rows enqueued meanwhile do not change it) and the checks; the next prints
+   `plan_digest`: 16 hex of sha256 over those values (counts aside) and both
+   targets' fingerprints, as `clear-halt` digests its plan. On production a
+   run without `--confirm-plan-digest` stops here with exit 2
+   (`confirmation-required`); a confirmed digest that is not the live plan's
+   exits 2 (`plan-digest-mismatch`). Preview clears without one and checks it
+   when given.
+6. **The clear.** The draft with the row's values is checked again; then, in
+   one transaction, the row is locked, its kind and time compared with the
+   plan, and V3's `clearReverseHalt` compare-and-set runs on the code, the
+   detail and the namespace, recording `cleared_*` and the operator. Any
+   change is `halt-changed` (exit 2). It pages `halt-cleared`
+   (`reverse.<reason>`) and prints the ledger draft: step `reverse-clear-halt`,
+   the front matter of `docs/migration/ledger/TEMPLATE.md` plus `applied_at`
+   and the confirmed `plan_digest` (`none` without one), the founder's fields
+   as placeholders, and a body with the reason, namespace, kind and re-plan
+   outcome only. The next `reverse-run` mirrors the kept rows in order.
+
+Every halt kind takes this path. A lighter one for a `transient` halt, which
+ADR-0002 (Limits V3) leaves to the founder, is not built.
+
+### Reverse exit codes
+
+| Code | Meaning |
+| ---- | ------- |
+| 0    | `reverse-init` applied the schema; `reverse-run` stopped on SIGTERM or SIGINT; `reverse-clear-halt` cleared the halt. |
+| 2    | A configuration refusal (the codes above, among them `ECHO_KEY_FILE_MISSING`, `ECHO_KEY_FILE_INVALID` and the ops URL codes), a refused echo key file (`echo-key-unreadable`, `echo-key-mode`, `echo-key-invalid`), a namespace outside the URI's database (`ns-outside-database`) or a namespace spec the consumer refuses (its `ReverseSpecError` code). For `reverse-clear-halt` also `ledger-draft`, `halt-changed` (a `RUNNING` row, another reason, or a halt that changed during the check), `confirmation-required` and `plan-digest-mismatch`. Nothing was written; most are refused before connecting. |
+| 4    | A failed connect; a failed `reverse-init` statement (its SQLSTATE: 42501 for a role that is not the schema owner); a state row that cannot be read; or a `HALTED` reverse mirror: marked by this run (and paged once), found at start (no page), or marked by another consumer during the run (no page). For `reverse-clear-halt`, the cause persists (`cause-persists (...)` from the re-plan or a Mongo check, or `probe-no-rows`) and the mirror stays `HALTED` with nothing written. |
+| 5    | The reverse schema is not installed (no `sync.mirror_consumer`, 42P01; no state column, 42703; or no state row): run `reverse-init`. |
+| 1    | Only from `bin/sync-bridge.ts`, when the service itself throws: a bug. |
 
 ## Source checks every 5 minutes
 
@@ -1011,7 +1184,8 @@ in `ci.yml` and pre-push.
 ```bash
 # Unit: config guards, exit codes and fakes; the applier on in-process PGlite;
 # the single-writer suite through main() on PGlite with an in-memory lock table;
-# the least-privilege suite as a role holding only the grants fixture.
+# the least-privilege suite as a role holding only the grants fixture; the
+# reverse service on PGlite with the Mongo double, a real SIGTERM included.
 npm run test -w @gogocash/sync-bridge
 npm run typecheck -w @gogocash/sync-bridge
 
@@ -1023,7 +1197,11 @@ npm run typecheck -w @gogocash/sync-bridge
 # and window checks on a clock that moves a minute per batch) through main()
 # with the real ports and PGlite, status on a backlog (its lag, a timed-out
 # wait, and --wait-lag-zero and --wait-past returning only after the bridge
-# committed it), and the raw-BSON fidelity corpus (below).
+# committed it), the raw-BSON fidelity corpus (below), and reverse-run with
+# the production composition (a drain, an E11000 halt, a HALTED start, the
+# outbox-age gate and an unreachable mongod), and reverse-clear-halt's
+# read-only checks (a holder, a swap, an oversize image, collation, sparse
+# and partial indexes) through to a production clear and the drain.
 SYNC_BRIDGE_TEST_MONGOD=~/Developer/gogocash-worktrees/mongodb/mongodb-macos-aarch64--8.0.28/bin/mongod \
   SYNC_BRIDGE_REQUIRE_MONGO=1 npm run test:rs0 -w @gogocash/sync-bridge
 # or against a running replica set (the harness initiates it when asked), plus

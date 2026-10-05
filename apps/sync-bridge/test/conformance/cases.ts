@@ -390,9 +390,19 @@ export const CASES: readonly ConformanceCase[] = [
     id: "reverse.cdc-restart-at-t-rb",
     group: "reverse",
     plan: "a CDC restart at T_rb",
-    status: "pending",
-    reason:
-      "Forward apply honouring a flip back at T_rb is on main (#3239, ownership.rs0), and a forward resume from a stored token with no gap and no duplicate is covered (stream.rs0). The rollback planner that records T_rb and restarts forward CDC there (plan §8, rollback steps 3 and 8; the #3016 V6 planners) is not built.",
+    status: "covered",
+    scope:
+      "The rollback planner (#3016 V6c) records T_rb under the checkpoint row lock in the transaction that hands the group back to Mongo; on rs0, groups after T_rb rolled back before COMMIT (the applier halting on a hook, as a SIGKILL leaves them) and a restart from the stored checkpoint apply the post-T_rb write once and never the event at or before T_rb, and Mongo and Postgres end equal. The SIGKILL walk itself around a flip back at T_rb runs on postgres:17.",
+    tests: [
+      rs0(
+        "rollback",
+        "a CDC restart at T_rb: crashes before COMMIT of the first group after T_rb, then restarts from the stored checkpoint, apply only post-T_rb events and lose none",
+      ),
+      pg(
+        "applier-ownership",
+        "kill -9 at every stage of every group around a flip back at T_rb applies nothing at or before T_rb and loses nothing after it",
+      ),
+    ],
   },
   {
     id: "reverse.identity-null-with-money-in-flight",

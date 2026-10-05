@@ -364,8 +364,12 @@ test("the bake target builds the loader in no group and pushes nowhere", () => {
   for (const group of bake.matchAll(/^group "([^"]+)" \{\n([\s\S]*?)^\}/gm)) {
     assert.doesNotMatch(group[2], /"migration-loader"/, `the loader must not be in group ${group[1]}`);
   }
+  // The raw-zone spike's own target (#3019) carries the loader's name and
+  // path; apps/migration-loader/test/spike-raw-zone.test.ts pins that block.
+  const spike = /^target "migration-loader-spike" \{\n[\s\S]*?^\}/m.exec(bake);
   const code = bake
     .replace(block[0], "")
+    .replace(spike?.[0] ?? "", "")
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("#"))
     .join("\n");

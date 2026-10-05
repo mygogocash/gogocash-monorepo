@@ -3,13 +3,16 @@
 // money values: a usermycashbacks wallet whose balance holds NaN (canonical
 // and with a payload), both infinities, an int64 past 2^53, a 17-digit
 // double, 1e21, the smallest subnormal and doubles under a null and an
-// unknown currency, with a -0 money copy; and withdraws amounts under three
-// users. Each test plants one change in a clone and checks that I3 reports
-// it as its own value-free failure: a cell that differs from the archive
-// double only past float precision (which I2, comparing doubles, cannot see),
-// a non-canonical spelling, a NULL cell, a cleared or spurious -0 flag, a
-// changed non-finite cell, a lost or spurious register row, and sum drift
-// from a swapped currency, a changed user and an extra child row.
+// unknown currency, with a -0 money copy; withdraws amounts under three
+// users; and a rewardlist whose Mixed rewards (#3026) hold 0.125 at THB and
+// at USD, an int32 and a string. Each test plants one change in a clone and
+// checks that I3 reports it as its own value-free failure: a cell that
+// differs from the archive double only past float precision (which I2,
+// comparing doubles, cannot see), a non-canonical spelling, a NULL cell, a
+// cleared or spurious -0 flag, a changed non-finite cell, a lost or spurious
+// register row, sum drift from a swapped currency, a changed user and an
+// extra child row, and a changed or NULL derived money copy, which no sum
+// and no I2 comparison reads.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -19,6 +22,7 @@ import test from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
 
+import { archiveBytes, type ArchiveBlock } from "../../../packages/data-model/test/fixtures/archive-writer.ts";
 import { validateContract } from "../../../packages/db/src/validate-contract.ts";
 import { modelFor } from "../../../packages/data-model/src/transform/model.ts";
 import {
@@ -39,11 +43,11 @@ import { pglitePort } from "../src/ports/pglite.ts";
 import { verifyLoad, type VerifyReport } from "../src/verify.ts";
 import { moneyPlanOf, valueFailure } from "../src/verify-money.ts";
 import {
-  archiveOf,
   assertNoCanary,
   chunks,
   cleanDocs,
   EXPECT_DB,
+  namespaces,
   REPO_ROOT,
   rowsOf,
   withField,
@@ -59,7 +63,9 @@ const WALLET_302 = "65100000000000000000012e";
 const EDGE_WALLET = "6510000000000000000003e7";
 const WITHDRAW_201 = "6510000000000000000000c9";
 const USER_99 = "651000000000000000000063";
+const REWARDLIST = "65100000000000000000e002";
 const BALANCE = "gogocash.usermycashbacks";
+const REWARDS = "gogocash.rewardlists";
 
 /** A synthetic wallet whose balance holds the money edge values; nothing here is real data. */
 function edgeWallet(): FixtureDoc {
@@ -88,7 +94,29 @@ function edgeWallet(): FixtureDoc {
   };
 }
 
-/** The clean fixture with money amounts on three withdraws (three users) and the edge wallet. */
+/**
+ * A synthetic rewardlist: rewards.data[].reward is Mixed money, kept in
+ * reward_ejson with a derived numeric (#3026). 0.125 is not exact at THB's
+ * 2 places but is at USD's 6, so only the first is registered.
+ */
+function rewardList(): FixtureDoc {
+  return {
+    db: EXPECT_DB,
+    collection: "rewardlists",
+    raw: doc(
+      objectId("_id", Buffer.from(REWARDLIST, "hex")),
+      arr(
+        "data",
+        (i) => sub(i, int32("rank", 1), double("reward", 0.125), str("currency", "THB")),
+        (i) => sub(i, int32("rank", 2), double("reward", 0.125), str("currency", "USD")),
+        (i) => sub(i, int32("rank", 3), int32("reward", 5)),
+        (i) => sub(i, int32("rank", 4), str("reward", "7")),
+      ),
+    ),
+  };
+}
+
+/** The clean fixture with money amounts on three withdraws (three users), the edge wallet and the rewardlist. */
 function moneyDocs(): FixtureDoc[] {
   const amounts: Record<string, Uint8Array> = {
     [WITHDRAW_201]: double("amount_total", 12.34),
@@ -101,10 +129,37 @@ function moneyDocs(): FixtureDoc[] {
     const extra = typeof id === "string" ? amounts[id] : undefined;
     return extra === undefined ? item : { ...item, raw: withField(item.raw, extra) };
   });
-  return [...docs, edgeWallet()];
+  return [...docs, edgeWallet(), rewardList()];
 }
 
-const archive = archiveOf(moneyDocs());
+const ID_META = JSON.stringify({
+  options: {},
+  indexes: [{ v: { $numberInt: "2" }, key: { _id: { $numberInt: "1" } }, name: "_id_" }],
+});
+
+/** A mongodump archive of `docs` under the fixture's prelude plus rewardlists. */
+function archiveWithRewards(docs: readonly FixtureDoc[]): Uint8Array {
+  const prelude = [
+    ...namespaces(),
+    { db: EXPECT_DB, collection: "rewardlists", type: "collection", metadata: ID_META },
+  ];
+  const byNs = new Map<string, Uint8Array[]>();
+  for (const entry of docs) {
+    const key = `${entry.db}.${entry.collection}`;
+    byNs.set(key, [...(byNs.get(key) ?? []), entry.raw]);
+  }
+  const blocks: ArchiveBlock[] = [];
+  for (const { db, collection } of prelude) {
+    const body = byNs.get(`${db}.${collection}`);
+    if (body !== undefined) blocks.push({ db, collection, docs: body });
+  }
+  for (const { db, collection, type } of prelude) {
+    if (type !== "view") blocks.push({ db, collection, eof: true });
+  }
+  return archiveBytes({ serverVersion: "8.0.28", namespaces: prelude, blocks });
+}
+
+const archive = archiveWithRewards(moneyDocs());
 
 let base: PGlite;
 let loadReport: LoadReport;
@@ -142,10 +197,19 @@ function tableOf(ns: string, suffix: string): string {
 }
 
 const balance = () => tableOf(BALANCE, "usermycashbacks__balance");
+const wallets = () => tableOf(BALANCE, "usermycashbacks");
 const withdraws = () => tableOf("gogocash.withdraws", "withdraws");
+const rewardRows = () => tableOf(REWARDS, "rewardlists__data");
 
 /** Values that must never reach a report. */
-const VALUE_TEXTS = ["0.30000000000000004", "300000000000000044", "12.34", "1152921504606846976", "123456789.12345679"];
+const VALUE_TEXTS = [
+  "0.30000000000000004",
+  "300000000000000044",
+  "12.34",
+  "1152921504606846976",
+  "123456789.12345679",
+  "0.125",
+];
 
 async function verifyAfter(plant?: (db: PGlite) => Promise<void>): Promise<VerifyReport> {
   const db = (await base.clone()) as PGlite;
@@ -200,8 +264,9 @@ test("a clean load with the money edge values verifies I3 PASS, every value comp
   assert.equal(i3.failures, 0);
   assert.deepEqual(i3.sample, []);
   // The fixture's 3 balance values and 1 copy, the edge wallet's 10 balance
-  // values and 1 copy, and the 3 withdraws amounts.
-  assert.equal(i3.values, 18);
+  // values and 1 copy, the 3 withdraws amounts, and the rewardlist's 3
+  // numeric rewards (its string reward is I2's).
+  assert.equal(i3.values, 21);
   for (const id of ["I1", "I2", "I7"]) assert.equal(check(report, id).result, "PASS", id);
   assert.equal(report.result, "PASS");
 });
@@ -316,6 +381,45 @@ test("the register: a lost anomaly row is anomaly-missing, a spurious one anomal
   ]);
 });
 
+test("rewardlists data.*.reward, Mixed money: a changed derived numeric is a value failure and a NULL one not-in-numeric, which I2 and the sums cannot see", async () => {
+  const report = await verifyAfter(async (db) => {
+    await db.exec(
+      `UPDATE ${rewardRows()} SET reward = '0.13' WHERE ${row(REWARDLIST, 0)};
+       UPDATE ${rewardRows()} SET reward = NULL WHERE ${row(REWARDLIST, 2)};`,
+    );
+  });
+  // The ejson stays authoritative (#3026): toMongo, and so I2, read it.
+  assert.equal(check(report, "I2").result, "PASS");
+  assert.deepEqual(i3Entries(report), [
+    { ns: REWARDS, path: "data[0].reward", kind: "value" },
+    { ns: REWARDS, path: "data[2].reward", kind: "not-in-numeric" },
+  ]);
+  assert.equal(report.result, "FAIL");
+});
+
+test("rewardlists data.*.reward: the register row is read at the currency beside the reward", async () => {
+  const report = await verifyAfter(async (db) => {
+    await db.exec(
+      `DELETE FROM "sync"."money_conversion_anomalies" WHERE _id = '${REWARDLIST}' AND path = 'data.0.reward';
+       INSERT INTO "sync"."money_conversion_anomalies" (collection, _id, path, f8_bits, shortest_decimal)
+         VALUES ('rewardlists', '${REWARDLIST}', 'data.1.reward', 0, '0');`,
+    );
+  });
+  // 0.125 at THB has lost its row; at USD it is exact, so its row is extra.
+  assert.deepEqual(i3Entries(report), [
+    { ns: REWARDS, path: "data[0].reward", kind: "anomaly-missing" },
+    { ns: REWARDS, path: "sync.money_conversion_anomalies", kind: "anomaly-extra" },
+  ]);
+});
+
+test("usermycashbacks metadata.firstTimeBonusAmount: a changed derived copy is a value failure, which I2 and the sums cannot see", async () => {
+  const report = await verifyAfter(async (db) => {
+    await db.exec(`UPDATE ${wallets()} SET "metadata__firstTimeBonusAmount" = '1' WHERE id = '${EDGE_WALLET}'`);
+  });
+  assert.equal(check(report, "I2").result, "PASS");
+  assert.deepEqual(i3Entries(report), [{ ns: BALANCE, path: "metadata.firstTimeBonusAmount", kind: "value" }]);
+});
+
 test("the per-value rules on cells the fixture cannot reach: integer columns, specials and flags", () => {
   const place = { column: "c", negZero: "c_neg_zero" };
   const int = (integer: bigint) => ({ type: 0x12, bits: null, integer });
@@ -361,4 +465,12 @@ test("every committed code contract's money layout is one I3 can read", () => {
   assert.equal(moneyPlanOf(contract("usermycashbacks"))?.userSlot, null, "a wallet groups by its own document");
   assert.equal(moneyPlanOf(contract("withdraws"))?.userSlot?.name, "user_id");
   assert.equal(moneyPlanOf(contract("referralpayouts"))?.userSlot?.name, "referrer_id");
+  // A Mixed money leaf's derived numeric is a copy of the slot's own value,
+  // read at the currency beside it (#3026).
+  const rewards = moneyPlanOf(contract("rewardlists"));
+  const reward = rewards?.childrenByTable.get("rewardlists__data")?.byName.get("reward")?.[0];
+  assert.deepEqual(
+    reward && { column: reward.column, copy: reward.copy, below: reward.below, currency: reward.rule.currency },
+    { column: "reward", copy: true, below: [], currency: ["currency"] },
+  );
 });

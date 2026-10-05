@@ -16,17 +16,28 @@
  * URLs (SYNC_BRIDGE_PAGE_URL, SYNC_BRIDGE_DEADMAN_URL) are credentials too:
  * src/ops/from-env.ts checks them before anything connects, and they reach
  * only the global fetch.
+ *
+ * The reverse mirror's commands (`reverse-init`, `reverse-run`,
+ * `reverse-clear-halt`; #3016) are dispatched here too, before main(), to
+ * src/reverse/service.ts, with their own clients (bridge_reverse on Mongo,
+ * appName and application_name `sync-bridge-reverse`), their own dead-man
+ * (SYNC_BRIDGE_REVERSE_DEADMAN_URL) and the echo key read from
+ * SYNC_BRIDGE_ECHO_KEY_FILE. SIGTERM and SIGINT
+ * abort reverse-run between batches. The mirrored namespaces come with the
+ * contracted reverse specs (#3016 W3a); until then none is configured, and a
+ * queued outbox row halts as ns-unconfigured rather than being skipped.
  */
 import { readFile } from "node:fs/promises";
 
 import { MongoClient } from "mongodb";
 
 import { createTransformRegistry } from "../src/apply/transform-registry.ts";
-import type { BridgeConfig, StatusConfig } from "../src/config.ts";
+import { isReverseCommand, type BridgeConfig, type ReverseConfig, type StatusConfig } from "../src/config.ts";
 import { connectPorts } from "../src/connect.ts";
 import { EXIT, main } from "../src/main.ts";
 import { OpsConfigError } from "../src/ops/credential-url.ts";
 import { opsFromEnv, type Ops } from "../src/ops/from-env.ts";
+import { abortableSleep, connectReversePorts, readEchoKeyFile, runReverse, stopOnSignals } from "../src/reverse/service.ts";
 import { createPgSqlClient, openPgLockSession } from "../src/sql/pg.ts";
 import { createWriterLock } from "../src/state/writer-lock.ts";
 import { archiveMetaDigestLine, archiveMetaInput } from "../src/status/archive-meta-input.ts";
@@ -54,6 +65,21 @@ const connectStatus = async (config: StatusConfig) =>
     sql: createPgSqlClient({ connectionString: pg.url, applicationName: "sync-bridge-status", max: 1 }),
   }));
 
+/**
+ * The reverse mirror's clients: Mongo as bridge_reverse, connected at
+ * start-up by connectReversePorts, and a pool of 3, so a write intent always
+ * finds a connection beside the batch's (src/reverse/consumer.ts). Each write
+ * waits at most 30 s, under the batch's 60 s idle timeout.
+ */
+const connectReverse = (config: ReverseConfig) =>
+  connectReversePorts(config, {
+    targets: ({ mongo, pg }) => ({
+      mongo: mongo === null ? null : new MongoClient(mongo.uri, { appName: "sync-bridge-reverse", serverSelectionTimeoutMS: 10_000 }),
+      sql: createPgSqlClient({ connectionString: pg.url, applicationName: "sync-bridge-reverse", max: 3 }),
+    }),
+    writeTimeoutMS: 30_000,
+  });
+
 /** Value-free lines only: the ops modules report kinds, codes and counts, never a URL. */
 const report = (line: string) => {
   process.stderr.write(`sync-bridge: ${line}\n`);
@@ -65,9 +91,9 @@ function errorName(error: unknown): string {
 }
 
 /** Null after reporting a refused ops configuration; nothing has connected yet. */
-function buildOps(): Ops | null {
+function buildOps(service: "forward" | "reverse"): Ops | null {
   try {
-    return opsFromEnv(process.env, { fetch: globalThis.fetch, now, report });
+    return opsFromEnv(process.env, { fetch: globalThis.fetch, now, report }, { service });
   } catch (error) {
     if (error instanceof OpsConfigError) {
       // OpsConfigError messages name the variable and the rule only.
@@ -109,8 +135,31 @@ if (argv[0] === "status") {
       connect: connectStatus,
     }),
   );
+} else if (isReverseCommand(argv[0])) {
+  const ops = buildOps("reverse");
+  if (ops !== null) {
+    // Only reverse-run loops; reverse-init finishes its DDL transaction or rolls it back.
+    const stop = argv[0] === "reverse-run" ? stopOnSignals(process) : null;
+    void finish(
+      runReverse(argv, {
+        env: process.env,
+        stdout: process.stdout,
+        stderr: process.stderr,
+        clock: () => performance.now(),
+        sleep: abortableSleep,
+        readEchoKey: readEchoKeyFile,
+        namespaces: () => [],
+        connect: connectReverse,
+        ...(stop === null ? {} : { signal: stop.signal }),
+        ...ops,
+      }),
+    ).finally(() => {
+      ops.heartbeat?.stop();
+      stop?.dispose();
+    });
+  }
 } else {
-  const ops = buildOps();
+  const ops = buildOps("forward");
   if (ops !== null) {
     // Only `init` reads it, and stdin only for `-`.
     const archiveMeta = archiveMetaInput({ stdin: () => process.stdin, readFile: (path) => readFile(path) });

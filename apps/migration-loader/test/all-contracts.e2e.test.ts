@@ -43,6 +43,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 
 import type { Contract } from "../../../packages/db/src/contract.ts";
 import { archiveSource, readArchive } from "../../../packages/data-model/src/archive/index.ts";
@@ -199,7 +200,8 @@ function roundtripCli(path: string): Promise<{ code: number | null; stdout: stri
 }
 
 async function loadAndVerify(archive: Uint8Array): Promise<{ load: LoadReport; verify: VerifyReport }> {
-  const db = new PGlite();
+  // Scope 'all' plans the involve_shops text index, which needs pg_trgm.
+  const db = new PGlite({ extensions: { pg_trgm } });
   const port = await pglitePort({ db });
   const loadSpool = mkdtempSync(join(scratch, "spool-"));
   const verifySpool = mkdtempSync(join(scratch, "verify-"));

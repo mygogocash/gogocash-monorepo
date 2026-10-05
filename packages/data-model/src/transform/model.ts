@@ -54,9 +54,15 @@ export interface MoneyRule {
   readonly currencyFromRoot: boolean;
 }
 
+/**
+ * A derived numeric copy of a money value whose fidelity column stays
+ * authoritative until the flip (#3026): a money leaf below a subdocument, or
+ * a Mixed money leaf's own value in a child table (`below` empty, its
+ * currency read beside it). toMongo never reads it.
+ */
 export interface MoneyCopy {
   readonly column: string;
-  /** Segments below the structured field, e.g. ['firstTimeBonusAmount']. */
+  /** Segments below the structured field, e.g. ['firstTimeBonusAmount']; empty for the slot's own value. */
   readonly below: readonly string[];
   readonly mongoPath: string;
   readonly rule: MoneyRule;
@@ -284,7 +290,7 @@ function slotFor(
         state: entry.state,
         ejson: entry.fidelity!,
         jsonb: entry.state === null ? null : entry.column,
-        copies: copiesFor(entry, paths, name),
+        copies: copiesFor(entry, paths, name, own),
       },
     };
   }
@@ -322,14 +328,33 @@ function slotFor(
 /**
  * The structured field's money subdocument copies, in the emitter's order:
  * every nested money path of numeric types outside an array (emit.ts
- * buildFields). They follow the ejson, jsonb and state columns.
+ * buildFields). They follow the ejson, jsonb and state columns. In a child
+ * table (no state), a Mixed money leaf's derived numeric follows its ejson
+ * (emit.ts childTableBody) and copies the leaf's own value.
  */
 function copiesFor(
   entry: ColumnLayout,
   paths: Paths,
   name: string,
+  own: readonly string[],
 ): MoneyCopy[] {
-  if (entry.state === null) return [];
+  if (entry.state === null) {
+    // Only the ejson: not money, or a money leaf with deeper paths, which the
+    // emitter defers.
+    if (entry.columns.length === 1) return [];
+    const path = paths.byPath.get(entry.mongoPath);
+    if (path?.money === null || path?.money === undefined || entry.columns.length !== 2) {
+      throw new TransformError("layout-drift", entry.mongoPath);
+    }
+    return [
+      {
+        column: entry.columns[1]!,
+        below: [],
+        mongoPath: entry.mongoPath,
+        rule: moneyRule(path, own)!,
+      },
+    ];
+  }
   const nested = paths.all.filter(
     (path) =>
       path.segments.length > 1 &&

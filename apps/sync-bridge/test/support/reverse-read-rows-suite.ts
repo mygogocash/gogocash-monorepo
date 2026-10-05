@@ -4,8 +4,9 @@
 //
 // The tables are the emitter's own DDL (packages/db emitContract) for the
 // synthetic all-types contract of the D2 property specs, the real
-// usermycashbacks and withdraws contracts and a namespace with no contract,
-// codec columns included since #3026, and the money anomaly register
+// usermycashbacks, withdraws and rewardlists contracts (rewardlists__data
+// carries the derived numeric of a Mixed money leaf, #3026) and a namespace
+// with no contract, codec columns included since #3026, and the money anomaly register
 // (packages/db/ddl/draft/sync.sql). Every row is
 // written by the real forward binder (src/apply/bind.ts). Every value is
 // synthetic; generated documents come from the D2 generators.
@@ -103,6 +104,7 @@ const CONTRACTS: readonly (readonly [string, Contract, TransformModel])[] = [
   ["raw-only", RAW_CONTRACT, rawOnlyModel(RAW_CONTRACT.namespace)],
   contracted("usermycashbacks", loadContract("usermycashbacks")),
   contracted("withdraws", loadContract("withdraws")),
+  contracted("rewardlists", loadContract("rewardlists")),
 ];
 
 const target = (model: TransformModel): TypedTarget => ({ model, schema: SCHEMA });
@@ -308,7 +310,7 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
     async ({ sql }, t) => {
       const binder = createBinder();
       const readers = new Map(CONTRACTS.map(([label, , model]) => [label, createReadRows(target(model))]));
-      const seen = { written: 0, refused: 0, keyCheck: 0, envelope: 0, negZero: 0, subtype: 0, children: 0, nullPresent: 0, ejsonExtras: 0 };
+      const seen = { written: 0, refused: 0, keyCheck: 0, envelope: 0, negZero: 0, subtype: 0, children: 0, nullPresent: 0, ejsonExtras: 0, moneyCopy: 0 };
       for (let index = 0; index < CASES; index += 1) {
         const [label, , model] = CONTRACTS[index % CONTRACTS.length]!;
         const where = `${label}: SYNC_BRIDGE_READ_ROWS_SEED=${SEED} case ${index}`;
@@ -348,6 +350,10 @@ export function reverseReadRowsSuite(make: MakeReadRowsSql, engine: "pglite" | "
         if (read.children.length > 0) seen.children += 1;
         if ((read.parent.cells._null_present as readonly string[]).length > 0) seen.nullPresent += 1;
         if (typeof read.parent.cells._extra_ejson === "string") seen.ejsonExtras += 1;
+        // A Mixed money leaf's derived numeric (rewardlists__data.reward, #3026).
+        if (read.children.some((row) => row.table === "rewardlists__data" && typeof row.cells.reward === "string")) {
+          seen.moneyCopy += 1;
+        }
 
         await sql.transaction((tx) => binder.deleteRows(tx, ns, typed, documentKey(raw)));
         assert.equal(await snapshot(sql, (tx) => readers.get(label)!(tx, docId)), null, `${where}: a deleted row reads back`);

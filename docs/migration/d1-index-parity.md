@@ -21,7 +21,9 @@ The specs are `packages/db/test/index-parity.pglite.spec.ts` and
 `packages/db/test/catalog-lints.pglite.spec.ts`. Each applies the committed
 draft (`ddl/draft/<schema>.sql` for every schema in `ddl/domains.json`, then
 `sync.sql` and `write-rules.sql` when present, then any other `.sql` file) and
-fails on an unwaived difference.
+fails on an unwaived difference. PGlite loads its `pg_trgm` contrib extension
+for them, because `catalog.sql` creates it for the text index
+([data-contracts.md](./data-contracts.md#extensions-d1-exit-3026)).
 
 ## The baseline is definitions only
 
@@ -33,8 +35,11 @@ partialFilterExpression?, expireAfterSeconds?, collation?}`, nothing else.
 - `fromBaselineV2(json)` adapts `export-mongo-index-baseline --json`. It reads
   `baselineVersion: 2` only and drops the target, `estimatedDocumentCount`,
   the summary, each index's `meta`, `hidden`, `otherOptions`, `uniqueNulls`,
-  `pgTraits` and the multikey probes. Document counts never enter the
-  comparison, and nothing the adapter returns depends on data.
+  `pgTraits` and the multikey probes. The one exception is a text index:
+  mongod stores its key as `{_fts: 'text', _ftsx: 1}` with the fields in
+  `otherOptions.weights`, so the weight names (sorted) replace that pair, as
+  the code declares it. Document counts never enter the comparison, and
+  nothing the adapter returns depends on data.
 
 The test fixture `test/parity-fixtures/baseline-v2.definitions.json` is
 synthetic: an invented host and collection, with made-up counts that exist only
@@ -66,6 +71,10 @@ up as a mismatch:
   translator's job (`test/ddl.spec.ts`, `test/ddl-fixes.spec.ts`).
 - Collation strength 2 without `caseLevel` on a string field is `lower(f)`.
 - A single non-unique key on an array field is `gin (f jsonb_path_ops)`.
+- A nested key `f.a.b` under a subdocument or Mixed field `f` is the jsonb
+  path `(f -> 'a') -> 'b'`, printed `path(f, a, b)`; in a unique it is
+  `mongo_key(f_ejson, f_state, 'a.b'::text, <folded>)` (#3026).
+- A text index on string fields is `gin (f gin_trgm_ops)`, one key per field.
 
 The index is looked up as `pgName(<table>__<index>)` first, then by an exact
 definition match among the table's unclaimed indexes, so a rename alone is not
@@ -110,10 +119,11 @@ a failure.
    now matches, or covers an index the emitter already defers fails the run.
    Remove it in the change that fixes the difference.
 
-The committed waiver list is empty. On 2026-10-03 (base `090252a23`), the
-code baseline against the draft gave 493 matches, 191 emitter-waived indexes (181 `unique-not-live`, 4 `multikey`,
-4 `nested-key`, 1 `text-index`, 1 `type-on-mixed`), and no extra or mismatched
-index.
+The committed waiver list is empty. On 2026-10-05 (base `f1ab3ea55`), the
+code baseline against the draft gave 497 matches, 187 emitter-waived indexes
+(183 `unique-not-live`, 4 `multikey`), and no extra or mismatched index. The
+nested keys, the text index and `$type` on a Mixed path are mapped since
+#3026; the two nested-key uniques now wait as `unique-not-live`.
 
 ## Running it against the #3033 baseline
 
@@ -127,6 +137,7 @@ repository:
 BASELINE=/absolute/path/mongo-index-baseline.preview.json node --input-type=module -e '
 import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { parseDomains } from "./src/ddl/domains.ts";
 import { compareIndexParity, fromBaselineV2 } from "./src/parity/index-parity.ts";
 import { readIndexCatalog } from "./src/parity/pg-catalog.ts";
@@ -134,7 +145,7 @@ import { readIndexCatalog } from "./src/parity/pg-catalog.ts";
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const contracts = readdirSync("contracts/code").filter((n) => n.endsWith(".json")).map((n) => read(`contracts/code/${n}`));
 const domains = parseDomains(read("ddl/domains.json"));
-const db = new PGlite();
+const db = new PGlite({ extensions: { pg_trgm } });
 for (const file of readdirSync("ddl/draft").filter((n) => n.endsWith(".sql")).sort()) {
   await db.exec(readFileSync(`ddl/draft/${file}`, "utf8"));
 }
@@ -196,5 +207,6 @@ definitions-only check.
   `f` (plus `f_text text` for a money string), a child table
   `<table>__<field>` column `<leaf>` (or `value`), and the single-nested copy
   `a__b`. The only exceptions are paths the emitter defers as `[money-mixed]`
-  (today `rewardlists data.*.reward`) and `[money-subdocument]` paths that have
-  no column yet.
+  and `[money-subdocument]` paths that have no column yet; there are none
+  today. `rewardlists data.*.reward`, a Mixed leaf, has had its derived
+  numeric `reward` in `rewardlists__data` since #3026, so the lint checks it.

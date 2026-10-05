@@ -1,8 +1,8 @@
 // Writes the D1 draft DDL (#3044 c, #3026) from the committed code contracts:
 // ddl/draft/<schema>.sql for every schema in ddl/domains.json (each table with
 // its (type_class, canonical_value) key indexes and its §4.2 presence trigger,
-// after the schema's key functions, once; identity.sql also holds
-// mycashback_link_owner),
+// after the extensions its tables need and the schema's key functions, once;
+// identity.sql also holds mycashback_link_owner),
 // sync.sql (the money conversion anomalies register), write-rules.sql (the
 // append-only triggers), deferred-constraints.md listing what the draft leaves
 // out, and deferral-list.json (the §4.1 flip recipes). Apply the schema files
@@ -185,6 +185,9 @@ export function buildDraft(
       schema,
       tables.flatMap(({ emitted }) => emitted.keyFunctions),
     );
+    const extensions = [
+      ...new Set(tables.flatMap(({ emitted }) => emitted.extensions)),
+    ].sort(compareText);
     const parts = [
       [
         `-- D1 draft DDL for the "${schema}" schema (${domains.schemas[schema]}), #3044, plan §4.`,
@@ -193,6 +196,11 @@ export function buildDraft(
         `-- ${DEFERRED_FILE}.`,
       ].join("\n"),
       `CREATE SCHEMA IF NOT EXISTS "${schema}";`,
+      ...(extensions.length === 0
+        ? []
+        : [
+            `-- Extensions the indexes below need (pg_trgm: a text index, plan §4). A restored\n-- branch does not carry extensions, so this runs before them.\n${extensions.map((name) => `CREATE EXTENSION IF NOT EXISTS "${name}";`).join("\n")}`,
+          ]),
       ...(functions.length === 0
         ? []
         : [

@@ -300,7 +300,9 @@ export function lintCatalog(
     for (const path of contract.paths) {
       if (path.money === null) continue;
       const dotted = path.segments.join(".");
-      // A Mixed money value keeps fidelity; #3026 decides its numeric column.
+      // A Mixed money value the emitter still defers (top-level, or below a
+      // subdocument) keeps fidelity only; a Mixed leaf in a child table has a
+      // derived numeric (#3026) and is checked below.
       if (deferred.mixed.has(dotted)) continue;
       const [field, second, leaf] = path.segments as [
         string,

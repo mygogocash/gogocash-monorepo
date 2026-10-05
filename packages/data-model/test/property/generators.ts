@@ -577,6 +577,11 @@ function slotItem(
         return linkedIdsItem(rng);
       }
       if (shape.copies.length > 0 && rng.chance(0.6)) {
+        // A Mixed money leaf's copy is of its own value: the value is money.
+        if (shape.copies.some((copy) => copy.below.length === 0)) {
+          const value = sample();
+          return (name) => double(name, value);
+        }
         const fields = shape.copies.map((copy) => {
           const value = sample();
           return double(copy.below[copy.below.length - 1]!, value);
@@ -1085,6 +1090,13 @@ function edgeItem(
     case "structured": {
       // Mixed holds anything: every value of the class, plus the money copies.
       const values = classValues(edge);
+      // A Mixed money leaf's copy is of its own value: the class's money
+      // double, else one of its values.
+      if (shape.copies.some((copy) => copy.below.length === 0)) {
+        return edge === "money-edge"
+          ? (name) => double(name, MONEY_DOUBLES[k % MONEY_DOUBLES.length]!)
+          : values[k % values.length]!;
+      }
       const fields = values.map((item, i) => item(`v${i}`));
       const copies = shape.copies.map((copy, i) => {
         const value =

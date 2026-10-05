@@ -91,6 +91,8 @@ const PATHS = [
   ),
   path(["m"], ["mixed"]),
   path(["c"], ["string", "int"]),
+  path(["o"], ["object"]),
+  path(["o", "k"], ["string"]),
 ];
 
 const LIVE = { unique: true, source: "live" } as const;
@@ -116,6 +118,14 @@ const INDEXES = {
     ],
     LIVE,
   ),
+  // A nested key under a subdocument and under a Mixed field (path overload).
+  ok: index("o.k_1", [["o.k", 1]], LIVE),
+  mk: index("m.k_1", [["m.k", 1]], LIVE),
+  // $type on a Mixed field, through the derived jsonb (partial-filter.ts).
+  m_type: index("m_type", [["m", 1]], {
+    ...LIVE,
+    partialFilterExpression: { m: { $type: "objectId" } },
+  }),
 } satisfies Record<string, ContractIndex>;
 type Case = keyof typeof INDEXES | "id";
 
@@ -229,6 +239,29 @@ const CASES: readonly KeyCase[] = [
   { name: "compound: ('a', 5) and ('a', 5.0)", on: "s_n", docs: [d(str("s", "a"), int32("n", 5)), d(str("s", "a"), double("n", 5))], expect: "refuse" },
   { name: "compound: ('a', missing) and ('a', null)", on: "s_n", docs: [d(str("s", "a")), d(str("s", "a"), nul("n"))], expect: "refuse" },
   { name: "compound: ('a', 5) and ('b', 5)", on: "s_n", docs: [d(str("s", "a"), int32("n", 5)), d(str("s", "b"), int32("n", 5))], expect: "accept" },
+  // A nested key: the census's dotted path, read from the field's <f>_ejson.
+  { name: "nested: equal strings in a subdocument", on: "ok", docs: [d(sub("o", str("k", "x"))), d(sub("o", str("k", "x")))], expect: "refuse" },
+  { name: "nested: 'x' and 'X'", on: "ok", docs: [d(sub("o", str("k", "x"))), d(sub("o", str("k", "X")))], expect: "accept" },
+  { name: "nested: a missing subdocument and a subdocument without the field", on: "ok", docs: [d(), d(sub("o", str("j", "x")))], expect: "refuse" },
+  { name: "nested: a null subdocument and an explicit null field", on: "ok", docs: [d(nul("o")), d(sub("o", nul("k")))], expect: "refuse" },
+  { name: "nested: the field and a missing one", on: "ok", docs: [d(sub("o", str("k", "x"))), d()], expect: "accept" },
+  { name: "nested Mixed: Int32 5 and Double 5.0", on: "mk", docs: [d(sub("m", int32("k", 5))), d(sub("m", double("k", 5)))], expect: "refuse" },
+  { name: "nested Mixed: ObjectId and its hex string", on: "mk", docs: [d(sub("m", objectId("k", oid(905)))), d(sub("m", str("k", hex(905))))], expect: "accept" },
+  { name: "nested Mixed: a scalar on the path and a missing field", on: "mk", docs: [d(str("m", "x")), d()], expect: "refuse" },
+  { name: "nested Mixed: an ObjectId on the path and a missing field", on: "mk", docs: [d(objectId("m", oid(906))), d()], expect: "refuse" },
+  { name: "nested Mixed: equal subdocuments at the field", on: "mk", docs: [d(sub("m", sub("k", int32("a", 1)))), d(sub("m", sub("k", int32("a", 1))))], expect: "refuse" },
+  { name: "nested Mixed: empty arrays at the field", on: "mk", docs: [d(sub("m", arr("k"))), d(sub("m", arr("k")))], expect: "refuse" },
+  { name: "nested Mixed: an array on the path", on: "mk", docs: [d(arr("m", (i) => sub(i, int32("k", 1))))], expect: "fail-closed MK002" },
+  { name: "nested Mixed: a non-empty array at the field", on: "mk", docs: [d(sub("m", arr("k", (i) => int32(i, 1))))], expect: "fail-closed MK002" },
+  { name: "nested Mixed: the field held in bytes", on: "mk", docs: [d(sub("m", str("k", [0x61, 0x00])))], expect: "fail-closed MK001" },
+  // $type on a Mixed field: an ObjectId, or an array holding one, is indexed.
+  { name: "partial $type objectId: equal ObjectIds", on: "m_type", docs: [d(objectId("m", oid(907))), d(objectId("m", oid(907)))], expect: "refuse" },
+  { name: "partial $type objectId: equal strings are not indexed", on: "m_type", docs: [d(str("m", "x")), d(str("m", "x"))], expect: "accept" },
+  { name: "partial $type objectId: equal subdocuments are not indexed", on: "m_type", docs: [d(sub("m", objectId("k", oid(908)))), d(sub("m", objectId("k", oid(908))))], expect: "accept" },
+  { name: "partial $type objectId: missing and null are not indexed", on: "m_type", docs: [d(), d(), d(nul("m")), d(nul("m"))], expect: "accept" },
+  { name: "partial $type objectId: arrays without an ObjectId are not indexed", on: "m_type", docs: [d(arr("m", (i) => str(i, "x"))), d(arr("m", (i) => str(i, "x")))], expect: "accept" },
+  { name: "partial $type objectId: an array holding an ObjectId", on: "m_type", docs: [d(arr("m", (i) => objectId(i, oid(909))))], expect: "fail-closed MK002" },
+  { name: "partial $type objectId: a value held in bytes", on: "m_type", docs: [d(str("m", [0x61, 0x00]))], expect: "fail-closed MK001" },
   // A multi-typed _id, keyed (id__t, id): the key adds Mongo's own _id equality.
   { name: "_id Int32 5 and Double 5.0", on: "id", docs: [doc(int32("_id", 5)), doc(double("_id", 5))], expect: "refuse" },
   { name: "_id Int64 7 and Decimal128 7", on: "id", docs: [doc(int64("_id", 7n)), doc(decimal128("_id", decimal(7n, 0)))], expect: "refuse" },

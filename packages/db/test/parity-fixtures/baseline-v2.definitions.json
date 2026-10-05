@@ -80,6 +80,23 @@
           "meta": { "v": 2, "collationVersion": null }
         },
         {
+          "name": "attrs_oid",
+          "key": [["attrs", 1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": { "attrs": { "$type": "objectId" } },
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["partial"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
           "name": "email_ci",
           "key": [["email", 1]],
           "unique": false,
@@ -105,6 +122,23 @@
           "multikeyUnknownFields": [],
           "pgTraits": ["collation-case-insensitive"],
           "meta": { "v": 2, "collationVersion": "57.1" }
+        },
+        {
+          "name": "profile.city_1_createdAt_-1",
+          "key": [["profile.city", 1], ["createdAt", -1]],
+          "unique": false,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": null,
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": [],
+          "meta": { "v": 2, "collationVersion": null }
         },
         {
           "name": "status_open",
@@ -163,6 +197,23 @@
           "multikeyFields": [],
           "multikeyUnknownFields": [],
           "pgTraits": ["no-direct-equivalent"],
+          "meta": { "v": 2, "collationVersion": null }
+        },
+        {
+          "name": "uniq_attrs_ref",
+          "key": [["attrs.ref.id", 1]],
+          "unique": true,
+          "sparse": false,
+          "partialFilterExpression": null,
+          "expireAfterSeconds": null,
+          "collation": null,
+          "hidden": false,
+          "otherOptions": {},
+          "uniqueNulls": "single-null",
+          "multikey": false,
+          "multikeyFields": [],
+          "multikeyUnknownFields": [],
+          "pgTraits": ["unique-on-optional-field"],
           "meta": { "v": 2, "collationVersion": null }
         },
         {

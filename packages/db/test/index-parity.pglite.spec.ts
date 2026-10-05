@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Contract } from "../src/contract.ts";
@@ -45,6 +46,9 @@ function orders(): Contract {
       path(["amount_minor"], ["string"], {
         money: { scale: 0, scale_kind: "fixed" },
       }),
+      path(["profile"], ["object"]),
+      path(["profile", "city"], ["string"]),
+      path(["attrs"], ["mixed"]),
     ],
     [
       index("user_id_1_createdAt_-1", [
@@ -66,6 +70,17 @@ function orders(): Contract {
       index("amount_minor_1", [["amount_minor", 1]]),
       index("title_text", [["title", "text"]]),
       index("uniq_title", [["title", 1]], { unique: true }),
+      index("profile.city_1_createdAt_-1", [
+        ["profile.city", 1],
+        ["createdAt", -1],
+      ]),
+      index("uniq_attrs_ref", [["attrs.ref.id", 1]], {
+        unique: true,
+        source: "live",
+      }),
+      index("attrs_oid", [["attrs", 1]], {
+        partialFilterExpression: { attrs: { $type: "objectId" } },
+      }),
     ],
   );
 }
@@ -79,15 +94,30 @@ function domainsFor(schema: string): Domains {
   });
 }
 
-const db = new PGlite();
+/** PGlite with pg_trgm, the extension a text index needs (§4). */
+const trgmDb = () => new PGlite({ extensions: { pg_trgm } });
+const db = trgmDb();
+beforeAll(async () => {
+  await db.exec(`CREATE EXTENSION IF NOT EXISTS "pg_trgm";`);
+});
 afterAll(async () => {
   await db.close();
 });
 
 /** Applies the emitted DDL in its own schema, then `change`, and reads the catalog. */
 async function applied(schema: string, change = ""): Promise<CatalogIndex[]> {
-  const { sql } = emitContract(orders(), { schema });
-  await db.exec(`CREATE SCHEMA "${schema}";\n${sql}\n${change}`);
+  const { sql, keyIndexes, keyFunctions: needed } = emitContract(orders(), {
+    schema,
+  });
+  await db.exec(
+    [
+      `CREATE SCHEMA "${schema}";`,
+      ...keyFunctions(schema, needed),
+      sql,
+      keyIndexes,
+      change,
+    ].join("\n"),
+  );
   return readIndexCatalog(db);
 }
 
@@ -144,10 +174,13 @@ describe("index parity on PostgreSQL 17", () => {
       _id_: "match",
       amount_minor_1: "match",
       email_ci: "match",
+      attrs_oid: "match",
+      "profile.city_1_createdAt_-1": "match",
       status_open: "match",
       tags_1: "match",
-      title_text: "missing (emitter: text-index)",
+      title_text: "match",
       uniq_email: "match",
+      uniq_attrs_ref: "match",
       uniq_title: "missing (emitter: unique-not-live)",
       "user_id_1_createdAt_-1": "match",
     });
@@ -273,6 +306,48 @@ describe("index parity on PostgreSQL 17", () => {
     ]);
   });
 
+  it("classes a text index without gin_trgm_ops and a nested key on the wrong path as definition mismatches", async () => {
+    const schema = "parity_nested";
+    const report = compare(
+      schema,
+      await applied(
+        schema,
+        [
+          `DROP INDEX ${pgIndex(schema, "title_text")};`,
+          `CREATE INDEX "parity_orders__title_text" ON ${table(schema)} USING gin ("profile" jsonb_path_ops);`,
+          `DROP INDEX ${pgIndex(schema, "profile.city_1_createdAt_-1")};`,
+          `CREATE INDEX "parity_orders__profile.city_1_createdAt_-1" ON ${table(schema)} (("profile" -> 'town'), "createdAt" DESC);`,
+          `DROP INDEX ${pgIndex(schema, "uniq_attrs_ref")};`,
+          `CREATE UNIQUE INDEX "parity_orders__uniq_attrs_ref" ON ${table(schema)} ((("attrs" -> 'ref') -> 'id')) NULLS NOT DISTINCT;`,
+        ].join("\n"),
+      ),
+    );
+    expect(
+      report.failures.map((row) => [row.index, row.class, row.differences]),
+    ).toEqual([
+      [
+        "profile.city_1_createdAt_-1",
+        "definition-mismatch",
+        ["key 1: expected path(profile, city), found path(profile, town)"],
+      ],
+      [
+        "title_text",
+        "definition-mismatch",
+        [
+          "key 1: expected column title, found column profile",
+          "key 1 (title) operator class: expected gin_trgm_ops, found jsonb_path_ops",
+        ],
+      ],
+      [
+        "uniq_attrs_ref",
+        "definition-mismatch",
+        [
+          "key 1: expected mongo_key(attrs_ejson, attrs_state, 'ref.id'::text, false), found path(attrs, ref, id)",
+        ],
+      ],
+    ]);
+  });
+
   it("classes an index no baseline index explains as extra, and finds a renamed index by its definition", async () => {
     const schema = "parity_extra";
     const report = compare(
@@ -369,15 +444,15 @@ describe("waivers/index-parity.json rules", () => {
         waiver,
         { ...waiver, index: "no_such_index" },
         { ...waiver, index: "uniq_email" },
-        { ...waiver, index: "title_text" },
+        { ...waiver, index: "uniq_title" },
       ],
     });
     expect(report.failures).toEqual([]);
     expect(report.ok).toBe(false);
     expect(report.staleWaivers).toEqual([
       "parity_orders.no_such_index: matches no index",
-      "parity_orders.title_text: the emitter already defers it (text-index)",
       "parity_orders.uniq_email: the index now matches",
+      "parity_orders.uniq_title: the emitter already defers it (unique-not-live)",
     ]);
   });
 });
@@ -528,7 +603,7 @@ describe("fromBaselineV2", () => {
     ]) {
       expect(text).not.toContain(dropped);
     }
-    expect(baseline).toHaveLength(9);
+    expect(baseline).toHaveLength(12);
     expect(baseline.find((entry) => entry.name === "email_ci")).toEqual({
       collection: "parity_orders",
       name: "email_ci",
@@ -604,7 +679,7 @@ describe("committed D1 draft", () => {
     const waivers = JSON.parse(
       readFileSync(join(ROOT, "waivers/index-parity.json"), "utf8"),
     ) as unknown;
-    const draft = new PGlite();
+    const draft = trgmDb();
     try {
       for (const file of draftFiles(domains)) {
         await draft.exec(readFileSync(join(DRAFT, file), "utf8"));

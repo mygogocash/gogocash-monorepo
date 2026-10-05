@@ -48,6 +48,12 @@ export interface FilterColumn {
   readonly kind?: ColumnKind;
   /** The quoted <f>_state column of a structured or array column. */
   readonly state?: string;
+  /**
+   * The quoted derived jsonb column (the canonical EJSON of <f>_ejson) of a
+   * structured or array column; absent where there is none (an array kept
+   * in a child table).
+   */
+  readonly jsonb?: string;
   /** The value types the column holds; when absent, literals are unchecked. */
   readonly bsonTypes?: readonly BsonTypeName[];
 }
@@ -167,13 +173,83 @@ function absenceTest(field: FilterColumn): string {
   return `NOT ${presenceTest(field)}`;
 }
 
-function typeTest(field: FilterColumn, spec: unknown): string {
-  if (isStructured(field)) {
+/**
+ * How canonical EJSON spells each $type alias a Mixed path supports: a JSON
+ * type, or the one $-prefixed name of a type wrapper (any other $-prefixed
+ * name sends the value to bytes). `top` tests the jsonb value itself and
+ * `element` an array element in a strict jsonpath filter, where a member
+ * accessor on anything but an object is unknown, so false.
+ */
+interface EjsonType {
+  readonly top: (jsonb: string) => string;
+  readonly element: string;
+}
+
+const wrapper = (...names: string[]): EjsonType => ({
+  top: (jsonb) =>
+    `jsonb_typeof(${jsonb}) = 'object' AND ${jsonb} ?| ARRAY[${names.map(quoteLiteral).join(", ")}]`,
+  element: names.map((name) => `exists(@."${name}")`).join(" || "),
+});
+
+const EJSON_TYPES: Readonly<Record<string, EjsonType>> = {
+  string: {
+    top: (jsonb) => `jsonb_typeof(${jsonb}) = 'string'`,
+    element: '@.type() == "string"',
+  },
+  bool: {
+    top: (jsonb) => `jsonb_typeof(${jsonb}) = 'boolean'`,
+    element: '@.type() == "boolean"',
+  },
+  objectId: wrapper("$oid"),
+  date: wrapper("$date"),
+  int: wrapper("$numberInt"),
+  long: wrapper("$numberLong"),
+  double: wrapper("$numberDouble"),
+  decimal: wrapper("$numberDecimal"),
+  number: wrapper("$numberInt", "$numberLong", "$numberDouble", "$numberDecimal"),
+};
+
+/**
+ * $type on a Mixed path, read from its derived jsonb. Mongo matches a value
+ * of the type and an array holding an element of it (not a nested array's).
+ * A value the codec kept in bytes (<f>_state set, the jsonb NULL) cannot be
+ * read, so it is selected too: a unique keyed on mongo_key() then fails
+ * closed on it (MK001) instead of leaving out a value Mongo indexes.
+ */
+function structuredTypeTest(
+  field: FilterColumn,
+  aliases: readonly unknown[],
+): string {
+  if (field.jsonb === undefined || field.state === undefined) {
     throw new UnsupportedFilterError(
       "$type",
       "type-on-mixed",
-      "$type on a mixed path",
+      "$type on a mixed path with no derived jsonb",
     );
+  }
+  const types = aliases.map((alias) =>
+    typeof alias === "string" &&
+    Object.prototype.hasOwnProperty.call(EJSON_TYPES, alias)
+      ? EJSON_TYPES[alias]!
+      : undefined,
+  );
+  if (types.length === 0 || types.some((type) => type === undefined)) {
+    throw new UnsupportedFilterError(
+      "$type",
+      "type-on-mixed",
+      "$type on a mixed path with an alias canonical EJSON does not tell apart",
+    );
+  }
+  const jsonb = field.jsonb;
+  const top = types.map((type) => `(${type!.top(jsonb)})`).join(" OR ");
+  const element = types.map((type) => type!.element).join(" || ");
+  const inArray = `jsonb_typeof(${jsonb}) = 'array' AND ${jsonb} @? ${quoteLiteral(`strict $[*] ? (${element})`)}`;
+  return `(${field.state} IN ('empty', 'value') AND (${jsonb} IS NULL OR ${top} OR (${inArray})))`;
+}
+
+function typeTest(field: FilterColumn, spec: unknown): string {
+  if (isStructured(field)) {
+    return structuredTypeTest(field, Array.isArray(spec) ? spec : [spec]);
   }
   const aliases = Array.isArray(spec) ? spec : [spec];
   const codes = aliases.flatMap((alias) => {

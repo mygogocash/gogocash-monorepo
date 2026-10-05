@@ -155,6 +155,20 @@ target "migration-loader" {
   tags       = ["gogocash-migration-loader-depot"]
 }
 
+# --- migration-loader-spike (#3019): a static contract, in no group ---
+# The raw-zone spike image: a separate target, so the rehearsal image above
+# keeps its install closure. Only an explicit `depot bake
+# migration-loader-spike` builds it, into the Depot Registry tag below; it has
+# no GHCR tag and is never published or deployed from here.
+# apps/migration-loader/test/spike-raw-zone.test.ts pins this block.
+
+target "migration-loader-spike" {
+  context    = "."
+  dockerfile = "apps/migration-loader/spike/raw-zone/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-migration-loader-spike-depot"]
+}
+
 # --- ops-run (#3042 S9): a static contract, in no group ---
 # Only an explicit `COMMIT_SHA=<40-hex commit> depot bake ops-run` builds it,
 # into the Depot Registry tag below; it has no GHCR tag and is never published

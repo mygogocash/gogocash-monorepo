@@ -318,9 +318,15 @@ agent or MCP server ever gets access to the branch.
    UNVERIFIED: whether PlanetScale enforces a native branch expiry, so the
    daily age check in step 7 is the control.
 2. **CREATE EXTENSION first.** A restored branch does not carry extensions.
-   The loader runs its planned `CREATE EXTENSION` statements before any DDL;
-   the list is empty today because the draft DDL needs no extension. A target
-   that already holds any planned table is refused (`target-not-empty`).
+   The loader runs `CREATE EXTENSION IF NOT EXISTS` for each extension its
+   plan needs before any DDL. The list is `pg_trgm` today, for the
+   `involve_shops` text index; it is verified available on PlanetScale
+   Postgres 17.11 (A1), and the D1 exit record is in
+   [data-contracts.md](./data-contracts.md#extensions-d1-exit-3026).
+   UNVERIFIED: whether `etl_loader` may create it on the branch (spike S7);
+   a refused CREATE EXTENSION fails the load before any table exists. A
+   target that already holds any planned table is refused
+   (`target-not-empty`).
 3. **Founder: set the passwords.** A restore resets role passwords. Set the
    `etl_loader` and `verify_ro` passwords on the branch from your own terminal
    or the console, never through an agent, chat or a command argument. Store

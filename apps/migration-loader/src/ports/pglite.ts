@@ -4,6 +4,7 @@
 // SQLSTATE and drop the message, which can quote a row.
 
 import { PGlite, type PGliteInterface } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 
 import { PortError, quoteIdent, quoteTable, type LoaderPort, type PortErrorCode, type QualifiedTable } from "./types.ts";
 
@@ -25,8 +26,12 @@ const fail = (code: PortErrorCode, error: unknown): never => {
 
 export async function pglitePort(options: PglitePortOptions = {}): Promise<LoaderPort> {
   const owned = options.db === undefined;
+  // pg_trgm backs a text index (plan §4), so a plan that needs it can
+  // CREATE EXTENSION here as it does on Postgres.
+  const extensions = { pg_trgm };
   const db: PGliteInterface =
-    options.db ?? (options.dataDir === undefined ? new PGlite() : new PGlite(options.dataDir));
+    options.db ??
+    (options.dataDir === undefined ? new PGlite({ extensions }) : new PGlite(options.dataDir, { extensions }));
   await db.waitReady;
   let closed = false;
 
