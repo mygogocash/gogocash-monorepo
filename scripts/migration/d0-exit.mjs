@@ -148,6 +148,8 @@ const CENSUS_LABELS = new Set([...uniquenessScan.vocabulary, ...referencesScan.v
 const CONTRACT_FILE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.json$/;
 const DOCUMENT_COUNTERS = ["documents_over_8mb", "documents_over_16mb"];
 const JUDGED = new Set(["fidelity", "type-tag", "block"]);
+/** A writer-map namespace status (writer-map.mjs); only the first two need a contract. */
+const WRITER_MAP_STATUSES = ["code-known", "unknown", "view", "canary"];
 
 /** A malformed census or contract: exit 1, with a code and a location, never a value. */
 class D0ExitError extends Error {
@@ -464,7 +466,7 @@ function ticketDrafts(census) {
       if (tickets.length + leftOut > 0) drafts.duplicate.push(duplicateDraft(ns, check, leftOut));
     });
   });
-  arrayAt(uniqueness.mycashback_links ?? [], "sections.uniqueness.mycashback_links").forEach((links, i) => {
+  arrayAt(uniqueness.mycashback_links, "sections.uniqueness.mycashback_links").forEach((links, i) => {
     const where = `sections.uniqueness.mycashback_links[${i}]`;
     nsAt(links?.ns, `${where}.ns`);
     const tickets = arrayAt(links.tickets, `${where}.tickets`);
@@ -528,10 +530,11 @@ export function evaluateD0Exit({ census, contracts }, { dispositions = EDGE_DISP
   // 2. Namespaces: each with a contract. One no code names is listed for
   // review; its contract's dispositions (criterion 3) decide it.
   const map = objectAt(census.sections.writer_map, "sections.writer_map");
-  const mapped = arrayAt(map.namespaces, "sections.writer_map.namespaces").map((n, i) => ({
-    ns: nsAt(n?.ns, `sections.writer_map.namespaces[${i}].ns`),
-    status: n.status,
-  }));
+  const mapped = arrayAt(map.namespaces, "sections.writer_map.namespaces").map((n, i) => {
+    const ns = nsAt(n?.ns, `sections.writer_map.namespaces[${i}].ns`);
+    expect(WRITER_MAP_STATUSES.includes(n.status), `sections.writer_map.namespaces[${i}].status`);
+    return { ns, status: n.status };
+  });
   const unknownNamespaces = mapped.filter((n) => n.status === "unknown").map(({ ns }) => ({ ns }));
   const withoutContract = mapped
     .filter((n) => (n.status === "unknown" || n.status === "code-known") && !byNs.has(n.ns))

@@ -588,6 +588,30 @@ test("a namespace without a contract fails the exit; one no code names passes on
   assert.deepEqual(decided.unknown_namespaces, [{ ns: "test.usermycashbacks" }]);
 });
 
+test("a writer-map status or a uniqueness section the census never emits is malformed, not skipped", () => {
+  for (const status of ["archived", undefined]) {
+    const odd = metInputs();
+    odd.census.sections.writer_map.namespaces.push({ ns: "test.extra", status, documents: 1 });
+    assert.throws(
+      () => evaluateD0Exit(odd),
+      /^D0ExitError: CENSUS_SHAPE sections\.writer_map\.namespaces\[1\]\.status$/,
+      String(status),
+    );
+  }
+  // A view and the W0 canary are listed by the writer map but need no contract.
+  const listed = metInputs();
+  listed.census.sections.writer_map.namespaces.push(
+    { ns: "test.users_view", status: "view", documents: 0 },
+    { ns: "sync_canary.census_w0", status: "canary", documents: 1 },
+  );
+  assert.equal(evaluateD0Exit(listed).report.exit, "met");
+
+  // census v1 always writes mycashback_links, empty or not.
+  const noLinks = metInputs();
+  delete noLinks.census.sections.uniqueness.mycashback_links;
+  assert.throws(() => evaluateD0Exit(noLinks), /^D0ExitError: CENSUS_SHAPE sections\.uniqueness\.mycashback_links$/);
+});
+
 test("an observed path the contract does not list is undecided, not decided by omission (exit 3)", async (t) => {
   // Contracts decided over an older archive say nothing of a field that
   // first appears in a newer one: the key census sees it, so it counts.
