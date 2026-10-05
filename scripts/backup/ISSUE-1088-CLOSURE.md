@@ -13,7 +13,8 @@ Sanitized receipts only (run ids, archive key names, `failed=0`, count floors).
 - Depot drill: [`.depot/workflows/mongo-restore-drill.yml`](../../.depot/workflows/mongo-restore-drill.yml)
   - Weekly schedule `0 5 * * 1` UTC
   - Newest `mongo/railway-*.archive.gz` within **36 hours** (scheduled path)
-  - Manual path requires exact `archive_key`
+  - Manual path: an exact `archive_key` (an older archive, no freshness check,
+    no dead-man ping), or no key (the newest archive, as on the schedule)
   - `--oplogReplay`, floors, schema probe, shred
 - Physical restore of `mongo/railway-2026-07-28T044029Z.archive.gz` documented in
   [knowledge/platform/backups.md](../../knowledge/platform/backups.md)
@@ -65,7 +66,10 @@ Must **not** use public media `R2_*` names.
 | `RESTORE_DRILL_DEADMAN_URL` | Depot secrets for `mongo-restore-drill.yml` |
 
 Producer pings only after a verified promote. Drill pings only after a green
-restore; empty `RESTORE_DRILL_DEADMAN_URL` fails the workflow closed.
+restore of the newest archive (the weekly schedule, or a manual run without
+`archive_key`); empty `RESTORE_DRILL_DEADMAN_URL` fails that run closed. An
+exact-key run restores an older archive and skips the 36-hour freshness check,
+so it never pings (#3038).
 
 ### 5. Prove acceptance
 
@@ -74,7 +78,9 @@ restore; empty `RESTORE_DRILL_DEADMAN_URL` fails the workflow closed.
 - [ ] Scheduled path can select newest archive within 36 hours (or wait for
       next Monday 05:00 UTC after secrets land).
 - [ ] Successful backup dead-man ping visible after a Railway cron run.
-- [ ] Successful restore dead-man ping visible after a green drill.
+- [ ] Successful restore dead-man ping visible after a green newest-archive
+      drill (scheduled, or manual without `archive_key`). Exact-key runs do not
+      ping.
 - [ ] Controlled miss (skip a ping past grace) reaches the escalation
       destination.
 - [ ] Attach **sanitized** workflow/dead-man receipts on #1088 (run id, archive
