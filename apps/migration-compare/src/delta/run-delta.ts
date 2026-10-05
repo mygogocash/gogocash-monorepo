@@ -32,19 +32,23 @@
 // namespaces are counted, never read, as in the nightly compare; typed rows
 // are not checked (typed: not-checked).
 //
-// Scope. Route B takes the whole store down, so the whole database is
-// compared. A Route A wave fences only its own collections while the rest of
-// the api keeps serving (plan §8 step 1, runbook section 11), so the caller
-// names the wave's collections (`collections`): a document change to any
-// other collection is counted and ignored, the target side lists and counts
-// only the wave's rows and logged deletes, and only the wave's collections
-// can change after the barrier. Each scoped collection must resolve to a
-// contracted, compared one: a mistyped, raw-only or exclude-ephemeral name
-// would list nothing on either side and pass, so it is refused
-// (collection-unknown) before any read, and every scoped collection is
-// reported, zeros included. A drop or rename anywhere in the database still
-// fails: its keys cannot be listed, and a rename's two ends can sit on
-// either side of the scope.
+// Scope. Route B stops the api and the worker for the window, so the whole
+// database is compared; mongod itself keeps running, and so does its TTL
+// monitor (see "Not covered yet"). A Route A wave fences only its own
+// collections while the rest of the api keeps serving (plan §8 step 1,
+// runbook section 11), so the caller names the wave's collections
+// (`collections`): a document change to any other collection is counted and
+// ignored, the target side lists and counts only the wave's rows and logged
+// deletes, and only the wave's collections can change after the barrier.
+// Each scoped collection must resolve to a contracted, compared one: a
+// mistyped, raw-only or exclude-ephemeral name would list nothing on either
+// side and pass, so it is refused (collection-unknown) before any read, and
+// every scoped collection is reported, zeros included. The fence exempts
+// rate_limit_hits, OTP, nonce, handoff and sync_barrier (plan §8 step 1), so
+// those keep changing: a Route A caller leaves them out of `collections`, or
+// the run fails changed-after-barrier. A drop or rename anywhere in the
+// database still fails: its keys cannot be listed, and a rename's two ends
+// can sit on either side of the scope.
 //
 // Postgres is read on one read-only session; the reading role needs SELECT
 // on raw.docs, sync.delete_log and sync.checkpoint_history.
@@ -65,6 +69,11 @@
 //   - namespace-unresolved: a drop, rename or other namespace-level change
 //     (or a database-level one) in the compared database, whose keys its
 //     changes cannot list.
+// The opening reads are kept on purpose. A row past `until` that leaves the
+// target before the listing with no logged delete (an erasure scan, a
+// delete-log retention purge) is seen by the opening count alone. The
+// opening live count is taken in step 2's pass, so it costs no read; under
+// the contract below the closing read re-lists every change it counts.
 //
 // LiveSource contract (the adapter over the fenced Mongo is not built yet;
 // tests use a synthetic stand-in): changesAfter yields every change committed
@@ -84,7 +93,22 @@
 //     Route A flip) has a frozen raw.docs (plan §7.2,
 //     apps/sync-bridge/src/apply/ownership.ts), so a reverse-mirror write to
 //     it in the window reads as a diff when it is compared: leave it out of
-//     `collections`. An unscoped run cannot, so it fails.
+//     `collections`. An unscoped run cannot, so it fails;
+//   - TTL expiries. mongod's TTL monitor keeps deleting in the window, and
+//     neither the G6 role fence nor stopping the api and the worker holds it
+//     back. 21 code contracts declare expireAfterSeconds, every one
+//     `migrate`, none exclude-ephemeral (tracking_taps, mobileauthhandoffs,
+//     siwenonces, referralvisits, admintokens and others). An expiry in a
+//     compared one after `until` fails changed-after-barrier, and once the
+//     bridge applies it, its sync.delete_log entry after `until` fails
+//     target-moved. So an unscoped run, or a wave that names one of them,
+//     fails whenever one of its documents expires after `until`
+//     (tracking_taps expires continuously). Plan invariant I1 allows a TTL
+//     delete that matches a delete-log entry; this verify does not match
+//     them yet. The follow-up is a founder choice: the runbook turns the TTL
+//     monitor off on the live primary (ttlMonitorEnabled=false) from the
+//     fence until the verify ends, or the verify matches each such delete
+//     one-to-one with a delete-log entry after `until`.
 //
 // Output holds namespaces, value-free paths (declared names only in a
 // contracted namespace, top-level names only in a raw-only one), kinds,

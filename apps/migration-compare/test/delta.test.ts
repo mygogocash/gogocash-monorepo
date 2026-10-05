@@ -467,6 +467,27 @@ test("a delete logged in another database fails as extra-in-target, as a row wri
   );
 });
 
+test("a raw.docs row after the T-60 barrier whose id is not an {_id} document fails as malformed, and is not read", async () => {
+  const session = recording(conn);
+  const run = await verify(
+    liveDouble(LIVE, CHANGES()),
+    [...APPLIED, { ns: "app.users", doc: user(6), key: user(6), clusterTime: clusterTimeOf(2600, 1) }],
+    {},
+    session,
+  );
+  assert.deepEqual(
+    run.diffs.map((d) => [d.ns, d.id, d.path, d.kind]),
+    [["app.users", null, "", "malformed"]],
+  );
+  assert.deepEqual(run.report.reasons, ["diff"]);
+  assert.equal(run.report.target_keys_listed, 3);
+  assert.equal(run.report.keys, 3);
+  assert.deepEqual(
+    rawDocsAsked(session.calls).sort(),
+    [keyOfUser(3), keyOfUser(4), keyOfUser(5)].sort(),
+  );
+});
+
 test("a live change after the in-window barrier fails changed-after-barrier", async () => {
   const run = await verify(
     liveDouble(LIVE, [...CHANGES(), write(4700, "app.users", user(3))]),
@@ -489,6 +510,26 @@ test("a live change that lands during the verify is caught by the closing read",
   assert.deepEqual(run.report.reasons, ["changed-after-barrier"]);
 });
 
+test("a drop of the compared database during the verify is caught by the closing read; another database's is not", async () => {
+  for (const [database, expected] of [["app", 1], ["crm", 0]] as const) {
+    await conn.query("TRUNCATE raw.docs");
+    await conn.query("TRUNCATE sync.checkpoint_history");
+    const changes = CHANGES();
+    const live = liveDouble(LIVE, changes, async () => {
+      if (changes.length === 3) {
+        changes.push({ kind: "database", clusterTime: { t: 4800, i: 1 }, database });
+      }
+    });
+    const run = await verify(live, APPLIED);
+    assert.equal(run.report.changed_after_barrier, expected, database);
+    assert.deepEqual(
+      run.report.reasons,
+      expected === 0 ? [] : ["changed-after-barrier"],
+      database,
+    );
+  }
+});
+
 test("a raw.docs row past the in-window barrier fails target-moved", async () => {
   const run = await verify(liveDouble(LIVE, CHANGES()), [
     ...withoutKey(APPLIED, user(2)),
@@ -500,16 +541,51 @@ test("a raw.docs row past the in-window barrier fails target-moved", async () =>
   assert.deepEqual(run.report.reasons, ["target-moved"]);
 });
 
-test("a raw.docs row written during the verify fails target-moved at the closing read", async () => {
-  let wrote = false;
-  const live = liveDouble(LIVE, CHANGES(), async () => {
-    if (wrote) return;
-    wrote = true;
-    await seedRawDocs(conn, [row("app.orders", order(2), 3000)]);
-  });
-  const run = await verify(live, APPLIED);
+test("a raw.docs row written during the verify fails target-moved at the closing read, before or past the in-window barrier", async () => {
+  for (const [t, afterUntil] of [[3000, 0], [4700, 1]] as const) {
+    await conn.query("TRUNCATE raw.docs");
+    await conn.query("TRUNCATE sync.checkpoint_history");
+    let wrote = false;
+    const live = liveDouble(LIVE, CHANGES(), async () => {
+      if (wrote) return;
+      wrote = true;
+      await seedRawDocs(conn, [row("app.orders", order(2), t)]);
+    });
+    const run = await verify(live, APPLIED);
+    assert.equal(run.report.target_keys_listed, 2, `${t}`);
+    assert.equal(run.report.target_rows_after_since, 3, `${t}`);
+    assert.equal(run.report.target_rows_after_until, afterUntil, `${t}`);
+    assert.equal(run.report.verdict, "FAIL", `${t}`);
+    assert.deepEqual(run.report.reasons, ["target-moved"], `${t}`);
+  }
+});
+
+test("a raw.docs row past the in-window barrier that leaves before the listing still fails target-moved, by the opening count", async () => {
+  // Something other than a logged delete (an erasure scan, say) removes the
+  // row between the opening count and the listing, so only the opening count
+  // ever sees it.
+  const inner = liveDouble(LIVE, CHANGES());
+  let removed = false;
+  const live: LiveSource = {
+    async *changesAfter(database, since) {
+      if (!removed) {
+        removed = true;
+        await conn.query("DELETE FROM raw.docs WHERE cluster_time > $1", [
+          clusterTimeOf(UNTIL.t, UNTIL.i),
+        ]);
+      }
+      yield* inner.changesAfter(database, since);
+    },
+    documents: (ns, keys) => inner.documents(ns, keys),
+  };
+  const run = await verify(live, [
+    ...withoutKey(APPLIED, user(2)),
+    row("app.users", user(2), 4700),
+  ]);
+  assert.deepEqual(run.diffs, []);
   assert.equal(run.report.target_keys_listed, 2);
-  assert.equal(run.report.target_rows_after_since, 3);
+  assert.equal(run.report.target_rows_after_since, 2);
+  assert.equal(run.report.target_rows_after_until, 1);
   assert.equal(run.report.verdict, "FAIL");
   assert.deepEqual(run.report.reasons, ["target-moved"]);
 });

@@ -10,6 +10,11 @@
 //   and no document is fetched: only the keys of documents that changed are
 //   read, never a whole namespace.
 // - countAfter counts the same rows.
+//   Neither table indexes cluster_time, so a page is cheap only while the
+//   planner walks the primary key from the last key and filters on
+//   cluster_time; a plan that scans and sorts instead rereads the rest of
+//   the table on every page. The rehearsal checks the plan (EXPLAIN) and the
+//   cost against the §6 budget before a window relies on it.
 // - Given namespaces (a Route A wave's collections), both read only theirs.
 // - checkpointAt reads the newest committed group's clusterTime, the
 //   statement apps/sync-bridge/src/flip/barrier.ts polls for lag 0.
