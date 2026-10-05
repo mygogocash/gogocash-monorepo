@@ -156,6 +156,8 @@ const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
 const SYNC_BRIDGE_IMAGE = '.depot/workflows/sync-bridge-image.yml';
 // The migration-compare image build, smoke and synthetic night (#3017 K8).
 const MIGRATION_COMPARE_IMAGE = '.depot/workflows/migration-compare-image.yml';
+// The migration-loader image build, smoke and synthetic load (#3022 L6).
+const MIGRATION_LOADER_IMAGE = '.depot/workflows/migration-loader-image.yml';
 // The one publish path for the migration images (#3042 B3, #3020).
 const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
@@ -200,6 +202,7 @@ const ACTIVE_DEPOT = [
   OPS_RUN_RS0,
   SYNC_BRIDGE_IMAGE,
   MIGRATION_COMPARE_IMAGE,
+  MIGRATION_LOADER_IMAGE,
   MIGRATION_IMAGE_PUBLISH,
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
@@ -2171,6 +2174,497 @@ test('the migration-compare image build, smoke and synthetic night run in their 
     /^\| `migration-compare-image\.yml` \| PR touching `apps\/migration-compare\/\*\*`[^|\n]+\+ manual \| [^|\n]+\| none \|$/m,
     'the workflows README must list the migration-compare image workflow, its trigger and that it has no secrets',
   );
+});
+
+// The migration-loader image proof (#3022 L6): built on the runner, never
+// pushed, smoke-tested, then run end to end on the #3029 fixture's clean
+// variant into a networkless postgres 17 over its unix socket.
+const LOADER_IMAGE_TAG = 'migration-loader-image:smoke';
+const LOADER_IMAGE_STEPS = [
+  'Hidden code (before anything executes)',
+  'Verify lane commit provenance',
+  'Build the migration-loader image (no push, no registry login)',
+  'Smoke the image',
+  'Write the synthetic archive',
+  'Start postgres 17 with no network',
+  'Load, verify and record the synthetic archive in the image',
+  'Install Trivy',
+  'Warm Trivy vulnerability database',
+  'Scan the image (HIGH/CRITICAL, report-only)',
+  'Remove the containers, the image and the work directories',
+];
+// A fake docker for the smoke and load steps: it logs its argv and answers
+// as the image would, or as FAKE_* tells it to fail.
+const LOADER_FAKE_DOCKER = `
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_DOCKER_LOG, JSON.stringify(args) + '\\n');
+const env = (name, fallback) => process.env[name] ?? fallback;
+const out = (text) => process.stdout.write(text + '\\n');
+const err = (text) => process.stderr.write(text + '\\n');
+if (args[0] === 'image' && args[1] === 'inspect') {
+  out(env('FAKE_META', '"mongodb:mongodb" ["/app/apps/migration-loader/docker/entrypoint.sh"] "/app"'));
+  process.exit(0);
+}
+if (args[0] !== 'run') process.exit(0);
+const at = args.indexOf('${LOADER_IMAGE_TAG}');
+const opts = args.slice(1, at);
+const command = args.slice(at + 1);
+const entry = opts.includes('--entrypoint') ? opts[opts.indexOf('--entrypoint') + 1] : null;
+const volumes = [];
+opts.forEach((value, i) => {
+  if (value === '--volume') volumes.push(opts[i + 1].split(':').slice(0, 2));
+});
+const onHost = (inside) => {
+  for (const [host, mount] of volumes) if (inside === mount || inside.startsWith(mount + '/')) return host + inside.slice(mount.length);
+  return null;
+};
+const flag = (name) => command[command.indexOf(name) + 1];
+if (entry === 'id') {
+  out(command[0] === '-un' ? env('FAKE_USER', 'mongodb') : env('FAKE_UID', '999'));
+  process.exit(0);
+}
+if (entry === '/bin/sh' && command.join(' ').includes('entrypoint.sh')) {
+  fs.accessSync(path.join(onHost('/probe'), 'node'), fs.constants.X_OK);
+  err('migration-loader: mongod ready on 127.0.0.1:27017 (dbpath /data/db, TTL monitor off)');
+  out(env('FAKE_PROBE', '{"bindIp":"127.0.0.1","port":27017,"ttl":false}'));
+  process.exit(0);
+}
+if (entry === '/bin/sh') process.exit(Number(env('FAKE_SH_EXIT', '0')));
+if (entry === 'node') {
+  out('fake archive bytes');
+  process.exit(0);
+}
+if (command[0] === 'load' && command.includes('--check-args')) {
+  if (command.length === 2) {
+    err('load: flag-required --archive');
+    process.exit(2);
+  }
+  if (flag('--out').startsWith('/app/')) {
+    err('load: OUT_INSIDE_REPOSITORY ' + flag('--out') + ': loader outputs and data stay outside the repository');
+    process.exit(Number(env('FAKE_OUT_EXIT', '2')));
+  }
+  if (!/^mongo\\/[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}T\\d{6}Z\\.archive\\.gz$/.test(flag('--archive-key'))) {
+    err('load: ARCHIVE_KEY_INVALID the archive key is not an exact final backup key' + (process.env.FAKE_ECHO_KEY ? ' ' + flag('--archive-key') : ''));
+    process.exit(2);
+  }
+  out('load: arguments ok');
+  process.exit(0);
+}
+if (command[0] === 'load') {
+  out(env('FAKE_LOAD_OUT', 'load: PASS (8 namespaces, 25 documents, 31 rows, 0 failed constraints)'));
+  out('load: wrote /work/load/load-report.json');
+  process.exit(Number(env('FAKE_LOAD_EXIT', '0')));
+}
+if (command[0] === 'verify') {
+  out(env('FAKE_VERIFY_OUT', 'verify: PASS (I1 PASS, I2 PASS; 0 SKIPPED; 24 documents, 24 checked) in 280 ms'));
+  process.exit(Number(env('FAKE_VERIFY_EXIT', '0')));
+}
+if (command[0] === 'runbook') {
+  if (env('FAKE_RUNBOOK_WRITE', '1') === '1') {
+    const record = onHost(flag('--out'));
+    fs.mkdirSync(path.dirname(record), { recursive: true });
+    fs.writeFileSync(record, '# record\\n');
+  }
+  out('runbook: T_etl 265 ms, T_verify 280 ms');
+  process.exit(Number(env('FAKE_RUNBOOK_EXIT', '0')));
+}
+err('fake docker: unexpected run ' + JSON.stringify(command));
+process.exit(97);
+`;
+
+/** Runs a migration-loader-image step script as written, with fake docker and sudo on PATH. */
+function runLoaderImageStep(stepName, extraEnv = {}) {
+  const raw = read(MIGRATION_LOADER_IMAGE);
+  const script = censusStepScript(raw, stepName);
+  const root = mkdtempSync(join(tmpdir(), 'migration-loader-image-'));
+  try {
+    mkdirSync(join(root, 'bin'));
+    writeFileSync(join(root, 'bin', 'docker'), `#!${process.execPath}\n${LOADER_FAKE_DOCKER}`);
+    // The sandbox is not root: install -o/-g becomes a private mkdir, the
+    // rest runs as given.
+    writeFileSync(
+      join(root, 'bin', 'sudo'),
+      ['#!/bin/sh', 'if [ "$1" = install ]; then for last; do :; done; exec mkdir -p -m 0700 "$last"; fi', 'exec "$@"', ''].join('\n'),
+    );
+    chmodSync(join(root, 'bin', 'docker'), 0o755);
+    chmodSync(join(root, 'bin', 'sudo'), 0o755);
+    const env = {
+      PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+      RUNNER_TEMP: join(root, 'temp'),
+      GITHUB_STEP_SUMMARY: join(root, 'summary'),
+      FAKE_DOCKER_LOG: join(root, 'docker.log'),
+      PGHOST: '/run/pgsock',
+      PGUSER: 'postgres',
+      PGDATABASE: 'postgres',
+      ...extraEnv,
+    };
+    mkdirSync(env.RUNNER_TEMP);
+    for (const file of [env.GITHUB_STEP_SUMMARY, env.FAKE_DOCKER_LOG]) writeFileSync(file, '');
+    const result = spawnSync('bash', ['-c', script], { cwd: root, encoding: 'utf8', env });
+    const text = (file) => readFileSync(file, 'utf8');
+    return {
+      ...result,
+      summary: text(env.GITHUB_STEP_SUMMARY),
+      runs: text(env.FAKE_DOCKER_LOG).trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)),
+      record: existsSync(join(env.RUNNER_TEMP, 'loader-work', 'record', 'rehearsal-record.md')),
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('the migration-loader image proof runs in its own lean, secret-free Depot workflow, never pushed (#3022)', () => {
+  // ci.yml may never run Docker engines, so the image is built here, never
+  // pushed, and proven with no network and synthetic data only. ci.yml runs
+  // the image's static contract (scripts/migration/test/loader-image.test.mjs).
+  const raw = read(MIGRATION_LOADER_IMAGE);
+  const w = stripComments(raw);
+  assert.match(w, /^name: Migration Loader Image$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the loader image workflow triggers on a PR and on dispatch only',
+  );
+  const paths = workflowTriggerPaths(raw, 'pull_request');
+  assert.deepEqual(paths, [
+    'apps/migration-loader/**',
+    'packages/data-model/**',
+    'packages/db/**',
+    'packages/money/**',
+    'scripts/migration/lib/archive-age.mjs',
+    'scripts/migration/lib/uniqueness.mjs',
+    'scripts/migration/lib/references.mjs',
+    'scripts/migration/lib/money-rules.mjs',
+    'scripts/migration/lib/engine.mjs',
+    'scripts/migration/lib/hmac-ids.mjs',
+    'scripts/migration/lib/walker.mjs',
+    'scripts/migration/lib/reporter.mjs',
+    'scripts/migration/lib/types.mjs',
+    'scripts/check-migration-ledger.mjs',
+    'apps/api/scripts/money-field-inventory.ts',
+    'docs/migration/disposition-register.json',
+    'docs/migration/ledger/**',
+    'scripts/migration/test/fixtures/synthetic-archive-writer.mjs',
+    MIGRATION_LOADER_IMAGE,
+    'package.json',
+    'package-lock.json',
+    '.npmrc',
+  ]);
+  // Every file the Dockerfile copies from the context, in any stage, is a
+  // trigger, so a change to an image input always rebuilds the image.
+  const covered = (file) =>
+    paths.some((glob) => (glob.endsWith('/**') ? file === glob.slice(0, -3) || file.startsWith(glob.slice(0, -2)) : file === glob));
+  const sources = read('apps/migration-loader/Dockerfile')
+    .split('\n')
+    .filter((line) => /^COPY\s/.test(line) && !/^COPY\s+--from=/.test(line))
+    .flatMap((line) => line.trim().split(/\s+/).slice(1, -1));
+  assert.ok(sources.length > 20, 'the Dockerfile copies the loader and its inputs');
+  for (const source of sources) assert.ok(covered(source), `${source} is copied into the image but is not a trigger`);
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'no schedule and no push trigger');
+
+  assert.deepEqual(
+    permissionBlocksOf(w).map(({ indent, inline, body }) => ({ indent, inline, body })),
+    [{ indent: 0, inline: '', body: ['contents: read'] }],
+    'one top-level permissions block, exactly contents: read',
+  );
+  assert.doesNotMatch(w, /\bsecrets\./, 'the loader image workflow receives no secret');
+
+  const job = jobBlock(w, 'image');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*30\s*$/m);
+  assert.match(job, /^ {4}env:\n {6}TRIVY_CACHE_DIR: \/tmp\/trivy-cache$/m);
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['image'],
+    'exactly one job',
+  );
+
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const ref of uses) assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+  assert.match(w, /persist-credentials:\s*false/, 'checkout must not persist credentials');
+  assert.match(w, /package-manager-cache:\s*false/);
+  assert.match(w, /node-version:\s*"26\.5\.1"/);
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache');
+  assert.doesNotMatch(w, /continue-on-error/, 'no step may be advisory');
+  assert.doesNotMatch(w, /\bnpm (?:ci|install|run|exec)\b|\bnpx\b/, 'the runner installs nothing: npm runs only inside the image build');
+
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  const steps = workflowSteps(raw);
+  assert.deepEqual(steps.map((s) => s.name), LOADER_IMAGE_STEPS, 'the steps run in this order, with nothing in between');
+  const named = (name) => steps.find((s) => s.name === name);
+  assert.match(named(LOADER_IMAGE_STEPS[0]).text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
+  const provenance = named('Verify lane commit provenance').text;
+  assert.match(provenance, /^\s+GH_TOKEN:\s*\$\{\{ github\.token \}\}\s*$/m);
+  assert.match(provenance, /^\s+run:\s*node scripts\/check-commit-provenance\.mjs\s*$/m);
+
+  // Built on the runner's own engine; nothing is pushed or published.
+  assert.deepEqual(
+    stripComments(censusStepScript(raw, LOADER_IMAGE_STEPS[2])).split('\n').map((l) => l.trim()).filter(Boolean),
+    ['set -euo pipefail', `docker build --file apps/migration-loader/Dockerfile --tag ${LOADER_IMAGE_TAG} .`],
+  );
+  assert.doesNotMatch(
+    w,
+    /docker (?:push|login)|\bbuildx\b|--push\b|depot (?:build|bake)|ghcr\.io(?!\/aquasecurity\/trivy-db:2$)/im,
+    'the image is never pushed',
+  );
+  for (const step of steps.slice(0, -1)) assert.doesNotMatch(step.text, /^\s+if:/m, `${step.name} must not be conditional`);
+
+  // Every container: no network, no published port, no privilege, no user
+  // change; the libpq variables reach docker by name only.
+  const docker = stripComments(
+    steps
+      .filter((s) => s.text.includes('\n        run: |\n'))
+      .map((s) => censusStepScript(raw, s.name))
+      .join('\n'),
+  );
+  const runs = docker.split('\n').filter((line) => /\bdocker run\b/.test(line));
+  assert.ok(runs.length >= 12, 'every smoke case and every loader command is its own docker run');
+  for (const line of runs) {
+    assert.match(line, /docker run (?:--rm|-d) --network none\b/, `every container runs with no network: ${line.trim()}`);
+    assert.doesNotMatch(line, /(?:^|\s)(?:-p|--publish|-P|--publish-all|--privileged|--cap-add|--user|-u 0)\b/, line.trim());
+  }
+  assert.doesNotMatch(docker, /--env PG[A-Z]+=|-e PG[A-Z]+=/, 'a libpq variable is passed by name, never as a value');
+  assert.equal(runs.filter((line) => /docker run -d\b/.test(line)).length, 1, 'only the postgres container is detached');
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `a workflow expression may only feed env, a name or a group: ${line.trim()}`);
+  }
+  for (const file of [CI, PRE_PUSH, IMAGES, DOCKER_CACHE]) {
+    assert.ok(!read(file).includes('apps/migration-loader/Dockerfile'), `${file} must not build the loader image`);
+  }
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `migration-loader-image\.yml` \| PR touching `apps\/migration-loader\/\*\*`[^|\n]+\+ manual \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the loader image workflow, its trigger and that it has no secrets',
+  );
+});
+
+test('the migration-loader image smoke pins the config, the absent files, the entrypoint mongod and the check-args refusals (#3022)', () => {
+  const raw = read(MIGRATION_LOADER_IMAGE);
+  const smoke = stripComments(censusStepScript(raw, 'Smoke the image'));
+  assert.match(smoke, /^set -euo pipefail$/m);
+  assert.ok(
+    smoke.includes(`docker image inspect --format '{{json .Config.User}} {{json .Config.Entrypoint}} {{json .Config.WorkingDir}}' ${LOADER_IMAGE_TAG}`),
+  );
+  assert.ok(smoke.includes(`'"mongodb:mongodb" ["/app/apps/migration-loader/docker/entrypoint.sh"] "/app"'`), 'the pinned user, entry and workdir');
+  for (const path of [
+    '/app/apps/migration-loader/test',
+    '/app/apps/migration-loader/bench',
+    '/app/packages/data-model/test',
+    '/app/package-lock.json',
+    '/app/.npmrc',
+    '/usr/local/bin/npm',
+    '/app/node_modules/typescript',
+    '/app/apps/migration-loader/node_modules/typescript',
+    '/app/node_modules/@electric-sql',
+  ]) {
+    assert.ok(smoke.includes(` ${path}`), `the smoke must check that ${path} is absent`);
+  }
+  assert.match(smoke, /-name "\*\.test\.\*" -o -name "\*\.spec\.\*"/);
+  assert.match(smoke, /find \/app -writable -print -quit/);
+  // The probe stands in for node behind the real entrypoint.
+  assert.match(smoke, /--volume "\$RUNNER_TEMP\/loader-probe:\/probe:ro" --entrypoint \/bin\/sh migration-loader-image:smoke -c 'PATH=\/probe:\$PATH exec \/app\/apps\/migration-loader\/docker\/entrypoint\.sh'/);
+  assert.ok(smoke.includes(`'{"bindIp":"127.0.0.1","port":27017,"ttl":false}'`));
+  assert.match(smoke, /getCmdLineOpts: 1/);
+  assert.match(smoke, /getParameter: 1, ttlMonitorEnabled: 1/);
+  for (const code of ['load: flag-required --archive', 'OUT_INSIDE_REPOSITORY', 'ARCHIVE_KEY_INVALID']) {
+    assert.ok(smoke.includes(`grep -qF '${code}' "$err"`), `the smoke must expect ${code}`);
+  }
+  assert.equal((smoke.match(/\[ "\$code" -eq 2 \]/g) ?? []).length, 3, 'three refusals, each exit 2');
+
+  // The step as written: a well-behaved image passes, and each defect fails it.
+  const passed = runLoaderImageStep('Smoke the image');
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  assert.match(passed.summary, /migration-loader image smoke: user mongodb/);
+  for (const run of passed.runs.filter((args) => args[0] === 'run')) assert.deepEqual(run.slice(1, 4), ['--rm', '--network', 'none']);
+  const failures = [
+    [{ FAKE_META: '"root" ["/app/apps/migration-loader/docker/entrypoint.sh"] "/app"' }, /image config differs/],
+    [{ FAKE_USER: 'root', FAKE_UID: '0' }, /not the mongodb user/],
+    [{ FAKE_SH_EXIT: '1' }, /^/],
+    [{ FAKE_PROBE: '{"bindIp":"0.0.0.0","port":27017,"ttl":false}' }, /entrypoint's mongod answered/],
+    [{ FAKE_PROBE: '{"bindIp":"127.0.0.1","port":27017,"ttl":true}' }, /entrypoint's mongod answered/],
+    [{ FAKE_OUT_EXIT: '0' }, /OUT_INSIDE_REPOSITORY/],
+    [{ FAKE_ECHO_KEY: '1' }, /refused archive key was echoed/],
+  ];
+  for (const [env, message] of failures) {
+    const failed = runLoaderImageStep('Smoke the image', env);
+    assert.notEqual(failed.status, 0, `the smoke must fail for ${JSON.stringify(env)}`);
+    assert.match(failed.stdout + failed.stderr, message);
+    assert.equal(failed.summary, '', 'a failed smoke writes no summary line');
+  }
+});
+
+test('the migration-loader image loads, verifies and records the synthetic archive into a networkless postgres 17 (#3022)', () => {
+  const raw = read(MIGRATION_LOADER_IMAGE);
+  // The archive: the #3029 fixture's clean variant, written by the image's
+  // node with the fixture sources mounted read-only into that container only.
+  const archive = stripComments(censusStepScript(raw, 'Write the synthetic archive'));
+  for (const mount of ['apps/migration-loader/test/support', 'packages/data-model/test/fixtures', 'scripts/migration/test/fixtures']) {
+    assert.ok(archive.includes(`--volume "$GITHUB_WORKSPACE/${mount}:/app/${mount}:ro"`), `${mount} is mounted read-only`);
+  }
+  assert.ok(archive.includes(`--entrypoint node ${LOADER_IMAGE_TAG} --input-type=module`));
+  assert.ok(
+    archive.includes(`import { archiveOf, cleanDocs } from "/app/apps/migration-loader/test/support/loader-archive.ts"; process.stdout.write(archiveOf(cleanDocs()));`),
+  );
+  assert.match(archive, /\| gzip -n > "\$RUNNER_TEMP\/loader-archive\/synthetic\.archive\.gz"/);
+  assert.match(archive, /^gzip -t /m);
+  // What the mounts bring in must exist, so the import cannot silently change.
+  const support = read('apps/migration-loader/test/support/loader-archive.ts');
+  assert.match(support, /^export function archiveOf\(/m);
+  assert.match(support, /^export const cleanDocs = /m);
+
+  // The rehearsal's postgres: the digest pin, builtin C.UTF-8, no network.
+  const start = stripComments(censusStepScript(raw, 'Start postgres 17 with no network'));
+  assert.ok(start.includes('docker run -d --network none'));
+  assert.ok(start.includes(PG17_IMAGE), 'the postgres 17.11 digest the rehearsal pins');
+  assert.ok(start.includes(read(MIGRATION_REHEARSAL).match(/postgres:17\.11@sha256:[0-9a-f]{64}/)[0]), 'the same digest as the rehearsal');
+  assert.ok(start.includes(`--env POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8'`));
+  assert.match(start, /--volume "\$RUNNER_TEMP\/loader-pgsock:\/var\/run\/postgresql"/);
+  assert.match(start, /"\$locale" != "b\|C\.UTF-8\|UTF8"/, 'the locale is asserted on the running server');
+  assert.doesNotMatch(start, /POSTGRES_PASSWORD|--publish|\s-p\s+\d/, 'no password and no port: the socket is the only way in');
+  assert.match(start, /PG_CONTAINER_NAME=/);
+
+  // The loader commands: each its own container of the image, the socket
+  // directory as PGHOST, the same arguments for load and verify.
+  const e2eStep = workflowSteps(raw).find((s) => s.name === 'Load, verify and record the synthetic archive in the image').text;
+  assert.match(e2eStep, /^ {10}PGHOST: \/run\/pgsock$/m);
+  assert.match(e2eStep, /^ {10}PGUSER: postgres$/m);
+  assert.match(e2eStep, /^ {10}PGDATABASE: postgres$/m);
+  const e2e = stripComments(censusStepScript(raw, 'Load, verify and record the synthetic archive in the image'));
+  assert.ok(
+    e2e.includes(
+      'common=(--archive /archive/synthetic.archive.gz --archive-key "$archive_key" --expect-db gogocash --target psql --register-status any --scope present)',
+    ),
+  );
+  assert.match(e2e, /archive_key="mongo\/synthetic-\$\(date -u \+%Y-%m-%dT%H%M%SZ\)\.archive\.gz"/);
+  assert.match(e2e, /--volume "\$RUNNER_TEMP\/loader-archive:\/archive:ro"/);
+  assert.match(e2e, /--volume "\$RUNNER_TEMP\/loader-pgsock:\/run\/pgsock"/);
+  assert.match(e2e, /--env PGHOST --env PGUSER --env PGDATABASE/);
+  assert.match(e2e, /sudo install -d -m 0700 -o "\$uid" -g "\$gid" "\$RUNNER_TEMP\/loader-work"/);
+
+  // The step as written against a fake docker: every command must exit 0.
+  const passed = runLoaderImageStep('Load, verify and record the synthetic archive in the image');
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  assert.ok(passed.record, 'the runbook record is written');
+  assert.match(passed.summary, /^load: PASS \(/m);
+  assert.match(passed.summary, /^verify: PASS \(/m);
+  assert.match(passed.summary, /the #3029 fixture's clean variant through load --target psql/);
+  const commands = passed.runs.filter((args) => args[0] === 'run').map((args) => args.slice(args.indexOf(LOADER_IMAGE_TAG) + 1));
+  assert.deepEqual(
+    commands.map((command) => (command.includes('--check-args') ? `${command[0]} --check-args` : command[0])),
+    ['-u', '-g', 'load --check-args', 'load', 'verify', 'runbook'],
+  );
+  const flagOf = (command, name) => command[command.indexOf(name) + 1];
+  const [, , checked, load, verify, runbook] = commands;
+  assert.deepEqual(checked.filter((arg) => arg !== '--check-args'), load, 'the check-args run checks exactly the load arguments');
+  assert.equal(flagOf(load, '--target'), 'psql');
+  assert.equal(flagOf(load, '--archive-key'), flagOf(verify, '--archive-key'));
+  assert.match(flagOf(load, '--archive-key'), /^mongo\/synthetic-\d{4}-\d{2}-\d{2}T\d{6}Z\.archive\.gz$/);
+  assert.equal(flagOf(verify, '--load-report'), '/work/load/load-report.json');
+  assert.deepEqual(
+    [flagOf(runbook, '--rehearsal'), flagOf(runbook, '--target-kind'), flagOf(runbook, '--archive-key')],
+    ['synthetic', 'ephemeral-postgres-17', flagOf(load, '--archive-key')],
+  );
+  for (const run of passed.runs.filter((args) => args[0] === 'run').slice(2)) {
+    assert.deepEqual(run.slice(1, 4), ['--rm', '--network', 'none']);
+    assert.ok(run.join(' ').includes('--env PGHOST --env PGUSER --env PGDATABASE'), 'the libpq environment by name');
+  }
+
+  // A FAIL load or verify, or a runbook that writes nothing, fails the step,
+  // and nothing after the failure runs.
+  const loadFailed = runLoaderImageStep('Load, verify and record the synthetic archive in the image', {
+    FAKE_LOAD_EXIT: '1',
+    FAKE_LOAD_OUT: 'load: FAIL (8 namespaces, 25 documents, 0 rows, 1 failed constraints)',
+  });
+  assert.notEqual(loadFailed.status, 0);
+  assert.match(loadFailed.stdout, /::error::load exited 1; expected 0 \(PASS\)/);
+  assert.ok(!loadFailed.runs.some((args) => args.includes('verify')), 'no verify after a failed load');
+  const verifyFailed = runLoaderImageStep('Load, verify and record the synthetic archive in the image', {
+    FAKE_VERIFY_EXIT: '1',
+    FAKE_VERIFY_OUT: 'verify: FAIL (I1 FAIL)',
+  });
+  assert.notEqual(verifyFailed.status, 0);
+  assert.match(verifyFailed.stdout, /::error::verify exited 1; expected 0 \(PASS\)/);
+  assert.ok(!verifyFailed.runs.some((args) => args.includes('runbook')), 'no record after a failed verify');
+  const noRecord = runLoaderImageStep('Load, verify and record the synthetic archive in the image', { FAKE_RUNBOOK_WRITE: '0' });
+  assert.notEqual(noRecord.status, 0);
+  assert.match(noRecord.stdout, /::error::runbook exited 0 or wrote no record/);
+});
+
+test('the migration-loader image is scanned report-only with images.yml\'s Trivy, then everything is removed (#3022)', () => {
+  const raw = read(MIGRATION_LOADER_IMAGE);
+  const images = read(IMAGES);
+  for (const name of ['Install Trivy', 'Warm Trivy vulnerability database']) {
+    assert.equal(stripComments(censusStepScript(raw, name)), stripComments(censusStepScript(images, name)), `${name} is images.yml's step, line for line`);
+  }
+  const scan = stripComments(censusStepScript(raw, 'Scan the image (HIGH/CRITICAL, report-only)'));
+  assert.deepEqual(commandArgs(scan, 'trivy image'), [
+    '--severity',
+    'CRITICAL,HIGH',
+    '--exit-code',
+    '0',
+    '--cache-dir',
+    '"$TRIVY_CACHE_DIR"',
+    '--skip-db-update',
+    '--ignorefile',
+    '.trivyignore.yaml',
+    '--image-src',
+    'docker',
+    '--output',
+    '"$RUNNER_TEMP/migration-loader-trivy.txt"',
+    LOADER_IMAGE_TAG,
+  ]);
+  assert.doesNotMatch(stripComments(raw), /--ignore-unfixed/, 'unfixed HIGH/CRITICAL findings are still reported');
+  {
+    // The scan step, run as written against a fake trivy.
+    const root = mkdtempSync(join(tmpdir(), 'migration-loader-image-scan-'));
+    try {
+      mkdirSync(join(root, 'bin'));
+      writeFileSync(
+        join(root, 'bin', 'trivy'),
+        [
+          '#!/usr/bin/env bash',
+          'while [ "$#" -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done',
+          'printf "Total: 2 (HIGH: 2, CRITICAL: 0)\\n" > "$out"',
+          'exit "${FAKE_TRIVY_EXIT:-0}"',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(root, 'bin', 'trivy'), 0o755);
+      const summary = join(root, 'summary');
+      const runScan = (extra = {}) => {
+        writeFileSync(summary, '');
+        return spawnSync('bash', ['-c', scan], {
+          cwd: root,
+          encoding: 'utf8',
+          env: { PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`, RUNNER_TEMP: root, TRIVY_CACHE_DIR: join(root, 'cache'), GITHUB_STEP_SUMMARY: summary, ...extra },
+        });
+      };
+      const reported = runScan();
+      assert.equal(reported.status, 0, reported.stdout + reported.stderr);
+      assert.match(readFileSync(summary, 'utf8'), /Total: 2 \(HIGH: 2, CRITICAL: 0\)/, 'the findings reach the step summary');
+      assert.match(readFileSync(summary, 'utf8'), /migration-loader image: Trivy HIGH\/CRITICAL \(report-only\)/);
+      assert.equal(runScan({ FAKE_TRIVY_EXIT: '1' }).status, 1, 'a scanner failure fails the job');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  const cleanupStep = workflowSteps(raw).find((s) => s.name === LOADER_IMAGE_STEPS.at(-1)).text;
+  assert.match(cleanupStep, /^\s+if:\s*always\(\)\s*$/m);
+  const cleanup = stripComments(censusStepScript(raw, LOADER_IMAGE_STEPS.at(-1)));
+  assert.match(cleanup, /docker rm -f -v "\$PG_CONTAINER_NAME"/);
+  assert.match(cleanup, /docker ps --all --quiet --filter "ancestor=migration-loader-image:smoke" \| xargs --no-run-if-empty docker rm -f -v/);
+  assert.match(cleanup, /docker image rm --force migration-loader-image:smoke/);
+  for (const dir of ['loader-work', 'loader-pgsock', 'loader-archive', 'loader-probe']) {
+    assert.match(cleanup, new RegExp(`sudo rm -rf [^\\n]*"\\$RUNNER_TEMP/${dir}"`), `the cleanup removes ${dir}`);
+  }
 });
 
 // The one publish path for the migration images (#3042 B3, #3020): a founder

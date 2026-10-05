@@ -2,8 +2,12 @@
 #
 # BUILD CONTEXT = monorepo ROOT. The bake target is docker-bake.hcl
 # "migration-loader", which is in no group and has no registry tag, so no
-# cache-warm or publish run builds it. Nothing builds or deploys this image
-# without a reviewed PR that adds it to a lane on purpose.
+# cache-warm run builds it. Nothing deploys this image without a reviewed PR
+# that adds it to a lane on purpose. Two workflows build it:
+# .depot/workflows/migration-loader-image.yml builds it on its runner for a
+# PR (never pushed) and proves it with a synthetic load into a networkless
+# postgres:17, and migration-image-publish.yml publishes it by digest only on
+# a founder dispatch.
 #
 # What runs: docker/entrypoint.sh starts a loopback-only mongod with the TTL
 # monitor off, then the loader CLI (bin/migration-loader.ts) under Node type
@@ -110,8 +114,13 @@ COPY --from=node /app/apps/migration-loader/node_modules ./apps/migration-loader
 
 # The loader and only the repository inputs it reads. The package.json files
 # carry "type": "module" for the type-stripped sources; packages/money is
-# imported by the data-model transforms.
-COPY apps/migration-loader ./apps/migration-loader
+# imported by the data-model transforms. Of the loader workspace only the
+# entry, its sources, the entrypoint and the manifest ship: no tests (they
+# import PGlite), bench, README, tsconfig or Railway config.
+COPY apps/migration-loader/package.json ./apps/migration-loader/package.json
+COPY apps/migration-loader/bin ./apps/migration-loader/bin
+COPY apps/migration-loader/src ./apps/migration-loader/src
+COPY apps/migration-loader/docker ./apps/migration-loader/docker
 COPY packages/data-model/package.json ./packages/data-model/package.json
 COPY packages/data-model/src ./packages/data-model/src
 COPY packages/money/package.json ./packages/money/package.json
