@@ -61,6 +61,16 @@ RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
       --workspace @gogocash/db \
  && mkdir -p apps/migration-loader/node_modules
 
+# The official node binary is linked against libatomic.so.1. The mongo
+# runtime does not ship that library, and the dynamic linker then exits 127
+# (the shell reports `node` as not found) even when the binary is on PATH.
+# Export the copy this image already has. Do not apt-install it in the runtime.
+RUN set -eu; \
+    lib="$(ldd /usr/local/bin/node | awk '/libatomic\.so\.1/ { print $3; exit }')"; \
+    [ -n "$lib" ] && [ -e "$lib" ]; \
+    mkdir -p /export/node-libs; \
+    cp -L "$lib" /export/node-libs/libatomic.so.1
+
 FROM mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
 
 # The PGDG psql 17 client at an exact version. PGDG keeps only the newest
@@ -105,11 +115,16 @@ RUN set -eu; \
 
 # The psql 17 binary itself, ahead of the postgresql-common version wrapper.
 # The mongo image PATH does not include /usr/local/bin, where this image
-# copies node. Name that directory, or `node` exits 127. The smoke probe
+# copies node. Name that directory, or `node` is not found. The smoke probe
 # still finds its stand-in first via PATH=/probe:$PATH.
 ENV PATH=/usr/lib/postgresql/17/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
+# /usr/lib is on the dynamic linker's built-in path. The filename is the
+# SONAME, so `node` loads it without an LD_LIBRARY_PATH (a path here would
+# also be inherited by the psql client the loader spawns).
+COPY --from=node /export/node-libs/libatomic.so.1 /usr/lib/libatomic.so.1
+RUN ldconfig
 
 WORKDIR /app
 COPY --from=node /app/node_modules ./node_modules

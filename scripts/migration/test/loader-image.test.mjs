@@ -92,6 +92,23 @@ test("node comes from the NODE_SLIM_DIGEST image that apps/admin/Dockerfile pins
     ofOp(runtime, "COPY").some((item) => /^--from=node \/usr\/local\/bin\/node \/usr\/local\/bin\/node$/.test(item.args)),
     "the runtime copies /usr/local/bin/node from the node stage",
   );
+  // Node 26's linux binary needs libatomic.so.1. The mongo base does not
+  // ship it, so the dynamic linker exits 127 and the shell reports node as
+  // not found. The library is copied from the digest-pinned node stage.
+  const build = list.slice(0, list.findLastIndex((item) => item.op === "FROM"));
+  assert.ok(
+    ofOp(build, "RUN").some((item) => /ldd \/usr\/local\/bin\/node/.test(item.args) && /libatomic\.so\.1/.test(item.args)),
+    "the node stage exports libatomic.so.1 from ldd of the pinned node binary",
+  );
+  assert.ok(
+    ofOp(runtime, "COPY").some((item) => /^--from=node \/export\/node-libs\/libatomic\.so\.1 \/usr\/lib\/libatomic\.so\.1$/.test(item.args)),
+    "the runtime copies libatomic.so.1 onto the dynamic linker's built-in path",
+  );
+  const libatomicCopy = ofOp(runtime, "COPY").find((item) => /libatomic\.so\.1/.test(item.args));
+  assert.ok(
+    ofOp(runtime, "RUN").some((item) => item.args === "ldconfig" && runtime.indexOf(item) > runtime.indexOf(libatomicCopy)),
+    "ldconfig runs after libatomic.so.1 is copied",
+  );
 });
 
 test("the build stage installs only the loader closure, without lifecycle scripts", () => {
