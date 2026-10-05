@@ -13,6 +13,7 @@
     "audit:inbound-manifest": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-inbound-manifest.ts",
     "audit:freeze-manifest": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-freeze-manifest.ts",
     "parity:all-users": "node -r ./scripts/register-swc-runtime.cjs scripts/parity-all-users.ts",
+    "cutover:precheck": "node -r ./scripts/register-swc-runtime.cjs scripts/cutover-precheck.ts",
     "audit:maintenance-crawl": "node -r ./scripts/register-swc-runtime.cjs scripts/maintenance-crawl.ts",
     "audit:money-precision": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-money-precision.ts",
     "audit:referral-cap-overpayment": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-referral-cap-overpayment.ts",

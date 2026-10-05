@@ -12,12 +12,16 @@
       ]
     },
     "admin_invite_states": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:e8bb03c8c67ec324af240e0744a9f83f7aacbaa1d5d9e04de1915a8d0641d318"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:285fbb30a5d5407af0c5dd4aa79c42052afa273cdf5563fd08b28b9261de9d94"
         }
       ]
     },
@@ -102,7 +106,7 @@
       ]
     },
     "affiliate_mint_reservations": {
-      "contract_version": 2,
+      "contract_version": 3,
       "transform_version": 0,
       "history": [
         {
@@ -112,6 +116,10 @@
         {
           "contract_version": 2,
           "fingerprint": "sha256:f004c8fbcc52a045737a31ba17c2ffe612d31df67b912cbcf1a7346833d95c0a"
+        },
+        {
+          "contract_version": 3,
+          "fingerprint": "sha256:097be0cca1003fbf02c80ea7edf95ada4149850c42b583915dd09c546c44016b"
         }
       ]
     },
@@ -136,12 +144,16 @@
       ]
     },
     "analytics_outbox": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:776ff59f22a587b413eed3ff19a5865e227adc16b51da75f2d68a62b1f626954"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:fd3797809c29d5cac02c54752a2dac4156c62834e4f59b0121b3fe548f67e228"
         }
       ]
     },
@@ -254,12 +266,16 @@
       ]
     },
     "campaign_outbox": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:eeeb69d3322c598afcd3724a5c9fd10acfcc0cf760e52a98c1ba4f9f983a5cff"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:e84e3131eae746c0969d6752d12917808aa572b428e3a22ee5dcf246d59eefb2"
         }
       ]
     },
@@ -500,12 +516,16 @@
       ]
     },
     "expo_push_receipts": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:c3353f837441256dfeb33866884476588607511b393e1b241dd7bed3920337f4"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:6384cd03374f76edee340d396266c3d691e6f47694131a36b09d5631099ccb4e"
         }
       ]
     },
@@ -714,12 +734,16 @@
       ]
     },
     "involve_tracking_liveness_runs": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:037246b78e570f1308984338f4ebe6d554cafed262c3674b9a7abe6ae9ed9599"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:ce9b4405ad2aae663b3d40a3716f1656ffeeb9c1220c3995f04f0dafdda3f4a4"
         }
       ]
     },
@@ -882,12 +906,16 @@
       ]
     },
     "notification_campaigns": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:7c5a627cf524bdf0baf8aeb6c0c6ec1efcc324a2d1203410e4637282d0966465"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:ea40e0855142abd18193080787ed071d452732a325d3db7b75d71858533145fe"
         }
       ]
     },
@@ -1058,62 +1086,86 @@
       ]
     },
     "policy_integrity_states": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:9ab81c513bf0bab79432cab79c1f175f4bf5197dc4888278535f24c4ea1837fa"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:7752e43139292369a295958d8bdae7b04949b525acf435081efdaab8fbcc94c3"
         }
       ]
     },
     "policy_lifecycle_commands": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:da6ebce7b75ebc11a21f3e9b019d664345584e59f90dcb74ad2a10ddfbbe9f07"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:49b21d7ff6dc1fbdad49ad52aa766033b82cf1b1e7acb0955c771c174e9a5135"
         }
       ]
     },
     "policy_media_asset_registry": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:c6a3d662b65f27b1e02d4ff430bb1e824f4bbe3a9078ecbc870d419aae2d1009"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:7acc2e7ddcd823f05bb8837929ce1da65158c8e94bd6fecadd545af771b5e2a0"
         }
       ]
     },
     "policy_media_cleanup": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:1858133decd6a420bf0397a5004107b3cd515c8eec7649756c4424843ad92eb9"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:944b5b10394c4603c4a1a9a861469383f7d24fb96b91fe5bb2de60ba796a3494"
         }
       ]
     },
     "policy_media_write_commands": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:6d94f83dbbdeff71907c833d2991c0af211c720dd803df5ef57a526b949df65b"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:cd42b61a46e670c87107ed053c8a6074cfcfa5e274c3503715bba6f5f0ac4cc0"
         }
       ]
     },
     "posthog_person_deletions": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:095e255232663d1218bec1a1db255087cbe7d4585cb895bd1d635e350f0e489c"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:00cabe86c11d3c85b95edd482ac4d0b9643bd8c932d61408a2b95826a608dbcf"
         }
       ]
     },
@@ -1138,12 +1190,16 @@
       ]
     },
     "push_outbox": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:03dc7bc1f50df6f36c83500602e440f6b91a89a6aec80428e50531ffb8619e33"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:076aa9c50101ceb5e716ab56c510d741143403b3439702389b850076d48615c2"
         }
       ]
     },
@@ -1258,52 +1314,72 @@
       ]
     },
     "quest_media_cleanup": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:515d7b4b087b3d44de12f6d29a620a6237c375158be00612237b2ea47c306013"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:ad2e76fab8ef2873780a3e893de75927efadf09ca7389ef1676f1b8d334e5218"
         }
       ]
     },
     "quest_media_write_commands": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:aa60e6b8f27cf7dc687a729e963e40ccd0987448b299630aa784775d7df8f0cf"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:859b5c9df698163d68983ea71fa12c211a17ba3fe0ff88fa4b637d334e207f5f"
         }
       ]
     },
     "quest_outbox": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:1cdf6657656fd01fae7ea80c0ae8b7eb10076ed489466337d2c048c549580a2f"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:a264ad28d74c3ec43f7375055b38b72ba2daf50cbd498046eacb7f8d37ca4adf"
         }
       ]
     },
     "quest_provisional_score_jobs": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:8f1ab09e652893987ff242af86af077473cb2884e27df904db5eeba7120ed1e8"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:cad358cfc53c487d635fdb8b0a0ba5c5bb46a5e678241ce2274988edf4a1d139"
         }
       ]
     },
     "quest_provisional_score_leases": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:a4d43cd035fd14dcc75227f0c564c5844e3a7388d86a97d2bccae8a9b710bcc7"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:1e480a4dcbfb58056a8787e7d8c474b9c929a06dc0655865983260c23f99afa4"
         }
       ]
     },
@@ -1496,12 +1572,16 @@
       ]
     },
     "rewarded_ad_permits": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:c90008b9eaf67d608d0dcea4d2acadf9424a74614b7bdadac73f3ce6563b9905"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:9e9e98f7d3108690cb08f4b3b9c46b6faab33ba7cb952012a057ed6ead2a3b7e"
         }
       ]
     },
@@ -1674,12 +1754,16 @@
       ]
     },
     "spend_import_jobs": {
-      "contract_version": 1,
+      "contract_version": 2,
       "transform_version": 0,
       "history": [
         {
           "contract_version": 1,
           "fingerprint": "sha256:2082dc59cc0fff360e37b2497cf5abd5ea85f5777f6a1fc7b10418d378557470"
+        },
+        {
+          "contract_version": 2,
+          "fingerprint": "sha256:e01ac1f091d537d12492eb96043e51da43ce6e789c3f564f3dc0b3c60f8fd399"
         }
       ]
     },
@@ -1996,7 +2080,7 @@
       ]
     },
     "withdraws": {
-      "contract_version": 4,
+      "contract_version": 5,
       "transform_version": 0,
       "history": [
         {
@@ -2014,6 +2098,10 @@
         {
           "contract_version": 4,
           "fingerprint": "sha256:4ff67f43757662a7c1cbc36c1957941e40e5ef6eeada5e2af7f73316a8c55e69"
+        },
+        {
+          "contract_version": 5,
+          "fingerprint": "sha256:50fab9ae4f388fe1fa9834d687945be4e012131ca879e0c97a54a0069265fce6"
         }
       ]
     }
