@@ -25,12 +25,16 @@
 //   never equals its hex string: its hex, a date's milliseconds, a boolean's
 //   text, or the canonical EJSON text, which is one-to-one with the bytes.
 // - An empty array is its own key, as in the census.
+// - A nested key (`a.b`) under a subdocument or Mixed field is read from the
+//   field's <f>_ejson as the census resolves a dotted path: a subdocument is
+//   entered by name, and a scalar, null or missing step keys as null.
 //
 // What the cells cannot answer fails closed with its own SQLSTATE, never a
 // guess: a value held in bytes or in the row's extras (a __t tag with a NULL
 // value, or a Mixed <f>_state of 'value' with a NULL <f>_ejson), a non-empty
-// array (Mongo keys each element), cells that disagree on presence, and a type
-// the key does not know. The messages carry the code and never a value.
+// array or an array on a nested key's path (Mongo keys each element), cells
+// that disagree on presence, and a type the key does not know. The messages
+// carry the code and never a value.
 //
 // Every function is IMMUTABLE, pins search_path to pg_catalog like every
 // generated function, and is created with CREATE OR REPLACE in the schema of
@@ -44,7 +48,7 @@ const MONGO_KEY_FUNCTION = "mongo_key";
 export const MONGO_KEY_ERRORS = {
   /** The value sits in a fidelity column or the row's extras, not in a keyable cell. */
   "mongo-key-bytes": "MK001",
-  /** A non-empty array: Mongo keys each element, which one btree key cannot. */
+  /** A non-empty array, or an array on a nested key's path: Mongo keys each element, which one btree key cannot. */
   "mongo-key-multikey": "MK002",
   /** Cells that disagree on presence (a value without a tag, EJSON beside a missing state). */
   "mongo-key-presence": "MK003",
@@ -58,14 +62,17 @@ type KeyError = keyof typeof MONGO_KEY_ERRORS;
  * - text: a __t tag and its text value (a text-tagged column, a tagged money
  *   string's <f>_text, the (id__t, id) key); every other overload calls it;
  * - numeric: a __t tag and its numeric value (a numeric-tagged column);
- * - ejson: a Mixed field's <f>_ejson and its <f>_state.
+ * - ejson: a Mixed field's <f>_ejson and its <f>_state;
+ * - path: a subdocument or Mixed field's <f>_ejson and <f>_state, and the
+ *   dotted path below it (a nested key); it calls the ejson overload.
  */
-export type KeyOverload = "text" | "numeric" | "ejson";
-/** The overloads in creation order: the text overload first, because the others call it. */
+export type KeyOverload = "text" | "numeric" | "ejson" | "path";
+/** The overloads in creation order: each one only calls overloads before it. */
 export const KEY_OVERLOADS: readonly KeyOverload[] = [
   "text",
   "numeric",
   "ejson",
+  "path",
 ];
 
 const raise = (code: KeyError, detail: string) =>
@@ -219,15 +226,54 @@ function ejsonOverload(schema: string): string {
   return `CREATE OR REPLACE FUNCTION ${keyFunction(schema)}(ejson json, state text, folded boolean) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE ${PINNED} SET extra_float_digits = 1 AS ${dollarQuote(body)};`;
 }
 
+/**
+ * A nested key: the census's dotted path (uniqueness.mjs resolvePath) walked
+ * through <f>_ejson, then keyed by the ejson overload. Canonical EJSON gives a
+ * $-prefixed name only to a type wrapper and an index path has no $-prefixed
+ * part, so a wrapper on the way is a scalar there too.
+ */
+function pathOverload(schema: string): string {
+  const body = [
+    "DECLARE",
+    "  v json;",
+    "  part text;",
+    "BEGIN",
+    "  IF ejson IS NULL THEN",
+    "    IF state IS NULL OR state IN ('missing', 'null') THEN RETURN 'null:'; END IF;",
+    `    ${raise("mongo-key-bytes", "the value is held in a fidelity column, so it cannot be keyed")}`,
+    "  END IF;",
+    "  IF state IS NULL OR state NOT IN ('empty', 'value') THEN",
+    `    ${raise("mongo-key-presence", "a value beside a missing or null state cannot be keyed")}`,
+    "  END IF;",
+    "  v := ejson;",
+    "  FOREACH part IN ARRAY string_to_array(nested, '.') LOOP",
+    "    CASE json_typeof(v)",
+    "      WHEN 'object' THEN v := v -> part;",
+    "      WHEN 'array' THEN",
+    `        ${raise("mongo-key-multikey", "an array on the path of a nested key is keyed per element in Mongo, so it cannot be keyed")}`,
+    "      ELSE",
+    "        -- A scalar or null on the way: Mongo finds no such field.",
+    "        RETURN 'null:';",
+    "    END CASE;",
+    "    IF v IS NULL THEN RETURN 'null:'; END IF;",
+    "  END LOOP;",
+    `  RETURN ${keyFunction(schema)}(v, 'value', folded);`,
+    "END;",
+  ].join("\n");
+  return `CREATE OR REPLACE FUNCTION ${keyFunction(schema)}(ejson json, state text, nested text, folded boolean) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE ${PINNED} AS ${dollarQuote(body)};`;
+}
+
 const OVERLOADS: Readonly<Record<KeyOverload, (schema: string) => string>> = {
   text: textOverload,
   numeric: numericOverload,
   ejson: ejsonOverload,
+  path: pathOverload,
 };
 
 /**
- * The CREATE OR REPLACE FUNCTION statements for `needed` in `schema`, the
- * text overload first because the others call it; all three by default.
+ * The CREATE OR REPLACE FUNCTION statements for `needed` in `schema`, each
+ * after the overloads it calls (text always, ejson for path); all four by
+ * default.
  */
 export function keyFunctions(
   schema: string,
@@ -235,15 +281,20 @@ export function keyFunctions(
 ): string[] {
   const wanted = new Set(needed);
   if (wanted.size === 0) return [];
+  if (wanted.has("path")) wanted.add("ejson");
   return KEY_OVERLOADS.filter(
     (overload) => overload === "text" || wanted.has(overload),
   ).map((overload) => OVERLOADS[overload](schema));
 }
 
-/** One key field: the overload and its two argument columns, quoted as needed. */
+/**
+ * One key field: the overload and its two argument columns, quoted as needed,
+ * and for the path overload the dotted path below the field.
+ */
 export interface KeyArguments {
   readonly overload: KeyOverload;
   readonly args: readonly [string, string];
+  readonly path?: string;
 }
 
 /** The index expression of one key field. */
@@ -252,5 +303,7 @@ export function keyExpression(
   key: KeyArguments,
   folded: boolean,
 ): string {
-  return `${keyFunction(schema)}(${key.args[0]}, ${key.args[1]}, ${folded})`;
+  const path =
+    key.path === undefined ? "" : `, '${key.path.replaceAll("'", "''")}'`;
+  return `${keyFunction(schema)}(${key.args[0]}, ${key.args[1]}${path}, ${folded})`;
 }

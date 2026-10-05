@@ -358,13 +358,8 @@ describe("every committed partial filter", () => {
         failures[label] = `${error.code} ${error.operator}`;
       }
     }
+    // $type on a Mixed path translates through the derived jsonb (#3026).
     expect(failures).toEqual({
-      "gogopass_billing_events.gogopass_billing_user_events":
-        "type-on-mixed $type",
-      "gogopass_enrollment_permits.uniq_gogopass_permit_user":
-        "type-on-mixed $type",
-      "withdrawmethods.uniq_withdraw_method_user_account_no":
-        "type-on-mixed $type",
       "mycashbackclaimotps.uniq_live_mycashback_claim_contact":
         "partial-filter $ne",
       "policy_media_cleanup.request_key_1_payload_hash_1_attempt_token_1_reason_1_asset.object_key_1":
@@ -374,7 +369,7 @@ describe("every committed partial filter", () => {
       "withdraws.uniq_withdraw_solana_attempt_signature":
         "nested-filter solana_attempts.signature",
     });
-    expect(translated).toBe(56);
+    expect(translated).toBe(59);
     expect(filters).toHaveLength(63);
   });
 

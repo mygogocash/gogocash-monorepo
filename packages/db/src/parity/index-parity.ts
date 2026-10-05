@@ -155,9 +155,36 @@ export function codeBaseline(contracts: readonly Contract[]): BaselineIndex[] {
 }
 
 /**
+ * mongod stores a text index's key as `{_fts: 'text', _ftsx: 1}` with its
+ * fields in `weights`; the code declares `{<field>: 'text'}`. The fields
+ * (names only, sorted) take the place of the pair, so both read alike.
+ */
+function textKey(
+  key: readonly (readonly [string, number | string])[],
+  weights: unknown,
+): [string, number | string][] {
+  const fts = key.findIndex(([field]) => field === "_fts");
+  if (fts === -1 || !isRecord(weights)) {
+    return key.map(([field, direction]) => [field, direction]);
+  }
+  const fields = Object.keys(weights)
+    .sort(compareText)
+    .map((field): [string, string] => [field, "text"]);
+  return [
+    ...key.slice(0, fts).map(([f, d]): [string, number | string] => [f, d]),
+    ...fields,
+    ...key
+      .slice(fts + 1)
+      .filter(([field]) => field !== "_ftsx")
+      .map(([f, d]): [string, number | string] => [f, d]),
+  ];
+}
+
+/**
  * Adapts export-mongo-index-baseline --json (baselineVersion 2 only) to
  * definitions. target, estimatedDocumentCount, summary, meta, hidden,
- * otherOptions, uniqueNulls, pgTraits and the multikey probes are dropped.
+ * otherOptions, uniqueNulls, pgTraits and the multikey probes are dropped;
+ * only a text index's weight names are read, as its fields.
  */
 export function fromBaselineV2(json: unknown): BaselineIndex[] {
   const invalid = (at: string): never => {
@@ -219,10 +246,13 @@ export function fromBaselineV2(json: unknown): BaselineIndex[] {
       optional("partialFilterExpression", isRecord);
       optional("expireAfterSeconds", (value) => typeof value === "number");
       optional("collation", isRecord);
+      const weights = isRecord(raw.otherOptions)
+        ? raw.otherOptions.weights
+        : undefined;
       out.push(
         definition(entry.name as string, {
           name: raw.name,
-          key: key as [string, number | string][],
+          key: textKey(key as [string, number | string][], weights),
           unique: raw.unique as boolean,
           sparse: raw.sparse as boolean,
           partialFilterExpression: raw.partialFilterExpression as
@@ -299,9 +329,14 @@ interface ExpectedKey {
   /**
    * For a unique over a Mixed or multi-typed path (plan §4), the
    * (type_class, canonical_value) key: `mongo_key(<a>, <b>, <folded>)` over
-   * the field's two cells, unquoted; null for a key on the column itself.
+   * the field's two cells, or `mongo_key(<f>_ejson, <f>_state, '<path>'::text,
+   * <folded>)` for a nested key, unquoted; null for a key on the column itself.
    */
   readonly key: string | null;
+  /** For a non-unique nested key `f.a.b`, the steps ['a', 'b'] into the jsonb column f. */
+  readonly path: readonly string[] | null;
+  /** The operator class a GIN key needs: jsonb_path_ops, or gin_trgm_ops for a text index. */
+  readonly opclass: string | null;
 }
 
 interface Expected {
@@ -334,6 +369,9 @@ const SCALAR: ReadonlySet<BsonTypeName> = new Set([
 ]);
 const keyOf = (a: string, b: string, folded: boolean) =>
   `mongo_key(${a}, ${b}, ${folded})`;
+/** A nested key's class key, as pg_get_indexdef prints its text argument. */
+const pathKeyOf = (field: string, path: readonly string[], folded: boolean) =>
+  `mongo_key(${pgName(`${field}_ejson`)}, ${pgName(`${field}_state`)}, '${path.join(".").replaceAll("'", "''")}'::text, ${folded})`;
 
 function valueTypes(path: ContractPath | undefined): BsonTypeName[] {
   if (path === undefined) return [];
@@ -356,6 +394,18 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
     contract.paths.some(
       (path) => path.segments[0] === field && path.segments[1] === "*",
     );
+  /** Stored as <f>_ejson, <f> jsonb and <f>_state (plan §4: Mixed / Object). */
+  const isMixed = (field: string, path: ContractPath) => {
+    const types = valueTypes(path);
+    return (
+      types.length === 0 ||
+      types.some((type) => !SCALAR.has(type)) ||
+      path.fidelity !== "none" ||
+      contract.paths.some(
+        (other) => other.segments.length > 1 && other.segments[0] === field,
+      )
+    );
+  };
 
   const collation = index.collation;
   let fold = false;
@@ -370,12 +420,70 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
     fold = strength === 2;
   }
 
+  // §4: a text index is a pg_trgm GIN index on its single-typed string fields.
+  if (index.key.some(([, direction]) => direction === "text")) {
+    if (index.unique || index.key.some(([, direction]) => direction !== "text")) {
+      throw new Underivable("a text index with other keys or unique");
+    }
+    const keys = index.key.map(([field]): ExpectedKey => {
+      const path = top.get(field);
+      const types = valueTypes(path);
+      if (
+        path === undefined ||
+        types.length !== 1 ||
+        types[0] !== "string" ||
+        path.type_tag ||
+        isMixed(field, path)
+      ) {
+        throw new Underivable("a text key on a field that is not a string");
+      }
+      return {
+        field,
+        column: pgName(field),
+        lower: false,
+        desc: false,
+        key: null,
+        path: null,
+        opclass: "gin_trgm_ops",
+      };
+    });
+    return {
+      method: "gin",
+      keys,
+      unique: false,
+      nullsNotDistinct: false,
+      predicate: predicateOf(index),
+    };
+  }
+
   const keys = index.key.map(([field, direction]): ExpectedKey => {
     if (typeof direction === "string") {
       throw new Underivable(`a ${direction} key`);
     }
-    if (field.includes(".")) throw new Underivable("a nested key");
     const desc = direction === -1;
+    if (field.includes(".")) {
+      const [root, ...below] = field.split(".") as [string, ...string[]];
+      const path = top.get(root);
+      if (
+        path === undefined ||
+        !isMixed(root, path) ||
+        isArray(root) ||
+        below.some((part) => part === "" || /^[0-9]+$/.test(part)) ||
+        index.sparse ||
+        fold
+      ) {
+        throw new Underivable("a nested key the draft does not map");
+      }
+      return {
+        field,
+        column: pgName(root),
+        lower: false,
+        desc,
+        key: index.unique ? pathKeyOf(root, below, fold) : null,
+        path: index.unique ? null : below,
+        opclass: null,
+      };
+    }
     if (field === "_id") {
       const types = valueTypes(top.get("_id"));
       const plain =
@@ -383,7 +491,15 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
         (types[0] === "objectId" || types[0] === "string");
       // A multi-typed _id is (id__t, id); a unique keys it by class.
       const key = !plain && index.unique ? keyOf("id__t", "id", fold) : null;
-      return { field, column: "id", lower: false, desc, key };
+      return {
+        field,
+        column: "id",
+        lower: false,
+        desc,
+        key,
+        path: null,
+        opclass: null,
+      };
     }
     const path = top.get(field);
     if (path === undefined) {
@@ -395,13 +511,7 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
       types.includes("string") &&
       types.every((type) => type === "string" || NUMERIC.has(type));
     const column = pgName(moneyText ? `${field}_text` : field);
-    const mixed =
-      types.length === 0 ||
-      types.some((type) => !SCALAR.has(type)) ||
-      path.fidelity !== "none" ||
-      contract.paths.some(
-        (other) => other.segments.length > 1 && other.segments[0] === field,
-      );
+    const mixed = isMixed(field, path);
     const tagged = types.length > 1 || path.type_tag;
     let key: string | null = null;
     if (index.unique && mixed) {
@@ -415,27 +525,34 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
       lower: fold && types.length === 1 && types[0] === "string",
       desc,
       key,
+      path: null,
+      opclass: null,
     };
   });
 
   const arrayKey = keys.some(
-    (key) => key.field !== "_id" && isArray(key.field),
+    (key) => key.field !== "_id" && !key.field.includes(".") && isArray(key.field),
   );
   const gin = arrayKey && keys.length === 1 && !index.unique;
   if (arrayKey && !gin) {
     throw new Underivable("an array key in a compound or unique index");
   }
+  return {
+    method: gin ? "gin" : "btree",
+    keys: gin ? keys.map((key) => ({ ...key, opclass: "jsonb_path_ops" })) : keys,
+    unique: index.unique,
+    nullsNotDistinct: index.unique,
+    predicate: predicateOf(index),
+  };
+}
+
+/** Why a predicate must exist, or null for a full index. */
+function predicateOf(index: BaselineIndex): string | null {
   const reasons = [
     ...(index.sparse ? ["sparse"] : []),
     ...(index.partialFilterExpression ? ["partial filter"] : []),
   ];
-  return {
-    method: gin ? "gin" : "btree",
-    keys,
-    unique: index.unique,
-    nullsNotDistinct: index.unique,
-    predicate: reasons.length > 0 ? reasons.join(" and ") : null,
-  };
+  return reasons.length > 0 ? reasons.join(" and ") : null;
 }
 
 function unquote(identifier: string): string {
@@ -444,15 +561,36 @@ function unquote(identifier: string): string {
     : identifier;
 }
 
+/** One argument as pg_get_indexdef prints it: an identifier, a text literal or a bare token. */
+const ARG = String.raw`"(?:[^"]|"")+"|'(?:[^']|'')*'(?:::text)?|[^",()'\s][^",()']*`;
 /** A call of a mongo_key overload, schema-qualified or not, as pg_get_indexdef prints it. */
-const MONGO_KEY_CALL =
-  /^(?:(?:"(?:[^"]|"")+"|[^".(),]+)\.)?mongo_key\(((?:"(?:[^"]|"")+"|[^",()]+)(?:, (?:"(?:[^"]|"")+"|[^",()]+))*)\)$/;
-const ARGUMENT = /"(?:[^"]|"")+"|[^",()]+/g;
+const MONGO_KEY_CALL = new RegExp(
+  `^(?:(?:"(?:[^"]|"")+"|[^".(),]+)\\.)?mongo_key\\(((?:${ARG})(?:, (?:${ARG}))*)\\)$`,
+);
+const ARGUMENT = new RegExp(ARG, "g");
+/** One step of a jsonb path expression: `(<inner> -> '<step>'::text)`. */
+const JSONB_STEP = /^\((.+) -> '((?:[^']|'')*)'::text\)$/;
+
+/** `path(<column>, <step>, ...)` for a jsonb path expression on a column, or null. */
+function jsonbPath(definition: string): string | null {
+  const steps: string[] = [];
+  let inner = definition;
+  for (let step = JSONB_STEP.exec(inner); step !== null; step = JSONB_STEP.exec(inner)) {
+    steps.unshift(step[2]!.replaceAll("''", "'"));
+    inner = step[1]!;
+  }
+  if (steps.length === 0 || !/^(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)$/.test(inner)) {
+    return null;
+  }
+  return `path(${[unquote(inner), ...steps].join(", ")})`;
+}
 
 function describeFound(key: CatalogIndexKey): string {
   if (key.column !== null) return `column ${key.column}`;
   const lower = /^lower\((.+)\)$/.exec(key.definition);
   if (lower !== null) return `lower(${unquote(lower[1]!)})`;
+  const path = jsonbPath(key.definition);
+  if (path !== null) return path;
   const call = MONGO_KEY_CALL.exec(key.definition);
   if (call !== null) {
     const args = call[1]!.match(ARGUMENT)!.map((arg) => unquote(arg.trim()));
@@ -476,13 +614,18 @@ function differencesOf(expected: Expected, found: CatalogIndex): string[] {
     if (actual === undefined) return;
     const label = `key ${position + 1}`;
     const want =
-      key.key ?? (key.lower ? `lower(${key.column})` : `column ${key.column}`);
+      key.key ??
+      (key.path !== null
+        ? `path(${[key.column, ...key.path].join(", ")})`
+        : key.lower
+          ? `lower(${key.column})`
+          : `column ${key.column}`);
     const have = describeFound(actual);
     if (want !== have) out.push(`${label}: expected ${want}, found ${have}`);
     if (expected.method === "gin") {
-      if (actual.opclass !== "jsonb_path_ops") {
+      if (actual.opclass !== key.opclass) {
         out.push(
-          `${label} (${key.field}) operator class: expected jsonb_path_ops, found ${actual.opclass ?? "none"}`,
+          `${label} (${key.field}) operator class: expected ${key.opclass ?? "none"}, found ${actual.opclass ?? "none"}`,
         );
       }
     } else if (actual.desc !== key.desc) {
@@ -523,6 +666,8 @@ const ID_KEY_INDEX: Expected = {
       lower: false,
       desc: false,
       key: keyOf("id__t", "id", false),
+      path: null,
+      opclass: null,
     },
   ],
   unique: true,

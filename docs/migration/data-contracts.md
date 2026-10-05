@@ -154,7 +154,7 @@ draft follows plan §4 and §4.1, with these choices:
   | SQLSTATE | Reason code          | Meaning                                                                                                                                                                                                                                |
   | -------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `MK001`  | `mongo-key-bytes`    | The value sits in a fidelity column or the row's extras: a `__t` with a NULL value, or a Mixed `<f>_state` of `value` or `empty` with a NULL `<f>_ejson` (NUL or invalid UTF-8, a NaN payload, a Decimal128 PG would print otherwise). |
-  | `MK002`  | `mongo-key-multikey` | A non-empty array in a Mixed key: Mongo keys each element, which one btree key cannot.                                                                                                                                                 |
+  | `MK002`  | `mongo-key-multikey` | A non-empty array in a Mixed key, or an array on a nested key's path: Mongo keys each element, which one btree key cannot.                                                                                                             |
   | `MK003`  | `mongo-key-presence` | Cells that disagree on presence: a value without a `__t`, or `<f>_ejson` beside a missing or null state.                                                                                                                               |
   | `MK004`  | `mongo-key-type`     | A `__t` or EJSON shape the key does not know.                                                                                                                                                                                          |
 
@@ -200,6 +200,55 @@ draft follows plan §4 and §4.1, with these choices:
   every scalar leaf.
 - **Array-path indexes:** a single-key non-unique index becomes
   `USING gin (... jsonb_path_ops)`; anything else is `[multikey]`.
+- **Nested keys (#3026).** A key field `a.b` under a subdocument or Mixed
+  field `a` is an expression on its derived jsonb, `("a" -> 'b')`, as plan §4
+  maps Mixed-path indexes. The jsonb is wide, so each such index adds a
+  `[key-width]` line. A unique keys the field on
+  `mongo_key("a_ejson", "a_state", 'b', <folded>)`, the class key's path
+  overload: it walks the census's dotted path through `<f>_ejson` (a
+  subdocument is entered by name, and a scalar, null or missing step keys as
+  null) and fails closed with `MK002` on an array on the way, which Mongo
+  keys element by element. A root or step the contract declares as an array
+  stays `[multikey]`. A positional or empty segment, a root that is not a
+  subdocument or Mixed field, and a sparse index over a nested key stay
+  `[nested-key]`; a nested key under a case-insensitive collation stays
+  `[collation]`. Today this maps four indexes:
+  - `admin_activity_events` `metadata.subject_ids_1_occurred_at_-1`. In code
+    `subject_ids` is an array of at most 100 ids (`MAX_SUBJECT_IDS`), so its
+    `[key-width]` line is a real census check. The expression keys the whole
+    array: it serves a lookup by the whole value, not Mongo's match on one
+    element, which a GIN index on the same expression would serve once the
+    W4 queries are ported.
+  - `quest_conversion_transitions` `idx_quest_conversion_transition_purchase_at`
+    on `current.datetime_conversion`.
+  - The code-declared uniques over `asset.object_key` in `quest_media_cleanup`
+    and `policy_media_cleanup`. They now reach `[unique-not-live]`. The loader
+    builds the first as if live on the path key; the second's partial filter
+    on `asset.object_key` is still `nested-filter`, so it stays SKIPPED.
+- **Text index (#3026).** A text index on single-typed string fields is
+  `USING gin (<col> gin_trgm_ops)` (plan §4: text index to `pg_trgm`), and
+  `emitContract` lists `pg_trgm` in `extensions`. No code path queries with
+  `$text`, so trigram matching (`LIKE`, `ILIKE`, similarity) replaces it, not
+  Mongo's stemmed full-text search. A text index with other keys, on a field
+  that is not a single-typed string, or unique stays `[text-index]`. Today:
+  `involve_shops.shopName_text`. See [Extensions](#extensions-d1-exit-3026).
+- **`$type` on a Mixed path (#3026)** is read from the derived jsonb, whose
+  text is canonical EJSON: a JSON type for `string` and `bool`, else the one
+  `$`-prefixed wrapper name (`$oid`, `$date`, `$numberInt`, `$numberLong`,
+  `$numberDouble`, `$numberDecimal`; `number` is any of the four), since any
+  other `$`-prefixed name sends a value to bytes. As in Mongo, an array
+  holding an element of the type matches too, through a strict jsonpath over
+  its elements (a nested array's elements do not). A value the codec kept in
+  bytes (`<f>_state` set, the jsonb NULL) cannot be read, so it is selected:
+  a unique keyed on `mongo_key()` then fails closed on it (`MK001`) instead
+  of leaving out a value Mongo indexes, and a non-unique index only holds one
+  more row. `null`, `object`, `array` and the other aliases stay
+  `type-on-mixed`. This maps `gogopass_billing_events`
+  `gogopass_billing_user_events` in the draft, and the loader now builds the
+  code-declared `uniq_gogopass_permit_user` and
+  `uniq_withdraw_method_user_account_no` as if live.
+  `test/mongo-key.pglite.spec.ts` checks the nested-key and `$type` cases
+  against the census evaluator on one fixture set.
 - **Collation:** only strength 2 without `caseLevel` folds to `lower()`; other
   collations are deferred (`[collation]`).
 - **Domains** come from the approved program's waves (W1 `app_config` to W7
@@ -297,9 +346,10 @@ policy and the #3033 baseline procedure, are in
   index exists live is a #3033 question (not verified here).
   `test/partial-filter.spec.ts` runs every committed filter (63) through the
   emitter's column resolution, not through `emitIndex`, whose earlier
-  `[unique-not-live]` and `[multikey]` returns hide translation: 56 translate,
-  and the 7 that do not are pinned (3 `type-on-mixed`, 1 `$ne`, 3 nested
-  paths), as are the operators and path shapes in use.
+  `[unique-not-live]` and `[multikey]` returns hide translation: 59 translate,
+  and the 4 that do not are pinned (1 `$ne`, 3 nested paths), as are the
+  operators and path shapes in use. `$type` on a Mixed path translates since
+  #3026 (above).
 - **Column layout.** `emitContract` returns `layout`: for every declared path,
   parent or child table, its table, Mongo path, `_null_present` name (the last
   segment; `*` for a scalar array element), presence-bearing column, kind,
@@ -372,6 +422,29 @@ entries`, one entry per `[constraint]` and `[unique-not-live]` line in
   encoder writes it, no DEFAULT); `immutable` (the trigger above, mode
   pending); `ttl`; and `unique-not-live` (enforce once live-confirmed).
   `test/deferral-list.spec.ts` maps every line to exactly one entry.
+
+## Extensions (D1 exit, #3026)
+
+Plan §4's D1 exit asks for the extensions the schema uses and their
+availability on the PlanetScale fallback.
+
+| Extension | Used by                                                                         | Availability                                                                                                   | Created by                                                                                                                                 |
+| --------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pg_trgm` | The text index `catalog.involve_shops__shopName_text` (`gin_trgm_ops`, above). | Verified on PlanetScale Postgres 17.11 ([Amendment A1](./approved-program.md#amendment-a1), Extensions row). | `ddl/draft/catalog.sql`, before its tables, and the D3 loader before any DDL (`TargetPlan.extensions`, [d3-runbook](./d3-runbook.md) step 2). |
+
+Nothing else is used. The class-key functions and the presence and
+write-rule triggers are PL/pgSQL, which every PostgreSQL ships.
+PlanetScale always installs `pg_strict` (A1); the draft does not rely on it,
+and the migration scripts clear tables with TRUNCATE or an explicit WHERE
+either way. A restore or a new branch does not carry extensions, so
+`CREATE EXTENSION IF NOT EXISTS` runs first on every target: the generator
+writes it into the schema file whose tables need it, and `emitContract`
+returns the list in `extensions`, from which the loader plans it. CI applies
+the draft on PGlite 0.3.16, which ships `pg_trgm` 1.6 as a contrib
+extension. UNVERIFIED: whether `etl_loader` may create it on a rehearsal
+branch. On stock PostgreSQL 13 and later `pg_trgm` is a trusted extension,
+so CREATE on the database is enough; the PlanetScale role behaviour is
+spike S7.
 
 ## Code-vs-live index diff (after #3033)
 

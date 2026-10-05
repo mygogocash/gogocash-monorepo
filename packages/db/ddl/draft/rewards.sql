@@ -987,6 +987,8 @@ CREATE TABLE "rewards"."quest_conversion_transitions" (
   _row_hash bytea
 );
 
+CREATE INDEX "quest_conversion_transitions__idx_quest_conversion_tra_4c1e7134" ON "rewards"."quest_conversion_transitions" (("current" -> 'datetime_conversion'), "quarantined");
+
 CREATE FUNCTION "rewards"."quest_conversion_transitions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;

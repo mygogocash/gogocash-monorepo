@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { main } from "../src/cli/generate-ddl.ts";
@@ -34,7 +35,8 @@ function run(argv: string[]) {
 }
 
 describe("committed D1 draft", () => {
-  const db = new PGlite();
+  // catalog.sql runs CREATE EXTENSION pg_trgm (the text index, plan §4).
+  const db = new PGlite({ extensions: { pg_trgm } });
   afterAll(async () => {
     await db.close();
   });

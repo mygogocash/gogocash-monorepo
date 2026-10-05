@@ -5,6 +5,10 @@
 
 CREATE SCHEMA IF NOT EXISTS "catalog";
 
+-- Extensions the indexes below need (pg_trgm: a text index, plan §4). A restored
+-- branch does not carry extensions, so this runs before them.
+CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+
 -- The (type_class, canonical_value) unique key (plan §4), called by the key indexes below
 CREATE OR REPLACE FUNCTION "catalog"."mongo_key"(tag smallint, value text, folded boolean) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
@@ -1405,6 +1409,8 @@ CREATE INDEX "involve_shops__cashbackRate_-1" ON "catalog"."involve_shops" ("cas
 CREATE INDEX "involve_shops__marketplace_1_country_1_active_1" ON "catalog"."involve_shops" ("marketplace", "country", "active");
 
 CREATE INDEX "involve_shops__offerId_1_active_1" ON "catalog"."involve_shops" ("offerId", "active");
+
+CREATE INDEX "involve_shops__shopName_text" ON "catalog"."involve_shops" USING gin ("shopName" gin_trgm_ops);
 
 CREATE FUNCTION "catalog"."involve_shops__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
