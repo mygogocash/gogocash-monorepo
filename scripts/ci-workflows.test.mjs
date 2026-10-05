@@ -5942,10 +5942,11 @@ test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', (
   assert.match(hook, /npm run test -w @gogocash\/migration-compare/);
   assert.doesNotMatch(hook, /test:pg/, 'pre-push must not run a test:pg tier');
 
-  // knip treats the binary as an entry, so an unwired export still fails dead-code.
+  // knip treats both binaries (the CLI and the nightly runner the image runs,
+  // #3017 K9) as entries, so an unwired export still fails dead-code.
   const knip = JSON.parse(read('knip.json'));
   const workspace = knip.workspaces['apps/migration-compare'];
-  assert.deepEqual(workspace?.entry, ['bin/migration-compare.ts', 'test/**/*.test.ts']);
+  assert.deepEqual(workspace?.entry, ['bin/migration-compare.ts', 'bin/migration-compare-nightly.ts', 'test/**/*.test.ts']);
   assert.deepEqual(workspace?.project, ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts']);
 
   // Decision 17: pg 8.22.0 pinned exactly, and the compare never connects to

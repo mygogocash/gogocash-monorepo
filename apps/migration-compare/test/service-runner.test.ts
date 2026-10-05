@@ -1,0 +1,583 @@
+// The nightly runner (#3017 K9): src/service/runner.ts and src/service/r2.ts.
+//
+// Every night is real from the archive on: main() runs in process on the
+// synthetic night of test/support/night-fixture.ts, over PGlite (the
+// local-snapshot stand-in) instead of Postgres. Only the object store, the
+// clock and the dead-man are fakes, so these tests pin the runner's own
+// behaviour: which key it picks, the bounded WAIT retry, the record it writes,
+// the one ping, and that the archive is gone on every path. The aws-cli store
+// is driven against a fake `aws` executable. Synthetic data and keys only.
+
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, beforeEach, test } from "node:test";
+
+import { awsCliObjectStore, R2Error, r2ConfigFromEnv, type ObjectStore } from "../src/service/r2.ts";
+import { retrySleepMs, runNightly } from "../src/service/runner.ts";
+import {
+  ARCHIVE_LABEL,
+  DATABASE,
+  nextGroupSql,
+  nightFixture,
+  runSqlScript,
+  snapshotStandIn,
+  SNAPSHOT_ID,
+  type NightFixture,
+} from "./support/night-fixture.ts";
+import { pgliteConnection } from "./support/pglite.ts";
+
+const NIGHT = "2026-10-02";
+const keyAt = (night: string, time: string, label = ARCHIVE_LABEL) => `mongo/${label}-${night}T${time}Z.archive.gz`;
+const NEWEST = keyAt(NIGHT, "171500");
+const MANIFEST_PREFIX = "compare/canary/";
+const manifestKey = (night: string) => `${MANIFEST_PREFIX}${night}.manifest.json`;
+const signatureKey = (night: string) => `${MANIFEST_PREFIX}${night}.manifest.sig`;
+const MANIFEST_KEY = manifestKey(NIGHT);
+const SIGNATURE_KEY = signatureKey(NIGHT);
+// The startup guard accepts it; nothing connects to it (connect is PGlite).
+const PG_URL = "postgres://u:SENTINEL_PW@127.0.0.1:1/db?sslmode=verify-full";
+const DEADMAN_URL = "https://deadman.invalid/SENTINEL_TOKEN";
+/** 21:00 UTC on the night, four hours after the 17:00 UTC backup. */
+const START_MS = Date.parse(`${NIGHT}T21:00:00.000Z`);
+
+type Conn = Awaited<ReturnType<typeof pgliteConnection>>;
+
+const scratch = mkdtempSync(join(tmpdir(), "service-runner-"));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+let conn: Conn;
+let dir: string;
+let workRoot: string;
+let publicKeyFile: string;
+let connects: number;
+let pings: string[];
+let sleeps: number[];
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(scratch, "case-"));
+  workRoot = mkdtempSync(join(dir, "work-"));
+  publicKeyFile = join(dir, "canary.pub.pem");
+  conn = await pgliteConnection();
+  connects = 0;
+  pings = [];
+  sleeps = [];
+});
+
+afterEach(async () => {
+  await conn.end();
+});
+
+/** Seeds the night and writes its public key; `withNextGroup` adds group 2, an hour old. */
+async function seed(night: NightFixture, { withNextGroup = true } = {}): Promise<void> {
+  writeFileSync(publicKeyFile, night.publicKeyPem);
+  await runSqlScript(conn, night.seedSql);
+  if (withNextGroup) await runSqlScript(conn, nextGroupSql(60));
+}
+
+interface FakeStore {
+  readonly store: ObjectStore;
+  readonly listed: string[];
+  readonly fetched: { key: string; destination: string }[];
+}
+
+/** An object store holding `objects`; list filters by prefix, as S3 does. */
+function fakeStore(objects: ReadonlyMap<string, Uint8Array | string>, extraKeys: readonly string[] = []): FakeStore {
+  const listed: string[] = [];
+  const fetched: { key: string; destination: string }[] = [];
+  const keys = [...extraKeys, ...objects.keys()];
+  return {
+    listed,
+    fetched,
+    store: {
+      async list(prefix) {
+        listed.push(prefix);
+        return keys.filter((key) => key.startsWith(prefix));
+      },
+      async fetch(key, destination) {
+        fetched.push({ key, destination });
+        const body = objects.get(key);
+        if (body === undefined) throw new R2Error("r2-fetch-failed", 1);
+        await writeFile(destination, body, { flag: "wx" });
+      },
+    },
+  };
+}
+
+/** The night's four objects: the archive and its sidecar, the manifest and its signature. */
+function nightObjects(night: NightFixture, sha256File = night.sha256File): Map<string, Uint8Array | string> {
+  const date = /-(\d{4}-\d{2}-\d{2})T\d{6}Z\.archive\.gz$/.exec(night.archiveKey)![1]!;
+  return new Map<string, Uint8Array | string>([
+    [night.archiveKey, night.archive],
+    [`${night.archiveKey}.sha256`, sha256File],
+    [manifestKey(date), night.manifest],
+    [signatureKey(date), night.signature],
+  ]);
+}
+
+const ENV = (extra: Record<string, string | undefined> = {}): Record<string, string | undefined> => ({
+  COMPARE_PROVIDER: "local",
+  COMPARE_SNAPSHOT: SNAPSHOT_ID,
+  COMPARE_DATABASE: DATABASE,
+  COMPARE_ENVIRONMENT: "preview",
+  COMPARE_ARCHIVE_LABEL: ARCHIVE_LABEL,
+  COMPARE_MANIFEST_PREFIX: MANIFEST_PREFIX,
+  COMPARE_PG_URL: PG_URL,
+  COMPARE_CANARY_PUBLIC_KEY_FILE: publicKeyFile,
+  COMPARE_DEADMAN_URL: DEADMAN_URL,
+  ...extra,
+});
+
+interface RunResult {
+  readonly code: number;
+  readonly stdout: string[];
+  readonly stderr: string[];
+  readonly text: string;
+  /** The one record on stdout, parsed. */
+  readonly record: Record<string, any> | null;
+}
+
+async function run(
+  store: FakeStore | null,
+  env: Record<string, string | undefined>,
+  {
+    argv = [],
+    onSleep = async () => {},
+    connect = snapshotStandIn(conn, () => (connects += 1)),
+  }: {
+    argv?: readonly string[];
+    onSleep?: (n: number) => Promise<void>;
+    connect?: Parameters<typeof runNightly>[2]["connect"];
+  } = {},
+): Promise<RunResult> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  let nowMs = START_MS;
+  let storeBuilt = 0;
+  const code = await runNightly(argv, env, {
+    store: () => {
+      storeBuilt += 1;
+      if (store === null) throw new Error("the store must not be built");
+      return store.store;
+    },
+    clock: {
+      nowMs: () => nowMs,
+      async sleep(ms) {
+        sleeps.push(ms);
+        nowMs += ms;
+        await onSleep(sleeps.length);
+      },
+    },
+    ping: async (url) => {
+      pings.push(url);
+      return "PASS";
+    },
+    connect,
+    workRoot,
+    io: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
+  });
+  if (store === null) assert.equal(storeBuilt, 0, "the store was built");
+  const text = [...stdout, ...stderr].join("\n");
+  for (const secret of ["SENTINEL", workRoot, dir]) {
+    assert.ok(!text.includes(secret), `output echoed ${secret === "SENTINEL" ? "a secret" : "a path"}`);
+  }
+  assert.ok(stdout.length <= 1, `at most one stdout line: ${stdout.join("\n")}`);
+  return { code, stdout, stderr, text, record: stdout.length === 1 ? JSON.parse(stdout[0]!) : null };
+}
+
+/** Every file the runner fetched is gone, and so is its work directory. */
+function assertNothingLeft(store: FakeStore): void {
+  assert.ok(store.fetched.length > 0, "the runner fetched something");
+  for (const { destination } of store.fetched) assert.equal(existsSync(destination), false, "a fetched file is left behind");
+  assert.deepEqual(readdirSync(workRoot), [], "the work directory is left behind");
+}
+
+test("picks the newest archive of the night, runs it COUNTING, records once, pings once and removes the archive", async () => {
+  const night = nightFixture({ archiveKey: NEWEST });
+  await seed(night);
+  const store = fakeStore(nightObjects(night), [
+    keyAt("2026-10-01", "235959"),
+    keyAt(NIGHT, "170000"),
+    keyAt(NIGHT, "165959"),
+    `${keyAt(NIGHT, "171500")}.meta.json`,
+    keyAt(NIGHT, "180000", `${ARCHIVE_LABEL}-other`),
+    `mongo/.incoming/${ARCHIVE_LABEL}-${NIGHT}T190000Z.archive.gz`,
+  ]);
+  const { code, record, text, stderr } = await run(store, ENV());
+  assert.equal(code, 0, text);
+  assert.deepEqual(store.listed, [`mongo/${ARCHIVE_LABEL}-${NIGHT}T`], "one read-only listing of the night's prefix");
+  assert.deepEqual(
+    store.fetched.map(({ key }) => key),
+    [NEWEST, `${NEWEST}.sha256`, MANIFEST_KEY, SIGNATURE_KEY],
+    "the newest key of the night, its sidecar, then the manifest and its signature",
+  );
+  assert.ok(record);
+  assert.equal(record.schema, "migration-compare-nightly/v1");
+  assert.equal(record.environment, "preview");
+  assert.equal(record.night, NIGHT);
+  assert.equal(record.archive_key, NEWEST);
+  assert.equal(record.attempts, 1);
+  assert.equal(record.exit, 0);
+  assert.equal(record.reason, null);
+  assert.equal(record.outcome.schema, "migration-compare-night/v1");
+  assert.equal(record.outcome.verdict.kind, "COUNTING");
+  assert.equal(record.evidence.schema, "d4-compare-night/v1");
+  assert.equal(record.evidence.verdict, "EXACT");
+  assert.equal(record.evidence.night, NIGHT);
+  assert.equal(record.evidence.environment, "preview");
+  assert.deepEqual(pings, [DEADMAN_URL], "one ping, after the record");
+  assert.equal(connects, 2, "the history read and the compare point");
+  assert.ok(stderr.some((line) => line === "migration-compare-nightly: deadman PASS"), text);
+  assert.ok(!stderr.some((line) => /deadman not configured/.test(line)), "main does not ping or report the dead-man itself");
+  assertNothingLeft(store);
+});
+
+test("a sidecar that does not match the archive is refused with no connection, no ping and nothing left", async () => {
+  const night = nightFixture();
+  await seed(night);
+  const store = fakeStore(nightObjects(night, `${"0".repeat(64)}  -\n`));
+  const { code, record, text } = await run(store, ENV());
+  assert.equal(code, 4, text);
+  assert.equal(connects, 0, "nothing connected");
+  assert.deepEqual(pings, []);
+  assert.ok(record);
+  assert.equal(record.exit, 4);
+  assert.equal(record.outcome.kind, "refuse");
+  assert.equal(record.outcome.reason, "archive-sha-mismatch");
+  assert.equal(record.evidence, null, "a refused night has no exit evidence");
+  assertNothingLeft(store);
+});
+
+test("two WAITs then COUNTING: sleeps for each hint, retries in process on the same files, and pings once", async () => {
+  const night = nightFixture();
+  await seed(night, { withNextGroup: false });
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text, stderr } = await run(store, ENV(), {
+    async onSleep(n) {
+      // After the first WAIT (no group after T0 yet) the bridge applies
+      // group 2; after the second (its start is under 5 minutes old) time
+      // passes. main reads the real clock, so the row's age moves instead.
+      if (n === 1) await runSqlScript(conn, nextGroupSql(1));
+      if (n === 2) await conn.query("UPDATE sync.checkpoint_history SET committed_at = now() - interval '60 minutes' WHERE seq = 2");
+    },
+  });
+  assert.equal(code, 0, text);
+  assert.equal(sleeps.length, 2, `two sleeps: ${sleeps.join(",")}`);
+  assert.equal(sleeps[0], 60_000, "BRIDGE_BEHIND has no hint: the default retry");
+  assert.ok(sleeps[1]! > 200_000 && sleeps[1]! <= 240_000, `TOO_RECENT waits for its hint, about 4 minutes: ${sleeps[1]}`);
+  assert.ok(stderr.some((line) => line.includes("night WAIT BRIDGE_BEHIND")), text);
+  assert.ok(stderr.some((line) => line.includes("night WAIT TOO_RECENT")), text);
+  assert.equal(store.fetched.length, 4, "the archive is fetched once, not per attempt");
+  assert.ok(record);
+  assert.equal(record.attempts, 3);
+  assert.equal(record.outcome.verdict.kind, "COUNTING");
+  assert.deepEqual(pings, [DEADMAN_URL], "one ping for the night, none for the WAITs");
+  assertNothingLeft(store);
+});
+
+test("a WAIT that would sleep past the deadline exits 75 without pinging, so the dead-man pages", async () => {
+  const night = nightFixture();
+  await seed(night, { withNextGroup: false });
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text } = await run(store, ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "90" }));
+  assert.equal(code, 75, text);
+  assert.deepEqual(sleeps, [60_000], "the second 60 s sleep would end past the 90 s deadline");
+  assert.deepEqual(pings, []);
+  assert.ok(record);
+  assert.equal(record.attempts, 2);
+  assert.equal(record.exit, 75);
+  assert.equal(record.reason, "wait-deadline");
+  assert.equal(record.outcome.kind, "wait");
+  assert.equal(record.evidence, null);
+  assert.match(text, /wait-deadline/);
+  assertNothingLeft(store);
+});
+
+test("the retry sleep is the hint, capped at 15 minutes, 60 s without one and at least 1 s; a deadline of 0 never retries", async () => {
+  assert.equal(retrySleepMs(null), 60_000);
+  assert.equal(retrySleepMs(240_001), 240_001);
+  assert.equal(retrySleepMs(3_600_000), 900_000);
+  assert.equal(retrySleepMs(0), 1_000);
+  assert.equal(retrySleepMs(Number.NaN), 60_000);
+  const night = nightFixture();
+  await seed(night, { withNextGroup: false });
+  const store = fakeStore(nightObjects(night));
+  const { code, record } = await run(store, ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "0" }));
+  assert.equal(code, 75);
+  assert.deepEqual(sleeps, []);
+  assert.equal(record?.attempts, 1);
+  assertNothingLeft(store);
+});
+
+test("a FAIL night is recorded and pinged, and the archive is gone", async () => {
+  const night = nightFixture({ unplannedDiff: true });
+  await seed(night);
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text } = await run(store, ENV());
+  assert.equal(code, 1, text);
+  assert.ok(record);
+  assert.equal(record.outcome.verdict.kind, "FAIL");
+  assert.equal(record.evidence.verdict, "DIFF");
+  assert.deepEqual(pings, [DEADMAN_URL]);
+  assertNothingLeft(store);
+});
+
+test("a crash in the night never pings, and the archive is gone", async () => {
+  const night = nightFixture();
+  await seed(night);
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text } = await run(store, ENV(), {
+    connect: async () => {
+      throw new Error("synthetic connect failure");
+    },
+  });
+  assert.equal(code, 70, text);
+  assert.match(text, /crash: Error/);
+  assert.deepEqual(pings, []);
+  assert.ok(record);
+  assert.equal(record.exit, 70);
+  assert.equal(record.outcome, null, "a crashed night records nothing");
+  assertNothingLeft(store);
+});
+
+test("an evidence directory write that fails after the verdict crashes the run: no ping, the archive is gone", async () => {
+  const night = nightFixture();
+  await seed(night);
+  const store = fakeStore(nightObjects(night));
+  const { code, text } = await run(store, ENV({ COMPARE_EVIDENCE_DIR: join(dir, "absent") }));
+  assert.equal(code, 70, text);
+  assert.match(text, /crash: /);
+  assert.deepEqual(pings, []);
+  assertNothingLeft(store);
+});
+
+test("with COMPARE_EVIDENCE_DIR the night's exit evidence is written there for the D4 tracker, before the ping", async () => {
+  const night = nightFixture();
+  await seed(night);
+  const store = fakeStore(nightObjects(night));
+  const evidenceDir = mkdtempSync(join(dir, "evidence-"));
+  const { code, record, text } = await run(store, ENV({ COMPARE_EVIDENCE_DIR: evidenceDir }));
+  assert.equal(code, 0, text);
+  assert.deepEqual(readdirSync(evidenceDir), [`compare-night-preview-${NIGHT}.json`]);
+  const written = JSON.parse(readFileSync(join(evidenceDir, `compare-night-preview-${NIGHT}.json`), "utf8"));
+  assert.deepEqual(written, record?.evidence);
+  assert.deepEqual(pings, [DEADMAN_URL]);
+});
+
+test("no archive for the night is refused: exit 4, a record, no fetch and no ping", async () => {
+  const store = fakeStore(new Map(), [keyAt("2026-10-01", "170000"), `${keyAt(NIGHT, "170000")}.sha256`]);
+  const { code, record, text } = await run(store, ENV());
+  assert.equal(code, 4, text);
+  assert.deepEqual(store.fetched, []);
+  assert.deepEqual(pings, []);
+  assert.ok(record);
+  assert.equal(record.reason, "no-archive");
+  assert.equal(record.archive_key, null);
+  assert.deepEqual(readdirSync(workRoot), []);
+});
+
+test("COMPARE_NIGHT runs another night than the clock's, with that night's manifest", async () => {
+  const night = nightFixture({ archiveKey: keyAt("2026-10-01", "170000") });
+  await seed(night);
+  const store = fakeStore(nightObjects(night), [keyAt(NIGHT, "170000")]);
+  const { code, record, text } = await run(store, ENV({ COMPARE_NIGHT: "2026-10-01" }));
+  assert.equal(code, 0, text);
+  assert.deepEqual(store.listed, [`mongo/${ARCHIVE_LABEL}-2026-10-01T`]);
+  assert.deepEqual(
+    store.fetched.map(({ key }) => key).slice(2),
+    [manifestKey("2026-10-01"), signatureKey("2026-10-01")],
+  );
+  assert.equal(record?.night, "2026-10-01");
+  assert.equal(record?.evidence.night, "2026-10-01");
+  assertNothingLeft(store);
+});
+
+test("refusals before anything is fetched name a variable or a rule, never a value", async () => {
+  const cases: ReadonlyArray<[string, Record<string, string | undefined>, readonly string[], number, RegExp]> = [
+    ["an argument", ENV(), [PG_URL], 2, /takes no arguments \(not echoed\)/],
+    ["no environment", {}, [], 2, /COMPARE_PROVIDER is not set/],
+    ["planetscale", { COMPARE_PROVIDER: "planetscale" }, [], 4, /refused: provider-unverified/],
+    ["an unknown provider", ENV({ COMPARE_PROVIDER: "neon" }), [], 2, /COMPARE_PROVIDER must be local or planetscale/],
+    ["no snapshot", ENV({ COMPARE_SNAPSHOT: undefined }), [], 2, /COMPARE_SNAPSHOT is not set/],
+    ["no database", ENV({ COMPARE_DATABASE: "" }), [], 2, /COMPARE_DATABASE is not set/],
+    ["a system database", ENV({ COMPARE_DATABASE: "admin" }), [], 2, /COMPARE_DATABASE is not a user database/],
+    ["no environment name", ENV({ COMPARE_ENVIRONMENT: undefined }), [], 2, /COMPARE_ENVIRONMENT is not set/],
+    ["another environment", ENV({ COMPARE_ENVIRONMENT: "staging" }), [], 2, /COMPARE_ENVIRONMENT must be preview or production/],
+    ["no label", ENV({ COMPARE_ARCHIVE_LABEL: undefined }), [], 2, /COMPARE_ARCHIVE_LABEL is not set/],
+    ["a label with a slash", ENV({ COMPARE_ARCHIVE_LABEL: "a/b" }), [], 2, /COMPARE_ARCHIVE_LABEL is not a backup label/],
+    ["no manifest prefix", ENV({ COMPARE_MANIFEST_PREFIX: undefined }), [], 2, /COMPARE_MANIFEST_PREFIX is not set/],
+    ["a manifest prefix with ..", ENV({ COMPARE_MANIFEST_PREFIX: "a/../b/" }), [], 2, /COMPARE_MANIFEST_PREFIX is not a key prefix/],
+    ["a bad night", ENV({ COMPARE_NIGHT: "2026-02-30" }), [], 2, /COMPARE_NIGHT is not a calendar date/],
+    ["a bad deadline", ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "1e3" }), [], 2, /COMPARE_WAIT_DEADLINE_SECONDS must be a whole number of seconds/],
+    ["a long deadline", ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "86401" }), [], 2, /COMPARE_WAIT_DEADLINE_SECONDS must be at most 86400/],
+    ["a relative evidence dir", ENV({ COMPARE_EVIDENCE_DIR: "evidence" }), [], 2, /COMPARE_EVIDENCE_DIR must be an absolute path/],
+    ["an http dead-man", ENV({ COMPARE_DEADMAN_URL: "http://deadman.invalid/SENTINEL" }), [], 2, /COMPARE_DEADMAN_URL must be an https URL \(not echoed\)/],
+    ["a bad run id", ENV({ COMPARE_RUN_ID: "has space" }), [], 2, /COMPARE_RUN_ID is not 1 to 128/],
+  ];
+  for (const [name, env, argv, expected, message] of cases) {
+    sleeps = [];
+    const result = await run(null, env, { argv });
+    assert.equal(result.code, expected, `${name}: ${result.text}`);
+    assert.match(result.text, message, name);
+    assert.equal(result.record, null, `${name}: nothing is recorded`);
+    assert.deepEqual(readdirSync(workRoot), [], `${name}: nothing is written`);
+  }
+  assert.deepEqual(pings, []);
+});
+
+test("an object store the environment cannot configure is a usage refusal, naming the variable", async () => {
+  const stderr: string[] = [];
+  const code = await runNightly([], ENV(), {
+    store: (env) => awsCliObjectStore(r2ConfigFromEnv(env)),
+    clock: { nowMs: () => START_MS, sleep: async () => {} },
+    workRoot,
+    io: { stdout: () => assert.fail("nothing is recorded"), stderr: (line) => stderr.push(line) },
+  });
+  assert.equal(code, 2);
+  assert.match(stderr.join("\n"), /COMPARE_R2_ACCOUNT_ID is not set/);
+});
+
+// ---------------------------------------------------------------------------
+// The aws-cli object store, against a fake `aws`.
+// ---------------------------------------------------------------------------
+
+const R2_ENV = {
+  COMPARE_R2_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+  COMPARE_R2_BUCKET: "gogocash-mongo-backups",
+  COMPARE_R2_ACCESS_KEY_ID: "SENTINEL_ACCESS_KEY_ID",
+  COMPARE_R2_SECRET_ACCESS_KEY: "SENTINEL_SECRET_ACCESS_KEY",
+};
+
+/**
+ * A fake aws that appends its argv and AWS_* environment to `log` as one
+ * JSON line, answers a list with LIST_ANSWER (verbatim), writes FETCHED to a
+ * get-object's output file, and fails with the secret on stderr for the
+ * bucket "failing-bucket".
+ */
+function fakeAws(root: string, listAnswer: string): { bin: string; log: string } {
+  const bin = join(root, "aws");
+  const log = join(root, "aws.log");
+  writeFileSync(
+    bin,
+    [
+      "#!/usr/bin/env node",
+      'const fs = require("node:fs");',
+      "const args = process.argv.slice(2);",
+      "const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('AWS_') || k.startsWith('COMPARE_')));",
+      `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, env, keys: Object.keys(process.env) }) + "\\n");`,
+      'if (args.includes("failing-bucket")) { process.stderr.write("denied " + (process.env.AWS_SECRET_ACCESS_KEY ?? "") + "\\n"); process.exit(255); }',
+      `if (args[1] === "list-objects-v2") { process.stdout.write(${JSON.stringify(listAnswer)}); process.exit(0); }`,
+      'if (args[1] === "get-object") { fs.writeFileSync(args[args.length - 1], "FETCHED"); process.stdout.write("{}\\n"); process.exit(0); }',
+      "process.exit(3);",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(bin, 0o755);
+  return { bin, log };
+}
+
+const logLines = (log: string) =>
+  readFileSync(log, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { args: string[]; env: Record<string, string>; keys: string[] });
+
+test("r2ConfigFromEnv names a missing or malformed variable and never echoes a value", () => {
+  for (const [name, env, message] of [
+    ["account", { ...R2_ENV, COMPARE_R2_ACCOUNT_ID: undefined }, /COMPARE_R2_ACCOUNT_ID is not set/],
+    ["account shape", { ...R2_ENV, COMPARE_R2_ACCOUNT_ID: "SENTINEL.evil" }, /COMPARE_R2_ACCOUNT_ID is not a Cloudflare account id/],
+    ["bucket", { ...R2_ENV, COMPARE_R2_BUCKET: "" }, /COMPARE_R2_BUCKET is not set/],
+    ["bucket shape", { ...R2_ENV, COMPARE_R2_BUCKET: "SENTINEL/x" }, /COMPARE_R2_BUCKET is not a bucket name/],
+    ["key id", { ...R2_ENV, COMPARE_R2_ACCESS_KEY_ID: undefined }, /COMPARE_R2_ACCESS_KEY_ID is not set/],
+    ["secret", { ...R2_ENV, COMPARE_R2_SECRET_ACCESS_KEY: undefined }, /COMPARE_R2_SECRET_ACCESS_KEY is not set/],
+    ["secret space", { ...R2_ENV, COMPARE_R2_SECRET_ACCESS_KEY: "SENTINEL x" }, /COMPARE_R2_SECRET_ACCESS_KEY has a space or a control character/],
+  ] as const) {
+    assert.throws(() => r2ConfigFromEnv(env), (error: Error) => {
+      assert.equal(error.name, "ConfigError", name);
+      assert.match(error.message, message, name);
+      assert.ok(!error.message.includes("SENTINEL"), `${name}: echoed a value`);
+      return true;
+    });
+  }
+});
+
+test("the aws-cli store lists and fetches with credentials and endpoint in the child's environment only", async () => {
+  const root = mkdtempSync(join(scratch, "aws-"));
+  const { bin, log } = fakeAws(root, JSON.stringify(["mongo/a-2026-10-02T170000Z.archive.gz", "mongo/b"]));
+  const store = awsCliObjectStore(r2ConfigFromEnv(R2_ENV), { awsBin: bin });
+  assert.deepEqual(await store.list("mongo/a-2026-10-02T"), ["mongo/a-2026-10-02T170000Z.archive.gz", "mongo/b"]);
+  const destination = join(root, "archive.gz");
+  await store.fetch("mongo/a-2026-10-02T170000Z.archive.gz", destination);
+  assert.equal(readFileSync(destination, "utf8"), "FETCHED");
+
+  const [list, fetch] = logLines(log);
+  assert.deepEqual(list!.args, [
+    "s3api",
+    "list-objects-v2",
+    "--bucket",
+    "gogocash-mongo-backups",
+    "--prefix",
+    "mongo/a-2026-10-02T",
+    "--query",
+    "Contents[].Key",
+    "--output",
+    "json",
+  ]);
+  assert.deepEqual(fetch!.args, [
+    "s3api",
+    "get-object",
+    "--bucket",
+    "gogocash-mongo-backups",
+    "--key",
+    "mongo/a-2026-10-02T170000Z.archive.gz",
+    destination,
+  ]);
+  for (const call of [list!, fetch!]) {
+    assert.ok(!call.args.join(" ").includes("SENTINEL"), "a credential reached argv");
+    assert.ok(!call.args.join(" ").includes(R2_ENV.COMPARE_R2_ACCOUNT_ID), "the endpoint reached argv");
+    assert.equal(call.env.AWS_ACCESS_KEY_ID, R2_ENV.COMPARE_R2_ACCESS_KEY_ID);
+    assert.equal(call.env.AWS_SECRET_ACCESS_KEY, R2_ENV.COMPARE_R2_SECRET_ACCESS_KEY);
+    assert.equal(call.env.AWS_ENDPOINT_URL, `https://${R2_ENV.COMPARE_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`);
+    assert.equal(call.env.AWS_DEFAULT_REGION, "auto");
+    assert.equal(call.env.AWS_REQUEST_CHECKSUM_CALCULATION, "when_required");
+    assert.equal(call.env.AWS_RESPONSE_CHECKSUM_VALIDATION, "when_required");
+    assert.equal(call.env.AWS_EC2_METADATA_DISABLED, "true");
+    assert.deepEqual(
+      call.keys.filter((key) => key.startsWith("COMPARE_")),
+      [],
+      "no COMPARE_ variable reaches aws",
+    );
+  }
+});
+
+test("the aws-cli store reads an empty listing as no keys and refuses a malformed one", async () => {
+  const root = mkdtempSync(join(scratch, "aws-"));
+  const empty = awsCliObjectStore(r2ConfigFromEnv(R2_ENV), { awsBin: fakeAws(root, "null\n").bin });
+  assert.deepEqual(await empty.list("mongo/"), []);
+  const other = mkdtempSync(join(scratch, "aws-"));
+  const malformed = awsCliObjectStore(r2ConfigFromEnv(R2_ENV), { awsBin: fakeAws(other, '{"Contents": 1}').bin });
+  await assert.rejects(malformed.list("mongo/"), (error: Error) => {
+    assert.ok(error instanceof R2Error);
+    assert.equal(error.code, "r2-list-invalid");
+    return true;
+  });
+});
+
+test("an aws failure is an R2Error with its exit status, never aws's stderr", async () => {
+  const root = mkdtempSync(join(scratch, "aws-"));
+  const store = awsCliObjectStore(r2ConfigFromEnv({ ...R2_ENV, COMPARE_R2_BUCKET: "failing-bucket" }), {
+    awsBin: fakeAws(root, "[]").bin,
+  });
+  for (const attempt of [() => store.list("mongo/"), () => store.fetch("mongo/x", join(root, "x"))]) {
+    await assert.rejects(attempt(), (error: Error) => {
+      assert.ok(error instanceof R2Error);
+      assert.match(error.code, /^r2-(?:list|fetch)-failed$/);
+      assert.equal(error.status, 255);
+      assert.ok(!error.message.includes("SENTINEL"), "aws's stderr reached the error");
+      return true;
+    });
+  }
+  assert.equal(existsSync(join(root, "x")), false, "a failed fetch leaves no file");
+});

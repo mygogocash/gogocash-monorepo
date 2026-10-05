@@ -544,13 +544,22 @@ function canaryVerify(
  * Runs one CLI command and returns its exit code. `connect` opens every
  * Postgres session the night uses (the history read and the compare point);
  * it defaults to connectPg and is replaced only by tests, which stand
- * Postgres in with PGlite to drive main end to end.
+ * Postgres in with PGlite to drive main end to end. `ping`, when given,
+ * replaces the COMPARE_DEADMAN_URL ping: the nightly runner
+ * (src/service/runner.ts) passes one that only notes the request, and pings
+ * after its own record.
  */
 export async function main(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   io: Io = processIo,
-  { connect = connectPg }: { readonly connect?: (connectionString: string) => Promise<PgConnection> } = {},
+  {
+    connect = connectPg,
+    ping,
+  }: {
+    readonly connect?: (connectionString: string) => Promise<PgConnection>;
+    readonly ping?: () => Promise<"PASS" | "FAIL">;
+  } = {},
 ): Promise<number> {
   try {
     refuseUrlArguments(argv);
@@ -742,6 +751,7 @@ export async function main(
       }
     },
     async ping() {
+      if (ping !== undefined) return ping();
       if (deadmanUrl === undefined || deadmanUrl === "") {
         io.stderr("migration-compare: deadman not configured");
         return "FAIL";
