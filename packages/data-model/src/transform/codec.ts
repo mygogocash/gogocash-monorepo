@@ -1064,11 +1064,21 @@ export function encodeSlot(
         cells[shape.state] = isEmpty(el) ? "empty" : "value";
       }
       if (shape.jsonb !== null) cells[shape.jsonb] = derivedJsonb(cell);
-      if (el.type === BSON_TYPE.object) {
-        for (const copy of shape.copies) {
-          const found = findElement(s, el.valueStart, scope.depth + 1, copy.below);
-          if (found === undefined) continue;
-          cells[copy.column] = numericText(s, found)?.text ?? null;
+      for (const copy of shape.copies) {
+        // A copy of the slot's own value (a Mixed money leaf in a child
+        // table) is registered under the value's path with its currency read
+        // beside it; a subdocument's copy under its contract path, with its
+        // currency read from the root document.
+        const self = copy.below.length === 0;
+        if (!self && el.type !== BSON_TYPE.object) continue;
+        const found = self
+          ? el
+          : findElement(s, el.valueStart, scope.depth + 1, copy.below);
+        if (found === undefined) continue;
+        cells[copy.column] = numericText(s, found)?.text ?? null;
+        if (self) {
+          registerMoney(context, copy.rule, found, scope.start, scope.depth, here);
+        } else {
           registerMoney(context, copy.rule, found, 0, 0, copy.mongoPath);
         }
       }

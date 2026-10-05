@@ -96,7 +96,8 @@ the same checks as specs:
   `raw__<db>` tables do.
 - **Money under a Mixed field.** An inventory money path below a Mixed field
   (`rewardlists.data.*.reward`) is recorded as a Mixed path with its scale; the
-  draft keeps it in fidelity JSON and defers its numeric column to #3026.
+  draft keeps its value in fidelity JSON with a derived numeric beside it
+  ([below](#decisions-recorded-in-the-draft-ddl)).
 - **`transform_version` is 0** until #3025 adds transforms.
 - **Out of scope for the scanner:** `*.sh` files, `apps/api/test` and specs.
   The two `listCollections` loops (the index baseline exporter and
@@ -171,6 +172,39 @@ draft follows plan §4 and §4.1, with these choices:
 - **Money stored as a string** keeps the original in `<f>_text` with a derived
   `numeric` (`numeric(78,0)` for on-chain base units) beside it, as plan §4
   maps decimal and atomic strings (`[money-text]`).
+- **Money whose value lives in a fidelity column (#3026).** Plan §4 says money
+  is never json, so each such path also gets a derived numeric copy. There
+  are two today:
+  - `usermycashbacks.metadata.firstTimeBonusAmount`, a money leaf in a
+    subdocument, copied to `metadata__firstTimeBonusAmount`;
+  - `rewardlists.data.*.reward`, a Mixed money leaf. `data` is an array
+    (`RewardData[]`; the runtime schema types its elements Mixed), so its
+    child table `rewardlists__data` stays keyed by
+    `(parent_id, ordinal)`; there is no map key. Each row keeps the value in
+    `reward_ejson`, with a `reward numeric` beside it.
+
+  The decision: the fidelity column (`metadata_ejson`, `reward_ejson`) stays
+  authoritative until the owning wave's flip, and the numeric is derived
+  from it. toMongo, I2 and the reverse mirror read only the fidelity column,
+  so a PG-native writer must write both through the `packages/data-model`
+  encoder (§4.2) until then; the flip makes the approved minor-unit column
+  authoritative (S4). The codec writes the copy from a number only: the
+  shortest round-trip decimal of a Double (`0` for -0, whose sign the
+  fidelity column keeps; `NaN` and the infinities as text), an integer's
+  text, or a Decimal128's text. Anything else leaves it NULL. The column is
+  `numeric` without a typmod, so nothing is rounded. A Double that is not
+  exact at its scale is registered in `sync.money_conversion_anomalies`:
+  `firstTimeBonusAmount` at its fixed scale 2, under its contract path; a
+  reward at the scale of the `currency` beside it (a missing one read as
+  THB), under its own path (`data.<n>.reward`). The D3 verify's I3 compares
+  each copy per value (`value`, `not-canonical`, `not-in-numeric`) and claims
+  its register rows. It leaves copies out of the sums, because I2 already
+  compares the authoritative value exactly. The reverse capture diffs every
+  child-table column and the reverse reader reads each table's columns from
+  the catalog, so `rewardlists__data.reward` is covered (#3016 V3, #3230). A
+  Mixed money field at the top level or below a subdocument would still be
+  `[money-mixed]`, and a money leaf in a nested array `[money-subdocument]`;
+  no committed contract has either.
 - **Split tables** (`users`, whose money group flips at W7, and `offers`, whose
   `extra_point` does) are recorded in `domains.json` `splits`; the draft lists
   them as `[split-table]`, and the per-group metadata columns come in #3026.

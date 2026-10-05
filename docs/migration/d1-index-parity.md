@@ -207,5 +207,6 @@ definitions-only check.
   `f` (plus `f_text text` for a money string), a child table
   `<table>__<field>` column `<leaf>` (or `value`), and the single-nested copy
   `a__b`. The only exceptions are paths the emitter defers as `[money-mixed]`
-  (today `rewardlists data.*.reward`) and `[money-subdocument]` paths that have
-  no column yet.
+  and `[money-subdocument]` paths that have no column yet; there are none
+  today. `rewardlists data.*.reward`, a Mixed leaf, has had its derived
+  numeric `reward` in `rewardlists__data` since #3026, so the lint checks it.

@@ -1384,6 +1384,7 @@ CREATE TABLE "money_core"."rewardlists__data" (
   parent_id text COLLATE "C" NOT NULL,
   ordinal integer NOT NULL,
   "reward_ejson" json,
+  "reward" numeric,
   _null_present text[] NOT NULL DEFAULT '{}',
   _extra_ejson json,
   _extra_bson bytea,

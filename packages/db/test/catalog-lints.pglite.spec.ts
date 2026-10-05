@@ -253,21 +253,36 @@ describe("money columns", () => {
     ]);
   });
 
-  it("exempts a Mixed money leaf the emitter defers as [money-mixed]", async () => {
+  it("checks a Mixed money leaf's derived numeric in its child table, and exempts a Mixed money field the emitter defers", async () => {
     const rewards = () =>
       contract("lint_rewardlists", [
         OBJECT_ID,
         path(["data"], ["array"]),
         path(["data", "*"], ["object"]),
         path(["data", "*", "reward"], ["mixed"], { money: MONEY }),
+        path(["bonus"], ["mixed"], { money: MONEY }),
       ]);
+    const { sql, deferred } = emitContract(rewards(), {
+      schema: "lint_money_mixed",
+    });
+    expect(deferred).toContain(
+      "[money-mixed] money bonus: the schema types it Mixed, so its numeric column is decided in #3026",
+    );
+    expect(await lintApplied(["lint_money_mixed"], sql, [rewards()])).toEqual(
+      [],
+    );
     expect(
       await lintApplied(
-        ["lint_money_mixed"],
-        emitContract(rewards(), { schema: "lint_money_mixed" }).sql,
+        ["lint_money_mixed_bad"],
+        emitContract(rewards(), { schema: "lint_money_mixed_bad" }).sql.replace(
+          `"reward" numeric`,
+          `"reward" jsonb`,
+        ),
         [rewards()],
       ),
-    ).toEqual([]);
+    ).toEqual([
+      "[money-column] lint_money_mixed_bad.lint_rewardlists__data.reward (money data.*.reward) is jsonb; money must be numeric or bigint",
+    ]);
   });
 });
 

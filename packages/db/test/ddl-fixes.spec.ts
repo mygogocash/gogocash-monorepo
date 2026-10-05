@@ -751,8 +751,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     );
   });
 
-  it("copies a money leaf in a single-nested subdocument to a numeric column", async () => {
-    const { sql, deferred } = emitContract(
+  it("copies a money leaf in a single-nested subdocument to a derived numeric column; the subdocument's ejson stays authoritative", async () => {
+    const { sql, deferred, layout } = emitContract(
       contract("usermycashback_meta", [
         OBJECT_ID,
         path(["metadata"], ["object"]),
@@ -763,9 +763,18 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       { schema: "f_money_nested" },
     );
     expect(sql).toContain(`  "metadata__firstTimeBonusAmount" numeric,\n`);
-    expect(deferred).toContain(
-      `[money-subdocument] money metadata.firstTimeBonusAmount: copied to "metadata__firstTimeBonusAmount" numeric; which column is authoritative is decided in #3026`,
-    );
+    // #3026 decided it: metadata_ejson is authoritative until the flip and
+    // the copy is derived, so nothing is left out.
+    expect(deferred.filter((line) => line.startsWith("[money-"))).toEqual([]);
+    expect(layout.find((entry) => entry.mongoPath === "metadata")).toMatchObject({
+      fidelity: "metadata_ejson",
+      columns: [
+        "metadata_ejson",
+        "metadata",
+        "metadata_state",
+        "metadata__firstTimeBonusAmount",
+      ],
+    });
     await apply("f_money_nested", sql);
   });
 
@@ -888,8 +897,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     await apply("f_live", live.sql);
   });
 
-  it("defers the column type of a money path the schema types as Mixed", async () => {
-    const { sql, deferred } = emitContract(
+  it("gives a Mixed money leaf in a child table a derived numeric beside its ejson, and still defers a top-level one", async () => {
+    const { sql, deferred, layout } = emitContract(
       contract("rewardlists", [
         OBJECT_ID,
         path(["data"], ["array"]),
@@ -899,14 +908,25 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       ]),
       { schema: "f_money_mixed" },
     );
-    expect(deferred).toContain(
-      "[money-mixed] money data.*.reward: the schema types it Mixed, so its numeric column is decided in #3026",
-    );
+    // The ejson keeps the value (authoritative until the flip); the numeric
+    // is derived from a number, never typed as json (plan §4).
+    expect(sql).toContain(`  "reward_ejson" json,\n  "reward" numeric,\n`);
+    expect(deferred.filter((line) => line.includes("data.*.reward"))).toEqual([]);
+    expect(layout.find((entry) => entry.mongoPath === "data.*.reward")).toEqual({
+      table: "rewardlists__data",
+      mongoPath: "data.*.reward",
+      presenceName: "reward",
+      column: "reward_ejson",
+      kind: "structured",
+      typeTag: null,
+      state: null,
+      fidelity: "reward_ejson",
+      columns: ["reward_ejson", "reward"],
+    });
+    // No committed contract has a top-level Mixed money field: it stays deferred.
     expect(deferred).toContain(
       "[money-mixed] money bonus: the schema types it Mixed, so its numeric column is decided in #3026",
     );
-    expect(sql).toContain(`  "reward_ejson" json,\n`);
-    expect(sql).not.toMatch(/"reward" (numeric|jsonb)/);
     await apply("f_money_mixed", sql);
   });
 

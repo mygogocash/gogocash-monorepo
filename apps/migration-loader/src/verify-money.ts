@@ -8,9 +8,9 @@
 // Per value, for each archive document matched to its parent row, every
 // money value of BSON type double, int32 or int64 that the model gives a
 // column (a scalar, tagged or money-text slot, in the parent or a child
-// table, or a structured field's money copy) is found in the disposed archive
-// bytes by walking them with bson-walk, not with toPg, and checked against
-// its cell:
+// table, or a money copy: a subdocument's, or a Mixed money leaf's own value
+// in a child table) is found in the disposed archive bytes by walking them
+// with bson-walk, not with toPg, and checked against its cell:
 //   - a finite double: the cell is its shortest round-trip decimal (the text
 //     toShortestDecimal writes, compared exactly), else `value`, or
 //     `not-canonical` when the value is equal but the text is not that one;
@@ -44,11 +44,14 @@
 // check streams inside the merge join with constant memory. The target side
 // counts every row the merge scans, matched or not, and reads its user and
 // currency from the target's own cells (decodeSlot), so a changed currency
-// cell, an extra row or an orphan child row moves a sum. A structured field's
-// money copy is compared per value but left out of the sums: the copy column
-// carries no BSON type, so a Decimal128 there could not be told apart from a
-// double, and #3026 has not decided whether the copy or the ejson is the
-// authoritative column.
+// cell, an extra row or an orphan child row moves a sum. A money copy is
+// compared per value but left out of the sums: #3026 keeps the fidelity
+// column (<f>_ejson) authoritative until the flip and the copy derived from
+// it, so I2 already compares the authoritative value exactly, and the copy
+// column carries no BSON type, so a Decimal128 there could not be told apart
+// from a double. A subdocument's copy reads its currency from the root
+// document, as the codec registers it; a Mixed leaf's copy reads it beside
+// the value, like any child slot.
 //
 // The report stays value-free: kinds, value-free paths, contract field
 // paths, and HMAC ids under the per-run key.
@@ -128,9 +131,9 @@ interface MoneyPlace {
   readonly tag: string | null;
   /** A scalar column's one BSON type; null otherwise. */
   readonly declaredType: number | null;
-  /** A structured field's money copy: compared per value, not summed. */
+  /** A money copy: compared per value, not summed. */
   readonly copy: boolean;
-  /** For a copy, the segments below the structured field. */
+  /** For a copy, the segments below the structured field; empty for the slot's own value. */
   readonly below: readonly string[] | null;
   /** True when no column says the value is summable (an untagged money-text slot). */
   readonly stringsOnly: boolean;
@@ -268,12 +271,14 @@ export function moneyPlanOf(model: TransformModel): MoneyPlan | null {
     children.set(nameKeyOf(slot), entry);
     childrenByTable.set(child.table, entry);
   }
-  // A root currency must be a parent column too.
+  // A root currency must be a parent column too. A copy of the slot's own
+  // value reads its currency beside it, and is never summed, so it needs none.
   for (const table of [parent, ...children.values()]) {
     for (const places of table.byName.values()) {
       for (const place of places) {
         const currency = place.rule.currency;
-        const fromRoot = place.rule.currencyFromRoot || place.copy || table.scalarElement;
+        const ownCopy = place.copy && place.below?.length === 0;
+        const fromRoot = !ownCopy && (place.rule.currencyFromRoot || place.copy || table.scalarElement);
         if (currency !== null && fromRoot && !parent.slots.has(currency[0]!)) {
           throw new MoneyLayoutError(place.field);
         }

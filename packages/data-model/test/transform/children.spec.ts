@@ -203,5 +203,85 @@ describe("usermycashbacks.balance[] as child rows", () => {
     expect(rows.anomalies.map((anomaly) => anomaly.path)).toEqual([
       "metadata.firstTimeBonusAmount",
     ]);
+    // The ejson is authoritative (#3026): toMongo reads it, never the copy.
+    const changed = {
+      ...rows,
+      parent: {
+        ...rows.parent,
+        cells: { ...rows.parent.cells, metadata__firstTimeBonusAmount: "9" },
+      },
+    };
+    expect(toMongo(model, changed)).toEqual(toMongo(model, rows));
+  });
+});
+
+describe("rewardlists.data[].reward, a Mixed money leaf in a child table (#3026)", () => {
+  const rewards = modelFor(loadContract("rewardlists"));
+  const item = (i: string, ...fields: Uint8Array[]) => sub(i, ...fields);
+  const bytes = doc(
+    ID(),
+    str("name", "synthetic-list"),
+    arr(
+      "data",
+      (i) => item(i, int32("rank", 1), double("reward", 0.125), str("currency", "THB")),
+      (i) => item(i, int32("rank", 2), double("reward", 0.125), str("currency", "USD")),
+      (i) => item(i, double("reward", -0)),
+      (i) => item(i, int32("reward", 5)),
+      (i) => item(i, double("reward", Number.NaN)),
+      (i) => item(i, str("reward", "7")),
+      (i) => item(i, sub("reward", int32("a", 1))),
+      (i) => item(i, nul("reward")),
+      (i) => item(i, int32("rank", 9)),
+    ),
+  );
+
+  it("keeps every value in reward_ejson and copies a number to the derived reward numeric", () => {
+    const rows = toPg(rewards, bytes);
+    expect(toMongo(rewards, rows)).toEqual(bytes);
+    expect(equivalentV1(bytes, toMongo(rewards, rows)).equal).toBe(true);
+    const data = rows.children
+      .filter((row) => row.table === "rewardlists__data")
+      .sort((a, b) => Number(a.cells.ordinal) - Number(b.cells.ordinal));
+    expect(data.map((row) => row.cells.reward)).toEqual([
+      "0.125",
+      "0.125",
+      "0",
+      "5",
+      "NaN",
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(data.map((row) => typeof row.cells.reward_ejson)).toEqual([
+      ...new Array<string>(7).fill("string"),
+      "object",
+      "object",
+    ]);
+    expect(data[7]!.cells._null_present).toEqual(["reward"]);
+  });
+
+  it("registers a money double that is not exact at the scale of the currency beside it, under its own path", () => {
+    // 0.125 is not exact at THB's 2 places but is at USD's 6; -0 is exact;
+    // NaN has no decimal; a missing currency is read as THB.
+    const rows = toPg(rewards, bytes);
+    expect(
+      rows.anomalies.map((anomaly) => [anomaly.path, anomaly.shortest_decimal]),
+    ).toEqual([
+      ["data.0.reward", "0.125"],
+      ["data.4.reward", null],
+    ]);
+  });
+
+  it("reads the value from reward_ejson, never from the derived numeric", () => {
+    const rows = toPg(rewards, bytes);
+    const changed = {
+      ...rows,
+      children: rows.children.map((row) => ({
+        ...row,
+        cells: { ...row.cells, reward: row.cells.reward === null ? null : "1" },
+      })),
+    };
+    expect(toMongo(rewards, changed)).toEqual(bytes);
   });
 });

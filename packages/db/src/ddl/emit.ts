@@ -479,10 +479,14 @@ function childTableBody(field: Field): {
       return;
     }
     if (deeper || types.some((type) => SCALAR[type] === undefined)) {
-      // Money is never typed as json on purpose: a Mixed money leaf keeps
-      // fidelity here and #3026 picks its numeric column.
-      if (money) deferred.push(moneyMixed(dotted(path!)));
       columns.push({ name: `${name}_ejson`, sql: () => "json" });
+      // Money is never only in json (§4, #3026): a Mixed money leaf keeps its
+      // value in <leaf>_ejson, authoritative until the flip, and the codec
+      // copies a number to a derived numeric <leaf> beside it (shortest
+      // decimal, registered when not exact at its scale). No typmod: the copy
+      // is never rounded. A money leaf with deeper paths stays deferred.
+      if (money && !deeper) columns.push({ name, sql: () => "numeric" });
+      else if (money) deferred.push(moneyMixed(dotted(path!)));
       record("structured", first, null, true);
     } else if (types.length > 1 || path?.type_tag === true) {
       columns.push({ name: `${name}__t`, sql: () => "smallint" });
@@ -638,13 +642,11 @@ function buildFields(
           );
           continue;
         }
+        // §4, decided in #3026: <f>_ejson stays authoritative until the
+        // flip; the copy is derived from it and I3 checks it per value.
         const copyName = take(path.segments.join("__"));
         physical.push(copyName);
-        const copy = quoteIdent(copyName);
-        out.columns.push(`${copy} numeric`);
-        out.deferred.push(
-          `[money-subdocument] money ${dotted(path)}: copied to ${copy} numeric; which column is authoritative is decided in #3026`,
-        );
+        out.columns.push(`${quoteIdent(copyName)} numeric`);
       }
       if (
         shape.array &&
