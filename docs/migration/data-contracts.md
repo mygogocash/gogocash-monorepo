@@ -438,10 +438,10 @@ path)`. A spec fails if the classes drift from `scale.ts`. `sync` stays a
   the emitter's `<table>__<field>` name and the `money_core` schema.
 - **`deferral-list.json`** is the §4.1 list: `schemas -> table -> recipe ->
 entries`, one entry per `[constraint]` and `[unique-not-live]` line in
-  `deferred-constraints.md` (2554 today), smaller than that file and
+  `deferred-constraints.md` (2558 today), smaller than that file and
   value-free. A string entry is a column named like its Mongo path; an object
   names the path, and `location: "fidelity"` means the value lives in a json or
-  jsonb column (610 entries), so the recipe applies once #3026 gives the path
+  jsonb column (612 entries), so the recipe applies once #3026 gives the path
   a typed column. `location: "state"` marks an array kept in a child table,
   whose column is the parent's `<f>_state`: a missing array is `'missing'`
   there, never NULL, so the recipe's `state_steps` apply instead (one entry
