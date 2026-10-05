@@ -484,7 +484,8 @@ The record is one `migration-compare-nightly/v1` JSON line on stdout:
 `r2-*` code, or null), main's `outcome` (null when main recorded none) and
 the `evidence` (null without a verdict). The exit code is the night's (see
 [CLI](#cli)), 75 after the deadline, and 70 when the store or the evidence
-write fails.
+write fails, or when the runner itself crashes (for example, a temp directory
+it cannot create); a runner crash writes no record and is never pinged.
 
 Variables (besides main's `COMPARE_PG_URL`, `COMPARE_CANARY_PUBLIC_KEY_FILE`
 and `COMPARE_FALLBACK_*`, which the runner checks first and passes through to
@@ -503,7 +504,7 @@ the night unchanged):
 | `COMPARE_R2_ACCESS_KEY_ID`      | Required: a read-only R2 key for that bucket. It and the secret reach `aws` only through the child's environment (with the endpoint), never a command line; no `COMPARE_` variable reaches `aws`.                        |
 | `COMPARE_R2_SECRET_ACCESS_KEY`  | Required: that key's secret.                                                                                                                                                                                             |
 | `COMPARE_NIGHT`                 | Optional `YYYY-MM-DD`: compare another night than the start's UTC date (a rerun).                                                                                                                                        |
-| `COMPARE_WAIT_DEADLINE_SECONDS` | Optional, 0 to 86400, default 7200: how long after the start a WAIT may still be retried. 0 never retries.                                                                                                               |
+| `COMPARE_WAIT_DEADLINE_SECONDS` | Optional, 0 to 72000, default 7200: how long after the start a WAIT may still be retried. 0 never retries. The cap (20 hours) keeps a night out of the next day's cron tick.                                             |
 | `COMPARE_EVIDENCE_DIR`          | Optional absolute directory: also write the evidence there as `compare-night-<environment>-<night>.json`, the name the tracker expects, through a synced temporary file. Without it, the evidence is only in the record. |
 | `COMPARE_DEADMAN_URL`           | Optional, https only. Read by the runner, not by main; unset logs `deadman not configured`.                                                                                                                              |
 | `COMPARE_RUN_ID`                | Optional: the evidence's `run_id`. Unset, the runner uses `nightly-<environment>-<night>-<start epoch ms>`.                                                                                                              |

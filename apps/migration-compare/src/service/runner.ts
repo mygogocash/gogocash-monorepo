@@ -160,8 +160,9 @@ async function writeDurably(path: string, text: string): Promise<void> {
 /**
  * One nightly run; returns the exit code: main's for a night it judged (0
  * COUNTING, 1 FAIL, 3 VOID, 4 REFUSED, 70 crash, 75 WAIT past the deadline),
- * 2 for a usage or configuration refusal, 4 for provider-unverified or no
- * archive, 70 for a store failure or a failed evidence write.
+ * 2 for a usage or configuration refusal, 4 for provider-unverified,
+ * fallback-not-built or no archive, 70 for a store failure, a failed evidence
+ * write, or a crash of the runner itself (which records nothing).
  */
 export async function runNightly(argv: readonly string[], env: Env, deps: NightlyDeps): Promise<number> {
   const io = deps.io ?? processIo;
@@ -183,8 +184,11 @@ export async function runNightly(argv: readonly string[], env: Env, deps: Nightl
 
   const startMs = deps.clock.nowMs();
   const night = config.night ?? new Date(startMs).toISOString().slice(0, 10);
-  const work = await mkdtemp(join(deps.workRoot ?? tmpdir(), "migration-compare-"));
+  let work: string | null = null;
   try {
+    // Inside the try: a temp directory that cannot be made (full, or not
+    // writable) is a crash like any other, exit 70 with only its code.
+    work = await mkdtemp(join(deps.workRoot ?? tmpdir(), "migration-compare-"));
     const result = await judgeNight({ config, store, env, deps, io, say, night, startMs, work });
     return await finish(result, { config, deps, io, say, night });
   } catch (error) {
@@ -194,7 +198,7 @@ export async function runNightly(argv: readonly string[], env: Env, deps: Nightl
     // The archive, its sidecar, the manifest and main's files: gone on every
     // path this process controls. A container that is killed outright loses
     // its writable layer with it.
-    await rm(work, { recursive: true, force: true });
+    if (work !== null) await rm(work, { recursive: true, force: true });
   }
 }
 

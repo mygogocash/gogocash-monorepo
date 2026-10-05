@@ -154,10 +154,12 @@ async function run(
     argv = [],
     onSleep = async () => {},
     connect = snapshotStandIn(conn, () => (connects += 1)),
+    root = workRoot,
   }: {
     argv?: readonly string[];
     onSleep?: (n: number) => Promise<void>;
     connect?: Parameters<typeof runNightly>[2]["connect"];
+    root?: string;
   } = {},
 ): Promise<RunResult> {
   const stdout: string[] = [];
@@ -186,7 +188,7 @@ async function run(
       return "PASS";
     },
     connect,
-    workRoot,
+    workRoot: root,
     io: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
   });
   if (store === null) assert.equal(storeBuilt, 0, "the store was built");
@@ -429,7 +431,7 @@ test("refusals before anything is fetched name a variable or a rule, never a val
     ["a manifest prefix with ..", ENV({ COMPARE_MANIFEST_PREFIX: "a/../b/" }), [], 2, /COMPARE_MANIFEST_PREFIX is not a key prefix/],
     ["a bad night", ENV({ COMPARE_NIGHT: "2026-02-30" }), [], 2, /COMPARE_NIGHT is not a calendar date/],
     ["a bad deadline", ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "1e3" }), [], 2, /COMPARE_WAIT_DEADLINE_SECONDS must be a whole number of seconds/],
-    ["a long deadline", ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "86401" }), [], 2, /COMPARE_WAIT_DEADLINE_SECONDS must be at most 86400/],
+    ["a deadline into the next night", ENV({ COMPARE_WAIT_DEADLINE_SECONDS: "72001" }), [], 2, /COMPARE_WAIT_DEADLINE_SECONDS must be at most 72000/],
     ["a relative evidence dir", ENV({ COMPARE_EVIDENCE_DIR: "evidence" }), [], 2, /COMPARE_EVIDENCE_DIR must be an absolute path/],
     ["an http dead-man", ENV({ COMPARE_DEADMAN_URL: "http://deadman.invalid/SENTINEL" }), [], 2, /COMPARE_DEADMAN_URL must be an https URL \(not echoed\)/],
     ["a bad run id", ENV({ COMPARE_RUN_ID: "has space" }), [], 2, /COMPARE_RUN_ID is not 1 to 128/],
@@ -484,6 +486,17 @@ test("main's variables are checked with main's own rules before the archive is l
     assert.deepEqual(readdirSync(workRoot), [], `${name}: nothing is written`);
   }
   assert.equal(connects, 0);
+  assert.deepEqual(pings, []);
+});
+
+test("a work directory that cannot be made is a crash: exit 70, no record, no fetch and no ping", async () => {
+  writePublicKey();
+  const store = fakeStore(new Map());
+  const { code, record, text } = await run(store, ENV(), { root: join(dir, "absent") });
+  assert.equal(code, 70, text);
+  assert.match(text, /crash: Error ENOENT/);
+  assert.equal(record, null);
+  assert.deepEqual(store.listed, []);
   assert.deepEqual(pings, []);
 });
 

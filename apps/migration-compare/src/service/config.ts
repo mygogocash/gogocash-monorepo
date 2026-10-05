@@ -49,7 +49,11 @@ export interface RunnerConfig {
 
 /** Two hours: well inside one day, so a stuck night never overlaps the next. */
 const DEFAULT_WAIT_DEADLINE_SECONDS = 7_200;
-const MAX_WAIT_DEADLINE_SECONDS = 86_400;
+/**
+ * Twenty hours: below the daily cron's 24, leaving the last attempt (an
+ * archive download and a compare) time to end before the next tick starts.
+ */
+const MAX_WAIT_DEADLINE_SECONDS = 72_000;
 /** mongo-r2-backup.sh's BACKUP_LABEL as the archive key rule allows it. */
 const LABEL = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** One or more `segment/`: no leading slash, no dot, so never `..`. */
