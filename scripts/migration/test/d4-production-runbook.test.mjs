@@ -8,7 +8,8 @@
 // Neon appears only as the fallback.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +25,7 @@ const RUNBOOK_URL = new URL(
   import.meta.url,
 );
 const INDEX_URL = new URL("../../../docs/migration/README.md", import.meta.url);
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 /** The runbook text, or "" when it does not exist yet. */
 function readRunbook() {
@@ -163,4 +165,134 @@ test("the runbook puts G7 before G5, since G5 runs through the production ops-ru
     sectionG7 < sectionG5,
     "the G5 section comes before the G7 section",
   );
+});
+
+/** The text of the `## <n>. <title>` section whose title starts with `title`. */
+function section(text, title) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) =>
+    new RegExp(`^## \\d+\\. ${title}`).test(line),
+  );
+  if (start < 0) return "";
+  const end = lines.findIndex((line, index) => index > start && /^## /.test(line));
+  return lines.slice(start, end < 0 ? undefined : end).join("\n");
+}
+
+/** Every `.ts` file under a repository directory, recursively. */
+function sourcesUnder(directory) {
+  const root = join(REPO_ROOT, directory);
+  return readdirSync(root, { recursive: true })
+    .map(String)
+    .filter((file) => file.endsWith(".ts"))
+    .map((file) => readFileSync(join(root, file), "utf8"));
+}
+
+/**
+ * Every SYNC_BRIDGE_* variable the bridge's source names, except the test
+ * tiers' own (`SYNC_BRIDGE_TEST_*`, `SYNC_BRIDGE_REQUIRE_*`).
+ */
+function bridgeVariables() {
+  const names = new Set();
+  for (const text of sourcesUnder("apps/sync-bridge/src")) {
+    for (const [name] of text.matchAll(/\bSYNC_BRIDGE_[A-Z][A-Z0-9_]*\b/g)) {
+      if (!/^SYNC_BRIDGE_(?:TEST|REQUIRE)_/.test(name)) names.add(name);
+    }
+  }
+  return [...names].sort();
+}
+
+/**
+ * The compare's credential files and its dead-man: the register's HMAC key
+ * (the key the loader takes as --hmac-key-file and the bridge will share),
+ * the canary signing key, and the compare's own dead-man URL.
+ */
+const COMPARE_CREDENTIALS = [
+  "COMPARE_HMAC_KEY_FILE",
+  "COMPARE_CANARY_SIGNING_KEY_FILE",
+  "COMPARE_DEADMAN_URL",
+];
+
+/** The first cell of every table row in `text`. */
+function firstCells(text) {
+  return text
+    .split("\n")
+    .filter((line) => line.startsWith("|"))
+    .map((line) => line.split("|")[1] ?? "");
+}
+
+test("section 9 has a credential row for every variable the bridge reads and for the compare's key files", () => {
+  const variables = bridgeVariables();
+  assert.ok(
+    variables.includes("SYNC_BRIDGE_PAGE_URL"),
+    "the bridge source names no SYNC_BRIDGE_PAGE_URL",
+  );
+  const compareSource = [
+    ...sourcesUnder("apps/migration-compare/src"),
+    ...sourcesUnder("apps/migration-compare/bin"),
+  ].join("\n");
+  for (const name of COMPARE_CREDENTIALS) {
+    assert.ok(compareSource.includes(name), `the compare no longer reads ${name}`);
+  }
+  const cells = firstCells(section(readRunbook(), "Credentials"));
+  const missing = [...variables, ...COMPARE_CREDENTIALS].filter(
+    (name) => !cells.some((cell) => cell.includes(`\`${name}\``)),
+  );
+  assert.deepEqual(missing, [], "variables without a row in section 9");
+  assert.ok(
+    cells.some((cell) => cell.includes("`--hmac-key-file`")),
+    "section 9 has no row for the loader's --hmac-key-file",
+  );
+});
+
+/**
+ * Repository paths the runbook cites in code (inline or fenced): tokens that
+ * start at a top-level directory, cut at the first placeholder or shell
+ * character, with trailing punctuation dropped.
+ */
+function citedPaths(text) {
+  const code = [
+    ...[...text.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gm)].map((match) => match[1]),
+    ...[...text.matchAll(/`([^`\n]+)`/g)].map((match) => match[1]),
+  ].join("\n");
+  const paths = new Set();
+  for (const [, path] of code.matchAll(
+    /(?:^|[\s'"(=])((?:apps|packages|scripts|docs|\.depot)\/[A-Za-z0-9_./-]+)/gm,
+  )) {
+    paths.add(path.replace(/[.,;:]+$/, ""));
+  }
+  return [...paths].sort();
+}
+
+test("the runbook verifies the load with migration-loader verify, and every repository path it cites exists", () => {
+  const text = readRunbook();
+  const load = section(text, "The load through migration-loader");
+  assert.match(
+    load,
+    /`migration-loader verify`/,
+    "section 6 does not name `migration-loader verify` as the verify entry point",
+  );
+  assert.ok(
+    existsSync(join(REPO_ROOT, "apps/migration-loader/src/verify-command.ts")),
+    "apps/migration-loader/src/verify-command.ts is gone",
+  );
+  const paths = citedPaths(text);
+  assert.ok(paths.length > 0, "the runbook cites no repository path");
+  const missing = paths.filter((path) => !existsSync(join(REPO_ROOT, path)));
+  assert.deepEqual(missing, [], "cited paths that do not exist on this commit");
+});
+
+test("section 8 initialises the bridge before the first run and waits for lag 0 with status", () => {
+  const open = section(readRunbook(), "Stream open");
+  const init = open.indexOf("init --archive-meta");
+  const run = open.search(/sync-bridge\.ts run\b|`run`/);
+  assert.ok(init >= 0, "section 8 does not run `init --archive-meta`");
+  assert.ok(run > init, "section 8 does not run the bridge after init");
+  assert.match(open, /status --wait-lag-zero/, "section 8 has no lag-0 wait");
+  for (const exit of ["4", "5", "6"]) {
+    assert.match(
+      open,
+      new RegExp(`\\bexit(?:s)? (?:[0-9, ]+(?:and|or) )?${exit}\\b|\\| ${exit} +\\|`),
+      `section 8 does not explain exit ${exit}`,
+    );
+  }
 });
