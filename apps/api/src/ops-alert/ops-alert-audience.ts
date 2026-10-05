@@ -47,6 +47,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.stuck_mint_reservations': ['superadmin', 'approver'],
   'ops.affiliate.tracking_hop_hidden_batch': ['superadmin', 'approver'],
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
+  // #3130 — the on-hold digest's audience until the email alert plan (#3127)
+  // names who gets this one.
+  'ops.conversion.untagged_orders': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
@@ -64,6 +67,16 @@ const AUDIENCE_BY_EVENT: Record<
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],
+  // Contract §9.6 — a stalled USDC withdrawal job is an infrastructure fault,
+  // like the scheduler ones: only a super admin can restart a service or
+  // change the switch that braked it.
+  'ops.solana.flow_stale': ['superadmin'],
+  // Solana halt latch (contract §7.8): only a super admin can resume the rail
+  // or act on the guardian runbook.
+  'ops.solana.rail_halted': ['superadmin'],
+  // #3123 — USDC allowlist changes: only a super admin can make or undo one,
+  // so only super admins review them.
+  'ops.solana.allowlist_changed': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

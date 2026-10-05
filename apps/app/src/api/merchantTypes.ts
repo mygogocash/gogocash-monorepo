@@ -58,7 +58,6 @@ export type MerchantOfferResponse = {
   offer_display_tags?: OfferDisplayTags | null;
   offer_name_display?: string;
   policy_category_id?: string;
-  tracking_link?: string;
   /**
    * Detail-only Shopback/Magpie labels from GET /offer/:id.
    * List GET /offer omits competitor_rates and does not send this field.

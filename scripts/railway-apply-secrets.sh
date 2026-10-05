@@ -57,6 +57,9 @@
 #     verified service IDs rather than mutable names.
 #   - Supports only the repository's isolated `production` and `preview`
 #     service contracts. Unknown environments fail before any write.
+#   - Solana signing keys (API_CRON_OWNER_KEYS) are staged only where the API
+#     service is the CRON owner (preview) and must be the 64-byte JSON array
+#     from scripts/solana-keypair-to-env.mjs; production refuses them.
 #
 if [[ "$-" == *x* ]]; then
   set +x
@@ -186,6 +189,52 @@ API_KEYS=(
   R2_ACCESS_KEY_ID
   R2_SECRET_ACCESS_KEY
   BRAND_AFFILIATE_INDEXES_READY
+  # Solana payout rail, contract v0 §7.10 (#3122). The rail stays off unless
+  # SOLANA_WITHDRAW_ENABLED is the literal 'true'. SOLANA_RPC_URL is a secret
+  # (it carries the provider key); the others are plain settings. The two
+  # signing keys are in API_CRON_OWNER_KEYS. SOLANA_WITHDRAW_LOCAL_DEVNET is
+  # deliberately unmanaged: it only applies when RAILWAY_ENVIRONMENT_NAME is
+  # absent (§7.7), so a non-empty value here means a local file was copied.
+  SOLANA_WITHDRAW_ENABLED
+  SOLANA_WITHDRAW_REQUESTS_ENABLED
+  SOLANA_WITHDRAW_SENDER_ENABLED
+  SOLANA_WITHDRAW_RECONCILER_ENABLED
+  SOLANA_CLUSTER
+  SOLANA_PROGRAM_ID
+  SOLANA_USDC_MINT
+  SOLANA_CLAIM_AUTHORITY_PUBKEY
+  SOLANA_FEE_PAYER_PUBKEY
+  SOLANA_SIWS_DOMAIN
+  SOLANA_SIWS_URI
+  SOLANA_PROGRAM_UPGRADE_AUTHORITY
+  SOLANA_PROGRAM_DEPLOY_SLOT
+  SOLANA_RPC_URL
+  SOLANA_RPC_PROVIDER_LABEL
+  SOLANA_WITHDRAW_PILOT_APPROVED
+  SOLANA_WITHDRAW_MIN_PAYOUT_ATOMIC
+  SOLANA_WITHDRAW_MAX_PAYOUT_ATOMIC
+  SOLANA_WITHDRAW_MAX_CLAIMS_PER_DAY
+  SOLANA_WITHDRAW_MAX_ATOMIC_PER_DAY
+  SOLANA_WITHDRAW_FEE_FLOOR_MINOR
+  SOLANA_WITHDRAW_ATA_FEE_MINOR
+  SOLANA_WITHDRAW_FX_SPREAD_BPS
+  SOLANA_WITHDRAW_FX_MAX_AGE_SECONDS
+  SOLANA_WITHDRAW_FX_MIN_E8
+  SOLANA_WITHDRAW_FX_MAX_E8
+  SOLANA_WITHDRAW_PRIORITY_FEE_CAP_MICROLAMPORTS
+  SOLANA_WITHDRAW_VAULT_LOW_ATOMIC
+  SOLANA_WITHDRAW_FEE_PAYER_MIN_LAMPORTS
+)
+
+# Signing keys (secrets) that contract §9 allows only on the CRON owner. On
+# preview that is the API service itself (gogocash-api-preview). In production
+# it is gogocash-worker, which this helper has no service contract for, so a
+# non-empty production value is refused instead of landing on the web service.
+# Each value must be the 64-byte JSON array that
+# scripts/solana-keypair-to-env.mjs writes from a Solana CLI keypair file.
+API_CRON_OWNER_KEYS=(
+  SOLANA_CLAIM_AUTHORITY_KEYPAIR
+  SOLANA_FEE_PAYER_KEYPAIR
 )
 
 ADMIN_BUILD_TIME_KEYS=(
@@ -256,6 +305,7 @@ ROTATION_PRESEED_KEYS=(
 
 MANAGED_KEYS=(
   "${API_KEYS[@]}"
+  "${API_CRON_OWNER_KEYS[@]}"
   "${ADMIN_KEYS[@]}"
   "${APP_WEB_BUILD_TIME_KEYS[@]}"
 )
@@ -279,7 +329,7 @@ EXECUTION_CONTROL_KEYS=(
   APP_WEB_SERVICE
 )
 
-readonly -a FILE_METADATA_KEYS API_KEYS
+readonly -a FILE_METADATA_KEYS API_KEYS API_CRON_OWNER_KEYS
 readonly -a ADMIN_BUILD_TIME_KEYS ADMIN_RUNTIME_KEYS ADMIN_KEYS
 readonly -a APP_WEB_BUILD_TIME_KEYS
 readonly -a ROTATION_PRESEED_KEYS MANAGED_KEYS EXECUTION_CONTROL_KEYS
@@ -546,6 +596,41 @@ check_frontend_build_time_vars() {
   exit 1
 }
 
+# Contract §9 keeps the signing keys on the CRON owner (see API_CRON_OWNER_KEYS).
+# Names keys only, never a value or any part of one.
+check_cron_owner_keys() {
+  local configured=()
+  local malformed=()
+  local key value
+  # Seed then public key: 64 decimals 0..255, no spaces or leading zeros, the
+  # compact text scripts/solana-keypair-to-env.mjs writes.
+  local byte='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  local keypair_format="^\\[(${byte},){63}${byte}]\$"
+
+  for key in "${API_CRON_OWNER_KEYS[@]}"; do
+    value="${!key:-}"
+    [[ -n "$value" ]] || continue
+    configured+=("$key")
+    [[ "$value" =~ $keypair_format ]] || malformed+=("$key")
+  done
+  [[ ${#configured[@]} -eq 0 ]] && return 0
+
+  if [[ "$ENVIRONMENT" != "preview" ]]; then
+    echo "ERROR: Solana signing keys belong only on the CRON owner (contract §9)." >&2
+    echo "       Configured key(s): ${configured[*]}" >&2
+    echo "       In $ENVIRONMENT the CRON owner is gogocash-worker, which this helper" >&2
+    echo "       does not manage; $API_SERVICE is the web service." >&2
+    echo "       No Railway target was read or changed." >&2
+    exit 1
+  fi
+  if [[ ${#malformed[@]} -gt 0 ]]; then
+    echo "ERROR: signing key(s) ${malformed[*]} must each be a 64-byte JSON array." >&2
+    echo "       Convert the keypair file with scripts/solana-keypair-to-env.mjs." >&2
+    echo "       No Railway target was read or changed." >&2
+    exit 1
+  fi
+}
+
 queue_var() {
   local service="$1" key="$2"
   local value="${!key:-}"
@@ -570,6 +655,13 @@ build_plan() {
   for key in "${API_KEYS[@]}"; do
     queue_var "$API_SERVICE" "$key"
   done
+  # Only preview's API service is the CRON owner; check_cron_owner_keys has
+  # already refused a configured signing key anywhere else.
+  if [[ "$ENVIRONMENT" == "preview" ]]; then
+    for key in "${API_CRON_OWNER_KEYS[@]}"; do
+      queue_var "$API_SERVICE" "$key"
+    done
+  fi
   for key in "${ADMIN_RUNTIME_KEYS[@]}"; do
     queue_var "$ADMIN_SERVICE" "$key"
   done
@@ -940,6 +1032,7 @@ echo
 # would already be too late.
 check_media_env_match
 check_frontend_build_time_vars
+check_cron_owner_keys
 
 if [[ "$ROTATION_PRESEED" -eq 1 ]]; then
   require_rotation_preseed

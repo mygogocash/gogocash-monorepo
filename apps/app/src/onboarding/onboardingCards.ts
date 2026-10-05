@@ -11,12 +11,25 @@ import {
   type OnboardingCardCopy,
 } from "@mobile/onboarding/onboardingCopy";
 import {
+  WELCOME_SCENE_ART,
+  type WelcomeSceneArtSpec,
+  type WelcomeSceneId,
+} from "@mobile/onboarding/v2/onboardingV2Model";
+import {
   WELCOME_GOLINK_DEMOS,
   payoutRailsForMarket,
   payoutRailsLine,
   type OnboardingBrandLogoId,
+  type WelcomeHookBrandId,
+  type WelcomeHookIconId,
   type WelcomeModel,
 } from "@mobile/onboarding/v2/welcomeModel";
+import {
+  ShoppingCart,
+  Storefront,
+  Ticket,
+  type IconComponent,
+} from "@mobile/theme/icons";
 
 /**
  * The artwork half of the onboarding cards.
@@ -54,14 +67,33 @@ export type OnboardingArt =
   | "timeline"
   | "scene";
 
-/** One v2 welcome mascot scene (owner mockup 2026-09-30). */
-export type WelcomeScene = {
-  readonly id: "cashback" | "brands" | "rewards";
+/**
+ * One v2 welcome mascot scene (owner mockup 2026-09-30), with the art's
+ * intrinsic size and empty bubbles so the app can place marks on it.
+ */
+export type WelcomeScene = WelcomeSceneArtSpec & {
+  readonly id: WelcomeSceneId;
   /** The still: under Reduce Motion, and the first frame of any loop. */
   readonly still: ImageSourcePropType;
-  /** Optional seamless loop, same framing as the still. */
+  /**
+   * Optional seamless loop, same framing as the still. Its bubbles must hold
+   * still: the marks drawn on them do not move.
+   */
   readonly animated: ImageSourcePropType | null;
 };
+
+/** What the app draws in one of a scene's empty bubbles. Decorative. */
+export type OnboardingSceneBadge =
+  | {
+      readonly kind: "mark";
+      readonly id: WelcomeHookBrandId;
+      readonly source: ImageSourcePropType;
+    }
+  | {
+      readonly kind: "icon";
+      readonly id: WelcomeHookIconId;
+      readonly icon: IconComponent;
+    };
 
 export type OnboardingGoLinkDemo = {
   readonly url: string;
@@ -79,6 +111,8 @@ export type OnboardingCard = OnboardingCardCopy & {
   readonly golinkDemo: OnboardingGoLinkDemo | null;
   /** The mascot scene for `scene` art. */
   readonly scene: WelcomeScene | null;
+  /** Marks for the scene's empty bubbles, in bubble order (largest first). */
+  readonly badges: readonly OnboardingSceneBadge[];
   /** Values for `{placeholders}` in the body (the brand count). */
   readonly bodyValues?: Readonly<Record<string, number>>;
   /** A short line the app draws on the art (rewards), English key. */
@@ -92,6 +126,13 @@ type BrandLogo = OnboardingLogo & { readonly id: OnboardingBrandLogoId };
  * offset drift reads as a catalogue bigger than one screen. Sizes vary so the
  * eye lands on the biggest first. Partner brands only: payout rails are drawn
  * as generic icons with text, never as a wallet, chain or messenger mark.
+ *
+ * Klook, Lazada, Shopee, Nike, Agoda and KTC are the official marks from the
+ * Merchant Brands Figma set (docs/assets/brand-logos/<slug>, the art the shop
+ * cards use), moved onto a transparent background for the white tile; Lazada
+ * uses its stacked heart-over-wordmark arrangement. onboarding-seen.test.ts
+ * names each source file and pins each hash, so replacing a mark is a
+ * deliberate, reviewed change.
  */
 const BRAND_LOGOS: readonly BrandLogo[] = [
   {
@@ -185,29 +226,56 @@ const NO_ART = {
   railsLine: null,
   golinkDemo: null,
   scene: null,
+  badges: [],
 } as const;
 
 /*
+ * The cashback scene's bubbles are too small for a wordmark, so they take
+ * icon-only cuts of three of the official marks above: pixel-exact crops of
+ * each brand-<id>.webp lockup at its mark/wordmark gap, pinned in
+ * onboarding-seen.test.ts like the lockups. The white disc painted in the art
+ * is the badge background.
+ */
+const HOOK_BRAND_MARKS: Readonly<
+  Record<WelcomeHookBrandId, ImageSourcePropType>
+> = {
+  shopee: require("../../assets/onboarding/brand-shopee-mark.webp"),
+  lazada: require("../../assets/onboarding/brand-lazada-mark.webp"),
+  klook: require("../../assets/onboarding/brand-klook-mark.webp"),
+};
+
+/** Brand-neutral glyphs for a market with no authored partner marks. */
+const HOOK_ICONS: Readonly<Record<WelcomeHookIconId, IconComponent>> = {
+  storefront: Storefront,
+  cart: ShoppingCart,
+  ticket: Ticket,
+};
+
+/*
  * The v2 welcome's mascot scenes: transparent art the app lays on the mint
- * band, logos and chip drawn by the app. PLACEHOLDER art (the #3050 pack's
- * transparent scenes) until the owner's clean exports replace these files;
- * `animated` stays null until each scene has a loop.
+ * band, logos, bubble marks and chip drawn by the app. PLACEHOLDER art (the
+ * #3050 pack's transparent scenes) until the owner's clean exports replace
+ * these files (then WELCOME_SCENE_ART is measured again); `animated` stays
+ * null until each scene has a loop.
  */
 const WELCOME_SCENES: Readonly<Record<WelcomeScene["id"], WelcomeScene>> = {
   cashback: {
     id: "cashback",
     still: require("../../assets/welcome/welcome-scene-cashback.webp"),
     animated: null,
+    ...WELCOME_SCENE_ART.cashback,
   },
   brands: {
     id: "brands",
     still: require("../../assets/welcome/welcome-scene-brands.webp"),
     animated: null,
+    ...WELCOME_SCENE_ART.brands,
   },
   rewards: {
     id: "rewards",
     still: require("../../assets/welcome/welcome-scene-rewards.webp"),
     animated: null,
+    ...WELCOME_SCENE_ART.rewards,
   },
 };
 
@@ -264,6 +332,16 @@ export function welcomeCards(model: WelcomeModel): readonly OnboardingCard[] {
         ...NO_ART,
         art: "scene",
         scene: WELCOME_SCENES.cashback,
+        badges: model.hookBadges.map(
+          (badge): OnboardingSceneBadge =>
+            badge.kind === "brand"
+              ? {
+                  kind: "mark",
+                  id: badge.id,
+                  source: HOOK_BRAND_MARKS[badge.id],
+                }
+              : { kind: "icon", id: badge.id, icon: HOOK_ICONS[badge.id] },
+        ),
       };
     }
     if (slide === "brands_wall") {

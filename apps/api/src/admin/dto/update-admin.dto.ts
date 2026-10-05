@@ -52,6 +52,10 @@ export const ADMIN_ASSIGNABLE_ROLES = [
   'super_admin',
   'admin',
   'editor',
+  // #3113: assignable only here (PATCH /admin/:id, superadmin-only, audited as
+  // admin_role.changed) and deliberately NOT in INVITABLE_ROLES, whose route
+  // admits the Admin tier — an Admin must not be able to mint an approver.
+  'accountant',
 ] as const;
 
 export type AdminAssignableRole = (typeof ADMIN_ASSIGNABLE_ROLES)[number];
@@ -287,6 +291,16 @@ export class UpdateRequestWithdrawDto {
   @IsOptional()
   @IsString()
   payout_correction_note?: string;
+
+  /**
+   * Why the bank sent a confirmed transfer back (#3113). Admin-only, like
+   * `rejection_reason`: optional HERE and required in the service when
+   * `status === 'returned'`, together with an evidence file.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  return_reason?: string;
 }
 
 export class ProductTypeDto {
@@ -378,6 +392,14 @@ export class UpdateOfferAdminDto {
   @ApiProperty()
   @IsOptional()
   is_platform: boolean | string;
+
+  /**
+   * #3112: "Partner allows cashback" Yes/No from the brand page (multipart, so
+   * "true"/"false"). Anything else leaves the stored answer unchanged.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  cashback_allowed?: boolean | string;
 
   @ApiProperty()
   @IsString()
@@ -905,6 +927,15 @@ export class ApproveOfferDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  /**
+   * #3112: the "Partner allows cashback" answer, saved with the approval.
+   * Required (here or already on the offer) before an offer can be approved.
+   */
+  @ApiProperty({ required: false, type: Boolean })
+  @IsOptional()
+  @IsBoolean()
+  cashback_allowed?: boolean;
 }
 
 /** Payload for rejecting a pending offer. Reason is required so the admin

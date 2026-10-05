@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { welcomeCards, type OnboardingCard } from "@mobile/onboarding/onboardingCards";
@@ -84,6 +84,47 @@ describe("WelcomeCarouselV2 > mascot scenes", () => {
     expect(screen.getByTestId("onboarding-card-brands_wall").textContent).toContain(
       "Deals from 60+ leading partners.",
     );
+  });
+
+  it("given Thailand > then the cashback scene's three bubbles carry Shopee, Lazada and Klook, hidden from screen readers", () => {
+    renderWelcome(th());
+    const hook = screen.getByTestId("onboarding-card-hook");
+    const bubbles = within(hook).getAllByTestId(/^onboarding-bubble-/);
+    expect(bubbles.map((node) => node.getAttribute("data-testid"))).toEqual([
+      "onboarding-bubble-shopee",
+      "onboarding-bubble-lazada",
+      "onboarding-bubble-klook",
+    ]);
+    // Placed where the helper maps each disc: left to right Shopee, Klook,
+    // Lazada; top to bottom Klook, Shopee, Lazada (the art's disc centres).
+    const at = (id: string, side: "left" | "top") =>
+      parseFloat((within(hook).getByTestId(`onboarding-bubble-${id}`) as HTMLElement).style[side]);
+    expect(at("shopee", "left")).toBeLessThan(at("klook", "left"));
+    expect(at("klook", "left")).toBeLessThan(at("lazada", "left"));
+    expect(at("klook", "top")).toBeLessThan(at("shopee", "top"));
+    expect(at("shopee", "top")).toBeLessThan(at("lazada", "top"));
+    for (const bubble of bubbles) {
+      // Decorative, like the mascot: the slide's text carries the claim.
+      expect(bubble.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+    // The other scenes have no empty bubbles to fill.
+    expect(
+      within(screen.getByTestId("onboarding-card-brands_wall")).queryAllByTestId(/^onboarding-bubble-/),
+    ).toEqual([]);
+  });
+
+  it("given Vietnam > then the bubbles get neutral icons and never a Thai partner's mark", () => {
+    renderWelcome(
+      welcomeCards(buildWelcomeModel({ market: "VN", questsLive: false, brandCount: 69 })),
+    );
+    expect(screen.queryAllByTestId(/^onboarding-bubble-(shopee|lazada|klook)$/)).toEqual([]);
+    expect(
+      screen.getAllByTestId(/^onboarding-bubble-/).map((node) => node.getAttribute("data-testid")),
+    ).toEqual([
+      "onboarding-bubble-storefront",
+      "onboarding-bubble-cart",
+      "onboarding-bubble-ticket",
+    ]);
   });
 
   it("given the rewards slide > then the chip says cashback arrived and never shows an amount", () => {

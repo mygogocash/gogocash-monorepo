@@ -47,7 +47,6 @@ import type { Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { AppModule } from 'src/app.module';
 import { isQuestWinnerGeneratorEnabled } from 'src/common/quest-winner-generator-gate';
 import { QuestLeaderboardService } from 'src/point/quest-leaderboard.service';
 import { deriveQuestStatus } from 'src/point/quest-status';
@@ -419,6 +418,13 @@ async function main() {
     throw new Error('--quest-id is not a valid ObjectId');
   }
 
+  // AppModule's MongooseModule.forRoot reads MONGO_APP_NAME when app.module is
+  // first loaded, so name this script's connection before requiring it (#3015).
+  process.env.MONGO_APP_NAME =
+    'gogocash-script-generate-legacy-reward-evidence';
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded after the line above
+  const { AppModule } =
+    require('src/app.module') as typeof import('src/app.module');
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn'],
   });

@@ -207,10 +207,27 @@ issue. A shorter window or zero principals is `FAIL`, with the counts in
 ## 6. Follow-ups
 
 Open an issue for every principal or appName that is not a known consumer: the
-API, the worker, the backup job, `mongosh`, `mongodump` or `mongoexport`, and the
+API, the worker, the backup job, `mongosh`, `mongodump` or `mongoexport`, the
 audit scripts that set their own appName (`export-mongo-index-baseline`,
-`audit-money-precision`, `audit-referral-cap-overpayment`). Identify the row by
-the evidence key and its row number rather than pasting the values. A
+`audit-money-precision`, `audit-referral-cap-overpayment`, and the read-only
+audits `audit-cashback-disallowed-offers`, `audit-max-cap-zero-backpay`,
+`audit-member-rate-over-partner` and `check-post-release-partner-syncs`), and
+the `gogocash-script-<file>` family (#3015 G6 step 2): every other script or
+CLI in `apps/api/scripts`, `apps/api/src` or `scripts/` that opens its own
+connection announces `gogocash-script-` plus its file's basename without the
+extension (any other dot becomes `-`), such as
+`gogocash-script-backfill-referral-codes` or
+`gogocash-script-missing-orders-cli`. The `apps/api` scripts that boot the
+whole `AppModule` (`reconcile-quest-task-events`,
+`generate-legacy-reward-evidence`, `reconcile-involve-pending-cohorts`,
+`map-gototrack-merchants` and `migrate-gototrack-shopee-offer`) set
+`MONGO_APP_NAME` to that same name before loading it, so their `AppModule`
+connection announces the script too, not `gogocash-api`, even when run
+through `railway ssh`. The one exception: if `MONGO_URI` itself carries an
+`appName`, that `AppModule` connection announces the URI's value, exactly as
+the API and worker do. A `gogocash-script-*` name that matches no file on
+`main` is a follow-up. Identify the row by the evidence key and its
+row number rather than pasting the values. A
 `(redacted)` label means the client sent a value shaped like a host, an
 address, a URI or an email; resolve it with `db.getUsers()` on the server. Also
 treat any user that only failed authentication as a follow-up: it is either a

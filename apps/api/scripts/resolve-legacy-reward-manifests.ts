@@ -9,6 +9,7 @@ import {
 } from '../src/tasks/legacy-reward-manifest-resolution';
 import { MongoLegacyManifestResolutionStore } from '../src/tasks/legacy-reward-manifest-resolution.mongo';
 import { legacyRewardTargetFingerprint } from './reconcile-legacy-quest-rewards';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export interface LegacyManifestResolutionCliOptions {
   mode: 'dry-run' | 'apply';
@@ -96,7 +97,10 @@ async function main() {
     await readFile(options.evidenceFile, 'utf8'),
   ) as LegacyManifestResolutionEvidence;
   const targetFingerprint = legacyRewardTargetFingerprint(uri);
-  await mongoose.connect(uri, { autoIndex: false });
+  await mongoose.connect(uri, {
+    autoIndex: false,
+    ...scriptMongoAppNameOption('resolve-legacy-reward-manifests'),
+  });
   try {
     if (!mongoose.connection.db) throw new Error('Mongo database unavailable');
     const result = await executeLegacyManifestResolution(

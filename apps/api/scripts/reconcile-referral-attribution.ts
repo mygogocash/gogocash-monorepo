@@ -38,6 +38,7 @@ import {
   reconcileReferralAttribution,
 } from '../src/user/referral-reconcile';
 import { advanceReferralMemberSteps } from '../src/user/referral-step-advance';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type ReferralReconcileOptions = { apply: boolean; limit: number };
 
@@ -59,7 +60,10 @@ async function main(): Promise<void> {
     throw new Error('MONGO_URI is required.');
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('reconcile-referral-attribution'),
+  );
   try {
     const db = mongoose.connection.db;
     if (!db) throw new Error('No database handle after connect.');
@@ -107,6 +111,18 @@ async function main(): Promise<void> {
               limit: (count: number) => ({
                 lean: () => ({
                   exec: () => users.find(filter).limit(count).toArray(),
+                }),
+              }),
+            }),
+            // The loop guard's walk (#2608): the member's id and inviter only.
+            findById: (id) => ({
+              select: () => ({
+                lean: () => ({
+                  exec: () =>
+                    users.findOne(
+                      { _id: id as Types.ObjectId },
+                      { projection: { _id: 1, referred_by: 1 } },
+                    ),
                 }),
               }),
             }),
@@ -185,6 +201,7 @@ async function main(): Promise<void> {
       `[reconcile-referral-attribution] ${mode} — examined ${summary.examined}, ` +
         `creditable ${summary.creditable}, credited ${summary.credited}, ` +
         `unknown code ${summary.unknownCode}, self-referral ${summary.selfReferral}, ` +
+        `referral loop ${summary.referralCycle}, ` +
         `already referred ${summary.alreadyReferred}`,
     );
     console.log(

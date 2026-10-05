@@ -15,8 +15,8 @@
  * Its tolerance rule (1e-7 absolute plus 16 ULPs, on doubles) is not an
  * exactness test: it calls 0.1 + 0.2 in scale at 2dp, which I3 registers.
  */
-import type { F64Kind } from "./float64";
-import { toShortestDecimal } from "./shortest-decimal";
+import type { F64Kind } from "./float64.ts";
+import { toShortestDecimal } from "./shortest-decimal.ts";
 
 /** The audit's ledger and withdrawal scales. A missing currency is the caller's call. */
 export const ASSET_SCALES = {

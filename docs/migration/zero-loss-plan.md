@@ -148,6 +148,8 @@ Lint bans the following in transforms and comparators: `stableValue`, `checksumR
 | **Counsel**    | `<firm>`, engaged by `<date>`                                               | Dispositions for national IDs, legacy credentials and the 1.41M legacy rows; notice timing |
 | **Finance**    | The Founder, unless an accountant is named                                  | Money waivers                                                                              |
 
+Counsel's open questions, each with the plan default, the evidence and the date an answer is needed, are in the [counsel brief](./counsel-brief.md) (#3034).
+
 **Standing exception [D-0](#d-0)** (a ledgered founder decision, needed now). The existing weekly drill keeps restoring production archives on Depot on its current basis. Before G1 it may add **only value-free outputs**: counts, `dbHash`, the archive-prelude server version, and the first and last oplog ts. Everything else in D0 waits for G1 + G2, with no waiver.
 
 ### 2.1 Gates
@@ -323,7 +325,7 @@ Contracts also record per path: the type set; the post-flip meaning of NULL; the
 - **Collation-ci unique** → `CREATE UNIQUE INDEX … ON money.withdraws (lower(tx_hash)) WHERE <translated partialFilterExpression>`, e.g. `tx_hash IS NOT NULL AND tx_hash <> ''` (plus `tx_hash__t = 2` if the census finds more than one type). lower() equals ICU strength 2 only for ASCII, so the census asserts ASCII hex; otherwise use a nondeterministic ICU collation.
 - **`mycashback_linked_ids`:**
   - The original array stays in its fidelity column, plus `_state`.
-  - `identity.mycashback_link_owner(mycashback_id text COLLATE "C" PRIMARY KEY CHECK (mycashback_id ~ '^[0-9a-f]{24}$'), user_id text COLLATE "C" NOT NULL)` holds each user's distinct valid ids, normalized as `new ObjectId(String(v)).toHexString()` to match the resolver (`mycashback-link.ts:60-75`).
+  - `identity.mycashback_link_owner(mycashback_id text COLLATE "C" PRIMARY KEY CHECK (mycashback_id ~ '^[0-9a-f]{24}$'), user_id text COLLATE "C" NOT NULL)` holds each user's distinct valid ids, normalized as `new ObjectId(String(v)).toHexString()` to match the resolver (`resolveLinkedMyCashbackIds` in `apps/api/src/user/mycashback-link.ts`).
   - This is deliberately stricter than Mongo for cross-type pairs, backed by the D0 (c) tickets, and is the only §4.1 exception.
   - Ported code catches SQLSTATE 23505.
 - **TTL:**
@@ -1028,3 +1030,8 @@ Corrections found after the review. They are recorded here instead of rewriting 
     - **§14.2** ("a compute restart mid-group"): a primary failover mid-group (#3018).
     - **§15 and §16 decision 2** ("The Neon MCP is re-authorized scoped to `gogocash-preview`"): a PlanetScale MCP only if it can be limited to the preview database; otherwise none. The ban on agent access to production-derived data is unchanged.
     - **§17** ("Scale timing"): as for decision 7 above.
+11. **I3 register count (founder decisions on #3022, 2026-10-04).** §0 I3 says "`count(sync.money_conversion_anomalies)` = the audit's `not_exact_at_scale`". That count also includes numeric strings, which the register never holds, because the register holds money doubles in typed cells only. Read I3's last sentence as follows. The D3 verify's anomaly reconciliation (#3022) is built this way.
+    - **What is compared.** The register is compared with the census money rules (scan 8) per (collection, path, `residue_class`). On the census side the input is the double-only residue buckets (`le_1e_7`, `le_1e_6`, `gt_1e_6`), plus NaN and ±Infinity, which count against the register rows with a NULL `residue_class`. `not_exact_at_scale` itself is not compared. Neither are Decimal128 values, which are not doubles, nor money paths that the model keeps only in their ejson fidelity column, which `toPg` never registers. There are none since #3026 gave `rewardlists.data.*.reward`, a mixed-type field, a derived numeric that `toPg` registers. The verify reports the census counts on such paths as `untyped`.
+    - **Exact where judged.** The comparison is exact wherever the census and `toPg` read every row's currency at one scale.
+    - **Bounded where not.** On a by-field path, the census leaves a missing, null or unrecognised currency unjudged (`scale_unchecked`). It also judges a case or space variant, or a market currency such as VND, at a scale different from `toPg`'s, because `toPg` reads a missing currency as THB and any other non-exact code at the contract's scale. On such a path, the register may differ from the census by at most the number of those rows. The verify reports that number, value-free, as `currency_unjudged`. I3's per-value check still checks every register row under the "missing = THB" rule.
+    - **`census.json` cross-check.** Not built yet. It waits until `census.json` records an archive identity, and belongs to the census slice (#3029).

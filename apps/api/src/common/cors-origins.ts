@@ -25,6 +25,9 @@ export const API_CORS_ALLOWED_HEADERS = [
   'X-PostHog-Anonymous-Id',
   'X-App-Locale',
   'X-PDPA-Consent-ID',
+  // #3096 — `<platform>/<version>` app build, stored on tracking taps. Listed
+  // here before any web build sends it, so preflight never blocks a mint.
+  'X-GoGoCash-Client',
 ] as const;
 
 /** Stable Railway preview browser origins; these must not depend on optional env wiring. */

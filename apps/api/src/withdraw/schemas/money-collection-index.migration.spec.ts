@@ -34,6 +34,13 @@ const DECLARED_WITHDRAW_INDEXES = [
   'uniq_withdraw_tx_hash_ci',
   'uniq_withdraw_user_idempotency_key',
   'user_id_1_withdraw_mode_1_status_1',
+  // #2986 — the Solana rail (contract v0 §6.8).
+  'uniq_withdraw_solana_payout_id',
+  'uniq_withdraw_solana_signature',
+  'uniq_withdraw_solana_attempt_signature',
+  'uniq_withdraw_solana_active_slot_per_user',
+  'solana_recipient_1',
+  'solana_claim_state_1_solana_next_attempt_at_1',
 ];
 
 function fixture(seed: Record<string, IndexRow[]> = {}) {
@@ -87,8 +94,10 @@ function liveWithdrawIndexes(): IndexRow[] {
       : {}),
     // Mongo echoes a FULL collation document, not the two keys the schema
     // asked for. A byte-compare would call the live index a conflict and
-    // block the migration on an index that is already correct.
-    ...(options.collation
+    // block the migration on an index that is already correct. The binary
+    // (`simple`) collation is the default, so Mongo echoes no collation at all.
+    ...(options.collation &&
+    (options.collation as { locale?: string }).locale !== 'simple'
       ? {
           collation: {
             locale: 'en',
@@ -202,6 +211,18 @@ describe('money collection index migration', () => {
     });
     expect(created).toContainEqual({
       collection: 'withdraws',
+      key: { solana_payout_id: 1 },
+      options: {
+        name: 'uniq_withdraw_solana_payout_id',
+        unique: true,
+        collation: { locale: 'simple' },
+        partialFilterExpression: {
+          solana_payout_id: { $exists: true, $type: 'string', $gt: '' },
+        },
+      },
+    });
+    expect(created).toContainEqual({
+      collection: 'withdraws',
       key: { user_id: 1, withdraw_mode: 1, status: 1 },
       options: {
         name: 'user_id_1_withdraw_mode_1_status_1',
@@ -234,6 +255,54 @@ describe('money collection index migration', () => {
     expect(report.indexes.every((index) => index.action === 'ready')).toBe(
       true,
     );
+  });
+
+  /**
+   * #2986 — base58 is case-sensitive, so a Solana index that folds case is a
+   * weaker guard under the right name: two wallets that differ only in case
+   * would collide, or one would match the other.
+   */
+  it('dry run > given a Solana index built with a case-insensitive collation > then reports the conflict', async () => {
+    const live = liveWithdrawIndexes().map((index) =>
+      index.name === 'uniq_withdraw_solana_payout_id'
+        ? { ...index, collation: { locale: 'en', strength: 2 } }
+        : index,
+    );
+    const { database } = fixture({ withdraws: live });
+
+    const report = await migrateMoneyCollectionIndexes(database as never, {
+      apply: false,
+    });
+
+    expect(report.ready).toBe(false);
+    expect(report.indexes).toContainEqual({
+      collection: 'withdraws',
+      name: 'uniq_withdraw_solana_payout_id',
+      action: 'conflict',
+    });
+  });
+
+  it('dry run > given a Solana index echoed with an explicit simple collation > then ready', async () => {
+    const live = liveWithdrawIndexes().map((index) =>
+      index.name === 'uniq_withdraw_solana_signature'
+        ? { ...index, collation: { locale: 'simple' } }
+        : index,
+    );
+    const { database } = fixture({
+      withdraws: live,
+      conversions: [
+        {
+          name: 'market_1_conversion_status_1',
+          key: { market: 1, conversion_status: 1 },
+        },
+      ],
+    });
+
+    const report = await migrateMoneyCollectionIndexes(database as never, {
+      apply: false,
+    });
+
+    expect(report.ready).toBe(true);
   });
 
   /**

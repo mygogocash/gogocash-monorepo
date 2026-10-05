@@ -42,6 +42,13 @@ export type GoLinkFailureRemedy =
    * coverage explanation the result dialog shows for `product_not_covered`.
    */
   | "coverage"
+  /**
+   * #3041 — the API refused the mint for a maintenance window. Retryable, but
+   * not right away: the refusal lasts minutes, so "Please try again" alone
+   * would send the member into the same refusal. They are owed the sentence
+   * Shop Now shows for it, which says to wait a few minutes.
+   */
+  | "maintenance"
   /** Anything else that lost attribution — the pre-existing toast. */
   | "notice";
 
@@ -67,6 +74,9 @@ export function goLinkFailureRemedy(
   // try again" notice, which is false for a static allowlist — retrying
   // reproduces it exactly. Same coverage explanation, no new copy.
   if (outcome?.reason === "destination_mismatch") return "coverage";
+  // #3041 — the mint and manual-click paths pass the `MintFallbackReason`
+  // through unchanged, and a MAINTENANCE 5xx classifies as `maintenance`.
+  if (outcome?.reason === "maintenance") return "maintenance";
   // Includes `outcome == null` — a thrown or aborted click-out. The member was
   // never shown a consent gate, so naming one would invent a cause.
   return "notice";

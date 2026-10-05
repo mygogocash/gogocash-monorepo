@@ -35,6 +35,12 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 
+import {
+  resolveLinkedMyCashbackIds,
+  type MyCashbackLinkableUser,
+} from '../src/user/mycashback-link';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
+
 /** Companion rows are exactly those carrying a non-empty `mycashback_id`. */
 const COMPANION_FILTER = {
   mycashback_id: { $exists: true, $ne: [] },
@@ -60,6 +66,18 @@ function tail(value: unknown): string {
   return String(value ?? '').slice(-8);
 }
 
+/**
+ * The `user_linked_count` column for one user document: the accounts
+ * settlement would see, read through the money-path resolver (#3180). A raw
+ * array length would count one account once per representation, and would
+ * count elements the resolver drops.
+ */
+export function userLinkedCount(user: {
+  mycashback_linked_ids?: unknown[] | null;
+}): number {
+  return resolveLinkedMyCashbackIds(user as MyCashbackLinkableUser).length;
+}
+
 function csvCell(value: unknown): string {
   const raw = String(value ?? '');
   return /[",\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
@@ -74,7 +92,10 @@ async function main() {
   const asJson = process.argv.includes('--json');
   const asCsv = process.argv.includes('--csv');
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('audit-legacy-mycashback-companions'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     console.error('No database handle after connect. Aborting.');
@@ -168,10 +189,7 @@ async function main() {
         (user as { verified_phone_e164?: string }).verified_phone_e164,
       ),
       userEmail: maskEmail((user as { email?: string }).email),
-      userLinkedCount: (
-        (user as { mycashback_linked_ids?: unknown[] }).mycashback_linked_ids ??
-        []
-      ).length,
+      userLinkedCount: userLinkedCount(user),
       accounts: stamped,
     };
   });
@@ -271,7 +289,9 @@ async function main() {
   await mongoose.disconnect();
 }
 
-main().catch((error) => {
-  console.error('[audit-legacy-mycashback-companions] failed:', error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error('[audit-legacy-mycashback-companions] failed:', error);
+    process.exit(1);
+  });
+}

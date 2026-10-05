@@ -86,6 +86,19 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       height: "100%",
       width: "100%",
     },
+    // Owner, 2026-10-03 (supersedes #1090): the back circle, top-left on the cover.
+    heroBackButton: {
+      alignItems: "center",
+      backgroundColor: colors.card,
+      borderRadius: 20,
+      boxShadow: "0 2px 8px rgba(0,0,0,0.16)",
+      height: 40,
+      justifyContent: "center",
+      left: 12,
+      position: "absolute",
+      top: 12,
+      width: 40,
+    },
     summaryCard: {
       alignItems: "stretch",
       backgroundColor: colors.card,

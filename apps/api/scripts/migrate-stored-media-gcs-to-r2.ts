@@ -21,6 +21,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 export type StoredMediaTargetSpec = {
   collection: string;
@@ -75,7 +76,8 @@ export const GCS_R2_TARGET_SPECS: StoredMediaTargetSpec[] = [
   {
     collection: 'withdraws',
     folder: 'withdraw-slips',
-    fields: ['slip_file'],
+    // `return_evidence_file` (#3113) is uploaded to the same folder.
+    fields: ['slip_file', 'return_evidence_file'],
   },
   {
     collection: 'missionorders',
@@ -719,7 +721,10 @@ export async function main(
   console.log(
     `[migrate-stored-media] ${dryRun ? 'DRY RUN' : 'APPLY'}${collection ? ` (${collection})` : ''}`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-stored-media-gcs-to-r2'),
+  );
   try {
     if (!mongoose.connection.db) throw new Error('Mongo connection failed');
     const stats = await runStoredMediaMigration(

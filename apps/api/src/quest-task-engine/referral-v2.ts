@@ -18,6 +18,9 @@
  * What stays as it was: the two halves, the per-inviter cap
  * (`max_referrals_per_user`, #2819), the ledger keys, and reversal — a reversed
  * purchase takes back that half's points and the friend keeps their cap slot.
+ * Re-earn (founder decision 2026-10-03): a later approved purchase inside the
+ * friend's window pays the purchased half again under the next award epoch,
+ * never more than one active half per friend (pinned in the rule 4 specs).
  *
  * Friends who joined BEFORE the flag was first switched on stay on the old
  * rules (owner decision 5): nothing already paid moves, and nothing in flight

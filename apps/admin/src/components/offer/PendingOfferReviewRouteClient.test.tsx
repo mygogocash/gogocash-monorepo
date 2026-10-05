@@ -184,11 +184,42 @@ describe("PendingOfferReviewRouteClient exit path", () => {
     renderPending("o1");
 
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    act(() => mocks.lastPageProps!.onCashbackAllowedChange?.(true));
     mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer);
 
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
     );
+  });
+
+  // #3112: the answer picked on this page is sent with the approval, and an
+  // unanswered programme is never sent for approval at all.
+  it("sends the picked cashback answer with the approval", async () => {
+    mocks.approveOffer.mockResolvedValue({ ok: true });
+    renderPending("o1");
+
+    fireEvent.click(await screen.findByRole("radio", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve only" }));
+
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", false),
+    );
+  });
+
+  it("does not approve while the cashback question is unanswered", async () => {
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    expect(mocks.lastPageProps!.cashbackAllowed).toBeNull();
+    act(() => mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer));
+
+    expect(mocks.approveOffer).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        "Answer “Partner allows cashback” before approving.",
+        { selector: "[role=alert]" },
+      ),
+    ).toBeInTheDocument();
   });
 
   it("returns to the queue after rejecting", async () => {
@@ -249,7 +280,14 @@ describe("PendingOfferReviewRouteClient exit path", () => {
 
   it("shows the partner name and makes approval-only and the setup link explicit", async () => {
     mocks.getOffers.mockResolvedValue({
-      data: [{ _id: "o1", partner_display_name: "Big C (TH)", disabled: true }],
+      data: [
+        {
+          _id: "o1",
+          partner_display_name: "Big C (TH)",
+          disabled: true,
+          cashback_allowed: true,
+        },
+      ],
     });
     renderPending();
     await screen.findByTestId("pending-review-page");
@@ -330,6 +368,7 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
           offer_name_display: "Merchant One",
           status: "pending_review",
           countries: "Thailand",
+          cashback_allowed: true,
         },
       ],
       total: 1,
@@ -343,7 +382,9 @@ describe("PendingOfferReviewRouteClient cache invalidation", () => {
     await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
     mocks.lastPageProps!.onApprove(mocks.lastPageProps!.offer);
 
-    await waitFor(() => expect(mocks.approveOffer).toHaveBeenCalledWith("o1"));
+    await waitFor(() =>
+      expect(mocks.approveOffer).toHaveBeenCalledWith("o1", true),
+    );
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({

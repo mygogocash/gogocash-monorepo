@@ -9,6 +9,7 @@ import {
   migrateBrandAffiliateIndexes,
   type BrandAffiliateIndexDatabase,
 } from '../src/brand/brand-affiliate-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 function argument(name: string): string | undefined {
   return process.argv
@@ -37,7 +38,10 @@ async function main() {
   if (apply && argument('confirm-target') !== target) {
     throw new Error(`Apply requires --confirm-target=${target}.`);
   }
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-brand-affiliate-indexes'),
+  );
   await client.connect();
   try {
     const report = await migrateBrandAffiliateIndexes(

@@ -24,6 +24,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
 import { AgentMatchMerchantDto } from './dto/agent-match-merchant.dto';
 import { GototrackAgentService } from './gototrack-agent.service';
+import { readTapClient } from 'src/tracking-tap/tap-client';
 import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 
 const getRequestUserId = (req: Request) => {
@@ -98,7 +99,11 @@ export class GototrackAgentController {
     @Body() body: AgentActivateCashbackDto,
     @Req() req: Request,
   ) {
-    return this.agentService.activateCashback(getRequestUserId(req), body);
+    return this.agentService.activateCashback(
+      getRequestUserId(req),
+      body,
+      readTapClient(req),
+    );
   }
 
   @Get('timeline')

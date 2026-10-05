@@ -1,0 +1,27 @@
+{
+  "ns": "gogosense_detection_events",
+  "retention_ms": 7776000000,
+  "redaction": {
+    "filter": {
+      "matched": false,
+      "$or": [
+        { "package_name": { "$exists": true } },
+        { "url": { "$exists": true } },
+        { "notification_text": { "$exists": true } }
+      ]
+    },
+    "unset": ["package_name", "url", "notification_text"]
+  },
+  "stamp": {
+    "filter": { "expires_at": { "$exists": false } },
+    "pipeline": [
+      {
+        "$set": {
+          "expires_at": {
+            "$add": [{ "$ifNull": ["$observed_at", "$createdAt"] }, 7776000000]
+          }
+        }
+      }
+    ]
+  }
+}

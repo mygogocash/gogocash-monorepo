@@ -22,6 +22,7 @@ import {
   type ImpactOfferSeedDoc,
 } from '../src/impact/impact-offer-seed';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
 const CSV_PATH = resolve(
@@ -64,6 +65,8 @@ async function applySeeds(
           provider_external_id: String(offer.offer_id),
           status: 'pending_review',
           disabled: true,
+          // #3112: "Partner allows cashback" starts unanswered.
+          cashback_allowed: null,
           tracking_link: offer.tracking_link,
           ...(offer.preview_url ? { preview_url: offer.preview_url } : {}),
           ...(offer.merchant_domains
@@ -138,7 +141,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('ingest-impact-active-offers'),
+  );
   const OfferModel = (mongoose.models[Offer.name] ??
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;
   try {

@@ -1,0 +1,47 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "quest_conversion_score_operator_cursors"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/scripts/migrate-quest-score-indexes.ts",
+      "symbol": "collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/scripts/migrate-quest-score-indexes.ts",
+      "symbol": "index.collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/scripts/operate-quest-conversion-score.ts",
+      "symbol": "required.collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+      "symbol": "OPERATOR_CURSOR_COLLECTION",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-provisional-score/quest-provisional-score.startup.ts",
+      "symbol": "required.collection",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": false,
+    "versionKey": false,
+    "strict": false,
+    "collection_resolution": "explicit"
+  },
+  "paths": [],
+  "indexes": [],
+  "collection_disposition": "unknown"
+}

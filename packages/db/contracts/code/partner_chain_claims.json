@@ -1,0 +1,384 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "partner_chain_claims"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/scripts/audit-money-precision.ts",
+      "symbol": "batch.collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/scripts/audit-money-precision.ts",
+      "symbol": "name",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/partner/partner-index.migration.ts",
+      "symbol": "definition.collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts",
+      "symbol": "PartnerChainClaimSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": true,
+    "autoIndex": false,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "amount_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": {
+        "scale": 0,
+        "scale_kind": "on-chain"
+      },
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "chain_id"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "confirmations"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "createdAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "event_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "log_index"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "partner_key"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "recipient"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "token_address"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "tx_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/partner/schemas/partner-chain-claim.schema.ts#PartnerChainClaimSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "updatedAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "partner_chain_claim_partner_recent",
+      "key": [
+        [
+          "partner_key",
+          1
+        ],
+        [
+          "createdAt",
+          -1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    },
+    {
+      "name": "uniq_partner_chain_claim",
+      "key": [
+        [
+          "chain_id",
+          1
+        ],
+        [
+          "tx_hash",
+          1
+        ],
+        [
+          "log_index",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    }
+  ],
+  "collection_disposition": "migrate"
+}

@@ -1,0 +1,530 @@
+name: Migration Round Trip
+
+# The D2 full-snapshot round trip (#3025, zero-loss plan §5 exit and §14):
+# every document of one Railway mongodump archive must satisfy
+# equivalentV1(raw, toMongo(toPg(raw))) under relation v1, through the
+# data-model test:roundtrip CLI. Counts, namespace names, normalised paths and
+# per-run HMAC ids only, never a document value (plan §14.1).
+#
+# DISPATCH-ONLY, AND NOT YET. Do not dispatch this before the G1 (#3031), G2
+# (#2785) and decision-6 (#3036) ledger entries exist. Two factors stop it
+# until then: the job requires signed PASS ledger entries with the step ids in
+# LEDGER_STEP_IDS at the pinned main SHA, and the required ledger_ack input
+# makes the dispatcher state that they exist. It reads a production archive,
+# so it never runs on a schedule, a push or a PR. Plan §3.1 also wants the
+# archive taken after the #3027 purges; the archive rule below refuses an
+# older one once those applies are ledgered.
+#
+# Order is the control (plan §2.3), as in migration-census.yml:
+#   1. guard the inputs, with no secret in reach;
+#   2. check out the pinned main SHA, prove it is on main and that its ledger
+#      is main's, so the gates below never read an older ledger;
+#   3. run the hidden-code and provenance tripwires with node alone, so no
+#      npm configuration from the checkout loads before they pass;
+#   4. verify the ledger signatures and require the G1, G2 and decision-6
+#      entries, with node alone;
+#   5. switch to the repository's packageManager npm (12.0.1), then install
+#      only the round trip's dependency closure, --ignore-scripts and before
+#      any archive is on disk, and assert it with the shared install-closure
+#      CLI. That closure is data-model and db: the CLI checks every
+#      namespace's code contract with packages/db's validateContract, which
+#      needs ajv, and data-model alone installs no ajv;
+#   6. plant the W0 canary (#3029, approved program §13 W0): a per-run random
+#      token, never printed, in synthetic documents the CLI round-trips after
+#      the archive (--canary-file);
+#   7. check the exact round-trip arguments with the pinned CLI
+#      (--check-args), so a bad invocation never fetches production bytes:
+#      the archive rule (plan §3.1, #3027; the archive_key's stamp must be
+#      later than every ledgered purge or backfill), the canary file and the
+#      decoder self-test;
+#   8. pull the digest-pinned Node image the round trip runs in, and prove
+#      its Node version and that --network none leaves it loopback only;
+#   9. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
+#  10. run test:roundtrip in that image with --network none, a read-only
+#      root, read-only mounts, no capabilities and the runner's uid, with
+#      its report and stderr captured in files, and record the counts;
+#  11. stage a counts-only summary;
+#  12. scan every sink for the canary token (the report, the captured stderr
+#      and the staged summary): a hit fails the job, names the file only,
+#      and withholds the upload, the summary and stderr;
+#  13. upload the value-free report and publish the summary;
+#  14. fail the job when the round trip found failures (plan §5 exit: 0);
+#  15. always remove the container and shred the archive.
+#
+# key_check_rejects (documents that round-trip but whose row key the D1 key
+# CHECK refuses) are reported, not failed: #3025 open question 1 decides them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_key:
+        description: Exact R2 key of a post-purge archive, e.g. mongo/railway-2026-10-01T044029Z.archive.gz
+        required: true
+        type: string
+      main_sha:
+        description: Full 40-hex SHA of the main commit to run the round trip from
+        required: true
+        type: string
+      ledger_ack:
+        description: Type exactly "G1 G2 decision-6 ledgered" once those three ledger entries exist
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-roundtrip
+  cancel-in-progress: false
+
+env:
+  AWS_DEFAULT_REGION: auto
+  BACKUP_LABEL: railway
+  LEDGER_ACK_PHRASE: G1 G2 decision-6 ledgered
+  # The ledger step ids of G1, G2 and decision 6 (docs/migration/README.md).
+  LEDGER_STEP_IDS: g1-processor-transfer-update g2-branch-protection decision-6-relation-v1
+  # The repository's node:26.5.1-slim pin (the sync-bridge and loader images).
+  ROUNDTRIP_NODE_IMAGE: node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a
+  ROUNDTRIP_WORK_DIR: /tmp/roundtrip
+  ARCHIVE_PATH: /tmp/roundtrip/backup.archive.gz
+  ROUNDTRIP_OUT_DIR: /tmp/roundtrip-out
+  # The W0 canary: the token and canary.bson (mode 700), and the sinks the
+  # round trip writes outside ROUNDTRIP_OUT_DIR (its captured stderr, the
+  # staged step summary), which the canary scan reads with the report.
+  ROUNDTRIP_CANARY_DIR: /tmp/roundtrip-canary
+  ROUNDTRIP_SINK_DIR: /tmp/roundtrip-sinks
+
+jobs:
+  roundtrip:
+    name: D2 round trip of one archive (counts and paths only)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 120
+    steps:
+      - name: Guard the dispatch inputs
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          MAIN_SHA: ${{ inputs.main_sha }}
+          LEDGER_ACK: ${{ inputs.ledger_ack }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch the round trip from main, so the workflow that runs is main's"
+            exit 1
+          fi
+          if [ "$LEDGER_ACK" != "$LEDGER_ACK_PHRASE" ]; then
+            echo "::error::ledger_ack must read exactly: $LEDGER_ACK_PHRASE (the round trip waits for G1, G2 and decision 6)"
+            exit 1
+          fi
+          if ! printf '%s' "$MAIN_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::main_sha must be a full 40-hex commit SHA"
+            exit 1
+          fi
+          if ! printf '%s' "$ARCHIVE_KEY" | grep -Eq "^mongo/${BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.archive\\.gz$"; then
+            echo "::error::archive_key must be an exact mongo/${BACKUP_LABEL}-<UTC timestamp>.archive.gz key"
+            exit 1
+          fi
+
+      - name: Check out the pinned main SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.main_sha }}
+          # Every branch, for the hidden-code scan of each remote ref.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # No npm cache is restored from or saved for a job that holds a
+          # production archive.
+          package-manager-cache: false
+
+      - name: Prove the pinned SHA is on main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$MAIN_SHA" ]; then
+            echo "::error::The checkout is not the pinned SHA"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main; then
+            echo "::error::The pinned SHA is not on main"
+            exit 1
+          fi
+
+      # The G1/G2/decision-6 gate and the archive rule (#3027) read the ledger
+      # of this checkout, which must therefore be main's (see the census).
+      - name: Prove the ledger at the pinned SHA matches main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger; then
+            echo "::error::The ledger changed on main after the pinned SHA; pin a main SHA that has every ledger entry"
+            exit 1
+          fi
+
+      # The package.json scripts check:hidden-code:branches and
+      # check:provenance, run with node directly.
+      - name: Scan every branch for hidden code
+        run: |
+          node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/
+
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: workflow_dispatch
+        run: |
+          node scripts/check-commit-provenance.mjs
+
+      # check-migration-ledger exits 0 only when every entry carries a detached
+      # signature that verifies against the founder's registered key. The
+      # script after it then requires a signed PASS entry for each id in
+      # LEDGER_STEP_IDS, so an empty ledger fails closed too. The script is
+      # the census's, word for word.
+      - name: Require the signed G1, G2 and decision-6 ledger entries
+        run: |
+          set -euo pipefail
+          node scripts/check-migration-ledger.mjs
+          node --input-type=module -e '
+            import { existsSync, readFileSync, readdirSync } from "node:fs";
+            const dir = "docs/migration/ledger/entries";
+            const required = (process.env.LEDGER_STEP_IDS ?? "").split(" ").filter(Boolean);
+            if (required.length === 0) {
+              console.error("::error::LEDGER_STEP_IDS is empty");
+              process.exit(1);
+            }
+            const passed = new Set();
+            for (const name of readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+              if (!existsSync(`${dir}/${name}.sig`)) continue;
+              const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(`${dir}/${name}`, "utf8"))?.[1] ?? "";
+              const field = (key) => new RegExp(`^${key}:[ \\t]*(\\S+)[ \\t]*$`, "m").exec(front)?.[1];
+              if (field("result") === "PASS") passed.add(field("step_id"));
+            }
+            const missing = required.filter((id) => !passed.has(id));
+            if (missing.length > 0) {
+              console.error(`::error::No signed PASS ledger entry for step id(s): ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`ledger: signed PASS entries for ${required.join(", ")}`);
+          '
+
+      # Which packages `npm ci --omit=dev` keeps is npm's own decision, and the
+      # install-closure check models one npm, so the install runs the
+      # repository's packageManager npm, not the npm bundled with Node. It is
+      # bootstrapped from RUNNER_TEMP, outside the checkout, because the root
+      # devEngines gate may reject the bundled npm (as in setup-node-monorepo
+      # and the loader image), and only after the tripwires and the ledger gate.
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      - name: Install only the round-trip dependency closure
+        run: |
+          set -euo pipefail
+          # bson for the archive reader and the transforms, and ajv for
+          # validateContract (packages/db), are the runtime needs; nothing
+          # from the root workspace, no scripts. This is the census's
+          # closure: npm also installs packages that these workspaces'
+          # devDependencies reach (through vitest and vite) and that other
+          # workspaces use at runtime, so the lockfile does not mark them dev.
+          # The install-closure CLI derives that exact set from
+          # package-lock.json, the .npmrc legacy-peer-deps setting and npm's
+          # platform rules. It fails on any extra, missing or drifted package,
+          # on any denied package (@electric-sql/pglite, typescript, vitest,
+          # vite, jest, ts-node, tsx), matched by folder name and by the real
+          # name of an npm alias, and on any package with install scripts.
+          npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
+            --workspace @gogocash/data-model --workspace @gogocash/db
+          node scripts/migration/install-closure.mjs \
+            --workspace @gogocash/data-model --workspace @gogocash/db
+
+      # The W0 canary-token scan (#3029; approved program §13 W0, plan §14.1).
+      # A fresh random token is written to ROUNDTRIP_CANARY_DIR with the
+      # synthetic BSON documents that carry it (canary.bson); nothing prints
+      # it. The CLI round-trips those documents after the archive, in their
+      # own namespace (sync_canary.roundtrip_w0), and counts them as
+      # canary_documents. The scan before the upload then searches every sink
+      # for the token.
+      - name: Plant the W0 canary
+        id: canary
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$ROUNDTRIP_SINK_DIR"
+          node scripts/migration/canary-scan.mjs plant --dir "$ROUNDTRIP_CANARY_DIR"
+
+      # The same arguments as "Run the round trip with no network", checked by
+      # the pinned CLI itself before any production byte is fetched: the
+      # flags it accepts, the archive rule, which refuses an archive_key
+      # stamped no later than the last purge or backfill in this checkout's
+      # ledger (applied_at), the canary file and the decoder self-test. It
+      # reads no snapshot byte and writes nothing.
+      - name: Check the round-trip arguments at the pinned SHA
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+        run: |
+          set -euo pipefail
+          node packages/data-model/bin/roundtrip.ts --check-args \
+            --snapshot "$ARCHIVE_PATH" \
+            --archive-key "$ARCHIVE_KEY" \
+            --canary-file "$ROUNDTRIP_CANARY_DIR/canary.bson" \
+            --relation v1
+
+      # Pulled while no archive is on disk. Its Node must be the setup-node
+      # version the check above ran, and --network none must leave it no
+      # interface but loopback (an empty list means loopback is down too).
+      - name: Pull the pinned Node image
+        run: |
+          set -euo pipefail
+          docker pull --quiet "$ROUNDTRIP_NODE_IMAGE" >/dev/null
+          version="$(docker run --rm --network none "$ROUNDTRIP_NODE_IMAGE" node --version)"
+          if [ "$version" != "v26.5.1" ]; then
+            echo "::error::The round-trip image runs Node ${version}, not v26.5.1"
+            exit 1
+          fi
+          interfaces="$(docker run --rm --network none "$ROUNDTRIP_NODE_IMAGE" node -e 'process.stdout.write(Object.keys(require("node:os").networkInterfaces()).sort().join(","))')"
+          case "$interfaces" in
+            "" | lo) ;;
+            *)
+              echo "::error::A --network none container still has interfaces other than loopback"
+              exit 1
+              ;;
+          esac
+          echo "round-trip image ready: Node ${version}, no network"
+
+      - name: Fetch the archive and verify its checksum
+        id: fetch
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          for name in R2_ACCOUNT_ID AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required read-only R2 secret: $name"
+              exit 1
+            fi
+          done
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          umask 077
+          mkdir -p "$ROUNDTRIP_WORK_DIR"
+          aws s3 cp "s3://${R2_BUCKET}/${ARCHIVE_KEY}" "$ARCHIVE_PATH" \
+            --endpoint-url "$endpoint" --only-show-errors
+          aws s3 cp "s3://${R2_BUCKET}/${ARCHIVE_KEY}.sha256" "$ARCHIVE_PATH.sha256" \
+            --endpoint-url "$endpoint" --only-show-errors
+          actual="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+          expected="$(tr -d '[:space:]' < "$ARCHIVE_PATH.sha256")"
+          if ! printf '%s' "$expected" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::Archive checksum sidecar is malformed"
+            exit 1
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Downloaded archive SHA-256 does not match the producer sidecar"
+            exit 1
+          fi
+          echo "archive_sha=$actual" >> "$GITHUB_OUTPUT"
+          echo "archive_bytes=$(wc -c < "$ARCHIVE_PATH" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      # packages/data-model's test:roundtrip (node bin/roundtrip.ts), run
+      # from the repository root with the arguments checked above, in the
+      # pinned image: no network, a read-only root, the checkout, the archive
+      # and canary.bson (never the token file) mounted read-only at their own
+      # paths, no capabilities, no privilege escalation and the runner's uid.
+      # Exit 0 (no failure) and
+      # 1 (failures) both wrote the report, so the step records the exit code
+      # and the counts and passes; the upload keeps the report and "Fail when
+      # the round trip found failures" fails the job. Any other exit wrote no
+      # report and stops the job here. The report and stderr go to files, not
+      # the job log: the canary scan reads them first.
+      - name: Run the round trip with no network
+        id: roundtrip
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+        run: |
+          set -euo pipefail
+          container="gogocash-roundtrip-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'ROUNDTRIP_CONTAINER_NAME=%s\n' "$container" >> "$GITHUB_ENV"
+          runner_ids="$(id -u):$(id -g)"
+          umask 077
+          mkdir -p "$ROUNDTRIP_OUT_DIR" "$ROUNDTRIP_SINK_DIR"
+          set +e
+          {
+            docker run --rm --name "$container" \
+              --network none \
+              --read-only \
+              --cap-drop ALL \
+              --security-opt no-new-privileges \
+              --user "$runner_ids" \
+              --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" \
+              --volume "$ROUNDTRIP_WORK_DIR:$ROUNDTRIP_WORK_DIR:ro" \
+              --volume "$ROUNDTRIP_CANARY_DIR/canary.bson:$ROUNDTRIP_CANARY_DIR/canary.bson:ro" \
+              --workdir "$GITHUB_WORKSPACE" \
+              "$ROUNDTRIP_NODE_IMAGE" \
+              node packages/data-model/bin/roundtrip.ts \
+                --snapshot "$ARCHIVE_PATH" \
+                --archive-key "$ARCHIVE_KEY" \
+                --canary-file "$ROUNDTRIP_CANARY_DIR/canary.bson" \
+                --relation v1
+          } >"$ROUNDTRIP_OUT_DIR/roundtrip.json" 2>"$ROUNDTRIP_SINK_DIR/roundtrip-stderr.log"
+          roundtrip_exit=$?
+          set -e
+          echo "exit_code=$roundtrip_exit" >> "$GITHUB_OUTPUT"
+          if [ "$roundtrip_exit" -ne 0 ] && [ "$roundtrip_exit" -ne 1 ]; then
+            echo "::error::The round trip stopped without a report (exit $roundtrip_exit); the canary scan step prints its stderr once the scan passes"
+            exit "$roundtrip_exit"
+          fi
+          # Numbers only, read back from the report. A report that is not one
+          # roundtrip/v1 object is refused without quoting it.
+          node -e '
+            let r;
+            try {
+              r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            } catch {
+              r = null;
+            }
+            if (r === null || typeof r !== "object" || r.schema !== "roundtrip/v1" || r.relation !== "v1") {
+              console.error("::error::The round-trip report is not one roundtrip/v1 object");
+              process.exit(1);
+            }
+            const n = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
+            const namespaces = Array.isArray(r.namespaces) ? r.namespaces.length : 0;
+            process.stdout.write(
+              `documents=${n(r.documents)}\nchecked=${n(r.checked)}\nfailures=${n(r.failures)}\n` +
+                `excluded=${n(r.excluded)}\nkey_check_rejects=${n(r.key_check_rejects)}\n` +
+                `canary_documents=${n(r.canary_documents)}\nnamespaces=${namespaces}\noplog_entries=${n(r.oplog_entries)}\n`,
+            );
+          ' "$ROUNDTRIP_OUT_DIR/roundtrip.json" > "$ROUNDTRIP_WORK_DIR/counts"
+          cat "$ROUNDTRIP_WORK_DIR/counts" >> "$GITHUB_OUTPUT"
+
+      # Staged in ROUNDTRIP_SINK_DIR, not published: the canary scan reads it
+      # first, and "Publish the round-trip summary" copies it to the job page.
+      - name: Round-trip summary
+        if: ${{ always() }}
+        env:
+          ARCHIVE_SHA: ${{ steps.fetch.outputs.archive_sha }}
+          ARCHIVE_BYTES: ${{ steps.fetch.outputs.archive_bytes }}
+          ROUNDTRIP_EXIT: ${{ steps.roundtrip.outputs.exit_code }}
+          DOCUMENTS: ${{ steps.roundtrip.outputs.documents }}
+          CHECKED: ${{ steps.roundtrip.outputs.checked }}
+          FAILURES: ${{ steps.roundtrip.outputs.failures }}
+          EXCLUDED: ${{ steps.roundtrip.outputs.excluded }}
+          KEY_CHECK_REJECTS: ${{ steps.roundtrip.outputs.key_check_rejects }}
+          CANARY_DOCUMENTS: ${{ steps.roundtrip.outputs.canary_documents }}
+          NAMESPACES: ${{ steps.roundtrip.outputs.namespaces }}
+          OPLOG_ENTRIES: ${{ steps.roundtrip.outputs.oplog_entries }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          umask 077
+          mkdir -p "$ROUNDTRIP_SINK_DIR"
+          {
+            echo "## Migration round trip"
+            echo "- Workflow SHA: ${GITHUB_SHA}"
+            echo "- Archive SHA-256: ${ARCHIVE_SHA:-n/a}"
+            echo "- Archive bytes: ${ARCHIVE_BYTES:-n/a}"
+            echo "- Relation: v1"
+            echo "- Round-trip namespaces: ${NAMESPACES:-n/a}"
+            echo "- Round-trip documents: ${DOCUMENTS:-n/a}"
+            echo "- Round-trip checked: ${CHECKED:-n/a}"
+            echo "- Round-trip excluded: ${EXCLUDED:-n/a}"
+            echo "- Round-trip failures: ${FAILURES:-n/a}"
+            echo "- Key-check rejects: ${KEY_CHECK_REJECTS:-n/a}"
+            echo "- Oplog entries: ${OPLOG_ENTRIES:-n/a}"
+            echo "- Canary documents: ${CANARY_DOCUMENTS:-n/a}"
+            echo "- Round-trip exit: ${ROUNDTRIP_EXIT:-n/a}"
+            echo "- Result: ${JOB_STATUS}"
+            echo "Counts only. The value-free report is in the run artifact; no value, id or field content is printed here."
+          } > "$ROUNDTRIP_SINK_DIR/summary.md"
+
+      # The W0 canary-token scan, after every write and before the upload. It
+      # searches every sink of the run for the token: ROUNDTRIP_OUT_DIR (the
+      # report) whenever the run step created it, and always
+      # ROUNDTRIP_SINK_DIR (the captured stderr and the staged summary).
+      # lib/canary-scan.mjs lists the forms: raw, hex, base64 and
+      # JSON-escaped. A hit fails the step and names the sink file only; the
+      # upload then does not run, the summary is withheld and stderr is never
+      # printed. A report the run step read (it recorded canary_documents,
+      # which the upload needs) with no canary document counted fails too:
+      # the canary never went through the round trip, so a clean scan would
+      # prove nothing. With no report read, the scan still covers every sink
+      # and, when clean, prints stderr for the diagnosis.
+      - name: Scan every round-trip sink for the canary token
+        id: canary_scan
+        if: ${{ always() && steps.canary.outcome == 'success' }}
+        env:
+          CANARY_DOCUMENTS: ${{ steps.roundtrip.outputs.canary_documents }}
+        run: |
+          set -euo pipefail
+          sinks=("$ROUNDTRIP_SINK_DIR")
+          if [ -d "$ROUNDTRIP_OUT_DIR" ]; then
+            sinks+=("$ROUNDTRIP_OUT_DIR")
+          fi
+          if [ -n "${CANARY_DOCUMENTS:-}" ] && ! printf '%s' "$CANARY_DOCUMENTS" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "::error::The round trip counted no canary document, so a clean scan would prove nothing"
+            exit 1
+          fi
+          node scripts/migration/canary-scan.mjs scan --dir "$ROUNDTRIP_CANARY_DIR" "${sinks[@]}"
+          if [ -f "$ROUNDTRIP_SINK_DIR/roundtrip-stderr.log" ]; then
+            cat "$ROUNDTRIP_SINK_DIR/roundtrip-stderr.log"
+          fi
+
+      - name: Upload the value-free round-trip report
+        if: ${{ steps.canary_scan.outcome == 'success' && (steps.roundtrip.outputs.exit_code == '0' || steps.roundtrip.outputs.exit_code == '1') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migration-roundtrip-${{ github.run_id }}
+          path: /tmp/roundtrip-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Only a summary the canary scan passed reaches the job page, or one
+      # staged when no canary was planted (the scan skipped: a gate before the
+      # plant failed, so nothing ever held the token).
+      - name: Publish the round-trip summary
+        if: ${{ always() }}
+        env:
+          CANARY_SCAN: ${{ steps.canary_scan.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$CANARY_SCAN" = "success" ] || [ "$CANARY_SCAN" = "skipped" ]; then
+            if [ -f "$ROUNDTRIP_SINK_DIR/summary.md" ]; then
+              cat "$ROUNDTRIP_SINK_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "- W0 canary scan: ${CANARY_SCAN}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Migration round trip"
+              echo "- W0 canary scan: ${CANARY_SCAN:-n/a}"
+              echo "The summary is withheld because the W0 canary scan did not pass; the scan step names the sink files."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fail when the round trip found failures
+        if: ${{ steps.roundtrip.outputs.exit_code == '1' }}
+        run: |
+          echo "::error::The round trip wrote its report but found failures under relation v1 (plan §5 exit: 0 failures); see the run artifact"
+          exit 1
+
+      - name: Shred the archive and remove the container
+        if: ${{ always() }}
+        run: |
+          if [ -n "${ROUNDTRIP_CONTAINER_NAME:-}" ]; then
+            docker rm -f -v "$ROUNDTRIP_CONTAINER_NAME" >/dev/null 2>&1 || true
+          fi
+          if [ -d "$ROUNDTRIP_WORK_DIR" ]; then
+            find "$ROUNDTRIP_WORK_DIR" -type f -exec shred -u {} +
+            rm -rf "$ROUNDTRIP_WORK_DIR"
+          fi
+          rm -rf "$ROUNDTRIP_OUT_DIR" "$ROUNDTRIP_CANARY_DIR" "$ROUNDTRIP_SINK_DIR"

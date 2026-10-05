@@ -1,0 +1,640 @@
+name: Migration Census
+
+# The D0 census (#3029, zero-loss plan §3) over one Railway mongodump archive:
+# namespaces, key and BSON edge censuses, ids, dates, money rules, the writer
+# map and live data contracts. Counts, normalised paths, BSON type names and
+# per-run HMAC ids only, never a document value (plan §14.1).
+#
+# DISPATCH-ONLY, AND NOT YET. Do not dispatch this before the G1 (#3031), G2
+# (#2785) and decision-1 (#3036) ledger entries exist. Two factors stop it
+# until then: the job requires signed PASS ledger entries with the step ids in
+# LEDGER_STEP_IDS at the pinned main SHA, and the required ledger_ack input
+# makes the dispatcher state that they exist. It reads a restored production
+# archive, so it never runs on a schedule, a push or a PR.
+#
+# Order is the control (plan §2.3):
+#   1. guard the inputs, with no secret in reach;
+#   2. check out the pinned main SHA, prove it is on main and that its ledger
+#      is main's, so the gates below never read an older ledger;
+#   3. run the hidden-code and provenance tripwires with node alone, so no
+#      npm configuration from the checkout loads before they pass;
+#   4. verify the ledger signatures and require the G1, G2 and decision-1
+#      entries, with node alone;
+#   5. switch to the repository's packageManager npm (12.0.1), then install
+#      only the census's dependency closure, --ignore-scripts and before any
+#      archive is on disk, and assert it with the shared install-closure CLI,
+#      which derives the exact set from package-lock.json and denies PGlite,
+#      compilers, test runners (also as npm aliases) and install scripts;
+#   6. plant the W0 canary (#3029, approved program §13 W0): a per-run random
+#      token, never printed, in synthetic documents the census reads after
+#      the archive (--canary-file);
+#   7. check the exact census arguments with the pinned census.mjs
+#      (--check-args), so a bad invocation never fetches production bytes;
+#      this applies the archive rule (plan §3.1, #3027): the archive_key's
+#      stamp must be later than every ledgered purge or backfill;
+#   8. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
+#   9. pick the mongod image from the archive prelude's server_version;
+#  10. start mongod with the TTL monitor off and the committed mongod-checks
+#      script mounted read-only, cut it off the bridge network, assert the
+#      TTL monitor is off, then restore into it without replaying the oplog,
+#      so it holds exactly the documents the census reads;
+#  11. run the mongod-side checks on the restored copy (#3029, plan §3 and
+#      scan 9) with docker exec only, the network still cut off and no
+#      secret in reach: validate, dbHash, counts, sizes, listIndexes and the
+#      hinted indexed counts, as one line written next to the archive and
+#      never printed;
+#  12. run the census with that line (--mongod-checks) and its output
+#      captured in a file, and stage a counts-only summary;
+#  13. scan every sink for the canary token (the outputs, the captured
+#      output and the staged summary): a hit fails the job, names the file
+#      only, and withholds the upload, the summary and the captured output;
+#  14. upload the value-free outputs and publish the summary;
+#  15. always remove the container with its volumes and shred the archive.
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_key:
+        description: Exact R2 key of a post-purge archive, e.g. mongo/railway-2026-10-01T044029Z.archive.gz
+        required: true
+        type: string
+      main_sha:
+        description: Full 40-hex SHA of the main commit to run the census from
+        required: true
+        type: string
+      ledger_ack:
+        description: Type exactly "G1 G2 decision-1 ledgered" once those three ledger entries exist
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-census
+  cancel-in-progress: false
+
+env:
+  AWS_DEFAULT_REGION: auto
+  BACKUP_LABEL: railway
+  CENSUS_EXPECT_DB: gogocash
+  CENSUS_SOURCE: live
+  LEDGER_ACK_PHRASE: G1 G2 decision-1 ledgered
+  # The ledger step ids of G1, G2 and decision 1 (docs/migration/census.md).
+  LEDGER_STEP_IDS: g1-processor-transfer-update g2-branch-protection decision-1-d0-timing
+  CENSUS_WORK_DIR: /tmp/census
+  CENSUS_OUT_DIR: /tmp/census-out
+  # The W0 canary: the token and canary.bson (mode 700), and the sinks the
+  # census writes outside CENSUS_OUT_DIR (its captured output, the staged
+  # step summary), which the canary scan reads with the outputs.
+  CENSUS_CANARY_DIR: /tmp/census-canary
+  CENSUS_SINK_DIR: /tmp/census-sinks
+
+jobs:
+  census:
+    name: D0 census of one archive (counts and shapes only)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 120
+    steps:
+      - name: Guard the dispatch inputs
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          MAIN_SHA: ${{ inputs.main_sha }}
+          LEDGER_ACK: ${{ inputs.ledger_ack }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch the census from main, so the workflow that runs is main's"
+            exit 1
+          fi
+          if [ "$LEDGER_ACK" != "$LEDGER_ACK_PHRASE" ]; then
+            echo "::error::ledger_ack must read exactly: $LEDGER_ACK_PHRASE (the census waits for G1, G2 and decision 1)"
+            exit 1
+          fi
+          if ! printf '%s' "$MAIN_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::main_sha must be a full 40-hex commit SHA"
+            exit 1
+          fi
+          if ! printf '%s' "$ARCHIVE_KEY" | grep -Eq "^mongo/${BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.archive\\.gz$"; then
+            echo "::error::archive_key must be an exact mongo/${BACKUP_LABEL}-<UTC timestamp>.archive.gz key"
+            exit 1
+          fi
+
+      - name: Check out the pinned main SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.main_sha }}
+          # Every branch, for the hidden-code scan of each remote ref.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # No npm cache is restored from or saved for a job that holds a
+          # production archive.
+          package-manager-cache: false
+
+      - name: Prove the pinned SHA is on main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$MAIN_SHA" ]; then
+            echo "::error::The checkout is not the pinned SHA"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$MAIN_SHA" refs/remotes/origin/main; then
+            echo "::error::The pinned SHA is not on main"
+            exit 1
+          fi
+
+      # The G1/G2 gate and the archive rule (#3027) read the ledger of this
+      # checkout. Being on main is enough for the gates, which an older SHA
+      # only makes harder to pass, but not for the archive rule: an older
+      # ledger lacks the latest purge or backfill, so a pre-purge archive
+      # would pass. The pinned SHA's ledger must therefore be main's.
+      - name: Prove the ledger at the pinned SHA matches main
+        env:
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet "$MAIN_SHA" refs/remotes/origin/main -- docs/migration/ledger; then
+            echo "::error::The ledger changed on main after the pinned SHA; pin a main SHA that has every ledger entry"
+            exit 1
+          fi
+
+      # The package.json scripts check:hidden-code:branches and
+      # check:provenance, run with node directly (as devsecops.yml does).
+      - name: Scan every branch for hidden code
+        run: |
+          node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/
+
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: workflow_dispatch
+        run: |
+          node scripts/check-commit-provenance.mjs
+
+      # check-migration-ledger exits 0 only when every entry carries a detached
+      # signature that verifies against the founder's registered key (founder
+      # decision D5); with no key registered, any entry fails it. The script
+      # after it then requires a signed PASS entry for each id in
+      # LEDGER_STEP_IDS, so an empty ledger fails closed too.
+      - name: Require the signed G1, G2 and decision-1 ledger entries
+        run: |
+          set -euo pipefail
+          node scripts/check-migration-ledger.mjs
+          node --input-type=module -e '
+            import { existsSync, readFileSync, readdirSync } from "node:fs";
+            const dir = "docs/migration/ledger/entries";
+            const required = (process.env.LEDGER_STEP_IDS ?? "").split(" ").filter(Boolean);
+            if (required.length === 0) {
+              console.error("::error::LEDGER_STEP_IDS is empty");
+              process.exit(1);
+            }
+            const passed = new Set();
+            for (const name of readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+              if (!existsSync(`${dir}/${name}.sig`)) continue;
+              const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(`${dir}/${name}`, "utf8"))?.[1] ?? "";
+              const field = (key) => new RegExp(`^${key}:[ \\t]*(\\S+)[ \\t]*$`, "m").exec(front)?.[1];
+              if (field("result") === "PASS") passed.add(field("step_id"));
+            }
+            const missing = required.filter((id) => !passed.has(id));
+            if (missing.length > 0) {
+              console.error(`::error::No signed PASS ledger entry for step id(s): ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`ledger: signed PASS entries for ${required.join(", ")}`);
+          '
+
+      # Which packages `npm ci --omit=dev` keeps is npm's own decision, and the
+      # install-closure check models one npm, so the install runs the
+      # repository's packageManager npm, not the npm bundled with Node. It is
+      # bootstrapped from RUNNER_TEMP, outside the checkout, because the root
+      # devEngines gate may reject the bundled npm (as in setup-node-monorepo
+      # and the loader image), and only after the tripwires and the ledger gate.
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      - name: Install only the census dependency closure
+        run: |
+          set -euo pipefail
+          # bson for the archive reader and walker and ajv for
+          # validateContract are the runtime needs; nothing from the root
+          # workspace, no scripts. npm also installs packages that these
+          # workspaces' devDependencies reach (through vitest and vite) and
+          # that other workspaces use at runtime, so the lockfile does not mark
+          # them dev: postcss, lightningcss and its platform binaries,
+          # tinyglobby and similar. The install-closure CLI derives that exact
+          # set from package-lock.json, the .npmrc legacy-peer-deps setting
+          # and npm's platform rules. It fails on any extra, missing or drifted
+          # package, on any denied package (@electric-sql/pglite, typescript,
+          # vitest, vite, jest, ts-node, tsx), matched by folder name and by
+          # the real name of an npm alias, and on any package with install
+          # scripts.
+          npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
+            --workspace @gogocash/data-model --workspace @gogocash/db
+          node scripts/migration/install-closure.mjs \
+            --workspace @gogocash/data-model --workspace @gogocash/db
+
+      # The W0 canary-token scan (#3029; approved program §13 W0, plan §14.1).
+      # A fresh random token is written to CENSUS_CANARY_DIR with the
+      # synthetic BSON documents that carry it (canary.bson); nothing prints
+      # it. The census reads those documents after the archive, counts them
+      # in their own namespace and keeps them out of the blockers, the writer
+      # map's reconciliation and the contracts. The scan before the upload
+      # then searches every sink for the token.
+      - name: Plant the W0 canary
+        id: canary
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$CENSUS_SINK_DIR"
+          node scripts/migration/canary-scan.mjs plant --dir "$CENSUS_CANARY_DIR"
+
+      # The same arguments as "Run the census", checked by the pinned
+      # census.mjs itself before any production byte is fetched: the flags it
+      # accepts, --source, --out (outside the checkout, a new or empty
+      # directory), the archive rule, which refuses an archive_key stamped no
+      # later than the last purge or backfill in this checkout's ledger
+      # (applied_at), and the canary file. The mongod checks file does not
+      # exist yet; only the census run reads it. It creates and writes nothing.
+      - name: Check the census arguments at the pinned SHA
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+        run: |
+          set -euo pipefail
+          node scripts/migration/census.mjs --check-args \
+            --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
+            --archive-key "$ARCHIVE_KEY" \
+            --expect-db "$CENSUS_EXPECT_DB" \
+            --source "$CENSUS_SOURCE" \
+            --out "$CENSUS_OUT_DIR" \
+            --mongod-checks "$CENSUS_WORK_DIR/mongod-checks.json" \
+            --canary-file "$CENSUS_CANARY_DIR/canary.bson"
+
+      - name: Fetch the archive and verify its checksum
+        id: fetch
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          for name in R2_ACCOUNT_ID AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required read-only R2 secret: $name"
+              exit 1
+            fi
+          done
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          umask 077
+          mkdir -p "$CENSUS_WORK_DIR"
+          archive="$CENSUS_WORK_DIR/backup.archive.gz"
+          aws s3 cp "s3://${R2_BUCKET}/${ARCHIVE_KEY}" "$archive" \
+            --endpoint-url "$endpoint" --only-show-errors
+          aws s3 cp "s3://${R2_BUCKET}/${ARCHIVE_KEY}.sha256" "$archive.sha256" \
+            --endpoint-url "$endpoint" --only-show-errors
+          actual="$(sha256sum "$archive" | awk '{print $1}')"
+          expected="$(tr -d '[:space:]' < "$archive.sha256")"
+          if ! printf '%s' "$expected" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::Archive checksum sidecar is malformed"
+            exit 1
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Downloaded archive SHA-256 does not match the producer sidecar"
+            exit 1
+          fi
+          echo "archive_sha=$actual" >> "$GITHUB_OUTPUT"
+          echo "archive_bytes=$(wc -c < "$archive" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Read the archive prelude and pick the mongod image
+        id: image
+        run: |
+          set -euo pipefail
+          meta="$CENSUS_WORK_DIR/archive-meta.json"
+          node packages/data-model/bin/archive-meta.ts "$CENSUS_WORK_DIR/backup.archive.gz" > "$meta"
+          server_version="$(node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).server_version))' "$meta")"
+          if ! printf '%s' "$server_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The archive prelude has no plain server_version"
+            exit 1
+          fi
+          # One digest per server version the census is proven on (the e2e
+          # stack pins the same image). Any other version fails closed: add
+          # its digest by PR first.
+          case "$server_version" in
+            8.0.28) image="mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd" ;;
+            *)
+              echo "::error::No pinned mongod image for server version ${server_version}; add its digest by PR first"
+              exit 1
+              ;;
+          esac
+          echo "server_version=$server_version" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Start mongod with the TTL monitor off, off the network
+        env:
+          MONGO_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          container="gogocash-census-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'MONGO_CONTAINER_NAME=%s\n' "$container" >> "$GITHUB_ENV"
+          # No published port and, from here on, no network: only docker exec
+          # reaches it, over the container's own loopback. The committed
+          # mongod-checks script is mounted read-only for the checks step.
+          docker run -d \
+            --name "$container" \
+            --volume "$CENSUS_WORK_DIR/backup.archive.gz:/census/backup.archive.gz:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts/migration/mongod-checks:/census/mongod-checks:ro" \
+            "$MONGO_IMAGE" \
+            --setParameter ttlMonitorEnabled=false >/dev/null
+          docker network disconnect bridge "$container"
+          ready=0
+          for _ in $(seq 1 30); do
+            if docker exec "$container" mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' | grep -Fxq 1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::The census mongod did not become ready"
+            exit 1
+          fi
+          # With the monitor on, expired TTL documents would be deleted before
+          # they are counted.
+          ttl="$(docker exec "$container" mongosh --quiet --eval 'db.adminCommand({ getParameter: 1, ttlMonitorEnabled: 1 }).ttlMonitorEnabled')"
+          if [ "$ttl" != "false" ]; then
+            echo "::error::ttlMonitorEnabled is not false on the census mongod"
+            exit 1
+          fi
+
+      - name: Restore the archive into the disconnected mongod
+        id: restore
+        run: |
+          set -euo pipefail
+          # The log can quote document values (a duplicate key, a failed
+          # insert), so it is never printed; only its counts leave this step.
+          # The oplog section is not replayed: the census reads the archive's
+          # documents and not its oplog, and the mongod checks compare this
+          # copy with what the census read, so the copy must hold exactly
+          # those documents. Replaying would move every collection written
+          # during the dump away from the archive's counts (phase0-evidence
+          # probe 6: the scanned restore matches the dumped count, the
+          # replayed one does not). mongo-restore-drill.yml proves the replay.
+          log="$CENSUS_WORK_DIR/restore.log"
+          set +e
+          docker exec "$MONGO_CONTAINER_NAME" mongorestore \
+            --gzip \
+            --archive=/census/backup.archive.gz \
+            --stopOnError \
+            >"$log" 2>&1
+          restore_exit=$?
+          set -e
+          restored="$(grep -oE '[0-9]+ document\(s\) restored successfully' "$log" | grep -oE '^[0-9]+' | tail -1 || true)"
+          failed="$(grep -oE '[0-9]+ document\(s\) failed to restore' "$log" | grep -oE '^[0-9]+' | tail -1 || true)"
+          echo "restored=${restored:-0}" >> "$GITHUB_OUTPUT"
+          echo "failed=${failed:-0}" >> "$GITHUB_OUTPUT"
+          if [ "$restore_exit" -ne 0 ]; then
+            echo "::error::mongorestore exited $restore_exit (its log is not printed: it can quote values)"
+            exit "$restore_exit"
+          fi
+          if [ "${failed:-0}" -ne 0 ]; then
+            echo "::error::${failed} documents failed to restore"
+            exit 1
+          fi
+
+      # The mongod-side checks (#3029, plan §3 and scan 9) on the restored
+      # copy: docker exec only, so the container stays off the network, and no
+      # secret is in reach. The plan is code-derived (the expected databases
+      # and the code contracts' uniques); the committed mongosh script reads
+      # it from CENSUS_MONGOD_PLAN. The one line it prints holds index specs
+      # and dbHash md5s, so it is written next to the archive, never printed,
+      # and shredded with it; the census turns it into the value-free mongod
+      # section. Its only write, a temporary non-unique index per code unique,
+      # goes to this throwaway copy after listIndexes has run.
+      - name: Run the mongod checks on the restored copy
+        id: mongod_checks
+        run: |
+          set -euo pipefail
+          umask 077
+          plan="$(node scripts/migration/census.mjs --mongod-plan --expect-db "$CENSUS_EXPECT_DB")"
+          # Linux caps a single environment string at 128 KiB.
+          if [ "${#plan}" -gt 100000 ]; then
+            echo "::error::The mongod checks plan is ${#plan} bytes, too large to pass through the environment"
+            exit 1
+          fi
+          set +e
+          CENSUS_MONGOD_PLAN="$plan" docker exec --env CENSUS_MONGOD_PLAN "$MONGO_CONTAINER_NAME" \
+            mongosh --quiet --file /census/mongod-checks/checks.mongosh.js \
+            >"$CENSUS_WORK_DIR/mongod-checks.json" 2>"$CENSUS_WORK_DIR/mongod-checks.err"
+          checks_exit=$?
+          set -e
+          if [ "$checks_exit" -ne 0 ]; then
+            echo "::error::mongosh exited $checks_exit (its output is not printed: it can quote index specs and values)"
+            exit "$checks_exit"
+          fi
+          lines="$(grep -c '^{"schema":"census-mongod-checks/v1",' "$CENSUS_WORK_DIR/mongod-checks.json" || true)"
+          if [ "$lines" != "1" ]; then
+            echo "::error::The mongod checks wrote ${lines:-0} result lines, not one"
+            exit 1
+          fi
+
+      - name: Run the census
+        id: census
+        env:
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+        run: |
+          set -euo pipefail
+          # The census prints into a sink file, not into the job log: the
+          # canary scan reads that file first and prints it only when it holds
+          # no canary token.
+          set +e
+          {
+            node scripts/migration/census.mjs \
+              --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
+              --archive-key "$ARCHIVE_KEY" \
+              --expect-db "$CENSUS_EXPECT_DB" \
+              --source "$CENSUS_SOURCE" \
+              --out "$CENSUS_OUT_DIR" \
+              --mongod-checks "$CENSUS_WORK_DIR/mongod-checks.json" \
+              --canary-file "$CENSUS_CANARY_DIR/canary.bson"
+          } >"$CENSUS_SINK_DIR/census-output.log" 2>&1
+          census_exit=$?
+          set -e
+          echo "exit_code=$census_exit" >> "$GITHUB_OUTPUT"
+          if [ "$census_exit" -ne 0 ] && [ "$census_exit" -ne 3 ]; then
+            echo "::error::The census failed (exit $census_exit); the canary scan step prints its output once the scan passes"
+            exit "$census_exit"
+          fi
+          # Numbers only, read back from the value-free census.json, including
+          # the canary documents the census counted in its own namespace and
+          # the mongod section's totals and blockers.
+          node -e '
+            const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const n = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
+            const blockers = Object.values(r.blockers ?? {}).reduce((a, b) => a + n(b), 0);
+            const canary = r.sections?.namespaces?.canary;
+            const canaryDocuments = (Array.isArray(canary) ? canary : []).reduce((a, c) => a + n(c?.documents), 0);
+            const mongod = r.sections?.mongod;
+            if (mongod === null || typeof mongod !== "object") {
+              process.stderr.write("::error::census.json has no mongod section\n");
+              process.exit(1);
+            }
+            const m = mongod.blockers ?? {};
+            process.stdout.write(`namespaces=${n(r.totals?.namespaces)}\ndocuments=${n(r.totals?.documents)}\nblockers=${blockers}\ncanary_documents=${canaryDocuments}\n`);
+            process.stdout.write(`mongod_compared=${n(mongod.totals?.compared)}\nmongod_hinted=${n(mongod.totals?.hinted)}\n`);
+            process.stdout.write(`mongod_validate_invalid_documents=${n(m.validate_invalid_documents)}\nmongod_count_mismatch=${n(m.count_mismatch)}\n`);
+            process.stdout.write(`mongod_restored_index_mismatch=${n(m.restored_index_mismatch)}\nmongod_indexed_count_mismatch=${n(m.indexed_count_mismatch)}\n`);
+          ' "$CENSUS_OUT_DIR/census.json" >> "$GITHUB_OUTPUT"
+
+      # Staged in CENSUS_SINK_DIR, not published: the canary scan reads it
+      # first, and "Publish the census summary" copies it to the job page.
+      - name: Census summary
+        if: ${{ always() }}
+        env:
+          ARCHIVE_SHA: ${{ steps.fetch.outputs.archive_sha }}
+          ARCHIVE_BYTES: ${{ steps.fetch.outputs.archive_bytes }}
+          SERVER_VERSION: ${{ steps.image.outputs.server_version }}
+          RESTORED: ${{ steps.restore.outputs.restored }}
+          FAILED: ${{ steps.restore.outputs.failed }}
+          NAMESPACES: ${{ steps.census.outputs.namespaces }}
+          DOCUMENTS: ${{ steps.census.outputs.documents }}
+          BLOCKERS: ${{ steps.census.outputs.blockers }}
+          CANARY_DOCUMENTS: ${{ steps.census.outputs.canary_documents }}
+          MONGOD_COMPARED: ${{ steps.census.outputs.mongod_compared }}
+          MONGOD_HINTED: ${{ steps.census.outputs.mongod_hinted }}
+          MONGOD_VALIDATE_INVALID: ${{ steps.census.outputs.mongod_validate_invalid_documents }}
+          MONGOD_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_count_mismatch }}
+          MONGOD_RESTORED_INDEX_MISMATCH: ${{ steps.census.outputs.mongod_restored_index_mismatch }}
+          MONGOD_INDEXED_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_indexed_count_mismatch }}
+          CENSUS_EXIT: ${{ steps.census.outputs.exit_code }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          umask 077
+          mkdir -p "$CENSUS_SINK_DIR"
+          {
+            echo "## Migration census"
+            echo "- Workflow SHA: ${GITHUB_SHA}"
+            echo "- Archive SHA-256: ${ARCHIVE_SHA:-n/a}"
+            echo "- Archive bytes: ${ARCHIVE_BYTES:-n/a}"
+            echo "- Server version: ${SERVER_VERSION:-n/a}"
+            echo "- Restored documents: ${RESTORED:-n/a}"
+            echo "- Failed documents: ${FAILED:-n/a}"
+            echo "- Census namespaces: ${NAMESPACES:-n/a}"
+            echo "- Census documents: ${DOCUMENTS:-n/a}"
+            echo "- Census blockers: ${BLOCKERS:-n/a}"
+            echo "- Canary documents: ${CANARY_DOCUMENTS:-n/a}"
+            echo "- Mongod compared namespaces: ${MONGOD_COMPARED:-n/a}"
+            echo "- Mongod hinted unique counts: ${MONGOD_HINTED:-n/a}"
+            echo "- Mongod validate_invalid_documents: ${MONGOD_VALIDATE_INVALID:-n/a}"
+            echo "- Mongod count_mismatch: ${MONGOD_COUNT_MISMATCH:-n/a}"
+            echo "- Mongod restored_index_mismatch: ${MONGOD_RESTORED_INDEX_MISMATCH:-n/a}"
+            echo "- Mongod indexed_count_mismatch: ${MONGOD_INDEXED_COUNT_MISMATCH:-n/a}"
+            echo "- Census exit: ${CENSUS_EXIT:-n/a}"
+            echo "- Result: ${JOB_STATUS}"
+            echo "Counts only. The census outputs are in the run artifact; no value, id or field content is printed here."
+          } > "$CENSUS_SINK_DIR/summary.md"
+
+      # The W0 canary-token scan, after every write and before the upload. It
+      # searches every sink of the run for the token: the census outputs
+      # (census.json, census.md, contracts/*) whenever the census wrote them,
+      # and always CENSUS_SINK_DIR (the captured census output and the staged
+      # summary). lib/canary-scan.mjs lists the forms: raw, hex, base64 and
+      # JSON-escaped. A hit fails the step and names the sink file only; the
+      # upload then does not run, the summary is withheld and the captured
+      # output is never printed. Outputs with no canary document counted fail
+      # too: the canary never went through the census, so a clean scan would
+      # prove nothing.
+      - name: Scan every census sink for the canary token
+        id: canary_scan
+        if: ${{ always() && steps.canary.outcome == 'success' }}
+        env:
+          CENSUS_EXIT: ${{ steps.census.outputs.exit_code }}
+          CANARY_DOCUMENTS: ${{ steps.census.outputs.canary_documents }}
+        run: |
+          set -euo pipefail
+          sinks=("$CENSUS_SINK_DIR")
+          if [ "$CENSUS_EXIT" = "0" ] || [ "$CENSUS_EXIT" = "3" ]; then
+            if ! printf '%s' "${CANARY_DOCUMENTS:-}" | grep -Eq '^[1-9][0-9]*$'; then
+              echo "::error::The census counted no canary document, so a clean scan would prove nothing"
+              exit 1
+            fi
+            sinks+=("$CENSUS_OUT_DIR")
+          fi
+          node scripts/migration/canary-scan.mjs scan --dir "$CENSUS_CANARY_DIR" "${sinks[@]}"
+          if [ -f "$CENSUS_SINK_DIR/census-output.log" ]; then
+            cat "$CENSUS_SINK_DIR/census-output.log"
+          fi
+
+      - name: Upload the value-free census outputs
+        if: ${{ steps.canary_scan.outcome == 'success' && (steps.census.outputs.exit_code == '0' || steps.census.outputs.exit_code == '3') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migration-census-${{ github.run_id }}
+          path: /tmp/census-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Only a summary the canary scan passed reaches the job page, or one
+      # staged when no canary was planted (the scan skipped: a gate before the
+      # plant failed, so nothing ever held the token).
+      - name: Publish the census summary
+        if: ${{ always() }}
+        env:
+          CANARY_SCAN: ${{ steps.canary_scan.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$CANARY_SCAN" = "success" ] || [ "$CANARY_SCAN" = "skipped" ]; then
+            if [ -f "$CENSUS_SINK_DIR/summary.md" ]; then
+              cat "$CENSUS_SINK_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "- W0 canary scan: ${CANARY_SCAN}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Migration census"
+              echo "- W0 canary scan: ${CANARY_SCAN:-n/a}"
+              echo "The summary is withheld because the W0 canary scan did not pass; the scan step names the sink files."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The mongod checks' blockers are named with their counts; the census's
+      # own are in the artifact.
+      - name: Fail when the census found blockers
+        if: ${{ steps.census.outputs.exit_code == '3' }}
+        env:
+          BLOCKERS: ${{ steps.census.outputs.blockers }}
+          MONGOD_VALIDATE_INVALID: ${{ steps.census.outputs.mongod_validate_invalid_documents }}
+          MONGOD_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_count_mismatch }}
+          MONGOD_RESTORED_INDEX_MISMATCH: ${{ steps.census.outputs.mongod_restored_index_mismatch }}
+          MONGOD_INDEXED_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_indexed_count_mismatch }}
+        run: |
+          echo "::error::The census wrote its outputs but found ${BLOCKERS:-n/a} blockers (plan §3 exit); see the run artifact"
+          echo "::error::Mongod checks: validate_invalid_documents ${MONGOD_VALIDATE_INVALID:-n/a}, count_mismatch ${MONGOD_COUNT_MISMATCH:-n/a}, restored_index_mismatch ${MONGOD_RESTORED_INDEX_MISMATCH:-n/a}, indexed_count_mismatch ${MONGOD_INDEXED_COUNT_MISMATCH:-n/a}"
+          exit 1
+
+      - name: Shred the archive and remove the mongod with its volumes
+        if: ${{ always() }}
+        run: |
+          if [ -n "${MONGO_CONTAINER_NAME:-}" ]; then
+            docker rm -f -v "$MONGO_CONTAINER_NAME" >/dev/null 2>&1 || true
+          fi
+          if [ -d "$CENSUS_WORK_DIR" ]; then
+            find "$CENSUS_WORK_DIR" -type f -exec shred -u {} +
+            rm -rf "$CENSUS_WORK_DIR"
+          fi
+          rm -rf "$CENSUS_OUT_DIR"
+          rm -rf "$CENSUS_CANARY_DIR" "$CENSUS_SINK_DIR"

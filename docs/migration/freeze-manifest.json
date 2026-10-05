@@ -1,0 +1,1126 @@
+{
+  "schema": "gogocash.freeze-manifest.v1",
+  "scheduler_sites": [
+    {
+      "key": "admin/stuck-reservations/stuck-reservation-autoclear.cron.ts#StuckReservationAutoClearCron.run",
+      "kind": "cron",
+      "schedule": "'0 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "affiliate/multi-link-rate-refresh.cron.ts#MultiLinkRateRefreshCron.run",
+      "kind": "cron",
+      "schedule": "'0 0 5 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "analytics/analytics-outbox-consumer.service.ts#AnalyticsOutboxConsumerService.scheduledDrain",
+      "kind": "interval",
+      "schedule": "'analytics-outbox', 2_000",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "analytics"
+      ]
+    },
+    {
+      "key": "analytics/person-profile-sync.service.ts#PersonProfileSyncService.nightlyPersonProfileSync",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_DAY_AT_5AM",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "analytics"
+      ]
+    },
+    {
+      "key": "analytics/posthog-person-deletion.service.ts#PosthogPersonDeletionService.scheduledProcessDue",
+      "kind": "interval",
+      "schedule": "'posthog-person-deletion', 60_000",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "analytics"
+      ]
+    },
+    {
+      "key": "channel-usage/channel-usage-snapshot.cron.ts#ChannelUsageSnapshotCron.run",
+      "kind": "cron",
+      "schedule": "'0 0 2 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "line"
+      ]
+    },
+    {
+      "key": "customer-billing/gogopass-reconciliation.service.ts#GoGoPassReconciliationService.reconcileOnSchedule",
+      "kind": "cron",
+      "schedule": "'0 20 4 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "customer-billing/revenuecat-entitlement-refresh.service.ts#RevenueCatEntitlementRefreshService.refreshOnSchedule",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_HOUR",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "involve-xtra/commissions-xtra.scheduler.ts#CommissionsXtraScheduler.dailyCampaigns",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_DAY_AT_4AM",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "involve-xtra/commissions-xtra.scheduler.ts#CommissionsXtraScheduler.nightlyShopeeXtra",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_DAY_AT_3AM",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "involve/involve-token-prewarm.cron.ts#InvolveTokenPrewarmCron.run",
+      "kind": "interval",
+      "schedule": "'involve-token-prewarm', INVOLVE_TOKEN_PREWARM_INTERVAL_MS",
+      "gate": "per_replica_cache",
+      "owner": "every_replica",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "involve/involve-tracking-liveness.cron.ts#InvolveTrackingLivenessCron.drainTrackingLivenessRuns",
+      "kind": "cron",
+      "schedule": "'*/15 * * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "notification-campaign/campaign-outbox-consumer.service.ts#CampaignOutboxConsumerService.scheduledDrain",
+      "kind": "interval",
+      "schedule": "'campaign-outbox', 15_000",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "push",
+        "email"
+      ]
+    },
+    {
+      "key": "notification/expo-receipt-reconciler.service.ts#ExpoReceiptReconcilerService.scheduledReconcile",
+      "kind": "interval",
+      "schedule": "'expo-push-receipts', 60_000",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "push"
+      ]
+    },
+    {
+      "key": "notification/gogopass-trial-reminder.service.ts#GoGoPassTrialReminderService.remindOnSchedule",
+      "kind": "cron",
+      "schedule": "'0 15 * * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "push"
+      ]
+    },
+    {
+      "key": "notification/push-outbox-consumer.service.ts#PushOutboxConsumerService.scheduledDrain",
+      "kind": "interval",
+      "schedule": "'push-outbox', 15_000",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "push"
+      ]
+    },
+    {
+      "key": "offer/tasksService.ts#TasksService.handleCron",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_1ST_DAY_OF_MONTH_AT_NOON",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "ops-alert/on-hold-conversion-digest.cron.ts#OnHoldConversionDigestCron.run",
+      "kind": "cron",
+      "schedule": "'0 0 6 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/ops-daily-report.cron.ts#OpsDailyReportCron.run",
+      "kind": "cron",
+      "schedule": "'0 0 6 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/scheduler-healthy-digest.cron.ts#SchedulerHealthyDigestCron.run",
+      "kind": "cron",
+      "schedule": "'0 0 6 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "watchdog",
+      "owner": "watchdog",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "ops-alert/scheduler-heartbeat-watchdog.cron.ts#SchedulerHeartbeatWatchdogCron.run",
+      "kind": "interval",
+      "schedule": "'scheduler-heartbeat-watchdog', 5 * 60_000",
+      "gate": "watchdog",
+      "owner": "watchdog",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/scheduler-heartbeat.writer.ts#SchedulerHeartbeatWriter.scheduledBeat",
+      "kind": "interval",
+      "schedule": "'scheduler-heartbeat', SCHEDULER_HEARTBEAT_INTERVAL_MS",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "ops-alert/stuck-mint-reservation.cron.ts#StuckMintReservationCron.run",
+      "kind": "cron",
+      "schedule": "'30 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/untagged-orders-weekly.cron.ts#UntaggedOrdersWeeklyCron.run",
+      "kind": "cron",
+      "schedule": "'0 30 6 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/withdraw-sla-reminder.cron.ts#WithdrawSlaReminderCron.run",
+      "kind": "cron",
+      "schedule": "'0 15 6 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "pdpa/pdpa-export-retention.cron.ts#PdpaExportRetentionCron.run",
+      "kind": "cron",
+      "schedule": "'50 10 3 * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "point/quest-auto-close.cron.ts#QuestAutoCloseCron.run",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_MINUTE",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "point/quest-media-cleanup.service.ts#QuestMediaCleanupService.retryPending",
+      "kind": "cron",
+      "schedule": "'30 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "point/quest-media-write.service.ts#QuestMediaWriteService.recoverCommittedReplacementCleanup",
+      "kind": "cron",
+      "schedule": "'15 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "point/quest-media-write.service.ts#QuestMediaWriteService.recoverExpiredCommands",
+      "kind": "cron",
+      "schedule": "'45 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "point/tasksService.ts#TasksService.scheduledHandleCron",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_DAY_AT_MIDNIGHT",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "push",
+        "email",
+        "analytics"
+      ]
+    },
+    {
+      "key": "policy/policy-aggregate.service.ts#PolicyAggregateService.retryPendingCleanupOnSchedule",
+      "kind": "cron",
+      "schedule": "'0 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "policy/policy-media-cleanup.service.ts#PolicyMediaCleanupService.retryPendingLegacyReplacementsOnSchedule",
+      "kind": "cron",
+      "schedule": "'30 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "policy/policy-media-write.service.ts#PolicyMediaWriteService.recoverExpiredCommandsOnSchedule",
+      "kind": "cron",
+      "schedule": "'45 */10 * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "quest-provisional-score/quest-provisional-score.coordinator.ts#QuestProvisionalScoreCoordinator.scheduledGapScan",
+      "kind": "interval",
+      "schedule": "'quest-provisional-score-gap-scan', 60_000",
+      "gate": "provisional",
+      "owner": "quest_provisional",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "quest-provisional-score/quest-provisional-score.point-refresh.ts#QuestProvisionalScorePointRefresh.scheduledPointGapScan",
+      "kind": "interval",
+      "schedule": "'quest-provisional-score-point-gap-scan', 30_000",
+      "gate": "provisional",
+      "owner": "quest_provisional",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "quest-provisional-score/quest-provisional-score.worker.ts#QuestProvisionalScoreWorker.scheduledDrain",
+      "kind": "interval",
+      "schedule": "'quest-provisional-score-worker', 1_000",
+      "gate": "provisional",
+      "owner": "quest_provisional",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "quest-task-engine/quest-outbox-consumer.service.ts#QuestOutboxConsumerService.scheduledDrain",
+      "kind": "interval",
+      "schedule": "'quest-task-v2-outbox', 1_000",
+      "gate": "quest_v2",
+      "owner": "quest_v2",
+      "side_effects": [
+        "push",
+        "email",
+        "analytics"
+      ]
+    },
+    {
+      "key": "quest-task-engine/quest-reconciliation.service.ts#QuestReconciliationService.scheduledReconcile",
+      "kind": "interval",
+      "schedule": "'quest-task-v2-reconciliation', 60_000",
+      "gate": "quest_v2",
+      "owner": "quest_v2",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "spend/spend-import.service.ts#SpendImportService.drainTick",
+      "kind": "cron",
+      "schedule": "'*/15 * * * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "support-inbox/support-retention.cron.ts#SupportRetentionCron.run",
+      "kind": "cron",
+      "schedule": "'0 30 3 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "user/referral-reconcile.cron.ts#ReferralReconcileCron.run",
+      "kind": "cron",
+      "schedule": "'20 40 3 * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "user/user.service.ts#UserService.purgeDueAccountDeletionsCron",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_DAY_AT_3AM",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email",
+        "partner_api",
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "withdraw/quest-provisional-score-reconciliation.service.ts#QuestProvisionalScoreReconciliationService.scheduledReconciliation",
+      "kind": "interval",
+      "schedule": "'quest-provisional-score-authoritative-reconciliation', RECONCILIATION_TICK_MS",
+      "gate": "provisional",
+      "owner": "quest_provisional",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "withdraw/tasksService.ts#TasksService.addConversionReward",
+      "kind": "cron",
+      "schedule": "'0 1 0 * * *'",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "withdraw/tasksService.ts#TasksService.handleCron",
+      "kind": "cron",
+      "schedule": "CronExpression.EVERY_12_HOURS",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email",
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "withdraw/tasksService.ts#TasksService.handleHistoricalReconciliation",
+      "kind": "cron",
+      "schedule": "'0 30 3 * * *', { timeZone: 'Asia/Bangkok' }",
+      "gate": "legacy",
+      "owner": "legacy_crons",
+      "side_effects": [
+        "email",
+        "partner_api",
+        "analytics"
+      ]
+    }
+  ],
+  "timers": [
+    {
+      "key": "quest-provisional-score/quest-provisional-score.coordinator.ts#QuestProvisionalScoreCoordinator.scheduledGapScan@setInterval",
+      "gate": "provisional",
+      "owner": "quest_provisional",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "quest-provisional-score/quest-provisional-score.point-refresh.ts#QuestProvisionalScorePointRefresh.scheduledPointGapScan@setInterval",
+      "gate": "provisional",
+      "owner": "quest_provisional",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "withdraw/solana/solana-rail-status.service.ts#SolanaRailStatusService.onApplicationBootstrap@setInterval",
+      "gate": "other:SOLANA_WITHDRAW_ENABLED",
+      "owner": "env:SOLANA_WITHDRAW_ENABLED",
+      "side_effects": [
+        "onchain"
+      ]
+    }
+  ],
+  "legacy_gate_calls": [
+    {
+      "key": "analytics/posthog-person-deletion.service.ts#PosthogPersonDeletionService.processDue"
+    },
+    {
+      "key": "common/scheduler-ownership.ts#describeSchedulerOwnership"
+    },
+    {
+      "key": "notification-campaign/notification-campaign.service.ts#NotificationCampaignService.processDueSchedules"
+    },
+    {
+      "key": "point/tasksService.ts#TasksService.handleCron"
+    },
+    {
+      "key": "user/referral-reconcile.service.ts#ReferralReconcileService.mode"
+    },
+    {
+      "key": "withdraw/solana/solana-rail-config.ts#loadSolanaRailConfig"
+    }
+  ],
+  "lifecycle_hooks": [
+    {
+      "key": "admin/notifications/admin-notification.service.ts#AdminNotificationService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "admin/roles/admin-role.service.ts#AdminRoleService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "admin/scope/admin-scope.service.ts#AdminScopeService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "app-chrome/app-chrome.service.ts#AppChromeService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "auth-provider-availability/auth-provider-availability.service.ts#AuthProviderAvailabilityService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "none",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "auth/rate-limit-shared.module.ts#RateLimitSharedModule.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "countries/countries.service.ts#CountriesService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "daily-checkin/daily-checkin.service.ts#DailyCheckinService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "involve/involve-tracking-liveness.service.ts#InvolveTrackingLivenessService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "involve/involve.service.ts#InvolveService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "involve/involve.service.ts#InvolveService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "cache-only",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "offer/landing-rail-market-index.reporter.ts#LandingRailMarketIndexReporter.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "offer/offer.service.ts#OfferService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "offer/specific-page-banner-market-index.reporter.ts#SpecificPageBannerMarketIndexReporter.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "ops-alert/scheduler-heartbeat.writer.ts#SchedulerHeartbeatWriter.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "point/quest-media-cleanup.service.ts#QuestMediaCleanupService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "point/quest-media-write.service.ts#QuestMediaWriteService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "point/referral-programme.service.ts#ReferralProgrammeService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "product-access/product-access.service.ts#ProductAccessService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "quest-provisional-score/quest-provisional-score.startup.ts#QuestProvisionalScoreStartupGuard.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "none",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "spend/spend-import.service.ts#SpendImportService.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "withdraw/payout-shadow-histogram.module.ts#PayoutShadowHistogramModule.onModuleInit",
+      "hook": "onModuleInit",
+      "classification": "index-ddl",
+      "side_effects": [
+        "none"
+      ]
+    },
+    {
+      "key": "withdraw/solana/solana-rail-status.service.ts#SolanaRailStatusService.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "onchain"
+      ]
+    },
+    {
+      "key": "withdraw/stablecoin-withdraw-fee.seed.ts#StablecoinWithdrawFeeSeed.onApplicationBootstrap",
+      "hook": "onApplicationBootstrap",
+      "classification": "data-write",
+      "side_effects": [
+        "none"
+      ]
+    }
+  ],
+  "get_writers": [
+    {
+      "key": "GET /accesstrade/postback",
+      "method": "GET",
+      "path": "/accesstrade/postback",
+      "handler": "AccesstradeController#handleGetPostback",
+      "maintenance": "exempt"
+    },
+    {
+      "key": "GET /ads/rewarded/ssv",
+      "method": "GET",
+      "path": "/ads/rewarded/ssv",
+      "handler": "RewardedAdsController#ssvGet",
+      "maintenance": "exempt"
+    },
+    {
+      "key": "GET /involve",
+      "method": "GET",
+      "path": "/involve",
+      "handler": "InvolveController#findAll",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /involve/postback",
+      "method": "GET",
+      "path": "/involve/postback",
+      "handler": "InvolveController#handlePostback",
+      "maintenance": "exempt"
+    },
+    {
+      "key": "GET /optimise/postback",
+      "method": "GET",
+      "path": "/optimise/postback",
+      "handler": "OptimiseController#handleGetPostback",
+      "maintenance": "exempt"
+    },
+    {
+      "key": "GET /point/save-points",
+      "method": "GET",
+      "path": "/point/save-points",
+      "handler": "PointController#savePoint",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/get-spacial-point-next-round/{id}",
+      "method": "GET",
+      "path": "/tasks/get-spacial-point-next-round/{id}",
+      "handler": "TasksController#getSpacialPointNextRound",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/reconcile-conversions/{id}",
+      "method": "GET",
+      "path": "/tasks/reconcile-conversions/{id}",
+      "handler": "TasksController#reconcileConversions",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/update-conversions-paid-to-approved/{id}",
+      "method": "GET",
+      "path": "/tasks/update-conversions-paid-to-approved/{id}",
+      "handler": "TasksController#changeConversionPaid",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/update-conversions-reward/{id}",
+      "method": "GET",
+      "path": "/tasks/update-conversions-reward/{id}",
+      "handler": "TasksController#addConversionReward",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/update-conversions/{id}",
+      "method": "GET",
+      "path": "/tasks/update-conversions/{id}",
+      "handler": "TasksController#updateConversions",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/update-offers/{id}",
+      "method": "GET",
+      "path": "/tasks/update-offers/{id}",
+      "handler": "TasksController#updateOffers",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/update-points/{id}",
+      "method": "GET",
+      "path": "/tasks/update-points/{id}",
+      "handler": "TasksController#updatePoints",
+      "maintenance": "refuse"
+    },
+    {
+      "key": "GET /tasks/update-status-conversions-is-pending/{id}",
+      "method": "GET",
+      "path": "/tasks/update-status-conversions-is-pending/{id}",
+      "handler": "TasksController#updateStatusConversionIsPending",
+      "maintenance": "refuse"
+    }
+  ],
+  "r2_delete_jobs": [
+    "pdpa/pdpa-export-retention.cron.ts#PdpaExportRetentionCron.run",
+    "point/quest-media-cleanup.service.ts#QuestMediaCleanupService.retryPending",
+    "point/quest-media-write.service.ts#QuestMediaWriteService.recoverCommittedReplacementCleanup",
+    "point/quest-media-write.service.ts#QuestMediaWriteService.recoverExpiredCommands",
+    "policy/policy-aggregate.service.ts#PolicyAggregateService.retryPendingCleanupOnSchedule",
+    "policy/policy-media-cleanup.service.ts#PolicyMediaCleanupService.retryPendingLegacyReplacementsOnSchedule",
+    "policy/policy-media-write.service.ts#PolicyMediaWriteService.recoverExpiredCommandsOnSchedule",
+    "user/user.service.ts#UserService.purgeDueAccountDeletionsCron"
+  ],
+  "side_effect_jobs": [
+    {
+      "key": "affiliate/multi-link-rate-refresh.cron.ts#MultiLinkRateRefreshCron.run",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "analytics/analytics-outbox-consumer.service.ts#AnalyticsOutboxConsumerService.scheduledDrain",
+      "side_effects": [
+        "analytics"
+      ]
+    },
+    {
+      "key": "analytics/person-profile-sync.service.ts#PersonProfileSyncService.nightlyPersonProfileSync",
+      "side_effects": [
+        "analytics"
+      ]
+    },
+    {
+      "key": "analytics/posthog-person-deletion.service.ts#PosthogPersonDeletionService.scheduledProcessDue",
+      "side_effects": [
+        "analytics"
+      ]
+    },
+    {
+      "key": "channel-usage/channel-usage-snapshot.cron.ts#ChannelUsageSnapshotCron.run",
+      "side_effects": [
+        "line"
+      ]
+    },
+    {
+      "key": "customer-billing/gogopass-reconciliation.service.ts#GoGoPassReconciliationService.reconcileOnSchedule",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "customer-billing/revenuecat-entitlement-refresh.service.ts#RevenueCatEntitlementRefreshService.refreshOnSchedule",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "involve-xtra/commissions-xtra.scheduler.ts#CommissionsXtraScheduler.dailyCampaigns",
+      "side_effects": [
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "involve-xtra/commissions-xtra.scheduler.ts#CommissionsXtraScheduler.nightlyShopeeXtra",
+      "side_effects": [
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "involve/involve-token-prewarm.cron.ts#InvolveTokenPrewarmCron.run",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "involve/involve-tracking-liveness.cron.ts#InvolveTrackingLivenessCron.drainTrackingLivenessRuns",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "involve/involve.service.ts#InvolveService.onModuleInit",
+      "side_effects": [
+        "partner_api"
+      ]
+    },
+    {
+      "key": "notification-campaign/campaign-outbox-consumer.service.ts#CampaignOutboxConsumerService.scheduledDrain",
+      "side_effects": [
+        "push",
+        "email"
+      ]
+    },
+    {
+      "key": "notification/expo-receipt-reconciler.service.ts#ExpoReceiptReconcilerService.scheduledReconcile",
+      "side_effects": [
+        "push"
+      ]
+    },
+    {
+      "key": "notification/gogopass-trial-reminder.service.ts#GoGoPassTrialReminderService.remindOnSchedule",
+      "side_effects": [
+        "push"
+      ]
+    },
+    {
+      "key": "notification/push-outbox-consumer.service.ts#PushOutboxConsumerService.scheduledDrain",
+      "side_effects": [
+        "push"
+      ]
+    },
+    {
+      "key": "offer/tasksService.ts#TasksService.handleCron",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "ops-alert/on-hold-conversion-digest.cron.ts#OnHoldConversionDigestCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/ops-daily-report.cron.ts#OpsDailyReportCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/scheduler-healthy-digest.cron.ts#SchedulerHealthyDigestCron.run",
+      "side_effects": [
+        "email",
+        "partner_api"
+      ]
+    },
+    {
+      "key": "ops-alert/scheduler-heartbeat-watchdog.cron.ts#SchedulerHeartbeatWatchdogCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/stuck-mint-reservation.cron.ts#StuckMintReservationCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/untagged-orders-weekly.cron.ts#UntaggedOrdersWeeklyCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "ops-alert/withdraw-sla-reminder.cron.ts#WithdrawSlaReminderCron.run",
+      "side_effects": [
+        "email"
+      ]
+    },
+    {
+      "key": "point/tasksService.ts#TasksService.scheduledHandleCron",
+      "side_effects": [
+        "push",
+        "email",
+        "analytics"
+      ]
+    },
+    {
+      "key": "quest-task-engine/quest-outbox-consumer.service.ts#QuestOutboxConsumerService.scheduledDrain",
+      "side_effects": [
+        "push",
+        "email",
+        "analytics"
+      ]
+    },
+    {
+      "key": "spend/spend-import.service.ts#SpendImportService.drainTick",
+      "side_effects": [
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "user/user.service.ts#UserService.purgeDueAccountDeletionsCron",
+      "side_effects": [
+        "email",
+        "partner_api",
+        "r2_delete"
+      ]
+    },
+    {
+      "key": "withdraw/solana/solana-rail-status.service.ts#SolanaRailStatusService.onApplicationBootstrap",
+      "side_effects": [
+        "onchain"
+      ]
+    },
+    {
+      "key": "withdraw/solana/solana-rail-status.service.ts#SolanaRailStatusService.onApplicationBootstrap@setInterval",
+      "side_effects": [
+        "onchain"
+      ]
+    },
+    {
+      "key": "withdraw/tasksService.ts#TasksService.handleCron",
+      "side_effects": [
+        "email",
+        "partner_api",
+        "analytics"
+      ]
+    },
+    {
+      "key": "withdraw/tasksService.ts#TasksService.handleHistoricalReconciliation",
+      "side_effects": [
+        "email",
+        "partner_api",
+        "analytics"
+      ]
+    }
+  ],
+  "r2_reference_reviews": [
+    {
+      "file": "offer/offer.service.ts",
+      "reason": "the boot hook drops a legacy index; the media deletes are route-driven"
+    }
+  ],
+  "telegram_poller": {
+    "file": "app.module.ts",
+    "gate": "isTelegramPollerEnabled",
+    "switch": "TELEGRAM_POLLER_ENABLED",
+    "boot_line_key": "telegram"
+  },
+  "t_minus_15_settings": {
+    "env": {
+      "REWARDED_ADS_PERMIT_ISSUANCE_PAUSED": "1"
+    },
+    "services": [
+      {
+        "service": "gogocash-api",
+        "apply_env": true,
+        "stopped": false
+      }
+    ]
+  },
+  "t0_settings": {
+    "env": {
+      "CRON_ENABLED": "false",
+      "QUEST_TASK_V2_ENABLED": "false",
+      "QUEST_PROVISIONAL_SCORE_MODE": "off",
+      "SCHEDULER_WATCHDOG_ENABLED": "false",
+      "WITHDRAWALS_ENABLED": "false",
+      "TELEGRAM_POLLER_ENABLED": "false",
+      "QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED": "false",
+      "PERSON_PROFILE_SYNC_ENABLED": "false",
+      "TRACKING_LIVENESS_PROBES_ENABLED": "false",
+      "SOLANA_WITHDRAW_ENABLED": "false"
+    },
+    "services": [
+      {
+        "service": "gogocash-api",
+        "apply_env": true,
+        "stopped": false
+      },
+      {
+        "service": "gogocash-worker",
+        "apply_env": true,
+        "stopped": true
+      }
+    ],
+    "boot_line_all_off": [
+      "legacy_crons",
+      "quest_v2",
+      "quest_provisional",
+      "quest_provisional_consumer",
+      "telegram",
+      "withdrawals",
+      "withdrawal_requests",
+      "withdrawal_settlements",
+      "person_profile_sync",
+      "revenuecat_refresh",
+      "tracking_liveness_probes",
+      "referral_reconcile",
+      "purchase_payout_repair",
+      "solana_sender",
+      "watchdog"
+    ],
+    "money_switches_outside_all_off": [
+      "referral_bonus",
+      "referral_view_tracking"
+    ]
+  }
+}

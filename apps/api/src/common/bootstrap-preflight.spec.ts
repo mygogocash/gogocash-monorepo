@@ -85,6 +85,7 @@ describe('runHttpBootstrapPreflight', () => {
     'PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON',
     'PLAY_INTEGRITY_GCP_PROJECT_ID',
     'PLAY_INTEGRITY_BLOCK_SIGNALS',
+    'REWARDED_ADS_PERMIT_ISSUANCE_PAUSED',
   ] as const;
   const saved: Record<string, string | undefined> = {};
   let logSpy: jest.SpyInstance;
@@ -169,6 +170,20 @@ describe('runHttpBootstrapPreflight', () => {
     }
   });
 
+  it('states whether rewarded-ad permit issuance is paused (#3011)', () => {
+    runHttpBootstrapPreflight();
+    expect(lines(logSpy)).toContain(
+      'rewarded-ads permit-issuance=open config=unset',
+    );
+
+    logSpy.mockClear();
+    process.env.REWARDED_ADS_PERMIT_ISSUANCE_PAUSED = '1';
+    runHttpBootstrapPreflight();
+    expect(lines(logSpy)).toContain(
+      'rewarded-ads permit-issuance=paused config=1',
+    );
+  });
+
   it('runs from the HTTP entry point only, never the worker', () => {
     const read = (file: string) =>
       readFileSync(join(__dirname, '..', file), 'utf8');
@@ -179,7 +194,10 @@ describe('runHttpBootstrapPreflight', () => {
   it('is not part of the shared preflight the worker runs', () => {
     runBootstrapPreflight();
     expect(
-      lines(logSpy).filter((line) => line.startsWith('play-integrity')),
+      lines(logSpy).filter(
+        (line) =>
+          line.startsWith('play-integrity') || line.startsWith('rewarded-ads'),
+      ),
     ).toEqual([]);
   });
 });

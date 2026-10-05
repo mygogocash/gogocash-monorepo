@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 import {
   adjudicateMyCashback,
   formatAmounts,
@@ -28,8 +29,12 @@ function yesNo(value: boolean) {
  * (it refuses when settled withdrawals name someone else) and logs the choice.
  */
 export default function ContestedMyCashbackPanel() {
-  const { can, isHq } = usePermissions();
-  const allowed = isHq && can("withdraw:approve");
+  const { apiRole, can, isHq } = usePermissions();
+  // Mirrors the API: `@Roles('approver')` + `withdraw:approve`, rank first
+  // (Super Admin and Admin no longer list the permission, #3113).
+  const allowed =
+    isHq &&
+    meetsApiRoleFloor(apiRole, "approver", () => can("withdraw:approve"));
   const accountsQuery = useQuery<{
     rows: StrandedAccount[];
     total: number;

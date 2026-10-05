@@ -49,7 +49,12 @@ export type ShopLinksResponse = {
 
 export type ShopLinkProgrammeOption = ShopLinkProgramme & {
   state:
-    "live" | "inactive" | "hidden_by_partner" | "pending_review" | "rejected";
+    | "live"
+    | "inactive"
+    | "hidden_by_partner"
+    | "pending_review"
+    | "rejected"
+    | "cashback_not_allowed";
 };
 
 export type ShopLinkInput = {

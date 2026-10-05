@@ -6,6 +6,7 @@ import {
 } from "../account/missingOrderResource";
 import * as missingOrderResource from "../account/missingOrderResource";
 import { ApiError, createMobileApiClient } from "../api/client";
+import { translateCopy } from "../i18n/messages";
 
 vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: vi.fn(),
@@ -241,5 +242,92 @@ describe("canonical missing-order resource contract", () => {
     expect(missingOrderResource.formatMissingOrderApiError(caught)).toBe(
       "HTTP 422: Evidence reference is required",
     );
+  });
+});
+
+/**
+ * #3094 — repeat claims. The API answers 409 MISSING_ORDER_ALREADY_TRACKED
+ * (with a closed-set tracked_status) or MISSING_ORDER_ALREADY_CLAIMED instead
+ * of filing a claim the partner rejects as a duplicate. The member sees the
+ * tracked status in plain words, in their language, and no retry: filing the
+ * same order again cannot succeed.
+ */
+describe("repeat missing-order claims (#3094)", () => {
+  function tracked(trackedStatus?: string) {
+    return new ApiError(
+      "We already tracked this order.",
+      409,
+      "MISSING_ORDER_ALREADY_TRACKED",
+      undefined,
+      undefined,
+      trackedStatus === undefined
+        ? undefined
+        : { details: { tracked_status: trackedStatus } },
+    );
+  }
+
+  it.each([
+    ["approved", "We already tracked this order. Its cashback is in your Wallet."],
+    [
+      "pending",
+      "We already tracked this order. It is waiting for the shop's confirmation.",
+    ],
+    [
+      "rejected",
+      "We already tracked this order, but the shop did not approve it, so a claim cannot change it.",
+    ],
+  ])("ALREADY_TRACKED %s > status-specific copy, no HTTP prefix", (status, copy) => {
+    expect(missingOrderResource.formatMissingOrderApiError(tracked(status))).toBe(
+      copy,
+    );
+  });
+
+  it("ALREADY_TRACKED without a readable status > a status-free line", () => {
+    expect(missingOrderResource.formatMissingOrderApiError(tracked())).toBe(
+      "We already tracked this order. You can follow it in your Wallet.",
+    );
+    expect(
+      missingOrderResource.formatMissingOrderApiError(tracked("paid")),
+    ).toBe("We already tracked this order. You can follow it in your Wallet.");
+  });
+
+  it("ALREADY_CLAIMED > tells the member they already filed it", () => {
+    expect(
+      missingOrderResource.formatMissingOrderApiError(
+        new ApiError("dup", 409, "MISSING_ORDER_ALREADY_CLAIMED"),
+      ),
+    ).toBe("You already filed a claim for this order.");
+  });
+
+  it("only the two repeat codes count as a repeat claim (no retry offered)", () => {
+    expect(missingOrderResource.isMissingOrderRepeatClaimError(tracked("approved"))).toBe(true);
+    expect(
+      missingOrderResource.isMissingOrderRepeatClaimError(
+        new ApiError("dup", 409, "MISSING_ORDER_ALREADY_CLAIMED"),
+      ),
+    ).toBe(true);
+    expect(
+      missingOrderResource.isMissingOrderRepeatClaimError(
+        new ApiError("Session changed", 409, "SESSION_CHANGED"),
+      ),
+    ).toBe(false);
+    expect(
+      missingOrderResource.isMissingOrderRepeatClaimError(new Error("boom")),
+    ).toBe(false);
+  });
+
+  it.each([
+    "We already tracked this order. Its cashback is in your Wallet.",
+    "We already tracked this order. It is waiting for the shop's confirmation.",
+    "We already tracked this order, but the shop did not approve it, so a claim cannot change it.",
+    "We already tracked this order. You can follow it in your Wallet.",
+    "You already filed a claim for this order.",
+  ])("ships Thai and Vietnamese for %p", (english) => {
+    const th = translateCopy(english, "th");
+    const vi = translateCopy(english, "vi");
+    expect(th).not.toBe(english);
+    expect(vi).not.toBe(english);
+    expect(th).toMatch(/[฀-๿]/);
+    expect(vi).toMatch(/[ăâđêôơưàảãáạ]/i);
   });
 });

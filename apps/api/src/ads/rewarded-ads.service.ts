@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -10,8 +11,13 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model, Types, isValidObjectId } from 'mongoose';
-import type { DailyCheckinErrorCode } from '@gogocash/contracts';
+import {
+  MAINTENANCE_ERROR_CODE,
+  MAINTENANCE_HTTP_STATUS,
+  type DailyCheckinErrorCode,
+} from '@gogocash/contracts';
 
+import { readMaintenanceMode } from 'src/common/maintenance-mode';
 import { isDailyCheckinEnabled } from 'src/daily-checkin/daily-checkin-enabled';
 import { DailyCheckinService } from 'src/daily-checkin/daily-checkin.service';
 import { PointService } from 'src/point/point.service';
@@ -25,6 +31,7 @@ import {
   AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
   DAILY_CHECKIN_BOOST_ACTION,
   adRewardIdempotencyKey,
+  isRewardedAdsPermitIssuancePaused,
   isValidBoostSnapshot,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
@@ -78,6 +85,25 @@ const LEGACY_PLACEMENT_FILTER: { $ne: RewardedAdPlacementId } = {
   $ne: AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
 };
 
+/**
+ * Permit issuance paused for the cutover (#3011): the adopted maintenance
+ * refusal (docs/migration/maintenance-contract.md), 503 with code MAINTENANCE
+ * and the maintenance window's `retry_after_seconds`, with the maintenance
+ * guard's sentence. The controller sends the matching Retry-After header.
+ */
+function permitIssuancePaused(): HttpException {
+  const { retryAfterSeconds } = readMaintenanceMode();
+  return new HttpException(
+    {
+      code: MAINTENANCE_ERROR_CODE,
+      message:
+        'GoGoCash is having a short maintenance break. Please try again in a few minutes.',
+      retry_after_seconds: retryAfterSeconds,
+    },
+    MAINTENANCE_HTTP_STATUS,
+  );
+}
+
 function isDuplicateKeyError(error: unknown): boolean {
   return (error as { code?: number })?.code === 11000;
 }
@@ -99,6 +125,10 @@ function isDuplicateKeyError(error: unknown): boolean {
  * permit at a time across placements (a unique index); a request for the
  * other placement while one is outstanding is refused with 409 rather than
  * handed the wrong permit.
+ *
+ * While REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1 (the cutover's T-15 gate,
+ * #3011), `issuePermit` refuses both placements with MAINTENANCE and
+ * `handleSsv` keeps redeeming the permits already issued.
  */
 @Injectable()
 export class RewardedAdsService {
@@ -117,6 +147,9 @@ export class RewardedAdsService {
     placementId: string,
     now: Date = new Date(),
   ): Promise<RewardedAdPermitResult> {
+    // Before any read or write: a paused gate hands out no permit, not even
+    // an outstanding one. SSV redemption (handleSsv) is not gated.
+    if (isRewardedAdsPermitIssuancePaused()) throw permitIssuancePaused();
     const userObjectId = this.requireUserObjectId(userId);
     if (placementId === AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST) {
       return this.issueBoostPermit(userId, userObjectId, now);

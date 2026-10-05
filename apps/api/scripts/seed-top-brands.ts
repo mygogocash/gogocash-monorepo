@@ -8,6 +8,7 @@ import {
 } from '../src/offer/schemas/top-brand-config.schema';
 import { normalizeCustomerCashbackLabel } from '../src/common/normalize-customer-cashback-label';
 import { assertLocalMongoUri } from './seed-local-admin';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -79,7 +80,7 @@ export async function seedTopBrands(
   options: SeedTopBrandsOptions,
 ): Promise<{ brands: { offerId: string; cashback: string; brand: string }[] }> {
   assertLocalMongoUri(mongoUri, options.force);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, scriptMongoAppNameOption('seed-top-brands'));
 
   const OfferModel = (mongoose.models[Offer.name] ||
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;

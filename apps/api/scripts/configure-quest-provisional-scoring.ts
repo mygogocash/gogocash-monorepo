@@ -35,6 +35,7 @@ import {
   graceOutlastsPayout,
 } from '../src/point/quest-provisional-window';
 import { questPayoutDueAt } from '../src/point/quest-payout-schedule';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const TAG = '[configure-quest-provisional-scoring]';
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
@@ -73,7 +74,10 @@ async function main(): Promise<void> {
   }
 
   console.log(`${TAG} connecting (${apply ? 'APPLY' : 'DRY RUN'})…`);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('configure-quest-provisional-scoring'),
+  );
   const QuestModel = (mongoose.models[Quest.name] ??
     mongoose.model(Quest.name, QuestSchema)) as Model<Quest>;
 

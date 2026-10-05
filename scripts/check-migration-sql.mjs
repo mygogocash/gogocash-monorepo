@@ -37,6 +37,8 @@ const MIGRATION_CODE_DIRS = [
   "packages/db/",
   "packages/data-model/",
   "apps/sync-bridge/",
+  "apps/migration-compare/",
+  "apps/migration-loader/",
   "scripts/migration/",
 ];
 

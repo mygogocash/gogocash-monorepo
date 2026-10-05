@@ -78,6 +78,29 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
+import {
+  SolanaAllowlistEntry,
+  SolanaAllowlistEntrySchema,
+} from './solana/schemas/solana-allowlist.schema';
+import {
+  SolanaAtaSponsorship,
+  SolanaAtaSponsorshipSchema,
+} from './solana/schemas/solana-ata-sponsorship.schema';
+import {
+  SolanaWalletBinding,
+  SolanaWalletBindingSchema,
+} from './solana/schemas/solana-wallet-binding.schema';
+import {
+  SolanaWithdrawChallenge,
+  SolanaWithdrawChallengeSchema,
+} from './solana/schemas/solana-withdraw-challenge.schema';
+import { SolanaRailModule } from './solana/solana-rail.module';
+import { SolanaAdminController } from './solana/solana-admin.controller';
+import {
+  SOLANA_ADMIN_RAIL_CONTEXT,
+  readSolanaAdminRailContext,
+} from './solana/solana-admin-rail-context';
+import { SolanaAllowlistService } from './solana/solana-allowlist.service';
 
 @Module({
   imports: [
@@ -101,6 +124,9 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     // challenge store, decoder and recorder resolve from (no cycle: that
     // module imports nothing from here).
     PlayIntegrityModule,
+    // Solana USDC rail config, brakes and halt latch (#2985). Off by default:
+    // with no SOLANA_* env it only logs its boot line, in web and worker.
+    SolanaRailModule,
     EmailModule,
     NotificationModule,
     OpsAlertModule,
@@ -134,9 +160,21 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
         schema: GoGoPassBenefitRedemptionSchema,
       },
       { name: Membership.name, schema: MembershipSchema },
+      // #2986 — the Solana rail's collections. Registered so autoIndex builds
+      // their unique indexes before any rail code exists; nothing reads or
+      // writes them while the rail is off.
+      {
+        name: SolanaWithdrawChallenge.name,
+        schema: SolanaWithdrawChallengeSchema,
+      },
+      { name: SolanaWalletBinding.name, schema: SolanaWalletBindingSchema },
+      { name: SolanaAtaSponsorship.name, schema: SolanaAtaSponsorshipSchema },
+      { name: SolanaAllowlistEntry.name, schema: SolanaAllowlistEntrySchema },
     ]),
   ],
-  controllers: [WithdrawController],
+  // #3123 — the Solana admin controller: the audited superadmin allowlist
+  // routes (contract v0 §7.3), reachable while the rail is off.
+  controllers: [WithdrawController, SolanaAdminController],
   providers: [
     WithdrawService,
     WithdrawTelemetryService,
@@ -148,6 +186,12 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     JobService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
+    SolanaAllowlistService,
+    // Read per call: the cluster decides the allowlist mode (§7.6).
+    {
+      provide: SOLANA_ADMIN_RAIL_CONTEXT,
+      useValue: readSolanaAdminRailContext,
+    },
   ],
   exports: [WithdrawService],
 })

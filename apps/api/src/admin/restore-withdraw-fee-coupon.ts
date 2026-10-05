@@ -29,9 +29,11 @@ const ALLOWED_WITHDRAW_STATUS_TRANSITIONS: Record<
   // forbidden until the snapshot is corrected — that is the whole point.
   awaiting_payout_details: ['awaiting_payout_details', 'pending', 'rejected'],
   // In the bank-transfer workflow "approved" means the payout was confirmed.
-  // Releasing its reservation requires a separate compensating workflow, not
-  // a direct status flip that would make already-paid funds withdrawable again.
-  approved: ['approved'],
+  // Its reservation is released only by `returned` (#3113): the bank sent the
+  // transfer back, so the money never reached the member. That move needs a
+  // reason and evidence (enforced in AdminService). A plain reject is still
+  // refused: it would make already-paid funds withdrawable again.
+  approved: ['approved', 'returned'],
   paid: ['paid'],
   // Legacy spelling of a settled payout. The ONLY move offered is normalising
   // it onto the canonical settled value, so support can bring the row into the
@@ -52,9 +54,11 @@ const ALLOWED_WITHDRAW_STATUS_TRANSITIONS: Record<
   // bad trade; if these rows need normalising in bulk, that is a backfill.
   completed: ['approved'],
   rejected: ['rejected'],
+  // Terminal, like rejected: the money is already back in Available.
+  returned: ['returned'],
 };
 
-/** Paid and rejected withdrawals are terminal money states. */
+/** Paid, rejected and returned withdrawals are terminal money states. */
 export function isAllowedWithdrawStatusTransition(
   previousStatus: string,
   nextStatus: WithdrawAdminStatus,
@@ -68,7 +72,10 @@ export function isAllowedWithdrawStatusTransition(
   ].includes(nextStatus);
 }
 
-/** Decide whether a rejection should reverse a fee-coupon redemption. */
+/**
+ * Decide whether a rejection, or a returned transfer (#3113, restored the same
+ * way as a reject), should reverse a fee-coupon redemption.
+ */
 export function shouldRestoreWithdrawFeeCoupon(input: {
   previousStatus: string | undefined | null;
   nextStatus: string;
@@ -80,10 +87,10 @@ export function shouldRestoreWithdrawFeeCoupon(input: {
   const next = String(input.nextStatus ?? '')
     .trim()
     .toLowerCase();
-  if (next !== 'rejected') {
+  if (next !== 'rejected' && next !== 'returned') {
     return false;
   }
-  if (prev === 'rejected') {
+  if (prev === 'rejected' || prev === 'returned') {
     return false;
   }
   return Boolean(input.couponId);

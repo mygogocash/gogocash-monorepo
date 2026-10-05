@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
 import Button from "@/components/ui/button/Button";
+import { CashbackAllowedChoice } from "@/components/offer/CashbackAllowedChoice";
 import { usePermissions } from "@/hooks/usePermissions";
 import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -16,6 +18,11 @@ import {
 } from "@/lib/api/featureStatusApi";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import {
+  CASHBACK_ALLOWED_ATTACH_REASON,
+  CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
+  cashbackAllowedAnswer,
+} from "@/lib/cashbackAllowed";
 
 const COUNTRIES = [
   "Thailand",
@@ -85,6 +92,12 @@ export default function BrandFirstCreateForm() {
   const [trackingLink, setTrackingLink] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [priority, setPriority] = useState("100");
+  // #3112: the admin's "Partner allows cashback" pick, kept per campaign so a
+  // pick never carries over to another campaign.
+  const [cashbackPick, setCashbackPick] = useState<{
+    id: string;
+    value: boolean;
+  } | null>(null);
 
   const candidates = useQuery({
     queryKey: ["brand", "integration-candidates", partner],
@@ -92,6 +105,20 @@ export default function BrandFirstCreateForm() {
     enabled: integrationMode === "managed" && canManageAffiliateRoutes,
     staleTime: 30_000,
   });
+  // #3112: attaching puts the campaign live, so the API needs "Partner allows
+  // cashback" answered. A stored answer is shown read only (the attach can
+  // save one only while none is stored); otherwise the admin answers here.
+  const selectedCandidate = candidateId
+    ? (candidates.data ?? []).find((row) => row._id === candidateId)
+    : undefined;
+  const storedCashbackAllowed = cashbackAllowedAnswer(
+    selectedCandidate?.cashback_allowed,
+  );
+  const cashbackAllowed =
+    storedCashbackAllowed ??
+    (cashbackPick && cashbackPick.id === candidateId
+      ? cashbackPick.value
+      : null);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -118,6 +145,12 @@ export default function BrandFirstCreateForm() {
     }
     if (integrationMode === "managed" && !candidateId) {
       toast.error("Select one discovered partner campaign.");
+      return;
+    }
+    // Refuse before the Brand is created, so a missing answer never leaves a
+    // Brand without its campaign.
+    if (integrationMode === "managed" && cashbackAllowed === null) {
+      toast.error(CASHBACK_ALLOWED_ATTACH_REASON);
       return;
     }
     const parsedPriority = Number(priority);
@@ -155,7 +188,12 @@ export default function BrandFirstCreateForm() {
                   affiliate_network_id:
                     partner === "involve" ? "involve_asia" : partner,
                 }
-              : { integration_id: candidateId }),
+              : {
+                  integration_id: candidateId,
+                  ...(storedCashbackAllowed === null && cashbackAllowed !== null
+                    ? { cashback_allowed: cashbackAllowed }
+                    : {}),
+                }),
             countries: [selectedCountry],
             priority: parsedPriority,
             route_enabled: true,
@@ -172,11 +210,15 @@ export default function BrandFirstCreateForm() {
       void queryClient.invalidateQueries({
         queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
       });
-      toast.success(
-        integrationMode === "none"
-          ? `Brand "${name}" created.`
-          : `Brand "${name}" and its affiliate integration are ready.`,
-      );
+      // A pasted URL saves a `source: 'manual'` row, which the API 404s and
+      // never mints (#2156). This toast and the paste-URL note must not call
+      // it ready (#2885).
+      const savedMessage = {
+        none: `Brand "${name}" created.`,
+        manual: `Brand "${name}" saved with a pasted tracking URL. Customers cannot shop it until a partner campaign is attached.`,
+        managed: `Brand "${name}" and its affiliate integration are ready.`,
+      }[integrationMode];
+      toast.success(savedMessage);
       router.push("/brands");
     } catch (error) {
       toast.error(getApiErrorMessage(error, "Could not create Brand."));
@@ -447,6 +489,48 @@ export default function BrandFirstCreateForm() {
                   ) : null}
                 </label>
               )}
+
+              {integrationMode === "managed" && candidateId ? (
+                <div>
+                  <CashbackAllowedChoice
+                    name="create-brand-cashback-allowed"
+                    value={cashbackAllowed}
+                    onChange={
+                      storedCashbackAllowed === null
+                        ? (value) => setCashbackPick({ id: candidateId, value })
+                        : undefined
+                    }
+                  />
+                  {storedCashbackAllowed !== null ? (
+                    <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+                      {CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE}
+                    </p>
+                  ) : cashbackAllowed === null ? (
+                    <p className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600">
+                      {CASHBACK_ALLOWED_ATTACH_REASON}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {integrationMode === "manual" ? (
+                <p
+                  role="note"
+                  className="text-head-sm rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600"
+                >
+                  <strong className="font-semibold">
+                    Customers cannot shop or earn cashback here.
+                  </strong>{" "}
+                  A pasted link has no partner tracking, so the app keeps this
+                  shop page unavailable. To launch an Involve-approved brand,
+                  choose Attach discovered campaign, or use New Brand → Import
+                  one brand from Involve on the{" "}
+                  <Link href="/brands" className="underline underline-offset-2">
+                    Brands list
+                  </Link>
+                  .
+                </p>
+              ) : null}
 
               <label className="block max-w-xs text-sm font-medium text-gray-700 dark:text-gray-300">
                 Country route priority

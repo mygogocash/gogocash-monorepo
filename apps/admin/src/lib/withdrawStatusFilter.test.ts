@@ -20,6 +20,8 @@ describe("parseWithdrawStatusFilter", () => {
     expect(parseWithdrawStatusFilter("awaiting_payout_details")).toBe(
       "awaiting_payout_details",
     );
+    // #3113: a confirmed transfer the bank sent back.
+    expect(parseWithdrawStatusFilter(" Returned ")).toBe("returned");
   });
 
   it("rejects unknown or empty values", () => {
@@ -77,6 +79,10 @@ describe("WITHDRAW_STATUS_FILTER_OPTIONS", () => {
       "approved",
       "paid",
       "rejected",
+      "returned",
     ]);
+    expect(
+      WITHDRAW_STATUS_FILTER_OPTIONS.find((o) => o.value === "returned")?.label,
+    ).toBe("Returned");
   });
 });

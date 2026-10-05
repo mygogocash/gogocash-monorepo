@@ -5,6 +5,10 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import {
+  TrackingTap,
+  TrackingTapSchema,
+} from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { JwtService } from '@nestjs/jwt';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { TasksService } from './tasksService';
@@ -130,6 +134,9 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
       // Read-only, for the home feed's deal pool (same model InvolveXtraModule
       // registers; one connection model, two module-scoped providers).
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
+      // Read-only, for the programme delete guard (#3112): a programme with
+      // Shop now taps is switched off, not deleted. TrackingTapModule owns it.
+      { name: TrackingTap.name, schema: TrackingTapSchema },
     ]),
   ],
   // HomeFeedController MUST precede OfferController: both use the `offer`

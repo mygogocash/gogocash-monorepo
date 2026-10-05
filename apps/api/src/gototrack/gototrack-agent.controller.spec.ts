@@ -102,3 +102,23 @@ describe('GototrackAgentController > activate-cashback route guards', () => {
     ]);
   });
 });
+
+describe('GototrackAgentController > activate-cashback client build (#3096)', () => {
+  it('passes the caller build header through to the activation tap', async () => {
+    const agentService = {
+      activateCashback: jest.fn().mockResolvedValue({ ok: true }),
+    };
+    const controller = new GototrackAgentController(agentService as never);
+    const body = { merchantId: 'merchant-shopee' } as never;
+
+    await controller.activateCashback(body, {
+      user: { sub: 'user-1' },
+      headers: { 'x-gogocash-client': 'android/1.0.10' },
+    } as never);
+
+    expect(agentService.activateCashback).toHaveBeenCalledWith('user-1', body, {
+      platform: 'android',
+      version: '1.0.10',
+    });
+  });
+});

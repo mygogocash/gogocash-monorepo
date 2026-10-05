@@ -169,8 +169,13 @@ export function isPublicCouponEligible(
 /**
  * The public shape of a coupon for the shop-page list and the coupon browse.
  *
- * It exposes the voucher `code` when `code_enabled` resolves true, and adds
- * `destination_url` when a populated `offer_id` carries a safe `tracking_link`.
+ * It exposes the voucher `code` when `code_enabled` resolves true, and
+ * `link_available` (#3130): true only when a populated `offer_id` carries a
+ * safe `tracking_link`. The app needs that boolean, never the URL, because the
+ * coupon's Use button mints a member-tagged link server-side.
+ *
+ * `destination_url` is still emitted for app bundles that predate
+ * `link_available`; it is removed once that release has shipped.
  * Surfaces that must never carry codes or tracking/destination URLs (Home feed,
  * Flash Sale) must build their own projection instead of calling this.
  */
@@ -205,6 +210,7 @@ export function pickPublicCoupon(coupon: Record<string, any>) {
     coupon.offer_id && typeof coupon.offer_id === 'object'
       ? coupon.offer_id
       : null;
+  result.link_available = false;
   if (populatedOffer) {
     // `logo_circle` is only populated by the cross-brand browse (#2611), where
     // the list has to say whose coupon each row is. Absent fields are skipped
@@ -221,6 +227,7 @@ export function pickPublicCoupon(coupon: Record<string, any>) {
       return offer;
     }, {});
     const destination = safeTrackingUrlOrNull(populatedOffer.tracking_link);
+    result.link_available = Boolean(destination);
     if (destination) result.destination_url = destination;
   }
   result.remaining_quantity = result.unlimited_amount_enabled

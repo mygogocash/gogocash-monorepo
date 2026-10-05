@@ -1,11 +1,18 @@
-# Hermetic single-node replica set for the archive reader's rs0 tier (#3046).
-# Same digest-pinned image as docker-compose.e2e.yml, but its own project, no
-# published port (everything runs through `docker compose exec`, so nothing
-# touches the host's 27017) and a tmpfs data dir that dies with the container.
+# Hermetic single-node replica set for the archive reader's rs0 tier (#3046),
+# used by test/rs0/harness.ts when no other target is configured and the
+# Docker daemon answers. Same digest-pinned image as docker-compose.e2e.yml,
+# but its own project (gogocash-archive-rs0) and a tmpfs data dir that dies
+# with the container. mongod binds every interface inside the container so
+# the published port reaches it, but the port is published on the host's
+# loopback only, at a random port (`docker compose port mongo-rs0 27017`),
+# so nothing touches the host's 27017. The harness initiates rs0 through the
+# driver and runs mongodump with `docker compose exec`.
 services:
   mongo-rs0:
     image: mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
-    command: ["mongod", "--replSet", "rs0", "--bind_ip", "127.0.0.1"]
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1::27017"
     tmpfs:
       - /data/db
     healthcheck:

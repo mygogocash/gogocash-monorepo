@@ -19,6 +19,7 @@ import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import type { ClientSession } from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 export type BrandMigrationStats = {
   offersScanned: number;
@@ -517,7 +518,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
   console.log('[migrate-brands] connecting (DRY RUN)…');
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, scriptMongoAppNameOption('migrate-brands'));
   try {
     const stats = await runBrandMigration(mongoosePort(), { dryRun });
 

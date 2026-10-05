@@ -160,6 +160,68 @@
         "src/**/*.{ts,tsx}"
       ]
     },
+    "apps/ops-run": {
+      "entry": [
+        "bin/ops-run.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
+    "apps/sync-bridge": {
+      "entry": [
+        "bin/export-evidence.ts",
+        "bin/sync-bridge.ts",
+        "test/**/*.test.ts",
+        "test/soak/kill-resume-soak.ts", "test/support/kill-child.ts", "test/support/stage-child.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
+    "packages/gototrack-mcp": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/admin-mcp": {
+      "entry": [
+        "src/worker.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "apps/migration-compare": {
+      "entry": [
+        "bin/migration-compare.ts",
+        "bin/migration-compare-nightly.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
+    },
+    "apps/migration-loader": {
+      "entry": [
+        "bin/migration-loader.ts",
+        "bench/*.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "bin/**/*.ts",
+        "src/**/*.ts",
+        "test/**/*.ts",
+        "bench/**/*.ts"
+      ]
+    },
     "packages/gototrack-mcp": {
       "project": [
         "src/**/*.ts"

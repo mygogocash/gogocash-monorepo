@@ -48,6 +48,7 @@ import {
   evaluatePayoutBankName,
   type PayoutIdentifierResult,
 } from '@gogocash/contracts';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 type StoredPayoutMethod = {
   _id: unknown;
@@ -95,7 +96,10 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('audit-payout-identifier-validation'),
+  );
   try {
     const collection = mongoose.connection.db.collection<StoredPayoutMethod>(
       'withdrawmethods',

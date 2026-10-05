@@ -33,6 +33,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from '../src/support-inbox/schemas/support-thread.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type SupportLastMessageAtBackfillOptions = { apply: boolean };
 
@@ -87,7 +88,10 @@ async function main() {
   log(
     options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-support-thread-last-message-at'),
+  );
 
   const ThreadModel = (mongoose.models[SupportThread.name] ??
     mongoose.model(

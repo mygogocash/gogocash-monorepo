@@ -116,12 +116,51 @@ describe('SponsorGoController guest path', () => {
       res as never,
     );
 
-    expect(go.redirectAuthenticated).toHaveBeenCalledWith('code_ok', 'user-1');
+    expect(go.redirectAuthenticated).toHaveBeenCalledWith(
+      'code_ok',
+      'user-1',
+      undefined,
+    );
     expect(status).toHaveBeenCalledWith(200);
     expect(json).toHaveBeenCalledWith({
       location: 'https://merchant.example/track',
       click_id: 'clk_1',
     });
     expect(res.redirect).not.toHaveBeenCalled();
+  });
+
+  it('authed JSON passes the app build from X-GoGoCash-Client to the tap record (#3096)', async () => {
+    const go = {
+      redirectAuthenticated: jest.fn().mockResolvedValue({
+        location: 'https://merchant.example/track',
+        click_id: 'clk_1',
+      }),
+    };
+    const controller = new SponsorGoController(
+      go as unknown as SponsorGoService,
+    );
+    const json = jest.fn();
+    const res = {
+      redirect: jest.fn(),
+      status: jest.fn().mockReturnValue({ json }),
+      json,
+    };
+
+    await controller.redirect(
+      'code_ok',
+      {
+        user: { sub: 'user-1' },
+        headers: {
+          accept: 'application/json',
+          'x-gogocash-client': 'android/1.0.10',
+        },
+      } as never,
+      res as never,
+    );
+
+    expect(go.redirectAuthenticated).toHaveBeenCalledWith('code_ok', 'user-1', {
+      platform: 'android',
+      version: '1.0.10',
+    });
   });
 });

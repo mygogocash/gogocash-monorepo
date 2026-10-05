@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  cashMemberAmountHint,
+  cashMemberAmountLabel,
   netCommissionFromRaw,
   rawCommissionFromNet,
   finalizeProductTypeRows,
@@ -144,5 +146,22 @@ describe("finalizeProductTypeRows (PR #283 review HIGH-1)", () => {
         20,
       ),
     ).toEqual([]);
+  });
+});
+
+// #3193 — the app shows a cash row's amount to members exactly as saved, with
+// no fee cut, so the field must say it takes the member's amount.
+describe("cash member amount copy (#3193)", () => {
+  it("labels the field as the member amount after the fee", () => {
+    expect(cashMemberAmountLabel(30)).toBe("Member amount (after 30% fee)");
+    expect(cashMemberAmountLabel()).toBe("Member amount (after 30% fee)");
+  });
+
+  it("explains it is shown as typed, with a cut (never rounded) example", () => {
+    expect(cashMemberAmountHint(30)).toBe(
+      "Members see this amount exactly as typed. Enter what the member receives after the 30% fee, cut to 2 decimals (partner USD 9.10 → USD 6.37).",
+    );
+    // 9.10 × 0.75 = 6.825 → cut to 6.82, never rounded up to 6.83.
+    expect(cashMemberAmountHint(25)).toContain("USD 6.82");
   });
 });

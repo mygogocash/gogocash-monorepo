@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 import { migrateReferredByIndex } from '../src/user/referred-by-index.migration';
 import type { ReferredByIndexDatabase } from '../src/user/referred-by-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -40,7 +41,10 @@ async function main() {
     throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-referred-by-index'),
+  );
   await client.connect();
   try {
     const database = client.db();

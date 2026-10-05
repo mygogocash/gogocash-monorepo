@@ -52,6 +52,7 @@ export function useBrandEditor({
     disabled: boolean;
     extra_store: boolean;
     is_platform: boolean;
+    cashback_allowed: boolean | null;
     offer_display_tags: OfferDisplayTags;
     syncLookup: boolean;
   } | null>(null);
@@ -64,6 +65,7 @@ export function useBrandEditor({
       disabled: form.disabled,
       extra_store: form.extra_store,
       is_platform: form.is_platform ?? false,
+      cashback_allowed: form.cashback_allowed ?? null,
       offer_display_tags: { ...form.offer_display_tags },
       syncLookup: syncLookupFromBrandCountry,
     });
@@ -81,6 +83,7 @@ export function useBrandEditor({
         disabled: brandSnapshot.disabled,
         extra_store: brandSnapshot.extra_store,
         is_platform: brandSnapshot.is_platform,
+        cashback_allowed: brandSnapshot.cashback_allowed,
         offer_display_tags: brandSnapshot.offer_display_tags,
       }));
       setSyncLookupFromBrandCountry(brandSnapshot.syncLookup);
@@ -105,6 +108,10 @@ export function useBrandEditor({
       const fd = new FormData();
       fd.append("lookup_value", form.lookup_value ?? "");
       fd.append("disabled", String(form.disabled));
+      // #3112: only a real Yes/No is sent; "not answered" is never saved.
+      if (typeof form.cashback_allowed === "boolean") {
+        fd.append("cashback_allowed", String(form.cashback_allowed));
+      }
       // On a brand's programme page the name, tags, Top Brands and Platform
       // brand are the brand's, set on the brand page: never sent from here.
       if (!inBrand) {
@@ -132,6 +139,7 @@ export function useBrandEditor({
           disabled: form.disabled,
           extra_store: form.extra_store,
           is_platform: form.is_platform ?? false,
+          cashback_allowed: form.cashback_allowed ?? null,
           offer_display_tags: { ...form.offer_display_tags },
         },
       }));
@@ -171,6 +179,7 @@ export function useBrandEditor({
         disabled: form.disabled,
         extra_store: form.extra_store,
         is_platform: form.is_platform ?? false,
+        cashback_allowed: form.cashback_allowed ?? null,
         offer_display_tags: form.offer_display_tags,
         syncLookup: syncLookupFromBrandCountry,
       },

@@ -68,6 +68,87 @@ export interface MissingOrderPartnerTracking {
   tapCount: number;
   /** One entry per programme tapped, oldest latest-tap first. */
   programmeTaps: MissingOrderPartnerTap[];
+  /**
+   * #3096 — Shop Now taps on this shop, inside the same window, whose
+   * tracking link failed. They never count toward `found`, `lastTapAt` or
+   * `tapCount`. Absent when the failed taps are not known: the read failed,
+   * or the count would be a lower bound of zero (see `failedTapCountCapped`).
+   * So absent is "not known", never zero. A failed tap with no resolvable
+   * offer (no offer id on the record, or an offer that is gone) cannot be
+   * tied to this shop and is not counted.
+   */
+  failedTapCount?: number;
+  /**
+   * True when `failedTapCount` is a lower bound, so older failures on this
+   * shop may exist: the member's failed-tap read hit its cap (the newest 200
+   * failed taps on any shop), or the tap log does not reach back to the
+   * window's start (rows expire after 90 days, and none exist from before tap
+   * recording started). Only sent with a count above zero; absent when the
+   * count is exact.
+   */
+  failedTapCountCapped?: boolean;
+  lastFailedTapAt?: string | null;
+  /** Distinct machine codes, newest first, at most 3. Never error text. */
+  failureCodes?: string[];
+}
+
+/**
+ * #3094 — repeat claims. `POST /offer/saveMissingOrder` answers 409 with one
+ * of these codes instead of filing a claim the partner would reject as a
+ * duplicate:
+ * - `MISSING_ORDER_ALREADY_TRACKED`: the member already has this order number
+ *   as one of their own conversions. Carries `tracked_status`, one of
+ *   `MISSING_ORDER_TRACKED_STATUSES`.
+ * - `MISSING_ORDER_ALREADY_CLAIMED`: the member already has an open claim for
+ *   this order number, under any programme of the shop. Code only.
+ * Both lookups read only the claimant's own rows; nothing about another
+ * member is ever part of the answer.
+ */
+export const MISSING_ORDER_ALREADY_TRACKED_CODE =
+  "MISSING_ORDER_ALREADY_TRACKED";
+export const MISSING_ORDER_ALREADY_CLAIMED_CODE =
+  "MISSING_ORDER_ALREADY_CLAIMED";
+
+export const MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES = [
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+] as const;
+
+export type MissingOrderRepeatClaimErrorCode =
+  (typeof MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES)[number];
+
+/**
+ * The closed set a tracked order's status is reported in: approved (or paid),
+ * pending, or rejected (rejected, cancelled, reversed or declined by the shop).
+ */
+export const MISSING_ORDER_TRACKED_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+] as const;
+
+export type MissingOrderTrackedStatus =
+  (typeof MISSING_ORDER_TRACKED_STATUSES)[number];
+
+export function isMissingOrderTrackedStatus(
+  value: unknown,
+): value is MissingOrderTrackedStatus {
+  return (
+    typeof value === "string" &&
+    (MISSING_ORDER_TRACKED_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Admin only: one of the claimant's own conversions that already carries the
+ * claim's order number. Never sent to the customer app.
+ */
+export interface MissingOrderTrackedConversion {
+  conversionId: string;
+  /** Canonical stored status, lower case (`paid` reads as `approved`). */
+  status: string;
+  offerName: string;
+  convertedAt: string | null;
 }
 
 export interface MissingOrderClaim {
@@ -102,4 +183,10 @@ export interface MissingOrderClaim {
   partnerSubmittedAt?: string | null;
   partnerSubmittedByName?: string | null;
   partnerSubmittedTo?: string | null;
+  /**
+   * Admin only (#3094): the claimant's own conversions that already carry
+   * this order number. When any exist, Submit is refused: the partner would
+   * reject the claim as a repeat.
+   */
+  trackedConversions?: MissingOrderTrackedConversion[];
 }

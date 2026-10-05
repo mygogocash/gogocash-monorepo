@@ -14,8 +14,10 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   type PendingOffer,
+  CASHBACK_ALLOWED_APPROVE_REASON,
   approveOffer,
   describeOfferDecision,
+  isCashbackAllowedAnswered,
   listPendingOffers,
   rejectOffer,
 } from "@admin/api/pendingOfferApi";
@@ -109,40 +111,66 @@ export function PendingOfferReviewScreen() {
             <Text style={styles.empty}>Nothing awaiting review.</Text>
           )
         }
-        renderItem={({ item }) => (
-          <View style={styles.row}>
-            <Text style={styles.name}>
-              {item.name?.trim() || item._id}
-              {item.brand_name ? ` · ${item.brand_name}` : ""}
-            </Text>
-            {!mayApprove ? (
-              <Text style={styles.readOnly} testID="pending-offer-readonly">
-                Your role cannot approve offers.
+        renderItem={({ item }) => {
+          // #3112: the API refuses to approve while "Partner allows cashback"
+          // is unanswered, and this screen cannot answer it, so Approve is
+          // off with the reason rather than failing after the confirmation.
+          const cashbackUnanswered = !isCashbackAllowedAnswered(item);
+          return (
+            <View style={styles.row}>
+              <Text style={styles.name}>
+                {item.name?.trim() || item._id}
+                {item.brand_name ? ` · ${item.brand_name}` : ""}
               </Text>
-            ) : (
-              <View style={styles.actions}>
-                {/* Reject first: the reversible-by-resubmission action sits where
-                  a mistap is cheapest, and approve is what publishes. */}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => ask(item, "reject")}
-                  style={styles.rejectButton}
-                  testID="pending-offer-reject"
-                >
-                  <Text style={styles.rejectText}>Reject</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => ask(item, "approve")}
-                  style={styles.approveButton}
-                  testID="pending-offer-approve"
-                >
-                  <Text style={styles.approveText}>Approve</Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
-        )}
+              {!mayApprove ? (
+                <Text style={styles.readOnly} testID="pending-offer-readonly">
+                  Your role cannot approve offers.
+                </Text>
+              ) : (
+                <>
+                  <View style={styles.actions}>
+                    {/* Reject first: the reversible-by-resubmission action sits
+                      where a mistap is cheapest, and approve is what publishes. */}
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => ask(item, "reject")}
+                      style={styles.rejectButton}
+                      testID="pending-offer-reject"
+                    >
+                      <Text style={styles.rejectText}>Reject</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: cashbackUnanswered }}
+                      accessibilityHint={
+                        cashbackUnanswered
+                          ? CASHBACK_ALLOWED_APPROVE_REASON
+                          : undefined
+                      }
+                      disabled={cashbackUnanswered}
+                      onPress={() => ask(item, "approve")}
+                      style={[
+                        styles.approveButton,
+                        cashbackUnanswered ? styles.approveDisabled : null,
+                      ]}
+                      testID="pending-offer-approve"
+                    >
+                      <Text style={styles.approveText}>Approve</Text>
+                    </Pressable>
+                  </View>
+                  {cashbackUnanswered ? (
+                    <Text
+                      style={styles.readOnly}
+                      testID="pending-offer-approve-reason"
+                    >
+                      {CASHBACK_ALLOWED_APPROVE_REASON}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+            </View>
+          );
+        }}
       />
 
       <ConfirmWriteSheet
@@ -192,6 +220,8 @@ function createPendingOfferStyles(t: AdminTheme) {
     rejectButton: buttonStyle(t.colors, "secondary"),
     rejectText: buttonTextStyle(t.colors, "secondary"),
     approveButton: buttonStyle(t.colors, "primary"),
+    /** #3112: off until "Partner allows cashback" is answered. */
+    approveDisabled: { opacity: 0.45 },
     approveText: buttonTextStyle(t.colors, "primary"),
     readOnly: {
       ...typeScale.body,

@@ -130,6 +130,26 @@ describe('ShopLinksXtraImportService (#2835)', () => {
       expect(activity.appendRequired).not.toHaveBeenCalled();
     });
 
+    it('given the partner does not allow cashback on the programme (#2879) > reads that field and skips the shop', async () => {
+      const { service, offerModel } = makeService({
+        sources: [xtraRow(1, 'alpha')],
+      });
+      offerModel.find.mockImplementation(() =>
+        lean([{ ...PROGRAMME, cashback_allowed: false }]),
+      );
+
+      const preview = await service.preview({ country: 'TH' }, HQ_ACCESS);
+
+      const projection = String(
+        (offerModel.find.mock.calls as unknown as unknown[][])[0][1],
+      ).split(' ');
+      expect(projection).toContain('cashback_allowed');
+      expect(preview).toMatchObject({
+        counts: { create: 0, update: 0, skip: 1 },
+        skipped_by_reason: { programme_not_live: 1 },
+      });
+    });
+
     it('refuses a country outside the admin scope', async () => {
       const { service } = makeService();
       await expect(

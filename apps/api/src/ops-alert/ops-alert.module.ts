@@ -48,8 +48,11 @@ import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.servic
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
 import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdog.service';
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
+import { SolanaFlowHeartbeatService } from './solana-flow-heartbeat.service';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
+import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
+import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -93,9 +96,10 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       { name: Deeplink.name, schema: DeeplinkSchema },
       // Read-only: who holds which admin role, resolved live per alert.
       { name: UserAdmin.name, schema: UserAdminSchema },
-      // Read-only for the daily on-hold digest: it lists frozen conversions
-      // and never writes one. Registering the schema here rather than
-      // importing WithdrawModule keeps this module's surface to schemas.
+      // Read-only for the daily on-hold digest and the untagged-order counts
+      // (#3130): they list or count conversions and never write one.
+      // Registering the schema here rather than importing WithdrawModule
+      // keeps this module's surface to schemas.
       { name: Conversion.name, schema: ConversionSchema },
       // The fee singleton: the referral money line values a friend's cashback
       // with the payment engine's own formula, which needs the fee and cap.
@@ -114,6 +118,10 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     OnHoldConversionDigestService,
     ReferralDebtReportService,
     OnHoldConversionDigestCron,
+    // #3130 slice C: untagged orders per shop per Bangkok ISO week. The
+    // service also backs the admin page, so it is exported below.
+    UntaggedOrdersWeeklyService,
+    UntaggedOrdersWeeklyCron,
     // #2878 daily 06:00 report. Read-only: claims and tap records are reached
     // through the Offer model's connection by collection name, so no new
     // model is registered here and #2873's schema is not imported.
@@ -129,6 +137,7 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     SchedulerHealthyDigestCron,
     ExternalHeartbeatService,
     ScheduledFlowHealthService,
+    SolanaFlowHeartbeatService,
   ],
   exports: [
     OpsAlertService,
@@ -137,6 +146,11 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     // Exported so the scheduled jobs that live in other modules can record
     // their own outcomes.
     ScheduledFlowHealthService,
+    // Contract §9.6: the Solana loops write their heartbeat through it, and
+    // the challenge gate and the sender read it.
+    SolanaFlowHeartbeatService,
+    // #3130: Conversion management → Untagged orders reads the same counts.
+    UntaggedOrdersWeeklyService,
   ],
 })
 export class OpsAlertModule {}

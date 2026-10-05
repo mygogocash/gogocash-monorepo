@@ -15,6 +15,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 const COLLECTION = 'auth_provider_availability';
 const OLD_INDEX_KEY = { platform: 1, provider: 1 } as const;
@@ -26,7 +27,10 @@ async function main() {
     console.error('MONGO_URI is not set. Aborting.');
     process.exit(1);
   }
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-auth-provider-availability-market-index'),
+  );
   const collection = mongoose.connection.db!.collection(COLLECTION);
 
   const indexes = await collection.indexes();

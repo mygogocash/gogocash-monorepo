@@ -1,6 +1,7 @@
 import * as bcrypt from 'bcrypt';
 import 'dotenv/config';
 import mongoose, { Model, Schema } from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 type UserAdminSeedDocument = {
   username: string;
@@ -199,7 +200,10 @@ export async function seedLocalAdmin(options: SeedLocalAdminOptions): Promise<vo
 
   assertLocalMongoUri(mongoUri, options.force);
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-local-admin'),
+  );
   const UserAdminModel = getUserAdminModel();
 
   try {
@@ -223,7 +227,10 @@ export async function seedRbacAdmins(
   force = false,
 ): Promise<void> {
   assertLocalMongoUri(mongoUri, force);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-local-admin'),
+  );
   const UserAdminModel = getUserAdminModel();
   try {
     for (const account of DEFAULT_RBAC_ADMINS) {

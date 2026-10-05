@@ -1,0 +1,100 @@
+name: Migration Compare Conformance
+
+# The nightly compare's real-Postgres tier (#3017): test:pg of
+# @gogocash/migration-compare against a fresh, digest-pinned postgres:17 on
+# runner loopback. It proves what PGlite cannot (PGlite has one session): a
+# second session imports a snapshot exported by the first, sees the data as of
+# the export, is refused writes, and the restored-seq guard aborts on a wrong
+# snapshot. Synthetic data only, no secrets, and nothing leaves the runner.
+# ci.yml stays lean (scripts/ci-workflows.test.mjs pins that it never runs
+# test:pg), so the tier runs here.
+#
+# Triggers: a PR that touches the workspace, this workflow or the lockfile
+# that pins the pg driver; and manual dispatch. No schedule.
+
+on:
+  pull_request:
+    paths:
+      - "apps/migration-compare/**"
+      - ".depot/workflows/migration-compare-conformance.yml"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-compare-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    name: Migration compare · Postgres 17 tier
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The tier needs the root pg driver. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      # The postgres:17 index digest the #3020 scout read on 2026-10-03.
+      - name: Start Postgres 17
+        run: |
+          set -euo pipefail
+          docker run -d --name compare-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e LANG=C.UTF-8 -p 127.0.0.1:55432:5432 postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+
+      # Checked over TCP: the image's init-time server listens on its socket
+      # only, so a TCP answer means the final server is up.
+      - name: Wait for Postgres
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if docker exec compare-pg pg_isready --host=127.0.0.1 --username=postgres >/dev/null 2>&1; then
+              echo "Postgres is ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Postgres did not become ready"
+          exit 1
+
+      - name: Postgres tier
+        env:
+          COMPARE_TEST_PG_URL: "postgres://postgres@127.0.0.1:55432/postgres"
+          COMPARE_REQUIRE_PG: "1"
+        run: npm run test:pg -w @gogocash/migration-compare
+
+      # A run that failed before the container started has nothing to remove.
+      - name: Remove the container and its volumes
+        if: always()
+        run: |
+          set -euo pipefail
+          if docker ps --all --quiet --filter "name=^compare-pg$" | grep -q .; then
+            docker rm -f -v compare-pg
+          fi

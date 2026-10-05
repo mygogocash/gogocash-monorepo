@@ -22,6 +22,7 @@ import {
   migratePushDeviceTokenIndex,
   type PushDeviceIndexDatabase,
 } from '../src/notification/push-device-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -65,7 +66,10 @@ async function main() {
     throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
   }
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-push-device-index'),
+  );
   await client.connect();
   try {
     const database = client.db();

@@ -566,6 +566,31 @@ describe('ReferralReconcileService', () => {
       expect(summaryLine()).toContain('selfReferral=1');
     });
 
+    /*
+     * #2608 — the route names somebody this friend invited. Crediting it would
+     * make the two each other's inviter; the nightly line says it was refused.
+     */
+    it("refuses a route that would make two members each other's inviter", async () => {
+      apply();
+      const w = world({
+        users: [
+          { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+          {
+            _id: INVITER,
+            createdAt: JOINED,
+            referral_code: INVITER_CODE,
+            referred_by: FRIEND.toHexString(),
+          },
+        ],
+      });
+      await w.service.run();
+      expect(w.friend().referred_by).toBe('');
+      expect(w.claims).toHaveLength(0);
+      expect(w.outbox.size).toBe(0);
+      expect(summaryLine()).toContain('referralCycle=1');
+      expect(summaryLine()).toContain('credited=0');
+    });
+
     it('never replaces an inviter the friend gained between the read and the write', async () => {
       apply();
       const w = world();

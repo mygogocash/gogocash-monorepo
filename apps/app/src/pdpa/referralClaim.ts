@@ -32,6 +32,7 @@ export type ReferralClaimRefusal =
   | "already_pending"
   | "already_referred"
   | "not_found"
+  | "referral_cycle"
   | "self_referral";
 
 export type ReferralClaimResult = {
@@ -67,6 +68,7 @@ function refusalOf(value: unknown): ReferralClaimRefusal | null {
     "already_pending",
     "already_referred",
     "not_found",
+    "referral_cycle",
     "self_referral",
   ];
   return refusals.find((refusal) => refusal === value) ?? null;

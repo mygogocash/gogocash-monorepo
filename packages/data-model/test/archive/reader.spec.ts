@@ -2,6 +2,7 @@ import { Long } from "bson";
 import { describe, expect, it } from "vitest";
 
 import {
+  ArchiveError,
   archiveSource,
   MAX_FRAME,
   parseNamespaceMetadata,
@@ -11,6 +12,7 @@ import {
 } from "../../src/archive/index.ts";
 import {
   archiveBytes,
+  commitTxnEntry,
   gzip,
   oplogEntry,
   partialTxnEntry,
@@ -135,6 +137,44 @@ describe("readArchive", () => {
     expect(summary.oplog.entries).toBe(1);
   });
 
+  // A renamed oplog section would otherwise be read as user documents and
+  // the oplog as empty, which plan §6.1 treats as the T0 fallback (I4).
+  const planted = "planted-value-4c1e";
+  const eof = (collection: string) => ({
+    db: "",
+    collection,
+    eof: true as const,
+  });
+  for (const [label, block] of [
+    [
+      "oplog.rs entries",
+      [
+        { db: "", collection: "oplog.rs", docs: [oplogEntry(100, 1)] },
+        eof("oplog.rs"),
+      ],
+    ],
+    [
+      "x documents",
+      [{ db: "", collection: "x", docs: [doc(str("v", planted))] }, eof("x")],
+    ],
+    ["an oplog.rs EOF alone", [eof("oplog.rs")]],
+  ] as const) {
+    it(`refuses a db "" namespace other than the oplog section (${label})`, async () => {
+      const bytes = archiveBytes({
+        namespaces: [{ db: "app", collection: "users" }],
+        blocks: [{ db: "app", collection: "users", eof: true }, ...block],
+      });
+      const error = await events(bytes).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(ArchiveError);
+      expect(error).toMatchObject({ code: "bad-header" });
+      // The code and offset only: no namespace and no payload.
+      expect(String((error as Error).message)).toMatch(/^bad-header at \d+$/);
+    });
+  }
+
   it("parses namespace metadata as canonical EJSON, keeping numeric types", () => {
     const parsed = parseNamespaceMetadata(
       '{"indexes":[{"v":{"$numberInt":"2"},"key":{"_id":{"$numberInt":"1"}},"expireAfterSeconds":{"$numberLong":"60"}}]}',
@@ -166,6 +206,23 @@ describe("summarizeArchive", () => {
       firstTs: { t: 100, i: 1 },
       lastTs: { t: 101, i: 1 },
       applyOpsEntries: 2,
+      partialTxnEntries: 2,
+    });
+  });
+
+  it("counts a committed multi-entry transaction's chunks, not its commit, as partialTxn", async () => {
+    const summary = await summarize(
+      sample([
+        partialTxnEntry(200, 1),
+        partialTxnEntry(200, 2),
+        commitTxnEntry(200, 3),
+      ]),
+    );
+    expect(summary.oplog).toEqual({
+      entries: 3,
+      firstTs: { t: 200, i: 1 },
+      lastTs: { t: 200, i: 3 },
+      applyOpsEntries: 3,
       partialTxnEntries: 2,
     });
   });

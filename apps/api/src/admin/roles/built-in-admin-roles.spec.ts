@@ -39,11 +39,7 @@ describe('built-in admin roles', () => {
     );
     expect(viewer?.permissions).not.toContain('legal:view');
     expect(admin?.permissions).toEqual(
-      expect.arrayContaining([
-        'partner:view',
-        'legal:view',
-        'withdraw:approve',
-      ]),
+      expect.arrayContaining(['partner:view', 'legal:view']),
     );
     expect(admin?.permissions).not.toContain('adminUsers:manage');
     expect(superAdmin?.permissions).toEqual(
@@ -53,6 +49,28 @@ describe('built-in admin roles', () => {
         'adminUsers:manage',
       ]),
     );
+  });
+
+  // #3113, founder decision Q1 (2026-10-03): approval of withdrawals and money
+  // grants is the Accountant's alone. Rank still approves for Super Admin and
+  // Admin until WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 (roles.guard.ts).
+  it('grants withdraw:approve to the Accountant and to no other built-in', () => {
+    for (const id of ['super_admin', 'admin', 'editor', 'viewer']) {
+      expect(permissionsForAdminRole(id)).not.toContain('withdraw:approve');
+    }
+    for (const id of ['superadmin', 'approver', 'support']) {
+      expect(permissionsForAdminRole(id)).not.toContain('withdraw:approve');
+    }
+    expect(permissionsForAdminRole('accountant')).toContain('withdraw:approve');
+  });
+
+  it('keeps the Accountant otherwise read-only', () => {
+    const extras = permissionsForAdminRole('accountant').filter(
+      (permission) => !permissionsForAdminRole('viewer').includes(permission),
+    );
+    expect(extras.sort()).toEqual(['withdraw:approve', 'withdraw:manage']);
+    expect(isBuiltInAdminRole('accountant')).toBe(true);
+    expect(toUiRoleId('accountant')).toBe('accountant');
   });
 
   it('resolves permissions for API ranks and unknown custom ids', () => {

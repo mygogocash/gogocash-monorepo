@@ -56,6 +56,7 @@ async function inspect(uri, label) {
   const client = new MongoClient(uri, {
     // Fail fast instead of hanging when the host is unreachable / IP-blocked.
     serverSelectionTimeoutMS: 15_000,
+    appName: "gogocash-script-mongo-compare",
   });
   await client.connect();
   try {

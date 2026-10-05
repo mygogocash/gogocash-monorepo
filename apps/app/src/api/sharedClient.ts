@@ -7,6 +7,7 @@ import {
 } from "@mobile/auth/session";
 import { getOrCreateConsentId } from "@mobile/pdpa/cookieConsentStorage";
 import { createMobileApiClient } from "./client";
+import { readClientBuildHeader } from "./clientBuildHeader";
 
 /**
  * Module-level memo over createMobileApiClient, keyed by baseUrl.
@@ -89,6 +90,8 @@ export async function getSharedMobileApiClient(
     baseUrl,
     client: createMobileApiClient({
       baseUrl,
+      // #3096 — the app build on every request, so tracking taps record it.
+      getClientBuildHeader: readClientBuildHeader,
       getConsentId: getOrCreateConsentId,
       invalidateSession: invalidateSharedMobileSession,
       sessionStore,

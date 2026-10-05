@@ -20,6 +20,7 @@ import {
   migrateHotQueryIndexes,
   type HotQueryIndexDatabase,
 } from '../src/common/hot-query-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const KNOWN_FLAGS = new Set(['--apply', '--dry-run']);
 
@@ -81,7 +82,10 @@ async function main() {
     database: expectedDatabase,
   } = parseHotQueryIndexArgs(process.argv.slice(2), uri);
 
-  const client = new MongoClient(uri!);
+  const client = new MongoClient(
+    uri!,
+    scriptMongoAppNameOption('migrate-hot-query-indexes'),
+  );
   await client.connect();
   try {
     const database = client.db();

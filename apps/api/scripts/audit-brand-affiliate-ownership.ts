@@ -8,6 +8,7 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { auditBrandLinkage } from '../src/brand/brand-linkage-audit.ts';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 function parseArgs(argv: string[]) {
   if (argv.includes('--apply')) {
@@ -25,7 +26,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('audit-brand-affiliate-ownership'),
+  );
   try {
     const db = mongoose.connection.db!;
     const [offers, brands] = await Promise.all([

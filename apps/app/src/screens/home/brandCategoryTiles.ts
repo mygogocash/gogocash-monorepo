@@ -16,6 +16,7 @@
  * Fed from the same catalogue the home grid already loads, so this adds no fetch.
  */
 import type { LiveCompactBrandCard } from "@mobile/account/brandCatalogResource";
+import { isFixedAmountRate } from "@mobile/api/offerCashbackFormat";
 
 export const BRAND_CATEGORY_TILE_LOGO_COUNT = 3;
 
@@ -59,7 +60,9 @@ export function brandCategoryHref(label: string): string {
   return `/category/${encodeURIComponent(label)}`;
 }
 
+/** A card's cashback as a percent; a fixed amount ("USD 17.64") is not one (#3129). */
 function parseCashback(value: string): number {
+  if (isFixedAmountRate(value)) return 0;
   const parsed = Number.parseFloat(String(value).replace(/[^0-9.]/g, ""));
   return Number.isFinite(parsed) ? parsed : 0;
 }

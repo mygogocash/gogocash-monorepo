@@ -53,11 +53,16 @@ describe("brand detail hero vs reference design (#1090)", () => {
     ).toBeLessThanOrEqual(OVERLAP_TOLERANCE);
   });
 
-  it("stages no back control over the cover art", () => {
+  it("stages the back control top-left over the cover art (owner 2026-10-03, supersedes #1090)", () => {
     const shopFile = readCustomerShopDetailSources(mobileRoot);
+    const backBlock = /heroBackButton: \{[\s\S]*?\},/.exec(shopFile)?.[0];
 
-    expect(shopFile).not.toContain("heroBackButton");
-    expect(shopFile).not.toContain("onBack");
+    expect(backBlock, "heroBackButton style block").toBeDefined();
+    expect(backBlock).toContain('position: "absolute"');
+    expect(backBlock).toContain("top: 12");
+    expect(backBlock).toContain("left: 12");
+    expect(backBlock).toContain("height: 40");
+    expect(backBlock).toContain("width: 40");
   });
 
   it("favorite heart carries no chip behind it", () => {

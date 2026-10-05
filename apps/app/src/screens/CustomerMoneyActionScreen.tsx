@@ -163,6 +163,8 @@ import {
 import { WithdrawCouponCard } from "@mobile/screens/customerMoneyAction/WithdrawCouponCard";
 import { WithdrawMethodField } from "@mobile/screens/customerMoneyAction/WithdrawMethodField";
 import { WithdrawTotals } from "@mobile/screens/customerMoneyAction/WithdrawTotals";
+import { SolanaWalletWithdrawPanel } from "@mobile/screens/customerMoneyAction/SolanaWalletWithdrawPanel";
+import { useSolanaWithdrawOption } from "@mobile/withdraw/solana/useSolanaWithdrawOption";
 
 type MoneyActionMode = "method" | "methodCreate" | "myCashback" | "withdraw";
 
@@ -492,6 +494,19 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const knownBalance = balance ?? 0;
   const knownBalanceUsd = balanceUsd ?? 0;
   const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
+  // #2997 Solana USDC lane: offered only when the B1 build ceiling, the MWA
+  // module and GET /withdraw/solana/config agree; still listed while a claim
+  // is active or the panel is mid-flow. It owns its own form.
+  const solanaWithdraw = useSolanaWithdrawOption({
+    enabled: mode === "withdraw" && env.accountDataSource === "backend",
+  });
+  const isSolanaWithdraw =
+    withdrawMethod === "solana_usdc" && solanaWithdraw.listed;
+  useEffect(() => {
+    if (withdrawMethod === "solana_usdc" && !solanaWithdraw.listed) {
+      setWithdrawMethod(defaultPayoutTab === "crypto" ? "minipay_manual" : "bank_transfer");
+    }
+  }, [defaultPayoutTab, solanaWithdraw.listed, withdrawMethod]);
 
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
     () =>
@@ -728,6 +743,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const showMyCashbackToggle =
     mode === "withdraw" &&
     !isMiniPayWithdraw &&
+    !isSolanaWithdraw &&
     linkedMyCashbackTHB != null &&
     linkedMyCashbackTHB > 0;
   const youWillReceive =
@@ -1650,6 +1666,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 clearWithdrawMethodValidation();
               }}
               onSelectManualCurrency={(currency) => setManualCurrency(currency)}
+              solanaWalletListed={solanaWithdraw.listed}
               onSelectMethod={(method) => {
                 trackWithdrawMethodSelected(null, {
                   method,
@@ -1678,6 +1695,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               }
             />
 
+            {isSolanaWithdraw && solanaWithdraw.config ? (
+              <SolanaWalletWithdrawPanel
+                amount={withdrawAmount}
+                config={solanaWithdraw.config}
+                {...solanaWithdraw.panelProps}
+              />
+            ) : (
+            <>
             <WithdrawCouponCard
               appliedCouponCode={appliedCouponCode}
               couponApplying={couponApplying}
@@ -1707,6 +1732,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               parsedWithdrawAmount={parsedWithdrawAmount}
               youWillReceive={youWillReceive}
             />
+            </>
+            )}
           </View>
 
           {/* Notifications */}
@@ -1715,6 +1742,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           {/* Founder call 2026-08-13: Withdraw alone. The "Back to Wallet" button beside
               it is gone — the frame's back row at the top of the page is the exit, and two
               of them a screen apart read as two destinations. */}
+          {isSolanaWithdraw ? null : (
           <View style={styles.withdrawActions}>
             <Pressable
               accessibilityRole="button"
@@ -1730,6 +1758,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               </Text>
             </Pressable>
           </View>
+          )}
         </View>
         {/* Owner placement 2026-08-15, and BELOW the withdraw card rather than inside it:
             a member who finds less here than they expected is the one who needs the
@@ -1738,7 +1767,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         {/* GoGoPass withdrawal-fee moment (brief section 2, slice B4). Below the
             card for the same reason as the shortcut: nothing sits between the
             amount and its submit button. Inline and dismissible, never a gate. */}
-        {gogoPassMomentMounted ? (
+        {gogoPassMomentMounted && !isSolanaWithdraw ? (
           <GoGoPassWithdrawMoment
             amountSatang={withdrawAmountSatang}
             baseFeeSatang={

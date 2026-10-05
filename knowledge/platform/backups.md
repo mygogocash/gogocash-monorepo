@@ -61,6 +61,45 @@ restore-only 7d/2h dead-man has pinged, and a controlled alert reaches a real
 escalation destination. Operator steps:
 [ISSUE-1088-CLOSURE.md](../../scripts/backup/ISSUE-1088-CLOSURE.md).
 
+## Postgres (planned, no service yet)
+
+**Status: planned.** Nothing produces a Postgres backup today. No pg-backup
+service, bucket, token or secret exists, and no production Postgres database
+holds data yet. Issue [#3023](https://github.com/mygogocash/gogocash-monorepo/issues/3023)
+covers it, under Amendment A1 (PlanetScale Postgres 17). The backup is a plain,
+vendor-neutral `pg_dump -Fc`.
+
+What exists in the repository (synthetic and repo-only):
+
+- `scripts/pg-backup/`: the producer and verifier scripts, the value-free
+  manifest and their fake-tool tests. The runbook is
+  [scripts/pg-backup/README.md](../../scripts/pg-backup/README.md).
+- `scripts/pg-backup/Dockerfile`: the placement-neutral producer image
+  (non-root, aws-cli 2.22.35, configured only by environment). Only the round
+  trip builds it, and it is never pushed.
+- `pg-backup-roundtrip.yml`: a synthetic dump and restore round trip on two
+  digest-pinned `postgres:17` containers, run on PRs that touch the scripts.
+- `pg-restore-drill.yml`: a read-only restore drill. It runs on manual dispatch
+  only, from `main`, and has no schedule until enablement.
+
+The planned shape follows the Mongo lane:
+
+- The producer never runs on Depot, which never holds a production database
+  credential (zero-loss plan §2.3). It is planned as a private Railway cron
+  service, pending the founder's S6 decision.
+- Each dump goes to a primary bucket in the production Cloudflare account and
+  to an offsite bucket in a separate account.
+- Retention follows zero-loss plan §11.1. Both accounts keep `pg_dump` copies
+  on a 30-day lifecycle. The offsite bucket lock is at most 30 days, with a
+  lifecycle delete at 31 days.
+- A weekly drill restores the newest dump into a container with no network and
+  compares it with the producer's manifest. Two dead-man heartbeats watch the
+  lane: one for the producer and one for the drill.
+
+The founder enablement steps (G1, G2, G3, G7, buckets, tokens, the service and
+the schedule) are listed in the runbook. Until they are done, this layer
+provides **no** protection.
+
 ## Which database is actually protected
 
 **Canonical production Mongo is Railway `rs0`** — see

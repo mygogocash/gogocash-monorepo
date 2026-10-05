@@ -1,3 +1,5 @@
+import { ConflictException } from '@nestjs/common';
+
 /**
  * #2874 / #2879: whether the partner lets us run cashback on a programme.
  *
@@ -16,6 +18,14 @@
  * Absent or `true` means allowed, so every existing row keeps working with no
  * migration. The query form (`$ne: false`) matches absent fields for the same
  * reason.
+ *
+ * #3112 (epic #3127, A2/G1): "Partner allows cashback" has no default and must
+ * be answered before a programme goes live. Every new partner-sync row is born
+ * `cashback_allowed: null` (nobody has answered yet) together with
+ * `status: 'pending_review'` and `disabled: true`, so it is never served. The
+ * server refuses to approve or switch it on until an admin answers Yes or No
+ * (`assertCashbackAllowedAnswered`). Serving is deliberately unchanged: the
+ * clause below and its in-memory twin still treat only `false` as disallowed.
  */
 
 export const CASHBACK_ALLOWED_CLAUSE = {
@@ -27,6 +37,75 @@ export function isCashbackAllowedOffer(offer: {
   cashback_allowed?: unknown;
 }): boolean {
   return offer.cashback_allowed !== false;
+}
+
+/** Error code the admin reads when a go-live waits on the cashback answer. */
+export const CASHBACK_ALLOWED_UNANSWERED = 'CASHBACK_ALLOWED_UNANSWERED';
+
+/**
+ * #3112: an admin has answered "Partner allows cashback" Yes or No. `null`
+ * (a new partner row) and a missing field (a row from before the question)
+ * are both unanswered here: approving or switching a programme on is going
+ * live, and that needs an answer on record whatever the row's age.
+ */
+export function isCashbackAllowedAnswered(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+/**
+ * Refuses a write that would put a programme live (approve, switch on,
+ * attach to a brand) while "Partner allows cashback" is unanswered. Callers
+ * pass the answer the row will have after the write: the stored value, or the
+ * answer sent in the same request.
+ */
+export function assertCashbackAllowedAnswered(value: unknown): void {
+  if (isCashbackAllowedAnswered(value)) return;
+  throw new ConflictException({
+    statusCode: 409,
+    code: CASHBACK_ALLOWED_UNANSWERED,
+    message:
+      'Answer "Partner allows cashback" (Yes or No) before this programme can be approved or switched on.',
+  });
+}
+
+/** Error code the admin reads when a go-live write sends a different answer. */
+export const CASHBACK_ALLOWED_ALREADY_ANSWERED =
+  'CASHBACK_ALLOWED_ALREADY_ANSWERED';
+
+/**
+ * #3112: the answer a go-live write (approve, managed attach) may save.
+ *
+ * Those writes can record "Partner allows cashback" only while it is
+ * unanswered (`null` or missing). Approving is an approver action, while
+ * changing a stored Yes/No is a brand page edit (Super Admin), so approve must
+ * never become a way to flip the #2874 guard, e.g. to switch a programme
+ * stored No back to Yes.
+ *
+ * Returns the answer to save, or `undefined` when there is nothing to save
+ * (no answer sent, or the same answer is already stored). Throws 409
+ * `CASHBACK_ALLOWED_ALREADY_ANSWERED` when a different Yes/No is stored.
+ * Callers that save the answer must also make the write match only a row that
+ * is still unanswered (`{ cashback_allowed: null }`), so an answer saved
+ * between their read and their write is never overwritten.
+ */
+export function cashbackAllowedAnswerToSave(
+  stored: unknown,
+  sent: unknown,
+): boolean | undefined {
+  if (!isCashbackAllowedAnswered(sent)) return undefined;
+  if (!isCashbackAllowedAnswered(stored)) return sent;
+  if (stored === sent) return undefined;
+  throw cashbackAllowedAlreadyAnsweredConflict();
+}
+
+/** The 409 for a go-live write whose answer differs from the stored one. */
+export function cashbackAllowedAlreadyAnsweredConflict(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: CASHBACK_ALLOWED_ALREADY_ANSWERED,
+    message:
+      'Change "Partner allows cashback" on the brand page. Approving or attaching cannot change an answer that is already saved.',
+  });
 }
 
 /**

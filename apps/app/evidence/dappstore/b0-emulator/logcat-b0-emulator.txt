@@ -1,0 +1,243 @@
+# B0 emulator spike (#2993) logcat, 2026-10-03, GoGoCash_QA (emulator-5554).
+# Filtered and redacted: no auth_token, no key material, no RPC params lines.
+# [mwa-spike] lines are the dev-only diagnostics screen's own JSON (no token); signedMessageB64 is elided here, the full values are in S1*-result.json.
+
+## A1-authorize-devnet
+10-03 12:01:01.440 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:01:01.824 <redacted>( 4813): Session established, scenario ready for use
+10-03 12:01:18.533 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":true,"elapsedMs":17855,"cluster":"devnet","address":"BPtFrmXevgfjBbSyTB9w7uhyFXHNB1EYJ53pDqbpqdSZ","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":744,"phase":"transact start baseUri=none"},{"atMs":1149,"phase":"authorize chain=solana:devnet auth_token=none"},{"atMs":17846,"phase":"authorize ok accounts=1 auth_token=returned wallet_uri_base=none"},{"atMs":17849,"phase":"transact resolved"}]}
+
+## R1-silent-reauthorize
+10-03 12:02:18.693 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:02:18.698 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:02:18.859 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:02:18.879 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:02:18.888 I/ReactNativeJS( 4813): [mwa-spike] {"action":"R1 silent re-authorize","ok":true,"elapsedMs":642,"cluster":"devnet","address":"BPtFrmXevgfjBbSyTB9w7uhyFXHNB1EYJ53pDqbpqdSZ","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":448,"phase":"transact start baseUri=none"},{"atMs":618,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":633,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":636,"phase":"transact resolved"}]}
+
+## S1-sign-session-b
+10-03 12:03:05.490 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:03:05.499 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:03:05.684 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:04:35.785 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:04:35.871 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":true,"elapsedMs":90841,"cluster":"devnet","address":"BPtFrmXevgfjBbSyTB9w7uhyFXHNB1EYJ53pDqbpqdSZ","messageBytes":756,"prefix":"IDENTICAL to the input bytes","signatureB58":"3R84zfxHoaPaCXSRdFiMscpcR2KBv8ofrQcsuRP7HmGAC9cBrtDL8NMwoNYfFa5odmub1iPDDWbwqU1sqzuHan94","signedMessageB64":"<elided>","events":[{"atMs":465,"phase":"transact start baseUri=none"},{"atMs":662,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":690,"phase":"authorize ok accounts=1 auth_token=<redacted> wall
+
+## S1b-sign-session-b-fast
+10-03 12:06:54.005 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:06:54.011 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:06:54.184 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:06:54.270 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:06:54.312 I/ReactNativeJS( 4813): [mwa-spike] {"action":"R1 silent re-authorize","ok":true,"elapsedMs":756,"cluster":"devnet","address":"BPtFrmXevgfjBbSyTB9w7uhyFXHNB1EYJ53pDqbpqdSZ","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":449,"phase":"transact start baseUri=none"},{"atMs":630,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":714,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":719,"phase":"transact resolved"}]}
+10-03 12:06:59.015 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:06:59.018 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:06:59.180 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:07:03.550 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:07:03.559 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":true,"elapsedMs":4974,"cluster":"devnet","address":"BPtFrmXevgfjBbSyTB9w7uhyFXHNB1EYJ53pDqbpqdSZ","messageBytes":756,"prefix":"IDENTICAL to the input bytes","signatureB58":"3R84zfxHoaPaCXSRdFiMscpcR2KBv8ofrQcsuRP7HmGAC9cBrtDL8NMwoNYfFa5odmub1iPDDWbwqU1sqzuHan94","signedMessageB64":"<elided>","events":[{"atMs":429,"phase":"transact start baseUri=none"},{"atMs":596,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":603,"phase":"authorize ok accounts=1 auth_token=<redacted> walle
+
+## S3-verbatim-guard
+10-03 12:07:43.356 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S3 sign verbatim fixture","ok":false,"elapsedMs":437,"kind":"invalid_message","copyKey":"generic","rawCode":null,"report":true,"events":[{"atMs":437,"phase":"B2 report kind=invalid_message raw=null"}]}
+
+## S2-single-session-address-changed
+10-03 12:07:56.176 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:07:56.182 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:07:56.368 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:08:02.731 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:08:02.742 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S2 sign single-session","ok":false,"elapsedMs":7020,"kind":"address_changed","copyKey":"address_changed","rawCode":null,"report":false,"events":[{"atMs":454,"phase":"transact start baseUri=none"},{"atMs":648,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":7009,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":7011,"phase":"transact resolved"}]}
+
+## D1-decline-authorize
+10-03 12:08:35.343 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:08:35.347 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:08:35.513 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:08:39.844 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:08:39.847 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":false,"elapsedMs":4943,"kind":"authorization_failed","copyKey":"declined","rawCode":-1,"report":false,"events":[{"atMs":440,"phase":"transact start baseUri=none"},{"atMs":610,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4938,"phase":"authorize rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-1","message":"-1/authorization request failed"},{"atMs":4942,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-1","jsonRpc":null,"message":"-1/authorization request failed"}]}
+
+## A1b-authorize-devnet-fresh
+10-03 12:08:54.886 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:08:54.890 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:08:55.052 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:08:59.398 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:08:59.405 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":true,"elapsedMs":4956,"cluster":"devnet","address":"6wsfW4WpMEcVbfL8NaEetmLToTBkuEYbu51bGXF5tGCB","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":438,"phase":"transact start baseUri=none"},{"atMs":604,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4949,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":4951,"phase":"transact resolved"}]}
+
+## D2-decline-sign
+10-03 12:09:12.547 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:09:12.551 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:09:12.723 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:09:17.029 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:09:17.031 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":4931,"kind":"not_signed","copyKey":"not_signed","rawCode":-3,"report":false,"events":[{"atMs":447,"phase":"transact start baseUri=none"},{"atMs":623,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":639,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":639,"phase":"signMessages payloads=1"},{"atMs":4928,"phase":"signMessages rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-3","message":"-3/sign request declined"},{"atMs":4931,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-3","jsonRpc":null,"message":"-3/sign request declined"}]}
+
+## E6-too-many-payloads
+10-03 12:09:31.875 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:09:31.879 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:09:32.038 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:09:36.315 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:09:36.318 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":4884,"kind":"too_many_payloads","copyKey":"generic","rawCode":-6,"report":true,"events":[{"atMs":442,"phase":"transact start baseUri=none"},{"atMs":605,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":617,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":622,"phase":"signMessages payloads=1"},{"atMs":4882,"phase":"signMessages rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-6","message":"-6/number of payloads provided for signing exceeds implementation limit"},{"atMs":4884,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-6","jsonRpc":null,"message":"-6/number of payloads provided for signing exceeds implementation limit"},{"atMs":4884,"phase":"B2 report kind=too_many_payloads raw=-6"}]}
+
+## E2-first-payload-invalid
+10-03 12:09:51.238 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:09:51.241 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:09:51.406 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:09:55.738 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:09:56.160 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":5374,"kind":"invalid_payloads","copyKey":"generic","rawCode":-2,"report":true,"events":[{"atMs":451,"phase":"transact start baseUri=none"},{"atMs":620,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":633,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":633,"phase":"signMessages payloads=1"},{"atMs":4951,"phase":"signMessages rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-2","message":"-2/payloads invalid for signing"},{"atMs":5373,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-2","jsonRpc":null,"message":"-2/payloads invalid for signing"},{"atMs":5374,"phase":"B2 report kind=invalid_payloads raw=-2"}]}
+
+## E32603-sign-internal-error
+10-03 12:10:09.059 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:10:09.062 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:10:09.229 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:10:13.527 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:10:13.528 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":4916,"kind":"wallet_error","copyKey":"generic","rawCode":-32603,"report":true,"events":[{"atMs":447,"phase":"transact start baseUri=none"},{"atMs":617,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":635,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":635,"phase":"signMessages payloads=1"},{"atMs":4914,"phase":"signMessages rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-32603","message":"-32603/Error while processing sign request: 'Internal error during signing: -1234'"},{"atMs":4916,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-32603","jsonRpc":null,"message":"-32603/Error while processing sign request: 'Internal error during signing: -1234'"},{"atMs":4916,"phase":"B2 report kind=wallet_error raw=-32603"}]}
+
+## E1-sign-auth-token-invalid
+10-03 12:10:27.259 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:10:27.263 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:10:27.456 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:10:31.691 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:10:31.703 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":4890,"kind":"authorization_failed","copyKey":"declined","rawCode":-1,"report":false,"events":[{"atMs":446,"phase":"transact start baseUri=none"},{"atMs":653,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":725,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":725,"phase":"signMessages payloads=1"},{"atMs":4878,"phase":"signMessages rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-1","message":"-1/auth_token not valid for signing"},{"atMs":4883,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-1","jsonRpc":null,"message":"-1/auth_token not valid for signing"}]}
+
+## E7-chain-not-supported-retry
+10-03 12:11:40.051 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:11:40.313 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":true,"elapsedMs":47014,"cluster":"devnet","address":"J5Qp7nrwjx7fdXsMkb2FG92r9TbqoMELy61thgkXK6MP","walletLabel":"fakewallet account 0","authorizedChain":"solana:mainnet","events":[{"atMs":473,"phase":"transact start baseUri=none"},{"atMs":687,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4931,"phase":"authorize rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-7","message":"-7/invalid or unsupported cluster for authorization request"},{"atMs":4931,"phase":"authorize chain=solana:mainnet auth_token=<redacted>},{"atMs":46736,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":46756,"phase":"transact resolved"}]}
+
+## E32603-authorize-internal-error
+10-03 12:12:02.416 I/ReactNativeJS( 4813): [mwa-spike] {"action":"T1 clear tokens","ok":true,"elapsedMs":447,"events":[]}
+10-03 12:12:05.976 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:12:05.980 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:12:06.142 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:12:10.496 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:12:10.497 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":false,"elapsedMs":4962,"kind":"wallet_error","copyKey":"generic","rawCode":-32603,"report":true,"events":[{"atMs":441,"phase":"transact start baseUri=none"},{"atMs":609,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4960,"phase":"authorize rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-32603","message":"-32603/Error while processing authorization request: 'Internal error during authorize: -1234'"},{"atMs":4962,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-32603","jsonRpc":null,"message":"-32603/Error while processing authorization request: 'Internal error during authorize: -1234'"},{"atMs":4962,"phase":"B2 report kind=wallet_error raw=-32603"}]}
+
+## A2-authorize-mainnet
+10-03 12:12:23.698 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:12:23.702 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:12:23.891 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:12:30.314 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:12:30.325 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A2 authorize mainnet","ok":true,"elapsedMs":6656,"cluster":"mainnet","address":"7fdcwueicXN7NyGe65DnpFhEQNVbtVBjTuEoBr8bcvrT","walletLabel":"fakewallet account 0","authorizedChain":"solana:mainnet","events":[{"atMs":29,"phase":"transact start baseUri=none"},{"atMs":228,"phase":"authorize chain=solana:mainnet auth_token=<redacted>},{"atMs":6644,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":6646,"phase":"transact resolved"}]}
+
+## S1-sign-mainnet-session
+10-03 12:12:45.364 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:12:45.368 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:12:45.528 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:12:45.547 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:12:45.561 I/ReactNativeJS( 4813): [mwa-spike] {"action":"R1 silent re-authorize","ok":true,"elapsedMs":226,"cluster":"mainnet","address":"7fdcwueicXN7NyGe65DnpFhEQNVbtVBjTuEoBr8bcvrT","walletLabel":"fakewallet account 0","authorizedChain":"solana:mainnet","events":[{"atMs":29,"phase":"transact start baseUri=none"},{"atMs":193,"phase":"authorize chain=solana:mainnet auth_token=<redacted>},{"atMs":212,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":214,"phase":"transact resolved"}]}
+10-03 12:12:49.910 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:12:49.913 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:12:50.075 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:12:54.413 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:12:54.429 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":true,"elapsedMs":4544,"cluster":"mainnet","address":"7fdcwueicXN7NyGe65DnpFhEQNVbtVBjTuEoBr8bcvrT","messageBytes":756,"prefix":"IDENTICAL to the input bytes","signatureB58":"2T5nQCdjAkLW4aHwZnBNQBhxtHKtocQrQMt9RkrVWhXeFZD2FhqMvpBZLEn99x1AUgRiTJUV2BqMzKDk7AVXHXHH","signedMessageB64":"<elided>","events":[{"atMs":25,"phase":"transact start baseUri=none"},{"atMs":190,"phase":"authorize chain=solana:mainnet auth_token=<redacted>},{"atMs":202,"phase":"authorize ok accounts=1 auth_token=<redacted> wall
+
+## C1-back-at-authorize
+10-03 12:13:14.973 I/ReactNativeJS( 4813): [mwa-spike] {"action":"T1 clear tokens","ok":true,"elapsedMs":40,"events":[]}
+10-03 12:13:18.493 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:13:18.497 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:13:18.661 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:13:22.995 D/SolanaMobileWalletAdapterModule( 4813): Local association cancelled by user, ending session
+10-03 12:13:22.996 E/SolanaMobileWalletAdapterModule( 4813): java.util.concurrent.CancellationException
+10-03 12:13:23.000 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:13:23.001 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":false,"elapsedMs":4533,"kind":"wallet_error","copyKey":"generic","rawCode":"EUNSPECIFIED","report":true,"events":[{"atMs":25,"phase":"transact start baseUri=none"},{"atMs":194,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4531,"phase":"authorize rejected (in callback)","name":"java.util.concurrent.CancellationException","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":4533,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":4533,"phase":"B2 report kind=wallet_error raw=EUNSPECIFIED"}]}
+
+## C1b-back-at-authorize-repeat
+10-03 12:13:58.847 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:13:58.851 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:13:59.027 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:14:07.393 D/SolanaMobileWalletAdapterModule( 4813): Local association cancelled by user, ending session
+10-03 12:14:07.394 E/SolanaMobileWalletAdapterModule( 4813): java.util.concurrent.CancellationException
+10-03 12:14:07.397 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:14:07.399 I/ReactNativeJS( 4813): [mwa-spike] {"action":"R1 silent re-authorize","ok":false,"elapsedMs":8997,"kind":"wallet_error","copyKey":"generic","rawCode":"EUNSPECIFIED","report":true,"events":[{"atMs":445,"phase":"transact start baseUri=none"},{"atMs":627,"phase":"authorize chain=solana:mainnet auth_token=<redacted>},{"atMs":8993,"phase":"authorize rejected (in callback)","name":"java.util.concurrent.CancellationException","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":8997,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":8997,"phase":"B2 report kind=wallet_error raw=EUNSPECIFIED"}]}
+
+## C2-back-at-sign
+10-03 12:14:25.739 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:14:25.743 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:14:25.903 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:14:30.250 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:14:30.264 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":true,"elapsedMs":4962,"cluster":"devnet","address":"EWJXMGgm16CgyyHr7UsEVdWwr1kT57deXpmnwHCK4FMd","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":437,"phase":"transact start baseUri=none"},{"atMs":601,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4948,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":4950,"phase":"transact resolved"}]}
+10-03 12:14:35.279 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:14:35.282 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:14:35.440 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:14:39.343 D/SolanaMobileWalletAdapterModule( 4813): Local association cancelled by user, ending session
+10-03 12:14:39.345 E/SolanaMobileWalletAdapterModule( 4813): java.util.concurrent.CancellationException
+10-03 12:14:39.348 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:14:39.350 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":4514,"kind":"wallet_error","copyKey":"generic","rawCode":"EUNSPECIFIED","report":true,"events":[{"atMs":443,"phase":"transact start baseUri=none"},{"atMs":605,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":636,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":636,"phase":"signMessages payloads=1"},{"atMs":4512,"phase":"signMessages rejected (in callback)","name":"java.util.concurrent.CancellationException","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":4514,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":4514,"phase":"B2 report kind=wallet_error raw=EUNSPECIFIED"}]}
+
+## K1-wallet-killed-mid-sign
+10-03 12:14:55.409 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:14:55.413 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:14:55.571 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:14:59.434 I/ActivityManager(  668): Force stopping com.solana.mobilewalletadapter.fakewallet appid=10215 user=0: from pid 9924
+10-03 12:14:59.443 D/SolanaMobileWalletAdapterModule( 4813): Local association cancelled by user, ending session
+10-03 12:14:59.449 E/SolanaMobileWalletAdapterModule( 4813): java.util.concurrent.CancellationException
+10-03 12:14:59.450 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:14:59.451 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":4486,"kind":"wallet_error","copyKey":"generic","rawCode":"EUNSPECIFIED","report":true,"events":[{"atMs":444,"phase":"transact start baseUri=none"},{"atMs":608,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":616,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":616,"phase":"signMessages payloads=1"},{"atMs":4485,"phase":"signMessages rejected (in callback)","name":"java.util.concurrent.CancellationException","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":4486,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"EUNSPECIFIED","jsonRpc":null,"message":"java.util.concurrent.CancellationException"},{"atMs":4486,"phase":"B2 report kind=wallet_error raw=EUNSPECIFIED"}]}
+
+## N1-no-wallet-installed
+10-03 12:15:15.844 I/ActivityManager(  668): Force stopping com.solana.mobilewalletadapter.fakewallet appid=10215 user=-1: deletePackageX
+10-03 12:15:16.121 I/ActivityManager(  668): Force stopping com.solana.mobilewalletadapter.fakewallet appid=10215 user=0: pkg removed
+10-03 12:15:20.346 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:15:20.350 E/SolanaMobileWalletAdapterModule( 4813): Found no installed wallet that supports the mobile wallet protocol
+10-03 12:15:20.350 E/SolanaMobileWalletAdapterModule( 4813): android.content.<redacted>: No Activity found to handle Intent { act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 }
+10-03 12:15:20.351 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":false,"elapsedMs":463,"kind":"wallet_not_found","copyKey":"install_wallet","rawCode":"ERROR_WALLET_NOT_FOUND","report":false,"events":[{"atMs":458,"phase":"transact start baseUri=none"},{"atMs":463,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"ERROR_WALLET_NOT_FOUND","jsonRpc":null,"message":"Found no installed wallet that supports the mobile wallet protocol."}]}
+
+## R2-stale-token-retry-race-and-single-session
+10-03 12:15:53.684 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:15:53.695 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:15:53.891 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:15:53.988 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:15:53.995 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:15:54.018 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=3
+10-03 12:15:54.338 D/SolanaMobileWalletAdapterModule( 4813): Local association cancelled by user, ending session
+10-03 12:15:54.347 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":false,"elapsedMs":1110,"kind":"cancelled","copyKey":"cancelled","rawCode":"Session not established: Local association cancelled by user","report":false,"events":[{"atMs":447,"phase":"transact start baseUri=none"},{"atMs":656,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":751,"phase":"authorize rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-1","message":"-1/authorization request failed"},{"atMs":755,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-1","jsonRpc":null,"message":"-1/authorization request failed"},{"atMs":759,"phase":"transact start baseUri=none"},{"atMs":1110,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"Session not established: Local association cancelled by user","jsonRpc":null,"message":"Local association cancelled by user"}]}
+10-03 12:15:54.347 E/SolanaMobileWalletAdapterModule( 4813): Failed establishing local association with wallet
+10-03 12:15:54.347 E/SolanaMobileWalletAdapterModule( 4813): com.solana.mobilewalletadapter.clientlib.scenario.<redacted>$<redacted>: Scenario closed while connecting
+10-03 12:16:03.539 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:16:03.543 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:16:03.700 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:16:03.720 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:16:03.722 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":632,"kind":"single_session_required","copyKey":"tap_again","rawCode":-1,"report":false,"events":[{"atMs":449,"phase":"transact start baseUri=none"},{"atMs":611,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":629,"phase":"authorize rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-1","message":"-1/authorization request failed"},{"atMs":631,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-1","jsonRpc":null,"message":"-1/authorization request failed"}]}
+
+## T1-response-timeout-90s
+10-03 12:17:45.130 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:17:45.136 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:17:45.300 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:17:49.534 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:17:49.547 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":true,"elapsedMs":5000,"cluster":"devnet","address":"7jBfWW8zhqsnEBbJYot8aRwoE5jDaxo539r5NjxtucSj","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":582,"phase":"transact start baseUri=none"},{"atMs":755,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":4987,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":4990,"phase":"transact resolved"}]}
+10-03 12:17:54.515 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:17:54.519 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:17:54.691 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:19:24.757 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:19:24.764 I/ReactNativeJS( 4813): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":false,"elapsedMs":90694,"kind":"response_timeout","copyKey":"timeout","rawCode":"Timed out waiting for response","report":false,"events":[{"atMs":446,"phase":"transact start baseUri=none"},{"atMs":624,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":672,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":672,"phase":"signMessages payloads=1"},{"atMs":90688,"phase":"signMessages rejected (in callback)","name":"java.util.concurrent.ExecutionException","code":"Timed out waiting for response","jsonRpc":null,"message":"java.util.concurrent.TimeoutException: Timed out waiting for response with id=2"},{"atMs":90693,"phase":"transact rejected","name":"SolanaMobileWalletAdapterError","code":"Timed out waiting for response","jsonRpc":null,"message":"java.util.concurrent.TimeoutException: Timed out waiting for response with id=2"}]}
+
+## R2-fixed-stale-token-fresh-session-a
+10-03 12:23:39.673 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:23:39.678 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:23:40.103 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:23:40.334 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:23:40.703 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:23:40.708 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:23:40.864 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:23:56.049 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:23:56.056 I/ReactNativeJS( 4813): [mwa-spike] {"action":"A1 authorize devnet","ok":true,"elapsedMs":16822,"cluster":"devnet","address":"5fg4je8fzRZfLVMTjkgJTmUCjL2cSxn8GZyQMhfpQQHZ","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":439,"phase":"transact start baseUri=none"},{"atMs":946,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":1097,"phase":"authorize rejected (in callback)","name":"com.solana.mobilewalletadapter.clientlib.protocol.JsonRpc20Client.JsonRpc20RemoteException","code":"JSON_RPC_ERROR","jsonRpc":"-1","message":"-1/authorization request failed"},{"atMs":1113,"phase":"transact rejected","name":"SolanaMobileWalletAdapterProtocolError","code":"-1","jsonRpc":null,"message":"-1/authorization request failed"},{"atMs":1468,"phase":"transact start baseUri=none"},{"atMs":1631,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":16814,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":16815,"phase":"transact resolved"}]}
+
+## A0-association-timeout-attempt
+10-03 12:24:15.510 D/SolanaMobileWalletAdapterModule( 4813): startSession with config null
+10-03 12:24:15.514 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=198338615) (<redacted>) result code=0
+10-03 12:24:15.681 D/LocalAssociationScenario( 4813): Session established, scenario ready for use
+10-03 12:24:15.714 D/SolanaMobileWalletAdapterModule( 4813): endSession
+10-03 12:24:15.733 I/ReactNativeJS( 4813): [mwa-spike] {"action":"R1 silent re-authorize","ok":true,"elapsedMs":662,"cluster":"devnet","address":"5fg4je8fzRZfLVMTjkgJTmUCjL2cSxn8GZyQMhfpQQHZ","walletLabel":"fakewallet account 0","authorizedChain":"solana:devnet","events":[{"atMs":439,"phase":"transact start baseUri=none"},{"atMs":611,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":643,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet_uri_base=none"},{"atMs":646,"phase":"transact resolved"}]}
+
+## F0-slow-approval-not-frozen
+10-03 12:25:44.157 D/SolanaMobileWalletAdapterModule(12679): startSession with config null
+10-03 12:25:44.160 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=186962239) (<redacted>) result code=0
+10-03 12:25:44.317 D/LocalAssociationScenario(12679): Session established, scenario ready for use
+10-03 12:26:01.820 D/SolanaMobileWalletAdapterModule(12679): endSession
+10-03 12:26:01.837 I/ReactNativeJS(12679): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":true,"elapsedMs":17698,"cluster":"devnet","address":"5fg4je8fzRZfLVMTjkgJTmUCjL2cSxn8GZyQMhfpQQHZ","messageBytes":756,"prefix":"IDENTICAL to the input bytes","signatureB58":"hrRtqDzvgpsTkmXCgAzjrTnYcBb3UjYerdzRXmWCmVsMi2vGsdpdfgJDy2MVQ6MWUoQqv6Mp9Cw7xendaXb48wq","signedMessageB64":"<elided>","events":[{"atMs":19,"phase":"transact start baseUri=none"},{"atMs":181,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":223,"phase":"authorize ok accounts=1 auth_token=<redacted> wallet
+
+## F0b-slow-approval-not-frozen
+10-03 12:27:45.937 D/SolanaMobileWalletAdapterModule(12679): startSession with config null
+10-03 12:27:45.943 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=186962239) (<redacted>) result code=0
+10-03 12:27:46.102 D/LocalAssociationScenario(12679): Session established, scenario ready for use
+10-03 12:28:03.381 D/SolanaMobileWalletAdapterModule(12679): endSession
+10-03 12:28:03.393 I/ReactNativeJS(12679): [mwa-spike] {"action":"S1 sign consent (Session B)","ok":true,"elapsedMs":17900,"cluster":"devnet","address":"5fg4je8fzRZfLVMTjkgJTmUCjL2cSxn8GZyQMhfpQQHZ","messageBytes":756,"prefix":"IDENTICAL to the input bytes","signatureB58":"hrRtqDzvgpsTkmXCgAzjrTnYcBb3UjYerdzRXmWCmVsMi2vGsdpdfgJDy2MVQ6MWUoQqv6Mp9Cw7xendaXb48wq","signedMessageB64":"<elided>","events":[{"atMs":444,"phase":"transact start baseUri=none"},{"atMs":609,"phase":"authorize chain=solana:devnet auth_token=<redacted>},{"atMs":624,"phase":"authorize ok accounts=1 auth_token=<redacted> walle
+
+## F1-manual-freeze-return-after-90s-inconclusive
+10-03 12:28:21.457 D/SolanaMobileWalletAdapterModule(12679): startSession with config null
+10-03 12:28:21.461 I/ActivityTaskManager(  668): START u0 {act=android.intent.action.VIEW cat=[android.intent.category.BROWSABLE] dat=solana-wallet:/... xflg=0x4 cmp=com.solana.mobilewalletadapter.fakewallet/.<redacted>} with LAUNCH_SINGLE_TASK from uid 10216 (rr=186962239) (<redacted>) result code=0
+10-03 12:28:21.623 D/LocalAssociationScenario(12679): Session established, scenario ready for use
+10-03 12:29:51.639 D/SolanaMobileWalletAdapterModule(12679): endSession
+10-03 12:29:51.664 D/SolanaMobileWalletAdapterModule(12679): Local association cancelled by user, ending session

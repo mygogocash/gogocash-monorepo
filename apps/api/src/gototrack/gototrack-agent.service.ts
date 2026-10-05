@@ -7,6 +7,7 @@ import { DetectionPlatform } from './dto/detection-request.dto';
 import { buildGototrackActivateAppDeepLink } from './gototrack-agent-deeplink';
 import { assertGototrackEnabled } from './gototrack-gate';
 import { GototrackService } from './gototrack.service';
+import type { TapClient } from 'src/tracking-tap/tap-client';
 
 type LeanMerchant = {
   merchant_id: string;
@@ -146,12 +147,21 @@ export class GototrackAgentService {
     };
   }
 
-  async activateCashback(userId: string, request: AgentActivateCashbackDto) {
-    const activation = await this.gototrackService.activate(userId, {
-      detectionEventId: request.detectionEventId,
-      merchantId: request.merchantId,
-      source: 'gototrack_agent',
-    });
+  async activateCashback(
+    userId: string,
+    request: AgentActivateCashbackDto,
+    /** #3096 — the caller's build header, if any; tap row only. */
+    client?: TapClient,
+  ) {
+    const activation = await this.gototrackService.activate(
+      userId,
+      {
+        detectionEventId: request.detectionEventId,
+        merchantId: request.merchantId,
+        source: 'gototrack_agent',
+      },
+      client,
+    );
 
     await this.analytics.capture(
       'gototrack_activation_completed',

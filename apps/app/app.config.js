@@ -708,6 +708,10 @@ const mobileExpoConfig = ({ config }) => ({
     // Android autolinks @xmartlabs/react-native-line whether or not LINE is
     // configured, and 6.0.1 does not compile against React Native 0.88.
     "./plugins/withLineLoginActivityAccessor",
+    // The Mobile Wallet Adapter native module (2.3.0) logs every wallet call
+    // with its params, including the cached auth_token. Android autolinks it
+    // into every build, so drop the params from those log lines (#2993).
+    "./plugins/withMobileWalletAdapterLogRedaction",
     // Facebook's Android libraries declare Privacy Sandbox audience
     // permissions and a process-start initializer even when collection is
     // disabled. Force-remove those from every merged Android manifest. Do not

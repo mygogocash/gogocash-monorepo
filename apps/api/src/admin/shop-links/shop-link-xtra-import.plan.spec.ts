@@ -13,6 +13,7 @@ const SHOPEE_TH = new Types.ObjectId();
 const SHOPEE_TH_OFF = new Types.ObjectId();
 const SHOPEE_TH_NO_DOMAINS = new Types.ObjectId();
 const SHOPEE_SG = new Types.ObjectId();
+const SHOPEE_TH_NO_CASHBACK = new Types.ObjectId();
 
 const PROGRAMMES = new Map<string, XtraImportProgramme>(
   [
@@ -36,6 +37,14 @@ const PROGRAMMES = new Map<string, XtraImportProgramme>(
       offer_name: 'Shopee TH (KOL) - CPS',
       source: 'involve',
       countries_iso: ['TH'],
+    },
+    {
+      _id: SHOPEE_TH_NO_CASHBACK,
+      offer_name: 'Shopee TH (KOL) - CPS',
+      source: 'involve',
+      countries_iso: ['TH'],
+      merchant_domains: ['shopee.co.th'],
+      cashback_allowed: false,
     },
     {
       _id: SHOPEE_SG,
@@ -232,6 +241,11 @@ describe('planXtraImport (#2835)', () => {
     ['an unknown programme', { offerId: new Types.ObjectId() }, 'no_programme'],
     ['a disabled programme', { offerId: SHOPEE_TH_OFF }, 'programme_not_live'],
     [
+      'a programme the partner does not allow cashback on (#2879)',
+      { offerId: SHOPEE_TH_NO_CASHBACK },
+      'programme_not_live',
+    ],
+    [
       'a programme without shopee.co.th in its merchant domains',
       { offerId: SHOPEE_TH_NO_DOMAINS },
       'programme_does_not_cover',
@@ -272,6 +286,14 @@ describe('planXtraImport (#2835)', () => {
       ]);
     },
   );
+
+  it('given a programme the partner does not allow cashback on > the skip says so in words', () => {
+    const result = plan([xtra({ offerId: SHOPEE_TH_NO_CASHBACK })]);
+
+    expect(result.skip[0].detail).toBe(
+      'The partner does not allow cashback on this programme.',
+    );
+  });
 
   it('drops a logo that is not an https link rather than skipping the shop', () => {
     const result = plan([xtra({ shopImage: 'http://cf.shopee.co.th/file/x' })]);

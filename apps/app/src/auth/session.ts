@@ -796,6 +796,26 @@ export function clearMobileAppSession(
   return trackedTeardown;
 }
 
+/**
+ * Android only. Reads the raw session item, never through the biometric gate
+ * (the gated half is the refresh token under its own key), so a logout after
+ * a cancelled unlock cannot raise a prompt.
+ */
+async function readSolanaWalletTeardownUserId(): Promise<string | null> {
+  if (Platform.OS !== "android") return null;
+  try {
+    const secureStore = await import("expo-secure-store");
+    const id = parseMobileSession(
+      await secureStore.getItemAsync(mobileSessionStorageKey),
+    )?._id;
+    return typeof id === "string" && id.trim() ? id.trim() : null;
+  } catch {
+    // No readable id means no key to scope the delete to; the session clear
+    // below reports its own SecureStore failure.
+    return null;
+  }
+}
+
 async function clearMobileAppSessionOnce(
   options: ClearMobileAppSessionOptions,
   providerLease: AuthProviderLifecycleLease,
@@ -863,6 +883,10 @@ async function clearMobileAppSessionOnce(
       new Error("No session store is available for conditional teardown."),
     );
   }
+
+  // Before the session is deleted: SecureStore cannot list keys, so the Solana
+  // MWA auth_token cleanup below needs the account id (contract v0 §10.6 c).
+  const solanaWalletUserId = await readSolanaWalletTeardownUserId();
 
   let matchedEveryStore = stores.length > 0;
   let matchedAnyStore = false;
@@ -978,6 +1002,19 @@ async function clearMobileAppSessionOnce(
   });
   if (lineError) {
     auxiliaryTeardownErrors.push(lineError);
+  }
+
+  // Delete both Solana MWA auth_token keys of the signed-in user (Android
+  // only), on explicit logout and the owned 401 path alike.
+  if (solanaWalletUserId) {
+    const solanaWalletError = await runTeardownWithRetry(async () => {
+      const { clearMobileWalletAuthTokens } =
+        await import("@mobile/solana/mobileWallet.tokenStore");
+      await clearMobileWalletAuthTokens(solanaWalletUserId);
+    });
+    if (solanaWalletError) {
+      auxiliaryTeardownErrors.push(solanaWalletError);
+    }
   }
 
   // Keep the generic user-facing message while AggregateError preserves the

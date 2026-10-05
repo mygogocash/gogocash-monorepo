@@ -66,6 +66,7 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type MapMerchantsMode = 'map' | 'enable';
 
@@ -872,9 +873,15 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     throw new Error('MONGO_URI is not set. Aborting.');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('map-gototrack-merchants'),
+  );
   try {
-    // Lazy require so tests never pull the whole Nest DI graph.
+    // Lazy require so tests never pull the whole Nest DI graph. AppModule's
+    // MongooseModule.forRoot reads MONGO_APP_NAME when app.module is first
+    // loaded, so its connection announces this script's name too (#3015).
+    process.env.MONGO_APP_NAME = 'gogocash-script-map-gototrack-merchants';
     /* eslint-disable @typescript-eslint/no-var-requires */
     const { NestFactory } = require('@nestjs/core');
     const { AppModule } = require('../src/app.module');

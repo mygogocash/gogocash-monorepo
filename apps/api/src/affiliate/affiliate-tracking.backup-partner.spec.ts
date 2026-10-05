@@ -193,6 +193,34 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
     );
   });
 
+  it('records the app build on both the primary and the backup tap (#3096)', async () => {
+    const primary = provider(
+      () =>
+        Promise.reject(
+          new BadGatewayException({ code: 'PROVIDER_UNAVAILABLE' }),
+        ),
+      { pollable: true },
+    );
+    const { service, taps } = build({ primary });
+    const client = { platform: 'android' as const, version: '1.0.10' };
+
+    await expect(
+      service.mintForUserWithinBudget(primaryRequest, userId, 1_500, client),
+    ).resolves.toEqual({ status: 'ready', deeplink: BACKUP_LINK });
+    await settle();
+
+    expect(taps.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'affiliate_tracking_link', client }),
+      expect.any(BadGatewayException),
+    );
+    expect(taps.recordSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        flow: 'affiliate_tracking_link_backup',
+        client,
+      }),
+    );
+  });
+
   it('does nothing new while the flag is off', async () => {
     delete process.env[BACKUP_PARTNER_ENABLED_ENV];
     const error = new BadGatewayException({ code: 'PROVIDER_UNAVAILABLE' });

@@ -21,6 +21,7 @@ const LEFT_OUT: Record<
   NonNullable<LinkSuggestionCandidate["excluded_reason"]>,
   string
 > = {
+  cashback_not_allowed: "partner does not allow cashback",
   not_live: "switched off or hidden",
   taps_failing: "taps keep failing",
   partner_not_listing: "partner no longer lists it",

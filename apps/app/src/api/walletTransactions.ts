@@ -4,6 +4,12 @@
 // of rows the wallet screen renders. Pure + defensive: unknown/partial docs
 // coerce to safe values so a malformed row can never crash the wallet.
 
+import { isReturnedWithdrawStatus } from "@mobile/withdraw/payoutDetailCorrection";
+import {
+  shortSolanaAddress,
+  solanaExplorerUrlForRow,
+} from "@mobile/withdraw/solana/solanaWithdrawFormat";
+
 export type WalletTxKind = "earn" | "withdraw";
 export type WalletTxStatus = "success" | "pending" | "failed";
 
@@ -54,6 +60,11 @@ export type WalletTxRow = {
    * name on their own payout — never translated, and never set on an earn row.
    */
   accountName?: string;
+  /**
+   * Paid Solana USDC withdrawals only (#2997): the Solana Explorer link for
+   * the payout, built by the contract v0 §7.1 rule. Never set otherwise.
+   */
+  explorerUrl?: string;
   kind: WalletTxKind;
   amount: string;
   currency: string;
@@ -633,9 +644,45 @@ function withdrawDestination(w: Record<string, unknown>): string {
   return digits ? `${label} · ***${digits.slice(-4)}` : label;
 }
 
+/**
+ * #2997: a Solana USDC withdrawal names the wallet by its short address (data,
+ * case kept) inside translatable copy, and links Solana Explorer once paid.
+ * The address comes from the server row; the app never stores it (#951).
+ */
+function solanaWithdrawDetails(
+  w: Record<string, unknown>,
+): Pick<
+  WalletTxRow,
+  "explorerUrl" | "info" | "infoIsStatusFallback" | "infoValues"
+> | null {
+  if (str(w.method) !== "solana_usdc") return null;
+  const recipient = str(w.solana_recipient).trim();
+  const explorerUrl =
+    mapStatus(str(w.status)) === "success"
+      ? solanaExplorerUrlForRow({
+          cluster: w.solana_cluster,
+          signature: w.solana_signature,
+          receiptAddress: w.solana_receipt_address,
+          landedByForeignTx: w.solana_landed_by_foreign_tx,
+        })
+      : null;
+  return {
+    info: recipient ? "Solana wallet · {address}" : "Solana wallet",
+    infoIsStatusFallback: true,
+    ...(recipient
+      ? { infoValues: { address: shortSolanaAddress(recipient) } }
+      : {}),
+    ...(explorerUrl ? { explorerUrl } : {}),
+  };
+}
+
 function mapWithdraw(raw: unknown, i: number): WalletTxRow {
   const w = (raw ?? {}) as Record<string, unknown>;
-  const status = mapStatus(str(w.status));
+  // #3113: the bank sent the transfer back and the full amount is in the
+  // balance again. Withdraw-only, so the shared earn/withdraw mapStatus is left
+  // alone: it ended without the money arriving, like a rejection.
+  const returned = isReturnedWithdrawStatus(w.status);
+  const status = returned ? "failed" : mapStatus(str(w.status));
   const ts = tsOf(w.createdAt ?? w.updatedAt);
   const amount = num(w.amount_net ?? w.amount_total);
   const isBank = /bank/i.test(str(w.method)) || !!str(w.bank_name);
@@ -657,11 +704,14 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     info: destination || (isBank ? "Bank transfer" : "Crypto wallet"),
     infoIsOrderId: false,
     infoIsStatusFallback: !destination,
+    ...solanaWithdrawDetails(w),
     kind: "withdraw",
     status,
-    statusLabel: isAwaitingPayoutDetailsStatus(str(w.status))
-      ? "Update bank details"
-      : STATUS_LABEL[status],
+    statusLabel: returned
+      ? "Returned"
+      : isAwaitingPayoutDetailsStatus(str(w.status))
+        ? "Update bank details"
+        : STATUS_LABEL[status],
     ts,
   };
 }

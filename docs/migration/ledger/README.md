@@ -14,7 +14,7 @@ The front matter has these fields, all required:
 
 | Field                       | Value                                                               |
 | --------------------------- | ------------------------------------------------------------------- |
-| `step_id`                   | The plan's step id, for example `g7-railway-spend-limit`            |
+| `step_id`                   | The plan's step id, in lowercase kebab case, e.g. `oplog-retention` |
 | `environment`               | `preview` or `production`                                           |
 | `plan_digest`               | The 16-hex `plan_digest` from `ops-run <step> --dry-run`, or `none` |
 | `operator`                  | Who ran it; a per-person database user after G6                     |
@@ -29,6 +29,26 @@ Entries hold no personal data, credentials, connection strings, hostnames or
 document ids. Raw evidence goes to the private evidence bucket, referenced by
 its key. A stage charter (plan §2.2 batching) is an entry whose body lists the
 step digests it pre-approves.
+
+## Gate templates
+
+A gate that records more than the base fields has its own template under
+`templates/`, copied the same way and used instead of TEMPLATE.md for that
+gate's steps. The checker allows `templates/*.md` and keeps the same value rules
+on them as on entries.
+
+- [templates/g7-spend-headroom.md](templates/g7-spend-headroom.md) (G7, #3035)
+  adds `spend_limit_before_usd`, `spend_limit_usd`, `projected_monthly_usd`,
+  `alert_thresholds_pct`, `database_alert_usd`, `database_alert_on` and
+  `runner_region`. Every entry whose step id is `g7` or starts with `g7-` must carry them
+  in their shape, with `pending-g3` in both database alert fields or in
+  neither, and a `result` of exactly `PASS`, `FAIL` or `ABORTED`. A G7 `PASS`
+  also needs `spend_limit_usd` of at least twice `projected_monthly_usd`, and
+  alerts at 75% and 90%. The numbers come from the
+  [G7 cost worksheet](../g7-cost-worksheet.md).
+- A G7 `PASS` that records `pending-g3` covers the Railway hard limit and its
+  alerts only. The plan's G7 database alert stays open until a later G7 entry
+  records it.
 
 ## Signing (founder decision D5)
 

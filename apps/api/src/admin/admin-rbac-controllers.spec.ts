@@ -23,6 +23,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
+import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -64,6 +65,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     TrackingLivenessController,
     TrackingLinksController,
     FeatureStatusController,
+    UntaggedOrdersAdminController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
