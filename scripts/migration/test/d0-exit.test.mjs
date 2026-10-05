@@ -333,6 +333,10 @@ test("on the fixture census it reports the planted edges, duplicates and orphans
     "usermycashbacks-disposition-recorded": ["not_met", 1, "undecided"],
   });
   assert.ok(status["dispositions-decided"][1] > 0);
+  // The preview contracts are built from the key census, so each lists every
+  // observed path of its namespace: none is unlisted.
+  assert.ok(report.unknown_dispositions.length > 0);
+  assert.ok(report.unknown_dispositions.every((u) => u.unlisted_paths === 0));
   assert.deepEqual(report.unknown_namespaces, [{ ns: `${FIXTURE_DB}.census_edges` }, { ns: "scratch.tmp" }]);
   assert.deepEqual(report.namespaces_without_contract, []);
 
@@ -416,6 +420,15 @@ test("on the fixture census it reports the planted edges, duplicates and orphans
 // ---------------------------------------------------------------------------
 // Failing closed, and the met exit
 
+/** One key-census path entry, as key-census.mjs writes it. */
+const keyPath = (path) => ({
+  path,
+  types: { double: 1 },
+  presence: { missing: 0, null: 0, empty_string: 0, empty_array: 0, empty_object: 0, value: 1 },
+  max_array_length: 0,
+  max_depth: 0,
+});
+
 /** A minimal census whose exit holds: one decided namespace, no edges, no tickets. */
 function metInputs() {
   const ns = "test.usermycashbacks";
@@ -435,6 +448,7 @@ function metInputs() {
     ]),
     sections: {
       namespaces: { databases: [], namespaces: [], canary: [], blockers: {} },
+      keys: { namespaces: [{ ns, documents: 1, max_depth: 1, paths: [keyPath(["balance"])] }] },
       edges: {
         namespaces: [
           {
@@ -551,7 +565,7 @@ test("it exits 0 only when every criterion holds; a pending decision does not bl
   const failed = evaluateD0Exit(undecided).report;
   assert.equal(failed.exit, "not_met");
   assert.deepEqual(failed.unknown_dispositions, [
-    { ns: "test.usermycashbacks", collection_disposition: "decided", unknown_paths: 1 },
+    { ns: "test.usermycashbacks", collection_disposition: "decided", unknown_paths: 1, unlisted_paths: 0 },
   ]);
 });
 
@@ -572,6 +586,38 @@ test("a namespace without a contract fails the exit; one no code names passes on
   const decided = evaluateD0Exit(unnamed).report;
   assert.equal(decided.exit, "met");
   assert.deepEqual(decided.unknown_namespaces, [{ ns: "test.usermycashbacks" }]);
+});
+
+test("an observed path the contract does not list is undecided, not decided by omission (exit 3)", async (t) => {
+  // Contracts decided over an older archive say nothing of a field that
+  // first appears in a newer one: the key census sees it, so it counts.
+  const inputs = metInputs();
+  inputs.census.sections.keys.namespaces[0].paths.push(keyPath(["note"]));
+  const { report } = evaluateD0Exit(inputs);
+  assert.deepEqual(report.criteria.find((c) => c.criterion === "dispositions-decided"), {
+    criterion: "dispositions-decided",
+    status: "not_met",
+    count: 1,
+    reason: "unknown-dispositions",
+  });
+  assert.deepEqual(report.unknown_dispositions, [
+    { ns: "test.usermycashbacks", collection_disposition: "decided", unknown_paths: 0, unlisted_paths: 1 },
+  ]);
+  assert.equal(report.exit, "not_met");
+
+  const dir = scratch(t);
+  const out = join(dir, "out");
+  const run = await d0Exit(["--census", writeCensusDir(join(dir, "census"), inputs), "--out", out]);
+  assert.equal(run.status, 3, run.stderr);
+  assert.equal(run.stderr, "");
+  const written = JSON.parse(readFileSync(join(out, "d0-exit.json"), "utf8"));
+  assert.deepEqual(written.unknown_dispositions, report.unknown_dispositions);
+  assert.match(readFileSync(join(out, "d0-exit.md"), "utf8"), /unlisted_paths/);
+
+  // The key census is what the check reads, so a census without it is malformed.
+  const noKeys = metInputs();
+  delete noKeys.census.sections.keys;
+  assert.throws(() => evaluateD0Exit(noKeys), /^D0ExitError: CENSUS_SHAPE sections\.keys$/);
 });
 
 test("a counter kind with no table entry, or an unknown entry, fails closed", () => {

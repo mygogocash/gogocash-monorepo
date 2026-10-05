@@ -21,7 +21,9 @@
  *                            (code-known, or unknown to code) has a contract;
  *                            the unknown ones are also listed for review, and
  *                            their contracts' dispositions decide them
- *   dispositions-decided     no contract or contract path is `unknown`
+ *   dispositions-decided     no contract or contract path is `unknown`, and
+ *                            every path the key census observed is listed
+ *                            in its namespace's contract
  *   edges-disposed           every nonzero edge counter has a disposition in
  *                            lib/edge-dispositions.mjs that is neither
  *                            `block` nor `unknown`; a kind with no entry
@@ -535,21 +537,39 @@ export function evaluateD0Exit({ census, contracts }, { dispositions = EDGE_DISP
     .filter((n) => (n.status === "unknown" || n.status === "code-known") && !byNs.has(n.ns))
     .map(({ ns }) => ({ ns }));
 
-  // 3. Dispositions: none unknown.
+  // 3. Dispositions: none unknown, and none missing. A path the key census
+  // observed that its contract does not list (a field first seen in a newer
+  // archive than the one the contracts were decided over) is undecided too.
+  const keys = objectAt(census.sections.keys, "sections.keys");
+  const observed = new Map();
+  arrayAt(keys.namespaces, "sections.keys.namespaces").forEach((n, i) => {
+    const at = `sections.keys.namespaces[${i}]`;
+    const ns = nsAt(n?.ns, `${at}.ns`);
+    expect(!observed.has(ns), `${at}.ns`);
+    observed.set(
+      ns,
+      arrayAt(n.paths, `${at}.paths`).map((p, j) => pathAt(p?.path, `${at}.paths[${j}].path`)),
+    );
+  });
   const unknownDispositions = [];
   for (const [ns, contract] of [...byNs].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const paths = contract.paths.filter((p) => p.disposition === "unknown").length;
+    const listed = new Set(contract.paths.map((p) => JSON.stringify(p.segments)));
+    const unlisted = (observed.get(ns) ?? []).filter((path) => !listed.has(JSON.stringify(path))).length;
     const collection = contract.collection_disposition === "unknown";
-    if (paths > 0 || collection) {
+    if (paths > 0 || unlisted > 0 || collection) {
       unknownDispositions.push({
         ns,
         collection_disposition: collection ? "unknown" : "decided",
         unknown_paths: paths,
+        unlisted_paths: unlisted,
       });
     }
   }
   const unknownCount = sum(
-    unknownDispositions.map((u) => u.unknown_paths + (u.collection_disposition === "unknown" ? 1 : 0)),
+    unknownDispositions.map(
+      (u) => u.unknown_paths + u.unlisted_paths + (u.collection_disposition === "unknown" ? 1 : 0),
+    ),
   );
 
   // 4. Edges, against the table. The W0 canary namespace is synthetic.
@@ -674,6 +694,7 @@ function vocabularyFor(report) {
     "collection_disposition",
     "decided",
     "unknown_paths",
+    "unlisted_paths",
     "tickets",
     "duplicate_groups",
     "money_risk_groups",

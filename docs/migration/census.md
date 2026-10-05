@@ -637,7 +637,7 @@ It reads `census.json` and `contracts/*.json` (each checked with
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `census-blockers`                      | the census's own seven blockers are 0                                                                                             |
 | `namespaces-have-contracts`            | every namespace the writer map reconciles has a contract; those no code names are also listed, and their dispositions decide them |
-| `dispositions-decided`                 | no contract and no contract path is `unknown`                                                                                     |
+| `dispositions-decided`                 | no contract and no contract path is `unknown`, and each contract lists every path the key census observed in its namespace        |
 | `edges-disposed`                       | every nonzero edge counter has a table disposition that is neither `block` nor `unknown`                                          |
 | `duplicates-ticketed`                  | no duplicate key and no cross-user mycashback collision is left, and every unique check was evaluated                             |
 | `orphans-ticketed`                     | no orphan or unresolvable reference of a listed user-key-map source is left                                                       |
@@ -664,7 +664,12 @@ the census output's `contracts/` with its decided version before running
 `d0-exit.mjs`: same file name (`<db>.<collection>.json`), still valid under
 `validateContract`, and still outside the repository like the rest of the
 output (see below). A `--contracts <dir>` option that reads the decided set
-from elsewhere is a possible follow-up; it does not exist yet.
+from elsewhere is a possible follow-up; it does not exist yet. A decided
+contract carried over from an earlier census says nothing about a field that
+first appears in the newer archive, so every path the key census observed in
+a namespace must also be listed in its contract: each one that is not counts
+as undecided, under `unknown_dispositions[].unlisted_paths`. Decide it from
+the new run's preview contract, which lists every observed path.
 
 **Unevaluated unique checks.** A unique the census could not evaluate
 (`unsupported_key`, `unsupported_filter` or `metadata_after_documents`)
