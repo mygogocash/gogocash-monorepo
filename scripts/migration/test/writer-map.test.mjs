@@ -295,6 +295,70 @@ test("the join reads value imports only and resolves relative and src/ specifier
   assert.deepEqual(out.collections[0].scheduler_sites, ["other/b.service.ts#B.run", "things/a.cron.ts#A.run"]);
 });
 
+test("the join follows a value re-export and a directory import that resolves to index.ts", () => {
+  const contracts = [
+    ["things", "apps/api/src/things/schemas/thing.schema.ts", "ThingSchema"],
+    ["widgets", "apps/api/src/widgets/schemas/index.ts", "WidgetSchema"],
+  ].map(([collection, file, symbol]) => ({
+    namespace: { db: null, collection },
+    code_refs: [{ file, symbol, kind: "createForClass" }],
+    options: { collection_resolution: "explicit" },
+    paths: [],
+  }));
+  const sources = {
+    "apps/api/src/things/a.barrel.ts": "export { Thing, ThingSchema } from './schemas/thing.schema';\n",
+    "apps/api/src/things/b.barrel.ts": "export type { ThingDocument } from './schemas/thing.schema';\n",
+    "apps/api/src/widgets/c.service.ts": "import { Widget } from './schemas';\n",
+    "apps/api/src/other/d.service.ts": "import { Widget } from 'src/widgets/schemas';\n",
+  };
+  const scan = writerMapScanFor(contracts, {
+    manifest: {
+      lifecycle_hooks: [],
+      r2_delete_jobs: [],
+      side_effect_jobs: [],
+      scheduler_sites: ["things/a.barrel.ts#A.run", "things/b.barrel.ts#B.run", "widgets/c.service.ts#C.run", "other/d.service.ts#D.run"].map(
+        (key) => ({ key, side_effects: ["none"] }),
+      ),
+    },
+    domains: { version: 1, schemas: {}, modules: {}, collections: {} },
+    readSource: (file) => {
+      if (!(file in sources)) throw new Error("ENOENT");
+      return sources[file];
+    },
+  });
+  const out = scan.create({ options: {}, namespaceNames: () => [], totals: () => null }).finish();
+  assert.deepEqual(Object.fromEntries(out.manifest_rows.map((r) => [r.key, r.collections_by_schema_import])), {
+    "other/d.service.ts#D.run": ["widgets"],
+    "things/a.barrel.ts#A.run": ["things"],
+    // A type-only re-export is erased by TypeScript, so it reaches nothing.
+    "things/b.barrel.ts#B.run": [],
+    "widgets/c.service.ts#C.run": ["widgets"],
+  });
+});
+
+test("a domains.json split that names a field the contract lacks is refused", () => {
+  const contract = {
+    namespace: { db: null, collection: "things" },
+    code_refs: [{ file: "apps/api/src/things/schemas/thing.schema.ts", symbol: "ThingSchema", kind: "createForClass" }],
+    options: { collection_resolution: "explicit" },
+    paths: [{ segments: ["email"] }, { segments: ["wallet"] }, { segments: ["wallet", "balance"] }],
+  };
+  const options = (split) => ({
+    manifest: { lifecycle_hooks: [], r2_delete_jobs: [], side_effect_jobs: [], scheduler_sites: [] },
+    domains: { version: 1, schemas: {}, modules: {}, collections: { things: "identity" }, splits: { things: split } },
+    readSource: () => "",
+  });
+  // A field the contract does not have, and one it has only below the top level.
+  for (const field of ["balance", "wallet.balance"]) {
+    assert.throws(
+      () => writerMapScanFor([contract], options({ money_core: [field] })),
+      /WRITER_MAP_SPLIT_FIELD_UNKNOWN: a things split names no top-level field/,
+      field,
+    );
+  }
+  assert.doesNotThrow(() => writerMapScanFor([contract], options({ money_core: ["wallet"] })));
+});
+
 test("a file lands in a field group only when it names one of its fields as a whole identifier or string", () => {
   const dir = "apps/api/src/things";
   const contract = {

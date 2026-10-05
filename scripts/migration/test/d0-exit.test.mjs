@@ -716,6 +716,106 @@ test("duplicates and orphans the census left out of its tickets fail closed", ()
   assert.match(drafts[0].text, /The census left 3 more groups out of its tickets/);
 });
 
+test("duplicate keys and money-risk collisions the census counted but listed no ticket for fail closed", () => {
+  // tickets_omitted 0 and no tickets: the counts alone keep the criterion not
+  // met, each in a draft that says how many were left out.
+  const duplicates = metInputs();
+  duplicates.census.sections.uniqueness.namespaces[0].checks.push({
+    index: { segments: ["y_1"] },
+    source: "live",
+    fields: [{ path: ["y"], key_classes: {} }],
+    options: [],
+    status: "evaluated",
+    indexed_documents: 6,
+    duplicate_keys: 3,
+    duplicate_documents: 6,
+    tickets: [],
+    tickets_omitted: 0,
+  });
+  const first = evaluateD0Exit(duplicates);
+  assert.deepEqual(
+    first.report.criteria.find((c) => c.criterion === "duplicates-ticketed"),
+    { criterion: "duplicates-ticketed", status: "not_met", count: 3, reason: "groups-left-out" },
+  );
+  assert.equal(first.report.tickets.groups_left_out, 3);
+  assert.deepEqual(first.drafts.map((d) => d.file), ["duplicate-001.md"]);
+  assert.match(first.drafts[0].text, /The census left 3 more key groups out of its tickets/);
+
+  const links = metInputs();
+  links.census.sections.uniqueness.mycashback_links.push({
+    ns: "test.users",
+    cross_user_collisions: { ids: 2, users: 4, exact_key: 2, normalised_only: 0 },
+    tickets: [],
+    tickets_omitted: 0,
+  });
+  const second = evaluateD0Exit(links);
+  assert.deepEqual(
+    second.report.criteria.find((c) => c.criterion === "duplicates-ticketed"),
+    { criterion: "duplicates-ticketed", status: "not_met", count: 2, reason: "groups-left-out" },
+  );
+  assert.equal(second.report.tickets.groups_left_out, 2);
+  assert.deepEqual(second.drafts.map((d) => d.file), ["money-risk-001.md"]);
+  assert.match(second.drafts[0].text, /The census left 2 more collisions out of its tickets/);
+});
+
+test("a candidate user-key-map source is counted, never drafted, and does not block", () => {
+  const inputs = metInputs();
+  inputs.census.sections.references.user_key_map.push({
+    ns: "test.usermycashbacks",
+    path: ["owner"],
+    relation: "candidate",
+    kind: "candidate",
+    target: { ns: "test.users", status: "absent" },
+    references: 5,
+    orphans: 5,
+    orphan_targets: 2,
+    unresolvable: 1,
+    tickets: [],
+    tickets_omitted: 0,
+  });
+  const { report, drafts } = evaluateD0Exit(inputs);
+  assert.equal(report.exit, "met");
+  assert.deepEqual(report.criteria.find((c) => c.criterion === "orphans-ticketed"), {
+    criterion: "orphans-ticketed",
+    status: "met",
+    count: 0,
+  });
+  assert.equal(report.tickets.candidate_orphans, 5);
+  assert.equal(report.tickets.orphan_groups, 0);
+  assert.deepEqual(drafts, []);
+});
+
+test("the W0 canary namespace is never judged for edges", () => {
+  const canary = "sync_canary.census_w0";
+  const blockingEdges = {
+    ns: canary,
+    documents: 1,
+    max_document_bytes: 10,
+    documents_over_8mb: 0,
+    documents_over_16mb: 0,
+    oversized_document_ids: [],
+    counters: { key_reserved_collision: 1 },
+    paths: [{ path: ["id"], counters: { key_reserved_collision: 1 } }],
+    levels: [],
+  };
+  const listed = metInputs();
+  listed.census.sections.namespaces.canary = [{ ns: canary, documents: 1 }];
+  listed.census.sections.edges.namespaces.push(structuredClone(blockingEdges));
+  const report = evaluateD0Exit(listed).report;
+  assert.equal(report.exit, "met");
+  assert.equal(JSON.stringify(report.edges).includes(canary), false);
+
+  // The same counter in a namespace the census did not list as canary blocks.
+  const unlisted = metInputs();
+  unlisted.census.sections.edges.namespaces.push(structuredClone(blockingEdges));
+  const blocked = evaluateD0Exit(unlisted).report;
+  assert.deepEqual(
+    blocked.edges.blocking.map((e) => [e.ns, e.counter]),
+    [[canary, "key_reserved_collision"]],
+  );
+  assert.equal(blocked.exit, "not_met");
+});
+
 // What uniqueness.mjs (reportCheck) emits for a unique it could not
 // evaluate (`unsupported_key`, `unsupported_filter` or
 // `metadata_after_documents`): no tickets, duplicate_keys or
