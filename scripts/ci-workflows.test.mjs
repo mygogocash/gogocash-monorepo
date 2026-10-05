@@ -158,6 +158,8 @@ const SYNC_BRIDGE_IMAGE = '.depot/workflows/sync-bridge-image.yml';
 const MIGRATION_COMPARE_IMAGE = '.depot/workflows/migration-compare-image.yml';
 // The migration-loader image build, smoke and synthetic load (#3022 L6).
 const MIGRATION_LOADER_IMAGE = '.depot/workflows/migration-loader-image.yml';
+// The rehearsal-branch age check skeleton (#3022 L9, Amendment A1).
+const REHEARSAL_BRANCH_AGE = '.depot/workflows/rehearsal-branch-age.yml';
 // The one publish path for the migration images (#3042 B3, #3020).
 const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
@@ -208,6 +210,7 @@ const ACTIVE_DEPOT = [
   PG_BACKUP_ROUNDTRIP,
   PG_RESTORE_DRILL,
   MIGRATION_REHEARSAL,
+  REHEARSAL_BRANCH_AGE,
   MIGRATION_ROUNDTRIP,
   DOCKER_CACHE,
   DEVSECOPS,
@@ -2665,6 +2668,52 @@ test('the migration-loader image is scanned report-only with images.yml\'s Trivy
   for (const dir of ['loader-work', 'loader-pgsock', 'loader-archive', 'loader-probe']) {
     assert.match(cleanup, new RegExp(`sudo rm -rf [^\\n]*"\\$RUNNER_TEMP/${dir}"`), `the cleanup removes ${dir}`);
   }
+});
+
+test('the rehearsal-branch age check is a dispatch-only, secret-free skeleton that refuses the PlanetScale lister (#3022 L9)', () => {
+  // Amendment A1's daily check. The evaluator is built; the PlanetScale
+  // lister waits for G3 and decision 11, so the workflow has no schedule and
+  // no token yet, and its one check step refuses (exit 2) rather than PASS.
+  const raw = read(REHEARSAL_BRANCH_AGE);
+  const w = stripComments(raw);
+  assert.match(w, /^name: Rehearsal Branch Age$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual([...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]), ['workflow_dispatch'], 'dispatch only until the lister exists');
+  assert.doesNotMatch(w, /^\s+(?:schedule|push|pull_request):/m);
+  assert.deepEqual(
+    permissionBlocksOf(w).map(({ indent, inline, body }) => ({ indent, inline, body })),
+    [{ indent: 0, inline: '', body: ['contents: read'] }],
+  );
+  assert.doesNotMatch(w, /\bsecrets\.|github\.token|PLANETSCALE_|PSCALE_/, 'no secret or token until the lister lands');
+  const job = jobBlock(w, 'age');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*5\s*$/m);
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  assert.match(w, /persist-credentials:\s*false/);
+  assert.match(w, /package-manager-cache:\s*false/);
+  assert.doesNotMatch(w, /\bnpm (?:ci|install|run|exec)\b|\bnpx\b|upload-artifact|actions\/cache|continue-on-error/);
+  const steps = workflowSteps(raw);
+  assert.deepEqual(steps.map((s) => s.name), ['Hidden code (before anything executes)', 'Check rehearsal branch ages']);
+  assert.match(steps[0].text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
+  const check = /^\s+run:\s*(node scripts\/migration\/rehearsal-branch-age\.mjs --lister planetscale)\s*$/m.exec(steps[1].text);
+  assert.ok(check, 'the check step runs the evaluator CLI with the PlanetScale lister');
+  assert.doesNotMatch(steps[1].text, /^\s+if:/m);
+
+  // The check step as written refuses, so no run reports an unchecked PASS.
+  const result = spawnSync(process.execPath, check[1].split(' ').slice(1), { cwd: repoRoot, encoding: 'utf8' });
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stderr, /refused: lister-unverified/);
+  assert.equal(result.stdout, '');
+
+  // The evaluator's unit tests run in the migration scripts suite.
+  assert.ok(exists('scripts/migration/test/rehearsal-branch-age.test.mjs'));
+  assert.equal(JSON.parse(read('package.json')).scripts['test:migration-scripts'], 'node --test scripts/migration/test/*.test.mjs');
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `rehearsal-branch-age\.yml` \| manual; no schedule until the PlanetScale branch lister exists \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the age-check skeleton, its trigger and that it has no secrets',
+  );
 });
 
 // The one publish path for the migration images (#3042 B3, #3020): a founder
