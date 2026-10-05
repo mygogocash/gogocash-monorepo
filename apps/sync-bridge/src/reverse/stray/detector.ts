@@ -90,7 +90,7 @@ import { createHmac, createSecretKey, type KeyObject } from "node:crypto";
 
 import type { AlertKind, AlertSink, Report } from "../../ops/types.ts";
 import type { SqlClient, SqlQueryable } from "../../sql/client.ts";
-import { findLost } from "../echo/ledger.ts";
+import { findLost, type DocRefHasher } from "../echo/ledger.ts";
 import {
   checkEventShape,
   checkMode,
@@ -233,6 +233,10 @@ export function createStrayDetector(options: StrayDetectorOptions): StrayDetecto
   const { mode, pager, report } = options;
   checkMode(mode);
   const ids = createStrayIdHasher(options.idKey);
+  // The lost-write scan names documents only by a keyed reference (#3260).
+  // The stray id hasher is that reference here, so a lost-reverse-write row
+  // and a stray row for the same document carry the same id_hmac.
+  const refs: DocRefHasher = { ref: (ns, docId) => hex(ids.hash(ns, docId)) };
   const specs = compileStrayNamespaces(options.namespaces);
 
   const say = (line: string): void => {
@@ -281,7 +285,7 @@ export function createStrayDetector(options: StrayDetectorOptions): StrayDetecto
       const { limit = DEFAULT_LIMIT } = opts;
       checkLimit(limit);
       return sql.transaction(async (tx) => {
-        const lost = await findLost(tx, { limit });
+        const lost = await findLost(tx, refs, { limit });
         if (lost.length === 0) return 0;
         const columns: [string[], string[], string[]] = [[], [], []];
         const perNs = new Map<string, number>();
@@ -290,7 +294,7 @@ export function createStrayDetector(options: StrayDetectorOptions): StrayDetecto
           // and pages, with no paths; the row keeps the evidence.
           const paths = specs.get(row.ns)?.paths.get(row.group) ?? [];
           columns[0].push(row.ns);
-          columns[1].push(hex(ids.hash(row.ns, row.docId)));
+          columns[1].push(row.docRef);
           columns[2].push(paths.join(","));
           perNs.set(row.ns, (perNs.get(row.ns) ?? 0) + 1);
         }
