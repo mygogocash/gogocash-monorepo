@@ -52,7 +52,7 @@ echo "migration-loader: mongod ready on 127.0.0.1:27017 (dbpath $DBPATH, TTL mon
 # The loader runs in the foreground so it keeps this container's stdin. A
 # TERM or INT is acted on when it returns; the EXIT trap then stops mongod.
 set +e
-/usr/local/bin/node /app/apps/migration-loader/bin/migration-loader.ts "$@"
+node /app/apps/migration-loader/bin/migration-loader.ts "$@"
 status=$?
 set -e
 exit "$status"

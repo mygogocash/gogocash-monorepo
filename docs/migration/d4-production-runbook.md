@@ -7,7 +7,8 @@ oplog timestamp, and run it until the §7 exit is met. The founder runs every
 step; the agent drafted this runbook.
 
 **Status:** draft. Nothing in this runbook has been executed, on preview or on
-production.
+production. Its commands and the state of the repository work it names were
+checked against main on 2026-10-05.
 
 **Who runs what.** The agent never touches production
 ([plan §15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-explicit-go)).
@@ -93,8 +94,9 @@ governs, so the preview run comes before any production oplog change or
 production collMod.
 
 1. **The D4-P exit** (#3014): 7 consecutive days at 0 unplanned diffs on
-   preview, plus coverage. Ledger `d4p-exit`, environment `preview`. Check it
-   with `node scripts/migration/d4-exit-status.mjs --env preview`.
+   preview, plus coverage, run by the [D4-P run runbook](./d4p-run-runbook.md).
+   Ledger `d4p-exit`, environment `preview`. Check it with
+   `node scripts/migration/d4-exit-status.mjs --env preview`.
 2. **[Decision 9](./zero-loss-plan.md#decision-9)**: the founder approves
    production D4 as a new deliverable, after the D4-P exit. Ledger
    `decision-9-production-d4`. Without it, the program stops at the approved
@@ -116,10 +118,18 @@ These are hard blockers too. #3012's issue body omits them:
 | The [§3.1](./zero-loss-plan.md#31-stage-d05-sensitive-field-disposition-gate-1--gate-2-before-full-snapshot-d2-d3-and-d4) archive rule (#3027) | D4 seeds only from an archive strictly newer than the last `purge-*` or `backfill-*` apply (section 5).                                              |
 | G0 (#3038 and the G0-b census)                                                                                                                 | If an unnamed writer is found, the G0 action blocks D4.                                                                                              |
 
-The services this runbook drives must be merged, built and deployed first:
-`migration-loader` (#3022), `sync-bridge` (#3020), the chaos suite (#3018),
-`compare` (#3017, with [decision 11](./zero-loss-plan.md#decision-11)) and, if
-adopted, the raw landing zone (#3019, [decision 10](./zero-loss-plan.md#decision-10)).
+The services this runbook drives must be built and deployed first. On main,
+`migration-loader` (#3022), `sync-bridge` (#3020) and `ops-run` (#3042) each
+have an image that only a founder dispatch of
+[`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
+(#3251) publishes: from a 40-hex main SHA, pushed by digest, scanned with
+Trivy, then tagged. Pin each Railway service to the digest the run's step
+summary prints, never the tag; the registry is founder decision 3042-F1.
+`compare` (#3017, with [decision 11](./zero-loss-plan.md#decision-11)) has no
+image or service yet, and its PlanetScale point-in-time provider is an
+interface the CLI refuses (section 10). The §14.2-B suite (#3018) is a
+workflow, not a service (section 11). The raw landing zone (#3019,
+[decision 10](./zero-loss-plan.md#decision-10)) is not built.
 
 ## 2. G7: spend headroom
 
@@ -159,15 +169,18 @@ sets. If G5 ever sets a different value, recompute it.
 Plan §7 prerequisite 2: a Gate-2 `collMod` of every collection
 (`changeStreamPreAndPostImages`) through `ops-run`, verified through
 `listCollections` options. Run each command inside the `ops-run` service as
-one quoted argument, as
-[the ops-run README](../../apps/ops-run/README.md#in-the-container) shows; the
-service name is decided with its image (S9).
+one quoted argument, through the image's `ops-run` wrapper, as
+[the ops-run README](../../apps/ops-run/README.md#in-the-container) shows.
+Never run `node bin/ops-run.ts` in the container: it skips the wrapper's
+cleared environment and prints `image_sha: local`, so its digest never
+confirms a wrapper run. The service is named `ops-run`; it is created after
+G2, G7 and founder approval.
 
 1. **List the databases.**
 
    ```bash
    railway ssh --environment production --service ops-run -- \
-     'node bin/ops-run.ts images-coverage --environment production'
+     'ops-run images-coverage --environment production'
    ```
 
    `images-coverage` is read-only and has no `--apply`. It reads
@@ -183,11 +196,11 @@ service name is decided with its image (S9).
    ```bash
    # Dry-run: read the plan and note its plan_digest.
    railway ssh --environment production --service ops-run -- \
-     'node bin/ops-run.ts images-on --environment production'
+     'ops-run images-on --environment production'
 
    # The founder's apply, with the digest just read.
    railway ssh --environment production --service ops-run -- \
-     'node bin/ops-run.ts images-on --apply --operator <name> --environment production --confirm-plan-digest <digest>'
+     'ops-run images-on --apply --operator <name> --environment production --confirm-plan-digest <digest>'
    ```
 
    `images-on` sends one `collMod` per regular collection, skips `system.*`,
@@ -201,7 +214,11 @@ service name is decided with its image (S9).
    target database is listed and no regular collection in any non-system
    database lacks images. Exit 6 means a database or a new collection was
    missed; repeat step 2 for it. Keep the PASS output with the `images-on`
-   entries as the evidence that no namespace lacks images.
+   entries as the evidence that no namespace lacks images. Create
+   `sync_barrier` before this check, once, with a privileged user and
+   `changeStreamPreAndPostImages` enabled: `ops-run sync-barrier` refuses
+   until it exists (`CollectionMissing`), and this check is what proves it
+   has images ([ops-run decision 10](../../apps/ops-run/README.md#open-founder-decisions)).
 
 4. **Size the growth.** Pre-images store the whole document before every
    update, so enabling them on every collection raises disk use. Size it from
@@ -223,11 +240,16 @@ service name is decided with its image (S9).
      [`scripts/migration/lib/archive-age.mjs`](../../scripts/migration/lib/archive-age.mjs)
      compares the UTC stamp in the archive key with the latest `applied_at`,
      reading main's ledger, and fails closed.
-2. **Read its metadata** inside `migration-loader`, never on a laptop:
-   `npm run archive:meta -w @gogocash/data-model -- <archive.gz>` prints one
+2. **Read its metadata** next to the archive, never on a laptop:
+   `node packages/data-model/bin/archive-meta.ts <archive.gz>` (in a checkout,
+   `npm run archive:meta -w @gogocash/data-model -- <archive.gz>`) prints one
    `archive-meta/v1` line
-   ([`archive-meta.ts`](../../packages/data-model/bin/archive-meta.ts)). Two
-   fields set the stream:
+   ([`archive-meta.ts`](../../packages/data-model/bin/archive-meta.ts)), which
+   section 8 pipes into `init --archive-meta -`. Where it runs for the seeding
+   archive is open (founder question 6): the `migration-loader` image copies
+   `packages/data-model/src` but not `bin/archive-meta.ts`, and has no npm,
+   and the census workflow runs it only on its own archive. Two fields set
+   the stream:
    - **start** = `oplog.first_ts`, inclusive;
    - **T0** = `oplog.last_ts`
      ([plan §6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)).
@@ -258,30 +280,49 @@ rehearsals.
 
 ## 6. The load through migration-loader
 
-The load runs in the private `migration-loader` service (#3022, in review),
-the same machinery as the D3 rehearsals
-([plan §6](./zero-loss-plan.md#6-stage-d3-full-backfill-rehearsals--2--3-ew-repeatable)).
+The load runs in the private `migration-loader` service (#3022, merged), the
+same machinery as the D3 rehearsals
+([plan §6](./zero-loss-plan.md#6-stage-d3-full-backfill-rehearsals--2--3-ew-repeatable))
+and the same commands as
+[rehearsal 3](./d3-runbook.md#rehearsal-3-a-planetscale-branch-amendment-a1):
+`migration-loader load` as `etl_loader`, then `migration-loader verify` as
+`verify_ro` (flags in [the loader README](../../apps/migration-loader/README.md#commands)).
 
-- **Target.** `gogocash-prod`, as `etl_loader`, with the D1 schema applied.
+- **Target.** `gogocash-prod`, as `etl_loader`. The loader creates the
+  schemas and tables it plans with the D1 draft emitter and refuses a target
+  that already holds one (`target-not-empty`); how that meets the D1 final
+  migrations (#3026) is decided there.
   The founder sets the `etl_loader` password through hidden input, stores it
   only as a `migration-loader` service variable, and removes it once the load
   verifies.
 - **Connection.** A direct connection on port 5432, which PlanetScale
-  recommends for long-running jobs (UNVERIFIED here, spike S1). Every
-  connection asserts `sslmode=verify-full`. A failover or resize terminates a
-  direct connection (spike S2), and a failed load fails the run; rows are
-  never skipped.
+  recommends for long-running jobs (UNVERIFIED here, spike S1). The loader
+  reads the libpq `PG*` environment only and refuses a TCP host without
+  `PGSSLMODE=verify-full`. A failover or resize terminates a direct
+  connection (spike S2), and a failed load fails the run; rows are never
+  skipped.
+- **Inputs.** `--target psql`, `--expect-db <db>`, `--archive-key <final
+  object key>` (required for psql; the archive rule of section 5 runs on it),
+  and the disposition register with its HMAC key file (`--register`,
+  `--hmac-key-file`, section 9). The default `--register-status signed`
+  refuses any row still `proposed`, and every committed row is `proposed`
+  today, so the load waits for the signed register (D0.5).
 - **Extensions.** Run CREATE EXTENSION for the schema's extensions first:
   restores and new branches do not carry them.
 - **Order.** In `_id` order with COPY. Constraints and unique indexes are built
   after the load.
 - **Clearing.** Any step that empties a table uses TRUNCATE or a DELETE with an
   explicit WHERE (`pg_strict`, spike S7).
-- **Verify.** The suite reused at every freeze: I1 counts; I2; I3 per value
-  and per sum; I6; I7 id sets; orphans against the D0 census; the anomaly
-  reconciliation; frozen counts. The entry point named in plan §14 is
-  `node apps/sync-bridge/scripts/verify.mjs --suite full --relation v1`, which
-  does not exist yet. With an empty archive oplog, the verify waits (section 5).
+- **Verify.** `migration-loader verify` with the load's flags plus
+  `--load-report <load-report.json>` and a new `--out`: it reads the archive
+  again and runs the suite reused at every freeze, I1 counts; I2 relation v1
+  over every document; I3 per value and per sum; I6; I7 id sets; orphans and
+  the anomaly reconciliation against the census evaluators; frozen counts
+  (`--frozen-counts`). Exit 0 means every gating check passed; it writes
+  `verify-report.json`. Plan §14's full verify names a script under the
+  bridge that was never built; read it as this command, with images proven
+  by `images-coverage` (section 4) and the G0 fingerprint diff left to G0
+  (#3038). With an empty archive oplog, the verify waits (section 5).
 - **Record** `T_etl` and `T_verify`.
 
 Ledger `d4-seed-load`: the Railway deployment id as `run_id`, row and
@@ -290,8 +331,9 @@ namespace counts before and after, and the verify result.
 ## 7. Pre-open assertions
 
 The bridge checks these before it opens a stream, and refuses on any failure.
-They are implemented by #3020 in `apps/sync-bridge/src/capture/preopen.ts`,
-which is in review; the codes below are its codes.
+They are implemented in `apps/sync-bridge/src/capture/preopen.ts` (#3020,
+merged in #3176, #3214 and #3258); the codes below are its codes, and `run`
+and `clear-halt` print them.
 
 **Server.**
 
@@ -327,6 +369,12 @@ the contracted list against the D0 census before production: a collection the
 application creates only on first write may not exist yet, and each one halts
 the first `run`.
 
+On a restart the window rules apply to the stored resume point instead:
+`RESUME_BEFORE_OPLOG` and `RESUME_TOO_OLD_FOR_IMAGES` mark `RESEED_REQUIRED`
+(section 12). While `run` applies, its 5-minute source check pages
+`margin-low` under the 24 h margin, before either code is reached
+([source checks](../../apps/sync-bridge/README.md#source-checks-every-5-minutes)).
+
 A configuration fix, or creating the collections, keeps the archive only while
 the 48 h window holds. A
 fresh archive before the first flip loads into a new database or branch
@@ -354,27 +402,103 @@ Per [§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0) and
   ([§7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed),
   [§15](./zero-loss-plan.md#15-what-i-will-not-do-without-your-explicit-go)).
 
-Ledger `d4-stream-open`: the Railway deployment id as `run_id`, and the start
-and T0 as timestamps.
+**Initialise, then run** ([sync-bridge usage](../../apps/sync-bridge/README.md#usage)):
+
+1. **Schema.** The schema owner (the D1 final migrator) applies
+   `apps/sync-bridge/src/state/sync-schema.sql`, then
+   `apps/sync-bridge/src/state/control-schema.sql`, which adds the control
+   columns, `writer_epoch` among them, in one transaction, then `bridge_rw`'s
+   grants ([least privilege](../../apps/sync-bridge/README.md#least-privilege)).
+   As `bridge_rw`, `init` cannot create a missing part (exit 4, SQLSTATE
+   42501).
+2. **`init`, once per seeding archive.** `init --archive-meta -` reads the
+   section 5 `archive-meta/v1` line on stdin (`--archive-meta <path>` reads a
+   file), records the start and T0, and prints the line's sha256 for the
+   ledger. Add `--archive-key <final object key>` only under the empty-oplog
+   fallback. It refuses an initialised store (exit 2). On a store initialised
+   before the writer epoch existed, `init` run once as the schema owner adds
+   `writer_epoch` and then refuses the store without writing a row; until
+   then `run` exits 5.
+3. **`run`**, the image's default command, which Railway restarts on failure.
+   It takes the writer lock before it reads anything, runs the section 7
+   assertions and opens the stream at the archive start, or at the stored
+   token after its first commit.
+
+```bash
+# In the sync-bridge service, once per seeding archive (section 5):
+<archive-meta/v1 line> | node bin/sync-bridge.ts init --archive-meta - [--archive-key <final object key>]
+# The service's command:
+node bin/sync-bridge.ts run
+# Read-only, with the same variables: wait for lag 0 (exit 7 on timeout).
+node bin/sync-bridge.ts status --wait-lag-zero --timeout <seconds>
+```
+
+How a one-off command reaches the service with its variables is decided with
+the deploy steps (#3012). The image's main process is `run`, not an idle
+shell as in ops-run, so `railway ssh` into it is UNVERIFIED.
+
+**Single writer** ([single writer](../../apps/sync-bridge/README.md#single-writer),
+#3229). `numReplicas: 1` does not stop a Railway deploy from running two
+bridge processes at once. A session advisory lock, a writer epoch claimed at
+each acquisition and a compare-and-set on the resume token keep all but one
+from committing; a second process waits and applies nothing.
+
+- `SYNC_BRIDGE_PG_URL` must be the direct connection on port 5432 with
+  `sslmode=verify-full`, never a pooler. Port 6432, a `-pooler` host label and
+  a `*.hyperdrive.local` host are refused before anything connects
+  (`PG_URL_POOLER`, exit 2); any other pooler fails the lock's confirmation
+  on its own session (exit 6, `writer-lock-unconfirmed`).
+- A lost lock is not an exit. PlanetScale ends direct connections on every
+  failover, resize and upgrade, so `run` waits with backoff, takes the lock
+  again in process with a new epoch and reopens the stream at the stored
+  token, spending none of Railway's 3 `ON_FAILURE` retries.
+- What no wait fixes ends `run`: exit 4 for a lock session refused with
+  SQLSTATE class 28, 3D or 42, a server certificate that fails verification,
+  or a host that does not resolve on the first take; exit 5 for a store
+  without the schema or the `writer_epoch` column; exit 6 for a pooler. The
+  retries fail the same way, and the service stays down until the URL, the
+  certificate or the schema is fixed.
+
+Ledger `d4-stream-open`: the Railway deployment id as `run_id`, the start and
+T0 as timestamps, and the archive-meta sha256 that `init` printed.
 
 Then wait for **lag 0** and run an **exact verify** under relation v1. The
-mirror counts as open only after both. During catch-up the dead-man stays
-silent, because the bridge pings only while its checkpoint is within 60 s of
-Mongo's operationTime ([§7.5](./zero-loss-plan.md#75-alert-routes-and-dead-man));
-arm its paging once lag first reaches 0.
+mirror counts as open only after both. The lag-0 tool is `status
+--wait-lag-zero` ([status and waits](../../apps/sync-bridge/README.md#status-and-waits)):
+read-only, no lock, no page; exit 0 once the lag is 0 s, 7 on timeout, 3 or 4
+at once when the store is `RESEED_REQUIRED` or `HALTED`. Under the empty-oplog
+fallback, `--wait-past 'Timestamp(<dump end, rounded up>, 0)'` holds every
+unique build and verify until the checkpoint passes the dump's end (section
+5). The exact verify is the compare's point-in-time check (section 10), whose
+PlanetScale provider is not built yet. During catch-up the dead-man stays
+silent: the bridge pings only while its high-water clusterTime is within 60 s
+of Mongo's operationTime and its batch is at most 60 s old (#3231,
+[§7.5](./zero-loss-plan.md#75-alert-routes-and-dead-man)), and `lag-high`
+pages every 5 minutes until the catch-up ends. Arm the dead-man's paging once
+lag first reaches 0.
 
 ## 9. Credentials
 
 Each value is set by the founder through hidden input, as a Railway service
 variable of the one service that uses it, and nowhere else: never in chat, an
 argument, a ledger entry, a log or a screenshot. Paste from the password
-manager into the Railway dashboard's variable editor.
+manager into the Railway dashboard's variable editor. A key file is a regular
+file of mode 0600 on the one service that reads it, never a value in git, an
+image or a variable another service can read.
 
-| Credential                | What it is                                                                                                                                                                                                                                                                                                                                                                    | Status and owner                                                                                                                                                                                                              |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bridge_cdc` (Mongo)      | find and changeStream on the app database, plus `clusterMonitor` (or find on `local.oplog.rs`) for the window metric, under a G6-style user-defined role ([plan §7](./zero-loss-plan.md#7-stage-d4-live-mirror-route-c--5--7-ew-plus-the-raw-zone-compare-and-reverse-mirror)). Whether that role also reads `changeStreamOptions` for the pre-open assertions is UNVERIFIED. | **Owner unassigned.** It belongs with the #3015 G6 role scripts, but #3015 schedules G6 for the first enforce-mode fence, not D4. A founder decision assigns it.                                                              |
-| `bridge_rw` (PlanetScale) | Exists in [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql) as `LOGIN NOINHERIT`, with no password. Its write grants (column-level, Mongo-owned groups and their metadata, the sync schema and `raw.docs`) are not in the manifest yet.                                                                                                                      | Created at G3 by the role manifest. The [G3 checklist](./g3-checklist.md) sets no password at G3; the founder sets it (psql's `\password` prompt) when the production `sync-bridge` service exists, and stores it only there. |
-| `SYNC_BRIDGE_DEADMAN_URL` | The bridge's dead-man check, with the same provider as `BACKUP_DEADMAN_URL` and phone escalation ([§7.5](./zero-loss-plan.md#75-alert-routes-and-dead-man)). The compare service has its own.                                                                                                                                                                                 | The founder creates the check and sets the variable on the production `sync-bridge` service.                                                                                                                                  |
+| Credential | What it is | Status and owner |
+| --- | --- | --- |
+| `bridge_cdc` (Mongo), in `SYNC_BRIDGE_MONGO_URI` | find and changeStream on the app database, plus `clusterMonitor` (or find on `local.oplog.rs`) for the window metric, under a G6-style user-defined role ([plan §7](./zero-loss-plan.md#7-stage-d4-live-mirror-route-c--5--7-ew-plus-the-raw-zone-compare-and-reverse-mirror)). The URI must name the application database; `admin`, `local`, `config` and a URI with no database are refused. Measured on mongod 8.0.28, the role that `scripts/migration/lib/g6-roles.mjs` generates lacks `getClusterParameter` (the pre-open `changeStreamOptions` read: `PREIMAGE_CONFIG_UNREADABLE`, so the bridge cannot start) and `listCollections` (the 5-minute image check and `export-evidence`) ([bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)). | **Owner unassigned.** It belongs with the #3015 G6 role scripts, but #3015 schedules G6 for the first enforce-mode fence, not D4. A founder decision assigns it, and the G6 owner decides the proposed delta, because `getClusterParameter` is a cluster privilege. |
+| `bridge_rw` (PlanetScale), in `SYNC_BRIDGE_PG_URL` | Exists in [`packages/db/roles/roles.sql`](../../packages/db/roles/roles.sql) as `LOGIN NOINHERIT`, with no password. The URL is the direct connection on port 5432 with `sslmode=verify-full` and no pooler (section 8). Its table grants are listed in `apps/sync-bridge/test/support/bridge-rw-grants.sql` for #3026 to carry into the manifest at D1 final; until then the manifest gives it only `domain_usage`. | Created at G3 by the role manifest. The [G3 checklist](./g3-checklist.md) sets no password at G3; the founder sets it (psql's `\password` prompt) when the production `sync-bridge` service exists, and stores it only there. |
+| `SYNC_BRIDGE_DEADMAN_URL` | The bridge's dead-man check, with the same provider as `BACKUP_DEADMAN_URL` and phone escalation ([§7.5](./zero-loss-plan.md#75-alert-routes-and-dead-man)). `https` only; a token can sit in the URL, so it is never logged. Unset, nothing is pinged. | The founder creates the check and sets the variable on the production `sync-bridge` service. |
+| `SYNC_BRIDGE_PAGE_URL` | The bridge's paging webhook: one JSON POST per alert, body exactly `{source, kind, code, ns, at}`, never following a redirect. `https` only and never logged. Unset, alerts (`halt`, `reseed-required`, `margin-low`, `images-missing`, `lag-high` and the rest) only reach stderr. | No paging vendor is named; choosing one is a Gate-1 item (founder question 7). The founder sets it on the production `sync-bridge` service. |
+| `COMPARE_DEADMAN_URL` | The compare service's own dead-man, pinged only after a recorded COUNTING or FAIL night. | The founder creates the check when the `compare` service exists (#3017). |
+| `COMPARE_HMAC_KEY_FILE` (compare) and `--hmac-key-file` (loader) | The file holding the disposition register's HMAC key for its `hmac` rows: a regular file of mode 0600 with at least 64 hex characters, the same key for the loader, the compare and the bridge (the bridge's register wiring is pending, #3020). Neither the key nor its path is printed. The register itself (`--register`) is not a secret, but both tools refuse one with `proposed` rows by default. | Key custody is founder decision C4. The file lives only on the services that read it, never in git or an image. |
+| `COMPARE_CANARY_SIGNING_KEY_FILE` | The Ed25519 private key that signs the nightly canary manifest (`canary sign`); the night verifies it with the public key in `COMPARE_CANARY_PUBLIC_KEY_FILE` and never reads the private key. | Custody is founder item 3017-F-canary. It never enters the repository or CI. |
+| `SYNC_BRIDGE_REVERSE_MONGO_URI` | `reverse-run` and `reverse-clear-halt`: the Mongo connection string of `bridge_reverse`, under the same rules as `SYNC_BRIDGE_MONGO_URI`. | The founder sets it on the reverse service only. It is never logged. |
+| `SYNC_BRIDGE_REVERSE_PG_URL` | The reverse commands' Postgres connection string, under the same rules as `SYNC_BRIDGE_PG_URL`, including the pooler refusal. `bridge_reverse` for `reverse-run`; the schema owner for `reverse-init`. | The founder sets it on the reverse service only. It is never logged. |
+| `SYNC_BRIDGE_ECHO_KEY_FILE` | `reverse-run` and `reverse-clear-halt`: the absolute path of the echo key file. A regular file of mode 0600, at least 64 hex characters. Neither the key nor the path is printed. | Founder item 3016-FD-KEYS. The file lives only on the reverse service, never in git or an image. |
+| `SYNC_BRIDGE_REVERSE_DEADMAN_URL` | Optional, `reverse-run` only: the reverse mirror's own dead-man. It must not equal `SYNC_BRIDGE_DEADMAN_URL`. Pages share `SYNC_BRIDGE_PAGE_URL`. | The founder creates a separate check and sets it on the reverse service. |
 
 `etl_loader` (section 6) and `verify_ro` (section 10) follow the same rule.
 None of these credentials exists before G2.
@@ -393,10 +517,35 @@ Once the stream is open ([§7](./zero-loss-plan.md#7-stage-d4-live-mirror-route-
   expected highest `seq`; compare 100% under v1; delete the branch the same
   day. It runs in the private `compare` service with a PlanetScale service
   token whose scoping is UNVERIFIED (G3 checklist). The fallback compare's
-  production rechecks are themselves a Gate 2.
+  production rechecks are themselves a Gate 2. Pending: the compare CLI
+  refuses `--provider planetscale` (exit 4, `provider-unverified`) until
+  spikes S4 and S5, measured with its harness
+  (`apps/migration-compare/spike/pitr/spike-pitr.ts`, #3240), the G3
+  checklist and decision 11 confirm the API; the compare has no image or
+  service yet.
 - **Canaries** daily: synthetic documents in `sync_canary`, listed in a signed
   manifest before the compare. A night with a missed canary does not count.
-- **Dead-man**: `SYNC_BRIDGE_DEADMAN_URL`, plus the compare service's own.
+  `canary plan`, `sign` and `verify` are built (#3262); planting a canary
+  through the bridge and reverting it are not (#3017).
+- **Dead-man**: `SYNC_BRIDGE_DEADMAN_URL`, plus the compare service's own
+  `COMPARE_DEADMAN_URL`.
+- **Evidence exports**, at least daily and before every tracker run. In the
+  bridge's service, `node bin/export-evidence.ts --environment production
+  --out <dir>` reads the store read-only and writes
+  `bridge-metrics-production.json` and `coverage-stream-production.json`
+  ([evidence exports](../../apps/sync-bridge/README.md#evidence-exports)).
+  The three metrics criteria need an export at most 24 h old. A
+  `RESEED_REQUIRED` store still gets both files, with one dead letter, and
+  the export exits 3; a failed export of a store that is not `STREAMING`
+  removes the earlier metrics file, so the tracker finds no metrics rather
+  than a stale zero. The compare's `--evidence-out` writes one
+  `d4-compare-night/v1` file per night; name it
+  `compare-night-production-<night>.json`, so a rerun replaces it, because
+  two files for one night end the streak (`duplicate-night`).
+- **One coverage file per environment and source.** The tracker sums every
+  coverage file in `<dir>`, so a second copy counts twice. Keep only the
+  newest export under its fixed name (each export replaces the last), never a
+  dated or renamed copy beside it, and at most one workload file.
 
 The exit tracker reads ledger entries (through `verifyLedgerTree` in
 `scripts/check-migration-ledger.mjs`) and value-free evidence files. It never
@@ -515,17 +664,32 @@ clear.
   recent exact compare at 0 unplanned diffs.
 - Pass: the bridge resumes from its stored token without `RESEED_REQUIRED`,
   lag returns to 0, and the next exact nightly compare has 0 unplanned diffs.
-  The halt pages; that is expected and shows the alert route works.
+  The stopped bridge goes silent and the dead-man's provider pages; that is
+  expected and shows the alert route works. `lag-high` pages through
+  `SYNC_BRIDGE_PAGE_URL` until the backlog drains.
 - Ledger `d4-kill-resume`: the Railway deployment ids as `run_id`, with the
   stop and restart times.
+- The owner-run 1 h soak on a local replica set (`npm run soak -w
+  @gogocash/sync-bridge -- --duration 3600 ...`, #3020) is the repository
+  proof that comes first; it is not this step.
 
 **§14.2-B** ([plan §14.2](./zero-loss-plan.md#142-conformance-and-chaos)) is
 the full conformance and chaos suite in
-`.depot/workflows/sync-bridge-conformance.yml` (#3018, not merged), run before
-D4 and before every flip on production's mongod version (section 5) and
-`postgres:17` with `C.UTF-8`. Under A1 its compute-restart case is a primary failover
-mid-group. Ledger `d4-conformance-14-2-b` with the green Depot run id as
-`run_id`.
+`.depot/workflows/sync-bridge-conformance.yml` (#3018), run before D4 and
+before every flip on production's mongod version (section 5) and
+`postgres:17` with `C.UTF-8`. Under A1 its compute-restart case is a primary
+failover mid-group. The workflow is merged and green on rs0 and Postgres 17:
+the crash tier with kill -9 at every stage (C2, #3224), the case registry
+and raw-BSON fidelity corpus (#3249), the dead-man drill and global halt
+(#3256), and the Postgres outage and mongod restart mid-group (#3265). It
+runs on pull requests that touch the bridge and on manual dispatch, with no
+schedule; whether it becomes a required gate, and when it runs, is a founder
+decision (#3018). Its step summary prints the entry's `post_counts` and
+result: PASS only when every covered case passed and no case in
+`apps/sync-bridge/test/conformance/cases.ts` is pending, so the entry cannot
+pass while #3018 still lists a pending case, such as the PgBouncer half of
+the failover case, which waits on spike S1. Ledger `d4-conformance-14-2-b`
+with the green Depot run id as `run_id`.
 
 ## 12. Halt and re-seed
 
@@ -546,23 +710,52 @@ mid-group. Ledger `d4-conformance-14-2-b` with the green Depot run id as
   until the new one verifies. After the first flip, re-seed only the
   Mongo-owned groups in place, through staging tables. **Never promote over
   PG-owned tables.**
+- **Clearing a halt** after the cause is fixed: `clear-halt --reason <stored
+  halt code> --operator <name> --environment production` runs a read-only
+  check and a rolled-back probe, prints the plan and its `plan_digest`, and
+  stops (exit 2, `confirmation-required`) until the founder approves that
+  digest; then rerun it with `--confirm-plan-digest <plan_digest>`. It prints
+  a `d4-clear-halt` ledger draft and never clears `RESEED_REQUIRED`
+  ([clearing a halt](../../apps/sync-bridge/README.md#clearing-a-halt)).
 - **`images-off`** is for decommission only, after the bridge has stopped for
   good. Never use it as a rollback while the stream runs: events without
   post-images force the delta rebuild or a halt.
 
 ## Open founder questions
 
-1. **`bridge_cdc` owner.** Which issue creates the production `bridge_cdc`
-   user and role, and when? #3015 does not schedule G6 before D4, and #3024
-   creates only Postgres roles.
+Each has a recommended answer; none blocks this draft.
+
+1. **`bridge_cdc` owner and its two missing privileges.** Which issue creates
+   the production `bridge_cdc` user and role, and when? #3015 does not
+   schedule G6 before D4, and #3024 creates only Postgres roles. The
+   generated role also lacks `getClusterParameter` and `listCollections`
+   (section 9). Recommended: #3015 owns the user, and the G6 owner adds the
+   proposed delta, since without `getClusterParameter` the bridge cannot
+   start.
 2. **One database per `images-on` run.** `OPS_RUN_MONGO_URI` names one
    database, and a URI is never an argument. How the production `ops-run`
    service switches database between runs (one variable change per database,
-   or one service variable per database) is decided with its image (S9).
+   or one service variable per database) is decided with the service config,
+   which ops-run decision 8 leaves open now that the image is built.
 3. **The `bridge_rw` password.** The #3012 spec has the founder set it at G3;
    the merged [G3 checklist](./g3-checklist.md) sets no password at G3 and
    defers it to the service that uses it. This runbook follows the checklist
-   (section 9). Confirm which one holds.
-4. **`<N>` for coverage**, set from the D4-P coverage data.
+   (section 9). Recommended: confirm the checklist.
+4. **`<N>` for coverage**, set from the D4-P coverage data, and whether the
+   loopback workload file counts toward production coverage (#3014).
 5. **The G4 evidence source.** Until it is decided, every `ops-run --apply`
    exits 4, so no production step in sections 3 and 4 can run.
+6. **Where `archive-meta` runs for the seeding archive** (section 5). The
+   `migration-loader` image lacks `packages/data-model/bin/archive-meta.ts`
+   and npm. Recommended: a small #3022 follow-up copies the file into the
+   loader image, so the line is read next to the archive and piped into
+   `init --archive-meta -` without a file or a laptop.
+7. **The paging vendor behind `SYNC_BRIDGE_PAGE_URL`** (section 9), a Gate-1
+   item. Recommended: the dead-man provider already used for
+   `BACKUP_DEADMAN_URL`, if its webhook accepts the bridge's JSON POST
+   (UNVERIFIED), so no new vendor is added.
+8. **The §14.2-B schedule and gate** (section 11): whether the conformance
+   workflow becomes a required gate before D4 and every flip, and whether it
+   runs on a schedule (a Depot budget call).
+9. **The register's HMAC key custody** (C4, section 9): where the key file
+   lives for the loader, the compare and the bridge.

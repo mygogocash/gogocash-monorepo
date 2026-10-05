@@ -306,7 +306,7 @@ test("the entrypoint starts mongod on loopback with the TTL monitor off, then th
   );
   assert.doesNotMatch(script, /bind_ip_all|0\.0\.0\.0|::\/0|--bind_ip\s+(?!127\.0\.0\.1\b)/);
   assert.match(script, /getParameter: 1, ttlMonitorEnabled: 1/, "the TTL monitor state is asserted");
-  assert.match(script, /^\s*\/usr\/local\/bin\/node \/app\/apps\/migration-loader\/bin\/migration-loader\.ts "\$@"$/m);
+  assert.match(script, /^\s*node \/app\/apps\/migration-loader\/bin\/migration-loader\.ts "\$@"$/m);
   assert.match(script, /^trap [^\n]+ EXIT$/m, "mongod is shut down on exit");
   assert.match(script, /mongod --dbpath \/data\/db --shutdown|shutdown: 1/);
   assert.doesNotMatch(script, /\b(?:cat|tail|head)\b[^\n]*mongod\.log/, "the mongod log can quote values");
