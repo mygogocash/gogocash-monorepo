@@ -116,17 +116,20 @@ older than 7 days.
      file, and a namespace the file names that nothing was loaded from must
      match the archive's own documents in it; a difference fails as
      `frozen-file`. Count a mongod restored from the same archive **without**
-     `--oplogReplay` (for example with mongosh in rehearsal 3's image); when
-     the archive's oplog is empty, either restore gives the same counts. A
-     restore with `--oplogReplay`, which is what `migration-census.yml`
-     makes, holds the state at the dump's end, while the load writes the
-     archive's raw documents and the stream replays the dump-window oplog
-     later ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)). So any
-     namespace written during the dump fails `frozen-file` against such a
-     file. A file that is not such an object is refused with exit 2. The
-     countDocuments cross-check on a restored mongod belongs to the census
-     mongod slice (#3029), and the rehearsal workflow does not change. The
-     report carries the compared namespaces and documents in `frozen`.
+     `--oplogReplay`, such as the copy `migration-census.yml` restores (it
+     does not replay the oplog, #3029) or one restored with mongosh in
+     rehearsal 3's image; when the archive's oplog is empty, either restore
+     gives the same counts. A restore with `--oplogReplay` holds the state at
+     the dump's end, while the load writes the archive's raw documents and
+     the stream replays the dump-window oplog later
+     ([§6.1](./zero-loss-plan.md#61-snapshot-point-and-t0)). So any
+     namespace written during the dump fails `frozen-file` against a file
+     counted on such a restore. A file that is not such an object is refused
+     with exit 2. The census already cross-checks each restored collection's
+     exact count against the archive's raw documents
+     ([the census mongod checks](./census.md#the-mongod-checks-scan-9-and-the-restored-copy),
+     blocker `count_mismatch`), and the rehearsal workflow does not change.
+     The report carries the compared namespaces and documents in `frozen`.
    - **media** (non-gating): the media-reference report, in which dangling
      references must not increase (founder decision on #3022, 2026-10-04).
      It covers the stored-media fields of the api's

@@ -543,6 +543,13 @@
       "reason": "The G6 negative probe attempts writes on every collection that a role in its input role plan names on the plan database, plus its own g6_negative_probe collection; the plan is a run-time input, so code cannot bound the set."
     },
     {
+      "file": "scripts/migration/test/rs0/census-mongod-harness.mjs",
+      "argument": "collection",
+      "count": 1,
+      "names": "unbounded",
+      "reason": "The census mongod tier's harness restores a synthetic seed archive, one namespace per committed code contract, into a throwaway loopback mongod 8.0.28 that it starts itself (or that the PR-scoped census-mongod-rs0 workflow starts); the names are read from the archive at run time."
+    },
+    {
       "file": "scripts/mongo-compare.mjs",
       "argument": "name",
       "count": 1,

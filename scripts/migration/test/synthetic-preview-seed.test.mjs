@@ -314,6 +314,31 @@ test("(2b) every EOF header carries the CRC-64/ECMA of its namespace's documents
   assert.equal(eofs, contracts.length);
 });
 
+test("(2c) each namespace's EOF follows its documents, so mongorestore never waits for a free worker", () => {
+  // mongorestore hands a namespace to one of its parallel workers (four by
+  // default) when the namespace's first block arrives, and frees that worker
+  // only at the namespace's EOF. An archive that opened every namespace before
+  // the first EOF hung mongorestore 100.17.0 on the fifth namespace (#3029).
+  for (const options of [{ seed: 1 }, { seed: 9, docsPerCollection: 5, db: "seed_probe" }]) {
+    const open = new Set();
+    let widest = 0;
+    let closed = 0;
+    for (const { header } of framesOf(built(options).archive)) {
+      const ns = `${header.db}.${header.collection}`;
+      if (header.EOF === true) {
+        assert.ok(open.delete(ns), `${ns} has an EOF while it is not open`);
+        closed += 1;
+      } else {
+        open.add(ns);
+        widest = Math.max(widest, open.size);
+      }
+    }
+    assert.equal(open.size, 0);
+    assert.equal(closed, contracts.length);
+    assert.equal(widest, 1, "namespaces open at once");
+  }
+});
+
 test("(3) every value is synthetic and the self-check finds nothing", async () => {
   const { namespaces } = await readBack(built({ seed: 1 }).archive);
   const entries = entriesOf(namespaces);

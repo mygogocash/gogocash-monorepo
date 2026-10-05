@@ -34,18 +34,22 @@ name: Migration Census
 #      stamp must be later than every ledgered purge or backfill;
 #   8. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
 #   9. pick the mongod image from the archive prelude's server_version;
-#  10. start mongod with the TTL monitor off, cut it off the bridge network,
-#      assert the TTL monitor is off, then restore into it;
-#  11. run the census with its output captured in a file, and stage a
-#      counts-only summary;
-#  12. scan every sink for the canary token (the outputs, the captured
+#  10. start mongod with the TTL monitor off and the committed mongod-checks
+#      script mounted read-only, cut it off the bridge network, assert the
+#      TTL monitor is off, then restore into it without replaying the oplog,
+#      so it holds exactly the documents the census reads;
+#  11. run the mongod-side checks on the restored copy (#3029, plan §3 and
+#      scan 9) with docker exec only, the network still cut off and no
+#      secret in reach: validate, dbHash, counts, sizes, listIndexes and the
+#      hinted indexed counts, as one line written next to the archive and
+#      never printed;
+#  12. run the census with that line (--mongod-checks) and its output
+#      captured in a file, and stage a counts-only summary;
+#  13. scan every sink for the canary token (the outputs, the captured
 #      output and the staged summary): a hit fails the job, names the file
 #      only, and withholds the upload, the summary and the captured output;
-#  13. upload the value-free outputs and publish the summary;
-#  14. always remove the container with its volumes and shred the archive.
-#
-# The mongod-side checks (validate, dbHash, hinted indexed counts and the
-# index half of scan 8) run against the restored mongod in a later slice.
+#  14. upload the value-free outputs and publish the summary;
+#  15. always remove the container with its volumes and shred the archive.
 
 on:
   workflow_dispatch:
@@ -264,7 +268,8 @@ jobs:
       # accepts, --source, --out (outside the checkout, a new or empty
       # directory), the archive rule, which refuses an archive_key stamped no
       # later than the last purge or backfill in this checkout's ledger
-      # (applied_at), and the canary file. It creates and writes nothing.
+      # (applied_at), and the canary file. The mongod checks file does not
+      # exist yet; only the census run reads it. It creates and writes nothing.
       - name: Check the census arguments at the pinned SHA
         env:
           ARCHIVE_KEY: ${{ inputs.archive_key }}
@@ -276,6 +281,7 @@ jobs:
             --expect-db "$CENSUS_EXPECT_DB" \
             --source "$CENSUS_SOURCE" \
             --out "$CENSUS_OUT_DIR" \
+            --mongod-checks "$CENSUS_WORK_DIR/mongod-checks.json" \
             --canary-file "$CENSUS_CANARY_DIR/canary.bson"
 
       - name: Fetch the archive and verify its checksum
@@ -347,10 +353,12 @@ jobs:
           container="gogocash-census-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           printf 'MONGO_CONTAINER_NAME=%s\n' "$container" >> "$GITHUB_ENV"
           # No published port and, from here on, no network: only docker exec
-          # reaches it, over the container's own loopback.
+          # reaches it, over the container's own loopback. The committed
+          # mongod-checks script is mounted read-only for the checks step.
           docker run -d \
             --name "$container" \
             --volume "$CENSUS_WORK_DIR/backup.archive.gz:/census/backup.archive.gz:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts/migration/mongod-checks:/census/mongod-checks:ro" \
             "$MONGO_IMAGE" \
             --setParameter ttlMonitorEnabled=false >/dev/null
           docker network disconnect bridge "$container"
@@ -380,12 +388,18 @@ jobs:
           set -euo pipefail
           # The log can quote document values (a duplicate key, a failed
           # insert), so it is never printed; only its counts leave this step.
+          # The oplog section is not replayed: the census reads the archive's
+          # documents and not its oplog, and the mongod checks compare this
+          # copy with what the census read, so the copy must hold exactly
+          # those documents. Replaying would move every collection written
+          # during the dump away from the archive's counts (phase0-evidence
+          # probe 6: the scanned restore matches the dumped count, the
+          # replayed one does not). mongo-restore-drill.yml proves the replay.
           log="$CENSUS_WORK_DIR/restore.log"
           set +e
           docker exec "$MONGO_CONTAINER_NAME" mongorestore \
             --gzip \
             --archive=/census/backup.archive.gz \
-            --oplogReplay \
             --stopOnError \
             >"$log" 2>&1
           restore_exit=$?
@@ -400,6 +414,42 @@ jobs:
           fi
           if [ "${failed:-0}" -ne 0 ]; then
             echo "::error::${failed} documents failed to restore"
+            exit 1
+          fi
+
+      # The mongod-side checks (#3029, plan §3 and scan 9) on the restored
+      # copy: docker exec only, so the container stays off the network, and no
+      # secret is in reach. The plan is code-derived (the expected databases
+      # and the code contracts' uniques); the committed mongosh script reads
+      # it from CENSUS_MONGOD_PLAN. The one line it prints holds index specs
+      # and dbHash md5s, so it is written next to the archive, never printed,
+      # and shredded with it; the census turns it into the value-free mongod
+      # section. Its only write, a temporary non-unique index per code unique,
+      # goes to this throwaway copy after listIndexes has run.
+      - name: Run the mongod checks on the restored copy
+        id: mongod_checks
+        run: |
+          set -euo pipefail
+          umask 077
+          plan="$(node scripts/migration/census.mjs --mongod-plan --expect-db "$CENSUS_EXPECT_DB")"
+          # Linux caps a single environment string at 128 KiB.
+          if [ "${#plan}" -gt 100000 ]; then
+            echo "::error::The mongod checks plan is ${#plan} bytes, too large to pass through the environment"
+            exit 1
+          fi
+          set +e
+          CENSUS_MONGOD_PLAN="$plan" docker exec --env CENSUS_MONGOD_PLAN "$MONGO_CONTAINER_NAME" \
+            mongosh --quiet --file /census/mongod-checks/checks.mongosh.js \
+            >"$CENSUS_WORK_DIR/mongod-checks.json" 2>"$CENSUS_WORK_DIR/mongod-checks.err"
+          checks_exit=$?
+          set -e
+          if [ "$checks_exit" -ne 0 ]; then
+            echo "::error::mongosh exited $checks_exit (its output is not printed: it can quote index specs and values)"
+            exit "$checks_exit"
+          fi
+          lines="$(grep -c '^{"schema":"census-mongod-checks/v1",' "$CENSUS_WORK_DIR/mongod-checks.json" || true)"
+          if [ "$lines" != "1" ]; then
+            echo "::error::The mongod checks wrote ${lines:-0} result lines, not one"
             exit 1
           fi
 
@@ -420,6 +470,7 @@ jobs:
               --expect-db "$CENSUS_EXPECT_DB" \
               --source "$CENSUS_SOURCE" \
               --out "$CENSUS_OUT_DIR" \
+              --mongod-checks "$CENSUS_WORK_DIR/mongod-checks.json" \
               --canary-file "$CENSUS_CANARY_DIR/canary.bson"
           } >"$CENSUS_SINK_DIR/census-output.log" 2>&1
           census_exit=$?
@@ -430,14 +481,24 @@ jobs:
             exit "$census_exit"
           fi
           # Numbers only, read back from the value-free census.json, including
-          # the canary documents the census counted in its own namespace.
+          # the canary documents the census counted in its own namespace and
+          # the mongod section's totals and blockers.
           node -e '
             const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             const n = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
             const blockers = Object.values(r.blockers ?? {}).reduce((a, b) => a + n(b), 0);
             const canary = r.sections?.namespaces?.canary;
             const canaryDocuments = (Array.isArray(canary) ? canary : []).reduce((a, c) => a + n(c?.documents), 0);
+            const mongod = r.sections?.mongod;
+            if (mongod === null || typeof mongod !== "object") {
+              process.stderr.write("::error::census.json has no mongod section\n");
+              process.exit(1);
+            }
+            const m = mongod.blockers ?? {};
             process.stdout.write(`namespaces=${n(r.totals?.namespaces)}\ndocuments=${n(r.totals?.documents)}\nblockers=${blockers}\ncanary_documents=${canaryDocuments}\n`);
+            process.stdout.write(`mongod_compared=${n(mongod.totals?.compared)}\nmongod_hinted=${n(mongod.totals?.hinted)}\n`);
+            process.stdout.write(`mongod_validate_invalid_documents=${n(m.validate_invalid_documents)}\nmongod_count_mismatch=${n(m.count_mismatch)}\n`);
+            process.stdout.write(`mongod_restored_index_mismatch=${n(m.restored_index_mismatch)}\nmongod_indexed_count_mismatch=${n(m.indexed_count_mismatch)}\n`);
           ' "$CENSUS_OUT_DIR/census.json" >> "$GITHUB_OUTPUT"
 
       # Staged in CENSUS_SINK_DIR, not published: the canary scan reads it
@@ -454,6 +515,12 @@ jobs:
           DOCUMENTS: ${{ steps.census.outputs.documents }}
           BLOCKERS: ${{ steps.census.outputs.blockers }}
           CANARY_DOCUMENTS: ${{ steps.census.outputs.canary_documents }}
+          MONGOD_COMPARED: ${{ steps.census.outputs.mongod_compared }}
+          MONGOD_HINTED: ${{ steps.census.outputs.mongod_hinted }}
+          MONGOD_VALIDATE_INVALID: ${{ steps.census.outputs.mongod_validate_invalid_documents }}
+          MONGOD_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_count_mismatch }}
+          MONGOD_RESTORED_INDEX_MISMATCH: ${{ steps.census.outputs.mongod_restored_index_mismatch }}
+          MONGOD_INDEXED_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_indexed_count_mismatch }}
           CENSUS_EXIT: ${{ steps.census.outputs.exit_code }}
           JOB_STATUS: ${{ job.status }}
         run: |
@@ -471,6 +538,12 @@ jobs:
             echo "- Census documents: ${DOCUMENTS:-n/a}"
             echo "- Census blockers: ${BLOCKERS:-n/a}"
             echo "- Canary documents: ${CANARY_DOCUMENTS:-n/a}"
+            echo "- Mongod compared namespaces: ${MONGOD_COMPARED:-n/a}"
+            echo "- Mongod hinted unique counts: ${MONGOD_HINTED:-n/a}"
+            echo "- Mongod validate_invalid_documents: ${MONGOD_VALIDATE_INVALID:-n/a}"
+            echo "- Mongod count_mismatch: ${MONGOD_COUNT_MISMATCH:-n/a}"
+            echo "- Mongod restored_index_mismatch: ${MONGOD_RESTORED_INDEX_MISMATCH:-n/a}"
+            echo "- Mongod indexed_count_mismatch: ${MONGOD_INDEXED_COUNT_MISMATCH:-n/a}"
             echo "- Census exit: ${CENSUS_EXIT:-n/a}"
             echo "- Result: ${JOB_STATUS}"
             echo "Counts only. The census outputs are in the run artifact; no value, id or field content is printed here."
@@ -538,10 +611,19 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # The mongod checks' blockers are named with their counts; the census's
+      # own are in the artifact.
       - name: Fail when the census found blockers
         if: ${{ steps.census.outputs.exit_code == '3' }}
+        env:
+          BLOCKERS: ${{ steps.census.outputs.blockers }}
+          MONGOD_VALIDATE_INVALID: ${{ steps.census.outputs.mongod_validate_invalid_documents }}
+          MONGOD_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_count_mismatch }}
+          MONGOD_RESTORED_INDEX_MISMATCH: ${{ steps.census.outputs.mongod_restored_index_mismatch }}
+          MONGOD_INDEXED_COUNT_MISMATCH: ${{ steps.census.outputs.mongod_indexed_count_mismatch }}
         run: |
-          echo "::error::The census wrote its outputs but found blockers (plan §3 exit); see the run artifact"
+          echo "::error::The census wrote its outputs but found ${BLOCKERS:-n/a} blockers (plan §3 exit); see the run artifact"
+          echo "::error::Mongod checks: validate_invalid_documents ${MONGOD_VALIDATE_INVALID:-n/a}, count_mismatch ${MONGOD_COUNT_MISMATCH:-n/a}, restored_index_mismatch ${MONGOD_RESTORED_INDEX_MISMATCH:-n/a}, indexed_count_mismatch ${MONGOD_INDEXED_COUNT_MISMATCH:-n/a}"
           exit 1
 
       - name: Shred the archive and remove the mongod with its volumes

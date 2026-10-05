@@ -7,7 +7,11 @@
 // randomness, so one seed always yields the same bytes.
 //
 // Shape. One namespace `<db>.<collection>` per contract, sorted, each with its
-// indexes, its documents, and an EOF block.
+// indexes, its documents, and an EOF block right after its documents.
+// mongorestore hands a namespace to one of its parallel workers (four by
+// default) when the namespace's first block arrives and frees that worker only
+// at its EOF, so an archive that opened every namespace before the first EOF
+// would hang it on the fifth namespace.
 //
 // Indexes. `_id_` plus every index the contract commits, autoIndex or not.
 // The API builds only the autoIndex ones when it boots; the rest (unique and
@@ -46,14 +50,15 @@
 // start at 2026-01-01.
 //
 // Container. Built on the census fixture writer's primitives: raw-bson-writer
-// for every document and archive-writer's archiveBytes and gzip for the
-// prelude, the body blocks and the compression. Two deliberate departures:
-// archive-writer stamps CRC 0 into its EOF headers, and mongorestore compares
-// that field with the CRC-64/ECMA of the namespace's documents (UNVERIFIED
-// against a mongorestore binary: none is installed here), so the EOF blocks
-// are written here with the real CRC; and the gzip header's operating-system
-// byte is set to 255 ("unknown", RFC 1952), because zlib stamps 19 on macOS
-// and 3 on Linux and the digest must not depend on where the archive is made.
+// for every document and archive-writer's preludeBytes, blockBytes and gzip
+// for the prelude, the body blocks and the compression. Two deliberate
+// departures: archive-writer stamps CRC 0 into its EOF headers, and
+// mongorestore compares that field with the CRC-64/ECMA of the namespace's
+// documents (mongorestore 100.17.0 restores this archive into mongod 8.0.28,
+// #3029), so the EOF blocks are written here with the real CRC; and the gzip
+// header's operating-system byte is set to 255 ("unknown", RFC 1952), because
+// zlib stamps 19 on macOS and 3 on Linux and the digest must not depend on
+// where the archive is made.
 // The deflate stream itself is zlib's; a different zlib build may compress
 // differently, so archive_sha256 is a receipt for one file, not a promise
 // across Node builds.
@@ -71,8 +76,9 @@ import {
 } from "../../../packages/data-model/src/bson-walk.ts";
 import {
   TERMINATOR,
-  archiveBytes,
+  blockBytes,
   gzip,
+  preludeBytes,
 } from "../../../packages/data-model/test/fixtures/archive-writer.ts";
 import {
   arr,
@@ -513,16 +519,14 @@ export function buildSeedArchive(contracts, { seed, docsPerCollection = 3, db = 
   }
 
   const namespaces = [];
-  const blocks = [];
-  const eofs = [];
+  const body = [];
   for (const tree of trees) {
     const docs = Array.from({ length: docsPerCollection }, (_, index) => render(tree, seed, index));
     namespaces.push({ db, collection: tree.collection, type: "collection", metadata: tree.metadata });
-    blocks.push({ db, collection: tree.collection, docs });
-    eofs.push(eofBlock(db, tree.collection, docs));
+    body.push(blockBytes({ db, collection: tree.collection, docs }), eofBlock(db, tree.collection, docs));
   }
 
-  const archive = gzip(concat(archiveBytes({ serverVersion: SERVER_VERSION, namespaces, blocks }), ...eofs));
+  const archive = gzip(concat(preludeBytes({ serverVersion: SERVER_VERSION, namespaces }), ...body));
   archive[GZIP_OS_BYTE] = GZIP_OS_UNKNOWN;
   return {
     archive,

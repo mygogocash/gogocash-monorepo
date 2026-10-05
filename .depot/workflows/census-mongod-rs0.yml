@@ -1,0 +1,156 @@
+name: Census mongod rs0
+
+# The census mongod-side checks' real-engine tier (#3029): `test:census-rs0`
+# against the docker-compose.e2e.yml mongod 8.0.28 pin, with the TTL monitor
+# off as in migration-census.yml. The synthetic seed archive goes through the
+# image's own mongorestore and the committed mongosh script
+# (scripts/migration/mongod-checks/checks.mongosh.js, mounted read-only)
+# through the image's own mongosh, so this tier proves the shell side that the
+# local binary tier models. Synthetic data only, no secrets, no artifact, and
+# nothing leaves the runner except the tool versions in the step summary.
+# ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs), so
+# ci.yml runs the unit tier (test:migration-scripts) and this tier runs here.
+# CENSUS_REQUIRE_MONGO turns a skip into a failure, so the tier cannot pass by
+# skipping.
+#
+# Triggers: a PR that touches the census, its libraries, the mongosh script,
+# the tier, the code contracts the plan and the seed are built from, the
+# archive reader, this workflow, the root manifest that defines the script,
+# the lockfile that pins the mongodb driver closure, or the E2E compose pin
+# the image mirrors; and manual dispatch. No schedule and no push. The
+# container listens on the runner's loopback only and is removed, with its
+# anonymous volumes, at the end. The lane provenance audit receives the
+# automatic read-only workflow token (contents: read) through env: it exits 0
+# on a PR and audits the lanes on dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "scripts/migration/census.mjs"
+      - "scripts/migration/lib/**"
+      - "scripts/migration/mongod-checks/**"
+      - "scripts/migration/test/rs0/census-mongod*.mjs"
+      - "packages/db/contracts/code/**"
+      - "packages/data-model/src/**"
+      - ".depot/workflows/census-mongod-rs0.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "docker-compose.e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: census-mongod-rs0-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rs0:
+    name: census mongod checks · mongorestore + mongosh
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The tier needs the root mongodb driver. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      # The docker-compose.e2e.yml pin.
+      - name: Pull the pinned image
+        run: docker pull --quiet mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
+
+      # A standalone mongod with the TTL monitor off, as the census runs it.
+      # The committed script directory is mounted read-only where
+      # CENSUS_MONGOSH_SCRIPT names it. mongod binds every interface inside the
+      # container, but the only published port is on the runner's loopback.
+      - name: Start mongod 8.0.28 with the TTL monitor off
+        run: |
+          set -euo pipefail
+          docker run -d --name census-rs0-mongo --publish 127.0.0.1:27017:27017 --volume "$GITHUB_WORKSPACE/scripts/migration/mongod-checks:/census/mongod-checks:ro" mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --bind_ip_all --setParameter ttlMonitorEnabled=false
+
+      - name: Wait for mongod
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if docker exec census-rs0-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; then
+              echo "mongod is ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::mongod did not become ready"
+          exit 1
+
+      # The tier restores with the image's mongorestore and runs the script
+      # with its mongosh, so both must be there, and the TTL monitor must be
+      # off as the census asserts it. A missing tool fails here, before the tier.
+      - name: Database tools and the TTL monitor in the pinned image
+        run: |
+          set -euo pipefail
+          for tool in mongorestore mongosh; do
+            if ! output="$(docker exec census-rs0-mongo "$tool" --version 2>&1)"; then
+              echo "::error::$tool is not available in the pinned mongo image; the tier cannot run"
+              exit 1
+            fi
+            version="$(printf '%s\n' "$output" | sed -n '1p')"
+            echo "$tool: $version"
+            echo "$tool in the pinned image: \`$version\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          ttl="$(docker exec census-rs0-mongo mongosh --quiet --eval 'db.adminCommand({ getParameter: 1, ttlMonitorEnabled: 1 }).ttlMonitorEnabled')"
+          if [ "$ttl" != "false" ]; then
+            echo "::error::ttlMonitorEnabled is not false on the tier's mongod"
+            exit 1
+          fi
+
+      # CENSUS_REQUIRE_MONGO makes a skipped case fail the run. The tier never
+      # prints mongorestore's or mongosh's own output, only their exit codes.
+      - name: Census mongod rs0 tier
+        env:
+          CENSUS_MONGO_CONTAINER: "census-rs0-mongo"
+          CENSUS_MONGO_URI: "mongodb://127.0.0.1:27017/?directConnection=true"
+          CENSUS_MONGOSH_SCRIPT: "/census/mongod-checks/checks.mongosh.js"
+          CENSUS_REQUIRE_MONGO: "1"
+        run: |
+          set -euo pipefail
+          npm run test:census-rs0
+
+      - name: Remove the container and its volumes
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^census-rs0-" | xargs --no-run-if-empty docker rm -f -v
