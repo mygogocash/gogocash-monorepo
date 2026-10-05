@@ -143,6 +143,11 @@ spike and are deleted with the target.
 - **Typed tables start empty.** Only `raw.docs` is seeded; a contracted
   document's typed row is written by its first event of the day. Index depth
   on the typed tables is therefore smaller than in production.
+- **Typed tables carry `emitContract`'s DDL only** (tables, indexes and live
+  uniques), not the loader's post-load steps: the presence triggers, the
+  `[unique-not-live]` uniques built as live, the key indexes and the write
+  rules. A contracted collection's apply cost is therefore a lower bound.
+  Building the target with the loader's own target plan would close this.
 - **Images.** A collection created during the day has no pre- or post-images
   on the replay mongod, so its updates are rebuilt from their deltas, which
   reads the source at the event's clusterTime.
