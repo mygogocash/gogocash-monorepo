@@ -214,6 +214,10 @@ rows kept, and names steps 4 and 6 to 9 as outside the planner.
 - A Route A wave flips one scope at a time: a second scope's apply is
   refused while another is between its pause and its step 5.
 - The Route B grant covers the specs' tables only.
+- Each write step bounds its lock waits to 5 s. A forward group or a
+  consumer batch that holds its lock longer makes the step fail with SQLSTATE
+  55P03; that step's transaction rolls back, and the next run reads the state
+  it left.
 - The rollback fences whole tables: rolling back one group of a namespace
   whose other group is still Postgres-owned also stops the app's writes to
   that group until the routes switch back.
