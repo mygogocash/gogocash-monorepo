@@ -15,6 +15,10 @@
  *   createIndexes, a collection created inside a transaction, a contracted
  *   collection (typed rows), an excluded one and one without images (every
  *   update is rebuilt from its delta).
+ * - The outage helpers stop and start the engine containers that
+ *   SYNC_BRIDGE_TEST_PG_CONTAINER and SYNC_BRIDGE_TEST_MONGO_CONTAINER name
+ *   (the conformance workflow's), under a child that stopped itself at a cut
+ *   (--pause-at) or was stopped from outside (./outage.e2e.test.ts).
  * - The oracle compares the targets with the source as of the last
  *   committed group, so it holds after every restart, not only at the end:
  *   raw.docs bytes equal a raw snapshot find of every source document at that
@@ -28,12 +32,14 @@
  */
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
 import { BSON, Long, ObjectId, Timestamp, type ClientSession, type Db, type Document } from "mongodb";
@@ -45,9 +51,11 @@ import { createPgSqlClient } from "../../src/sql/pg.ts";
 import { int64ToTs, snapshotSrcTs, tsToInt64 } from "../../src/state/store.ts";
 import { prepareContractTables } from "../support/applier-suite.ts";
 import { pgliteSqlClient } from "../support/pglite.ts";
+import { PAUSED_LINE, parseStageSpec } from "../support/stages.ts";
 import { marker, type Rs0 } from "../rs0/replica-set.ts";
 
 const STAGE_CHILD = fileURLToPath(new URL("../support/stage-child.ts", import.meta.url));
+const execFileAsync = promisify(execFile);
 
 const PG_BASE = process.env.SYNC_BRIDGE_TEST_PG_URL;
 export const PG_REQUIRED = process.env.SYNC_BRIDGE_REQUIRE_PG === "1";
@@ -119,6 +127,8 @@ async function openBackend(): Promise<Backend> {
 
 export interface ChildOptions {
   readonly killAt?: string;
+  /** The child stops itself (SIGSTOP) at this cut, once: see ChildProcessHandle.paused(). */
+  readonly pauseAt?: string;
   readonly fault?: string;
   readonly redeliver?: boolean;
   /** End the stream once the group at this clusterTime is committed. */
@@ -143,6 +153,16 @@ export interface ChildResult {
 export interface ChildProcessHandle {
   kill(): void;
   signal(signal: NodeJS.Signals): void;
+  /**
+   * Resolves with the first match of `pattern` (not global) in the child's
+   * output so far or to come; fails once the child has exited without it, or
+   * after `timeoutMs`.
+   */
+  waitForOutput(pattern: RegExp, timeoutMs: number): Promise<RegExpExecArray>;
+  /** Resolves once the child is stopped (SIGSTOP), as ps reports it; fails once it has exited, or after `timeoutMs`. */
+  stopped(timeoutMs: number): Promise<void>;
+  /** Resolves once the child has stopped itself at its pauseAt cut. */
+  paused(timeoutMs: number): Promise<void>;
   readonly done: Promise<ChildResult>;
 }
 
@@ -215,6 +235,7 @@ async function attachStore(rs: Rs0, db: Db, startAt: OplogTs): Promise<Scenario>
     const start = (argv: readonly string[], options: ChildOptions = {}): ChildProcessHandle => {
       const flags = [
         ...(options.killAt === undefined ? [] : ["--kill-at", options.killAt]),
+        ...(options.pauseAt === undefined ? [] : ["--pause-at", options.pauseAt]),
         ...(options.fault === undefined ? [] : ["--fault", options.fault]),
         ...(options.redeliver === true ? ["--redeliver"] : []),
       ];
@@ -236,6 +257,7 @@ async function attachStore(rs: Rs0, db: Db, startAt: OplogTs): Promise<Scenario>
       child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
       child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
       let timedOut = false;
+      let exited = false;
       const timer = setTimeout(() => {
         timedOut = true;
         child.kill("SIGKILL");
@@ -243,11 +265,40 @@ async function attachStore(rs: Rs0, db: Db, startAt: OplogTs): Promise<Scenario>
       const done = new Promise<ChildResult>((resolve, reject) => {
         child.once("error", reject);
         child.once("close", (code, signal) => {
+          exited = true;
           clearTimeout(timer);
           resolve({ code, signal, timedOut, output: stdout + stderr });
         });
       });
-      return { kill: () => void child.kill("SIGKILL"), signal: (signal) => void child.kill(signal), done };
+      /** Polls `ready` until it answers, failing once the child has exited or after `timeoutMs`. */
+      const poll = async <T>(ready: () => Promise<T | null>, timeoutMs: number, what: string): Promise<T> => {
+        const deadline = performance.now() + timeoutMs;
+        for (;;) {
+          const value = await ready();
+          if (value !== null) return value;
+          assert.ok(!exited, `${what}: the child exited first\n${stdout + stderr}`);
+          assert.ok(performance.now() < deadline, `${what} within ${timeoutMs} ms\n${stdout + stderr}`);
+          await sleep(100);
+        }
+      };
+      const waitForOutput = (pattern: RegExp, timeoutMs: number) =>
+        poll(async () => pattern.exec(stdout + stderr), timeoutMs, `the child's output matches ${pattern}`);
+      const stopped = async (timeoutMs: number) => {
+        await poll(async () => ((await processStopped(child.pid!)) ? true : null), timeoutMs, "the child is stopped");
+      };
+      return {
+        kill: () => void child.kill("SIGKILL"),
+        signal: (signal) => void child.kill(signal),
+        waitForOutput,
+        stopped,
+        async paused(timeoutMs) {
+          assert.ok(options.pauseAt !== undefined, "paused() needs pauseAt");
+          const line = PAUSED_LINE(parseStageSpec(options.pauseAt));
+          await poll(async () => (stderr.split("\n").includes(line) ? true : null), timeoutMs, `the child paused at ${options.pauseAt}`);
+          await stopped(timeoutMs);
+        },
+        done,
+      };
     };
 
     const scenario: Scenario = {
@@ -334,7 +385,7 @@ type Keyed = { _id: string } & Record<string, unknown>;
 const oid = (n: number) => new ObjectId(n.toString(16).padStart(24, "0"));
 
 /** A siwenonces document in the contract's column order, so it binds without an envelope. */
-function siwe(n: number, nonce: string): Document {
+export function siwe(n: number, nonce: string): Document {
   const createdAt = new Date(1_759_000_000_000 + n * 1000);
   return { _id: oid(n), __v: 0, address: `0xsynthetic${n}`, createdAt, nonce, updatedAt: new Date(createdAt.getTime() + 1) };
 }
@@ -756,4 +807,115 @@ export async function rewindCheckpoint(scenario: Scenario, back: number): Promis
     );
     assert.equal(rowCount, 1);
   });
+}
+
+// ------------------------------------------------------------------ outages
+
+/**
+ * The engine containers ./outage.e2e.test.ts stops and starts, by name: the
+ * conformance workflow's postgres:17 and rs0 mongod. Without one, the cases
+ * that need it skip, unless SYNC_BRIDGE_REQUIRE_OUTAGE=1 fails them instead.
+ */
+export const PG_CONTAINER = process.env.SYNC_BRIDGE_TEST_PG_CONTAINER || undefined;
+export const MONGO_CONTAINER = process.env.SYNC_BRIDGE_TEST_MONGO_CONTAINER || undefined;
+export const OUTAGE_REQUIRED = process.env.SYNC_BRIDGE_REQUIRE_OUTAGE === "1";
+
+/** Disposable engines only: the workflow's containers are named sync-bridge-*. */
+const CONTAINER_NAME = /^sync-bridge-[a-z0-9][a-z0-9_.-]{0,62}$/;
+/** docker stop waits up to 60 s for a clean shutdown before it kills; the rest is a loaded runner. */
+const DOCKER_TIMEOUT_MS = 180_000;
+
+export interface EngineContainer {
+  /**
+   * docker stop: the engine shuts down (postgres:17 stops on SIGINT, a fast
+   * shutdown that ends every session; mongod on SIGTERM, cleanly) and the
+   * container's published port closes, so a new connection is refused.
+   */
+  stop(): Promise<void>;
+  /** docker start: the same container, volume and port again. A no-op on a running one; the engine may still be starting. */
+  start(): Promise<void>;
+}
+
+export function engineContainer(name: string): EngineContainer {
+  assert.ok(CONTAINER_NAME.test(name), "an outage container must be one of the workflow's sync-bridge-* containers");
+  const docker = async (args: readonly string[]) => {
+    await execFileAsync("docker", [...args, name], { timeout: DOCKER_TIMEOUT_MS });
+  };
+  return {
+    stop: () => docker(["stop", "--time", "60"]),
+    start: () => docker(["start"]),
+  };
+}
+
+/** Whether ps reports `pid` stopped (state T); false once it is gone. */
+async function processStopped(pid: number): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
+    return stdout.trim().startsWith("T");
+  } catch {
+    return false;
+  }
+}
+
+/** Polls `ready` until it holds, failing with `what` after `timeoutMs`. Errors in `ready` count as not yet. */
+async function eventually(ready: () => Promise<boolean>, timeoutMs: number, what: string): Promise<void> {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    if (await ready().catch(() => false)) return;
+    assert.ok(performance.now() < deadline, `${what} within ${timeoutMs} ms`);
+    await sleep(250);
+  }
+}
+
+/** Waits until the replica set answers hello as a writable primary again, as after a restart. */
+export async function waitForPrimary(rs: Rs0, timeoutMs = 120_000): Promise<void> {
+  await eventually(
+    async () => (await rs.client.db("admin").command({ hello: 1 })).isWritablePrimary === true,
+    timeoutMs,
+    "a writable primary",
+  );
+}
+
+/**
+ * Waits until the scenario's Postgres answers a statement again, as after a
+ * restart: the first ones may meet a closed port, a starting server or a
+ * pooled connection the shutdown ended.
+ */
+export async function waitForPg(scenario: Scenario, timeoutMs = 120_000): Promise<void> {
+  await eventually(
+    async () => {
+      await scenario.backend.read((sql) => sql.query("SELECT 1"));
+      return true;
+    },
+    timeoutMs,
+    "Postgres answers",
+  );
+}
+
+/** sync.checkpoint.writer_epoch: the epoch the last writer-lock claim took. */
+export async function writerEpoch(scenario: Scenario): Promise<bigint> {
+  return scenario.backend.read(async (sql) => {
+    const { rows } = await sql.query<{ writer_epoch: bigint }>("SELECT writer_epoch FROM sync.checkpoint WHERE id = 1");
+    assert.ok(rows[0], "the store is initialised");
+    return rows[0].writer_epoch;
+  });
+}
+
+/**
+ * Waits until a group at or after `at` is committed. Postgres only: a
+ * PGlite directory cannot be read while the child has it open.
+ */
+export async function waitApplied(scenario: Scenario, at: OplogTs, timeoutMs = 120_000): Promise<void> {
+  assert.ok(ON_PG, "waitApplied reads the store while a child runs: Postgres only");
+  const target = tsToInt64(at);
+  await eventually(
+    () =>
+      scenario.backend.read(async (sql) => {
+        const { rows } = await sql.query<{ ct: bigint | null }>("SELECT max(group_max_cluster_time) AS ct FROM sync.checkpoint_history");
+        const ct = rows[0]?.ct ?? null;
+        return ct !== null && ct >= target;
+      }),
+    timeoutMs,
+    "the group committed",
+  );
 }
