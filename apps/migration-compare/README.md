@@ -543,6 +543,13 @@ deployed from the repository.
   that Railway runs the image's `ENTRYPOINT` on each tick with no start
   command. A late backup makes the night WAIT (retried until
   `COMPARE_WAIT_DEADLINE_SECONDS`) or refuse with `no-archive`.
+- **Evidence directory:** the runner runs as uid 10001 and nothing under
+  `/app` is writable, so `COMPARE_EVIDENCE_DIR` must name a directory uid
+  10001 can write. Otherwise every night ends with exit 70
+  `evidence-write-failed`, unpinged, and the dead-man pages. A Railway volume
+  may be mounted root-owned (UNVERIFIED, as is whether `RAILWAY_RUN_UID` or a
+  change of ownership is the fix), so its ownership is a founder deploy step.
+  Leaving the variable unset keeps the evidence in the stdout record only.
 - **Proof:** [`migration-compare-image.yml`](../../.depot/workflows/migration-compare-image.yml)
   builds the image on the runner (never pushed) and smokes it with no
   network: no environment exits 2, an argument exits 2 unechoed,
