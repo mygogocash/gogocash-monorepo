@@ -3,7 +3,9 @@
 // produces them and runs the night in process:
 //
 //   1. refuse any argument and any unusable configuration before anything is
-//      fetched (exit 2; `COMPARE_PROVIDER=planetscale` exit 4);
+//      fetched: its own variables, and main's with main's own rules
+//      (src/service/config.ts) (exit 2; `COMPARE_PROVIDER=planetscale` and an
+//      enabled fallback exit 4);
 //   2. list one night's prefix of the backup bucket, read-only, and pick the
 //      newest `mongo/<label>-<night>T<HHMMSS>Z.archive.gz` (none: exit 4,
 //      no-archive);

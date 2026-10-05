@@ -1944,14 +1944,33 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.match(smoke, /grep -qF 'takes no arguments \(not echoed\)' "\$err"/);
   assert.match(smoke, /bin\/migration-compare\.ts night "\$COMPARE_PG_URL" 2>"\$err"/, 'a URL argument to the CLI');
   assert.match(smoke, /grep -qF 'a URL or connection string was passed as an argument \(not echoed\)' "\$err"/);
-  assert.equal((smoke.match(/! grep -q 'not-a-secret' "\$err"/g) ?? []).length, 2, 'both argument cases check the marker is not echoed');
+  assert.equal((smoke.match(/! grep -q 'not-a-secret' "\$err"/g) ?? []).length, 3, 'both argument cases and the missing canary key check the marker is not echoed');
   assert.match(smoke, /docker run --rm --network none --env COMPARE_PROVIDER=planetscale "\$image" 2>"\$err"/);
   assert.match(smoke, /grep -qF 'migration-compare-nightly: refused: provider-unverified' "\$err"/);
   assert.match(smoke, /--out \/tmp\/outcome\.json --provider planetscale --database gogocash/);
   assert.match(smoke, /grep -qF 'migration-compare: refused: provider-unverified' "\$err"/);
   for (const code of ['2', '4']) assert.match(smoke, new RegExp(`\\[ "\\$code" -eq ${code} \\]`));
+  // Main's variables are checked before the store: a full configuration
+  // without the canary public key exits 2 with no record and no aws call.
+  assert.match(smokeStep, /^ {10}COMPARE_CANARY_PUBLIC_KEY_FILE: "\/compare-key\/canary\.pub\.pem"$/m);
+  assert.match(
+    smoke,
+    /\[ "\$code" -eq 2 \] && \[ ! -s "\$out" \] && grep -qF 'migration-compare-nightly: COMPARE_CANARY_PUBLIC_KEY_FILE is not set' "\$err"/,
+  );
+  // The synthetic public key: made by node with no private key on disk,
+  // readable by uid 10001, mounted read-only only into the store run.
+  assert.match(
+    smoke,
+    /^node -e 'process\.stdout\.write\(require\("node:crypto"\)\.generateKeyPairSync\("ed25519"\)\.publicKey\.export\(\{ type: "spki", format: "pem" \}\)\)' >"\$key\/canary\.pub\.pem"$/m,
+  );
+  assert.match(smoke, /^chmod 0644 "\$key\/canary\.pub\.pem"$/m);
+  assert.equal((smoke.match(/--env COMPARE_CANARY_PUBLIC_KEY_FILE\b/g) ?? []).length, 1, 'only the store run gets the canary public key');
+  assert.ok(
+    smoke.indexOf("COMPARE_CANARY_PUBLIC_KEY_FILE is not set") < smoke.indexOf('--volume "$key:/compare-key:ro" --env COMPARE_CANARY_PUBLIC_KEY_FILE'),
+    'the refusal without the key runs before the store run',
+  );
   // The unreachable store: one record, exit 70, r2-list-failed, nothing echoed.
-  assert.match(smoke, /if timeout 300 docker run --rm --network none \\$/m);
+  assert.match(smoke, /if timeout 300 docker run --rm --network none \\\n\s+--volume "\$key:\/compare-key:ro" --env COMPARE_CANARY_PUBLIC_KEY_FILE \\$/m);
   assert.match(smoke, /record\.exit === 70 &&\n\s+record\.reason === "r2-list-failed" && record\.archive_key === null && record\.outcome === null;/);
   assert.match(smoke, /\|\| \[ "\$code" -ne 70 \]; then/);
   assert.match(

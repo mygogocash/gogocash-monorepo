@@ -373,9 +373,10 @@ async function writeDurably(path: string, text: string): Promise<void> {
 
 /**
  * The canary manifest verifier from COMPARE_CANARY_PUBLIC_KEY_FILE, or a
- * usage message naming the variable only.
+ * usage message naming the variable only. The nightly runner
+ * (src/service/config.ts) runs it too, before it fetches the archive.
  */
-function verifierFromEnv(
+export function verifierFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): ManifestVerifier | { readonly refused: string } {
   const keyFile = env.COMPARE_CANARY_PUBLIC_KEY_FILE;

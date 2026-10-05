@@ -1,17 +1,23 @@
 // The nightly runner's own configuration (#3017 K9), read from the
 // environment by name. Every refusal names a variable and a rule, never a
-// value. The night's connection string, canary key and fallback flags are
-// main's (src/main.ts) and pass through to it untouched; the object store's
+// value. The night's connection string, canary key, HMAC key and fallback
+// flags are main's (src/main.ts) and pass through to it untouched, but they
+// are checked here first with main's own rules, so a misconfigured service
+// refuses before it lists or downloads the archive. The object store's
 // credentials are read by src/service/r2.ts.
 
 import { isAbsolute } from "node:path";
 
 import { isUserDatabase } from "../compare/database.ts";
 import { isCalendarDate, isEvidenceEnvironment, isRunId, type EvidenceEnvironment } from "../evidence.ts";
+import { FallbackError, fallbackAuthorityFromEnv } from "../fallback.ts";
+import { verifierFromEnv } from "../main.ts";
+import { SNAPSHOT_ID } from "../point/local-snapshot.ts";
+import { PgUrlError, verifiedPgUrlFromEnv } from "../sql/pg-url.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** A refusal before anything is fetched: exit 2, or exit 4 for provider-unverified. */
+/** A refusal before anything is fetched: exit 2, or exit 4 for provider-unverified and fallback-not-built. */
 export class ConfigError extends Error {
   readonly refused: boolean;
 
@@ -79,9 +85,42 @@ function checkProvider(env: Env): void {
   if (provider !== "local") throw new ConfigError("COMPARE_PROVIDER must be local or planetscale");
 }
 
+/**
+ * What main checks before any connection, checked again with main's own
+ * validators and the same exit codes, before the runner fetches anything:
+ * the fallback flags (enabled: exit 4, fallback-not-built), COMPARE_PG_URL
+ * (sslmode=verify-full), the canary public key, and no COMPARE_HMAC_KEY_FILE,
+ * since the runner never passes --register. main runs every check again.
+ */
+function checkNightEnv(env: Env): void {
+  try {
+    if (fallbackAuthorityFromEnv(env).enabled) {
+      throw new ConfigError(
+        "refused: fallback-not-built (the plan section 7.4 production recheck is not built; it needs a Gate-2 read)",
+        true,
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof FallbackError)) throw error;
+    throw new ConfigError(`COMPARE_FALLBACK_RECHECK: ${error.code}`);
+  }
+  try {
+    verifiedPgUrlFromEnv(env, "COMPARE_PG_URL");
+  } catch (error) {
+    if (!(error instanceof PgUrlError)) throw error;
+    throw new ConfigError(error.message);
+  }
+  const verifier = verifierFromEnv(env);
+  if ("refused" in verifier) throw new ConfigError(verifier.refused);
+  if (setValue(env, "COMPARE_HMAC_KEY_FILE") !== null) {
+    throw new ConfigError("COMPARE_HMAC_KEY_FILE is set, but the runner applies no disposition register (it never passes --register)");
+  }
+}
+
 export function runnerConfigFromEnv(env: Env): RunnerConfig {
   checkProvider(env);
   const snapshot = required(env, "COMPARE_SNAPSHOT");
+  if (!SNAPSHOT_ID.test(snapshot)) throw new ConfigError("COMPARE_SNAPSHOT is not a snapshot id (not echoed)");
   const database = required(env, "COMPARE_DATABASE");
   if (!isUserDatabase(database)) throw new ConfigError("COMPARE_DATABASE is not a user database name (not echoed)");
   const environment = required(env, "COMPARE_ENVIRONMENT");
@@ -117,6 +156,7 @@ export function runnerConfigFromEnv(env: Env): RunnerConfig {
   if (runId !== null && !isRunId(runId)) {
     throw new ConfigError("COMPARE_RUN_ID is not 1 to 128 of A-Z a-z 0-9 . _ - (not echoed)");
   }
+  checkNightEnv(env);
   return {
     environment,
     archiveLabel,

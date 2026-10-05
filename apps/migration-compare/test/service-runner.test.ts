@@ -9,6 +9,7 @@
 // is driven against a fake `aws` executable. Synthetic data and keys only.
 
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -75,6 +76,11 @@ async function seed(night: NightFixture, { withNextGroup = true } = {}): Promise
   writeFileSync(publicKeyFile, night.publicKeyPem);
   await runSqlScript(conn, night.seedSql);
   if (withNextGroup) await runSqlScript(conn, nextGroupSql(60));
+}
+
+/** A canary public key for a run that never reaches the manifest (main checks the key first). */
+function writePublicKey(): void {
+  writeFileSync(publicKeyFile, generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString());
 }
 
 interface FakeStore {
@@ -378,6 +384,7 @@ test("with COMPARE_EVIDENCE_DIR the night's exit evidence is written there for t
 });
 
 test("no archive for the night is refused: exit 4, a record, no fetch and no ping", async () => {
+  writePublicKey();
   const store = fakeStore(new Map(), [keyAt("2026-10-01", "170000"), `${keyAt(NIGHT, "170000")}.sha256`]);
   const { code, record, text } = await run(store, ENV());
   assert.equal(code, 4, text);
@@ -438,7 +445,50 @@ test("refusals before anything is fetched name a variable or a rule, never a val
   assert.deepEqual(pings, []);
 });
 
+test("main's variables are checked with main's own rules before the archive is listed or fetched", async () => {
+  const night = nightFixture();
+  writeFileSync(publicKeyFile, night.publicKeyPem);
+  const notAKey = join(dir, "not-a-key.pem");
+  writeFileSync(notAKey, "not a key\n");
+  const cases: ReadonlyArray<[string, Record<string, string | undefined>, number, RegExp]> = [
+    ["no connection string", { COMPARE_PG_URL: undefined }, 2, /COMPARE_PG_URL is not set/],
+    [
+      "a connection string without verify-full",
+      { COMPARE_PG_URL: "postgres://u:SENTINEL_PW@127.0.0.1:1/db?sslmode=require" },
+      2,
+      /COMPARE_PG_URL must set sslmode=verify-full/,
+    ],
+    ["TLS verification switched off", { NODE_TLS_REJECT_UNAUTHORIZED: "0" }, 2, /NODE_TLS_REJECT_UNAUTHORIZED=0 turns off certificate verification/],
+    ["no canary public key", { COMPARE_CANARY_PUBLIC_KEY_FILE: undefined }, 2, /COMPARE_CANARY_PUBLIC_KEY_FILE is not set/],
+    ["an unreadable canary public key", { COMPARE_CANARY_PUBLIC_KEY_FILE: join(dir, "absent.pem") }, 2, /COMPARE_CANARY_PUBLIC_KEY_FILE cannot be read/],
+    ["a canary public key that is not one", { COMPARE_CANARY_PUBLIC_KEY_FILE: notAKey }, 2, /COMPARE_CANARY_PUBLIC_KEY_FILE is not an Ed25519 public key/],
+    ["a malformed snapshot id", { COMPARE_SNAPSHOT: "not a snapshot" }, 2, /COMPARE_SNAPSHOT is not a snapshot id \(not echoed\)/],
+    ["an HMAC key without a register", { COMPARE_HMAC_KEY_FILE: join(dir, "hmac.key") }, 2, /COMPARE_HMAC_KEY_FILE is set/],
+    [
+      "an enabled fallback",
+      { COMPARE_FALLBACK_RECHECK: "1", COMPARE_FALLBACK_LEDGER_ENTRY: "2026-10-05-fallback" },
+      4,
+      /refused: fallback-not-built/,
+    ],
+    ["a malformed fallback flag", { COMPARE_FALLBACK_RECHECK: "yes" }, 2, /COMPARE_FALLBACK_RECHECK: flag-invalid/],
+  ];
+  for (const [name, extra, expected, message] of cases) {
+    const store = fakeStore(nightObjects(night));
+    const result = await run(store, ENV(extra));
+    assert.equal(result.code, expected, `${name}: ${result.text}`);
+    assert.match(result.text, message, name);
+    assert.deepEqual(store.listed, [], `${name}: nothing is listed`);
+    assert.deepEqual(store.fetched, [], `${name}: nothing is fetched`);
+    assert.equal(result.record, null, `${name}: nothing is recorded`);
+    assert.ok(!result.text.includes(notAKey), `${name}: a path is echoed`);
+    assert.deepEqual(readdirSync(workRoot), [], `${name}: nothing is written`);
+  }
+  assert.equal(connects, 0);
+  assert.deepEqual(pings, []);
+});
+
 test("an object store the environment cannot configure is a usage refusal, naming the variable", async () => {
+  writePublicKey();
   const stderr: string[] = [];
   const code = await runNightly([], ENV(), {
     store: (env) => awsCliObjectStore(r2ConfigFromEnv(env)),

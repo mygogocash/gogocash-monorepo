@@ -439,7 +439,13 @@ them and runs the same night in process:
 1. It refuses any argument (exit 2, not echoed) and any unusable variable
    below (exit 2, the variable named, the value never), and
    `COMPARE_PROVIDER=planetscale` (exit 4, `provider-unverified`), before
-   anything is fetched.
+   anything is fetched. main's variables are checked here too, with main's
+   own rules and exit codes, so a misconfigured service never downloads the
+   archive just to refuse it: `COMPARE_PG_URL` (`sslmode=verify-full`),
+   `COMPARE_CANARY_PUBLIC_KEY_FILE` (set, readable, an Ed25519 public key),
+   the `COMPARE_SNAPSHOT` id format, `COMPARE_FALLBACK_*` (enabled: exit 4,
+   `fallback-not-built`), and no `COMPARE_HMAC_KEY_FILE` (the runner applies
+   no disposition register).
 2. It lists `mongo/<COMPARE_ARCHIVE_LABEL>-<night>T` in the private backup
    bucket, read-only, and picks the newest exact
    `mongo/<label>-<night>T<HHMMSS>Z.archive.gz`. Sidecars, `.meta.json`,
@@ -481,7 +487,8 @@ the `evidence` (null without a verdict). The exit code is the night's (see
 write fails.
 
 Variables (besides main's `COMPARE_PG_URL`, `COMPARE_CANARY_PUBLIC_KEY_FILE`
-and `COMPARE_FALLBACK_*`, which pass through to the night unchanged):
+and `COMPARE_FALLBACK_*`, which the runner checks first and passes through to
+the night unchanged):
 
 | Variable                        | Purpose                                                                                                                                                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -539,7 +546,9 @@ deployed from the repository.
   builds the image on the runner (never pushed) and smokes it with no
   network: no environment exits 2, an argument exits 2 unechoed,
   `COMPARE_PROVIDER=planetscale` and the CLI's `--provider planetscale` exit
-  4, and a store it cannot reach is recorded as exit 70 with nothing echoed.
+  4, a full configuration without the canary public key exits 2 before the
+  store, and with a synthetic key a store it cannot reach is recorded as exit
+  70 with nothing echoed.
   It then writes the synthetic night of `test/support/night-fixture.ts` with
   the image's own closure and runs it through the image's CLI against a
   networkless `postgres:17`, over `sslmode=verify-full` and an exported
