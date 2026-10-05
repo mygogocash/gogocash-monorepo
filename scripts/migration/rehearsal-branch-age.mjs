@@ -1,38 +1,43 @@
 #!/usr/bin/env node
 /**
- * rehearsal-branch-age — the daily rehearsal-branch age check (#3022 L9).
+ * rehearsal-branch-age — the rehearsal-branch age check (#3022, #3009).
  *
  * WHAT IT CHECKS. Amendment A1 (docs/migration/approved-program.md, the
- * Branches row) replaces the zero-loss plan's check for a missing
- * `expires_at` with a daily check that fails on any `rehearsal-*` branch
- * older than 7 days, because PlanetScale's native branch expiry is
- * UNVERIFIED. It is step 7 of rehearsal 3 in docs/migration/d3-runbook.md.
+ * Branches row) and plan errata 10 replace the zero-loss plan's check for a
+ * missing `expires_at` with a check that fails on any branch whose name
+ * matches ^rehearsal- and is older than 7 days. PlanetScale's native branch
+ * expiry is UNVERIFIED. It is step 7 of rehearsal 3 in
+ * docs/migration/d3-runbook.md.
  *
- * WHAT IT READS. A branch listing: a JSON array of { name, created_at }
- * entries, where created_at is a strict UTC ISO 8601 time
- * (YYYY-MM-DDTHH:MM:SS, up to 9 fraction digits, then Z). Other fields are
- * ignored and never printed. The listing comes from `--branches-file <file>`
- * or from a lister injected by the caller (`--lister <name>`). The
- * PlanetScale lister is refused (exit 2): like the compare's PlanetScale
- * point-in-time provider, it is written only after the G3 checklist and
- * decision 11 confirm the branch-list API and the service-token scope, so
- * no test or run here calls PlanetScale or holds a credential.
+ * WHAT IT READS. A value-free JSON list of { name, created_at } entries,
+ * where created_at is a strict UTC ISO 8601 time (YYYY-MM-DDTHH:MM:SS, up
+ * to 9 fraction digits, then Z), plus a frozen now (`--now`, or the clock
+ * the caller injects). Other fields are ignored and never printed. The list
+ * comes from `--branches-file <file>` only.
  *
- * THE RULES. Only a branch whose name starts with `rehearsal-` is checked;
- * every other branch is counted as ignored. A rehearsal branch fails when it
- * is older than 7 days (exactly 7 days passes), and fails closed when its
- * created_at is malformed, impossible or after now. The whole listing fails
- * closed when it is not a list of entries with a string name, or when it is
- * empty, since a database always has its default branch.
+ * NO LIVE FETCH. `--live` exits 4 before any file is read. The PlanetScale
+ * branch-list API is UNVERIFIED (G3 / spike S5) and no request is made.
+ * Exit 4 means live-source-unverified. It is not ops-run's G4 refusal; this
+ * CLI does not read G4 evidence and does not call PlanetScale, Neon,
+ * Railway or the network. The scheduled live run waits until the founder
+ * records the branch-list source at G3. This script is not a daily cron.
+ *
+ * THE RULES. Only a name matching ^rehearsal- is checked. Exactly 7 days
+ * passes; one millisecond more fails. A listing with no such name passes,
+ * including an empty list, because this checker does not fetch and the age
+ * rule does not apply to other branches. A rehearsal branch whose
+ * created_at is malformed, impossible or after now fails closed. A listing
+ * that is not a list of entries with a string name fails closed.
  *
  * VALUE-FREE. Output holds counts, rehearsal branch names and their ages,
- * and fixed reason codes. A rehearsal branch name that is not plain
- * (letters, digits, `.`, `_`, `-`, at most 100 characters) is printed as
- * "(name withheld)". It never prints another branch's name, a created_at
- * value, any other field, the listing file's contents or a lister's error.
+ * and fixed reason codes. A rehearsal name that is not plain (letters,
+ * digits, `_`, `-`, at most 100 characters, no dot) is printed as
+ * "(name withheld)", so a hostname is not printed. It never prints another
+ * branch's name, a created_at value, a connection string, an org id, a
+ * hostname, any other field, or the listing file's contents.
  *
- * Exit 0 PASS, 1 FAIL, 2 for a usage error, a refused lister or a listing
- * that cannot be read.
+ * Exit 0 PASS, 1 FAIL, 2 for a usage error or a listing that cannot be
+ * read, 4 for --live (live-source-unverified).
  */
 import { readFileSync, realpathSync } from "node:fs";
 import process from "node:process";
@@ -40,27 +45,22 @@ import { fileURLToPath } from "node:url";
 
 const REHEARSAL_PREFIX = "rehearsal-";
 export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const EXIT = Object.freeze({ PASS: 0, FAIL: 1, USAGE: 2 });
+export const EXIT = Object.freeze({ PASS: 0, FAIL: 1, USAGE: 2, LIVE_UNVERIFIED: 4 });
+/** Fixed --live refusal. No request is made, and the line never changes. */
+export const LIVE_REFUSAL =
+  "PlanetScale branch-list API is UNVERIFIED (G3 / spike S5); no request was made";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const LABEL = "rehearsal-branch-age:";
 const CREATED_AT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$/;
-const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+// No dot: a hostname must not be printable. `_` stays so a plain label can
+// use it; `:` `/` `@` and whitespace are already excluded.
+const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const WITHHELD = "(name withheld)";
-const FLAGS = ["--branches-file", "--lister", "--now"];
-const USAGE =
-  "usage: rehearsal-branch-age (--branches-file <file> | --lister <name>) [--now <UTC ISO 8601 time>]";
-
-/**
- * Listers this script refuses, with the reason. A lister joins the injected
- * table only once its API is confirmed; until then it is never called.
- */
-const UNVERIFIED_LISTERS = Object.freeze({
-  planetscale:
-    "the PlanetScale branch lister is written only after the G3 checklist and decision 11 confirm the branch-list API and the service-token scope",
-});
+const FLAGS = ["--branches-file", "--now"];
+const USAGE = "usage: rehearsal-branch-age --branches-file <file> [--now <UTC ISO 8601 time>]";
 
 /**
  * Epoch ms of a strict UTC ISO 8601 time, or null. Each calendar part is
@@ -96,7 +96,6 @@ export function evaluateBranchAges(listing, { now } = {}) {
   if (!Array.isArray(listing) || !listing.every(isEntry)) {
     return refused("listing-invalid", Array.isArray(listing) ? listing.length : 0);
   }
-  if (listing.length === 0) return refused("listing-empty", 0);
   const branches = [];
   for (const { name, created_at: createdAt } of listing) {
     if (!name.startsWith(REHEARSAL_PREFIX)) continue;
@@ -135,9 +134,6 @@ const BRANCH_LINE = {
 
 /** The report's value-free lines: a summary, then one line per rehearsal branch. */
 export function formatReport(report) {
-  if (report.failure === "listing-empty") {
-    return [`${LABEL} FAIL (the listing is empty: a database always has its default branch)`];
-  }
   if (report.failure === "listing-invalid") {
     return [`${LABEL} FAIL (the listing is not a list of { name, created_at } entries)`];
   }
@@ -150,16 +146,21 @@ export function formatReport(report) {
   ];
 }
 
+const asksForLive = (argv) => argv.some((arg) => arg === "--live" || arg.startsWith("--live="));
+
 /**
- * The CLI. `deps.listers` maps a lister name to an async function that
- * returns a listing; `deps.now` replaces the clock and `deps.io` the output.
- * A refused lister is never looked up, injected or not.
+ * The CLI. `deps.now` replaces the clock, `deps.readFile` the listing read
+ * and `deps.io` the output. `--live` returns before any of them run.
  */
 export async function main(argv, deps = {}) {
   const io = deps.io ?? {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
   };
+  if (asksForLive(argv)) {
+    io.err(`${LABEL} ${LIVE_REFUSAL}`);
+    return EXIT.LIVE_UNVERIFIED;
+  }
   const usage = (code) => {
     io.err(`${LABEL} ${code}`);
     io.err(USAGE);
@@ -175,16 +176,7 @@ export async function main(argv, deps = {}) {
     values.set(flag, value);
   }
   const file = values.get("--branches-file");
-  const lister = values.get("--lister");
-  if ((file === undefined) === (lister === undefined)) {
-    return usage("source-required: exactly one of --branches-file and --lister");
-  }
-  if (lister !== undefined && Object.hasOwn(UNVERIFIED_LISTERS, lister)) {
-    io.err(`${LABEL} refused: lister-unverified (${UNVERIFIED_LISTERS[lister]})`);
-    return EXIT.USAGE;
-  }
-  const listers = deps.listers ?? {};
-  if (lister !== undefined && !Object.hasOwn(listers, lister)) return usage("lister-unknown --lister");
+  if (file === undefined) return usage("source-required: --branches-file");
 
   let now;
   if (values.has("--now")) {
@@ -194,12 +186,13 @@ export async function main(argv, deps = {}) {
     now = (deps.now ?? Date.now)();
   }
 
+  const readFile = deps.readFile ?? readFileSync;
   let listing;
   try {
-    listing = file === undefined ? await listers[lister]() : JSON.parse(readFileSync(file, "utf8"));
+    listing = JSON.parse(readFile(file, "utf8"));
   } catch {
-    // A parse or lister error can quote the listing or a credential.
-    return usage(file === undefined ? "listing-unreadable --lister" : "listing-unreadable --branches-file");
+    // A parse error can quote the listing or a credential.
+    return usage("listing-unreadable --branches-file");
   }
   const report = evaluateBranchAges(listing, { now });
   for (const line of formatReport(report)) io.out(line);

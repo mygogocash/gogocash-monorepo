@@ -1,23 +1,20 @@
 name: Rehearsal Branch Age
 
-# The daily rehearsal-branch age check (#3022 L9; Amendment A1, the Branches
+# Rehearsal-branch age check (#3022; Amendment A1, the Branches
 # row; step 7 of rehearsal 3 in docs/migration/d3-runbook.md): fail on any
 # `rehearsal-*` branch of gogocash-prod older than 7 days. It replaces the
 # zero-loss plan's check for a missing expires_at, because PlanetScale's
 # native branch expiry is UNVERIFIED.
 #
-# SKELETON. The evaluator (scripts/migration/rehearsal-branch-age.mjs) is
-# built and tested over injected listings. The PlanetScale branch lister is
-# not: like the compare's PlanetScale point-in-time provider, it is written
-# only after the G3 checklist and decision 11 confirm the branch-list API
-# and the service-token scope (the token is a founder step). Until then the
-# check step runs the CLI with --lister planetscale, which refuses with
-# exit 2, so a run fails instead of reporting a PASS it never checked.
+# The evaluator (scripts/migration/rehearsal-branch-age.mjs) reads a
+# value-free JSON list of { name, created_at } and a frozen --now. It does
+# not fetch. The check step runs --live, which exits 4: the PlanetScale
+# branch-list API is UNVERIFIED (G3 / spike S5) and no request is made.
+# Exit 4 here means live-source-unverified, not ops-run's G4 refusal.
 #
-# No schedule yet, as pg-restore-drill.yml waits for its enablement: a daily
-# run that can only refuse is noise. The PR that adds the lister adds the
-# daily schedule and the read-only token, in the check step's env only.
-# Today the workflow receives no secret and makes no PlanetScale call.
+# There is no schedule. The scheduled live run waits until the founder
+# records the branch-list source at G3. This workflow receives no secret
+# and makes no PlanetScale call.
 
 on:
   workflow_dispatch:
@@ -50,7 +47,8 @@ jobs:
         run: node scripts/check-hidden-code.mjs
 
       # Zero npm dependencies: node runs the committed script directly. Exit 0
-      # PASS, 1 FAIL (a branch over 7 days, or a listing that fails closed),
-      # 2 refused (today: the PlanetScale lister is not built).
+      # PASS, 1 FAIL (a rehearsal-* branch over 7 days, or one whose
+      # created_at fails closed), 2 usage or an unreadable listing, 4 --live
+      # (the PlanetScale branch-list API is UNVERIFIED; no request is made).
       - name: Check rehearsal branch ages
-        run: node scripts/migration/rehearsal-branch-age.mjs --lister planetscale
+        run: node scripts/migration/rehearsal-branch-age.mjs --live

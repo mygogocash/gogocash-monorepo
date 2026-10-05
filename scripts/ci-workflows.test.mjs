@@ -2704,21 +2704,22 @@ test('the migration-loader image is scanned report-only with images.yml\'s Trivy
   }
 });
 
-test('the rehearsal-branch age check is a dispatch-only, secret-free skeleton that refuses the PlanetScale lister (#3022 L9)', () => {
-  // Amendment A1's daily check. The evaluator is built; the PlanetScale
-  // lister waits for G3 and decision 11, so the workflow has no schedule and
-  // no token yet, and its one check step refuses (exit 2) rather than PASS.
+test('the rehearsal-branch age check is dispatch-only and refuses --live without a request (#3022)', () => {
+  // Amendment A1's age check. The evaluator reads an injected listing. The
+  // scheduled live run waits until the founder records the branch-list
+  // source at G3, so the workflow has no schedule and no token, and its
+  // check step runs --live (exit 4, no request) rather than PASS.
   const raw = read(REHEARSAL_BRANCH_AGE);
   const w = stripComments(raw);
   assert.match(w, /^name: Rehearsal Branch Age$/m);
   const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
-  assert.deepEqual([...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]), ['workflow_dispatch'], 'dispatch only until the lister exists');
+  assert.deepEqual([...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]), ['workflow_dispatch'], 'dispatch only until the founder records the branch-list source at G3');
   assert.doesNotMatch(w, /^\s+(?:schedule|push|pull_request):/m);
   assert.deepEqual(
     permissionBlocksOf(w).map(({ indent, inline, body }) => ({ indent, inline, body })),
     [{ indent: 0, inline: '', body: ['contents: read'] }],
   );
-  assert.doesNotMatch(w, /\bsecrets\.|github\.token|PLANETSCALE_|PSCALE_/, 'no secret or token until the lister lands');
+  assert.doesNotMatch(w, /\bsecrets\.|github\.token|PLANETSCALE_|PSCALE_/, 'no secret or token until the branch-list source is recorded at G3');
   const job = jobBlock(w, 'age');
   assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04\s*$/m);
   assert.match(job, /^\s+timeout-minutes:\s*5\s*$/m);
@@ -2730,14 +2731,14 @@ test('the rehearsal-branch age check is a dispatch-only, secret-free skeleton th
   const steps = workflowSteps(raw);
   assert.deepEqual(steps.map((s) => s.name), ['Hidden code (before anything executes)', 'Check rehearsal branch ages']);
   assert.match(steps[0].text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
-  const check = /^\s+run:\s*(node scripts\/migration\/rehearsal-branch-age\.mjs --lister planetscale)\s*$/m.exec(steps[1].text);
-  assert.ok(check, 'the check step runs the evaluator CLI with the PlanetScale lister');
+  const check = /^\s+run:\s*(node scripts\/migration\/rehearsal-branch-age\.mjs --live)\s*$/m.exec(steps[1].text);
+  assert.ok(check, 'the check step runs the evaluator with --live and does not fetch');
   assert.doesNotMatch(steps[1].text, /^\s+if:/m);
 
   // The check step as written refuses, so no run reports an unchecked PASS.
   const result = spawnSync(process.execPath, check[1].split(' ').slice(1), { cwd: repoRoot, encoding: 'utf8' });
-  assert.equal(result.status, 2, result.stdout + result.stderr);
-  assert.match(result.stderr, /refused: lister-unverified/);
+  assert.equal(result.status, 4, result.stdout + result.stderr);
+  assert.match(result.stderr, /PlanetScale branch-list API is UNVERIFIED \(G3 \/ spike S5\); no request was made/);
   assert.equal(result.stdout, '');
 
   // The evaluator's unit tests run in the migration scripts suite.
@@ -2745,8 +2746,8 @@ test('the rehearsal-branch age check is a dispatch-only, secret-free skeleton th
   assert.equal(JSON.parse(read('package.json')).scripts['test:migration-scripts'], 'node --test scripts/migration/test/*.test.mjs');
   assert.match(
     read(DEPOT_WORKFLOWS_README),
-    /^\| `rehearsal-branch-age\.yml` \| manual; no schedule until the PlanetScale branch lister exists \| [^|\n]+\| none \|$/m,
-    'the workflows README must list the age-check skeleton, its trigger and that it has no secrets',
+    /^\| `rehearsal-branch-age\.yml` \| manual; scheduled live run waits until the founder records the branch-list source at G3 \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the age check, its trigger and that it has no secrets',
   );
 });
 
