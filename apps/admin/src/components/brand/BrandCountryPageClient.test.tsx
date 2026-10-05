@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   setBrandMainLink: vi.fn(),
   uploadBrandMedia: vi.fn(),
   getShopLinks: vi.fn(),
+  getBrandDeleteWarnings: vi.fn(),
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
@@ -35,6 +36,7 @@ vi.mock("@/lib/api", () => ({
     setBrandMainLink: mocks.setBrandMainLink,
     uploadBrandMedia: mocks.uploadBrandMedia,
     getShopLinks: mocks.getShopLinks,
+    getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
   },
 }));
 
@@ -230,6 +232,9 @@ describe("BrandCountryPageClient", () => {
       totalPages: 1,
     });
     mocks.uploadBrandMedia.mockReset().mockResolvedValue(undefined);
+    mocks.getBrandDeleteWarnings.mockReset().mockResolvedValue({
+      warnings: [],
+    });
     mocks.canManageBrands = true;
     mocks.apiRole = "superadmin";
     mocks.replace.mockReset();
@@ -623,6 +628,20 @@ describe("BrandCountryPageClient", () => {
     ).toHaveAttribute("href", "/shops?marketplace=shopee&country=TH");
   });
 
+  it("given Delete brand… > then it asks the API what deleting this brand would cost and shows it before the delete (#2875)", async () => {
+    const warning =
+      "Grouping into Shopee Mall (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Shopee Mall, so this brand cannot be put back exactly.";
+    mocks.getBrandDeleteWarnings.mockResolvedValue({ warnings: [warning] });
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete brand…" }),
+    );
+
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(mocks.getBrandDeleteWarnings).toHaveBeenCalledWith("b-shopee");
+  });
+
   it("given a brand that is not Shopee or Lazada > shows no shops line", async () => {
     mocks.getBrandPage.mockResolvedValue({
       ...SHOPEE,
@@ -770,6 +789,65 @@ describe("BrandCountryPageClient", () => {
       expect(
         row("Lazada Talent (TH)").getByText(/Rate checked 28 Sep 2026/),
       ).toBeInTheDocument();
+    });
+
+    it("given a live link the partner does not allow cashback on (KOL 5030) > then it is tagged so, left out of the suggestion, and offers no Make main link", async () => {
+      const KOL = {
+        ...CPS,
+        offer_id: "o-kol",
+        name: "Shopee TH (KOL) - CPS",
+        state: "cashback_not_allowed" as const,
+        highest_rate: 18.13,
+        is_main: false,
+        main_in: [],
+      };
+      mocks.getBrandPage.mockResolvedValue({
+        ...SHOPEE,
+        programmes: [CPS, KOL],
+        link_suggestions: [
+          {
+            country: "TH",
+            suggested_offer_id: "o-cps",
+            current_main_offer_id: "o-cps",
+            matches_main: true,
+            reason: "only_eligible_link",
+            rates_comparable: true,
+            candidates: [
+              candidate({
+                offer_id: "o-cps",
+                name: "Shopee TH - CPS",
+                rate: 0.29,
+                total_approval_days: 105,
+              }),
+              candidate({
+                offer_id: "o-kol",
+                name: "Shopee TH (KOL) - CPS",
+                rate: 18.13,
+                eligible: false,
+                excluded_reason: "cashback_not_allowed",
+              }),
+            ],
+          },
+        ],
+      });
+      renderPage();
+      const panel = await suggestionPanel();
+      const kolCandidate = within(
+        panel
+          .getByText("Shopee TH (KOL) - CPS", {
+            selector: "[data-candidate-name]",
+          })
+          .closest("[data-candidate]") as HTMLElement,
+      );
+      const kolRow = within(await programmeRow("Shopee TH (KOL) - CPS"));
+
+      expect(
+        kolCandidate.getByText("Left out: partner does not allow cashback"),
+      ).toBeInTheDocument();
+      expect(kolRow.getByText("Cashback not allowed")).toBeInTheDocument();
+      expect(
+        kolRow.queryByRole("button", { name: /Make main link/ }),
+      ).toBeNull();
     });
 
     it("given the suggestion is already the main link > then it says so", async () => {

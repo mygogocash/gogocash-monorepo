@@ -106,6 +106,127 @@ touched '^packages/admin-mcp/' && MCP=1
 PACKAGES=0
 touched '^packages/' && PACKAGES=1
 
+# ops-run (#3042) is the only path for Gate-2 database writes. Its unit tests
+# use a recording fake database, so they are cheap; the rs0 suites need a
+# replica set and are run by hand (see apps/ops-run/README.md). The ledger
+# checker is listed because ledger-draft.test.ts validates against it, and
+# packages/tsconfig because the workspace extends its base config.
+OPS_RUN=0
+touched '^apps/ops-run/' && OPS_RUN=1
+touched '^scripts/check-migration-ledger\.mjs$' && OPS_RUN=1
+# #3015: the g6-roles-drift check imports the G6 generator, ops grants and lock.
+touched '^scripts/migration/lib/g6-roles\.mjs$' && OPS_RUN=1
+touched '^scripts/migration/lib/g6-ops-grants\.mjs$' && OPS_RUN=1
+touched '^docs/migration/g6-plan\.lock\.json$' && OPS_RUN=1
+touched '^packages/tsconfig/' && OPS_RUN=1
+touched "$ROOT_CONFIG" && OPS_RUN=1
+
+# The D4 sync bridge (#3020). Its unit tests run the config guards, the exit
+# codes and the applier on in-process PGlite, so they are cheap; the rs0 and
+# Postgres-engine tiers need Docker and run in sync-bridge-conformance.yml or
+# by hand (see apps/sync-bridge/README.md). It imports packages/data-model and
+# packages/db by relative path, packages/money through data-model's toPg (the
+# float classifier and shortest-decimal codec), and extends packages/tsconfig.
+SYNC_BRIDGE=0
+touched '^apps/sync-bridge/' && SYNC_BRIDGE=1
+# Its tests pin its copy of the migration-compare Postgres URL rules (#3024).
+touched '^apps/migration-compare/src/sql/pg-url\.ts$' && SYNC_BRIDGE=1
+touched '^packages/data-model/' && SYNC_BRIDGE=1
+touched '^packages/db/' && SYNC_BRIDGE=1
+touched '^packages/money/' && SYNC_BRIDGE=1
+touched '^packages/tsconfig/' && SYNC_BRIDGE=1
+# It imports the archive-age helper, and its evidence test feeds the D4 exit
+# tracker, which imports the ledger checker.
+touched '^scripts/migration/d4-exit-status\.mjs$' && SYNC_BRIDGE=1
+touched '^scripts/migration/lib/' && SYNC_BRIDGE=1
+touched '^scripts/check-migration-ledger\.mjs$' && SYNC_BRIDGE=1
+touched "$ROOT_CONFIG" && SYNC_BRIDGE=1
+
+# The nightly compare (#3017). Its unit tests run on PGlite and recording
+# fakes; the real-Postgres tier (test:pg) needs a postgres:17 and runs in
+# migration-compare-conformance.yml or by hand (apps/migration-compare/README.md).
+# It imports packages/data-model and packages/db by relative path,
+# packages/money through data-model's transforms, and extends
+# packages/tsconfig, so a change to any of them re-runs it too.
+MIGRATION_COMPARE=0
+touched '^apps/migration-compare/' && MIGRATION_COMPARE=1
+# Its tests pin their copy of the bridge's sync schema.
+touched '^apps/sync-bridge/src/state/sync-schema\.sql$' && MIGRATION_COMPARE=1
+touched '^packages/data-model/' && MIGRATION_COMPARE=1
+touched '^packages/db/' && MIGRATION_COMPARE=1
+touched '^packages/money/' && MIGRATION_COMPARE=1
+touched '^packages/tsconfig/' && MIGRATION_COMPARE=1
+touched "$ROOT_CONFIG" && MIGRATION_COMPARE=1
+
+# The D0 census engine (#3029). Its tests run over a synthetic archive and
+# import, by relative path, the raw-BSON walker and archive reader
+# (packages/data-model), the float classifier (packages/money),
+# validateContract and the code contracts (packages/db), the money field
+# inventory and the mycashback link resolver, so a change to any of them
+# re-runs them too.
+MIGRATION_SCRIPTS=0
+touched '^scripts/migration/' && MIGRATION_SCRIPTS=1
+touched '^packages/data-model/' && MIGRATION_SCRIPTS=1
+touched '^packages/money/' && MIGRATION_SCRIPTS=1
+touched '^packages/db/' && MIGRATION_SCRIPTS=1
+touched '^apps/api/scripts/money-field-inventory\.ts$' && MIGRATION_SCRIPTS=1
+touched '^apps/api/src/user/mycashback-link\.ts$' && MIGRATION_SCRIPTS=1
+touched "$ROOT_CONFIG" && MIGRATION_SCRIPTS=1
+# #3027: the archive rule's test reads the real ledger, and the archive rule
+# and census.mjs import the ledger checker's front-matter parser.
+touched '^docs/migration/ledger/' && MIGRATION_SCRIPTS=1
+touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_SCRIPTS=1
+# #3012: the D4 runbook's pin test reads the runbook and the migration index.
+touched '^docs/migration/d4-production-runbook\.md$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/README\.md$' && MIGRATION_SCRIPTS=1
+# #3011: the cutover runbook's pin test reads the runbook.
+touched '^docs/migration/cutover-runbook\.md$' && MIGRATION_SCRIPTS=1
+# #3015: the G6 ops-role pin reads the ops-run step registry, command guard and
+# manifests, and its runbook pins read the G6 runbook. The G6 step 5 lock test
+# regenerates the committed lock.
+touched '^apps/ops-run/src/' && MIGRATION_SCRIPTS=1
+touched '^apps/ops-run/manifests/' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/g6-identities\.md$' && MIGRATION_SCRIPTS=1
+touched '^docs/migration/g6-plan\.lock\.json$' && MIGRATION_SCRIPTS=1
+
+# #3022: loader-image.test.mjs pins the loader's Dockerfile, entrypoint and
+# railway.json, its bake target, and the image pins they must equal.
+touched '^apps/migration-loader/' && MIGRATION_SCRIPTS=1
+touched '^docker-bake\.hcl$' && MIGRATION_SCRIPTS=1
+touched '^docker-compose\.e2e\.yml$' && MIGRATION_SCRIPTS=1
+touched '^apps/admin/Dockerfile$' && MIGRATION_SCRIPTS=1
+touched '^\.depot/workflows/\(images\|docker-cache\|capture-probes\)\.yml$' && MIGRATION_SCRIPTS=1
+# #3022: install-closure.test.mjs reads the real lockfile and .npmrc
+# (legacy-peer-deps). ROOT_CONFIG above already covers package-lock.json.
+touched '^\.npmrc$' && MIGRATION_SCRIPTS=1
+
+# The D3 migration-loader (#3022). Its tests load the synthetic archive end
+# to end into PGlite and drive the psql adapter with a fake psql, so they are
+# cheap. It imports packages/data-model (and, through it, packages/money) and
+# packages/db by relative path, reads the disposition register, the ledger
+# and the archive rule, and its verify's I6 runs the census evaluator
+# (scripts/migration/lib/uniqueness.mjs and its imports), so a change to any
+# of them re-runs it too. So does a change to a file its media report's drift
+# tests read: the api's stored-media spec, folders and classifier, and the
+# production media origin.
+MIGRATION_LOADER=0
+touched '^apps/migration-loader/' && MIGRATION_LOADER=1
+touched '^packages/data-model/' && MIGRATION_LOADER=1
+touched '^packages/money/' && MIGRATION_LOADER=1
+touched '^packages/db/' && MIGRATION_LOADER=1
+touched '^packages/tsconfig/' && MIGRATION_LOADER=1
+touched '^docs/migration/disposition-register\.json$' && MIGRATION_LOADER=1
+touched '^docs/migration/ledger/' && MIGRATION_LOADER=1
+touched '^scripts/migration/lib/archive-age\.mjs$' && MIGRATION_LOADER=1
+touched '^scripts/migration/lib/' && MIGRATION_LOADER=1
+touched '^scripts/migration/test/fixtures/' && MIGRATION_LOADER=1
+touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_LOADER=1
+touched '^apps/api/scripts/stored-media-targets\.ts$' && MIGRATION_LOADER=1
+touched '^apps/api/src/media/stored-media\.util\.ts$' && MIGRATION_LOADER=1
+touched '^apps/api/src/media/media-folders\.config\.ts$' && MIGRATION_LOADER=1
+touched '^packages/contracts/src/production-domains\.ts$' && MIGRATION_LOADER=1
+touched "$ROOT_CONFIG" && MIGRATION_LOADER=1
+
 # The promote guard and the Railway secrets guard stand between a mistyped
 # lane / a stale template and a bad write to a live environment. Depot CI runs
 # the same suite (CI / delivery scripts · guards), but this local gate fails
@@ -141,6 +262,13 @@ touched '^docker-bake\.hcl$' && DELIVERY_SCRIPTS=1
 touched '^\.depot/workflows/images\.yml$' && DELIVERY_SCRIPTS=1
 touched '^docs/posthog-web-sourcemaps\.md$' && DELIVERY_SCRIPTS=1
 touched '^scripts/ops/tiktok-shop-1525' && DELIVERY_SCRIPTS=1
+touched '^apps/app/scripts/check-dappstore-apk' && DELIVERY_SCRIPTS=1
+touched '^apps/app/well-known/' && DELIVERY_SCRIPTS=1
+# #3027: the register lint's parity tests import the data-model port and read
+# the register and its export.
+touched '^packages/data-model/' && DELIVERY_SCRIPTS=1
+touched '^docs/migration/disposition-register\.md$' && DELIVERY_SCRIPTS=1
+touched '^docs/migration/disposition-register\.json$' && DELIVERY_SCRIPTS=1
 
 KNOWLEDGE=0
 touched '^knowledge/' && KNOWLEDGE=1
@@ -158,6 +286,8 @@ touched '^scripts/security-issue-1058' && SECURITY=1
 touched '^scripts/image-asset-magic-bytes\.test\.mjs$' && SECURITY=1
 touched '^scripts/image-size-reachability\.test\.mjs$' && SECURITY=1
 touched '^scripts/node-forge-reachability\.test\.mjs$' && SECURITY=1
+touched '^scripts/braces-reachability\.test\.mjs$' && SECURITY=1
+touched '^scripts/http-cache-semantics-reachability\.test\.mjs$' && SECURITY=1
 touched '^scripts/dependabot-dos-sep2026\.test\.mjs$' && SECURITY=1
 touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
 touched '^docs/secret-rotation-539\.md$' && SECURITY=1
@@ -173,6 +303,13 @@ touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
 touched '^depot\.json$' && CI_WORKFLOWS=1
 touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
 touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
+# #3192: the docker-cache PR package list is derived from these manifests.
+touched '^apps/\(api\|admin\|app\)/package\.json$' && CI_WORKFLOWS=1
+touched '^packages/[^/]*/package\.json$' && CI_WORKFLOWS=1
+# ci-workflows.test.mjs reads the D3 runbook, the loader manifest and knip.json (#3022).
+touched '^docs/migration/d3-runbook\.md$' && CI_WORKFLOWS=1
+touched '^apps/migration-loader/package\.json$' && CI_WORKFLOWS=1
+touched '^knip\.json$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
@@ -180,7 +317,16 @@ if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
 else
   API=0; APP=0; ADMIN=0; ADMIN_NATIVE=0
   touched '^apps/api/' && API=1
+  # An api parity spec pins the ops-run purge manifest to the reviewed API script (#3042).
+  touched '^apps/ops-run/manifests/' && API=1
+  # An api contract spec runs the Solana preview-env generator (and the file
+  # helpers it imports) and loads its output into the rail config loader.
+  touched '^scripts/\(solana-preview-env\|solana-keypair-to-env\)\.mjs$' && API=1
+  # An api spec pins the freeze manifest to the scheduler sites and boot hooks (#3011).
+  touched '^docs/migration/freeze-manifest\.json$' && API=1
   touched '^apps/app/' && APP=1
+  # An app test pins the disposition register's notice rows to the live notice (#3027).
+  touched '^docs/migration/notice-section6\.json$' && APP=1
   touched '^apps/admin/' && ADMIN=1
   touched '^apps/admin-native/' && ADMIN_NATIVE=1
   # Source-consumed shared package: every app transpiles it.
@@ -247,6 +393,30 @@ if [ "$PACKAGES" = 1 ]; then
   run 'pkg  · db tests'                   npm run test -w @gogocash/db
 fi
 
+if [ "$OPS_RUN" = 1 ]; then
+  run 'ops  · ops-run typecheck' npm run typecheck -w @gogocash/ops-run
+  run 'ops  · ops-run tests'     npm run test -w @gogocash/ops-run
+fi
+
+if [ "$SYNC_BRIDGE" = 1 ]; then
+  run 'sync · sync-bridge typecheck' npm run typecheck -w @gogocash/sync-bridge
+  run 'sync · sync-bridge tests'     npm run test -w @gogocash/sync-bridge
+fi
+
+if [ "$MIGRATION_COMPARE" = 1 ]; then
+  run 'mig  · migration-compare typecheck' npm run typecheck -w @gogocash/migration-compare
+  run 'mig  · migration-compare tests'     npm run test -w @gogocash/migration-compare
+fi
+
+if [ "$MIGRATION_SCRIPTS" = 1 ]; then
+  run 'repo · migration census' npm run test:migration-scripts
+fi
+
+if [ "$MIGRATION_LOADER" = 1 ]; then
+  run 'loader · typecheck' npm run typecheck -w @gogocash/migration-loader
+  run 'loader · tests'     npm run test -w @gogocash/migration-loader
+fi
+
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
   run 'repo · delivery guards' npm run test:delivery-scripts
   run 'repo · hidden-code tests' npm run test:hidden-code
@@ -282,6 +452,16 @@ run 'repo · dependency hygiene' npm run test:dependency-hygiene
 # would let a dependency bump retire the analysis silently.
 run 'repo · DoS acceptance' npm run test:dos-acceptance
 
+# Repo-wide for the same reason. The Trivy waiver and image-removal proofs
+# (node-forge, image-size, braces, http-cache-semantics) are re-derived from
+# package-lock.json, the root package.json, apps/api/Dockerfile and
+# .trivyignore.yaml. The SECURITY=1 triggers above fire only when a suite's own
+# file changes, so a lockfile bump that adds a consumer, or a Dockerfile edit
+# that drops the build-stage removal, would otherwise pass this hook. The suites
+# need no dependencies and finish in under a second. test:security still runs
+# them alongside the rest of the security contract when SECURITY=1.
+run 'repo · waiver reachability' npm run test:reachability
+
 # Repo-wide too: the float8::numeric ban's targets (migration SQL, the
 # sync-bridge and scripts/migration) sit outside every path filter above.
 run 'repo · migration SQL' npm run test:migration-sql
@@ -293,6 +473,11 @@ run 'repo · dead code'    npm exec -- knip --no-progress
 # link in a doc the same commit never touched. That is exactly how 916e72f5 left
 # five files pointing at three deleted docs with nothing complaining.
 run 'repo · md links'     npm run check:links
+
+# Repo-wide too (#3027): a schema change in apps/api/src can add a sensitive
+# contract path without touching scripts/ or the register, and the lint is
+# what fails until that path has a register row.
+run 'repo · disposition register' npm run check:disposition-register
 
 printf "${GREEN}[pre-push] all gates passed${OFF}\n" >&2
 printf "${YELLOW}[pre-push] reminder: server-side gate is native Depot CI (.depot/workflows).${OFF}\n" >&2

@@ -142,7 +142,11 @@ describe("draft DDL (plan §4)", () => {
     );
     expect(result.sql).toContain("expires_at timestamptz(3)");
     expect(result.sql).not.toMatch(/DELETE|TRIGGER/i);
-    expect(result.deferred.some((line) => line.startsWith("ttl "))).toBe(true);
+    expect(
+      result.deferred.some((line) =>
+        line.startsWith("[ttl] ttl createdAt_1: "),
+      ),
+    ).toBe(true);
   });
 
   it("emits a live sparse unique with the presence predicate, and defers one Mongo is not known to enforce", () => {
@@ -184,7 +188,7 @@ describe("draft DDL (plan §4)", () => {
     );
     expect(code.sql).not.toContain("UNIQUE INDEX");
     expect(code.deferred).toContain(
-      "unique email_1: not live-confirmed, so not enforced while Mongo owns the table (§4.1)",
+      "[unique-not-live] unique email_1: not live-confirmed, so not enforced while Mongo owns the table (§4.1)",
     );
   });
 
@@ -226,7 +230,7 @@ describe("draft DDL (plan §4)", () => {
       { schema: "money" },
     ).deferred;
     expect(deferred).toContain(
-      "index x_1: unsupported partial filter operator $regex, needs review",
+      "[partial-filter] index x_1: unsupported partial filter operator $regex, needs review",
     );
   });
 
@@ -265,6 +269,13 @@ describe("draft DDL (plan §4)", () => {
       "userid__2",
       "UserID__3",
     ]);
+    // A suffixed name is taken too: a later field literally named tag__2
+    // must not get the identifier already handed out.
+    expect(uniqueNames(["Tag", "tag", "tag__2"])).toEqual([
+      "Tag",
+      "tag__2",
+      "tag__2__2",
+    ]);
   });
 
   it("defers NOT NULL, enum and other constraints to the flip", () => {
@@ -282,8 +293,8 @@ describe("draft DDL (plan §4)", () => {
     );
     expect(sql).not.toMatch(/REFERENCES|CHECK \("status"/);
     expect(deferred).toEqual([
-      "enum status: added at the flip (§4.1)",
-      "required status: added at the flip (§4.1)",
+      "[constraint] enum status: added at the flip (§4.1)",
+      "[constraint] required status: added at the flip (§4.1)",
     ]);
   });
 });

@@ -1,0 +1,301 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "gogosense_screenshot_jobs"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/scripts/migrate-gototrack-screenshot-job-index.ts",
+      "symbol": "SCREENSHOT_JOB_COLLECTION",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts",
+      "symbol": "GototrackScreenshotJobSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": true,
+    "autoIndex": true,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "confidence_score"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "createdAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts#GototrackScreenshotJobSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expires_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts#GototrackScreenshotJobSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "extracted_text"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "merchant_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "status"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "updatedAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "upload_url"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "user_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts#GototrackScreenshotJobSchema"
+        }
+      ],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ttl_gototrack_screenshot_job",
+      "key": [
+        [
+          "expires_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "expireAfterSeconds": 0,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "user_id_1",
+      "key": [
+        [
+          "user_id",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "user_id_1_createdAt_-1",
+      "key": [
+        [
+          "user_id",
+          1
+        ],
+        [
+          "createdAt",
+          -1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "user_id_1_expires_at_1",
+      "key": [
+        [
+          "user_id",
+          1
+        ],
+        [
+          "expires_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    }
+  ],
+  "collection_disposition": "migrate"
+}

@@ -320,6 +320,23 @@ export class BrandController {
     );
   }
 
+  /**
+   * #2875 — what deleting this brand would cost without blocking it (an
+   * applied grouping that moved links out of it can no longer put them
+   * back). Same access as the delete; the admin shows it before confirming.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Get(':id/delete-warnings')
+  deleteWarnings(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.deleteWarnings(id, access));
+  }
+
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')

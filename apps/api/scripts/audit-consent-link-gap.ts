@@ -37,6 +37,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 const ACCOUNT_LINK = 'ACCOUNT_LINK';
 
@@ -87,7 +88,10 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('audit-consent-link-gap'),
+  );
   try {
     const consents = mongoose.connection.db.collection('pdpa-consent');
 

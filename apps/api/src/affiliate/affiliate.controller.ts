@@ -20,6 +20,7 @@ import {
   MintAttemptOutcome,
 } from './affiliate-tracking.service';
 import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
+import { readTapClient } from 'src/tracking-tap/tap-client';
 import { MaintenanceClickout } from '../common/maintenance.decorators';
 
 export const AFFILIATE_TRACKING_RATE_LIMIT = {
@@ -90,6 +91,8 @@ export class AffiliateController {
       dto,
       user?.sub as string,
       MINT_RESPONSE_BUDGET_MS,
+      // #3096 — the app build, recorded on the tap row only.
+      readTapClient(req),
     );
     return this.respondWithOutcome(res, outcome);
   }

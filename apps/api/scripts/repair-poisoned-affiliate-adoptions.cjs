@@ -692,7 +692,9 @@ function sanitizedErrorContext(error) {
 
 async function cli() {
   const mongoUri = requiredEnvironmentVariable('MONGO_URI');
-  const client = new MongoClient(mongoUri);
+  const client = new MongoClient(mongoUri, {
+    appName: 'gogocash-script-repair-poisoned-affiliate-adoptions',
+  });
   try {
     await client.connect();
     const db = client.db();

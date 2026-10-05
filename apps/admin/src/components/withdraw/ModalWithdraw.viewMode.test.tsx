@@ -271,3 +271,114 @@ describe("withdraw modal > approving requires payout evidence", () => {
     await waitFor(() => expect(saveButton()).toBeEnabled());
   });
 });
+
+/*
+ * #3113, founder decision Q2 (2026-10-03): a confirmed bank transfer the bank
+ * sent back is recorded from the approved record with a reason (admin-only)
+ * and the bank's evidence. The API restores the balance, the fee coupon or
+ * GoGoPass slot, and asks the member to fix the payout method.
+ */
+describe("withdraw modal > transfer returned", () => {
+  const returnButton = () =>
+    screen.queryByRole("button", { name: /^transfer returned$/i });
+  const confirmButton = () =>
+    screen.queryByRole("button", { name: /^record returned transfer$/i });
+
+  it("offers Transfer returned on an approved bank transfer", () => {
+    render(
+      <Harness row={rowWith({ status: "approved", slip_file: "s.png" })} />,
+    );
+
+    expect(returnButton()).toBeTruthy();
+  });
+
+  it.each([
+    ["paid", { status: "paid", slip_file: "s.png" }],
+    ["rejected", { status: "rejected", rejection_reason: "x" }],
+    ["pending", { status: "pending" }],
+    [
+      "approved crypto",
+      { status: "approved", slip_file: "s.png", method: "minipay_manual" },
+    ],
+    // The MyCashback half comes back only with its main withdrawal; the API
+    // refuses it on its own.
+    [
+      "MyCashback half",
+      { status: "approved", slip_file: "s.png", parent_withdraw_id: "w_0" },
+    ],
+  ])("does not offer it on a %s request", (_label, overrides) => {
+    render(<Harness row={rowWith(overrides)} />);
+
+    expect(returnButton()).toBeNull();
+  });
+
+  it("requires a reason and the bank's evidence before it can be recorded", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness row={rowWith({ status: "approved", slip_file: "s.png" })} />,
+    );
+
+    await user.click(returnButton()!);
+    expect(confirmButton()).toBeDisabled();
+
+    await user.type(
+      screen.getByLabelText(/reason the transfer was returned/i),
+      "KBank: account closed.",
+    );
+    expect(confirmButton()).toBeDisabled();
+
+    await user.upload(
+      screen.getByLabelText(/bank evidence of the return/i),
+      new File(["x"], "return.png", { type: "image/png" }),
+    );
+    expect(confirmButton()).toBeEnabled();
+  });
+
+  it("sends status returned with the reason, evidence and the fields the member must fix", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness row={rowWith({ status: "approved", slip_file: "s.png" })} />,
+    );
+
+    await user.click(returnButton()!);
+    await user.type(
+      screen.getByLabelText(/reason the transfer was returned/i),
+      "  KBank: account closed.  ",
+    );
+    await user.upload(
+      screen.getByLabelText(/bank evidence of the return/i),
+      new File(["x"], "return.png", { type: "image/png" }),
+    );
+    await user.click(confirmButton()!);
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+    const [url, body] = mocks.patch.mock.calls[0];
+    expect(url).toBe("/admin/update-request-withdraw");
+    const form = body as FormData;
+    expect(form.get("id")).toBe("w_1");
+    expect(form.get("status")).toBe("returned");
+    expect(form.get("return_reason")).toBe("KBank: account closed.");
+    expect(form.get("payout_correction_fields")).toBe("account_number");
+    expect((form.get("file") as File).name).toBe("return.png");
+    expect(mocks.fetchData).toHaveBeenCalled();
+  });
+
+  it("shows a returned record with its reason and evidence, and no further action", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "returned",
+          slip_file: "s.png",
+          return_reason: "KBank: account closed.",
+          return_evidence_file: "return.png",
+        })}
+      />,
+    );
+
+    expect(body()).toMatch(/Returned/i);
+    expect(body()).toMatch(/KBank: account closed\./);
+    expect(screen.getByText(/Bank evidence of the return/i)).toBeTruthy();
+    expect(returnButton()).toBeNull();
+    expect(saveButton()).toBeNull();
+  });
+});

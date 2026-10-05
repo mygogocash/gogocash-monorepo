@@ -195,6 +195,19 @@ describe("rankPopularLiveBrandTerms", () => {
     expect(terms).toEqual(["Shopee", "Mystery"]);
   });
 
+  // #3129 — a fixed amount is not a percent: "USD 17.64" must not rank as
+  // 17.64% (nor "VND 150,000" as 150000%) in "Popular right now" / "Highest cashback".
+  it("given fixed-amount cashback (#3129) > then it ranks with the rateless brands, below any real percent", () => {
+    const terms = rankPopularLiveBrandTerms([
+      card("Express VPN", "USD 17.64"),
+      card("Vietnam Airlines", "VND 150,000"),
+      card("Lazada", "1.96%"),
+      card("King Power", "0%"),
+    ]);
+
+    expect(terms).toEqual(["Lazada", "Express VPN", "Vietnam Airlines", "King Power"]);
+  });
+
   it("the popover ranks its live fallback terms by cashback", () => {
     const popover = readMobileFile("src/screens/home/HomeSearchPopularPopover.tsx");
 

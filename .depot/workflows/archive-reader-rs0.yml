@@ -1,0 +1,161 @@
+name: Archive Reader rs0
+
+# The mongodump archive reader's real-dump tier (#3046): `test:rs0` in
+# packages/data-model, against the docker-compose.e2e.yml mongod 8.0.28 pin as
+# a single-member replica set, with mongodump taken from the same pinned image.
+# It proves the reader's format assumptions (whole-stream gzip framing, the
+# oplog namespace, EOF headers on empty collections) and the multi-entry and
+# partialTxn transaction layouts on real dumps. Synthetic data only, no
+# secrets, no artifact, and nothing leaves the runner except the value-free
+# step summary. ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs),
+# so ci.yml stays lean: it runs the unit tier, and this tier runs here.
+# DATA_MODEL_REQUIRE_RS0 turns a skip into a failure, so the tier cannot pass
+# by skipping.
+#
+# Triggers: a PR that touches the workspace, this workflow, the lockfile that
+# pins the mongodb driver closure, or the E2E compose pin the image mirrors;
+# and manual dispatch. No schedule and no push. The container listens on the
+# runner's loopback only and is removed, with its anonymous volumes, at the end.
+# The lane provenance audit receives the automatic read-only workflow token
+# (contents: read) through env: it exits 0 on a PR and audits the lanes on
+# dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "packages/data-model/**"
+      - ".depot/workflows/archive-reader-rs0.yml"
+      - "package-lock.json"
+      - "docker-compose.e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-reader-rs0-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rs0:
+    name: archive reader · rs0 + mongodump
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The tier needs the root mongodb driver and vitest. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      # The docker-compose.e2e.yml pin.
+      - name: Pull the pinned image
+        run: docker pull --quiet mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
+
+      # The rs0 harness initiates the set (DATA_MODEL_TEST_MONGO_INITIATE) and
+      # connects directly. mongod binds every interface inside the container,
+      # but the only published port is on the runner's loopback.
+      - name: Start mongod 8.0.28 as replica set rs0
+        run: |
+          set -euo pipefail
+          docker run -d --name archive-rs0-mongo --publish 127.0.0.1:27017:27017 mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --replSet rs0 --bind_ip_all
+
+      - name: Wait for mongod
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if docker exec archive-rs0-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; then
+              echo "mongod is ready (attempt $attempt)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::mongod did not become ready"
+          exit 1
+
+      # The tier runs mongodump inside this container
+      # (DATA_MODEL_TEST_MONGODUMP_CONTAINER), so the pinned image must carry
+      # the database tools. A missing binary fails here, before the tier.
+      - name: Database tools in the pinned image
+        run: |
+          set -euo pipefail
+          if ! output="$(docker exec archive-rs0-mongo mongodump --version 2>&1)"; then
+            echo "::error::mongodump is not available in the pinned mongo image; the real-dump tier cannot run"
+            exit 1
+          fi
+          version="$(printf '%s\n' "$output" | sed -n '1p')"
+          echo "$version"
+          echo "Database tools in the pinned image: \`$version\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # DATA_MODEL_REQUIRE_RS0 makes a skipped case fail the run. The report
+      # path is set in the shell because RUNNER_TEMP is a runner variable.
+      - name: Data-model rs0 tier
+        env:
+          DATA_MODEL_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true"
+          DATA_MODEL_TEST_MONGO_INITIATE: "1"
+          DATA_MODEL_TEST_MONGODUMP_CONTAINER: "archive-rs0-mongo"
+          DATA_MODEL_REQUIRE_RS0: "1"
+        run: |
+          set -euo pipefail
+          export DATA_MODEL_RS0_REPORT="$RUNNER_TEMP/archive-rs0.json"
+          npm run test:rs0 -w @gogocash/data-model
+
+      # The tier's observations are value-free (names, counts and flags). The
+      # JSON is parsed and re-serialised first, so a malformed file fails this
+      # step before anything reaches the summary. No artifact carries it.
+      - name: Observations (value-free)
+        if: always()
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/archive-rs0.json"
+          if [ -f "$report" ]; then
+            json="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1], "utf8")), null, 2));' "$report")"
+            {
+              echo "### Archive reader rs0 observations"
+              echo
+              echo '```json'
+              printf '%s\n' "$json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Archive reader rs0: no observations file; see the run log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Remove the container and its volumes
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^archive-rs0-" | xargs --no-run-if-empty docker rm -f -v

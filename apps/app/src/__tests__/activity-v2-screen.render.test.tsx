@@ -468,6 +468,69 @@ describe("Activity v2 — detail sheet", () => {
     );
   });
 
+  // #3113: the bank sent a paid-out transfer back. The server refunded it in
+  // full; the row says so and its sheet leads to the existing correction panel.
+  const returnedTransfer = (overrides: Record<string, unknown> = {}) => ({
+    _id: "w-ret",
+    status: "returned",
+    method: "bank_transfer",
+    bank_name: "KBank",
+    account_number: "1234567890",
+    account_name: "Somchai Jaidee",
+    amount_net: 480,
+    currency: "THB",
+    createdAt: NOW_ISO,
+    payout_correction_fields: ["account_number"],
+    ...overrides,
+  });
+
+  it("shows a returned transfer as Returned and its sheet opens the bank-details fix (#3113)", async () => {
+    serve({
+      history: { ...fullHistory(0), allConversions: [], withdrawList: [returnedTransfer()] },
+    });
+    mount();
+    const listRow = await screen.findByTestId("activity-row-wd-w-ret");
+    expect(within(listRow).getByText("Returned")).toBeTruthy();
+    // Never a pending or paid chip for money that is back in the balance.
+    expect(within(listRow).queryByText("Pending")).toBeNull();
+    expect(within(listRow).queryByText("Confirmed")).toBeNull();
+    // The correction panel is offered with the refund copy, not the hold's.
+    const panel = screen.getByTestId("payout-detail-correction-panel");
+    expect(
+      within(panel).getByText(
+        "Your bank sent back a withdrawal. The full amount, including the fee, is back in your balance. Update your bank details before you withdraw again.",
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/Your cash stays reserved/)).toBeNull();
+
+    fireEvent.click(listRow);
+    const sheet = await screen.findByTestId("activity-detail-sheet");
+    expect(within(sheet).getByText("Paid out")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("activity-step-returned")).getByText(
+        "The full amount, including the fee, is back in your balance.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(sheet).getByTestId("activity-detail-update-bank"));
+    expect(screen.queryByTestId("activity-detail-sheet")).toBeNull();
+  });
+
+  it("offers no bank-details fix for a returned transfer the member already fixed (#3113)", async () => {
+    serve({
+      history: {
+        ...fullHistory(0),
+        allConversions: [],
+        withdrawList: [returnedTransfer({ return_fixed_at: NOW_ISO })],
+      },
+    });
+    mount();
+    fireEvent.click(await screen.findByTestId("activity-row-wd-w-ret"));
+    const sheet = await screen.findByTestId("activity-detail-sheet");
+    expect(within(sheet).getByText("Returned by your bank")).toBeTruthy();
+    expect(within(sheet).queryByTestId("activity-detail-update-bank")).toBeNull();
+    expect(screen.queryByTestId("payout-detail-correction-panel")).toBeNull();
+  });
+
   it("hides the missing-orders entry when the route is off, keeps support", async () => {
     state.missingOrder = "hidden";
     serve({});

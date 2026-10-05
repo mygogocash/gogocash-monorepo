@@ -64,4 +64,15 @@ describe("Android release R8 (Play obfuscation floor)", () => {
     expect(extra).toContain("co.gogocash.facebook");
     expect(extra).toContain("com.facebook.hermes.unicode");
   });
+
+  it("keeps the Mobile Wallet Adapter module and client, which ship no consumer rules", () => {
+    const extra = readFileSync(extraRulesPath, "utf8");
+
+    expect(extra).toContain(
+      "-keep class com.solanamobile.mobilewalletadapter.reactnative.** { *; }",
+    );
+    expect(extra).toContain(
+      "-keep class com.solana.mobilewalletadapter.** { *; }",
+    );
+  });
 });

@@ -14,6 +14,7 @@ import {
   auditNotificationCampaignAudience,
   type NotificationCampaignAudienceAuditDatabase,
 } from '../src/notification-campaign/notification-campaign-audience-audit';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -50,7 +51,10 @@ async function main(): Promise<void> {
   if (!campaignId) throw new Error('--campaign-id=<ObjectId> is required.');
   const target = sanitizedTarget(uri);
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('audit-notification-campaign-audience'),
+  );
   await client.connect();
   try {
     const database = client.db();

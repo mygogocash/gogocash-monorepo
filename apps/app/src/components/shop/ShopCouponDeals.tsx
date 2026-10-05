@@ -405,7 +405,7 @@ function ShopCouponCard({
           <Text accessibilityRole="alert" style={styles.unavailableText}>
             {tc("Coupon code unavailable")}
           </Text>
-        ) : coupon.destinationUrl ? (
+        ) : coupon.linkAvailable ? (
           <MotionPressable
             accessibilityLabel={`${tc("Get code now!")} ${coupon.name}`}
             accessibilityRole="button"

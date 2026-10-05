@@ -169,4 +169,88 @@ describe("createMobileApiClient refresh during maintenance (#3041)", () => {
     });
     expect(invalidateSession).toHaveBeenCalledWith("expired-access");
   });
+
+  // The contract counts any 5xx carrying the code, so the client stays correct
+  // whichever status the edge rule in front of the API ends up emitting.
+  it("keeps the session when the refusal arrives as another 5xx", async () => {
+    const invalidateSession = vi.fn(async () => {});
+    const client = createMobileApiClient({
+      baseUrl: BASE_URL,
+      fetchImpl: fetchAnswering(() =>
+        Response.json(
+          { code: "MAINTENANCE", retry_after_seconds: 60 },
+          { status: 504 },
+        ),
+      ) as unknown as typeof fetch,
+      invalidateSession,
+      sessionStore: createSessionStore(),
+    });
+
+    await expect(client.get("/profile")).rejects.toMatchObject({
+      code: "MAINTENANCE",
+      retryAfterSeconds: 60,
+      status: 504,
+    });
+    expect(invalidateSession).not.toHaveBeenCalled();
+  });
+
+  // The code alone is not the contract. A refresh refused as unauthorized
+  // still ends the session, whatever code rides along with it.
+  it("still invalidates the session when an unauthorized refresh carries the code", async () => {
+    const invalidateSession = vi.fn(async () => {});
+    const client = createMobileApiClient({
+      baseUrl: BASE_URL,
+      fetchImpl: fetchAnswering(() =>
+        Response.json(
+          { code: "MAINTENANCE", message: "invalid refresh" },
+          { status: 401 },
+        ),
+      ) as unknown as typeof fetch,
+      invalidateSession,
+      sessionStore: createSessionStore(),
+    });
+
+    await expect(client.get("/profile")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(invalidateSession).toHaveBeenCalledWith("expired-access");
+  });
+
+  // The window ends in minutes. The refusal must not be remembered, or the
+  // member stays stuck on "try again" after the API is back.
+  it("refreshes again on the next request once the window is over", async () => {
+    let refreshCalls = 0;
+    const fetchImpl = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).endsWith("/auth/refresh")) {
+          refreshCalls += 1;
+          return refreshCalls === 1
+            ? MAINTENANCE_REFRESH()
+            : Response.json(
+                { refresh_token: "refresh-2", token: "fresh-access" },
+                { status: 201 },
+              );
+        }
+        const auth = (init?.headers as Record<string, string> | undefined)
+          ?.Authorization;
+        return auth === "Bearer fresh-access"
+          ? Response.json({ ok: true })
+          : Response.json({ message: "expired" }, { status: 401 });
+      },
+    );
+    const invalidateSession = vi.fn(async () => {});
+    const client = createMobileApiClient({
+      baseUrl: BASE_URL,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      invalidateSession,
+      sessionStore: createSessionStore(),
+    });
+
+    await expect(client.get("/profile")).rejects.toMatchObject({
+      code: "MAINTENANCE",
+    });
+    await expect(client.get("/profile")).resolves.toEqual({ ok: true });
+    expect(refreshCalls).toBe(2);
+    expect(invalidateSession).not.toHaveBeenCalled();
+  });
 });

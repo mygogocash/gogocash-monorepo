@@ -17,6 +17,7 @@ import {
   Model,
   Types,
 } from 'mongoose';
+import { scriptMongoAppNameOption } from 'src/common/mongo-app-name';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -2767,6 +2768,9 @@ function operatorModule(uri: string): DynamicModule {
       MongooseModule.forRoot(uri, {
         autoCreate: false,
         autoIndex: false,
+        // Only the operator CLI boots this module, so it announces a script
+        // appName, not the API's, even under `railway ssh` (#3015).
+        ...scriptMongoAppNameOption('quest-provisional-score-operator-runtime'),
       }),
       MongooseModule.forFeature([
         { name: Quest.name, schema: QuestSchema },

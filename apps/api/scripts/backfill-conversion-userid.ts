@@ -26,6 +26,7 @@ import {
   ConversionSchema,
 } from '../src/withdraw/schemas/conversion.schema';
 import { resolveBackfillUserObjectId } from '../src/withdraw/conversion-user-id.util';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
@@ -38,7 +39,10 @@ async function main() {
   console.log(
     `[backfill-conversion-userid] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-conversion-userid'),
+  );
 
   const ConversionModel = (mongoose.models[Conversion.name] ??
     mongoose.model(Conversion.name, ConversionSchema)) as Model<Conversion>;

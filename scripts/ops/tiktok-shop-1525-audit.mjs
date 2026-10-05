@@ -39,7 +39,9 @@ async function runAudit({ uri, json, now = Date.now() }) {
   }
 
   const { MongoClient } = await import("mongodb");
-  const client = new MongoClient(uri);
+  const client = new MongoClient(uri, {
+    appName: "gogocash-script-tiktok-shop-1525-audit",
+  });
   await client.connect();
   try {
     const db = client.db();

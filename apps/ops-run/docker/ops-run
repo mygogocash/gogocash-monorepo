@@ -1,0 +1,79 @@
+#!/bin/sh
+# ops-run (#3042 S9): the only way to run ops-run in its image.
+#
+# The image installs this file at /usr/local/bin/ops-run. Operators run it in
+# the running container:
+#   railway ssh --environment <env> --service ops-run -- 'ops-run <step> ...'
+#
+# Node can load code before ops-run's own code runs: NODE_OPTIONS, NODE_PATH,
+# a node flag and other variables change what node runs or which TLS peers it
+# trusts. So this wrapper starts node with a cleared environment (`env -i`)
+# and no node flags. Node's environment then holds exactly:
+#   PATH, HOME          fixed values;
+#   OPS_RUN_IMAGE_SHA   read from /etc/ops-run/image-sha, which the image
+#                       build wrote from a checked 40-hex commit; a variable
+#                       of that name in the service environment is ignored;
+#   OPS_RUN_MONGO_URI, OPS_RUN_PRE_APPLY_DUMP_PREFIX,
+#   OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS
+#                       copied from the service environment, each only when
+#                       it is set (ops-run needs the two dump variables both
+#                       set or both unset).
+#
+# The copied values never appear on a command line, where the process list or
+# an exec audit log could record them. They reach the cleared shell on file
+# descriptor 3 through a here-document, one line each, and that shell exports
+# them with the `export` builtin before it replaces itself with node. On the
+# image's Debian base /bin/sh is dash, which feeds a here-document through a
+# pipe, so the values are not written to disk either. A copied value that
+# contains a newline is refused, because the hand-off is one line per value.
+# The cleared shell exports PWD itself (and some shells SHLVL and _); the
+# final `env -u` drops those names, and only those, before node starts.
+#
+# Every command is named by absolute path, so PATH from the service
+# environment is never searched. Messages are fixed text and never echo a
+# value. apps/ops-run/test/image.test.ts runs this file with a stand-in node.
+
+set -eu
+umask 077
+
+image_sha=
+IFS= read -r image_sha 2>/dev/null < /etc/ops-run/image-sha || :
+case $image_sha in
+  *[!0-9a-f]* | '') image_sha= ;;
+esac
+if [ "${#image_sha}" -ne 40 ]; then
+  printf '%s\n' "ops-run: refusing to start: /etc/ops-run/image-sha does not hold the 40-hex commit the image was built from." >&2
+  exit 2
+fi
+
+nl='
+'
+for value in "${OPS_RUN_MONGO_URI-}" "${OPS_RUN_PRE_APPLY_DUMP_PREFIX-}" "${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS-}"; do
+  case $value in
+    *"$nl"*)
+      printf '%s\n' "ops-run: refusing to start: OPS_RUN_MONGO_URI, OPS_RUN_PRE_APPLY_DUMP_PREFIX and OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS must each be one line (values not echoed)." >&2
+      exit 2
+      ;;
+  esac
+done
+
+# One line per variable, in this order: 1<value> when set, empty when unset.
+exec 3<<HANDOFF
+${OPS_RUN_MONGO_URI+1}${OPS_RUN_MONGO_URI-}
+${OPS_RUN_PRE_APPLY_DUMP_PREFIX+1}${OPS_RUN_PRE_APPLY_DUMP_PREFIX-}
+${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS+1}${OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS-}
+HANDOFF
+
+exec /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent OPS_RUN_IMAGE_SHA="$image_sha" \
+  /bin/sh -c '
+    set -eu
+    for name in OPS_RUN_MONGO_URI OPS_RUN_PRE_APPLY_DUMP_PREFIX OPS_RUN_PRE_APPLY_DUMP_RETENTION_DAYS; do
+      line=
+      IFS= read -r line <&3 || :
+      case $line in
+        1*) export "$name=${line#1}" ;;
+      esac
+    done
+    exec 3<&-
+    exec /usr/bin/env -u PWD -u OLDPWD -u SHLVL -u _ /usr/local/bin/node /app/apps/ops-run/bin/ops-run.ts "$@"
+  ' ops-run "$@"

@@ -1,5 +1,5 @@
 ---
-step_id: <step id from the plan, e.g. g7-railway-spend-limit>
+step_id: <step id from the plan in lowercase kebab case, e.g. oplog-retention; for a g7-* step copy templates/g7-spend-headroom.md instead>
 environment: <preview | production>
 plan_digest: <16-hex plan_digest printed by ops-run --dry-run, or none>
 operator: <who ran it; a per-person DB user after G6>

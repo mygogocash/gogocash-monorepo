@@ -183,6 +183,9 @@ export function normalizeWithdrawStatus(
   }
   if (
     normalized === 'rejected' ||
+    // #3113: a returned bank transfer released its reservation like a reject;
+    // it is neither owed nor paid.
+    normalized === 'returned' ||
     normalized === 'declined' ||
     normalized === 'cancelled'
   ) {

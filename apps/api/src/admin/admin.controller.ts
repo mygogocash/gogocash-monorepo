@@ -91,11 +91,17 @@ import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { RequirePermission } from './permissions.decorator';
+import { MoneyApproval, assertMoneyApprover } from './money-approval';
+import {
+  WITHDRAW_RETURNED,
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
+} from 'src/withdraw/withdraw-status';
 import { requireAdminActor } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
-import { AddConversionAdminDto } from './dto/add-conversion.dto';
+import { addConversionFrozen } from './add-conversion-frozen';
 import { Public } from './public.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -351,9 +357,10 @@ export class AdminController {
 
   // ─── Admin invite + password reset (Resend-backed) ───
 
-  // Only superadmins may invite new admins (prevents a lower-privilege admin
-  // from minting a superadmin account). RolesGuard runs after AuthAdminGuard so
-  // req.user.role is populated; it normalises UI/API role vocabularies.
+  // Admin tier and above may invite (region leads mint country users). The
+  // service caps the invited role (#3113): only a superadmin invites a
+  // superadmin or accountant, everyone else at or below their own rank, using
+  // the database-authoritative req.user.role that AuthAdminGuard sets.
   @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
   @Roles('approver')
@@ -821,12 +828,25 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('approver')
   @RequirePermission('withdraw:manage')
+  // #3113: the multipart body (and so the status) is parsed after guards run,
+  // so the Accountant-only check happens below, before the service writes
+  // anything. It covers approved/paid (money leaves) and returned (money that
+  // already left goes back to the member's Available balance). Other
+  // statuses keep today's rules.
+  @MoneyApproval('handler')
   @Patch('update-request-withdraw')
   async updateRequestWithdraw(
     @UploadedFile() file: Express.Multer.File,
     @Body() updateAdminDto: UpdateRequestWithdrawDto,
     @Req() req: Request,
   ) {
+    const status = updateAdminDto?.status;
+    if (
+      isSettledWithdrawStatus(status) ||
+      canonicalWithdrawStatus(status) === WITHDRAW_RETURNED
+    ) {
+      assertMoneyApprover(req);
+    }
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
@@ -928,6 +948,8 @@ export class AdminController {
         updateAdminDto.offer_display_tags,
       ),
       disabled: coerceOptionalBoolean(updateAdminDto?.disabled),
+      // #3112: "Partner allows cashback"; only a clear yes/no is forwarded.
+      cashback_allowed: coerceOptionalBoolean(updateAdminDto.cashback_allowed),
       commission_store: coerceOptionalNumber(updateAdminDto.commission_store),
       competitor_rates: parseCompetitorRatesField(
         updateAdminDto.competitor_rates,
@@ -1097,7 +1119,7 @@ export class AdminController {
   @Post('offer/:id/approve')
   async approveOffer(
     @Param('id') id: string,
-    @Body() _body: ApproveOfferDto,
+    @Body() body: ApproveOfferDto,
     @Req() req: Request,
   ) {
     const user = req['user'] as { sub?: string } | undefined;
@@ -1105,7 +1127,10 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req)
       : HQ_ACCESS;
-    return this.adminService.approveOffer(id, adminId, access);
+    // #3112: the review page sends "Partner allows cashback" with approval.
+    return this.adminService.approveOffer(id, adminId, access, {
+      cashbackAllowed: body?.cashback_allowed,
+    });
   }
 
   @UseGuards(AuthAdminGuard)
@@ -1489,26 +1514,22 @@ export class AdminController {
   }
 
   /**
-   * Record a manual conversion.
+   * Record a manual conversion — FROZEN (#3114 S1, owner decision
+   * 2 Oct 2026, epic #3127). Orders come only from partner records, so this
+   * answers 410 ADD_CONVERSION_FROZEN for every body and never calls
+   * `AdminService.addManualConversion`. It takes no @Body() on purpose: the
+   * refusal must not depend on whether the old form's DTO would have passed.
    *
-   * @Roles('superadmin') matches the other conversion-MINTING route
+   * @Roles('superadmin') stays, so the freeze opens nothing to other roles:
+   * it matched the other conversion-MINTING route
    * (POST /withdraw/create-conversion-reward, "Reward minting is
    * superadmin-only") rather than the 'approver' tier used for status edits —
    * creating value from nothing is a strictly larger authority than moving an
    * existing row between states.
-   *
-   * Replaces a Next.js mock that returned success and wrote nothing.
    */
   @Roles('superadmin')
   @Post('add-conversion')
-  async addConversion(
-    @Body() body: AddConversionAdminDto,
-    @Req() request: Request,
-  ) {
-    const actor = requireAdminActor(request);
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(request)
-      : HQ_ACCESS;
-    return this.adminService.addManualConversion(body, actor, access);
+  addConversion(): never {
+    throw addConversionFrozen();
   }
 }

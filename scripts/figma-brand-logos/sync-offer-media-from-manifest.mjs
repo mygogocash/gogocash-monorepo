@@ -444,7 +444,9 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   const manifest = JSON.parse(await fs.readFile(MANIFEST_PATH, "utf8"));
   loggerMode(dryRun, slugFilter);
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, {
+    appName: "gogocash-script-sync-offer-media-from-manifest",
+  });
   try {
     const db = mongoose.connection.db;
     if (!db) throw new Error("Mongo connection failed");

@@ -342,15 +342,26 @@
             "required": ["kind", "mongo_enforced", "ref"],
             "properties": {
               "kind": {
-                "enum": [
-                  "required",
-                  "enum",
-                  "unique",
-                  "immutable",
-                  "min",
-                  "max",
-                  "match",
-                  "ttl"
+                "$comment": "default-null and ref:<Model> come from code (#3044 PR2): a Mongoose default of null, and a reference to another model's documents.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "required",
+                      "enum",
+                      "unique",
+                      "immutable",
+                      "min",
+                      "max",
+                      "match",
+                      "ttl",
+                      "default-null"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^ref:[A-Za-z][A-Za-z0-9_]*$"
+                  }
                 ]
               },
               "mongo_enforced": {

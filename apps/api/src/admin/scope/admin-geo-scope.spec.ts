@@ -198,6 +198,30 @@ describe('admin geo scope helpers', () => {
         ).toEqual({ logo: false, cover: false });
       });
 
+      it('given a worldwide brand that defaults to TH but has only MY links > then a TH country admin gets no logo rights (#3112)', () => {
+        // default_country is a routing fallback, not proof the brand is sold
+        // in TH: only the links' own countries grant logo rights.
+        expect(
+          brandMediaEditRights({
+            isGlobal: true,
+            defaultCountry: 'TH',
+            variantTokens: ['MY'],
+            access: thAccess,
+          }),
+        ).toEqual({ logo: false, cover: false });
+      });
+
+      it('given a worldwide brand that defaults to TH and has no links > then a TH country admin gets no logo rights (#3112)', () => {
+        expect(
+          brandMediaEditRights({
+            isGlobal: true,
+            defaultCountry: 'Thailand',
+            variantTokens: [],
+            access: thAccess,
+          }),
+        ).toEqual({ logo: false, cover: false });
+      });
+
       it('given a country brand in their own country > then a country admin keeps logo and cover', () => {
         expect(
           brandMediaEditRights({

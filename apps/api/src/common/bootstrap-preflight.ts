@@ -9,6 +9,7 @@ import {
   describePlayIntegrityMode,
   playIntegrityDecoderAlarm,
 } from '../play-integrity/play-integrity-mode';
+import { describeRewardedAdsPermitIssuance } from '../ads/rewarded-ads-enabled';
 import { describeMaintenanceMode } from './maintenance-mode';
 import { describeMongoAppName } from './mongo-app-name';
 
@@ -53,6 +54,8 @@ export function runBootstrapPreflight(): {
 export function runHttpBootstrapPreflight(): void {
   // HTTP only: the maintenance guard refuses requests; the worker serves none.
   Logger.log(describeMaintenanceMode(), 'Bootstrap');
+  // HTTP only: the worker serves no rewarded-ad permit route (#3011).
+  Logger.log(describeRewardedAdsPermitIssuance(), 'Bootstrap');
   Logger.log(describePlayIntegrityMode(), 'Bootstrap');
   Logger.log(describePlayIntegrityBlockSignals(), 'Bootstrap');
   Logger.log(describePlayIntegrityCertDigests(), 'Bootstrap');

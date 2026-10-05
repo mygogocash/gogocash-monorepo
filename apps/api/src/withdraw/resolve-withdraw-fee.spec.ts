@@ -6,6 +6,7 @@ import {
   remainingWithdrawFeeCouponUses,
   resolveBaseWithdrawFee,
   resolveWithdrawFeePreview,
+  toWithdrawMinorUnits,
   type WithdrawFeeCouponLike,
   type WithdrawFeeRateLike,
 } from './resolve-withdraw-fee';
@@ -13,6 +14,18 @@ import {
 describe('normalizeWithdrawFeeCouponCode', () => {
   it('normalizeWithdrawFeeCouponCode > given mixed case and spaces > then uppercases and trims', () => {
     expect(normalizeWithdrawFeeCouponCode('  goGo20  ')).toBe('GOGO20');
+  });
+});
+
+describe('toWithdrawMinorUnits', () => {
+  // Exported for the Solana rail (contract v0 §6.5); behaviour is unchanged.
+  it('toWithdrawMinorUnits > given THB > then it scales by 100 and rounds to the nearest satang', () => {
+    expect(toWithdrawMinorUnits(88.39, 'THB')).toBe(8839);
+    expect(toWithdrawMinorUnits(88.386, 'thb')).toBe(8839);
+  });
+
+  it('toWithdrawMinorUnits > given any other currency > then it scales by 10^6', () => {
+    expect(toWithdrawMinorUnits(1.000001, 'USDC')).toBe(1_000_001);
   });
 });
 

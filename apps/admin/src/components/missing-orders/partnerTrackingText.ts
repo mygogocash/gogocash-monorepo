@@ -61,6 +61,61 @@ export function tapCountText(tracking: MissingOrderPartnerTracking): string {
   return programmes > 1 ? `${tapText} · ${programmes} programmes` : tapText;
 }
 
+/**
+ * #3096 — "2 failed Shopee taps". A lower-bound count (the read hit its cap,
+ * or the tap log does not reach back to the window's start) reads "2+ failed
+ * Shopee taps".
+ */
+export function failedTapCountText(
+  tracking: MissingOrderPartnerTracking,
+  shop?: string,
+): string {
+  const failed = tracking.failedTapCount ?? 0;
+  const capped = tracking.failedTapCountCapped === true;
+  const noun = shop ? `failed ${shop} tap` : "failed tap";
+  return `${failed}${capped ? "+" : ""} ${noun}${failed === 1 && !capped ? "" : "s"}`;
+}
+
+/**
+ * #3096 — "2 failed taps · last 17/09/2026 21:40". Null when the failed taps
+ * are not known (no count sent, or a lower bound of zero), so the row is
+ * hidden rather than showing 0.
+ */
+export function failedTapText(
+  tracking: MissingOrderPartnerTracking,
+): string | null {
+  const failed = tracking.failedTapCount;
+  if (failed == null) return null;
+  if (failed === 0) return tracking.failedTapCountCapped ? null : "0";
+  const head = failedTapCountText(tracking);
+  return tracking.lastFailedTapAt
+    ? `${head} · last ${formatDateTime(tracking.lastFailedTapAt, { seconds: false })}`
+    : head;
+}
+
+/** `OFFER_NOT_AVAILABLE` -> "Offer not available", `HTTP_502` -> "HTTP 502". */
+function plainFailureReason(code: string): string {
+  const http = /^HTTP_(\d{3})$/.exec(code);
+  if (http) return `HTTP ${http[1]}`;
+  const words = code
+    .trim()
+    .replace(/[_\s]+/g, " ")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * The failure codes in plain words. Matches the 06:00 ops email's reason
+ * wording except for HTTP codes: `HTTP_502` reads "HTTP 502" here, where the
+ * email shows "Http 502".
+ */
+export function failureReasonText(
+  codes: readonly string[] | undefined,
+): string | null {
+  const reasons = (codes ?? []).map(plainFailureReason).filter(Boolean);
+  return reasons.length > 0 ? reasons.join(", ") : null;
+}
+
 /** The partner's own id for the programme, e.g. "Involve offer 5031". */
 export function partnerOfferLabel(
   tracking: MissingOrderPartnerTracking,

@@ -18,6 +18,11 @@ import {
 } from "@mobile/pdpa/consentIdRead";
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 import { isMaintenanceError } from "@mobile/api/maintenanceError";
+import { CLIENT_BUILD_HEADER } from "@mobile/api/clientBuildHeader";
+import {
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  isMissingOrderTrackedStatus,
+} from "@gogocash/contracts";
 
 export class ApiError extends Error {
   /**
@@ -26,6 +31,13 @@ export class ApiError extends Error {
    * the Play Integrity helper allowlists the dialog names it acts on.
    */
   public readonly remediation?: string;
+
+  /**
+   * The validated coded extras of a Solana rail refusal (contract v0 §7):
+   * the active withdrawal to jump to, the amount bounds, the unavailable
+   * reason. Set only for `SOLANA_*` codes and only with allowlisted fields.
+   */
+  public readonly details?: ApiErrorDetails;
 
   constructor(
     message: string,
@@ -49,14 +61,104 @@ export class ApiError extends Error {
      * failed" with nothing saying whether the device was offline, DNS failed,
      * or the request was malformed (GH #1374).
      */
-    options?: { cause?: unknown; remediation?: string },
+    options?: {
+      cause?: unknown;
+      remediation?: string;
+      details?: ApiErrorDetails;
+    },
   ) {
     super(message, options);
     this.name = "ApiError";
     if (options?.remediation !== undefined) {
       this.remediation = options.remediation;
     }
+    if (options?.details !== undefined) {
+      this.details = options.details;
+    }
   }
+}
+
+export type ApiErrorDetailName =
+  | "reason"
+  | "min_payout_atomic"
+  | "max_payout_atomic"
+  | "active_withdrawal_id"
+  | "withdrawal_id"
+  | "unavailable_reason";
+
+/**
+ * #3094 — the one extra a repeat missing-order claim carries: the closed-set
+ * status of the order we already tracked. Kept apart from the Solana names so
+ * neither rail's reader can copy the other's fields.
+ */
+export type MissingOrderErrorDetailName = "tracked_status";
+
+export type ApiErrorDetails = Readonly<
+  Partial<Record<ApiErrorDetailName | MissingOrderErrorDetailName, string>>
+>;
+
+const SOLANA_ERROR_REASONS = new Set([
+  "invalid_amount",
+  "fee_exceeds_amount",
+  "exceeds_u64",
+  "below_minimum",
+  "above_maximum",
+  "consent_address_mismatch",
+  "consent_message_mismatch",
+  "consent_signature_invalid",
+  "consent_already_used",
+  "consent_expired",
+]);
+const SOLANA_ATOMIC_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
+const SOLANA_ID_PATTERN = /^[0-9a-f]{24}$/;
+const SOLANA_ERROR_DETAIL_RULES: Readonly<
+  Record<ApiErrorDetailName, (value: string) => boolean>
+> = {
+  reason: (value) => SOLANA_ERROR_REASONS.has(value),
+  min_payout_atomic: (value) => SOLANA_ATOMIC_PATTERN.test(value),
+  max_payout_atomic: (value) => SOLANA_ATOMIC_PATTERN.test(value),
+  active_withdrawal_id: (value) => SOLANA_ID_PATTERN.test(value),
+  withdrawal_id: (value) => SOLANA_ID_PATTERN.test(value),
+  unavailable_reason: (value) =>
+    value === "disabled" || value === "paused" || value === "maintenance",
+};
+
+/**
+ * Contract v0 §7: re-validate the server's per-code extras, as its filter
+ * does, and copy only the allowlisted names. Anything else is dropped.
+ */
+function readSolanaErrorDetails(
+  code: string | undefined,
+  responseBody: unknown,
+): ApiErrorDetails | undefined {
+  if (!code?.startsWith("SOLANA_")) return undefined;
+  const body = readObjectBody(responseBody);
+  if (!body) return undefined;
+  const details: Partial<Record<ApiErrorDetailName, string>> = {};
+  for (const [name, isValid] of Object.entries(SOLANA_ERROR_DETAIL_RULES) as [
+    ApiErrorDetailName,
+    (value: string) => boolean,
+  ][]) {
+    const value = body[name];
+    if (typeof value === "string" && isValid(value)) details[name] = value;
+  }
+  return Object.keys(details).length > 0 ? details : undefined;
+}
+
+/**
+ * #3094 — `tracked_status` from a 409 MISSING_ORDER_ALREADY_TRACKED, only when
+ * it is in the closed set the server filter also enforces. The claim submit is
+ * multipart, so both multipart transports read it; nothing else is copied.
+ */
+function readMissingOrderErrorDetails(
+  code: string | undefined,
+  responseBody: unknown,
+): ApiErrorDetails | undefined {
+  if (code !== MISSING_ORDER_ALREADY_TRACKED_CODE) return undefined;
+  const trackedStatus = readObjectBody(responseBody)?.tracked_status;
+  return isMissingOrderTrackedStatus(trackedStatus)
+    ? { tracked_status: trackedStatus }
+    : undefined;
 }
 
 const SAFE_API_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -147,6 +249,12 @@ export type XhrConstructor = new () => XhrLike;
 export type MobileApiClientOptions = {
   baseUrl: string;
   fetchImpl?: typeof fetch;
+  /**
+   * #3096 — the `X-GoGoCash-Client` value for this build (see
+   * clientBuildHeader.ts), read per request. Null or a throw sends no header;
+   * it can never block a request.
+   */
+  getClientBuildHeader?: () => string | null;
   getConsentId?: () => Promise<string | null>;
   /** Full token-conditional teardown for an authenticated 401. */
   invalidateSession?: (failedToken: string) => Promise<void> | void;
@@ -244,6 +352,14 @@ type RefreshResult = string | ApiError | null;
 
 export function createMobileApiClient(options: MobileApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
+  // #3096 — telemetry only: a failing reader sends no header, never an error.
+  const readClientBuild = (): string | null => {
+    try {
+      return options.getClientBuildHeader?.() ?? null;
+    } catch {
+      return null;
+    }
+  };
   const baseUrl = normalizeBaseUrl(options.baseUrl);
   const readTimeoutMs =
     typeof options.requestTimeoutMs === "number" && options.requestTimeoutMs > 0
@@ -574,6 +690,10 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     if (consentId) {
       headers[PDPA_CONSENT_ID_HEADER] = consentId;
     }
+    const clientBuild = readClientBuild();
+    if (clientBuild) {
+      headers[CLIENT_BUILD_HEADER] = clientBuild;
+    }
 
     const init: RequestInit = {
       headers,
@@ -678,17 +798,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         const remediation = sessionInvalidationFailed
           ? undefined
           : readSafeRemediation(responseBody);
+        const errorCode = sessionInvalidationFailed
+          ? "SESSION_TEARDOWN_FAILED"
+          : readSafeApiErrorCode(responseBody);
+        const details = readSolanaErrorDetails(errorCode, responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
             : errorMessage,
           response.status,
-          sessionInvalidationFailed
-            ? "SESSION_TEARDOWN_FAILED"
-            : readSafeApiErrorCode(responseBody),
+          errorCode,
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
-          remediation !== undefined ? { remediation } : undefined,
+          remediation !== undefined || details !== undefined
+            ? {
+                ...(remediation !== undefined ? { remediation } : {}),
+                ...(details !== undefined ? { details } : {}),
+              }
+            : undefined,
         );
       }
 
@@ -832,17 +959,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         const remediation = sessionInvalidationFailed
           ? undefined
           : readSafeRemediation(responseBody);
+        const errorCode = sessionInvalidationFailed
+          ? "SESSION_TEARDOWN_FAILED"
+          : readSafeApiErrorCode(responseBody);
+        const details = readMissingOrderErrorDetails(errorCode, responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
             : errorMessage,
           response.status,
-          sessionInvalidationFailed
-            ? "SESSION_TEARDOWN_FAILED"
-            : readSafeApiErrorCode(responseBody),
+          errorCode,
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
-          remediation !== undefined ? { remediation } : undefined,
+          remediation !== undefined || details !== undefined
+            ? {
+                ...(remediation !== undefined ? { remediation } : {}),
+                ...(details !== undefined ? { details } : {}),
+              }
+            : undefined,
         );
       }
 
@@ -1051,17 +1185,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       const remediation = sessionInvalidationFailed
         ? undefined
         : readSafeRemediation(responseBody);
+      const errorCode = sessionInvalidationFailed
+        ? "SESSION_TEARDOWN_FAILED"
+        : readSafeApiErrorCode(responseBody);
+      const details = readMissingOrderErrorDetails(errorCode, responseBody);
       throw new ApiError(
         sessionInvalidationFailed
           ? "Could not clear the expired session."
           : errorMessage,
         raw.status,
-        sessionInvalidationFailed
-          ? "SESSION_TEARDOWN_FAILED"
-          : readSafeApiErrorCode(responseBody),
+        errorCode,
         rateLimitMeta.retryAfterSeconds,
         rateLimitMeta.bucket,
-        remediation !== undefined ? { remediation } : undefined,
+        remediation !== undefined || details !== undefined
+          ? {
+              ...(remediation !== undefined ? { remediation } : {}),
+              ...(details !== undefined ? { details } : {}),
+            }
+          : undefined,
       );
     }
 

@@ -16,7 +16,6 @@ export type ExploreDealRow = {
   description?: string;
   voucherCode?: string;
   bannerImageUrl?: string;
-  trackingLink?: string;
   categoryKey?: string | null;
   offerId?: string | null;
 };
@@ -39,12 +38,11 @@ export function mapExploreDealsToDirectoryStores(
     // Campaigns are coupons (Involve `POST /campaigns/all`, coupons only), so a
     // row is only useful with a redeemable code and a name — skip otherwise.
     if (!title || !voucher) return;
-    // Prefer the internal shop-detail route when the parent Offer resolved
-    // (keeps attribution); otherwise the public tracking link.
-    const href = row.offerId
-      ? `/shop/${row.offerId}`
-      : (row.trackingLink?.trim() ?? "");
-    if (!href) return;
+    // Only the internal shop-detail route, whose Shop Now mints a member-tagged
+    // link. #3130: a deal with no parent Offer used to open the raw partner
+    // `trackingLink`, which carries no member tag — skip it instead.
+    if (!row.offerId) return;
+    const href = `/shop/${row.offerId}`;
     stores.push({
       addedAt: "",
       brand: title,

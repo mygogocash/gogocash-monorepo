@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import mongoose, { Model } from 'mongoose';
 
+import { scriptMongoAppNameOption } from '../../common/mongo-app-name';
 import {
   Membership,
   MembershipDocument,
@@ -253,7 +254,11 @@ export function mongoUriLooksProduction(uri: string): boolean {
 
 function defaultRuntime(): MembershipTierAssignmentMigrationRuntime {
   return {
-    connect: (uri) => mongoose.connect(uri),
+    connect: (uri) =>
+      mongoose.connect(
+        uri,
+        scriptMongoAppNameOption('membership-tier-assignment-migration'),
+      ),
     disconnect: () => mongoose.disconnect(),
     databaseName: () => mongoose.connection.db?.databaseName ?? '',
     now: () => new Date(),

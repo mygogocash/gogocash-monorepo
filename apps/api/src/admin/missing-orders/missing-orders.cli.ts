@@ -5,6 +5,7 @@ import { open, readFile, stat } from 'node:fs/promises';
 
 import mongoose, { Types } from 'mongoose';
 
+import { scriptMongoAppNameOption } from '../../common/mongo-app-name';
 import {
   assertMissingOrdersRollbackReport,
   buildMissingOrdersRollbackManifestChecksum,
@@ -514,7 +515,10 @@ export function createMongooseMissingOrdersCliRuntime(): MissingOrdersCliRuntime
 
   return {
     connect: async (uri) => {
-      await mongoose.connect(uri);
+      await mongoose.connect(
+        uri,
+        scriptMongoAppNameOption('missing-orders-cli'),
+      );
     },
     disconnect: async () => {
       await mongoose.disconnect();

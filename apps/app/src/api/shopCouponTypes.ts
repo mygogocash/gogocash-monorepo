@@ -10,7 +10,6 @@ export type ShopCoupon = {
   code: string | null;
   codeEnabled: boolean;
   description: string | null;
-  destinationUrl: string | null;
   discount: number | null;
   discountCurrency: string | null;
   discountType: "percent" | "cash" | null;
@@ -19,6 +18,12 @@ export type ShopCoupon = {
   eligibility: string | null;
   id: string;
   link: string | null;
+  /**
+   * #3130 — whether a code-less coupon can be used. The public read never
+   * carries the partner tracking link: Use always asks the signed-in mint for
+   * a member-tagged link.
+   */
+  linkAvailable: boolean;
   maxCap: number | null;
   maxCapCurrency: string | null;
   minimumSpend: string | null;

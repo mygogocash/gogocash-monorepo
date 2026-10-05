@@ -1,0 +1,121 @@
+import { Types } from 'mongoose';
+
+/**
+ * The inviter-chain walk behind every door that writes `User.referred_by`
+ * (#2608).
+ *
+ * A loop is two members each recorded as the other's inviter, directly or
+ * through people in between. Both then earn on each other, which is the one
+ * shape of referral the owner never meant to pay. Recording `inviter` as
+ * `friend`'s inviter closes a loop exactly when `friend` already sits
+ * somewhere above `inviter` — so every door asks the same question, here:
+ * does `inviter`'s own chain reach `friend`?
+ *
+ * ONE COPY. The admin repair and the friend's "Who invited you?" each grew
+ * their own walk, and the inviter's report and the nightly matcher had none.
+ * Five doors with three answers is how A↔B got through; they now share this.
+ *
+ * FAIL CLOSED. A walk that runs out of reads has not shown the chain is
+ * loop-free, only that it stopped looking, so it answers `too_deep` and the
+ * boolean form refuses on it. A reader failure throws rather than reading as
+ * "no loop". Nobody is harmed by an inviter not being recorded today; a loop
+ * recorded by accident pays both members on each other indefinitely.
+ */
+
+/**
+ * How many reads a walk may make. The figure both earlier guards already used,
+ * so no door refuses differently from before except at the limit itself.
+ */
+export const REFERRAL_CHAIN_WALK_LIMIT = 25;
+
+/**
+ * `clear` — the chain tops out (or meets an id nobody can follow) without
+ * reaching the target. `reaches` — it does: recording would close a loop.
+ * `too_deep` — the limit ran out first, so nobody can say.
+ */
+export type InviterChainVerdict = 'clear' | 'reaches' | 'too_deep';
+
+/** Returns the member's stored `referred_by`, or nothing for no member. */
+export type ReferredByRead = (userId: string) => Promise<unknown>;
+
+const OBJECT_ID_HEX = /^[a-f0-9]{24}$/;
+
+function idOrEmpty(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const id = value.trim().toLowerCase();
+  return OBJECT_ID_HEX.test(id) ? id : '';
+}
+
+/**
+ * Walk `startId`'s inviter chain (`referred_by` → `referred_by` …) looking for
+ * `targetId`. Read-only, at most `limit` reads.
+ *
+ * Stops early at the top of the chain, at a stored value that is not an
+ * account id (nothing else can follow it either), or at a loop already above
+ * the start that does not include the target — pointing into an existing loop
+ * adds none through the target. Ids are compared lowercased and trimmed.
+ */
+export async function walkInviterChain(
+  readReferredBy: ReferredByRead,
+  startId: string,
+  targetId: string,
+  limit: number = REFERRAL_CHAIN_WALK_LIMIT,
+): Promise<InviterChainVerdict> {
+  const target = idOrEmpty(targetId);
+  let cursor = idOrEmpty(startId);
+  if (!target || !cursor) return 'clear';
+
+  const seen = new Set<string>([cursor]);
+  for (let hop = 0; hop < limit; hop += 1) {
+    const next = idOrEmpty(await readReferredBy(cursor));
+    if (!next) return 'clear';
+    if (next === target) return 'reaches';
+    if (seen.has(next)) return 'clear';
+    seen.add(next);
+    cursor = next;
+  }
+  return 'too_deep';
+}
+
+/**
+ * Whether recording `startId` as `targetId`'s inviter must be refused: true
+ * when the chain reaches the target AND when the walk ran out before it could
+ * tell (fail closed). Doors that word the two differently use
+ * `walkInviterChain` instead.
+ */
+export async function inviterChainReaches(
+  readReferredBy: ReferredByRead,
+  startId: string,
+  targetId: string,
+  limit: number = REFERRAL_CHAIN_WALK_LIMIT,
+): Promise<boolean> {
+  return (
+    (await walkInviterChain(readReferredBy, startId, targetId, limit)) !==
+    'clear'
+  );
+}
+
+/** The one read a walk needs from the member collection. */
+export interface ReferredByLookup {
+  findById(id: unknown): {
+    select(fields: string): {
+      lean(): { exec(): Promise<unknown> };
+    };
+  };
+}
+
+/**
+ * One hop of the walk against the member collection: `_id` and `referred_by`
+ * only, never the rest of the member.
+ */
+export function referredByReader(userModel: ReferredByLookup): ReferredByRead {
+  return async (userId: string) => {
+    if (!Types.ObjectId.isValid(userId)) return null;
+    const row = await userModel
+      .findById(new Types.ObjectId(userId))
+      .select('_id referred_by')
+      .lean()
+      .exec();
+    return (row as { referred_by?: unknown } | null)?.referred_by ?? null;
+  };
+}

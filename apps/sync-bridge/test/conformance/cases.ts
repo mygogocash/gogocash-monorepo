@@ -1,0 +1,495 @@
+// The plan §14.2-B case registry (#3018): every case of the full suite
+// (docs/migration/zero-loss-plan.md §14.2) mapped to the conformance-tier
+// tests that prove it, or marked pending or n/a with a reason.
+//
+// A test id is the (file, name) pair node:test reports for a top-level test
+// of `npm run test:rs0`, `test:pg` or `test:e2e`, the conformance workflow's
+// tiers; only those count as coverage. There, rs0 tests prove the Mongo side
+// on mongod 8.0.28 rs0, and their Postgres side runs on PGlite unless the test
+// takes SYNC_BRIDGE_TEST_PG_URL (the soak does, so the model case runs on
+// postgres:17); pg tests run on postgres:17, and e2e tests on both. A
+// unit-tier test (`npm run test`: PGlite and fakes, no mongod) is named in a
+// pending reason, never as coverage. ./registry.test.ts fails when
+// a plan case has no entry, an entry answers no plan case, or a registered
+// test id is no longer defined; ./summary.ts turns a run's results into the
+// per-case table for the d4-conformance-14-2-b ledger entry.
+//
+// A plan case may have several entries when only part of it is proven: each
+// entry then says which part (`scope`), and the rest stays pending.
+
+import { PORT_STAGES } from "../support/stages.ts";
+import type { TestId } from "./list-tests.ts";
+
+export type CaseGroup = "capture-apply" | "reverse" | "fidelity" | "ops" | "model";
+export type CaseStatus = "covered" | "pending" | "n/a";
+
+export interface ConformanceCase {
+  /** `<group>.<slug>`, stable: the summary and the ledger name cases by it. */
+  readonly id: string;
+  readonly group: CaseGroup;
+  /** The plan's wording of the case: markdown links reduced to their text, no backticks. */
+  readonly plan: string;
+  readonly status: CaseStatus;
+  /** covered: the tests that prove it. pending and n/a: none. */
+  readonly tests?: readonly TestId[];
+  /** covered, when the plan case is split over entries: the part these tests prove. */
+  readonly scope?: string;
+  /** pending and n/a: why, what proves part of it today, and what closes it. */
+  readonly reason?: string;
+}
+
+const rs0 = (file: string, name: string): TestId => ({ file: `test/rs0/${file}.rs0.test.ts`, name });
+/** A Postgres-tier test: the shared suites run there under the label "pg". */
+const pg = (file: string, name: string): TestId => ({ file: `test/pg/${file}.pg.test.ts`, name: `pg: ${name}` });
+const e2e = (file: string, name: string): TestId => ({ file: `test/e2e/${file}.e2e.test.ts`, name });
+
+const WALK = e2e(
+  "kill-stages",
+  "the walk: kill -9 after every statement of every group's transaction, before and after its COMMIT; complete against a traced dry run",
+);
+const killAt = (stage: string) => e2e("kill-stages", `kill -9 at ${stage}, then restart: the oracle holds after the kill and at the end`);
+
+export const CASES: readonly ConformanceCase[] = [
+  // ----------------------------------------------------- capture and apply
+  {
+    id: "capture-apply.kill-9-every-stage",
+    group: "capture-apply",
+    plan: "kill -9 at every stage",
+    status: "covered",
+    tests: [
+      WALK,
+      ...PORT_STAGES.map(killAt),
+      pg("applier", "a SIGKILL at afterRowsWritten rolls back on disconnect; the group then applies once"),
+      pg("applier", "a SIGKILL at beforeCommit rolls back on disconnect; the group then applies once"),
+    ],
+  },
+  {
+    id: "capture-apply.ambiguous-commit",
+    group: "capture-apply",
+    plan: "an ambiguous COMMIT",
+    status: "covered",
+    tests: [
+      e2e(
+        "commit-ambiguity",
+        "an ambiguous COMMIT that landed (the acknowledgement lost): the run halts, clear-halt resumes after the group, and it counts once",
+      ),
+      e2e("commit-ambiguity", "an ambiguous COMMIT that never landed (the backend terminated before COMMIT): the group applies once after the clear"),
+      pg("applier", "an ambiguous COMMIT that landed: the retry of the same group is a no-op, so it counts exactly once"),
+      pg("applier", "an ambiguous COMMIT that never landed: the retry applies the group exactly once"),
+      pg("applier", "an ambiguous COMMIT that landed is no fence: the retry and a restarted process both take it as already applied"),
+    ],
+  },
+  {
+    id: "capture-apply.failover-direct",
+    group: "capture-apply",
+    plan: "a compute restart mid-group",
+    status: "covered",
+    scope:
+      "Amendment A1 makes this a primary failover mid-group. These prove the direct-connection half: the bridge's backend terminated after 3 statements of a group, its writer-lock session ended, and the whole postgres:17 server stopped and started under it, mid-group and while it held the lock: it waits out ECONNREFUSED, takes the lock again in process with the next writer epoch, never exits, and the oracle is exact.",
+    tests: [
+      e2e(
+        "commit-ambiguity",
+        "a primary failover mid-group on a direct connection (the backend terminated after 3 statements): nothing of the group lands; it applies once",
+      ),
+      pg(
+        "single-writer",
+        "a bridge whose lock session is ended (a failover) stops applying, takes the lock again in process and resumes: it never exits",
+      ),
+      pg("single-writer", "a terminated lock session is noticed at once, and its lock is released with it"),
+      e2e(
+        "outage",
+        "Postgres stopped mid-group, then started: the bridge waits out ECONNREFUSED, takes the writer lock again in process with the next epoch, never exits, and the oracle is exact",
+      ),
+      e2e(
+        "outage",
+        "Postgres stopped while the bridge holds the writer lock and nothing is in flight, then started: it waits out ECONNREFUSED, takes the lock again in process with the next epoch, and applies the writes after the restart",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.mongod-restart",
+    group: "capture-apply",
+    plan: "a compute restart mid-group",
+    status: "covered",
+    scope:
+      "The source side: the single-member rs0 mongod restarted while a transaction's group is open in the grouper. The run halts on a server code (never RESEED) with nothing of the open group applied, and one clear-halt resumes from the stored token with no gap and no duplicate.",
+    tests: [
+      e2e(
+        "outage",
+        "the rs0 mongod restarted mid-group: the run halts on a server code, never RESEED, with nothing of the open transaction applied; one clear-halt resumes from the stored token with no gap and no duplicate",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.failover-pgbouncer",
+    group: "capture-apply",
+    plan: "a compute restart mid-group",
+    status: "pending",
+    reason:
+      "The same failover through a dedicated primary PgBouncer, which Amendment A1 asks for only if spike S1 adopts one (approved-program.md). Until S1 decides there is nothing to test against; if S1 does not adopt it, this entry becomes n/a.",
+  },
+  {
+    id: "capture-apply.duplicate-delivery",
+    group: "capture-apply",
+    plan: "duplicate delivery",
+    status: "covered",
+    tests: [
+      e2e("commit-ambiguity", "duplicate delivery: every group delivered twice is a no-op the second time"),
+      e2e(
+        "commit-ambiguity",
+        "a checkpoint rewound to an older history row: the re-delivered groups halt group-regressed and write nothing; restored, it resumes",
+      ),
+      e2e("commit-ambiguity", "a checkpoint rewound by one row: the re-delivered last group is a no-op and later groups apply once"),
+      pg("applier", "the same group applied twice is a no-op: stream_counts, unmapped_events and history stay exactly-once"),
+      pg("applier", "a rewound checkpoint: the older groups re-delivered after it halt, the last group is a no-op"),
+    ],
+  },
+  {
+    id: "capture-apply.three-updates-per-transaction",
+    group: "capture-apply",
+    plan: "3 updates per transaction",
+    status: "covered",
+    tests: [
+      WALK,
+      rs0("delta", "in one transaction the insert's image is the base, then every update applies in stream order"),
+      rs0("grouping", "a 12-event transaction read with batchSize 3 gives exactly 1 group"),
+    ],
+  },
+  {
+    id: "capture-apply.insert-then-update-or-delete",
+    group: "capture-apply",
+    plan: "insert→update and insert→delete",
+    status: "covered",
+    tests: [WALK, rs0("delta", "in one transaction the insert's image is the base, then every update applies in stream order")],
+  },
+  {
+    id: "capture-apply.batch-8x",
+    group: "capture-apply",
+    plan: "an 8.x batch",
+    status: "covered",
+    tests: [
+      rs0("grouping", "a 500-document insertMany gives 1 clusterTime group"),
+      WALK,
+      pg("applier", "distinct groups that share a clusterTime both apply"),
+    ],
+  },
+  {
+    id: "capture-apply.large-straddling-transaction",
+    group: "capture-apply",
+    plan: "a > 16 MB straddling transaction",
+    status: "pending",
+    reason:
+      "Each half is covered alone: the T0 straddle on a small transaction (grouping.rs0) and an event over 16 MiB (stream.rs0). A transaction over 16 MB, which the server writes as several applyOps oplog entries, straddling the snapshot point is not built.",
+  },
+  {
+    id: "capture-apply.dump-under-load",
+    group: "capture-apply",
+    plan: "a dump under load",
+    status: "pending",
+    reason:
+      "§14.2-A probe 6 (capture-probes.yml, #3045) measures a mongodump --oplog under write load and its oplog bounds. Seeding the bridge from such a dump and streaming from its first oplog ts to 0 diffs needs the D3 load path, which is outside this workspace.",
+  },
+  {
+    id: "capture-apply.start-at-timestamp-1-1",
+    group: "capture-apply",
+    plan: "a start at Timestamp(1,1)",
+    status: "covered",
+    tests: [
+      rs0("preopen", "an archive start of Timestamp(1,1) is before the oplog: RESEED"),
+      rs0(
+        "fallback",
+        "the §7.3 drill: run from Timestamp(1,1) on the real ports exits 3, marks RESEED_REQUIRED and Route C stale, and opens no stream",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.missing-images",
+    group: "capture-apply",
+    plan: "missing images (delta rebuild)",
+    status: "covered",
+    tests: [
+      rs0("grouping", "an update on a collection without images gives image-missing"),
+      rs0("delta", "each update shape is rebuilt from the raw.docs base to the source's exact bytes"),
+      rs0("delta", "each intermediate image matches the source after the update that produced it"),
+      rs0("delta", "a pipeline that moves a field reads as an in-place set; the source check halts instead of writing the old order"),
+      rs0("delta", "a raw.docs base whose order is not the source's is never carried forward: the next rebuild halts"),
+      rs0("delta", "an update the description cannot reproduce (a padded array set) halts and writes nothing"),
+      pg("applier", "a missing post-image is rebuilt from the raw.docs base: _image_source delta, one image_rebuilds row"),
+      pg("applier", "image-rebuild-mismatch: a rebuild that differs from the source at the group's clusterTime halts and rolls back"),
+    ],
+  },
+  {
+    id: "capture-apply.ddl-events",
+    group: "capture-apply",
+    plan: "DDL events",
+    status: "covered",
+    scope:
+      "Expanded events applied: a real createIndexes and a collection created inside a transaction are recorded once as metadata (the e2e workload), and drop, rename, dropDatabase and invalidate halt without moving the checkpoint.",
+    tests: [pg("applier", "an expanded create is recorded as metadata; a drop halts"), WALK],
+  },
+  {
+    id: "capture-apply.ddl-alerts",
+    group: "capture-apply",
+    plan: "DDL events",
+    status: "pending",
+    reason:
+      "Plan §7.1 also wants an alert on create (then the collMod through ops-run) and an index-drift alert that blocks flips on createIndexes, dropIndexes and modify. The bridge records these events in sync.unmapped_events and the D4 evidence counts them, but neither alert is built.",
+  },
+  {
+    id: "capture-apply.split-events",
+    group: "capture-apply",
+    plan: "split events (the 12 MiB spend job)",
+    status: "covered",
+    tests: [
+      rs0("stream", "an event over 16 MiB arrives as fragments and reassembles byte-exact"),
+      rs0("stream", "the server accepts the exact watch options, with the split stage last"),
+    ],
+  },
+  {
+    id: "capture-apply.update-many-burst",
+    group: "capture-apply",
+    plan: "a 1.4M updateMany burst",
+    status: "pending",
+    reason:
+      "The e2e workload and the soak run small updateMany bursts. A 1.4M-document updateMany (one group of 1.4M events: memory, group size and lag) is not built.",
+  },
+  {
+    id: "capture-apply.global-halt",
+    group: "capture-apply",
+    plan: "a global halt",
+    status: "covered",
+    tests: [
+      killAt("after-halt-mark"),
+      WALK,
+      pg("applier", "a TransformError rolls the whole group back"),
+      pg("applier", "stream_counts add up across groups in each group's transaction; a halted group adds nothing"),
+      e2e(
+        "global-halt",
+        "a global halt: a document the D2 codec refuses in A stops A and B at group k-1, pages and silences the dead-man; after the contract fix clear-halt resumes both exactly",
+      ),
+      e2e("global-halt", "control: without the halt (the fixed contract from the start) the global-halt checks fail"),
+    ],
+  },
+  {
+    id: "capture-apply.reseed-after-w1",
+    group: "capture-apply",
+    plan: "RESEED_REQUIRED after W1 has flipped",
+    status: "pending",
+    reason:
+      "Needs a W1 flip (the flip order of plan §8.1, #3016) and the in-place per-group re-seed through staging tables (§7.3), neither built. The pre-flip RESEED_REQUIRED path is covered: capture-apply.start-at-timestamp-1-1.",
+  },
+
+  // -------------------------------------------------------- reverse mirror
+  {
+    id: "reverse.out-of-order-commits",
+    group: "reverse",
+    plan: "out-of-order commits",
+    status: "covered",
+    tests: [
+      pg("reverse-consumer", "out-of-order commits: a lower xid that commits after a batch is consumed by the next"),
+      pg("reverse-consumer", "no watermark: a row with a lower seq and xid that appears after a batch is still consumed"),
+      pg("reverse-consumer", "LOCK takes no snapshot: a row committed after the lock and before the first SELECT is in the batch"),
+      pg("reverse-consumer", "a row enqueued during the batch's Mongo write survives the delete and is consumed next"),
+    ],
+  },
+  {
+    id: "reverse.two-workers-one-document",
+    group: "reverse",
+    plan: "two workers on one document",
+    status: "covered",
+    tests: [
+      pg("reverse-consumer", "a second consumer during a batch is refused as consumer-busy and writes nothing"),
+      pg("reverse-halt", "consumer B is busy while A halts; after A marks, B's batch rejects consumer-halted without reading the outbox"),
+      pg("reverse-consumer", "three transactions on one document and group are one write; two groups are one combined updateOne"),
+    ],
+  },
+  {
+    id: "reverse.link-moving-between-users",
+    group: "reverse",
+    plan: "a link moving between users",
+    status: "covered",
+    tests: [
+      pg("reverse-consumer", "documents are written in (xid, seq) order: a link moving from A to B writes A first"),
+      rs0("reverse-writer", "an email A releases and B takes in later transactions lands: B's E11000 is retried after A's write"),
+      rs0("reverse-writer", "at batchSize 1 the move lands through growth: limit 1 refuses B, the batch grows to 2 and writes A, then B (V3)"),
+      rs0("reverse-writer", "at maxBatchSize 1 the move stays refused while A has no row in the batch; a batch holding both writes it"),
+      pg("reverse-halt", "a unique value whose holder is outside a full batch grows the batch up to maxBatchSize"),
+    ],
+  },
+  {
+    id: "reverse.null-null-sparse-collision",
+    group: "reverse",
+    plan: "a null-null sparse collision",
+    status: "covered",
+    tests: [
+      rs0("reverse-writer", "two explicit null emails under the same index: E11000, value-free, and the rows stay"),
+      rs0("reverse-writer", "two users clearing email under a sparse unique index are both $unset, with no E11000"),
+      pg("reverse-consumer", "a NULL email not listed in _null_present is $unset; an explicit null is $set null"),
+    ],
+  },
+  {
+    id: "reverse.two-users-clearing-email",
+    group: "reverse",
+    plan: "two users clearing email (→ $unset)",
+    status: "covered",
+    tests: [
+      rs0("reverse-writer", "two users clearing email under a sparse unique index are both $unset, with no E11000"),
+      pg("reverse-consumer", "a NULL email not listed in _null_present is $unset; an explicit null is $set null"),
+    ],
+  },
+  {
+    id: "reverse.echo-race-detector",
+    group: "reverse",
+    plan: "an echo race (V1, V2 before V1's echo → no false stray)",
+    status: "covered",
+    scope:
+      "The write ledger and the stray-write detector on postgres:17 (#3016 V4a, V5a), with the consumer's projected writes recorded write-ahead and synthetic forward events whose post-images the real keyed hasher matches: V1's echo marks only V1 and V2's marks V2, neither event is a stray, and no write is left lost, for updates and for whole-document replaces.",
+    tests: [
+      pg("reverse-echo", "the echo race: V1 then V2 before V1's echo; V1's echo marks only V1, V2's marks V2, nothing is left"),
+      pg("reverse-stray", "an echo is never a stray: the echo race (V1, V2 before V1's echo), an upsert, a delete and a Mongo-owned update"),
+      pg("reverse-stray", "Route B whole-store mode: any write the mirror did not produce is a stray, an identical rewrite included"),
+    ],
+  },
+  {
+    id: "reverse.echo-race",
+    group: "reverse",
+    plan: "an echo race (V1, V2 before V1's echo → no false stray)",
+    status: "pending",
+    reason:
+      "End to end: the consumer's two writes on rs0 with the forward run's OwnedEventSink handing their real change events to the detector. That needs the consumer's write-ahead intents (V4b) and the detector wired into the forward run (V5b, src/main.ts). The enqueue side is covered: a forward-applied write enqueues no echo (pg reverse-enqueue).",
+  },
+  {
+    id: "reverse.stray-script-write-detector",
+    group: "reverse",
+    plan: "a stray script write on a split users document",
+    status: "covered",
+    scope:
+      "The stray-write detector on postgres:17 (#3016 V5a) with a synthetic forward event: a script's update of PG-owned paths on a split document is recorded in sync.stray_writes value-free (an HMAC of the key, the token and the path names) and pages reverse.stray-write exactly once; a field named by a value is stored as $undeclared; Route B flags any write the mirror did not make.",
+    tests: [
+      pg("reverse-stray", "a stray script write on a PG-owned path of a split document is recorded value-free and pages exactly once"),
+      pg("reverse-stray", "Route B whole-store mode: any write the mirror did not produce is a stray, an identical rewrite included"),
+    ],
+  },
+  {
+    id: "reverse.stray-script-write",
+    group: "reverse",
+    plan: "a stray script write on a split users document",
+    status: "pending",
+    reason:
+      "End to end: a script's write to a split users document on rs0 reaching the detector through the forward run's OwnedEventSink, which is the wiring slice (V5b, src/main.ts). The detector's classification, record and page are covered on postgres:17 (reverse-stray.pg); the unit tier covers the classifier table (reverse-stray.test.ts).",
+  },
+  {
+    id: "reverse.fence-db-wide-grant",
+    group: "reverse",
+    plan: "a fence against a db-wide grant",
+    status: "pending",
+    reason:
+      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). Missing: the stray-write detector wired into the forward run (V5a built it, V5b wires it) to show the fence holding against a db-wide grant, and a fence proof in URI mode: a reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
+  },
+  {
+    id: "reverse.cdc-restart-at-t-rb",
+    group: "reverse",
+    plan: "a CDC restart at T_rb",
+    status: "covered",
+    scope:
+      "The rollback planner (#3016 V6c) records T_rb under the checkpoint row lock in the transaction that hands the group back to Mongo; on rs0, groups after T_rb rolled back before COMMIT (the applier halting on a hook, as a SIGKILL leaves them) and a restart from the stored checkpoint apply the post-T_rb write once and never the event at or before T_rb, and Mongo and Postgres end equal. The SIGKILL walk itself around a flip back at T_rb runs on postgres:17.",
+    tests: [
+      rs0(
+        "rollback",
+        "a CDC restart at T_rb: crashes before COMMIT of the first group after T_rb, then restarts from the stored checkpoint, apply only post-T_rb events and lose none",
+      ),
+      pg(
+        "applier-ownership",
+        "kill -9 at every stage of every group around a flip back at T_rb applies nothing at or before T_rb and loses nothing after it",
+      ),
+    ],
+  },
+  {
+    id: "reverse.identity-null-with-money-in-flight",
+    group: "reverse",
+    plan: "a PG-owned identity null set while a Mongo money event on the same user is in flight → presence preserved and exactly one reverse write",
+    status: "pending",
+    reason:
+      "Needs the forward applier and the reverse consumer running together on one partly flipped users document (#3016). Its parts are covered: a NULL not in _null_present is $unset and an explicit null is kept (pg reverse-consumer), a partial write leaves Mongo-owned fields as they were (reverse-writer.rs0), and a forward-applied write enqueues nothing (pg reverse-enqueue).",
+  },
+
+  // -------------------------------------------------------------- fidelity
+  {
+    id: "fidelity.raw-bson-fixtures",
+    group: "fidelity",
+    plan: "raw-BSON fixtures",
+    status: "covered",
+    // The corpus's own completeness check needs no engine, so it is not
+    // coverage: it fails the rs0 tier on its own if the corpus loses a type.
+    tests: [
+      rs0("fidelity", "raw path: every corpus document reaches raw.docs as the bytes written, which are the bytes mongod stores"),
+      rs0("fidelity", "typed path: each corpus entry is exact through _extra_ejson or _extra_bson, or halts with the code the corpus names"),
+      rs0(
+        "fidelity",
+        "delta rebuild: an update of each corpus document without a post-image is rebuilt, verified and stored as the source's bytes",
+      ),
+      rs0("stream", "byte-exact: a document inserted from a Map with keys b, 2, 1 arrives as the stored bytes"),
+    ],
+  },
+  {
+    id: "fidelity.pg-native-timestamps-objectids",
+    group: "fidelity",
+    plan: "PG-native µs timestamps and new ObjectIds → mirror → compare = 0",
+    status: "pending",
+    reason:
+      "Needs the reverse codec on PG-native rows (µs timestamptz, ObjectIds minted in Postgres) and the exact compare (#3017). The forward bind is exact to the microsecond (unit tier, bind.test.ts), and a PG-native INSERT reaches Mongo as an upsert of the owned paths (pg reverse-consumer).",
+  },
+
+  // ------------------------------------------------------------------- ops
+  {
+    id: "ops.sigstop-page",
+    group: "ops",
+    plan: "SIGSTOP → page within 10 min",
+    status: "covered",
+    scope:
+      "The bridge side of the plan §7.5 drill with every time divided by 30, against a loopback HTTPS dead-man and pager stub whose test CA the child trusts (certificates checked): SIGSTOP pages within 20 s (10 min) with no ping while stopped, SIGCONT resumes the pings, and a halt pages value-free and silences the dead-man.",
+    tests: [
+      e2e(
+        "deadman-drill",
+        "the dead-man drill: SIGSTOP pages within the scaled 10 minutes, SIGCONT resumes the pings, a halt pages value-free and stays silent",
+      ),
+      e2e("deadman-drill", "control: a stop that leaves the dead-man beating fails the drill"),
+      e2e("deadman-drill", "the stub's certificate is checked: a child that does not trust its CA never reaches it and reports the failed ping"),
+    ],
+  },
+  {
+    id: "ops.sigstop-page-provider",
+    group: "ops",
+    plan: "SIGSTOP → page within 10 min",
+    status: "pending",
+    reason:
+      "The real-time drill on the chosen dead-man provider, with its period plus grace set to page within 10 minutes and phone escalation, done by the G8 person and recorded as a drill ledger entry (plan G8, §7.5). The provider and the paging route are Railway steps outside this workspace (README, Out of scope). The in-process gate is covered too: the dead-man stays silent behind a backlog over 60 s (lag.rs0).",
+  },
+  {
+    id: "ops.reseed-runbooks",
+    group: "ops",
+    plan: "the re-seed runbooks end to end",
+    status: "pending",
+    reason:
+      "The re-seed (fresh archive, load into a new database or branch, stream, exact verify, Hyperdrive switch; d4-production-runbook.md section 12) is not automated. Its trigger is covered: the §7.3 drill marks RESEED_REQUIRED and opens no stream (fallback.rs0).",
+  },
+  {
+    id: "ops.canary-manifest",
+    group: "ops",
+    plan: "canary manifest matched",
+    status: "pending",
+    reason: "Planting canaries and matching the nightly compare's diff set to the signed manifest are #3017.",
+  },
+
+  // ------------------------------------------------------------ model test
+  {
+    id: "model.seeded-randomized-mix",
+    group: "model",
+    plan: "a seeded randomized mix of transactions, bulk writes and failures",
+    status: "covered",
+    tests: [
+      rs0("soak", "a 40 s kill-and-resume soak: at least 3 kills, every kill restarted, and the mirror equals the source with 0 diffs"),
+      rs0("soak", "the soak's oracle is not vacuous: a tampered raw.docs byte, a dropped raw.docs row and a dropped typed row FAIL"),
+    ],
+  },
+];

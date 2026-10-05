@@ -17,7 +17,7 @@ import { SpringPressable } from "@mobile/components/SpringPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
-import { Heart } from "@mobile/theme/icons";
+import { ChevronLeft, Heart } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
@@ -36,18 +36,19 @@ const CIRCLE = 40;
  * hero shows, then the card surface fades in and the brand's small logo tile
  * plus its name rise as the sheet's own name slides beneath it (GoFood's
  * collapsed restaurant bar). All of it runs on the UI thread from the
- * page's scroll offset. #1090 (founder): no back control — the dock and the OS
- * gesture are the exits. The only control is the favourite heart, shown to
- * signed-in members only (#432).
+ * page's scroll offset. Owner, 2026-10-03: a back button sits top-left (this
+ * supersedes #1090, which left the dock and the OS gesture as the only exits);
+ * the favourite heart sits top-right, for signed-in members only (#432).
  *
  * The title repeats the sheet's name, so it stays out of the accessibility tree.
- * The heart keeps its 40dp circle. Reduce Motion: the bar snaps between its
+ * The back button and the heart keep their 40dp circles. Reduce Motion: the bar snaps between its
  * two states.
  */
 export function ShopV2CollapsingHeader({
   brand,
   logoText,
   logoUri,
+  onBack,
   showFavorite,
   shopId,
   reducedMotion,
@@ -58,6 +59,8 @@ export function ShopV2CollapsingHeader({
   readonly brand: string;
   readonly logoText: string;
   readonly logoUri: string | undefined;
+  /** Back to the previous page; Home when there is no history. */
+  readonly onBack: () => void;
   readonly showFavorite: boolean;
   readonly shopId: string;
   readonly reducedMotion: boolean;
@@ -116,8 +119,9 @@ export function ShopV2CollapsingHeader({
         ]}
       />
       <View style={styles.row}>
-        {/* Balances the heart so the title stays centred. */}
-        <View style={styles.side} />
+        <View style={styles.side}>
+          <BackButton circleStyle={circleStyle} onBack={onBack} />
+        </View>
         <Animated.View
           accessibilityElementsHidden
           aria-hidden
@@ -161,6 +165,39 @@ export function ShopV2CollapsingHeader({
         </View>
       </View>
     </View>
+  );
+}
+
+/** Owner, 2026-10-03: back to the previous page, on the same circle as the heart. */
+function BackButton({
+  circleStyle,
+  onBack,
+}: {
+  readonly circleStyle: ReturnType<typeof useAnimatedStyle>;
+  readonly onBack: () => void;
+}) {
+  const { colors } = useTheme();
+  const surfaces = v2Surfaces(colors);
+  const tc = useCopy();
+
+  return (
+    <SpringPressable
+      accessibilityLabel={tc("Back")}
+      accessibilityRole="button"
+      hitSlop={TAP_TARGET_HIT_SLOP}
+      onPress={onBack}
+      contentStyle={styles.circle}
+      testID="shop-detail-v2-back"
+    >
+      <Animated.View
+        style={[
+          styles.circleFill,
+          { backgroundColor: colors.card, borderColor: surfaces.borderSubtle },
+          circleStyle,
+        ]}
+      />
+      <ChevronLeft color={surfaces.inkStrong} size={22} />
+    </SpringPressable>
   );
 }
 

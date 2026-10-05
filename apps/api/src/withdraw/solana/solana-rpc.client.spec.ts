@@ -1,0 +1,340 @@
+import {
+  createSolanaRpcClient,
+  SOLANA_RPC_TIMEOUT_MS,
+  SolanaRpcError,
+} from './solana-rpc.client';
+
+const URL_WITH_KEY = 'https://rpc.example.invalid/v1/key-abc123?api-key=zzz';
+const GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
+const LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111';
+const PROGRAM = 'HWNF2cvXybfAjLbw2pydi7sNFmTfYBjpEWNtY3BJfCje';
+
+type FetchArgs = [string, RequestInit];
+
+/** A fetch stand-in that answers each JSON-RPC call with `reply(body)`. */
+function fakeFetch(reply: (body: { id: number; method: string }) => unknown) {
+  const calls: FetchArgs[] = [];
+  const fetch = jest.fn(async (url: string, init: RequestInit) => {
+    calls.push([url, init]);
+    const body = JSON.parse(String(init.body)) as {
+      id: number;
+      method: string;
+    };
+    const payload = reply(body);
+    return new Response(
+      typeof payload === 'string' ? payload : JSON.stringify(payload),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  });
+  return { fetch: fetch as unknown as typeof globalThis.fetch, calls };
+}
+
+const ok = (result: unknown) => (body: { id: number }) => ({
+  jsonrpc: '2.0',
+  id: body.id,
+  result,
+});
+
+async function rpcError(promise: Promise<unknown>): Promise<SolanaRpcError> {
+  const error = await promise.then(
+    () => {
+      throw new Error('expected a rejection');
+    },
+    (err: unknown) => err,
+  );
+  expect(error).toBeInstanceOf(SolanaRpcError);
+  // No error the client raises may carry the URL or its key.
+  expect(String((error as Error).message)).not.toMatch(
+    /rpc\.example|key-abc123|zzz/,
+  );
+  expect((error as Error & { cause?: unknown }).cause).toBeUndefined();
+  return error as SolanaRpcError;
+}
+
+describe('createSolanaRpcClient', () => {
+  it('times out after 5 s by default', () => {
+    expect(SOLANA_RPC_TIMEOUT_MS).toBe(5000);
+  });
+
+  it('POSTs one JSON-RPC 2.0 request with an abort signal and parses getGenesisHash', async () => {
+    const { fetch, calls } = fakeFetch(ok(GENESIS));
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, { fetch });
+
+    await expect(rpc.getGenesisHash()).resolves.toBe(GENESIS);
+
+    expect(calls).toHaveLength(1);
+    const [url, init] = calls[0];
+    expect(url).toBe(URL_WITH_KEY);
+    expect(init.method).toBe('POST');
+    expect(init.redirect).toBe('error');
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(JSON.parse(String(init.body))).toEqual({
+      jsonrpc: '2.0',
+      id: expect.any(Number),
+      method: 'getGenesisHash',
+      params: [],
+    });
+  });
+
+  it('aborts a hung request at the timeout, once, with no retry and no URL in the error', async () => {
+    const fetch = jest.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal!.addEventListener('abort', () =>
+            reject(init.signal!.reason),
+          );
+        }),
+    );
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, {
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      timeoutMs: 10,
+    });
+
+    const error = await rpcError(rpc.getGenesisHash());
+    expect(error.kind).toBe('timeout');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies a timeout while reading the body as a timeout, not a malformed reply', async () => {
+    const fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw Object.assign(new Error('The operation was aborted'), {
+          name: 'TimeoutError',
+        });
+      },
+    }));
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, {
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+
+    expect((await rpcError(rpc.getGenesisHash())).kind).toBe('timeout');
+  });
+
+  it('maps a transport failure that echoes the URL to a URL-free error', async () => {
+    const fetch = jest.fn(async () => {
+      throw new TypeError(`fetch failed: connect ECONNREFUSED ${URL_WITH_KEY}`);
+    });
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, {
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+
+    expect((await rpcError(rpc.getGenesisHash())).kind).toBe('transport');
+  });
+
+  it('maps a non-2xx reply to an http error carrying only the status', async () => {
+    const fetch = jest.fn(
+      async () => new Response(`denied for ${URL_WITH_KEY}`, { status: 429 }),
+    );
+    const rpc = createSolanaRpcClient(URL_WITH_KEY, {
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+
+    const error = await rpcError(rpc.getGenesisHash());
+    expect(error.kind).toBe('http');
+    expect(error.message).toContain('429');
+  });
+
+  it('maps a JSON-RPC error to its numeric code, never the provider text', async () => {
+    const { fetch } = fakeFetch((body) => ({
+      jsonrpc: '2.0',
+      id: body.id,
+      error: { code: -32005, message: `node behind; see ${URL_WITH_KEY}` },
+    }));
+    const error = await rpcError(
+      createSolanaRpcClient(URL_WITH_KEY, { fetch }).getGenesisHash(),
+    );
+    expect(error.kind).toBe('rpc');
+    expect(error.message).toContain('-32005');
+  });
+
+  it.each([
+    ['not JSON', () => '<html>gateway</html>'],
+    ['a JSON array', () => []],
+    [
+      'the wrong jsonrpc version',
+      (b: { id: number }) => ({ jsonrpc: '1.0', id: b.id, result: GENESIS }),
+    ],
+    [
+      'another request id',
+      (b: { id: number }) => ({
+        jsonrpc: '2.0',
+        id: b.id + 1,
+        result: GENESIS,
+      }),
+    ],
+    ['no result', (b: { id: number }) => ({ jsonrpc: '2.0', id: b.id })],
+    ['a non-base58 genesis', ok('not-a-hash!')],
+    ['a lower-cased genesis', ok(GENESIS.toLowerCase())],
+    ['a numeric genesis', ok(12345)],
+  ])('treats %s as malformed', async (_label, reply) => {
+    const { fetch } = fakeFetch(reply as (b: { id: number }) => unknown);
+    const error = await rpcError(
+      createSolanaRpcClient(URL_WITH_KEY, { fetch }).getGenesisHash(),
+    );
+    expect(error.kind).toBe('malformed');
+  });
+
+  describe('getParsedAccountInfo', () => {
+    it('asks for jsonParsed at finalized and returns null for a missing account', async () => {
+      const { fetch, calls } = fakeFetch(
+        ok({ context: { slot: 1 }, value: null }),
+      );
+      const rpc = createSolanaRpcClient(URL_WITH_KEY, { fetch });
+
+      await expect(rpc.getParsedAccountInfo(PROGRAM)).resolves.toBeNull();
+      expect(JSON.parse(String(calls[0][1].body)).params).toEqual([
+        PROGRAM,
+        { encoding: 'jsonParsed', commitment: 'finalized' },
+      ]);
+    });
+
+    it('normalizes a parsed account and an unparsed one', async () => {
+      const parsed = {
+        program: 'bpf-upgradeable-loader',
+        parsed: { type: 'program', info: { programData: GENESIS } },
+        space: 36,
+      };
+      const { fetch } = fakeFetch(
+        ok({
+          context: { slot: 1 },
+          value: { executable: true, owner: LOADER, lamports: 1, data: parsed },
+        }),
+      );
+      await expect(
+        createSolanaRpcClient(URL_WITH_KEY, { fetch }).getParsedAccountInfo(
+          PROGRAM,
+        ),
+      ).resolves.toEqual({
+        executable: true,
+        owner: LOADER,
+        parsed: {
+          program: 'bpf-upgradeable-loader',
+          type: 'program',
+          info: { programData: GENESIS },
+        },
+      });
+
+      const raw = fakeFetch(
+        ok({
+          context: { slot: 1 },
+          value: {
+            executable: false,
+            owner: LOADER,
+            lamports: 1,
+            data: ['AAAA', 'base64'],
+          },
+        }),
+      );
+      await expect(
+        createSolanaRpcClient(URL_WITH_KEY, {
+          fetch: raw.fetch,
+        }).getParsedAccountInfo(PROGRAM),
+      ).resolves.toEqual({ executable: false, owner: LOADER, parsed: null });
+    });
+
+    it.each([
+      ['no value key', { context: { slot: 1 } }],
+      ['a string value', { context: {}, value: 'x' }],
+      [
+        'executable not boolean',
+        {
+          context: {},
+          value: { executable: 'true', owner: LOADER, data: ['', 'base64'] },
+        },
+      ],
+      [
+        'a lower-cased owner',
+        {
+          context: {},
+          value: {
+            executable: true,
+            owner: LOADER.toLowerCase(),
+            data: ['', 'base64'],
+          },
+        },
+      ],
+      [
+        'data neither array nor object',
+        { context: {}, value: { executable: true, owner: LOADER, data: 7 } },
+      ],
+      [
+        'parsed info not an object',
+        {
+          context: {},
+          value: {
+            executable: true,
+            owner: LOADER,
+            data: { program: 'p', parsed: { type: 'program', info: 'x' } },
+          },
+        },
+      ],
+    ])('treats %s as malformed', async (_label, result) => {
+      const { fetch } = fakeFetch(ok(result));
+      const error = await rpcError(
+        createSolanaRpcClient(URL_WITH_KEY, { fetch }).getParsedAccountInfo(
+          PROGRAM,
+        ),
+      );
+      expect(error.kind).toBe('malformed');
+    });
+  });
+
+  describe('getProgramAccounts', () => {
+    const filters = [
+      { dataSize: 324 },
+      { memcmp: { offset: 172, bytes: GENESIS } },
+    ];
+
+    it('sends base64 + finalized + the filters and decodes each account', async () => {
+      const { fetch, calls } = fakeFetch(
+        ok([
+          {
+            pubkey: PROGRAM,
+            account: {
+              data: [Buffer.from([1, 2, 3]).toString('base64'), 'base64'],
+              executable: false,
+              owner: PROGRAM,
+              lamports: 1,
+            },
+          },
+        ]),
+      );
+      const accounts = await createSolanaRpcClient(URL_WITH_KEY, {
+        fetch,
+      }).getProgramAccounts(PROGRAM, filters);
+
+      expect(accounts).toEqual([
+        { pubkey: PROGRAM, data: Uint8Array.of(1, 2, 3) },
+      ]);
+      expect(JSON.parse(String(calls[0][1].body)).params).toEqual([
+        PROGRAM,
+        { encoding: 'base64', commitment: 'finalized', filters },
+      ]);
+    });
+
+    it.each([
+      ['an object instead of a list', { value: [] }],
+      ['a bad pubkey', [{ pubkey: 'O0', account: { data: ['', 'base64'] } }]],
+      [
+        'a non-base64 encoding tag',
+        [{ pubkey: PROGRAM, account: { data: ['AAAA', 'base58'] } }],
+      ],
+      [
+        'invalid base64',
+        [{ pubkey: PROGRAM, account: { data: ['@@@@', 'base64'] } }],
+      ],
+      ['no account', [{ pubkey: PROGRAM }]],
+    ])('treats %s as malformed', async (_label, result) => {
+      const { fetch } = fakeFetch(ok(result));
+      const error = await rpcError(
+        createSolanaRpcClient(URL_WITH_KEY, { fetch }).getProgramAccounts(
+          PROGRAM,
+          filters,
+        ),
+      );
+      expect(error.kind).toBe('malformed');
+    });
+  });
+});

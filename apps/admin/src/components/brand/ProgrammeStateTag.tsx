@@ -10,6 +10,7 @@ const COLOR: Record<ProgrammeState, "success" | "light" | "error" | "warning"> =
     hidden_by_partner: "error",
     pending_review: "warning",
     rejected: "error",
+    cashback_not_allowed: "error",
   };
 
 export default function ProgrammeStateTag({

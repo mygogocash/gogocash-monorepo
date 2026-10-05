@@ -861,6 +861,17 @@ describe('AdminNotificationService role visibility', () => {
     }
   });
 
+  /** #3113: the Accountant approves withdrawals, so the queue is theirs. */
+  it('shows the Accountant the withdrawal queue', async () => {
+    const { service } = await buildHarness({ withdrawals: [withdrawal()] });
+
+    const res = await service.list({ filter: 'all' }, 'acct-1', HQ_ACCESS, {
+      role: 'accountant' as never,
+    });
+
+    expect(res.items.map((i) => i.kind)).toContain('withdrawal_pending');
+  });
+
   /**
    * The boundary that now carries the weight. Opening withdrawals to the Admin
    * tier moved the line down one step, not off the map: editors and viewers

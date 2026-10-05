@@ -27,6 +27,7 @@ import {
   mongoTargetFingerprint,
 } from '../src/affiliate/merchant-domain-authority-backfill';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function flagValue(argv: string[], name: string): string | undefined {
   const index = argv.indexOf(name);
@@ -55,7 +56,10 @@ async function main() {
     );
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('merchant-domain-authority-backfill'),
+  );
   try {
     const model =
       mongoose.models[Offer.name] ?? mongoose.model(Offer.name, OfferSchema);

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { AdminMcpClient } from "./client.js";
 import { listRegisteredToolNames, runAdminMcpTool } from "./tools.js";
 import {
+  advertisedApproveOfferSchema,
   advertisedIdSchema,
   advertisedListOffersSchema,
   advertisedRejectOfferSchema,
@@ -206,6 +207,102 @@ describe("runAdminMcpTool", () => {
     ) as { data: Array<Record<string, unknown>> };
     assert.equal(conversionPayload.data[0]?.email, undefined);
     assert.equal(conversionPayload.data[0]?.user_id, "u1");
+  });
+
+  // #3112: the API refuses (409) to approve an offer whose "Partner allows
+  // cashback" is unanswered unless the answer rides with the approval.
+  it("forwards the Partner allows cashback answer with the approval", async () => {
+    const calls: Array<{ path: string; method?: string; body?: unknown }> = [];
+    const ctx = {
+      client: client(async (path, init) => {
+        calls.push({ path, method: init?.method, body: init?.body });
+        return { ok: true };
+      }),
+      writesEnabled: true,
+    };
+
+    for (const answer of [true, false]) {
+      const result = await runAdminMcpTool("approve_offer", ctx, {
+        id: "507f1f77bcf86cd799439011",
+        cashback_allowed: answer,
+        confirm: true,
+      });
+      assert.equal(result.isError, undefined);
+    }
+    const omitted = await runAdminMcpTool("approve_offer", ctx, {
+      id: "507f1f77bcf86cd799439011",
+      confirm: true,
+    });
+    assert.equal(omitted.isError, undefined);
+
+    assert.deepEqual(calls, [
+      {
+        path: "/admin/offer/507f1f77bcf86cd799439011/approve",
+        method: "POST",
+        body: JSON.stringify({ cashback_allowed: true }),
+      },
+      {
+        path: "/admin/offer/507f1f77bcf86cd799439011/approve",
+        method: "POST",
+        body: JSON.stringify({ cashback_allowed: false }),
+      },
+      {
+        path: "/admin/offer/507f1f77bcf86cd799439011/approve",
+        method: "POST",
+        body: "{}",
+      },
+    ]);
+  });
+
+  it("refuses a Partner allows cashback answer that is not a boolean before calling the API", async () => {
+    let called = false;
+    const result = await runAdminMcpTool(
+      "approve_offer",
+      {
+        client: client(async () => {
+          called = true;
+          return {};
+        }),
+        writesEnabled: true,
+      },
+      { id: "o1", cashback_allowed: "yes", confirm: true },
+    );
+    assert.equal(result.isError, true);
+    assert.equal(called, false);
+  });
+
+  it("advertises the optional Partner allows cashback answer on approve_offer", () => {
+    const parsed = advertisedApproveOfferSchema.safeParse({
+      id: "o1",
+      cashback_allowed: false,
+      confirm: true,
+    });
+    assert.equal(parsed.success, true);
+    assert.equal(
+      (parsed as { data?: { cashback_allowed?: unknown } }).data
+        ?.cashback_allowed,
+      false,
+    );
+    assert.equal(
+      advertisedApproveOfferSchema.safeParse({
+        id: "o1",
+        cashback_allowed: "true",
+        confirm: true,
+      }).success,
+      false,
+    );
+    assert.equal(
+      advertisedApproveOfferSchema.safeParse({ id: "o1", confirm: true })
+        .success,
+      true,
+    );
+    const httpSchema = TOOL_INPUT_SCHEMAS.approve_offer as {
+      properties: Record<string, { type?: string }>;
+      required: string[];
+    };
+    assert.equal(httpSchema.properties.cashback_allowed?.type, "boolean");
+    assert.equal(httpSchema.required.includes("cashback_allowed"), false);
+    assert.match(TOOL_DESCRIPTIONS.approve_offer ?? "", /cashback_allowed/);
   });
 
   it("saves top brands as the API brands list, not offer_ids", async () => {

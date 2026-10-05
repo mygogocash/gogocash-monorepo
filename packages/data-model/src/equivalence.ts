@@ -16,7 +16,7 @@ import {
   validateDocument,
   walkDocument,
   type BsonElement,
-} from "./bson-walk";
+} from "./bson-walk.ts";
 
 export const RELATION_V1 = "v1" as const;
 

@@ -10,6 +10,8 @@
  */
 import { MongoClient, ObjectId } from 'mongodb';
 
+import { resolveLinkedMyCashbackIds } from '../src/user/mycashback-link.ts';
+
 const USER_ID = (process.env.USER_ID || '695603b1e1e210338c1d2bd8').trim();
 const EMAIL = (process.env.EMAIL || 'benzakoong@gmail.com')
   .trim()
@@ -202,10 +204,10 @@ async function auditUser(db, oid) {
       .toArray(),
   ]);
 
-  // MyCashback: by linked ids, then by phone/email contact on user doc
-  const linkedIds = Array.isArray(user?.mycashback_linked_ids)
-    ? user.mycashback_linked_ids
-    : [];
+  // MyCashback: by linked ids, then by phone/email contact on user doc. The
+  // linked ids are read through the money-path resolver (#3180), so a string
+  // element still finds its account and one account counts once.
+  const linkedIds = resolveLinkedMyCashbackIds(user);
   let mcbByLink = [];
   if (linkedIds.length > 0) {
     mcbByLink = await mycashbacks
@@ -366,9 +368,9 @@ async function sampleOtherUsers(db) {
         },
       },
     );
-    const linkedCount = Array.isArray(user?.mycashback_linked_ids)
-      ? user.mycashback_linked_ids.length
-      : 0;
+    // The accounts settlement would see (#3180): a raw array length counts one
+    // account once per representation and counts elements the resolver drops.
+    const linkedCount = resolveLinkedMyCashbackIds(user).length;
     let mcbContactThb = 0;
     const contactOr = [];
     if (user?.email)
@@ -418,7 +420,10 @@ async function main() {
     process.exit(1);
   }
 
-  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 20_000 });
+  const client = new MongoClient(uri, {
+    serverSelectionTimeoutMS: 20_000,
+    appName: 'gogocash-script-audit-user-cashback-963',
+  });
   await client.connect();
   try {
     const dbName = (() => {

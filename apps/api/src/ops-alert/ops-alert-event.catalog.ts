@@ -29,6 +29,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.conversion.untagged_orders',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -40,6 +41,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.gogopass.refund_abuse_review',
   'ops.rewards.daily_checkin_coupon_budget',
   'ops.daily.report',
+  'ops.solana.flow_stale',
+  'ops.solana.rail_halted',
+  'ops.solana.allowlist_changed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -115,6 +119,11 @@ export interface OpsAlertVars {
   /** The configured limit a count went past, e.g. the D8 coupons-per-day alert. */
   readonly threshold?: string;
   /**
+   * #3130 — the Bangkok ISO week a weekly count covers, pre-formatted, e.g.
+   * `28-09-2026 to 04-10-2026`.
+   */
+  readonly week?: string;
+  /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
    */
@@ -131,6 +140,17 @@ export interface OpsAlertVars {
   readonly refreshNotRun?: string;
   /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
   readonly failedTaps?: string;
+  /**
+   * A closed-vocabulary cause code, e.g. the Solana halt-latch `reason`
+   * (contract v0 §7.8). A code, never evidence or a free-text error.
+   */
+  readonly reason?: string;
+  /** Solana allowlist change (#3123): `added` or `removed`. A code only. */
+  readonly allowlistChange?: string;
+  /** Solana cluster key (contract v0 §2.1): `devnet` or `mainnet`. */
+  readonly cluster?: string;
+  /** MASKED admin reference, e.g. the last 6 hex of the admin id. */
+  readonly actorRef?: string;
 }
 
 /** #2878: printed in place of a count whose section could not be read. */
@@ -324,6 +344,161 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
 function staleLinks(vars: OpsAlertVars): number {
   return countOf(vars.refreshFailed) + countOf(vars.refreshNotRun);
 }
+
+/** Contract v0 §2.1 cluster keys, in the reader's words. */
+const SOLANA_CLUSTER_WORDS: Readonly<Record<string, string>> = {
+  devnet: 'Solana devnet (test USDC)',
+  mainnet: 'Solana mainnet (real USDC)',
+};
+
+function solanaClusterWords(vars: OpsAlertVars): string | undefined {
+  const key = vars.cluster?.trim() ?? '';
+  return Object.prototype.hasOwnProperty.call(SOLANA_CLUSTER_WORDS, key)
+    ? SOLANA_CLUSTER_WORDS[key]
+    : undefined;
+}
+
+function allowlistChange(vars: OpsAlertVars): 'added' | 'removed' | undefined {
+  const change = vars.allowlistChange?.trim();
+  return change === 'added' || change === 'removed' ? change : undefined;
+}
+
+/**
+ * #3123, contract v0 §7.3: every change to the USDC (Solana) withdrawal
+ * allowlist, raised after the change and its audit row committed. Who may
+ * withdraw is a money decision, so each change gets a second pair of eyes.
+ *
+ * Masked member and admin references only: never the wallet address and never
+ * the admin's free-text reason, which stays in the admin activity log.
+ */
+const solanaAllowlistChanged: OpsAlertEventDefinition = {
+  key: 'ops.solana.allowlist_changed',
+  label: 'USDC withdrawal allowlist changed (ops)',
+  tag: 'Withdrawals',
+  subject: (vars) => {
+    switch (allowlistChange(vars)) {
+      case 'added':
+        return 'Operation update — a member was added to USDC withdrawals.';
+      case 'removed':
+        return 'Operation update — a member was removed from USDC withdrawals.';
+      default:
+        return 'Operation update — the USDC withdrawal allowlist changed.';
+    }
+  },
+  lines: (vars) => {
+    switch (allowlistChange(vars)) {
+      case 'added':
+        return [
+          'A super admin let one more member withdraw cashback as USDC. Nothing is sent until that member asks for a withdrawal and signs it with their wallet.',
+        ];
+      case 'removed':
+        return [
+          'A super admin took one member off USDC withdrawals, together with the wallet that member had linked. Their next USDC withdrawal is refused.',
+        ];
+      default:
+        return ['A super admin changed who can withdraw cashback as USDC.'];
+    }
+  },
+  rows: (vars) => [
+    ...optionalRow(
+      'Change',
+      allowlistChange(vars) === 'added'
+        ? 'Added'
+        : allowlistChange(vars) === 'removed'
+          ? 'Removed'
+          : undefined,
+    ),
+    ...optionalRow('Network', solanaClusterWords(vars)),
+    ...optionalRow('Member ref', vars.userRef),
+    ...optionalRow('Changed by (admin ref)', vars.actorRef),
+    ...optionalRow('Changed at', bangkokDateTime(vars.occurredAt)),
+  ],
+  closingLines: () => [
+    'If you did not expect this change, check the admin activity log for the reason the admin gave, and remove the member again if it is wrong.',
+  ],
+};
+
+/**
+ * Contract v0 §9.6: the three scheduled parts of USDC (Solana) withdrawals, in
+ * the reader's words, keyed by the flow key the watchdog passes as
+ * `reference`. `effect` is what members feel while that part is not working.
+ */
+const SOLANA_FLOW_WORDS: Readonly<
+  Record<string, { readonly name: string; readonly effect: string }>
+> = {
+  solana_sender: {
+    name: 'sending payouts',
+    effect:
+      'Members cannot start a new USDC withdrawal, and requests already made wait in line.',
+  },
+  solana_reconciler: {
+    name: 'confirming payouts',
+    effect:
+      'Payouts already sent can stay pending for members, and one that did not go through is not tried again until it works.',
+  },
+  solana_watcher: {
+    name: 'watching the payout wallet',
+    // D-W6: the sender holds while the watcher is stale.
+    effect:
+      'Nothing is sent while nobody watches the payout wallet, so USDC payouts pause by themselves.',
+  },
+};
+
+function solanaFlowWords(vars: OpsAlertVars) {
+  const key = vars.reference?.trim() ?? '';
+  return Object.prototype.hasOwnProperty.call(SOLANA_FLOW_WORDS, key)
+    ? SOLANA_FLOW_WORDS[key]
+    : undefined;
+}
+
+/**
+ * Contract v0 §9.6. Raised by the scheduler watchdog's tick, on the services
+ * that do not run the loops, when a Solana loop has not succeeded within its
+ * limit (sending 60 s, confirming 60 s, watching the wallet 300 s). One alert
+ * per part, at most once a UTC day while the same stall lasts.
+ *
+ * A part switched off on purpose reads the same way by design (§9.6), so the
+ * copy says so rather than sounding an emergency nobody can act on. No wallet
+ * address, no signature and no internal key (§9.3).
+ */
+const solanaFlowStale: OpsAlertEventDefinition = {
+  key: 'ops.solana.flow_stale',
+  label: 'USDC withdrawal job not working (ops)',
+  tag: 'Withdrawals',
+  subject: (vars) => {
+    const flow = solanaFlowWords(vars);
+    return flow
+      ? `Operation update — USDC withdrawals: ${flow.name} is not working.`
+      : 'Operation update — part of USDC withdrawals is not working.';
+  },
+  lines: (vars) => [
+    solanaFlowWords(vars)?.effect ??
+      'Part of the USDC withdrawal system has not done its work on time.',
+    // The reader's first question. Both halves are guarantees of the design:
+    // a payout stays reserved until the chain proves it landed or never can,
+    // and the program records each payout once, so it cannot pay it twice.
+    "Member money is safe. — A payout that has not gone out stays reserved in the member's balance, and the same payout can never be paid twice.",
+    'If someone switched USDC withdrawals off on purpose, this is expected, and this email comes once a day until they are back on.',
+  ],
+  rows: (vars) => {
+    const flow = solanaFlowWords(vars);
+    const name = flow
+      ? `${flow.name.charAt(0).toUpperCase()}${flow.name.slice(1)}`
+      : undefined;
+    return [
+      ...optionalRow('Not working', name),
+      ...optionalRow(
+        'Last worked',
+        bangkokDateTime(vars.occurredAt) ||
+          (flow ? 'No successful run on record' : undefined),
+      ),
+      ...optionalRow('Found at', bangkokDateTime(vars.occurredAtFailure)),
+    ];
+  },
+  closingLines: () => [
+    'Nothing in the admin panel restarts it. Send this email to a developer.',
+  ],
+};
 
 /**
  * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
@@ -741,6 +916,49 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
   },
   /**
+   * #3130 slice C. Raised by `UntaggedOrdersWeeklyService` when a shop has at
+   * least `UNTAGGED_ORDER_WEEKLY_THRESHOLD` (default 5) orders with no member
+   * tag in one Bangkok ISO week. At most one email per shop per week, each
+   * naming that one shop (occurrence `untagged-orders:<week>:<source>:<offer>`).
+   *
+   * Counts and shop names only: no order number, no member, no tag value. The
+   * member's own recovery path is the missing-order claim, matched by order
+   * number (#3108), so nothing here needs to identify an order.
+   */
+  'ops.conversion.untagged_orders': {
+    key: 'ops.conversion.untagged_orders',
+    label: 'Orders with no member tag over the weekly level (ops)',
+    tag: 'Conversions',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const threshold = vars.threshold?.trim();
+      return count && threshold
+        ? `${count} shop(s) had ${threshold} or more orders with no member tag in one week`
+        : 'Shops reached the weekly alert level for orders with no member tag';
+    },
+    lines: () => [
+      'These orders reached the shop without a member tag, so the shop pays GoGoCash and no member gets the cashback.',
+      'A sudden rise usually means a shopping link is going out without the tag.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Week (Bangkok)', vars.week),
+      ...optionalRow(
+        'Alert level',
+        vars.threshold?.trim()
+          ? `${vars.threshold.trim()} untagged orders per shop per week`
+          : undefined,
+      ),
+    ],
+    tableHeader: ['Partner', 'Shop', 'Untagged orders', 'Week before'],
+    closingLines: () => [
+      'Check that every shopping link for these shops carries the member tag. A member who bought through one can still get their cashback with a missing-order claim.',
+    ],
+    cta: () => ({
+      label: 'Open untagged orders',
+      href: adminUrl('/conversion/untagged'),
+    }),
+  },
+  /**
    * The dead man's switch for the scheduler.
    *
    * `heartbeat_stale` below is the alarm, and it has an unavoidable hole: most
@@ -992,6 +1210,42 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     }),
   },
   'ops.daily.report': dailyOpsReport,
+  'ops.solana.flow_stale': solanaFlowStale,
+  /**
+   * Solana payout rail halt latch (contract v0 §7.8, #2985). Raised once per
+   * newly recorded cause by `SolanaHaltLatchService`, whether or not the latch
+   * was already set. CRITICAL is wording in the subject: the catalog has no
+   * severity field.
+   *
+   * The cause code, the setter and the time only. The latch evidence (ids,
+   * slots, onchain values) stays in `solana_rail_state`, and nothing here can
+   * carry a key or the RPC URL, which may embed the provider's API key.
+   */
+  'ops.solana.rail_halted': {
+    key: 'ops.solana.rail_halted',
+    label: 'Solana payout rail halted (ops)',
+    tag: 'Solana',
+    subject: (vars) => {
+      const reason = vars.reason?.trim();
+      return reason
+        ? `CRITICAL — Solana payouts are halted (${reason})`
+        : 'CRITICAL — Solana payouts are halted';
+    },
+    lines: () => [
+      'The Solana USDC payout rail found something it cannot explain and stopped itself. No Solana payout is sent until an admin resumes it.',
+      'Bank transfers and other withdrawals are not affected, and the rail keeps recording what happens onchain.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Cause', vars.reason),
+      ...optionalRow('Raised by', vars.machine),
+      ...optionalRow('Halted at', bangkokDateTime(vars.occurredAt)),
+    ],
+    // No CTA: the audited resume screen does not exist yet (#2991).
+    closingLines: () => [
+      'Follow the guardian runbook: if anything onchain looks wrong, pause the vault with the guardian key first. Then send this email to a developer. Resume only once the cause is understood; a condition that still holds halts the rail again.',
+    ],
+  },
+  'ops.solana.allowlist_changed': solanaAllowlistChanged,
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

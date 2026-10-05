@@ -1,4 +1,8 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -16,6 +20,7 @@ import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
+import { markMoneyApprover } from './money-approval';
 
 /**
  * AdminController is a thin delegation layer over three injected services. The
@@ -436,11 +441,28 @@ describe('AdminController', () => {
         expect.arrayContaining([
           'catalog:manage',
           'payments:refund',
-          'withdraw:approve',
           'partner:credentials',
           'legal:publish',
         ]),
       );
+      // #3113 (founder decision 2026-10-03): approval moved to the Accountant.
+      expect(superAdmin?.permissions).not.toContain('withdraw:approve');
+    });
+
+    it('getRoles > lists the built-in Accountant, the only built-in holding withdraw:approve', async () => {
+      const result = await controller.getRoles();
+      const accountant = result.data.find((role) => role.id === 'accountant');
+
+      expect(accountant).toMatchObject({ label: 'Accountant', system: true });
+      expect(accountant?.permissions).toEqual(
+        expect.arrayContaining(['withdraw:approve', 'withdraw:view']),
+      );
+      expect(
+        result.data
+          .filter((role) => role.system)
+          .filter((role) => role.permissions.includes('withdraw:approve'))
+          .map((role) => role.id),
+      ).toEqual(['accountant']);
     });
 
     it('getRoles > given built-in roles > then partner and legal view are present', async () => {
@@ -851,6 +873,28 @@ describe('AdminController', () => {
       expect(arg.max_cap).toBeUndefined();
     });
 
+    // #3112: the brand page sends the "Partner allows cashback" answer as a
+    // multipart string; anything but a clear yes/no leaves it unchanged.
+    it.each([
+      ['true', true],
+      ['false', false],
+      [undefined, undefined],
+      ['', undefined],
+      ['maybe', undefined],
+    ])(
+      'updateOffer > given cashback_allowed=%p > then it forwards %p',
+      async (raw, forwarded) => {
+        await controller.updateOffer(
+          'offer-1',
+          { cashback_allowed: raw } as never,
+          {},
+        );
+
+        const arg = adminService.updateOffer.mock.calls[0][1];
+        expect(arg.cashback_allowed).toBe(forwarded);
+      },
+    );
+
     it('updateOffer > given missing money fields > then they stay undefined (no accidental overwrite)', async () => {
       await controller.updateOffer('offer-1', {} as never, {});
 
@@ -1200,6 +1244,7 @@ describe('AdminController', () => {
         'offer-5',
         'admin-77',
         { scope: { kind: 'hq' }, countrySet: 'all' },
+        { cashbackAllowed: undefined },
       );
     });
 
@@ -1211,6 +1256,25 @@ describe('AdminController', () => {
         'offer-5',
         'unknown',
         { scope: { kind: 'hq' }, countrySet: 'all' },
+        { cashbackAllowed: undefined },
+      );
+    });
+
+    // #3112: the review page sends the "Partner allows cashback" answer with
+    // the approval, so the two are saved together.
+    it('approveOffer > given a cashback answer in the body > then it is passed to the service', async () => {
+      const req = { user: { sub: 'admin-77' } } as unknown as Request;
+      await controller.approveOffer(
+        'offer-5',
+        { cashback_allowed: false },
+        req,
+      );
+
+      expect(adminService.approveOffer).toHaveBeenCalledWith(
+        'offer-5',
+        'admin-77',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
+        { cashbackAllowed: false },
       );
     });
   });
@@ -1633,6 +1697,63 @@ describe('AdminController', () => {
         { id: 'admin-7', label: 'Approver' },
         HQ_ACCESS,
       );
+    });
+
+    // #3113: approved -> returned gives back money that already left
+    // GoGoCash, so with WITHDRAW_APPROVAL_ACCOUNTANT_ONLY='1' it needs the
+    // money approver (the Accountant) exactly like approved/paid.
+    describe('updateRequestWithdraw > status returned with accountant-only approval', () => {
+      const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+      const savedFlag = process.env[FLAG];
+      afterEach(() => {
+        if (savedFlag === undefined) delete process.env[FLAG];
+        else process.env[FLAG] = savedFlag;
+      });
+      const requestFor = (approver: boolean | undefined) => {
+        const req = {
+          user: { sub: 'admin-7', username: 'Approver', role: 'superadmin' },
+        } as unknown as Request;
+        if (approver !== undefined) markMoneyApprover(req, approver);
+        return req;
+      };
+
+      it.each([
+        ['a caller RolesGuard did not mark as a money approver', false],
+        ['a caller RolesGuard never vouched for', undefined],
+      ])(
+        'given the flag on and %s > then 403 and nothing is written',
+        async (_label, approver) => {
+          process.env[FLAG] = '1';
+          await expect(
+            controller.updateRequestWithdraw(
+              undefined as never,
+              { id: 'w-1', status: 'returned' } as never,
+              requestFor(approver),
+            ),
+          ).rejects.toBeInstanceOf(ForbiddenException);
+          expect(adminService.updateRequestWithdraw).not.toHaveBeenCalled();
+        },
+      );
+
+      it('given the flag on and a money approver > then the return is forwarded', async () => {
+        process.env[FLAG] = '1';
+        await controller.updateRequestWithdraw(
+          undefined as never,
+          { id: 'w-1', status: 'returned' } as never,
+          requestFor(true),
+        );
+        expect(adminService.updateRequestWithdraw).toHaveBeenCalledTimes(1);
+      });
+
+      it('given the flag unset > then the return is forwarded as today', async () => {
+        delete process.env[FLAG];
+        await controller.updateRequestWithdraw(
+          undefined as never,
+          { id: 'w-1', status: 'returned' } as never,
+          requestFor(false),
+        );
+        expect(adminService.updateRequestWithdraw).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('updateRequestWithdraw > requires approver rank plus withdraw:manage', () => {

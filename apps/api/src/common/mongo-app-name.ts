@@ -93,3 +93,45 @@ export function describeMongoAppName(
   const { name, source } = resolve(env);
   return `mongo app-name=${name} source=${source}`;
 }
+
+/**
+ * Every script and CLI that opens its own Mongo connection announces
+ * `gogocash-script-<name>` (#3015 G6 step 2), so the G0-b census tells each
+ * script's traffic from the API's and from every other script's.
+ */
+export const SCRIPT_MONGO_APP_NAME_PREFIX = 'gogocash-script-';
+
+const SCRIPT_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * The connection option for a script: spread it into, or pass it as, the
+ * options of the script's own `mongoose.connect`, `createConnection` or
+ * `MongoClient`. `name` is the file's basename without its extension (the
+ * apps/api sweep spec, script-mongo-app-name.sweep.spec.ts, pins that), and
+ * it is literal at each call site because strip-types scripts are ESM and
+ * have no __filename.
+ *
+ * Unlike the service precedence above, the script name always wins: it
+ * ignores MONGO_APP_NAME, RAILWAY_SERVICE_NAME, K_SERVICE and an appName in
+ * the URI (a client option overrides the URI's). A script run through
+ * `railway ssh` inherits the API service's URI and environment and would
+ * otherwise read as `gogocash-api` in the census. A name that is not a
+ * lowercase [a-z0-9-] token, or that would pass the 128-byte handshake limit,
+ * throws rather than being repaired: dots are excluded so the census never
+ * redacts the label as host-shaped. Kept free of non-erasable TypeScript so
+ * `--experimental-strip-types` scripts can import it.
+ *
+ * A script that boots the whole AppModule cannot pass this option to its
+ * forRoot. It sets `process.env.MONGO_APP_NAME = 'gogocash-script-<name>'`
+ * before it first loads app.module instead (the sweep spec pins where), so
+ * there the service precedence applies and an appName in the URI still wins.
+ */
+export function scriptMongoAppNameOption(name: string): { appName: string } {
+  const appName = `${SCRIPT_MONGO_APP_NAME_PREFIX}${name}`;
+  if (!SCRIPT_NAME.test(name) || Buffer.byteLength(appName) > 128) {
+    throw new Error(
+      `Invalid script Mongo appName: ${JSON.stringify(name)} must be a lowercase [a-z0-9-] token of at most ${128 - SCRIPT_MONGO_APP_NAME_PREFIX.length} bytes`,
+    );
+  }
+  return { appName };
+}

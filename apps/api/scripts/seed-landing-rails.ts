@@ -6,6 +6,7 @@ import {
   LandingRailConfigSchema,
 } from '../src/offer/schemas/landing-rail-config.schema';
 import { LANDING_RAIL_FIXTURE_META } from '../src/offer/landing-rail.contract';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /**
  * Canonical rail metadata mirroring the customer fixture
@@ -37,7 +38,10 @@ export async function seedLandingRails(
   mongoUri: string,
   options: SeedLandingRailsOptions,
 ): Promise<{ inserted: string[]; skipped: string[] }> {
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-landing-rails'),
+  );
 
   const LandingRailModel = (mongoose.models[LandingRailConfig.name] ||
     mongoose.model(

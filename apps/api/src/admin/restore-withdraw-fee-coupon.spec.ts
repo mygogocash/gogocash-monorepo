@@ -46,6 +46,38 @@ describe('shouldRestoreWithdrawFeeCoupon', () => {
   });
 });
 
+describe('shouldRestoreWithdrawFeeCoupon > returned transfer (#3113)', () => {
+  it('given approved to returned with a coupon > then the coupon is restored like a reject', () => {
+    expect(
+      shouldRestoreWithdrawFeeCoupon({
+        previousStatus: 'approved',
+        nextStatus: 'returned',
+        couponId: 'abc',
+      }),
+    ).toBe(true);
+  });
+
+  it('given an already-returned replay > then nothing is restored twice', () => {
+    expect(
+      shouldRestoreWithdrawFeeCoupon({
+        previousStatus: 'returned',
+        nextStatus: 'returned',
+        couponId: 'abc',
+      }),
+    ).toBe(false);
+  });
+
+  it('given returned without a coupon > then false', () => {
+    expect(
+      shouldRestoreWithdrawFeeCoupon({
+        previousStatus: 'approved',
+        nextStatus: 'returned',
+        couponId: undefined,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe('isAllowedWithdrawStatusTransition', () => {
   it.each([
     ['pending', 'approved'],
@@ -55,6 +87,9 @@ describe('isAllowedWithdrawStatusTransition', () => {
     ['awaiting_payout_details', 'rejected'],
     ['awaiting_payout_details', 'awaiting_payout_details'],
     ['rejected', 'rejected'],
+    // #3113: a confirmed bank transfer the bank sent back.
+    ['approved', 'returned'],
+    ['returned', 'returned'],
   ])('allows %s -> %s', (previousStatus, nextStatus) => {
     expect(
       isAllowedWithdrawStatusTransition(
@@ -74,6 +109,17 @@ describe('isAllowedWithdrawStatusTransition', () => {
     ['approved', 'paid'],
     ['paid', 'pending'],
     ['paid', 'rejected'],
+    // #3113: only a confirmed bank transfer can come back. Anything else was
+    // never sent (pending, awaiting details, rejected), is not a bank
+    // transfer (paid), or is a legacy spelling to normalise first (completed).
+    ['pending', 'returned'],
+    ['awaiting_payout_details', 'returned'],
+    ['rejected', 'returned'],
+    ['paid', 'returned'],
+    ['completed', 'returned'],
+    ['returned', 'approved'],
+    ['returned', 'pending'],
+    ['returned', 'rejected'],
   ])('rejects terminal transition %s -> %s', (previousStatus, nextStatus) => {
     expect(
       isAllowedWithdrawStatusTransition(

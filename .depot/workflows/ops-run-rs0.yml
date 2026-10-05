@@ -1,0 +1,246 @@
+name: ops-run rs0
+
+# ops-run's real-engine proof (#3042 S9), synthetic data only, in two parts:
+#
+# 1. The rs0 tier: `test:rs0 -w @gogocash/ops-run` against the
+#    docker-compose.e2e.yml mongod 8.0.28 pin as the single-member replica
+#    set rs0, started with enableTestCommands=1 (the oplog-window timeout test
+#    sets a failCommand fail point) and ttlMonitorSleepSecs=1 (a GoGoTrack
+#    suite waits for the TTL monitor's pass). OPS_RUN_REQUIRE_MONGO turns a
+#    skip into a failure, so the tier cannot pass by skipping.
+# 2. The image smoke: apps/ops-run/Dockerfile built on the runner with this
+#    commit as OPS_RUN_IMAGE_SHA, never pushed and with no registry login,
+#    then run against the same replica set through the `ops-run` wrapper. A
+#    dry-run exits 0 with a plan_digest and the baked image_sha; NODE_OPTIONS
+#    and a spoofed OPS_RUN_IMAGE_SHA in the container environment change
+#    nothing; `--apply` with the confirmed digest exits 4, because no G4
+#    evidence source is configured, and leaves the collection unchanged; the
+#    container user is uid 10001; and the idle main process exits 0 on
+#    SIGTERM.
+#
+# ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs), so
+# both parts run here; ci.yml runs the unit tier, which includes the image's
+# static contract (apps/ops-run/test/image.test.ts).
+#
+# Triggers: a PR that touches the workspace, a repository file the image
+# copies or runs (the ledger checker, the hidden-code scan, the
+# install-closure check, and the G6 role generator, ops grants and plan lock
+# that the g6-roles-drift check imports), this workflow, the install inputs (the lockfile
+# that pins the mongodb driver closure and .npmrc) or the E2E compose pin the
+# tier mirrors; and manual dispatch. No schedule and no push. mongod listens
+# on the runner's loopback only; the smoke containers share the runner's
+# network to reach it and publish nothing. Every container is removed, with
+# its anonymous volumes, at the end. The lane provenance audit receives the
+# automatic read-only workflow token (contents: read) through env: it exits 0
+# on a PR and audits the lanes on dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "apps/ops-run/**"
+      - "scripts/check-migration-ledger.mjs"
+      - "scripts/check-hidden-code.mjs"
+      - "scripts/migration/install-closure.mjs"
+      - "scripts/migration/lib/install-closure.mjs"
+      - "scripts/migration/lib/g6-roles.mjs"
+      - "scripts/migration/lib/g6-ops-grants.mjs"
+      - "docs/migration/g6-plan.lock.json"
+      - ".depot/workflows/ops-run-rs0.yml"
+      - "package-lock.json"
+      - ".npmrc"
+      - "docker-compose.e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-run-rs0-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rs0:
+    name: ops-run · rs0 + image smoke
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The tier needs only the mongodb driver: the same closure the image
+      # installs, with no lifecycle scripts, proved exact by the shared CLI.
+      - name: Install only the ops-run dependency closure
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --omit=dev --no-audit --no-fund --workspace @gogocash/ops-run
+          node scripts/migration/install-closure.mjs --workspace @gogocash/ops-run
+
+      # The docker-compose.e2e.yml pin.
+      - name: Pull the pinned image
+        run: docker pull --quiet mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
+
+      # mongod binds every interface inside the container, but the only
+      # published port is on the runner's loopback.
+      - name: Start mongod 8.0.28 as replica set rs0
+        run: |
+          set -euo pipefail
+          docker run -d --name ops-run-rs0-mongo --publish 127.0.0.1:27017:27017 mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd --replSet rs0 --bind_ip_all --setParameter enableTestCommands=1 --setParameter ttlMonitorSleepSecs=1
+
+      # The member's host is the runner's loopback address, which both the
+      # runner and the host-network smoke containers reach.
+      - name: Wait for mongod and initiate rs0
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec ops-run-rs0-mongo mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::mongod did not become ready"
+            exit 1
+          fi
+          docker exec ops-run-rs0-mongo mongosh --quiet --eval "rs.initiate({_id: 'rs0', members: [{_id: 0, host: '127.0.0.1:27017'}]}).ok"
+          for attempt in $(seq 1 60); do
+            if [ "$(docker exec ops-run-rs0-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary')" = "true" ]; then
+              echo "rs0 has a primary (attempt $attempt)"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::rs0 did not elect a primary"
+          exit 1
+
+      - name: ops-run rs0 tier
+        env:
+          OPS_RUN_TEST_MONGO_URI: "mongodb://127.0.0.1:27017/?replicaSet=rs0"
+          OPS_RUN_REQUIRE_MONGO: "1"
+        run: npm run test:rs0 -w @gogocash/ops-run
+
+      # The build id is this commit; --build-arg without a value reads it from
+      # the step environment. Built into the runner's own engine: no push, no
+      # registry login, no Depot builder.
+      - name: Build the ops-run image (no push, no registry login)
+        env:
+          OPS_RUN_IMAGE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker build --file apps/ops-run/Dockerfile --build-arg OPS_RUN_IMAGE_SHA --tag ops-run-rs0:smoke .
+
+      # Every run goes through the image's `ops-run` wrapper. The connection
+      # string is passed to docker by name (--env NAME), never as a value on a
+      # command line. Output is synthetic: names, counts and digests.
+      - name: Smoke the image through the ops-run wrapper
+        env:
+          EXPECTED_IMAGE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          export OPS_RUN_MONGO_URI="mongodb://127.0.0.1:27017/ops_run_smoke?replicaSet=rs0"
+          docker exec ops-run-rs0-mongo mongosh --quiet --eval "db.getSiblingDB('ops_run_smoke').synthetic.insertOne({ n: 1 }).acknowledged"
+
+          # 1. A dry-run exits 0, prints a plan_digest and binds the baked build id.
+          dry="$(docker run --rm --network host --env OPS_RUN_MONGO_URI ops-run-rs0:smoke ops-run images-on --environment preview)"
+          printf '%s\n' "$dry"
+          digest="$(printf '%s\n' "$dry" | sed -n 's/^plan_digest: \([0-9a-f]\{16\}\)$/\1/p')"
+          if [ -z "$digest" ]; then
+            echo "::error::the dry-run printed no plan_digest"
+            exit 1
+          fi
+          if ! printf '%s\n' "$dry" | grep -qx "image_sha: $EXPECTED_IMAGE_SHA"; then
+            echo "::error::the dry-run did not bind the build id baked into the image"
+            exit 1
+          fi
+
+          # 2. NODE_OPTIONS and a spoofed OPS_RUN_IMAGE_SHA never reach node:
+          # node would fail to preload the missing file, and a changed build
+          # id would change the digest.
+          spoofed="$(docker run --rm --network host --env OPS_RUN_MONGO_URI \
+            --env NODE_OPTIONS=--require=/nonexistent/preload.cjs \
+            --env OPS_RUN_IMAGE_SHA=0000000000000000000000000000000000000000 \
+            ops-run-rs0:smoke ops-run images-on --environment preview)"
+          if [ "$(printf '%s\n' "$spoofed" | sed -n 's/^plan_digest: //p')" != "$digest" ]; then
+            echo "::error::the container environment changed the plan digest"
+            exit 1
+          fi
+
+          # 3. Apply with the confirmed digest is refused by G4 (exit 4) and
+          # writes nothing.
+          if docker run --rm --network host --env OPS_RUN_MONGO_URI ops-run-rs0:smoke \
+            ops-run images-on --apply --operator rs0-smoke --environment preview --confirm-plan-digest "$digest"; then
+            code=0
+          else
+            code=$?
+          fi
+          if ! [ "$code" -eq 4 ]; then
+            echo "::error::--apply exited $code; expected 4 (G4 refused)"
+            exit 1
+          fi
+          images="$(docker exec ops-run-rs0-mongo mongosh --quiet --eval "JSON.stringify(db.getSiblingDB('ops_run_smoke').getCollectionInfos({ name: 'synthetic' })[0].options.changeStreamPreAndPostImages ?? null)")"
+          if [ "$images" != "null" ]; then
+            echo "::error::the refused apply changed the collection"
+            exit 1
+          fi
+
+          # 4. The container runs as uid 10001; the build id file and the
+          # wrapper are root-owned and read-only.
+          if [ "$(docker run --rm ops-run-rs0:smoke id -u)" = "10001" ] \
+            && [ "$(docker run --rm ops-run-rs0:smoke stat -c '%u %a' /etc/ops-run/image-sha /usr/local/bin/ops-run | tr '\n' ' ')" = "0 444 0 555 " ]; then
+            echo "user and file modes as pinned"
+          else
+            echo "::error::the image user or the build id and wrapper modes differ from the pins"
+            exit 1
+          fi
+
+          # 5. The idle main process exits 0 on SIGTERM, well inside the stop timeout.
+          docker run -d --name ops-run-rs0-idle ops-run-rs0:smoke
+          sleep 2
+          docker stop --time 10 ops-run-rs0-idle
+          if [ "$(docker inspect --format '{{.State.ExitCode}}' ops-run-rs0-idle)" = "0" ]; then
+            echo "the idle process exited 0 on SIGTERM"
+          else
+            echo "::error::the idle process did not exit 0 on SIGTERM"
+            exit 1
+          fi
+
+          echo "ops-run image smoke: dry-run 0, environment ignored, apply 4 with no write, uid 10001, idle SIGTERM 0." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the containers and their volumes
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^ops-run-rs0-" | xargs --no-run-if-empty docker rm -f -v

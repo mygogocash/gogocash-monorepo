@@ -75,6 +75,15 @@ const WIRED_SPEND_SCREENS = ALL_SPEND_SCREENS.filter((file) =>
   read(file).includes('from "@mobile/lib/hapticMoment"'),
 );
 
+// One pass, so whichever comment opens first wins: a `/*` inside a line
+// comment opens no fake block, and a `//` inside a block keeps its `*/`.
+const stripComments = (source: string) =>
+  source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+
+/** Code usages of the rationed overshoot preset in one file's source. */
+const countBouncy = (source: string) =>
+  [...stripComments(source).matchAll(/motion\.spring\.bouncy/g)].length;
+
 describe("GoGoSpend motion adoption", () => {
   it.each(ALL_SPEND_SCREENS)("%s never reaches for a verb directly", (file) => {
     const source = read(file);
@@ -156,20 +165,50 @@ describe("GoGoSpend motion adoption", () => {
 
   it("overshoot stays rationed across the spend tabs", () => {
     const front = read("src/screens/CustomerSpendScreen.tsx");
-    expect(front).not.toContain("motion.spring.bouncy");
+    expect(stripComments(front)).not.toContain("motion.spring.bouncy");
 
-    const totalBouncy = ALL_SPEND_SCREENS.reduce((count, file) => {
-      const source = read(file);
-      return count + [...source.matchAll(/motion\.spring\.bouncy/g)].length;
-    }, 0);
+    const perFile: Record<string, number> = {};
+    for (const file of ALL_SPEND_SCREENS) {
+      const count = countBouncy(read(file));
+      if (count > 0) perFile[file] = count;
+    }
+    const totalBouncy = Object.values(perFile).reduce((a, b) => a + b, 0);
 
     /*
-     * 0 today: Records (Task 19) has not landed the save-landing pop this is
-     * rationed for. Ceiling of 1, not an exact match, so this keeps binding
-     * unchanged once Task 19 adds it. More than one bouncy usage among
-     * ordinary controls is exactly the overuse `motion.ts`'s own doc comment
-     * warns about.
+     * 1 of 1 today: the Records save-landing pop (CustomerSpendAllScreen's
+     * `savedPop`, #2664) holds the only slot. Comments are stripped before
+     * counting, so naming the preset in prose is free. A second real usage
+     * is a design decision, not a ceiling bump: more than one bouncy usage
+     * among ordinary controls is exactly the overuse `motion.ts`'s own doc
+     * comment warns about.
      */
-    expect(totalBouncy).toBeLessThanOrEqual(1);
+    expect(
+      totalBouncy,
+      `code usages of the bouncy preset per spend tab: ${JSON.stringify(perFile)}`,
+    ).toBeLessThanOrEqual(1);
+  });
+
+  it("the overshoot counter ignores comments", () => {
+    // Naming the preset in prose must never spend the one slot: only the
+    // `useSpringPop` line is code. The stray `/*` in the line comment above it
+    // must not open a block that swallows that line.
+    const fixture = [
+      "/* motion.spring.bouncy */",
+      "/**",
+      " * Uses motion.spring.bouncy for the save landing.",
+      " */",
+      "// motion.spring.bouncy is rationed; a stray /* opens nothing",
+      "const pop = useSpringPop(n, motion.spring.bouncy);",
+      "<View>{/* motion.spring.bouncy */}</View>",
+    ].join("\n");
+
+    expect(countBouncy(fixture)).toBe(1);
+    // Pin where the one comes from: the code line survives, and a line
+    // comment alone counts nothing (the total above could be reached by
+    // dropping a comment and swallowing the code line instead).
+    expect(stripComments(fixture)).toContain(
+      "const pop = useSpringPop(n, motion.spring.bouncy);",
+    );
+    expect(countBouncy("// motion.spring.bouncy is rationed")).toBe(0);
   });
 });

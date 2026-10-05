@@ -47,6 +47,34 @@ export const WELCOME_LOGO_SETS: Readonly<
   TH: ONBOARDING_BRAND_LOGO_IDS,
 };
 
+/*
+ * The cashback slide's art has three empty white bubbles above the mascot,
+ * largest first. They carry these partner marks only where the market's
+ * authored logo set has every one of them (Thailand); anywhere else they get
+ * generic shopping glyphs, never another market's brands.
+ */
+const WELCOME_HOOK_BRANDS = [
+  "shopee",
+  "lazada",
+  "klook",
+] as const satisfies readonly OnboardingBrandLogoId[];
+export type WelcomeHookBrandId = (typeof WELCOME_HOOK_BRANDS)[number];
+
+const WELCOME_HOOK_ICONS = ["storefront", "cart", "ticket"] as const;
+export type WelcomeHookIconId = (typeof WELCOME_HOOK_ICONS)[number];
+
+export type WelcomeHookBadge =
+  | { readonly kind: "brand"; readonly id: WelcomeHookBrandId }
+  | { readonly kind: "icon"; readonly id: WelcomeHookIconId };
+
+function welcomeHookBadges(
+  logoIds: readonly OnboardingBrandLogoId[],
+): readonly WelcomeHookBadge[] {
+  return WELCOME_HOOK_BRANDS.every((id) => logoIds.includes(id))
+    ? WELCOME_HOOK_BRANDS.map((id) => ({ kind: "brand", id }))
+    : WELCOME_HOOK_ICONS.map((id) => ({ kind: "icon", id }));
+}
+
 export type WelcomeGoLinkDemo = {
   /** Shown truncated in the mock paste field. Never opened. */
   readonly url: string;
@@ -69,6 +97,8 @@ export type WelcomeModel = {
   readonly slides: readonly WelcomeSlideId[];
   /** The brands slide's logo ring: real partners of this market only. */
   readonly logoIds: readonly OnboardingBrandLogoId[];
+  /** What the cashback slide's bubbles carry, largest bubble first. */
+  readonly hookBadges: readonly WelcomeHookBadge[];
   /**
    * The brands slide's "{count}+", rounded down to a multiple of ten so it is
    * never an overstatement, or null to claim no number at all.
@@ -136,10 +166,12 @@ export function buildWelcomeModel(input: {
   readonly brandCount: number | null | undefined;
 }): WelcomeModel {
   const market = parseIso2(input.market);
+  const logoIds = market ? (WELCOME_LOGO_SETS[market] ?? []) : [];
   return {
     market,
     slides: ["hook", "brands_wall", "rewards"],
-    logoIds: market ? (WELCOME_LOGO_SETS[market] ?? []) : [],
+    logoIds,
+    hookBadges: welcomeHookBadges(logoIds),
     brandCountFloor: brandCountFloor(input.brandCount),
     questsLive: input.questsLive,
   };

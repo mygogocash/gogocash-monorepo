@@ -377,7 +377,10 @@ function printHuman(report) {
 async function main() {
   const asJson = process.argv.includes("--json");
   const uri = requireUri();
-  const client = new MongoClient(uri, { readPreference: "secondaryPreferred" });
+  const client = new MongoClient(uri, {
+    readPreference: "secondaryPreferred",
+    appName: "gogocash-script-involve-partner-row-contamination-audit",
+  });
   try {
     await client.connect();
     const db = process.env.MONGODB_DB

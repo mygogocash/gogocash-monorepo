@@ -52,6 +52,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 
 import { normalizePayoutDigits } from '@gogocash/contracts';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 export type MigrateAccountDigitsOptions = { apply: boolean };
 
@@ -165,7 +166,10 @@ async function main(): Promise<void> {
     throw new Error('MONGO_URI is required');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-withdraw-method-account-digits'),
+  );
   const collection = mongoose.connection.db.collection('withdrawmethods');
 
   try {

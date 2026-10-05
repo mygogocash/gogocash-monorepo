@@ -8,6 +8,7 @@ import {
   PRIVACY_3_2_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from '../src/legal-documents/legal-baseline-hashes';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const APPLY = process.argv.includes('--apply');
 const TARGET = process.env.LEGAL_SEED_TARGET?.trim();
@@ -115,7 +116,10 @@ async function main() {
       'Apply requires exact --confirm-target and --confirm-environment values',
     );
   }
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('seed-legal-documents'),
+  );
   await client.connect();
   try {
     const db = client.db();

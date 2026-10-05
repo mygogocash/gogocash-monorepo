@@ -1301,3 +1301,279 @@ describe('ops.daily.report', () => {
     expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
   });
 });
+
+/**
+ * Contract v0 §9.6: the watchdog raises this when a Solana loop (sender,
+ * reconciler or watcher) has not succeeded within its threshold. The stale
+ * reader passes the flow key as `reference`; the words live here.
+ */
+describe('ops.solana.flow_stale', () => {
+  const NOW = '2026-10-02T06:00:00.000Z';
+
+  it('given the sender went stale > then it names what stopped, what members feel, and when it last worked', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_sender',
+      occurredAt: '2026-10-02T05:58:00.000Z',
+      occurredAtFailure: NOW,
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — USDC withdrawals: sending payouts is not working.',
+    );
+    expect(rendered.lines[0]).toBe(
+      'Members cannot start a new USDC withdrawal, and requests already made wait in line.',
+    );
+    expect(rendered.text).toContain('Member money is safe.');
+    expect(rendered.rows).toEqual([
+      { label: 'Not working', value: 'Sending payouts' },
+      { label: 'Last worked', value: '02-10-2026 (12:58)' },
+      { label: 'Found at', value: '02-10-2026 (13:00)' },
+    ]);
+    expect(rendered.closingLines?.join(' ')).toContain('developer');
+  });
+
+  it.each([
+    ['solana_reconciler', 'confirming payouts'],
+    ['solana_watcher', 'watching the payout wallet'],
+  ])('given %s > then the subject names it in plain words', (flow, words) => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: flow,
+    });
+    expect(rendered.subject).toBe(
+      `Operation update — USDC withdrawals: ${words} is not working.`,
+    );
+  });
+
+  /** D-W6: a stale watcher holds the sender, so payouts stop by themselves. */
+  it('given the watcher went stale > then it says payouts pause by themselves', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_watcher',
+    });
+    expect(rendered.lines[0]).toContain('pause by themselves');
+  });
+
+  /** A key with no document never succeeded; the row says so instead of vanishing. */
+  it('given no last-worked time > then it says no successful run is on record', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_watcher',
+      occurredAtFailure: NOW,
+    });
+    expect(rendered.rows).toContainEqual({
+      label: 'Last worked',
+      value: 'No successful run on record',
+    });
+  });
+
+  /** A braked flow reads as stale by design (§9.6), so the reader is told. */
+  it('says a deliberate switch-off is expected and repeats daily', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_sender',
+    });
+    expect(rendered.text).toContain('switched USDC withdrawals off on purpose');
+    expect(rendered.text).toContain('once a day');
+  });
+
+  it('given an unknown key or no vars > then it still reads as a sentence, with no internal key', () => {
+    for (const vars of [{}, { reference: 'something_else' }]) {
+      const rendered = renderOpsAlertEvent('ops.solana.flow_stale', vars);
+      expect(rendered.subject).toBe(
+        'Operation update — part of USDC withdrawals is not working.',
+      );
+      expect(rendered.text).not.toContain('something_else');
+    }
+  });
+
+  /**
+   * §9.3: Solana alerts carry no wallet address and no signature. The internal
+   * flow key, the heartbeat vocabulary and switch names stay out too: the
+   * reader is not a developer.
+   */
+  it('keeps flow keys, jargon, wallets and switch names out', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.flow_stale', {
+      reference: 'solana_sender',
+      occurredAt: '2026-10-02T05:58:00.000Z',
+      occurredAtFailure: NOW,
+    });
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/solana_|heartbeat|stale|reconciler|RPC/i);
+    expect(whole).not.toMatch(/SOLANA_WITHDRAW|CRON_ENABLED/);
+    expect(whole).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+  });
+});
+
+/**
+ * Contract v0 §7.8: every newly recorded halt-latch cause raises its own
+ * CRITICAL alert. CRITICAL is wording in the subject (the catalog has no
+ * severity field). The body carries the cause code, who raised it and when:
+ * never the evidence, a key or the RPC URL.
+ */
+describe('ops.solana.rail_halted', () => {
+  it('given a cause > then the subject says CRITICAL and names the cause, and the rows say who and when', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.rail_halted', {
+      reason: 'program_pin_mismatch',
+      machine: 'config_pin_check',
+      occurredAt: '2026-10-02T05:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'CRITICAL — Solana payouts are halted (program_pin_mismatch)',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Cause', value: 'program_pin_mismatch' },
+      { label: 'Raised by', value: 'config_pin_check' },
+      { label: 'Halted at', value: '02-10-2026 (12:00)' },
+    ]);
+    expect(rendered.text).toMatch(/No Solana payout is sent/);
+    expect(rendered.text).toMatch(/Bank transfers and other withdrawals/);
+    expect(rendered.text).toMatch(/guardian/i);
+    // No link and no address of any kind: there is nothing to click yet, and
+    // an RPC URL can carry the provider key.
+    expect(rendered.text).not.toMatch(/https?:\/\//);
+    expect(rendered.cta).toBeUndefined();
+  });
+
+  it('given no vars > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.rail_halted', {});
+    expect(rendered.subject).toBe('CRITICAL — Solana payouts are halted');
+    expect(rendered.rows).toBeUndefined();
+  });
+});
+
+/**
+ * #3123, contract v0 §7.3: every allowlist change raises an alert. Masked
+ * member and admin references only: never a wallet address, never the admin's
+ * free-text reason.
+ */
+describe('ops.solana.allowlist_changed', () => {
+  const W1 = 'HupSGTuM8ra7TEsYhF4M2NuDt3iEPQVJv3WGnrtDg9D4';
+
+  it('given an addition on devnet > then it names the change, the network and the masked refs', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: 'added',
+      cluster: 'devnet',
+      userRef: '439011',
+      actorRef: 'a1b2c3',
+      occurredAt: '2026-10-02T05:00:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — a member was added to USDC withdrawals.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Change', value: 'Added' },
+      { label: 'Network', value: 'Solana devnet (test USDC)' },
+      { label: 'Member ref', value: '439011' },
+      { label: 'Changed by (admin ref)', value: 'a1b2c3' },
+      { label: 'Changed at', value: '02-10-2026 (12:00)' },
+    ]);
+    expect(rendered.text).toMatch(/Nothing is sent until/);
+    expect(rendered.text).toMatch(/admin activity log/);
+  });
+
+  it('given a removal on mainnet > then it says the linked wallet went too', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: 'removed',
+      cluster: 'mainnet',
+      userRef: '439011',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — a member was removed from USDC withdrawals.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Change', value: 'Removed' },
+      { label: 'Network', value: 'Solana mainnet (real USDC)' },
+      { label: 'Member ref', value: '439011' },
+    ]);
+    expect(rendered.text).toMatch(/together with the wallet/);
+  });
+
+  it('given unknown codes > then it falls back to neutral copy instead of echoing them', () => {
+    const rendered = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: '<script>',
+      cluster: 'testnet',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — the USDC withdrawal allowlist changed.',
+    );
+    expect(rendered.rows).toBeUndefined();
+    expect(rendered.text).not.toContain('<script>');
+    expect(rendered.text).not.toContain('testnet');
+  });
+
+  it('carries no wallet address, link or contact data', () => {
+    const { text, cta } = renderOpsAlertEvent('ops.solana.allowlist_changed', {
+      allowlistChange: 'added',
+      cluster: 'mainnet',
+      userRef: '439011',
+      actorRef: 'a1b2c3',
+      occurredAt: '2026-10-02T05:00:00.000Z',
+    });
+
+    expect(text).not.toContain(W1);
+    expect(text).not.toMatch(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+    expect(text).not.toMatch(/https?:\/\//);
+    expect(text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(cta).toBeUndefined();
+  });
+});
+
+/**
+ * #3130 slice C — shops whose untagged orders reached the weekly alert level.
+ * An untagged order pays GoGoCash and no member, so the reader needs which
+ * shops, how many, against what level, and where to look. Counts and shop
+ * names only: no order number, no member.
+ */
+describe('ops.conversion.untagged_orders', () => {
+  it('given shops at the level > then it names the week, the level and each shop with its count', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.untagged_orders',
+      { count: '2', threshold: '5', week: '28-09-2026 to 04-10-2026' },
+      [
+        ['Involve Asia', 'Lazada Talent', '36', '0'],
+        ['Involve Asia', 'Shopee TH', '6', '1'],
+      ],
+    );
+
+    expect(rendered.subject).toBe(
+      '2 shop(s) had 5 or more orders with no member tag in one week',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Week (Bangkok)', value: '28-09-2026 to 04-10-2026' },
+      { label: 'Alert level', value: '5 untagged orders per shop per week' },
+    ]);
+    expect(rendered.tableHeader).toEqual([
+      'Partner',
+      'Shop',
+      'Untagged orders',
+      'Week before',
+    ]);
+    expect(rendered.text).toContain('1. Involve Asia — Lazada Talent — 36 — 0');
+    expect(rendered.text).toMatch(/no member gets the cashback/);
+    expect(rendered.cta).toEqual({
+      label: 'Open untagged orders',
+      href: expect.stringMatching(/\/conversion\/untagged$/),
+    });
+  });
+
+  it('given no numbers > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent('ops.conversion.untagged_orders', {});
+
+    expect(rendered.subject).toBe(
+      'Shops reached the weekly alert level for orders with no member tag',
+    );
+  });
+
+  it('keeps internal vocabulary and member data out', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.untagged_orders',
+      { count: '1', threshold: '5', week: '28-09-2026 to 04-10-2026' },
+      [['Involve Asia', 'Shopee TH', '6', '1']],
+    );
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/aff_sub|user_id|quarantin|#3130|orphan/i);
+    expect(whole).not.toMatch(/conversion id|member ref/i);
+  });
+});

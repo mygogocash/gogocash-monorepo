@@ -1,5 +1,7 @@
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 
+import { getSharedMobileApiClient } from "./sharedClient";
+
 export type GoLinkProductPreview = {
   title: string | null;
   imageUrl: string | null;
@@ -24,12 +26,54 @@ const EMPTY_PREVIEW: GoLinkProductPreview = {
 };
 
 /**
+ * #2587 — founder decision 2026-10-03: POST /golink/preview requires sign-in
+ * once the API flag GOLINK_PREVIEW_REQUIRE_SIGNIN is on. Production callers
+ * omit `fetchImpl`, so the request goes through the shared authenticated
+ * client: the member's session token, one refresh retry on a 401, and the same
+ * session handling as every other member API (an unrecoverable 401 clears the
+ * stored member session). A bare fetch would carry no Authorization header and
+ * every member paste would quietly degrade. `fetchImpl` stays as the unit-test
+ * seam only.
+ *
+ * Shared client: resolves to the JSON body, or null when there is no session
+ * store; throws ApiError on a non-2xx answer and on transport failure.
+ * `fetchImpl` seam: resolves to null on a non-2xx answer and throws on
+ * transport failure. Both callers catch and degrade.
+ */
+async function postGoLinkPreview(
+  apiUrl: string,
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch | undefined,
+): Promise<unknown> {
+  if (fetchImpl) {
+    const baseUrl = apiUrl.replace(/\/+$/, "");
+    const response = await fetchImpl(`${baseUrl}/golink/preview`, {
+      body: JSON.stringify(body),
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    });
+    if (!response.ok) {
+      return null;
+    }
+    return response.json().catch(() => null);
+  }
+  const client = await getSharedMobileApiClient(apiUrl);
+  if (!client) {
+    return null;
+  }
+  return client.post<unknown>("/golink/preview", body);
+}
+
+/**
  * Fetches Open Graph product fields for a pasted marketplace URL.
  * Degrades to empty fields on any failure — merchant card remains the fallback.
  */
 export async function fetchGoLinkPreview({
   apiUrl,
-  fetchImpl = fetch,
+  fetchImpl,
   url,
 }: {
   apiUrl: string;
@@ -42,23 +86,11 @@ export async function fetchGoLinkPreview({
   }
 
   try {
-    const baseUrl = apiUrl.replace(/\/+$/, "");
-    const response = await fetchImpl(`${baseUrl}/golink/preview`, {
-      body: JSON.stringify({ url: trimmed }),
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-    });
-
-    if (!response.ok) {
-      return EMPTY_PREVIEW;
-    }
-
-    const payload = (await response.json().catch(() => null)) as
-      | Partial<GoLinkProductPreview>
-      | null;
+    const payload = (await postGoLinkPreview(
+      apiUrl,
+      { url: trimmed },
+      fetchImpl,
+    )) as Partial<GoLinkProductPreview> | null;
     if (!payload || typeof payload !== "object") {
       return EMPTY_PREVIEW;
     }
@@ -171,7 +203,6 @@ function parseServerOffer(value: unknown): GoLinkOfferLike | null {
     offer_name: stringField(raw.offer_name),
     offer_name_display: stringField(raw.offer_name_display),
     lookup_value: stringField(raw.lookup_value),
-    tracking_link: stringField(raw.tracking_link),
     commission_store: numberField(raw.commission_store) ?? stringField(raw.commission_store),
     logo: stringField(raw.logo),
     logo_circle: stringField(raw.logo_circle),
@@ -221,13 +252,15 @@ export function parseGoLinkServerDecision(value: unknown): GoLinkServerDecision 
 /**
  * One request for both the preview and the server's decision. Resolves to null
  * on ANY failure — transport, non-2xx (including the 400 an API that predates
- * `resolve` answers), a missing `decision` (the server's own resolver failed),
- * or a malformed one — so the caller keeps the client resolver as the fallback.
+ * `resolve` answers, and the 401 a signed-out request gets while
+ * GOLINK_PREVIEW_REQUIRE_SIGNIN is on, #2587), a
+ * missing `decision` (the server's own resolver failed), or a malformed one —
+ * so the caller keeps the client resolver as the fallback.
  */
 export async function fetchGoLinkServerResolution({
   apiUrl,
   country,
-  fetchImpl = fetch,
+  fetchImpl,
   url,
 }: {
   apiUrl: string;
@@ -241,25 +274,15 @@ export async function fetchGoLinkServerResolution({
   }
   const market = country?.trim().toUpperCase();
   try {
-    const baseUrl = apiUrl.replace(/\/+$/, "");
-    const response = await fetchImpl(`${baseUrl}/golink/preview`, {
-      body: JSON.stringify({
+    const payload = (await postGoLinkPreview(
+      apiUrl,
+      {
         url: trimmed,
         resolve: true,
         ...(market && /^[A-Z]{2}$/.test(market) ? { country: market } : {}),
-      }),
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
       },
-      method: "POST",
-    });
-    if (!response.ok) {
-      return null;
-    }
-    const payload = (await response.json().catch(() => null)) as
-      | (Partial<GoLinkProductPreview> & { decision?: unknown })
-      | null;
+      fetchImpl,
+    )) as (Partial<GoLinkProductPreview> & { decision?: unknown }) | null;
     if (!payload || typeof payload !== "object") {
       return null;
     }

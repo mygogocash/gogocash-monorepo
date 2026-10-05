@@ -10,6 +10,7 @@ import type {
   BrandGroupingPreview,
   BrandGroupingRecord,
 } from "@/types/brandGrouping";
+import type { Paginated } from "@/types/adminModules";
 import {
   ApiError,
   Offer,
@@ -84,6 +85,22 @@ export class BrandsApi extends ShopLinksApi {
     );
   }
 
+  /**
+   * Enabled brands from every market (`GET /brand` with no country), so a
+   * link can join a brand that has no links in its own market yet (#2875).
+   */
+  async listBrands(
+    query: { search?: string; limit?: number } = {},
+  ): Promise<Paginated<CanonicalBrand>> {
+    const params = new URLSearchParams();
+    if (query.search) params.append("search", query.search);
+    if (query.limit) params.append("limit", String(query.limit));
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.request<Paginated<CanonicalBrand>>(`/brand${suffix}`, {
+      method: "GET",
+    });
+  }
+
   // Group links into a brand (#2875): preview, apply, undo. Superadmin only.
   async previewBrandGrouping(
     input: BrandGroupingInput,
@@ -132,6 +149,20 @@ export class BrandsApi extends ShopLinksApi {
     return this.request<{ id: string; disabled: true; forced?: true }>(
       `/brand/${encodeURIComponent(brandId)}${query}`,
       { method: "DELETE" },
+    );
+  }
+
+  /**
+   * What deleting this brand would cost without blocking it (#2875): e.g.
+   * an applied grouping that moved links out of it can no longer put them
+   * back. Shown before the delete is confirmed.
+   */
+  async getBrandDeleteWarnings(
+    brandId: string,
+  ): Promise<{ warnings: string[] }> {
+    return this.request<{ warnings: string[] }>(
+      `/brand/${encodeURIComponent(brandId)}/delete-warnings`,
+      { method: "GET" },
     );
   }
 

@@ -1,0 +1,26 @@
+{
+  "snapshot_version": 1,
+  "roles": [
+    { "rolname": "app_read", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "app_write", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "customer_rw", "rolsuper": false, "rolinherit": false, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": true, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": 12, "rolvaliduntil_state": "unset" },
+    { "rolname": "ops_break_glass", "rolsuper": false, "rolinherit": false, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "pg_monitor", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "pg_read_all_settings", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "pg_read_all_stats", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "pg_signal_backend", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "pg_stat_scan_tables", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": false, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "postgres", "rolsuper": true, "rolinherit": true, "rolcreaterole": true, "rolcreatedb": true, "rolcanlogin": true, "rolreplication": true, "rolbypassrls": true, "rolconnlimit": -1, "rolvaliduntil_state": "unset" },
+    { "rolname": "verify_ro", "rolsuper": false, "rolinherit": true, "rolcreaterole": false, "rolcreatedb": false, "rolcanlogin": true, "rolreplication": false, "rolbypassrls": false, "rolconnlimit": -1, "rolvaliduntil_state": "unset" }
+  ],
+  "memberships": [
+    { "role": "app_read", "member": "app_write", "admin_option": false, "inherit_option": true, "set_option": true },
+    { "role": "app_read", "member": "verify_ro", "admin_option": false, "inherit_option": true, "set_option": true },
+    { "role": "app_write", "member": "customer_rw", "admin_option": false, "inherit_option": true, "set_option": true },
+    { "role": "app_write", "member": "ops_break_glass", "admin_option": true, "inherit_option": false, "set_option": true },
+    { "role": "pg_read_all_settings", "member": "pg_monitor", "admin_option": false, "inherit_option": true, "set_option": true },
+    { "role": "pg_read_all_stats", "member": "pg_monitor", "admin_option": false, "inherit_option": true, "set_option": true },
+    { "role": "pg_read_all_stats", "member": "verify_ro", "admin_option": false, "inherit_option": true, "set_option": true },
+    { "role": "pg_stat_scan_tables", "member": "pg_monitor", "admin_option": false, "inherit_option": true, "set_option": true }
+  ]
+}

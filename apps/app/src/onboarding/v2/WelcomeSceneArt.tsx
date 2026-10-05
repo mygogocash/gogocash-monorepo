@@ -7,6 +7,7 @@ import {
   WELCOME_LOGO_RING,
   WELCOME_SCENE,
   welcomeMascotBox,
+  welcomeSceneBubbleSquares,
 } from "@mobile/onboarding/v2/onboardingV2Model";
 import { Text } from "@mobile/theme/AppText";
 import { lightColors } from "@mobile/theme/colorPalettes";
@@ -23,9 +24,10 @@ const CHIP_CHECK = 18;
 
 /**
  * One v2 welcome scene (owner mockup 2026-09-30): the transparent mascot art,
- * plus what the app draws itself so it can stay true per market: the ring of
- * real partner logos on the brands slide, and the "Cashback received!" chip
- * on the rewards slide (never an amount).
+ * plus what the app draws itself so it can stay true per market: the marks in
+ * the cashback art's empty bubbles, the ring of real partner logos on the
+ * brands slide, and the "Cashback received!" chip on the rewards slide (never
+ * an amount).
  *
  * The loop plays only on the slide on screen and never under Reduce Motion;
  * the still is the loop's first frame, so switching between them does not
@@ -50,6 +52,13 @@ export function WelcomeSceneArt({
 
   const logos = card.logos.slice(0, WELCOME_LOGO_RING.length);
   const mascot = welcomeMascotBox(logos.length > 0);
+  const mascotWidth = mascot.width * width;
+  const mascotHeight = mascot.height * height;
+  // Where the contain-fitted art puts each empty bubble, in the mascot box.
+  const bubbles = welcomeSceneBubbleSquares(
+    { width: mascotWidth, height: mascotHeight },
+    scene,
+  );
   const tile = Math.round(width * WELCOME_SCENE.logoTile);
   const playLoop = active && !reducedMotion && scene.animated !== null;
 
@@ -62,11 +71,11 @@ export function WelcomeSceneArt({
         aria-hidden
         importantForAccessibility="no-hide-descendants"
         style={{
-          height: mascot.height * height,
+          height: mascotHeight,
           left: mascot.x * width,
           position: "absolute",
           top: mascot.y * height,
-          width: mascot.width * width,
+          width: mascotWidth,
         }}
       >
         <Image
@@ -76,6 +85,38 @@ export function WelcomeSceneArt({
           testID={`onboarding-scene-${scene.id}${playLoop ? "-loop" : ""}`}
           transition={0}
         />
+        {/* Decorative, inside the hidden mascot view: the text carries the claim. */}
+        {card.badges.slice(0, bubbles.length).map((badge, index) => {
+          const square = bubbles[index];
+          return (
+            <View
+              key={badge.id}
+              style={{
+                height: square.height,
+                left: square.x,
+                position: "absolute",
+                top: square.y,
+                width: square.width,
+              }}
+              testID={`onboarding-bubble-${badge.id}`}
+            >
+              {badge.kind === "mark" ? (
+                <Image
+                  contentFit="contain"
+                  source={badge.source}
+                  style={StyleSheet.absoluteFill}
+                  transition={0}
+                />
+              ) : (
+                <badge.icon
+                  color={lightColors.accent}
+                  size={square.width}
+                  weight="fill"
+                />
+              )}
+            </View>
+          );
+        })}
       </View>
 
       {logos.length > 0 ? (

@@ -303,6 +303,8 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       // but this is the assertion whose failure names the actual defect.
       expect(Object.keys(query)).not.toContain('user_id');
       expect(JSON.stringify(query)).not.toContain('user_id');
+      // #3113: a returned MyCashback half is back in Available, like a reject.
+      expect((query.status as { $in: string[] }).$in).not.toContain('returned');
     });
 
     it('given a settled withdrawal on the linked account recorded under ANOTHER user_id > then it is deducted, so the balance cannot be paid out twice', async () => {

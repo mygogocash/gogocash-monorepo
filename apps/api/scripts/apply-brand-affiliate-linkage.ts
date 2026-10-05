@@ -19,6 +19,7 @@ import {
   type RolloutLinkageOffer,
   type TopBrandEntrySnapshot,
 } from '../src/brand/brand-linkage-rollout.ts';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 type Arguments = {
   apply: boolean;
@@ -346,7 +347,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     }
   }
 
-  const client = new MongoClient(mongoUri);
+  const client = new MongoClient(
+    mongoUri,
+    scriptMongoAppNameOption('apply-brand-affiliate-linkage'),
+  );
   await client.connect();
   try {
     const rows = await loadRolloutRows(client);

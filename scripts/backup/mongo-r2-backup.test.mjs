@@ -283,6 +283,46 @@ case "$service $op" in
     mkdir -p "$(dirname "$FAKE_R2/$key")"
     mv "$body" "$FAKE_R2/$key"
     ;;
+  # Non-recursive listing in the CLI's own layout: PRE lines for sub-prefixes,
+  # then date, time, size and the key relative to the listed prefix.
+  # FAKE_AWS_FAIL_LS=1 fails after the page is printed, as a later page can.
+  's3 ls')
+    prefix="\${1#s3://*/}"
+    printf 'aws s3 ls %s\\n' "$prefix" >> "$FAKE_LOG"
+    # The prune runs before the dead-man: an unbounded read could hold both.
+    if [ "$read_timeout" = 0 ] || [ -z "$read_timeout" ]; then
+      printf 'fake aws: unbounded read timeout for a prune listing\\n' >&2
+      exit 3
+    fi
+    ls -A "$FAKE_R2/$prefix" | while IFS= read -r entry; do
+      if [ -d "$FAKE_R2/$prefix$entry" ]; then
+        printf '                           PRE %s/\\n' "$entry"
+      else
+        printf '2026-10-01 17:00:00 %10s %s\\n' "$(wc -c < "$FAKE_R2/$prefix$entry" | tr -d ' ')" "$entry"
+      fi
+    done
+    if [ "\${FAKE_AWS_FAIL_LS:-0}" = 1 ]; then
+      printf 'An error occurred (AccessDenied) when calling the ListObjectsV2 operation: leak-fixture@example.invalid via https://fixture-account.r2.cloudflarestorage.com\\n' >&2
+      exit 1
+    fi
+    ;;
+  # FAKE_AWS_FAIL_RM: space-separated keys whose delete is refused.
+  's3 rm')
+    key="\${1#s3://*/}"
+    printf 'aws s3 rm %s\\n' "$key" >> "$FAKE_LOG"
+    if [ "$read_timeout" = 0 ] || [ -z "$read_timeout" ]; then
+      printf 'fake aws: unbounded read timeout for a prune delete\\n' >&2
+      exit 3
+    fi
+    case " \${FAKE_AWS_FAIL_RM:-} " in
+      *" $key "*)
+        printf 'delete failed: %s An error occurred (AccessDenied) when calling the DeleteObject operation: leak-fixture@example.invalid via https://fixture-account.r2.cloudflarestorage.com\\n' "$1" >&2
+        exit 1
+        ;;
+    esac
+    rm -f "$FAKE_R2/$key"
+    printf 'delete: %s\\n' "$1"
+    ;;
   's3api '*)
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -396,14 +436,19 @@ function listObjects(root, prefix = "") {
 
 // Runs the real script with only the fakes, /usr/bin, /bin, /usr/sbin and
 // /sbin on PATH. macOS keeps sha256sum in /sbin; Debian in /usr/bin. Pass
-// `undefined` in `env` to unset a default; list `omit` to drop a fake.
-function runBackup(t, { env = {}, omit = [] } = {}) {
+// `undefined` in `env` to unset a default; list `omit` to drop a fake; list
+// `seed` keys to place objects in the fake bucket before the run.
+function runBackup(t, { env = {}, omit = [], seed = [] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "mongo-r2-backup-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const [bin, r2, state, tmp] = ["bin", "r2", "state", "tmp"].map((name) => {
     mkdirSync(join(root, name));
     return join(root, name);
   });
+  for (const key of seed) {
+    mkdirSync(dirname(join(r2, key)), { recursive: true });
+    writeFileSync(join(r2, key), `fixture ${key}\n`);
+  }
   const callLog = join(root, "calls.log");
   writeFileSync(callLog, "");
   for (const [name, body] of Object.entries(FAKES)) {
@@ -813,6 +858,412 @@ test("mongo-r2-backup.sh > a failed sidecar upload never fails the backup", (t) 
   assert.equal(run.count(DEADMAN), 1);
   assert.ok(!run.objects.some((key) => key.endsWith(".meta.json")));
   finalArchive(run);
+});
+
+// --- Retention prune (section 7) ---------------------------------------------
+// Issue #3028: the prune must stay inert while BACKUP_RETENTION_DAYS is unset,
+// and once set it may delete only old final archives with their sidecars. Ages
+// come from the stamp in each key, so fixtures are stamped against the real
+// clock and kept days away from any cutoff.
+const JULY_ARCHIVE = "mongo/railway-2026-07-28T044029Z.archive.gz";
+const PRUNE_CALL = /^aws s3 (ls|rm) /;
+const NOTHING_PRUNED =
+  /^\[backup\] ERROR: retention prune skipped; nothing was deleted$/m;
+const UNSET_LINE =
+  "[backup] BACKUP_RETENTION_DAYS unset — keeping all archives";
+
+function stampDaysAgo(days) {
+  const iso = new Date(Date.now() - days * 86_400_000).toISOString();
+  return `${iso.slice(0, 10)}T${iso.slice(11, 19).replaceAll(":", "")}Z`;
+}
+
+function archiveDaysAgo(days, label = "railway") {
+  return `mongo/${label}-${stampDaysAgo(days)}.archive.gz`;
+}
+
+const withSidecars = (keys) => keys.flatMap((key) => [key, `${key}.sha256`]);
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Keys the run asked the fake to delete, in call order.
+function removed(run) {
+  return run.calls.flatMap((line) => {
+    const match = /^aws s3 rm (\S+)$/.exec(line);
+    return match ? [match[1]] : [];
+  });
+}
+
+function promotedKey(run) {
+  const match = /^\[backup\] promoted (\S+) with SHA-256 sidecar$/m.exec(
+    run.stdout,
+  );
+  assert.ok(match, run.stdout);
+  return match[1];
+}
+
+function assertKept(run, keys) {
+  for (const key of keys) {
+    assert.ok(run.objects.includes(key), `${key} must survive the prune`);
+  }
+}
+
+function assertNoLeak(run) {
+  for (const text of [LEAK, "fixture-account"]) {
+    assert.ok(
+      !`${run.stdout}${run.stderr}`.includes(text),
+      `the prune must never echo aws output or values (${text})`,
+    );
+  }
+}
+
+test("retention prune > unset or empty BACKUP_RETENTION_DAYS lists and deletes nothing, as before", (t) => {
+  const seed = withSidecars([JULY_ARCHIVE, archiveDaysAgo(400)]);
+  for (const value of [undefined, ""]) {
+    const run = runBackup(t, {
+      seed,
+      // Never evaluated while the prune is off, so even invalid values are inert.
+      env: {
+        BACKUP_RETENTION_DAYS: value,
+        BACKUP_RETENTION_KEEP_KEYS: "mongo/*",
+        BACKUP_RETENTION_MIN_KEEP: "0",
+      },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, "");
+    assert.equal(run.count(PRUNE_CALL), 0, "no listing and no deletion");
+    const lines = run.stdout.trimEnd().split("\n");
+    assert.match(lines.at(-4), /^\[backup\] promoted /);
+    assert.deepEqual(
+      lines.slice(-3),
+      [UNSET_LINE, "[backup] deadman pinged", "[backup] done"],
+      "exactly today's single log line between promotion and the dead-man",
+    );
+    assertKept(run, seed);
+  }
+});
+
+test("retention prune > a malformed BACKUP_RETENTION_DAYS deletes nothing and the dead-man still pings", (t) => {
+  const seed = withSidecars([archiveDaysAgo(400), archiveDaysAgo(401)]);
+  for (const value of [
+    "abc",
+    "0",
+    "-1",
+    "1.5",
+    "030",
+    "10000",
+    "30 days",
+    " 30",
+    "3e1",
+    "*",
+    "٣٠",
+    LEAK,
+  ]) {
+    const name = JSON.stringify(value);
+    const run = runBackup(t, {
+      seed,
+      env: { BACKUP_RETENTION_DAYS: value, BACKUP_RETENTION_MIN_KEEP: "1" },
+    });
+    assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+    assert.match(
+      run.stderr,
+      /^\[backup\] ERROR: BACKUP_RETENTION_DAYS must be a whole number of days from 1 to 9999$/m,
+      name,
+    );
+    assert.match(run.stderr, NOTHING_PRUNED, name);
+    assert.equal(run.count(PRUNE_CALL), 0, `${name}: no listing, no deletion`);
+    assert.equal(run.count(DEADMAN), 1, name);
+    assertKept(run, seed);
+    for (const echoed of [LEAK, "٣٠"]) {
+      assert.ok(
+        !`${run.stdout}${run.stderr}`.includes(echoed),
+        `${name}: the value must never be echoed`,
+      );
+    }
+  }
+});
+
+test("retention prune > a malformed BACKUP_RETENTION_MIN_KEEP deletes nothing", (t) => {
+  const seed = withSidecars([archiveDaysAgo(400)]);
+  for (const value of ["0", "-1", "abc", "07", "10000", "1 2"]) {
+    const name = JSON.stringify(value);
+    const run = runBackup(t, {
+      seed,
+      env: { BACKUP_RETENTION_DAYS: "30", BACKUP_RETENTION_MIN_KEEP: value },
+    });
+    assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+    assert.match(
+      run.stderr,
+      /^\[backup\] ERROR: BACKUP_RETENTION_MIN_KEEP must be a whole number from 1 to 9999$/m,
+      name,
+    );
+    assert.match(run.stderr, NOTHING_PRUNED, name);
+    assert.equal(run.count(PRUNE_CALL), 0, name);
+    assert.equal(run.count(DEADMAN), 1, name);
+    assertKept(run, seed);
+  }
+});
+
+test("retention prune > an invalid BACKUP_RETENTION_KEEP_KEYS entry disables the prune, never widens it", (t) => {
+  const seed = withSidecars([JULY_ARCHIVE, archiveDaysAgo(400)]);
+  for (const bad of [
+    `${JULY_ARCHIVE}.sha256`,
+    `${JULY_ARCHIVE}.meta.json`,
+    JULY_ARCHIVE.slice("mongo/".length),
+    `s3://${BUCKET}/${JULY_ARCHIVE}`,
+    `${JULY_ARCHIVE}/`,
+    "mongo/*",
+    "mongo/railway-*.archive.gz",
+    "mongo/atlas-2026-07-28T044029Z.archive.gz",
+    "mongo/railway-2026-13-28T044029Z.archive.gz",
+    "mongo/railway-2026-07-28T04402Z.archive.gz",
+    LEAK,
+  ]) {
+    const name = JSON.stringify(bad);
+    const run = runBackup(t, {
+      seed,
+      env: {
+        BACKUP_RETENTION_DAYS: "30",
+        BACKUP_RETENTION_MIN_KEEP: "1",
+        BACKUP_RETENTION_KEEP_KEYS: `${JULY_ARCHIVE},${bad}`,
+      },
+    });
+    assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+    assert.match(
+      run.stderr,
+      /^\[backup\] ERROR: BACKUP_RETENTION_KEEP_KEYS entry 2 is not an exact final archive key$/m,
+      name,
+    );
+    assert.match(run.stderr, NOTHING_PRUNED, name);
+    assert.equal(run.count(PRUNE_CALL), 0, name);
+    assert.equal(run.count(DEADMAN), 1, name);
+    assertKept(run, seed);
+    assertNoLeak(run);
+  }
+});
+
+// A mistyped stamp is still a well-formed key, so only the listing can catch it
+// before the archive the operator meant to keep is deleted.
+test("retention prune > a kept key that is not in the bucket disables the prune", (t) => {
+  const seed = withSidecars([JULY_ARCHIVE, archiveDaysAgo(400)]);
+  const run = runBackup(t, {
+    seed,
+    env: {
+      BACKUP_RETENTION_DAYS: "30",
+      BACKUP_RETENTION_MIN_KEEP: "1",
+      BACKUP_RETENTION_KEEP_KEYS: `${JULY_ARCHIVE} mongo/railway-2026-07-28T044030Z.archive.gz`,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stderr,
+    /^\[backup\] ERROR: BACKUP_RETENTION_KEEP_KEYS entry 2 is not in mongo\/$/m,
+  );
+  assert.match(run.stderr, NOTHING_PRUNED);
+  assert.equal(run.count(/^aws s3 ls mongo\/$/), 1);
+  assert.equal(run.count(/^aws s3 rm /), 0);
+  assert.equal(run.count(DEADMAN), 1);
+  assertKept(run, seed);
+});
+
+test("retention prune > the newest BACKUP_RETENTION_MIN_KEEP archives survive when every archive is old", (t) => {
+  // Newest first: 40 days old down to 49.
+  const old = Array.from({ length: 10 }, (_, i) => archiveDaysAgo(40 + i));
+  for (const [minKeep, floor] of [
+    [undefined, 7],
+    ["2", 2],
+  ]) {
+    const run = runBackup(t, {
+      seed: withSidecars(old),
+      env: {
+        BACKUP_RETENTION_DAYS: "30",
+        BACKUP_RETENTION_MIN_KEEP: minKeep,
+      },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, "");
+    assert.match(
+      run.stdout,
+      new RegExp(
+        `^\\[backup\\] pruning archives older than 30 days; keeping the newest ${floor} and 0 listed key\\(s\\)$`,
+        "m",
+      ),
+    );
+    // Tonight's archive is the newest, so the floor spares floor - 1 old ones.
+    const spared = old.slice(0, floor - 1);
+    const gone = old.slice(floor - 1);
+    const current = promotedKey(run);
+    assertKept(run, withSidecars([current, ...spared]));
+    assert.deepEqual(removed(run).sort(), withSidecars(gone).sort());
+    for (const key of gone) {
+      assert.ok(
+        !run.objects.includes(key) && !run.objects.includes(`${key}.sha256`),
+      );
+      assert.ok(
+        removed(run).indexOf(key) < removed(run).indexOf(`${key}.sha256`),
+        "an archive goes before its sidecar, never the reverse",
+      );
+    }
+    assert.match(
+      run.stdout,
+      new RegExp(
+        `^\\[backup\\] retention prune summary: candidates=10 kept_by_list=0 kept_by_floor=${floor - 1} deleted=${gone.length} failed=0$`,
+        "m",
+      ),
+    );
+    run.calls.forEach((line, i) => {
+      if (PRUNE_CALL.test(line)) {
+        assert.equal(run.calls[i - 1], "timeout 120", `unbounded: ${line}`);
+      }
+    });
+    assert.equal(run.count(DEADMAN), 1);
+    assert.ok(run.first(DEADMAN) > run.last(PRUNE_CALL));
+  }
+});
+
+test("retention prune > BACKUP_RETENTION_KEEP_KEYS archives and their sidecars are never deleted", (t) => {
+  const young = [archiveDaysAgo(2), archiveDaysAgo(5)];
+  const old = [35, 36, 37, 38, 39].map((days) => archiveDaysAgo(days));
+  const keep = [JULY_ARCHIVE, old[2]];
+  const run = runBackup(t, {
+    seed: withSidecars([...young, ...old, JULY_ARCHIVE]),
+    env: {
+      BACKUP_RETENTION_DAYS: "30",
+      BACKUP_RETENTION_MIN_KEEP: "1",
+      // Commas, spaces, a tab, a newline and an empty trailing entry.
+      BACKUP_RETENTION_KEEP_KEYS: ` ${keep[0]},\n\t${keep[1]} ,`,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr, "");
+  assertKept(run, withSidecars([...keep, ...young, promotedKey(run)]));
+  const gone = old.filter((key) => !keep.includes(key));
+  assert.deepEqual(removed(run).sort(), withSidecars(gone).sort());
+  assert.match(
+    run.stdout,
+    /^\[backup\] keeping mongo\/railway-2026-07-28T044029Z\.archive\.gz \(BACKUP_RETENTION_KEEP_KEYS\)$/m,
+  );
+  assert.match(
+    run.stdout,
+    /^\[backup\] retention prune summary: candidates=6 kept_by_list=2 kept_by_floor=0 deleted=4 failed=0$/m,
+  );
+  assert.equal(run.count(DEADMAN), 1);
+});
+
+test("retention prune > only <label>-<stamp>.archive.gz pairs are deleted; every other key is untouched", (t) => {
+  const stamp = stampDaysAgo(60);
+  // Its own stamp: on a case-insensitive disk, RAILWAY-<stamp>.archive.gz and
+  // railway-<stamp>.ARCHIVE.GZ below would be one fixture file.
+  const foreign = stampDaysAgo(61);
+  const paired = archiveDaysAgo(40);
+  const bare = archiveDaysAgo(41);
+  const untouched = [
+    `${paired}.meta.json`,
+    `${archiveDaysAgo(42)}.sha256`, // an orphan sidecar
+    `mongo/atlas-${stamp}.archive.gz`,
+    `mongo/atlas-${stamp}.archive.gz.sha256`,
+    // As long as "railway-", so only the literal label compare rejects them.
+    ...withSidecars([
+      `mongo/railwax-${foreign}.archive.gz`,
+      `mongo/RAILWAY-${foreign}.archive.gz`,
+    ]),
+    `mongo/railway-x-${stamp}.archive.gz`,
+    `mongo/xrailway-${stamp}.archive.gz`,
+    `mongo/railway-${stamp}.archive`,
+    `mongo/railway-${stamp}.archive.gz.bak`,
+    `mongo/railway-${stamp}.ARCHIVE.GZ`,
+    "mongo/railway-2026-07-28T04402Z.archive.gz",
+    "mongo/railway-2026-13-01T000000Z.archive.gz",
+    "mongo/notes.txt",
+    `mongo/nested/railway-${stamp}.archive.gz`,
+    `mongo/.incoming/railway-${stamp}.archive.gz`,
+    `railway-${stamp}.archive.gz`,
+  ];
+  const run = runBackup(t, {
+    seed: [...withSidecars([paired]), bare, ...untouched],
+    env: { BACKUP_RETENTION_DAYS: "1", BACKUP_RETENTION_MIN_KEEP: "1" },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr, "");
+  assert.deepEqual(
+    removed(run).sort(),
+    [paired, `${paired}.sha256`, bare].sort(),
+    "an archive without a sidecar is deleted alone",
+  );
+  assertKept(run, untouched);
+  assert.match(
+    run.stdout,
+    /^\[backup\] retention prune summary: candidates=2 kept_by_list=0 kept_by_floor=0 deleted=2 failed=0$/m,
+  );
+});
+
+test("retention prune > a failed delete is an error with a count, keeps the sidecar, and the dead-man still pings", (t) => {
+  const old = [40, 41, 42, 43, 44].map((days) => archiveDaysAgo(days));
+  const run = runBackup(t, {
+    seed: withSidecars(old),
+    env: {
+      BACKUP_RETENTION_DAYS: "30",
+      BACKUP_RETENTION_MIN_KEEP: "1",
+      FAKE_AWS_FAIL_RM: `${old[1]} ${old[3]}.sha256`,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stderr,
+    new RegExp(
+      `^\\[backup\\] ERROR: retention prune: could not delete ${escapeRe(old[1])} \\(aws exit 1, AccessDenied\\); its sidecar was kept$`,
+      "m",
+    ),
+  );
+  assert.match(
+    run.stderr,
+    new RegExp(
+      `^\\[backup\\] ERROR: retention prune: deleted ${escapeRe(old[3])} but not its \\.sha256 sidecar \\(aws exit 1, AccessDenied\\)$`,
+      "m",
+    ),
+  );
+  assert.match(
+    run.stderr,
+    /^\[backup\] ERROR: retention prune summary: candidates=5 kept_by_list=0 kept_by_floor=0 deleted=3 failed=2$/m,
+  );
+  assert.ok(!removed(run).includes(`${old[1]}.sha256`));
+  assertKept(run, [old[1], `${old[1]}.sha256`, `${old[3]}.sha256`]);
+  for (const key of [old[0], old[2], old[3], old[4]]) {
+    assert.ok(!run.objects.includes(key), `${key} should be pruned`);
+  }
+  assertNoLeak(run);
+  assert.equal(run.count(DEADMAN), 1);
+  assert.ok(run.first(DEADMAN) > run.last(PRUNE_CALL));
+  assert.match(run.stdout, /^\[backup\] done$/m);
+});
+
+test("retention prune > a failed listing deletes nothing and the dead-man still pings", (t) => {
+  // The fake prints a full page before it fails, so acting on a partial
+  // listing would prune the 400-day archive under a floor of 1.
+  const seed = withSidecars([archiveDaysAgo(400)]);
+  const run = runBackup(t, {
+    seed,
+    env: {
+      BACKUP_RETENTION_DAYS: "30",
+      BACKUP_RETENTION_MIN_KEEP: "1",
+      FAKE_AWS_FAIL_LS: "1",
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stderr,
+    /^\[backup\] ERROR: retention prune: listing mongo\/ failed \(aws exit 1, AccessDenied\); nothing was deleted$/m,
+  );
+  assert.equal(run.count(/^aws s3 ls /), 1);
+  assert.equal(run.count(/^aws s3 rm /), 0);
+  const output = `${run.stdout}${run.stderr}`;
+  assert.doesNotMatch(
+    output,
+    /retention prune summary:/,
+    "a failed listing ends the prune without a summary",
+  );
+  assert.doesNotMatch(output, /pruning mongo\//);
+  assertKept(run, seed);
+  assertNoLeak(run);
+  assert.equal(run.count(DEADMAN), 1);
 });
 
 test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {

@@ -112,6 +112,7 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
+import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -195,6 +196,10 @@ import {
   GototrackActivationEvent,
   GototrackActivationEventSchema,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import {
+  TrackingTap,
+  TrackingTapSchema,
+} from 'src/tracking-tap/schemas/tracking-tap.schema';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -357,6 +362,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
         name: GototrackActivationEvent.name,
         schema: GototrackActivationEventSchema,
       },
+      // Read only here: claim tracing counts the customer's failed taps (#3096).
+      { name: TrackingTap.name, schema: TrackingTapSchema },
       // Phase 3B
       // The Referrals table reads what an inviter was actually paid for one
       // friend straight from the payout ledger.
@@ -436,6 +443,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
     AdminMoneyOperationsController,
+    // #3130 slice C: read-only untagged-order counts; the service comes from
+    // OpsAlertModule, which also runs the alert.
+    UntaggedOrdersAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,

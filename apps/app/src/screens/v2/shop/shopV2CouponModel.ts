@@ -112,7 +112,7 @@ export function shopV2CouponQuantity(
 /**
  * The ticket's one action, in the legacy card's order: a visible code copies;
  * an enabled code with no value is never reclassified as link-only; a
- * code-less coupon with a verified destination hands off through the screen;
+ * code-less coupon whose link is available hands off through the screen;
  * anything else says the link is unavailable.
  */
 export type ShopV2CouponAction =
@@ -122,11 +122,11 @@ export type ShopV2CouponAction =
   | "linkUnavailable";
 
 export function resolveShopV2CouponAction(
-  coupon: Pick<ShopCoupon, "code" | "codeEnabled" | "destinationUrl">,
+  coupon: Pick<ShopCoupon, "code" | "codeEnabled" | "linkAvailable">,
 ): ShopV2CouponAction {
   if (hasVisibleCode(coupon)) return "copy";
   if (coupon.codeEnabled) return "codeUnavailable";
-  return coupon.destinationUrl ? "use" : "linkUnavailable";
+  return coupon.linkAvailable ? "use" : "linkUnavailable";
 }
 
 /** Admin types this in a textarea; flow it as one paragraph, with the terms. */

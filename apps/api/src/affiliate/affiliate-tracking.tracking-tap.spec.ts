@@ -92,6 +92,28 @@ describe('AffiliateTrackingService tracking taps (#2873)', () => {
     expect(taps.recordFailure).not.toHaveBeenCalled();
   });
 
+  it('records the app build passed by the controller (#3096)', async () => {
+    const { service, taps } = build({});
+    const client = { platform: 'ios' as const, version: '1.0.10' };
+    await service.mintForUserWithinBudget(request, userId, 1_000, client);
+    await new Promise((r) => setImmediate(r));
+    expect(taps.recordSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'affiliate_tracking_link', client }),
+    );
+  });
+
+  it('records the app build on a catalogue refusal too (#3096)', async () => {
+    const { service, taps } = build({ offer: null });
+    const client = { platform: 'android' as const, version: '1.0.9' };
+    await expect(
+      service.mintForUserWithinBudget(request, userId, 1_000, client),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(taps.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ client }),
+      expect.anything(),
+    );
+  });
+
   it('records a catalogue refusal (no active offer) as a failure', async () => {
     const { service, taps } = build({ offer: null });
     await expect(

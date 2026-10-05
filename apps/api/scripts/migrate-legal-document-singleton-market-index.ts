@@ -22,6 +22,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name.ts';
 
 const COLLECTION = 'legal_documents';
 const LEGACY_INDEX_KEY = { singleton_key: 1 } as const;
@@ -34,7 +35,10 @@ async function main() {
     console.error('MONGO_URI is not set. Aborting.');
     process.exit(1);
   }
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('migrate-legal-document-singleton-market-index'),
+  );
   const collection = mongoose.connection.db!.collection(COLLECTION);
 
   // Report collisions before touching indexes: createIndex on duplicate keys

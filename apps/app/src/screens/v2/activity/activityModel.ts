@@ -191,7 +191,8 @@ export type ActivityStatusId =
   | "confirmed"
   | "failed"
   | "onHold"
-  | "updateBankDetails";
+  | "updateBankDetails"
+  | "returned";
 
 /**
  * Status -> chip. A total Record: a new status id fails the typecheck here
@@ -207,6 +208,9 @@ export const ACTIVITY_STATUS: Record<
   failed: { label: "Failed", tone: "danger" },
   onHold: { label: "On hold", tone: "neutral" },
   updateBankDetails: { label: "Update bank details", tone: "info" },
+  // #3113: the bank sent a paid-out withdrawal back and the full amount is in
+  // the balance again. Info, not danger: the member lost nothing.
+  returned: { label: "Returned", tone: "info" },
 };
 
 const STATUS_BY_WALLET_STATUS: Record<WalletTxStatus, ActivityStatusId> = {
@@ -215,12 +219,13 @@ const STATUS_BY_WALLET_STATUS: Record<WalletTxStatus, ActivityStatusId> = {
   failed: "failed",
 };
 
-/** The mapper's own labels carry the two states its status enum folds away. */
+/** The mapper's own labels carry the states its status enum folds away. */
 export function resolveActivityStatus(
   row: Pick<WalletTxRow, "status" | "statusLabel">,
 ): ActivityStatusId {
   if (row.statusLabel === "On hold") return "onHold";
   if (row.statusLabel === "Update bank details") return "updateBankDetails";
+  if (row.statusLabel === "Returned") return "returned";
   return STATUS_BY_WALLET_STATUS[row.status];
 }
 
@@ -446,6 +451,10 @@ export function activityStepAccessibilityLabel({
 const PAYOUT_CORRECTION_BODY =
   "This withdrawal is waiting because the bank details look wrong. Your cash stays reserved.";
 
+/** #3113: the API refunds a returned transfer in full, fee included. */
+const RETURNED_REFUND_COPY =
+  "The full amount, including the fee, is back in your balance.";
+
 /**
  * Brand labels the wallet mapper gives the payouts GoGoCash mints itself — a
  * quest prize and a referral bonus (walletTransactions `payoutBrand`). Only a
@@ -469,12 +478,15 @@ const REWARD_STEP_STATE: Record<ActivityStatusId, ActivityStepState> = {
   failed: "failed",
   onHold: "hold",
   updateBankDetails: "action",
+  returned: "failed",
 };
 
 /**
  * Truthful lifecycle for a row. Only the first step is dated (row.ts); later
  * steps carry no date because WalletTxRow has none, and there are no ETAs,
- * countdowns or "returned to your balance" claims the API does not make.
+ * countdowns or "returned to your balance" claims the API does not make. The
+ * one such claim is a transfer the bank sent back (#3113): the API refunds it
+ * in full, fee included, when it records the return.
  */
 export function buildActivityTimeline(
   row: Pick<
@@ -565,6 +577,23 @@ export function buildActivityTimeline(
       return [
         requested,
         { id: "failed", title: "Withdrawal failed", state: "failed" },
+      ];
+    case "returned":
+      // It was paid out, then the bank sent it back (#3113).
+      return [
+        requested,
+        {
+          id: "paid",
+          title: "Paid out",
+          state: "done",
+          meta: { type: "destination" },
+        },
+        {
+          id: "returned",
+          title: "Returned by your bank",
+          state: "failed",
+          meta: { type: "copy", english: RETURNED_REFUND_COPY },
+        },
       ];
     case "updateBankDetails":
       return [

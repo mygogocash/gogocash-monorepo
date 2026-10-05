@@ -23,6 +23,11 @@ import {
   sweepInboundManifest,
   type InboundManifest,
 } from './inbound-manifest';
+import {
+  buildGetWriters,
+  sweepFreezeRoutes,
+  type FreezeManifest,
+} from './freeze-manifest';
 
 const REVISION = 'a'.repeat(40);
 
@@ -164,7 +169,9 @@ describe('API route inventory', () => {
     // +1 role-gated path 2026-08-09: POST /admin/add-conversion,
     // @Roles('superadmin'). Replaces a Next.js mock that reported success and
     // created nothing; matches the authority of the other conversion-MINTING
-    // route rather than the 'approver' tier used for status edits.
+    // route rather than the 'approver' tier used for status edits. Frozen
+    // 2026-10-03 (#3114 S1): still role-gated, so no count moves, but it now
+    // answers 410 ADD_CONVERSION_FROZEN for every body.
     // +1 role-gated path 2026-08-10: POST /admin/session/bff/logout. The active
     // NextAuth/BFF transport has no server refresh chain, so this viewer+
     // endpoint advances the authenticated account's session_version before the
@@ -616,6 +623,38 @@ describe('API route inventory', () => {
     //   (+1 path, +1 total, +1 role_gated) — `viewer`, like the insights route
     //   beside it and under the same country scope: a quest's referral rules
     //   and who earned what. Read only.
+    // 2026-10-02: #3123 adds SolanaAdminController (+1 controller) at
+    //   /withdraw/solana/admin with POST /allowlist and DELETE
+    //   /allowlist/{user_id} (+2 paths, +2 total, +2 role_gated), both
+    //   `superadmin` with no catalog permission (contract v0 §7.3). Who may
+    //   withdraw USDC at all; every change is audited in the same
+    //   transaction and alerted. Reachable while the rail is off.
+    // 2026-10-03: #2587 (founder decision: paste-to-resolve requires
+    //   sign-in) puts POST /golink/preview behind GoLinkPreviewSignInGuard,
+    //   which runs FirebaseAuthGuard + TermsAcceptanceGuard only while
+    //   GOLINK_PREVIEW_REQUIRE_SIGNIN is the literal `1` (read per request).
+    //   The inventory is static metadata and cannot read the flag, so the
+    //   route stays counted `public`, which is its default (flag unset) and
+    //   the conservative answer. No count moves.
+    // 2026-10-03: #2875 adds GET /brand/{id}/delete-warnings (+1 path, +1
+    //   total, +1 role_gated), `support` with brands:manage like DELETE
+    //   /brand/{id}. Read only: it warns that a brand emptied by a grouping
+    //   move can no longer be restored exactly by that grouping's Undo.
+    // 2026-10-04: #3130 slice C adds UntaggedOrdersAdminController (+1
+    //   controller) with GET /admin/untagged-orders/weekly (+1 path, +1
+    //   total, +1 role_gated) — `viewer`, HQ-only in the controller. Counts
+    //   of orders with no member tag per shop per Bangkok ISO week; no order
+    //   number, no member id. Read only.
+    // 2026-10-04: #3112 ("Partner allows cashback" has no default) makes the
+    //   go-live writes answer 409 CASHBACK_ALLOWED_UNANSWERED until it is
+    //   answered: POST /admin/offer/{id}/approve (which now also takes an
+    //   optional `cashback_allowed` boolean), PATCH /admin/update-offer/{id}
+    //   when it switches a link on (also takes `cashback_allowed`), POST
+    //   /brand/{id}/integrations and PATCH /brand/{id}/integrations/
+    //   {integrationId}. Same guards and roles. No count moves. Approve and
+    //   POST /brand/{id}/integrations (managed attach, also an optional
+    //   `cashback_allowed`) save the answer only while none is stored, and
+    //   answer 409 CASHBACK_ALLOWED_ALREADY_ANSWERED for a different one.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -625,12 +664,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 619,
-      controllers: 100,
-      paths: 535,
+      total: 623,
+      controllers: 102,
+      paths: 539,
       public: 96,
       authenticated: 136,
-      role_gated: 380,
+      role_gated: 384,
       partner_scoped: 1,
       internal: 6,
     });
@@ -671,6 +710,33 @@ describe('API route inventory', () => {
         classification: 'role-gated',
         guards: admin,
         roles: [role],
+      });
+    }
+  });
+
+  // #3130 slice C: the untagged-order weekly counts are a `viewer` read;
+  // the controller refuses anyone below head office.
+  it('classifies the untagged-orders weekly route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/untagged-orders/weekly'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #3123: the Solana allowlist writes (contract v0 §7.3) are `superadmin`
+  // only: who may withdraw USDC, and the wallet a member is pinned to.
+  it('classifies the Solana allowlist admin routes', () => {
+    for (const [method, path] of [
+      ['POST', '/withdraw/solana/admin/allowlist'],
+      ['DELETE', '/withdraw/solana/admin/allowlist/{user_id}'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['superadmin'],
       });
     }
   });
@@ -898,6 +964,31 @@ describe('API route inventory', () => {
     );
   });
 
+  it('lists every GET route the maintenance guard does not allow, matching the committed freeze manifest (#3011)', () => {
+    // Regenerate with `npm run audit:freeze-manifest -w gogocash-api`. The
+    // source half is pinned in freeze-manifest.sweep.spec.ts without a boot.
+    const committed = JSON.parse(
+      readFileSync(
+        path.resolve(
+          __dirname,
+          '../../../../docs/migration/freeze-manifest.json',
+        ),
+        'utf8',
+      ),
+    ) as FreezeManifest;
+    expect(sweepFreezeRoutes(inventory, committed)).toEqual([]);
+    expect(buildGetWriters(inventory)).toEqual(committed.get_writers);
+    expect(
+      committed.get_writers.find(
+        (row) => row.key === 'GET /tasks/update-points/{id}',
+      )?.maintenance,
+    ).toBe('refuse');
+    expect(
+      committed.get_writers.find((row) => row.key === 'GET /involve/postback')
+        ?.maintenance,
+    ).toBe('exempt');
+  });
+
   it('records what the maintenance guard does to each route (#3040)', () => {
     const keys = (maintenance: string) =>
       inventory.routes
@@ -1071,6 +1162,18 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/compare/rank')).toMatchObject({
       classification: 'public',
       guards: ['OptionalFirebaseAuthGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    // #2587 — founder decision 2026-10-03: GoGoLink paste-to-resolve
+    // requires sign-in, enforced only while GOLINK_PREVIEW_REQUIRE_SIGNIN=1.
+    // GoLinkPreviewSignInGuard is a flag-conditional member gate, counted like
+    // optional auth: `public` until the flag is on, because a guest reaches
+    // the route by default. If the gate is ever replaced by FirebaseAuthGuard
+    // itself (after the flag has been on and the old builds are gone), this
+    // moves to `authenticated` and the counts above move with it.
+    expect(findRoute(inventory, 'POST', '/golink/preview')).toMatchObject({
+      classification: 'public',
+      guards: ['GoLinkPreviewSignInGuard', 'RateLimitGuard'],
       roles: [],
     });
     expect(findRoute(inventory, 'GET', '/product-access/me')).toMatchObject({

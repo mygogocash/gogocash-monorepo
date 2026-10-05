@@ -14,7 +14,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, type QueryFilter, Types } from 'mongoose';
+import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -41,9 +41,12 @@ import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
 import { CountriesService } from 'src/countries/countries.service';
 import {
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
   SEEDED_COUNTRY_CODES,
   shouldAppendPublicCmsCountryQuery,
 } from '@gogocash/contracts';
+import type { MissingOrderTrackedStatus } from '@gogocash/contracts';
 import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
@@ -134,12 +137,26 @@ import {
 } from './landing-rail.contract';
 import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import {
+  offerDeleteBlockedBody,
+  offerHistoryFilters,
+} from './offer-delete-guard';
 import {
   buildMissionOrderCustomerSnapshot,
   buildMissionOrderDedupeKey,
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
+import {
+  TRACKED_ORDER_FIELDS,
+  claimedOrderFilter,
+  combinedTrackedOrderStatus,
+  matchedOrderField,
+  normalizeClaimOrderNumber,
+  trackedOrderFilter,
+  type TrackedOrderConversionFields,
+} from './missing-order-tracked-order';
 import {
   assertMissingOrderEvidenceAcceptable,
   buildMissingOrderEvidenceRejection,
@@ -182,6 +199,26 @@ const CUSTOMER_NAME = { customerName: true } as const;
  * by tests so the picker's floor and the server's refusal cannot drift apart.
  */
 export const MISSING_ORDER_CLAIM_MAX_AGE_DAYS = 90;
+
+/**
+ * #3094 — readable 409 text for a repeat claim. Installed app builds that
+ * predate the coded copy show this message as is, so it must read well alone.
+ */
+const MISSING_ORDER_ALREADY_TRACKED_MESSAGES: Record<
+  MissingOrderTrackedStatus,
+  string
+> = {
+  approved:
+    'We already tracked this order and its cashback is approved. You do not need to file a claim.',
+  pending:
+    "We already tracked this order. It is waiting for the shop's confirmation, so you do not need to file a claim.",
+  rejected:
+    'We already tracked this order, but the shop did not approve it. A claim cannot change that.',
+};
+const MISSING_ORDER_ALREADY_CLAIMED_MESSAGE =
+  'You already filed a claim for this order.';
+/** One order is a handful of item rows; the status needs no more than this. */
+const MISSING_ORDER_TRACKED_LOOKUP_LIMIT = 20;
 
 // #498 — Top Brands rail always shows at least this many; short admin curation
 // is auto-filled with the highest-conversion brands.
@@ -650,6 +687,15 @@ export class OfferService implements OnApplicationBootstrap {
   @Optional()
   @Inject(AdminActivityService)
   private readonly adminActivity?: AdminActivityService;
+
+  /**
+   * #3112 — tap history for the programme delete guard. Property-injected for
+   * the constructor-arity reason given on `affiliateProviders`. Not
+   * @Optional(): OfferModule registers the model, and a guard that silently
+   * skipped taps would let a programme with history be deleted.
+   */
+  @InjectModel(TrackingTap.name)
+  private readonly trackingTapModel!: Model<TrackingTap>;
 
   /**
    * Live country registry for public CMS `?country=` accept. Optional so
@@ -1213,6 +1259,13 @@ export class OfferService implements OnApplicationBootstrap {
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         const offerObjectId = new Types.ObjectId(id);
+        const target = await this.offerModel.findById(id).lean();
+        if (target) {
+          await this.assertOfferMayBeDeleted(
+            offerObjectId,
+            target as unknown as Record<string, unknown>,
+          );
+        }
         const deletedOffer = await this.offerModel.findOneAndDelete({
           _id: offerObjectId,
           $nor: [
@@ -1279,8 +1332,10 @@ export class OfferService implements OnApplicationBootstrap {
           .session(session)
           .lean();
         if (!offer) return;
-        this.assertOfferMayBeHardDeleted(
+        await this.assertOfferMayBeDeleted(
+          offerObjectId,
           offer as unknown as Record<string, unknown>,
+          session,
         );
         const assets = commandOwnedOfferAssets(
           offer as unknown as Record<string, unknown>,
@@ -1384,7 +1439,20 @@ export class OfferService implements OnApplicationBootstrap {
     };
   }
 
-  private assertOfferMayBeHardDeleted(offer: Record<string, unknown>): void {
+  /**
+   * Refuses a hard delete the catalogue cannot absorb: a provider-bound manual
+   * offer, or (#3112) a programme with orders, Shop now taps or missing-order
+   * claims. Those are switched Off instead, so old orders keep their
+   * programme, claims stay fileable and a partner sync does not re-add it.
+   *
+   * Reads run one after another: MongoDB forbids parallel operations on one
+   * transaction session. Each is a `limit 1` existence read.
+   */
+  private async assertOfferMayBeDeleted(
+    offerObjectId: Types.ObjectId,
+    offer: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<void> {
     if (
       offer.source === 'manual' &&
       typeof offer.provider_offer_id === 'number' &&
@@ -1392,6 +1460,40 @@ export class OfferService implements OnApplicationBootstrap {
     ) {
       throw new ConflictException(
         'Provider-bound manual offers must be disabled, not deleted',
+      );
+    }
+    const filters = offerHistoryFilters(offerObjectId, offer);
+    const found = async (
+      query: {
+        session(value: ClientSession | null): { exec(): Promise<unknown> };
+      } | null,
+    ): Promise<boolean> =>
+      query !== null && (await query.session(session ?? null).exec()) !== null;
+    const orders = await found(
+      filters.orders &&
+        this.conversionModel.exists(filters.orders as QueryFilter<Conversion>),
+    );
+    const taps =
+      (await found(
+        filters.trackingTaps &&
+          this.trackingTapModel.exists(
+            filters.trackingTaps as QueryFilter<TrackingTap>,
+          ),
+      )) ||
+      (await found(
+        filters.savedLinks &&
+          this.deeplinkModel.exists(
+            filters.savedLinks as QueryFilter<Deeplink>,
+          ),
+      ));
+    const claims = await found(
+      this.missionOrderModel.exists(
+        filters.claims as QueryFilter<MissionOrder>,
+      ),
+    );
+    if (orders || taps || claims) {
+      throw new ConflictException(
+        offerDeleteBlockedBody({ orders, taps, claims }),
       );
     }
   }
@@ -2765,6 +2867,82 @@ export class OfferService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * #3094 — refuse a claim for an order the partner has already answered or
+   * that the member already claimed, instead of sending the partner a repeat
+   * it rejects as "Not match with advertiser report".
+   *
+   * Both lookups read only the claimant's own rows (`user_id` equality first,
+   * so the conversion lookup seeks on `user_id_1`). Another member's conversion
+   * or claim for the same order number never blocks and is never read, and the
+   * 409 names only the closed-set status, not the partner's conversion id.
+   * Blocks under every status, including rejected or cancelled: the partner
+   * answers a second filing for a known order with "Not match" anyway.
+   *
+   * Each block is logged as `missing_order_claim_blocked` with the code, the
+   * closed-set status, which adv_sub field held the order and the offer's
+   * source, so the block rate is measurable. Never the order number, the
+   * conversion id or anything about the member.
+   */
+  private async assertMissingOrderNotRepeated(
+    userObjectId: Types.ObjectId,
+    typedOrderId: string,
+    offerSource: unknown,
+  ): Promise<void> {
+    const orderNumber = normalizeClaimOrderNumber(typedOrderId);
+    if (!orderNumber) return;
+    const [trackedConversions, openClaim] = await Promise.all([
+      this.conversionModel
+        .find(trackedOrderFilter(userObjectId, orderNumber) as never)
+        .select(['conversion_status', ...TRACKED_ORDER_FIELDS].join(' '))
+        .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
+        .lean(),
+      this.missionOrderModel
+        .findOne(claimedOrderFilter(userObjectId, orderNumber) as never)
+        .select('_id')
+        .lean(),
+    ]);
+    const trackedRows = (trackedConversions ??
+      []) as unknown as (TrackedOrderConversionFields & {
+      conversion_status?: unknown;
+    })[];
+    const source =
+      typeof offerSource === 'string' && offerSource.trim()
+        ? offerSource.trim()
+        : null;
+    if (trackedRows.length > 0) {
+      const trackedStatus = combinedTrackedOrderStatus(
+        trackedRows.map((row) => row.conversion_status),
+      );
+      this.logger.log({
+        event: 'missing_order_claim_blocked',
+        code: MISSING_ORDER_ALREADY_TRACKED_CODE,
+        tracked_status: trackedStatus,
+        matched_field:
+          trackedRows
+            .map((row) => matchedOrderField(row, orderNumber))
+            .find(Boolean) ?? null,
+        offer_source: source,
+      });
+      throw new ConflictException({
+        code: MISSING_ORDER_ALREADY_TRACKED_CODE,
+        tracked_status: trackedStatus,
+        message: MISSING_ORDER_ALREADY_TRACKED_MESSAGES[trackedStatus],
+      });
+    }
+    if (openClaim) {
+      this.logger.log({
+        event: 'missing_order_claim_blocked',
+        code: MISSING_ORDER_ALREADY_CLAIMED_CODE,
+        offer_source: source,
+      });
+      throw new ConflictException({
+        code: MISSING_ORDER_ALREADY_CLAIMED_CODE,
+        message: MISSING_ORDER_ALREADY_CLAIMED_MESSAGE,
+      });
+    }
+  }
+
   async saveMissingOrder(
     user_id: string,
     payload: SaveMissingOrderDto,
@@ -2887,6 +3065,13 @@ export class OfferService implements OnApplicationBootstrap {
     if (!user) {
       throw new NotFoundException(`User ${user_id} not found`);
     }
+    // #3094 — after the evidence fence and decode (both stay free of DB I/O)
+    // and before any evidence is stored or a claim written.
+    await this.assertMissingOrderNotRepeated(
+      userObjectId,
+      orderId,
+      (offer as { source?: unknown }).source,
+    );
 
     const offerRow = offer as unknown as {
       source?: string;

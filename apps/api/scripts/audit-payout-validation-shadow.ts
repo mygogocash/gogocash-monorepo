@@ -17,6 +17,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 
 import { PAYOUT_SHADOW_COLLECTION } from '../src/withdraw/payout-shadow-histogram.store';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 type ShadowDoc = {
   day: string;
@@ -37,7 +38,10 @@ async function main(): Promise<void> {
     .toISOString()
     .slice(0, 10);
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('audit-payout-validation-shadow'),
+  );
   try {
     const rows = await mongoose.connection.db
       .collection<ShadowDoc>(PAYOUT_SHADOW_COLLECTION)

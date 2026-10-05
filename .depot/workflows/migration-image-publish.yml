@@ -1,0 +1,486 @@
+name: Migration Image Publish
+
+# The one publish path for the migration images (#3042 B3, #3020). The founder
+# dispatches it from main with a docker-bake.hcl target and a 40-hex main SHA;
+# it pushes that SHA's image by digest only, scans the exact digest with
+# Trivy, and only then tags it. Publishing is a Gate-2 step, so nothing else
+# triggers it: no push, PR or schedule. It never touches Railway: pointing a
+# service at the digest is the founder's deploy step (#3012, #3022, #3042).
+#
+# Targets, each in no group in docker-bake.hcl and with no GHCR tag there
+# (only its Depot Registry tag, which the publish replaces):
+# sync-bridge (#3020), ops-run (#3042 S9), migration-loader (#3022) and
+# migration-compare (#3017 K8). The pg-backup producer joins once the founder
+# picks "image by digest" for #3023 S6; until then
+# scripts/pg-backup/producer-image.test.mjs pins that only its round trip
+# builds it. Adding a target is one bake target plus one entry in
+# the input list, the guard and the image map below.
+#
+# Registry: ghcr.io/mygogocash/<image> (PUBLISH_REGISTRY) by default, pending
+# founder decision 3042-F1 (GHCR or the Depot Registry).
+#
+# Order is the control. scripts/ci-workflows.test.mjs pins all of it.
+#   verify (contents: read, no secret; no job-level if:, so a dispatch from
+#   another branch fails the guard with an annotated error):
+#     1. guard the inputs: the main ref, a listed target, a 40-hex SHA;
+#     2. check out main's tip with every branch and prove the SHA is on main's
+#        first-parent chain, a commit main itself pointed at; for the loader,
+#        also that its docs/migration/ledger equals main's (the image bakes
+#        the ledger, and rehearsal 3 needs main's: docs/migration/d3-runbook.md);
+#     3. the hidden-code scan (npm run check:hidden-code) over main's tree and
+#        over the SHA's tree, read from the object store, before anything
+#        executes;
+#     4. the lane provenance audit (npm run check:provenance), always as a
+#        dispatch audit, then GitHub's verification of the SHA itself, both
+#        with the read-only workflow token.
+#   publish (needs verify; contents: read, id-token: write for Depot OIDC,
+#   packages: write; GHCR_TOKEN reaches the guard and login steps only):
+#     5. check out the SHA, prove the checkout is it, and read main's
+#        .trivyignore.yaml at the dispatched main tip (the tree verify
+#        trusted);
+#     6. log in to GHCR and refuse a SHA already published for the image, so a
+#        published tag is never moved; only a not-found answer counts as
+#        absent, and any other inspect failure stops the run;
+#     7. install and warm Trivy before anything is pushed;
+#     8. COMMIT_SHA=<sha> depot bake <target>, pushed by digest only, with an
+#        SBOM and max provenance attached;
+#     9. read the digest from the bake metadata and prove the registry serves
+#        it with both attestations;
+#    10. Trivy HIGH/CRITICAL on that exact digest with main's exception policy
+#        and no --ignore-unfixed;
+#    11. only then tag it <image>:<sha>, prove the tag resolves to the scanned
+#        digest, and print the digest to the step summary.
+# The scan runs after the push, so a failed scan leaves an untagged version in
+# the package. No tag or step summary names it, but the failed run's log does
+# (the bake metadata and the scan step print the digest): never pin a digest
+# from a failed run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: docker-bake.hcl target to publish
+        required: true
+        type: choice
+        options:
+          - sync-bridge
+          - ops-run
+          - migration-loader
+          - migration-compare
+      sha:
+        description: Full 40-hex SHA of the main commit to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# At most one run per target is in progress, and it is never cancelled; a
+# newer dispatch for the same target replaces one that is still pending.
+concurrency:
+  group: migration-image-publish-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  PUBLISH_REGISTRY: ghcr.io/mygogocash
+
+jobs:
+  verify:
+    name: Prove the SHA is on main, then hidden code and provenance
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PUBLISH_TARGET: ${{ inputs.target }}
+      PUBLISH_SHA: ${{ inputs.sha }}
+    steps:
+      - name: Guard the dispatch inputs
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatch the publish from main, so the workflow that runs is main's"
+            exit 1
+          fi
+          case "$PUBLISH_TARGET" in
+            sync-bridge|ops-run|migration-loader) ;;
+            migration-compare) ;;
+            *)
+              echo "::error::target must be sync-bridge, ops-run, migration-loader or migration-compare"
+              exit 1
+              ;;
+          esac
+          # [[ =~ ]] anchors to the whole value, so a second line cannot pass.
+          if ! [[ "$PUBLISH_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-hex lowercase commit SHA"
+            exit 1
+          fi
+
+      - name: Check out the main tip with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          # Every branch, so the SHA can be proven against main's history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      - name: Prove the SHA is a main commit
+        run: |
+          set -euo pipefail
+          # main's first-parent chain is every commit main itself pointed at;
+          # a merged branch's own commits are reachable from main but were
+          # never its tip. Membership alone proves nothing about who made the
+          # commit: the push-time provenance audit cannot stop a push, so
+          # the provenance step below also requires GitHub's verification of
+          # the SHA itself.
+          git rev-list --first-parent refs/remotes/origin/main > "$RUNNER_TEMP/main-first-parent"
+          if ! grep -qxF "$PUBLISH_SHA" "$RUNNER_TEMP/main-first-parent"; then
+            echo "::error::The SHA is not a commit on main's first-parent chain"
+            exit 1
+          fi
+          # The loader image copies docs/migration/ledger and its archive rule
+          # reads that copy, so it is published only from a SHA whose ledger
+          # is main's.
+          if [ "$PUBLISH_TARGET" = "migration-loader" ] && ! git diff --quiet "$PUBLISH_SHA" refs/remotes/origin/main -- docs/migration/ledger; then
+            echo "::error::The ledger changed on main after the SHA; publish the loader from a main SHA that has every ledger entry"
+            exit 1
+          fi
+
+      # The package.json scripts check:hidden-code and check:provenance, run
+      # with node directly, so no npm configuration from the checkout loads.
+      # --ref reads the SHA's tree from the object store: nothing is checked
+      # out or executed.
+      - name: Hidden code (before anything executes)
+        run: |
+          set -euo pipefail
+          node scripts/check-hidden-code.mjs
+          node scripts/check-hidden-code.mjs --ref "$PUBLISH_SHA"
+
+      # A literal event, so the lane audit always runs. It checks the lane
+      # tips and the recorded force pushes, never the dispatched SHA, so the
+      # step then requires GitHub's verification of that exact commit: the
+      # #2785 forgeries on main's first-parent chain were unsigned, and
+      # GitHub signs its own merge and squash commits. githubApi retries a
+      # transient 5xx or 429, then fails closed on any non-2xx answer.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: workflow_dispatch
+        run: |
+          set -euo pipefail
+          node scripts/check-commit-provenance.mjs
+          node --input-type=module -e '
+            import { githubApi } from "./scripts/check-commit-provenance.mjs";
+            const sha = process.env.PUBLISH_SHA;
+            let commit;
+            try {
+              commit = await githubApi({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GH_TOKEN }).commit(sha);
+            } catch (error) {
+              console.log(`::error::Could not read the GitHub verification of ${sha} (${error.message}); refusing to publish`);
+              process.exit(2);
+            }
+            if (commit.sha !== sha || !commit.verified) {
+              console.log(`::error::${sha} is not a GitHub-verified commit (${commit.reason ?? "unknown"}); refusing to publish (#2785)`);
+              process.exit(1);
+            }
+            console.log(`${sha} is a GitHub-verified commit (${commit.reason}).`);
+          '
+
+  publish:
+    name: Push by digest, scan the exact digest, then tag
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Depot OIDC for the bake (project 8jr212srbj trusts this repository).
+      id-token: write
+      # The push itself authenticates with GHCR_TOKEN: Depot CI cannot use
+      # the workflow token for ghcr.io (docs/depot.md).
+      packages: write
+    env:
+      PUBLISH_TARGET: ${{ inputs.target }}
+      PUBLISH_SHA: ${{ inputs.sha }}
+      # docker-bake.hcl reads COMMIT_SHA; ops-run bakes it as OPS_RUN_IMAGE_SHA.
+      COMMIT_SHA: ${{ inputs.sha }}
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
+    steps:
+      - name: Check out the SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          # Every branch too, so main's scan policy can be read below with no
+          # credential (.git is outside the build context: .dockerignore).
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prove the checkout is the SHA
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse HEAD)" != "$PUBLISH_SHA" ]; then
+            echo "::error::The checkout is not the dispatched SHA"
+            exit 1
+          fi
+
+      # The scan honours main's exception policy at the dispatched main tip,
+      # the tree verify trusted, not the SHA's own copy: an acceptance main
+      # has since revoked must not survive on an older SHA. The copy keeps
+      # the .yaml suffix, which is how Trivy picks its YAML ignore-file
+      # parser.
+      - name: Read main's Trivy policy
+        env:
+          MAIN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git show "${MAIN_SHA}:.trivyignore.yaml" > "$RUNNER_TEMP/trivyignore.yaml"
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      - name: Resolve the image repository
+        id: image
+        run: |
+          set -euo pipefail
+          case "$PUBLISH_TARGET" in
+            sync-bridge) image=gogocash-sync-bridge ;;
+            ops-run) image=gogocash-ops-run ;;
+            migration-loader) image=gogocash-migration-loader ;;
+            migration-compare) image=gogocash-migration-compare ;;
+            *)
+              echo "::error::no image is mapped for target $PUBLISH_TARGET"
+              exit 1
+              ;;
+          esac
+          echo "IMAGE_REPO=${PUBLISH_REGISTRY}/${image}" >> "$GITHUB_ENV"
+          echo "repo=${PUBLISH_REGISTRY}/${image}" >> "$GITHUB_OUTPUT"
+          echo "target=${PUBLISH_TARGET}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Depot
+        uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
+
+      - name: Require GHCR_TOKEN for Depot CI
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN:-}" ]; then
+            echo "::error::GHCR_TOKEN is required: a PAT with write:packages, set with depot ci secrets set GHCR_TOKEN (docs/depot.md). The workflow token cannot authenticate to ghcr.io on Depot CI."
+            exit 1
+          fi
+          echo "GHCR_TOKEN is present; value omitted."
+
+      - name: Login to GHCR
+        uses: docker/login-action@abd2ef45e78c5afb21d64d4ca52ee8550d9572c7 # v4.5.1
+        with:
+          registry: ghcr.io
+          # The PAT owner (GHCR_USERNAME when the token belongs to a bot).
+          username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      # One SHA, one published digest per image: a re-dispatch would build a
+      # new digest (the provenance differs), and moving the tag to it would
+      # make the tag name two images over time. Only the registry's not-found
+      # answer counts as absent; an outage, a rate limit or an auth error
+      # stops the run rather than reading as "not published".
+      - name: Refuse a SHA already published for this image
+        run: |
+          set -euo pipefail
+          tag_absent() {
+            local err
+            if err="$(docker buildx imagetools inspect "$1" 2>&1 >/dev/null)"; then
+              return 1
+            fi
+            if grep -qF "$1: not found" <<<"$err" || grep -qE 'MANIFEST_UNKNOWN|manifest unknown' <<<"$err"; then
+              return 0
+            fi
+            echo "::error::Could not tell whether $1 exists, so nothing is published. The registry answered:"
+            printf '%s\n' "$err"
+            exit 1
+          }
+          if ! tag_absent "${IMAGE_REPO}:${PUBLISH_SHA}"; then
+            echo "::error::${IMAGE_REPO}:${PUBLISH_SHA} already exists, and a published tag is never moved. Its digest is in the step summary of the run that published it."
+            exit 1
+          fi
+
+      # The scanner images.yml runs, line for line, installed before anything
+      # is pushed so a download failure leaves nothing behind.
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.72.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
+          # artifact cache intermittently 404s a layer mid-download, and Trivy's
+          # repository fallback does not cover that error class. Invoke each
+          # repository independently before backing off so a registry outage
+          # cannot block lane-tag promotion as if it were an image finding.
+          repositories=(
+            mirror.gcr.io/aquasec/trivy-db:2
+            ghcr.io/aquasecurity/trivy-db:2
+          )
+          for attempt in 1 2 3 4; do
+            for repository in "${repositories[@]}"; do
+              if trivy image --download-db-only \
+                --cache-dir "$TRIVY_CACHE_DIR" \
+                --db-repository "$repository"; then
+                echo "trivy-db ready via ${repository} (attempt ${attempt})"
+                exit 0
+              fi
+              echo "trivy-db fetch failed via ${repository}"
+            done
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not an image finding — re-run this job."
+          exit 1
+
+      # Pushed by digest only. tags is the bare repository, which the image
+      # exporter takes as its name (a target's tags replace an output name),
+      # and push-by-digest pushes the manifest with no tag, so nothing names
+      # the image until the scan below passes. There is no push or save
+      # shorthand: --push would push the target's own tags. The SBOM and the
+      # max-mode provenance are attached to the pushed index as attestations.
+      - name: Bake and push by digest (no tag)
+        id: bake
+        uses: depot/bake-action@1d58c2668346981089b088b7ef36755b206b20e9 # v1.13.0
+        with:
+          project: 8jr212srbj
+          files: docker-bake.hcl
+          targets: ${{ steps.image.outputs.target }}
+          sbom: true
+          provenance: mode=max
+          set: |
+            ${{ steps.image.outputs.target }}.tags=${{ steps.image.outputs.repo }}
+            ${{ steps.image.outputs.target }}.output=type=image,push-by-digest=true,name-canonical=true,push=true
+
+      - name: Resolve the pushed digest and its attestations
+        env:
+          BAKE_METADATA: ${{ steps.bake.outputs.metadata }}
+        run: |
+          set -euo pipefail
+          read_digest() {
+            node -e '
+              let raw = "";
+              process.stdin.on("data", (chunk) => (raw += chunk));
+              process.stdin.on("end", () => {
+                const digest = JSON.parse(raw).digest;
+                if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+                process.stdout.write(digest);
+              });
+            '
+          }
+          if ! digest="$(node -e '
+            const meta = JSON.parse(process.env.BAKE_METADATA || "null");
+            const digest = meta?.[process.env.PUBLISH_TARGET]?.["containerimage.digest"];
+            if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+            process.stdout.write(digest);
+          ')"; then
+            echo "::error::The bake metadata has no sha256 digest for $PUBLISH_TARGET"
+            exit 1
+          fi
+          if ! served="$(docker buildx imagetools inspect "${IMAGE_REPO}@${digest}" --format '{{json .Manifest}}' | read_digest)" || [ "$served" != "$digest" ]; then
+            echo "::error::The registry does not serve ${IMAGE_REPO}@${digest}"
+            exit 1
+          fi
+          # buildx answers {} (or null) for a missing attestation, so require
+          # the predicate key itself: SPDX for the SBOM, SLSA for provenance.
+          for attestation in SBOM:SPDX Provenance:SLSA; do
+            field="${attestation%%:*}"
+            key="${attestation#*:}"
+            body="$(docker buildx imagetools inspect "${IMAGE_REPO}@${digest}" --format "{{json .${field}}}")"
+            if [[ "$body" != *"\"${key}\""* ]]; then
+              echo "::error::${IMAGE_REPO}@${digest} carries no ${field} attestation"
+              exit 1
+            fi
+          done
+          echo "IMAGE_DIGEST=${digest}" >> "$GITHUB_ENV"
+
+      # Every HIGH/CRITICAL finding blocks except the exact, purl-scoped,
+      # expiring acceptances in main's .trivyignore.yaml, as in images.yml.
+      # --skip-db-update pins the DB warmed above, so a non-zero exit is a
+      # finding and never a download failure.
+      - name: Scan the exact digest (HIGH/CRITICAL block)
+        run: |
+          set -euo pipefail
+          trivy image --severity CRITICAL,HIGH --exit-code 1 \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
+            --ignorefile "$RUNNER_TEMP/trivyignore.yaml" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+
+      - name: Tag the scanned digest
+        run: |
+          set -euo pipefail
+          read_digest() {
+            node -e '
+              let raw = "";
+              process.stdin.on("data", (chunk) => (raw += chunk));
+              process.stdin.on("end", () => {
+                const digest = JSON.parse(raw).digest;
+                if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+                process.stdout.write(digest);
+              });
+            '
+          }
+          tag_absent() {
+            local err
+            if err="$(docker buildx imagetools inspect "$1" 2>&1 >/dev/null)"; then
+              return 1
+            fi
+            if grep -qF "$1: not found" <<<"$err" || grep -qE 'MANIFEST_UNKNOWN|manifest unknown' <<<"$err"; then
+              return 0
+            fi
+            echo "::error::Could not tell whether $1 exists, so it is not tagged. The registry answered:"
+            printf '%s\n' "$err"
+            exit 1
+          }
+          tagged="${IMAGE_REPO}:${PUBLISH_SHA}"
+          if ! tag_absent "$tagged"; then
+            echo "::error::$tagged appeared during this run; a published tag is never moved"
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$tagged" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+          promoted="$(docker buildx imagetools inspect "$tagged" --format '{{json .Manifest}}' | read_digest)"
+          if [ "$promoted" != "$IMAGE_DIGEST" ]; then
+            echo "::error::Digest changed while tagging: $IMAGE_DIGEST -> $promoted"
+            exit 1
+          fi
+
+      - name: Print the digest to the step summary
+        run: |
+          set -euo pipefail
+          {
+            echo "### Migration image published"
+            echo ""
+            echo "| Target | Source SHA | Image by digest |"
+            echo "| --- | --- | --- |"
+            echo "| \`${PUBLISH_TARGET}\` | \`${PUBLISH_SHA}\` | \`${IMAGE_REPO}@${IMAGE_DIGEST}\` |"
+            echo ""
+            echo "Tagged \`${IMAGE_REPO}:${PUBLISH_SHA}\` only after Trivy HIGH/CRITICAL passed on that digest; the SBOM and provenance are attached to it. Pin services to the digest, never the tag."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Logout from GHCR
+        if: always()
+        run: docker logout ghcr.io || true

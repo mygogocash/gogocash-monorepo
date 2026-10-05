@@ -29,6 +29,15 @@ export default defineConfig({
           "./src/test-support/reanimatedStub.ts",
         ),
       },
+      // The MWA package evaluates TurboModuleRegistry.getEnforcing on import;
+      // only mobileWallet.android.ts loads it, lazily. Root and /encoding.
+      {
+        find: /^@solana-mobile\/mobile-wallet-adapter-protocol(\/.*)?$/,
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/solanaMobileWalletAdapterStub.ts",
+        ),
+      },
       { find: "react-native", replacement: "react-native-web" },
       {
         find: "@xmartlabs/react-native-line",

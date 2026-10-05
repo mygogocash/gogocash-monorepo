@@ -1,0 +1,109 @@
+name: Capture Probes
+
+# Plan §14.2-A capture-assumption probes (#3045): the change-stream behaviour
+# that the §6.1 stream start and the §7.1 applier rely on, measured on a fresh
+# throwaway mongod per pinned image. Synthetic data only, no secrets, and
+# nothing leaves the runner except the value-free step summary. ci.yml may
+# never run Mongo (scripts/ci-workflows.test.mjs), so the probes run here.
+#
+# Triggers: a PR that touches the probes, this workflow, the E2E compose pin
+# the matrix mirrors, the lockfile that pins the driver, or the #3046 archive
+# reader probe 6 reads its dump with; and manual dispatch. No weekly schedule.
+# The production server_version joins the matrix, pinned by digest, once
+# decision D-0 lets the restore drill record it (S9). Probe 6 (mongodump under
+# load, S7) runs mongodump and mongorestore with `docker exec` inside the
+# probe containers, so the tools are the pinned image's; a missing tool fails
+# the probe, it never skips here.
+
+on:
+  pull_request:
+    paths:
+      - "scripts/migration/capture-probes/**"
+      - ".depot/workflows/capture-probes.yml"
+      - "docker-compose.e2e.yml"
+      - "package-lock.json"
+      - "packages/data-model/src/archive/**"
+      - "packages/data-model/bin/archive-meta.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-probes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probes:
+    name: Capture probes · ${{ matrix.image }}
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          # The docker-compose.e2e.yml pin. Every entry is tag@sha256.
+          - "mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before npm or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      # The probes need only the root mongodb driver. No lifecycle script runs.
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      - name: Pull the pinned image
+        env:
+          PROBE_IMAGE: ${{ matrix.image }}
+        run: docker pull --quiet "$PROBE_IMAGE"
+
+      # Probe 6 also starts a second throwaway container (capture-probe-*) to
+      # restore its dump into; the cleanup step below removes it either way.
+      - name: Run probes 1-6 in a fresh container
+        env:
+          PROBE_IMAGE: ${{ matrix.image }}
+          PROBE_RUN_ID: depot-${{ github.run_id }}-${{ github.run_attempt }}
+          PROBE_REQUIRE_MONGO: "1"
+        run: npm run probes:capture -- --fresh-container --probes 1-6 --out "$RUNNER_TEMP/capture-probes.json"
+
+      # The table, then the validated results JSON in a collapsed block: save
+      # it and pass it to `probes:report --in` with the local results to
+      # regenerate docs/migration/phase0-evidence.md. No artifact carries it.
+      - name: Step summary (value-free)
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/capture-probes.json" ]; then
+            npm run --silent probes:report -- --in "$RUNNER_TEMP/capture-probes.json" --json-details >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Capture probes wrote no results file; see the run log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Remove any probe container
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "name=^capture-probe-" | xargs --no-run-if-empty docker rm --force

@@ -393,6 +393,39 @@ describe("CustomerShopDetailScreen (render)", () => {
     ).toBeNull();
   });
 
+  // #3129 — founder decision (2026-10-03), option A.
+  it("#3129 > lists fixed-amount rows as plain amounts with no '0%' range", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc4819",
+      offer_name: "Express VPN",
+      categories: "Software",
+      currency: "USD",
+      commission_store: 0,
+      commissions: [{ Commission: "USD 9.10" }, { Commission: "USD 25.20" }],
+      all_product_types: false,
+      product_type: [
+        { name: "1-month plan", pay_in: "cash", amount: 6.37, currency: "USD" },
+        { name: "6-month plan", pay_in: "cash", amount: 17.64, currency: "USD" },
+      ],
+      tracking_link: "https://tracking.example/expressvpn",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    const list = screen.getByTestId("shop-detail-product-rate-list");
+    expect(within(list).getByText("1-month plan")).toBeTruthy();
+    expect(within(list).getByText("USD 6.37")).toBeTruthy();
+    expect(within(list).getByText("6-month plan")).toBeTruthy();
+    expect(screen.getAllByText("USD 17.64").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/USD [\d.]+%/)).toBeNull();
+    expect(
+      screen.queryByText((content) =>
+        content.startsWith("Cashback starting from"),
+      ),
+    ).toBeNull();
+  });
+
   it("renders live-mapped brand name in the hero summary card", () => {
     merchantResourceState.data = {
       _id: "6a49f3e6ce2e0da81d6dc375",
@@ -509,7 +542,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         discount_type: "cash",
         discount_currency: "THB",
         code_enabled: false,
-        destination_url: "https://tracking.example/godaddy?coupon=love-u",
+        link_available: true,
         eligibility: "members",
         min_spend: "100",
         min_spend_currency: "THB",
@@ -570,13 +603,14 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.queryByText("No deals available right now")).toBeNull();
   });
 
-  it("mints a user-attributed link from the exact verified no-code coupon destination", async () => {
+  // #3130 — the public coupon read says only `link_available`; the Use button
+  // asks the signed-in mint for a member-tagged general link.
+  it("mints a member-tagged general link for a no-code coupon with link_available", async () => {
     merchantResourceState.data = {
       _id: "merchant-link-only",
       merchant_id: 7339,
       offer_name: "Link Merchant",
       offer_id: 339,
-      tracking_link: "https://merchant.example/general",
     };
     merchantResourceState.source = "backend";
     couponResourceState.data = [
@@ -584,7 +618,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         _id: "coupon-link-only",
         name: "Link-only deal",
         code_enabled: false,
-        destination_url: "https://tracking.example/exact?coupon=1",
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
       },
@@ -601,7 +635,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
         apiUrl: getMobileEnv().apiUrl,
-        deeplink: "https://tracking.example/exact?coupon=1",
+        deeplink: "",
         merchantId: 7339,
         offerId: 339,
       }),
@@ -621,21 +655,18 @@ describe("CustomerShopDetailScreen (render)", () => {
       );
     });
     expect(openUrl).toHaveBeenCalledTimes(1);
-    expect(openUrl).not.toHaveBeenCalledWith(
-      "https://tracking.example/exact?coupon=1",
-    );
-    expect(openUrl).not.toHaveBeenCalledWith(
-      "https://merchant.example/general",
-    );
   });
 
-  it("requests a general mint when a coupon repeats the offer tracking link", () => {
+  // #3130 — an older API still sends the raw partner link as `destination_url`
+  // (and `tracking_link` on the offer). Neither is ever minted against or
+  // opened: the coupon only asks for a general member-tagged mint.
+  it("requests a general mint when an older API still sends a coupon destination_url", () => {
     merchantResourceState.data = {
       _id: "merchant-catalog-coupon",
       merchant_id: 7339,
       offer_name: "Catalog Coupon Merchant",
       offer_id: 339,
-      tracking_link: "https://tracking.example/campaign/339",
+      tracking_link: "https://invl.me/campaign/339",
     };
     merchantResourceState.source = "backend";
     couponResourceState.data = [
@@ -643,7 +674,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         _id: "coupon-catalog-link",
         name: "Catalog link deal",
         code_enabled: false,
-        destination_url: "https://tracking.example/campaign/339",
+        destination_url: "https://invl.me/campaign/339?coupon=1",
       },
     ];
     couponResourceState.status = "ready";
@@ -877,7 +908,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  it("Xtra 'Shop Now' opens the pre-minted trackingLink + aff_sub, never minting (#711 REQ-ATTR-1/2)", async () => {
+  // #3130 — GET /offer/:id no longer sends `tracking_link`. The Xtra branch
+  // keys on the route's xtraShopId; the API loads the shop link server-side.
+  it("Xtra 'Shop Now' registers the click from xtraShopId alone and opens the member link, never minting (#711 REQ-ATTR-1/2, #3130)", async () => {
     couponRedirectMocks.session.current = {
       access_token: "backend-jwt",
       _id: "6a49f3e6ce2e0da81d6dc375",
@@ -887,7 +920,6 @@ describe("CustomerShopDetailScreen (render)", () => {
       merchant_id: 7339,
       offer_name: "Shopee Xtra Store",
       offer_id: 339,
-      tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
     const openUrl = webNavigationSpy();
@@ -900,6 +932,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     // REQ-ATTR-1 AC: the Xtra path reuses the pre-minted link — NO create-affiliate
     // / /deeplink/generate mint, so the 1,000-unique/30-day cap is untouched.
     expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(couponRedirectMocks.registerXtraClick).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 339, xtraShopId: 2422275 }),
+    );
 
     // REQ-ATTR-2 AC: the outbound URL is the server-returned member link.
     await waitFor(() => {
@@ -920,7 +955,6 @@ describe("CustomerShopDetailScreen (render)", () => {
       merchant_id: 7339,
       offer_name: "Shopee Xtra Store",
       offer_id: 339,
-      tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
     const openUrl = webNavigationSpy();
@@ -951,7 +985,6 @@ describe("CustomerShopDetailScreen (render)", () => {
       merchant_id: 7339,
       offer_name: "Shopee Xtra Store",
       offer_id: 339,
-      tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
     couponRedirectMocks.registerXtraClick.mockResolvedValue(null);
@@ -984,8 +1017,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         merchant_id: 7339,
         offer_name: "Shopee Xtra Store",
         offer_id: 339,
-        tracking_link: "https://invl.me/aff_m/shopee-xtra",
-      };
+        };
       merchantResourceState.source = "backend";
       const openUrl = webNavigationSpy();
 
@@ -1057,7 +1089,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  it("preserves only the coupon id through login and re-resolves the current backend destination", async () => {
+  it("preserves only the coupon id through login and re-resolves the current backend coupon", async () => {
     couponRedirectMocks.auth.isAuthed = false;
     couponRedirectMocks.session.current = null;
     merchantResourceState.data = {
@@ -1073,7 +1105,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         _id: "coupon-link-only",
         name: "Link-only deal",
         code_enabled: false,
-        destination_url: "https://tracking.example/exact?coupon=1",
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
       },
@@ -1105,8 +1137,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         _id: "coupon-link-only",
         name: "Link-only deal",
         code_enabled: false,
-        destination_url:
-          "https://tracking.example/current-after-login?coupon=1",
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
       },
@@ -1116,17 +1147,62 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     await waitFor(() => {
       expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
-        expect.objectContaining({
-          deeplink: "https://tracking.example/current-after-login?coupon=1",
-        }),
+        expect.objectContaining({ deeplink: "", offerId: 339 }),
       );
     });
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
-    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        deeplink: "https://tracking.example/exact?coupon=1",
-      }),
+  });
+
+  it("drops a pending coupon intent when the coupon has no link after login", async () => {
+    couponRedirectMocks.auth.isAuthed = false;
+    couponRedirectMocks.session.current = null;
+    merchantResourceState.data = {
+      _id: "merchant-link-only",
+      merchant_id: 7339,
+      offer_name: "Link Merchant",
+      offer_id: 339,
+    };
+    merchantResourceState.source = "backend";
+    couponResourceState.data = [
+      {
+        _id: "coupon-link-only",
+        name: "Link-only deal",
+        code_enabled: false,
+        link_available: true,
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+    const openUrl = webNavigationSpy();
+
+    const loggedOutRender = renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
+    loggedOutRender.unmount();
+
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    couponResourceState.data = [
+      {
+        _id: "coupon-link-only",
+        name: "Link-only deal",
+        code_enabled: false,
+        link_available: false,
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(peekPendingShopNowIntent("merchant-link-only")).toBeNull();
+    });
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("never opens the coupon destination after its tracking mint fails", async () => {
@@ -1144,7 +1220,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         _id: "coupon-link-only",
         name: "Link-only deal",
         code_enabled: false,
-        destination_url: "https://tracking.example/exact?coupon=1",
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
       },
@@ -1168,7 +1244,10 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
-  it("renders a safe unavailable state when a no-code coupon has no destination", () => {
+  it.each([
+    ["no link field", {}],
+    ["link_available: false", { link_available: false }],
+  ])("renders a safe unavailable state when a no-code coupon has %s", (_label, linkFields) => {
     couponResourceState.data = [
       {
         _id: "coupon-no-destination",
@@ -1176,6 +1255,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         code_enabled: false,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
+        ...linkFields,
       },
     ];
     couponResourceState.status = "ready";
@@ -1203,7 +1283,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     code: "GOTRAVEL2026",
     codeEnabled: true,
     description: "Cannot be combined with other coupons.",
-    destinationUrl: "https://tracking.example/gotravel",
+    linkAvailable: true,
     discount: 8,
     discountCurrency: "THB",
     discountType: "percent" as const,
@@ -1393,7 +1473,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       code: null,
       codeEnabled: false,
       description: null,
-      destinationUrl: "https://tracking.example/no-code",
+      linkAvailable: true,
       discount: 10,
       discountCurrency: "THB",
       discountType: "percent" as const,
@@ -1449,7 +1529,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       code: null,
       codeEnabled: true,
       description: null,
-      destinationUrl: "https://tracking.example/must-not-open",
+      linkAvailable: true,
       discount: null,
       discountCurrency: null,
       discountType: null,
@@ -2698,7 +2778,6 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       merchant_id: 7339,
       offer_name: "Xtra Closed Merchant",
       offer_id: 339,
-      tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
     const navigate = webNavigationSpy();

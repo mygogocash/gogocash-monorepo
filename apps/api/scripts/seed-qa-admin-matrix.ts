@@ -82,6 +82,7 @@ import {
   assertConnectedQaDatabase,
   assertQaSeedTarget,
 } from '../src/admin/qa-seed/qa-seed-safety';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const QA_TAG = 'QA-MATRIX';
 const CONVERSION_ID_MIN = 910_000_000;
@@ -178,7 +179,10 @@ export async function seedQaAdminMatrix(
   options: SeedQaAdminMatrixOptions,
 ): Promise<SeedCounts> {
   assertQaSeedTarget(mongoUri, options);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-qa-admin-matrix'),
+  );
   assertConnectedQaDatabase(
     mongoose.connection.db?.databaseName,
     options.expectedDatabase,

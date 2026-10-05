@@ -14,18 +14,28 @@
     "./archive": {
       "types": "./src/archive/index.ts",
       "default": "./src/archive/index.ts"
+    },
+    "./bson-walk": {
+      "types": "./src/bson-walk.ts",
+      "default": "./src/bson-walk.ts"
+    },
+    "./equivalence": {
+      "types": "./src/equivalence.ts",
+      "default": "./src/equivalence.ts"
     }
   },
   "scripts": {
     "test": "vitest run --exclude 'test/rs0/**'",
-    "test:rs0": "vitest run test/rs0",
+    "test:rs0": "vitest run test/rs0 --no-file-parallelism",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "archive:meta": "node bin/archive-meta.ts"
+    "archive:meta": "node bin/archive-meta.ts",
+    "test:roundtrip": "node bin/roundtrip.ts"
   },
   "dependencies": {
     "bson": "7.3.1"
   },
   "devDependencies": {
+    "mongodb": "7.5.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
   }

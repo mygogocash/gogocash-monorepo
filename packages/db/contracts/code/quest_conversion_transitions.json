@@ -1,0 +1,622 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "quest_conversion_transitions"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/scripts/migrate-conversion-paid-status.ts",
+      "symbol": "'quest_conversion_transitions'",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-task-engine/quest-task-index.migration.ts",
+      "symbol": "collectionName",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-task-engine/quest-task-index.migration.ts",
+      "symbol": "required.collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-task-engine/quest-task-transaction.service.ts",
+      "symbol": "collectionName",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts",
+      "symbol": "QuestConversionTransitionSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": true,
+    "autoIndex": false,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "conversion_id"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "ref:Conversion",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "createdAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "current"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "event_type"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "from_status"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "occurred_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "ordering_key"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "payload_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "previous"
+      ],
+      "declared_types": [
+        "mixed"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "ejson",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_account"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider_conversion_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "quarantine_reason"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "quarantined"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "source"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "to_status"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "transition_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "transition_version"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "immutable",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/quest-task-engine/schemas/quest-conversion-transition.schema.ts#QuestConversionTransitionSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "updatedAt"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "idx_quest_conversion_transition_purchase_at",
+      "key": [
+        [
+          "current.datetime_conversion",
+          1
+        ],
+        [
+          "quarantined",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    },
+    {
+      "name": "uniq_quest_conversion_transition",
+      "key": [
+        [
+          "source",
+          1
+        ],
+        [
+          "provider_account",
+          1
+        ],
+        [
+          "provider_conversion_id",
+          1
+        ],
+        [
+          "transition_version",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    },
+    {
+      "name": "uniq_quest_conversion_transition_id",
+      "key": [
+        [
+          "transition_id",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    }
+  ],
+  "collection_disposition": "migrate"
+}

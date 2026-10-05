@@ -5,13 +5,25 @@ import {
   creditReferralClaimNow,
   NO_INVITER_YET,
   queueReferralJoinPoints,
+  recordInviterIfUnset,
   settleReferralClaim,
 } from './referral-claim-settle';
+import { REFERRAL_CHAIN_WALK_LIMIT } from './referral-chain';
 
 const CLAIM_ID = '507f1f77bcf86cd799439044';
 const CLAIMANT = '507f1f77bcf86cd799439022';
 const INVITER = '507f1f77bcf86cd799439011';
 const NOW = new Date('2026-09-16T00:00:00.000Z');
+
+/**
+ * A member collection where nobody has an inviter: every chain walk tops out
+ * on its first read. For the tests below that are about something else.
+ */
+function nobodyAbove() {
+  return jest.fn(() => ({
+    select: () => ({ lean: () => ({ exec: () => Promise.resolve(null) }) }),
+  }));
+}
 
 function deps(
   claim: Record<string, unknown> | null = {
@@ -357,7 +369,10 @@ describe('creditReferralClaimNow', () => {
     return {
       create,
       updateOne,
-      deps: { claimModel: { create }, userModel: { updateOne } },
+      deps: {
+        claimModel: { create },
+        userModel: { findById: nobodyAbove(), updateOne },
+      },
     };
   }
 
@@ -449,6 +464,7 @@ describe('creditReferralClaimNow', () => {
 
     await expect(creditReferralClaimNow(d, input)).resolves.toEqual({
       credited: false,
+      reason: 'already_referred',
     });
     expect(create).not.toHaveBeenCalled();
   });
@@ -469,7 +485,10 @@ describe('creditReferralClaimNow', () => {
     });
 
     await creditReferralClaimNow(
-      { claimModel: { create }, userModel: { updateOne } },
+      {
+        claimModel: { create },
+        userModel: { findById: nobodyAbove(), updateOne },
+      },
       input,
     );
 
@@ -483,7 +502,10 @@ describe('creditReferralClaimNow', () => {
 
     await expect(
       creditReferralClaimNow(
-        { claimModel: { create }, userModel: { updateOne } },
+        {
+          claimModel: { create },
+          userModel: { findById: nobodyAbove(), updateOne },
+        },
         input,
       ),
     ).resolves.toEqual({ credited: true });
@@ -536,7 +558,7 @@ describe('creditReferralClaimNow', () => {
         deps: {
           claimModel: { create },
           questOutboxModel: { updateOne: outboxUpdateOne },
-          userModel: { updateOne },
+          userModel: { findById: nobodyAbove(), updateOne },
           warn,
         },
       };
@@ -635,7 +657,7 @@ describe('creditReferralClaimNow', () => {
 
       await expect(
         creditReferralClaimNow(d, { ...input, evidence: 'route' }),
-      ).resolves.toEqual({ credited: false });
+      ).resolves.toEqual({ credited: false, reason: 'already_referred' });
 
       expect(outboxUpdateOne).not.toHaveBeenCalled();
     });
@@ -827,5 +849,407 @@ describe('attributionRestsOnInviterWord', () => {
         INVITER,
       ),
     ).toBe(false);
+  });
+});
+
+/**
+ * #2608 — no door may record a referral LOOP: two members each the other's
+ * inviter, directly or through people in between, both earning on each other.
+ *
+ * Each door walks the inviter's chain before it writes. That read cannot see
+ * a write landing at the same moment on a DIFFERENT member, so two opposite
+ * requests (A names B while B names A) each pass it, and the "no inviter yet"
+ * filter cannot help: each writes a different document. The write therefore
+ * re-walks the chain once its own write has landed and takes it back, by a
+ * filter that matches only its own value, when the chain now loops.
+ */
+describe('referral loops (#2608)', () => {
+  const A = '6a78a0fa0b79a708a0800a01';
+  const B = '6a78a0fa0b79a708a0800b02';
+  const C = '6a78a0fa0b79a708a0800c03';
+  const LOOP_NOW = new Date('2026-10-03T03:00:00.000Z');
+
+  type Row = { referred_by?: string | null };
+
+  /**
+   * An in-memory member collection with Mongo's per-document atomicity. Holds
+   * every write until `holdWrites` of them have been issued, so two requests
+   * can be made to read before either writes — the race under test.
+   */
+  function memberStore(
+    initial: Record<string, Row>,
+    opts: { holdWrites?: number } = {},
+  ) {
+    const users = new Map<string, Row>(
+      Object.entries(initial).map(([id, row]) => [id, { ...row }]),
+    );
+    let waiting = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const reads: string[] = [];
+
+    const unset = (row: Row | undefined) =>
+      !row ||
+      row.referred_by === undefined ||
+      row.referred_by === null ||
+      row.referred_by === '';
+
+    const findById = jest.fn((id: unknown) => ({
+      select: () => ({
+        lean: () => ({
+          exec: async () => {
+            reads.push(String(id));
+            const row = users.get(String(id));
+            return row ? { _id: String(id), ...row } : null;
+          },
+        }),
+      }),
+    }));
+
+    const updateOne = jest.fn(
+      async (
+        filter: Record<string, unknown>,
+        update: { $set?: { referred_by?: string }; $unset?: unknown },
+      ) => {
+        if (opts.holdWrites && filter.$or) {
+          waiting += 1;
+          if (waiting >= opts.holdWrites) release();
+          await gate;
+        }
+        const id = String(filter._id);
+        const row = users.get(id);
+        if (!row) return { modifiedCount: 0 };
+        if (filter.$or) {
+          expect(filter.$or).toEqual(NO_INVITER_YET);
+          if (!unset(row)) return { modifiedCount: 0 };
+          row.referred_by = update.$set?.referred_by;
+          return { modifiedCount: 1 };
+        }
+        // Any other write here is a take-back: it must name its own value.
+        expect(typeof filter.referred_by).toBe('string');
+        if (row.referred_by !== filter.referred_by) return { modifiedCount: 0 };
+        expect(update).toEqual({ $unset: { referred_by: '' } });
+        delete row.referred_by;
+        return { modifiedCount: 1 };
+      },
+    );
+
+    /** Does anybody's chain come back to themselves? */
+    const hasLoop = () =>
+      [...users.keys()].some((start) => {
+        let cursor = users.get(start)?.referred_by ?? '';
+        for (let i = 0; i <= users.size && cursor; i += 1) {
+          if (cursor === start) return true;
+          cursor = users.get(cursor)?.referred_by ?? '';
+        }
+        return false;
+      });
+
+    return { findById, hasLoop, reads, updateOne, users };
+  }
+
+  /** `count` distinct members above `start`, each invited by the next. */
+  function longChainAbove(start: string, count: number) {
+    const ids = Array.from(
+      { length: count },
+      (_, i) => `6a78a0fa0b79a708a09${String(i).padStart(5, '0')}`,
+    );
+    const rows: Record<string, Row> = { [start]: { referred_by: ids[0] } };
+    ids.forEach((id, i) => {
+      rows[id] = { referred_by: ids[i + 1] ?? '' };
+    });
+    return rows;
+  }
+
+  describe('recordInviterIfUnset', () => {
+    it('given no loop > then the inviter is written once, through the no-inviter filter', async () => {
+      const store = memberStore({ [A]: {}, [B]: {} });
+
+      await expect(
+        recordInviterIfUnset(store, {
+          friendId: new Types.ObjectId(B),
+          inviterId: A,
+        }),
+      ).resolves.toBe('written');
+
+      expect(store.users.get(B)?.referred_by).toBe(A);
+      expect(store.updateOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the friend already has an inviter > then already_referred, and no walk', async () => {
+      const store = memberStore({ [A]: {}, [B]: { referred_by: C } });
+
+      await expect(
+        recordInviterIfUnset(store, {
+          friendId: new Types.ObjectId(B),
+          inviterId: A,
+        }),
+      ).resolves.toBe('already_referred');
+      expect(store.users.get(B)?.referred_by).toBe(C);
+      expect(store.reads).toEqual([]);
+    });
+
+    it('given the inviter is the friend > then refused before anything is written', async () => {
+      const store = memberStore({ [A]: {} });
+
+      await expect(
+        recordInviterIfUnset(store, {
+          friendId: new Types.ObjectId(A),
+          inviterId: A.toUpperCase(),
+        }),
+      ).resolves.toBe('referral_cycle');
+      expect(store.updateOne).not.toHaveBeenCalled();
+    });
+
+    /*
+     * The write the pre-check could not see: B already recorded as A's inviter
+     * by the time A is written as B's. The take-back names its own value, so
+     * it can never remove an inviter somebody else recorded.
+     */
+    it('given the chain loops once the write lands > then it is taken back and refused', async () => {
+      const store = memberStore({ [A]: { referred_by: B }, [B]: {} });
+
+      await expect(
+        recordInviterIfUnset(store, {
+          friendId: new Types.ObjectId(B),
+          inviterId: A,
+        }),
+      ).resolves.toBe('referral_cycle');
+
+      expect(store.users.get(B)?.referred_by).toBeUndefined();
+      expect(store.users.get(A)?.referred_by).toBe(B);
+      expect(store.updateOne).toHaveBeenLastCalledWith(
+        { _id: new Types.ObjectId(B), referred_by: A },
+        { $unset: { referred_by: '' } },
+      );
+      expect(store.hasLoop()).toBe(false);
+    });
+
+    it('given the chain is too long to walk once the write lands > then it is taken back (fail closed)', async () => {
+      const store = memberStore({
+        ...longChainAbove(A, REFERRAL_CHAIN_WALK_LIMIT + 5),
+        [B]: {},
+      });
+
+      await expect(
+        recordInviterIfUnset(store, {
+          friendId: new Types.ObjectId(B),
+          inviterId: A,
+        }),
+      ).resolves.toBe('referral_cycle');
+      expect(store.users.get(B)?.referred_by).toBeUndefined();
+    });
+
+    it('given the re-walk cannot read > then the write is taken back and the error surfaces', async () => {
+      const store = memberStore({ [A]: {}, [B]: {} });
+      store.findById.mockImplementation(() => ({
+        select: () => ({
+          lean: () => ({
+            exec: () => Promise.reject(new Error('mongo down')),
+          }),
+        }),
+      }));
+
+      await expect(
+        recordInviterIfUnset(store, {
+          friendId: new Types.ObjectId(B),
+          inviterId: A,
+        }),
+      ).rejects.toThrow('mongo down');
+      expect(store.users.get(B)?.referred_by).toBeUndefined();
+    });
+  });
+
+  describe('crediting a reported friend', () => {
+    const input = (friend: string, inviter: string) => ({
+      evidence: 'route',
+      friendId: new Types.ObjectId(friend),
+      inviterId: inviter,
+      masked: '',
+      namedBy: 'user_id',
+      now: LOOP_NOW,
+    });
+
+    function creditDeps(store: ReturnType<typeof memberStore>) {
+      const create = jest.fn().mockResolvedValue({});
+      const outbox = jest.fn().mockResolvedValue({ upsertedCount: 1 });
+      return {
+        create,
+        outbox,
+        deps: {
+          claimModel: { create },
+          questOutboxModel: { updateOne: outbox },
+          userModel: store,
+        },
+      };
+    }
+
+    it('given the loop appears after the write > then nobody is credited, queued or recorded', async () => {
+      const store = memberStore({ [A]: { referred_by: B }, [B]: {} });
+      const { deps: d, create, outbox } = creditDeps(store);
+
+      await expect(creditReferralClaimNow(d, input(B, A))).resolves.toEqual({
+        credited: false,
+        reason: 'referral_cycle',
+      });
+      expect(store.users.get(B)?.referred_by).toBeUndefined();
+      expect(outbox).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    /*
+     * The race itself. A reports B while B reports A; both chain reads happen
+     * before either write. At most one may stand, and the collection must end
+     * with no loop — neither member earning on the other.
+     */
+    it('given two opposite credits at the same moment > then they cannot both succeed', async () => {
+      const store = memberStore({ [A]: {}, [B]: {} }, { holdWrites: 2 });
+      const one = creditDeps(store);
+      const two = creditDeps(store);
+
+      const results = await Promise.all([
+        creditReferralClaimNow(one.deps, input(B, A)),
+        creditReferralClaimNow(two.deps, input(A, B)),
+      ]);
+
+      expect(results.filter((r) => r.credited).length).toBeLessThanOrEqual(1);
+      expect(store.hasLoop()).toBe(false);
+      for (const [result, side] of [
+        [results[0], one],
+        [results[1], two],
+      ] as const) {
+        if (!result.credited) {
+          expect(result).toEqual({ credited: false, reason: 'referral_cycle' });
+          expect(side.outbox).not.toHaveBeenCalled();
+          expect(side.create).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('given a three-member race > then the loop never stands either', async () => {
+      // B already invited C. C reports A while A reports B: each chain read
+      // is clear, and recording both would close A → C → B → A.
+      const store = memberStore(
+        { [A]: {}, [B]: {}, [C]: { referred_by: B } },
+        { holdWrites: 2 },
+      );
+      const one = creditDeps(store);
+      const two = creditDeps(store);
+
+      const results = await Promise.all([
+        creditReferralClaimNow(one.deps, input(A, C)),
+        creditReferralClaimNow(two.deps, input(B, A)),
+      ]);
+
+      expect(results.filter((r) => r.credited).length).toBeLessThanOrEqual(1);
+      expect(store.hasLoop()).toBe(false);
+    });
+
+    it('given an ordinary credit > then it still stands, queued and recorded', async () => {
+      const store = memberStore({ [A]: { referred_by: C }, [B]: {}, [C]: {} });
+      const { deps: d, create, outbox } = creditDeps(store);
+
+      await expect(creditReferralClaimNow(d, input(B, A))).resolves.toEqual({
+        credited: true,
+      });
+      expect(store.users.get(B)?.referred_by).toBe(A);
+      expect(outbox).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('an operator approving a waiting claim', () => {
+    const CLAIM = '507f1f77bcf86cd799439077';
+
+    function settleDeps(store: ReturnType<typeof memberStore>) {
+      const claimUpdate = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+      const outbox = jest.fn().mockResolvedValue({ upsertedCount: 1 });
+      return {
+        claimUpdate,
+        outbox,
+        deps: {
+          claimModel: {
+            findOne: jest.fn().mockReturnValue({
+              lean: () => ({
+                exec: () =>
+                  Promise.resolve({
+                    _id: new Types.ObjectId(CLAIM),
+                    claimant_id: new Types.ObjectId(B),
+                    inviter_id: new Types.ObjectId(A),
+                    status: 'pending',
+                  }),
+              }),
+            }),
+            updateOne: claimUpdate,
+          },
+          questOutboxModel: { updateOne: outbox },
+          userModel: store,
+        },
+      };
+    }
+
+    const approve = {
+      adminId: 'ops@gogocash.co',
+      approve: true,
+      claimId: CLAIM,
+      now: LOOP_NOW,
+    };
+
+    it('given the claimant invited the inviter > then it is refused and the claim keeps waiting', async () => {
+      const store = memberStore({ [A]: { referred_by: B }, [B]: {} });
+      const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+      await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+        settled: false,
+        status: 'referral_cycle',
+      });
+      expect(store.updateOne).not.toHaveBeenCalled();
+      expect(claimUpdate).not.toHaveBeenCalled();
+      expect(outbox).not.toHaveBeenCalled();
+    });
+
+    it('given the inviter chain is too long to walk > then it is refused (fail closed)', async () => {
+      const store = memberStore({
+        ...longChainAbove(A, REFERRAL_CHAIN_WALK_LIMIT + 5),
+        [B]: {},
+      });
+      const { deps: d } = settleDeps(store);
+
+      await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+        settled: false,
+        status: 'referral_cycle',
+      });
+      expect(store.users.get(B)?.referred_by).toBeUndefined();
+    });
+
+    it('given the loop appears after the write > then it is taken back and the claim keeps waiting', async () => {
+      const store = memberStore({ [A]: {}, [B]: {} });
+      // The opposite write lands between the walk and this approval's write.
+      const realUpdate = store.updateOne.getMockImplementation()!;
+      store.updateOne.mockImplementationOnce(async (filter, update) => {
+        store.users.get(A)!.referred_by = B;
+        return realUpdate(filter, update);
+      });
+      const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+      await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+        settled: false,
+        status: 'referral_cycle',
+      });
+      expect(store.users.get(B)?.referred_by).toBeUndefined();
+      expect(claimUpdate).not.toHaveBeenCalled();
+      expect(outbox).not.toHaveBeenCalled();
+    });
+
+    it('given an ordinary approval > then it still settles', async () => {
+      const store = memberStore({ [A]: {}, [B]: {} });
+      const { deps: d } = settleDeps(store);
+
+      await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+        settled: true,
+        status: 'approved',
+      });
+      expect(store.users.get(B)?.referred_by).toBe(A);
+    });
   });
 });

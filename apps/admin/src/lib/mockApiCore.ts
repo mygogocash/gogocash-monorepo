@@ -3871,136 +3871,14 @@ async function handleMockPOST(
   }
 
   if (joined === "admin/add-conversion") {
-    const b = body as {
-      offer_id?: number;
-      user?: string;
-      order_id?: string;
-      sale_amount?: string | number;
-      payout?: string | number;
-      currency?: string;
-      conversion_status?: string;
-      remark?: string;
-    };
-    const offerId = b?.offer_id ?? 1001;
-    const userId = (b?.user ?? "").trim();
-    const orderId = (b?.order_id ?? "").trim();
-    const saleAmount = Number(b?.sale_amount ?? 0);
-    const payout = Number(b?.payout ?? 0);
-    const currency = (b?.currency ?? "THB").trim().toUpperCase();
-    const remark = (b?.remark ?? "").trim() || undefined;
-    if (!userId) {
-      return jsonErr(400, { message: "User ID is required" });
-    }
-    if (!orderId) {
-      return jsonErr(400, { message: "An order id is required" });
-    }
-    const user = mockUsers.find((candidate) => candidate._id === userId);
-    if (!user) {
-      return jsonErr(400, { message: "That member does not exist" });
-    }
-    const offerTemplate = mockConversions.find(
-      (candidate) => candidate.offer_id === offerId,
-    );
-    if (!offerTemplate) {
-      return jsonErr(400, { message: "That offer does not exist" });
-    }
-    if (!Number.isFinite(saleAmount) || saleAmount <= 0) {
-      return jsonErr(400, { message: "Sale amount must be greater than zero" });
-    }
-    if (!Number.isFinite(payout) || payout < 0) {
-      return jsonErr(400, { message: "Payout cannot be negative" });
-    }
-    if (
-      mockConversions.some((candidate) => candidate.adv_sub2 === orderId) ||
-      createdConversionsList.some((candidate) => candidate.adv_sub2 === orderId)
-    ) {
-      return jsonErr(409, {
-        message: "A conversion already exists for that order id",
-      });
-    }
-    const conversionId =
-      Math.max(
-        createdConversionsList.reduce(
-          (max, conversion) => Math.max(max, conversion.conversion_id),
-          600105,
-        ),
-        mockConversions.reduce(
-          (max, conversion) => Math.max(max, conversion.conversion_id),
-          5000,
-        ),
-      ) + 1;
-    const nowIso = new Date().toISOString();
-    const createdConversion: CreatedConversionItem = {
-      conversion_id: conversionId,
-      offer_id: offerId,
-      offer_name: offerTemplate.offer_name,
-      aff_sub1: userId,
-      adv_sub1: offerTemplate.adv_sub1,
-      adv_sub2: orderId,
-      adv_sub3: "",
-      adv_sub4: null,
-      adv_sub5: "",
-      sale_amount: String(saleAmount),
-      payout: String(payout),
-      currency,
-      conversion_status: "pending",
-      affiliate_remarks: remark ?? null,
-      datetime_conversion: nowIso,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      user: {
-        _id: user._id,
-        username: user.username,
-        email: user.email,
-      },
-    };
-    // The real readers sort newest-first; keep the in-memory mock in that same
-    // order so a freshly-created row is visible on page one.
-    createdConversionsList.unshift(createdConversion);
-    mockConversions.unshift({
-      conversion_id: conversionId,
-      offer_id: offerId,
-      aff_sub1: userId,
-      aff_sub2: null,
-      aff_sub3: null,
-      aff_sub4: null,
-      aff_sub5: null,
-      adv_sub1: offerTemplate.adv_sub1,
-      adv_sub2: orderId,
-      adv_sub3: "",
-      adv_sub4: null,
-      adv_sub5: "",
-      datetime_conversion: nowIso,
-      conversion_status: "pending",
-      affiliate_remarks: remark ?? null,
-      currency,
-      sale_amount: String(saleAmount),
-      payout: String(payout),
-      base_payout: String(payout),
-      bonus_payout: "0.00",
-      merchant_id: offerTemplate.merchant_id,
-      offer_name: offerTemplate.offer_name,
-      user: {
-        _id: user._id,
-        address: user.address,
-        email: user.email,
-        username: user.username,
-      },
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-    return ok({
-      message: "Conversion added successfully",
-      conversion_id: conversionId,
-      offer_id: offerId,
-      offer_name: offerTemplate.offer_name,
-      aff_sub1: userId,
-      sale_amount: String(saleAmount),
-      payout: String(payout),
-      currency,
-      conversion_status: "pending",
-      adv_sub2: orderId,
-      affiliate_remarks: remark ?? null,
+    // #3114 S1: the real POST /admin/add-conversion is frozen and answers 410
+    // ADD_CONVERSION_FROZEN for every body. Mirror it, so mock mode cannot
+    // create a row a production admin no longer can.
+    return jsonErr(410, {
+      statusCode: 410,
+      code: "ADD_CONVERSION_FROZEN",
+      message:
+        "Adding a conversion by hand is switched off. Orders come only from partner records. To pay a member by hand, use Create Reward.",
     });
   }
 
@@ -6412,9 +6290,14 @@ function requiredWritePermission(
   // management. Without this the fail-closed `admin` rule below demands
   // "adminUsers:manage", so an operator who may settle withdrawals but not
   // manage admins would be refused here and nowhere else.
+  //
+  // #3113: `withdraw:manage`, not `withdraw:approve`. The API admits Super
+  // Admin and Admin to these by rank, and they no longer list
+  // `withdraw:approve`; the Accountant-only flag is an API concern the mock
+  // does not model.
   if (p0 === "admin" && p1 === "update-request-withdraw")
-    return "withdraw:approve";
-  if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:approve";
+    return "withdraw:manage";
+  if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:manage";
 
   if (p0 === "withdraw") return "withdraw:manage";
 

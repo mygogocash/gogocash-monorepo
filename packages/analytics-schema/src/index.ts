@@ -668,7 +668,9 @@ export interface CompareWinnerClickProps {
  * #2587 slice 0 — how a GoGoLink paste resolved. One event per settled paste,
  * so the share of pastes that can earn is measurable. Mirrors the app's
  * `GoLinkResolutionState.status`, plus `invalid_url` for a paste rejected
- * before resolution. Never carries the pasted or resolved URL.
+ * before resolution and `sign_in_required` for a guest's valid paste stopped
+ * at the sign-in gate (founder decision 2026-10-03). Never carries the pasted
+ * or resolved URL.
  */
 export const GOLINK_PASTE_STATUSES = [
   "matched",
@@ -677,6 +679,7 @@ export const GOLINK_PASTE_STATUSES = [
   "coverage_check_failed",
   "link_unresolved",
   "invalid_url",
+  "sign_in_required",
 ] as const;
 export type GoLinkPasteStatus = (typeof GOLINK_PASTE_STATUSES)[number];
 

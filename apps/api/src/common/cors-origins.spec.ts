@@ -14,6 +14,12 @@ it('allows the customer PDPA consent id through browser preflight', () => {
   expect(API_CORS_ALLOWED_HEADERS).toContain('X-PDPA-Consent-ID');
 });
 
+it('allows the app build header through browser preflight (#3096)', () => {
+  // The API must accept it before any web build sends it, or preflight blocks
+  // the Shop Now mint the header rides on.
+  expect(API_CORS_ALLOWED_HEADERS).toContain('X-GoGoCash-Client');
+});
+
 it('keeps the server-only Learn session credential out of browser CORS', () => {
   expect(API_CORS_ALLOWED_HEADERS).not.toContain('X-Learn-Session');
 });

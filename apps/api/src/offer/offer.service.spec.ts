@@ -24,6 +24,7 @@ import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { MissionOrder } from './schemas/missing-order.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -99,6 +100,7 @@ describe('OfferService', () => {
   let conversionModel: any;
   let cacheManager: any;
   let missionOrderModel: any;
+  let trackingTapModel: any;
   let questModel: any;
   let featuredSearchModel: any;
   let searchBoostModel: any;
@@ -141,7 +143,11 @@ describe('OfferService', () => {
       },
     };
     brandModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
-    deeplinkModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
+    // `exists` defaults to "no row": the #3112 delete guard reads it.
+    deeplinkModel = {
+      find: jest.fn().mockReturnValue(makeQuery([])),
+      exists: jest.fn().mockReturnValue(makeQuery(null)),
+    };
     userModel = { findOne: jest.fn() };
     categoryModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     couponModel = {
@@ -164,7 +170,11 @@ describe('OfferService', () => {
     specificPageBannerModel = { findOne: jest.fn() };
     // #498 — default: no conversions → the Top Brands fill produces nothing, so
     // fully/short-curated tests keep asserting only the admin brands.
-    conversionModel = { aggregate: jest.fn().mockResolvedValue([]) };
+    conversionModel = {
+      aggregate: jest.fn().mockResolvedValue([]),
+      exists: jest.fn().mockReturnValue(makeQuery(null)),
+    };
+    trackingTapModel = { exists: jest.fn().mockReturnValue(makeQuery(null)) };
     cacheManager = {
       get: jest.fn().mockResolvedValue(undefined),
       set: jest.fn().mockResolvedValue(undefined),
@@ -196,6 +206,7 @@ describe('OfferService', () => {
     missionOrderModel = jest.fn();
     missionOrderModel.find = jest.fn().mockReturnValue(makeQuery([]));
     missionOrderModel.countDocuments = jest.fn().mockResolvedValue(0);
+    missionOrderModel.exists = jest.fn().mockReturnValue(makeQuery(null));
     questModel = { findOne: jest.fn().mockReturnValue(makeQuery(null)) };
     featuredSearchModel = {
       find: jest.fn().mockReturnValue({
@@ -345,6 +356,10 @@ describe('OfferService', () => {
         },
         { provide: PolicyMediaCleanupService, useValue: policyMediaCleanup },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        {
+          provide: getModelToken(TrackingTap.name),
+          useValue: trackingTapModel,
+        },
         { provide: CACHE_MANAGER, useValue: cacheManager },
         { provide: AnalyticsService, useValue: analytics },
       ],
@@ -1912,6 +1927,10 @@ describe('OfferService', () => {
         legacy(),
       );
       const id = new Types.ObjectId().toHexString();
+      // #3112: the legacy path reads the row first for the history guard.
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(id), offer_id: 4242 }),
+      );
 
       await expect(service.removeOffer(id)).resolves.toEqual({
         message: 'Offer deleted successfully',
@@ -1953,17 +1972,21 @@ describe('OfferService', () => {
       );
       const id = new Types.ObjectId().toHexString();
       offerModel.findOneAndDelete.mockResolvedValue(null);
-      offerModel.findById.mockResolvedValue({
-        _id: id,
-        source: 'manual',
-        provider_offer_id: 4648,
-        provider_merchant_id: 103494,
-      });
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: id,
+          source: 'manual',
+          provider_offer_id: 4648,
+          provider_merchant_id: 103494,
+        }),
+      );
 
       await expect(service.removeOffer(id)).rejects.toThrow(
         'Provider-bound manual offers must be disabled, not deleted',
       );
-      expect(offerModel.findOneAndDelete).toHaveBeenCalled();
+      // #3112: the row is read first, so the refusal now comes before any
+      // write (the delete filter still fences the race).
+      expect(offerModel.findOneAndDelete).not.toHaveBeenCalled();
       expect(favoriteOfferModel.deleteMany).not.toHaveBeenCalled();
       expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
       expect(searchBoostModel.deleteMany).not.toHaveBeenCalled();
@@ -2128,6 +2151,186 @@ describe('OfferService', () => {
         message: 'Offer deleted successfully',
         media_cleanup_pending: true,
         media_cleanup_request_key: `offer-delete:${id}:v1`,
+      });
+    });
+
+    /*
+     * #3112 — a programme with history is switched Off, never deleted. Deleting
+     * it rewrote old orders, blocked claims, and the next partner sync brought
+     * the row back. Orders, Shop now taps and missing-order claims each block.
+     */
+    describe('given the programme has history (#3112)', () => {
+      const involveOffer = (id: string) => ({
+        _id: new Types.ObjectId(id),
+        source: 'involve',
+        offer_id: 4242,
+        merchant_id: 909,
+      });
+      const blocked = (what: string) => ({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'OFFER_DELETE_BLOCKED',
+          message: expect.stringContaining(what),
+        }),
+      });
+
+      function expectNothingDeleted() {
+        expect(offerModel.deleteOne).not.toHaveBeenCalled();
+        expect(offerModel.findOneAndDelete).not.toHaveBeenCalled();
+        expect(favoriteOfferModel.deleteMany).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(searchBoostModel.deleteMany).not.toHaveBeenCalled();
+        expect(
+          policyMediaCleanup.journalCommandOwnedAssets,
+        ).not.toHaveBeenCalled();
+        expect(policyMediaCleanup.processRequest).not.toHaveBeenCalled();
+      }
+
+      it('removeOffer > given one order > refuses with 409 OFFER_DELETE_BLOCKED and deletes nothing', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('orders'),
+        );
+
+        // Legacy Involve orders carry no source, so null must match too.
+        expect(conversionModel.exists).toHaveBeenCalledWith({
+          offer_id: 4242,
+          source: { $in: ['involve', null] },
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given one Shop now tap > refuses with 409 and deletes nothing', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        trackingTapModel.exists.mockReturnValue(makeQuery({ _id: 'tap-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('Shop now taps'),
+        );
+
+        expect(trackingTapModel.exists).toHaveBeenCalledWith({
+          offer_id: 4242,
+          partner: 'involve',
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given a saved tracking link from before the tap log > refuses with 409 and deletes nothing', async () => {
+        // `deeplinks` is the tap record older than tracking_taps (90-day TTL):
+        // one row per member link, with every tap time in click_date.
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        deeplinkModel.exists.mockReturnValue(makeQuery({ _id: 'link-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('Shop now taps'),
+        );
+
+        expect(deeplinkModel.exists).toHaveBeenCalledWith({
+          offer_id: 4242,
+          source: { $in: ['involve', null, 'involve_xtra_click'] },
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given one missing-order claim > refuses with 409 and deletes nothing', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        missionOrderModel.exists.mockReturnValue(makeQuery({ _id: 'claim-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('missing-order claims'),
+        );
+
+        expect(missionOrderModel.exists).toHaveBeenCalledWith({
+          offer_id: new Types.ObjectId(id),
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given orders, taps and claims > names all three and tells the admin to switch it Off', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+        trackingTapModel.exists.mockReturnValue(makeQuery({ _id: 'tap-1' }));
+        missionOrderModel.exists.mockReturnValue(makeQuery({ _id: 'claim-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject({
+          status: 409,
+          response: {
+            code: 'OFFER_DELETE_BLOCKED',
+            message:
+              'This programme cannot be deleted because it has orders, Shop now taps and missing-order claims. Deleting it would break those records. Switch it Off instead: members stop seeing it and its history stays.',
+          },
+        });
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given no orders, taps or claims > checks each and deletes as before', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+
+        await expect(service.removeOffer(id)).resolves.toEqual({
+          message: 'Offer deleted successfully',
+        });
+
+        const session = { id: 'integrity-session' };
+        for (const model of [
+          conversionModel,
+          trackingTapModel,
+          deeplinkModel,
+          missionOrderModel,
+        ]) {
+          expect(model.exists).toHaveBeenCalledTimes(1);
+          expect(
+            model.exists.mock.results[0].value.session,
+          ).toHaveBeenCalledWith(session);
+        }
+        expect(offerModel.deleteOne).toHaveBeenCalledTimes(1);
+      });
+
+      it('removeOffer > before activation > the legacy delete refuses a programme with an order too', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(makeQuery(involveOffer(id)));
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('orders'),
+        );
+        expectNothingDeleted();
+      });
+
+      it('removeOffer > given a manual programme > matches orders by its catalogue identity', async () => {
+        const id = new Types.ObjectId().toHexString();
+        offerModel.findById.mockReturnValue(
+          makeQuery({
+            _id: new Types.ObjectId(id),
+            source: 'manual',
+            offer_id: 900001,
+          }),
+        );
+        conversionModel.exists.mockReturnValue(makeQuery({ _id: 'order-1' }));
+
+        await expect(service.removeOffer(id)).rejects.toMatchObject(
+          blocked('orders'),
+        );
+
+        expect(conversionModel.exists).toHaveBeenCalledWith({
+          catalog_offer_source: 'manual',
+          catalog_offer_id: 900001,
+        });
+        expect(trackingTapModel.exists).toHaveBeenCalledWith({
+          offer_id: 900001,
+          partner: 'manual',
+        });
+        expectNothingDeleted();
       });
     });
   });
@@ -4413,11 +4616,16 @@ describe('OfferService', () => {
         return { save };
       });
       ctor.find = missionOrderModel.find;
+      ctor.findOne = missionOrderModel.findOne;
       (service as any).missionOrderModel = ctor;
       return { save, getCaptured: () => captured };
     }
 
     beforeEach(() => {
+      // #3094 — the repeat-claim lookups: by default the member has no
+      // conversion and no open claim for the order.
+      conversionModel.find = jest.fn().mockReturnValue(makeQuery([]));
+      missionOrderModel.findOne = jest.fn().mockReturnValue(makeQuery(null));
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: new Types.ObjectId(offerId),
@@ -4935,6 +5143,348 @@ describe('OfferService', () => {
       ).resolves.toBeDefined();
 
       expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * #3094 — block repeat claims. A claim for an order the member already
+     * has as a conversion (any status), or already claimed under another
+     * programme of the shop, is refused with a coded 409 before anything is
+     * stored. Every lookup is scoped to the claimant: another member's
+     * conversion or claim for the same order number never blocks and never
+     * leaks.
+     */
+    describe('#3094 repeat claims', () => {
+      const trackedOrder = '260224GR68U4U3';
+      const otherUserId = new Types.ObjectId().toHexString();
+
+      /**
+       * A tiny conversion store that answers the service's filter the way
+       * Mongo would: user_id equality plus the per-field regexes.
+       */
+      function conversionStore(rows: Record<string, unknown>[]) {
+        conversionModel.find = jest.fn((filter: any) => {
+          const matches = rows.filter(
+            (row) =>
+              String(row.user_id) === String(filter.user_id) &&
+              (filter.$or as Record<string, any>[]).some((clause) => {
+                const [field, value] = Object.entries(clause)[0];
+                return (
+                  typeof row[field] === 'string' &&
+                  new RegExp(value.$regex, value.$options).test(
+                    row[field] as string,
+                  )
+                );
+              }),
+          );
+          return makeQuery(matches);
+        });
+      }
+
+      async function conflictOf(promise: Promise<unknown>) {
+        const error = await promise.then(
+          () => {
+            throw new Error('expected a 409');
+          },
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(ConflictException);
+        return (error as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+      }
+
+      it('given the member already has the order as an approved conversion (checkout | order) > then 409 ALREADY_TRACKED with its status, nothing stored', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            conversion_id: 676970821,
+            adv_sub1: `99 | ${trackedOrder}`,
+            conversion_status: 'approved',
+          },
+        ]);
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: trackedOrder },
+            [],
+          ),
+        );
+
+        expect(body).toEqual({
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: 'approved',
+          message: expect.stringMatching(/already tracked/i),
+        });
+        // The member is told the status, never the partner's conversion id.
+        expect(JSON.stringify(body)).not.toContain('676970821');
+        expect(save).not.toHaveBeenCalled();
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(analytics.capture).not.toHaveBeenCalled();
+        const filter = conversionModel.find.mock.calls[0][0];
+        expect(String(filter.user_id)).toBe(userId);
+      });
+
+      it('given the order number typed in lower case with spaces > then it still blocks', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            adv_sub2: trackedOrder,
+            conversion_status: 'pending',
+          },
+        ]);
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: `  ${trackedOrder.toLowerCase()} ` },
+            [],
+          ),
+        );
+
+        expect(body.tracked_status).toBe('pending');
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('given the tracked conversion was cancelled by the shop > then it still blocks, as rejected', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            adv_sub1: `55 | 26062512H5C9R3`,
+            conversion_status: 'cancelled',
+          },
+        ]);
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: '26062512H5C9R3' },
+            [],
+          ),
+        );
+
+        expect(body).toMatchObject({
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: 'rejected',
+        });
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('given evidence uploads are on > then a tracked order is refused before any evidence is stored', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        try {
+          const { save } = wireMissionOrderCtor();
+          conversionStore([
+            {
+              user_id: new Types.ObjectId(userId),
+              adv_sub2: trackedOrder,
+              conversion_status: 'approved',
+            },
+          ]);
+          const pngBuffer = await sharp({
+            create: {
+              width: 8,
+              height: 8,
+              channels: 3,
+              background: { r: 10, g: 20, b: 30 },
+            },
+          })
+            .png()
+            .toBuffer();
+          const png = {
+            originalname: 'receipt.png',
+            mimetype: 'image/png',
+            size: pngBuffer.length,
+            buffer: pngBuffer,
+          } as Express.Multer.File;
+
+          await conflictOf(
+            service.saveMissingOrder(
+              userId,
+              { ...payload, orderId: trackedOrder },
+              [png],
+            ),
+          );
+
+          expect(storedMediaService.upload).not.toHaveBeenCalled();
+          expect(save).not.toHaveBeenCalled();
+        } finally {
+          delete process.env.MISSING_ORDER_EVIDENCE_ENABLED;
+        }
+      });
+
+      it('given another member owns a conversion with the same order number > then the claim is saved and nothing about them is read', async () => {
+        const { save } = wireMissionOrderCtor();
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(otherUserId),
+            adv_sub2: trackedOrder,
+            conversion_status: 'approved',
+          },
+        ]);
+
+        const result = await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: trackedOrder },
+          [],
+        );
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({ orderId: trackedOrder });
+        expect(result).not.toHaveProperty('trackedConversions');
+        for (const [filter] of conversionModel.find.mock.calls) {
+          expect(String(filter.user_id)).toBe(userId);
+        }
+      });
+
+      it('given the member has an open claim for the order under another programme > then 409 ALREADY_CLAIMED, nothing stored', async () => {
+        const { save } = wireMissionOrderCtor();
+        missionOrderModel.findOne.mockReturnValue(
+          makeQuery({ _id: 'mo-0', status: 'under_review' }),
+        );
+
+        const body = await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: '2604063ENPVNCS' },
+            [],
+          ),
+        );
+
+        expect(body).toEqual({
+          code: 'MISSING_ORDER_ALREADY_CLAIMED',
+          message: expect.stringMatching(/already filed a claim/i),
+        });
+        expect(save).not.toHaveBeenCalled();
+        const filter = missionOrderModel.findOne.mock.calls[0][0];
+        expect(String(filter.user_id)).toBe(userId);
+        expect(filter.status).toEqual({ $ne: 'rejected' });
+        // Any programme of the shop: the lookup is not narrowed to this offer.
+        expect(filter).not.toHaveProperty('offer_id');
+      });
+
+      it('given the order is already tracked > then logs the block with code, status, matched field and offer source, never the order number or the member', async () => {
+        wireMissionOrderCtor();
+        const log = jest.spyOn((service as any).logger, 'log');
+        conversionStore([
+          {
+            user_id: new Types.ObjectId(userId),
+            conversion_id: 676970821,
+            adv_sub1: `99 | ${trackedOrder}`,
+            conversion_status: 'paid',
+          },
+        ]);
+
+        await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: trackedOrder },
+            [],
+          ),
+        );
+
+        expect(log).toHaveBeenCalledWith({
+          event: 'missing_order_claim_blocked',
+          code: 'MISSING_ORDER_ALREADY_TRACKED',
+          tracked_status: 'approved',
+          matched_field: 'adv_sub1',
+          offer_source: 'involve',
+        });
+        const logged = JSON.stringify(log.mock.calls);
+        expect(logged).not.toContain(trackedOrder);
+        expect(logged).not.toContain(userId);
+        expect(logged).not.toContain('676970821');
+      });
+
+      it('given the member already claimed the order > then logs the block with its code and offer source only', async () => {
+        wireMissionOrderCtor();
+        const log = jest.spyOn((service as any).logger, 'log');
+        missionOrderModel.findOne.mockReturnValue(
+          makeQuery({ _id: 'mo-0', status: 'pending' }),
+        );
+
+        await conflictOf(
+          service.saveMissingOrder(
+            userId,
+            { ...payload, orderId: '2604063ENPVNCS' },
+            [],
+          ),
+        );
+
+        expect(log).toHaveBeenCalledWith({
+          event: 'missing_order_claim_blocked',
+          code: 'MISSING_ORDER_ALREADY_CLAIMED',
+          offer_source: 'involve',
+        });
+        const logged = JSON.stringify(log.mock.calls);
+        expect(logged).not.toContain('2604063ENPVNCS');
+        expect(logged).not.toContain(userId);
+      });
+
+      it('given a claim that goes through > then no block is logged', async () => {
+        wireMissionOrderCtor();
+        const log = jest.spyOn((service as any).logger, 'log');
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: trackedOrder },
+          [],
+        );
+
+        expect(log).not.toHaveBeenCalledWith(
+          expect.objectContaining({ event: 'missing_order_claim_blocked' }),
+        );
+      });
+
+      it('given an order number with a control character inside > then no regex lookup runs and the claim is saved, not a 500', async () => {
+        // Mongo refuses a regex with an embedded NUL byte (a 500 if reached).
+        const refuseNul = jest.fn((filter: unknown) => {
+          if (JSON.stringify(filter).includes('\\u0000')) {
+            throw new Error(
+              'Regular expression cannot contain an embedded null byte',
+            );
+          }
+          return makeQuery([]);
+        });
+        conversionModel.find = refuseNul;
+        missionOrderModel.findOne = jest.fn((filter: unknown) => {
+          if (JSON.stringify(filter).includes('\\u0000')) {
+            throw new Error(
+              'Regular expression cannot contain an embedded null byte',
+            );
+          }
+          return makeQuery(null);
+        });
+        const { save } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: '260224\u0000GR68U4U3' },
+          [],
+        );
+
+        expect(refuseNul).not.toHaveBeenCalled();
+        expect(missionOrderModel.findOne).not.toHaveBeenCalled();
+        expect(save).toHaveBeenCalledTimes(1);
+      });
+
+      it('given an order number shorter than 6 characters > then no lookup runs and the claim is saved as before', async () => {
+        const { save } = wireMissionOrderCtor();
+
+        await service.saveMissingOrder(
+          userId,
+          { ...payload, orderId: 'ORD-1' },
+          [],
+        );
+
+        expect(conversionModel.find).not.toHaveBeenCalled();
+        expect(missionOrderModel.findOne).not.toHaveBeenCalled();
+        expect(save).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

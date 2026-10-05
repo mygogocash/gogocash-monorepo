@@ -989,6 +989,13 @@ export interface Offer {
   note_to_user?: string | null;
   /** Optional backend publication state; `disabled` remains the admin hide/live switch. */
   status?: string | null;
+  /**
+   * #3112: "Partner allows cashback". `true` Yes, `false` No (never served),
+   * `null` not answered yet (new partner rows). Missing on rows from before
+   * the question. The API refuses to approve or switch a programme on until
+   * it is answered, so the admin shows null and missing as not answered.
+   */
+  cashback_allowed?: boolean | null;
   /** Affiliate / performance network name (e.g. Involve Asia). Optional; UI may derive from offer id in mock. */
   affiliate_partner?: string | null;
   /** Admin-selected advertiser line (e.g. `shopee_cps`, `shopee_cps_new`); sent as store= in URL. */
@@ -1026,6 +1033,8 @@ export interface OfferRequestForm {
   extra_store: boolean;
   /** Platform/marketplace brand flag (Shopee/Lazada/TikTok Shop). See #503. */
   is_platform?: boolean;
+  /** #3112: "Partner allows cashback" answer; null = not answered. */
+  cashback_allowed?: boolean | null;
   /** Upsize event */
   upsize_start_date: string | null;
   upsize_end_date: string | null;
@@ -1270,6 +1279,14 @@ export interface DataWithdrawsList {
   slip_file: string;
   payout_correction_fields?: string[];
   payout_correction_note?: string;
+  /**
+   * #3113 — set when the bank sent a confirmed transfer back. Reason and
+   * evidence are admin-only: the API returns them on the admin list only.
+   */
+  returned_at?: string | Date;
+  return_reason?: string;
+  return_evidence_file?: string;
+  return_fixed_at?: string | Date | null;
   /** "auto" — user signed on-chain; "manual" — MiniPay request, admin pays. */
   withdraw_mode?: "auto" | "manual";
   chain?: string;

@@ -7,8 +7,9 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Text } from "@mobile/theme/AppText";
-import { Heart as HeartIcon } from "@mobile/theme/icons";
+import { ChevronLeft as ChevronLeftIcon, Heart as HeartIcon } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 import { shopBannerAssets, type ShopDetail } from "./shopDetailModel";
@@ -16,17 +17,22 @@ import { createShopDetailScreenStyles } from "./shopDetailStyles";
 
 export function ShopHero({
   isDesktop,
+  onBack,
   onShopNow,
   shop,
   wideSummaryCard,
 }: {
   isDesktop: boolean;
+  /** Back to the previous page; Home when there is no history. */
+  onBack: () => void;
   onShopNow: () => void;
   shop: ShopDetail;
   /** Tablet and up: the card takes its desktop sizing. */
   wideSummaryCard: boolean;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
     setBannerFailed(false);
@@ -66,11 +72,23 @@ export function ShopHero({
             testID="shop-detail-hero-placeholder"
           />
         )}
-        {/* #1090 — no floating back control on the cover. The reference design has
-            no back affordance on this screen at all: web has browser back, native
-            has the OS gesture plus the bottom nav. This reverses the 2026-07-13
-            call that put a circle button over the cover art, on founder review of
-            the reference. */}
+        {/* Owner, 2026-10-03: a back button top-left on the cover. This
+            supersedes #1090, which had removed it and left the OS gesture and
+            the bottom nav as the only exits. Desktop keeps browser back and
+            its header. */}
+        {!isDesktop ? (
+          <MotionPressable
+            accessibilityLabel={tc("Back")}
+            accessibilityRole="button"
+            hitSlop={TAP_TARGET_HIT_SLOP}
+            onPress={onBack}
+            pressScale={0.96}
+            style={styles.heroBackButton}
+            testID="shop-detail-back"
+          >
+            <ChevronLeftIcon color={colors.ink} size={22} />
+          </MotionPressable>
+        ) : null}
       </View>
       <ShopHeroSummaryCard
         onShopNow={onShopNow}

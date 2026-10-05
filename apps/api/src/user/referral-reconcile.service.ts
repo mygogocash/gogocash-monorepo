@@ -108,6 +108,7 @@ export class ReferralReconcileService {
           `pointsQueued=${credited.pointsQueued} ` +
           `creditable=${credited.creditable} credited=${credited.credited} ` +
           `unknownCode=${credited.unknownCode} selfReferral=${credited.selfReferral} ` +
+          `referralCycle=${credited.referralCycle} ` +
           `alreadyReferred=${credited.alreadyReferred} ` +
           `invitations=${credited.invitationsScanned}${credited.invitationScanCapped ? ' (CAPPED)' : ''} | ` +
           `friends=${steps.examined} stepsClaimed=${steps.stepsClaimed}`,
