@@ -2539,6 +2539,9 @@ test('the migration-loader image loads, verifies and records the synthetic archi
   assert.ok(start.includes(`--env POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8'`));
   assert.match(start, /--volume "\$RUNNER_TEMP\/loader-pgsock:\/var\/run\/postgresql"/);
   assert.match(start, /"\$locale" != "b\|C\.UTF-8\|UTF8"/, 'the locale is asserted on the running server');
+  // datlocprovider is "char". On postgres 17, "char" || unknown is ambiguous
+  // and psql exits before the locale comparison.
+  assert.match(start, /datlocprovider::text/);
   assert.doesNotMatch(start, /POSTGRES_PASSWORD|--publish|\s-p\s+\d/, 'no password and no port: the socket is the only way in');
   assert.match(start, /PG_CONTAINER_NAME=/);
 
@@ -5509,7 +5512,7 @@ test('the rehearsal postgres 17 is digest-pinned, C.UTF-8 and has no network', (
   assert.doesNotMatch(start, /--publish|\s-p\s+\d|--network(?!\s+none)\s|network connect/, 'no port and no network');
   assert.doesNotMatch(start, /POSTGRES_PASSWORD/, 'no password: the socket is the only way in');
   // The locale is asserted on the running server, not just requested.
-  assert.match(start, /datlocprovider/);
+  assert.match(start, /datlocprovider::text/, 'datlocprovider is "char"; cast it or || is ambiguous on postgres 17');
   assert.match(start, /C\.UTF-8/);
   // psql runs inside the container; the loader's pg client uses the socket.
   assert.match(start, /docker exec -i /);

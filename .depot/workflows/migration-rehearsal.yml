@@ -351,7 +351,7 @@ jobs:
             printf 'PGDATABASE=%s\n' postgres
           } >> "$GITHUB_ENV"
           locale="$(PGHOST=/var/run/postgresql PGUSER=postgres PGDATABASE=postgres "$RUNNER_TEMP/psql" -X -A -t \
-            -c "SELECT datlocprovider || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
+            -c "SELECT datlocprovider::text || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
           if [ "$locale" != "b|C.UTF-8|UTF8" ]; then
             echo "::error::The rehearsal postgres is not builtin C.UTF-8 / UTF8"
             exit 1

@@ -279,7 +279,7 @@ jobs:
             exit 1
           fi
           locale="$(docker exec --user postgres "$container" psql -X -A -t -h /var/run/postgresql -U postgres -d postgres \
-            -c "SELECT datlocprovider || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
+            -c "SELECT datlocprovider::text || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
           if [ "$locale" != "b|C.UTF-8|UTF8" ]; then
             echo "::error::postgres 17 is not builtin C.UTF-8 / UTF8"
             exit 1
