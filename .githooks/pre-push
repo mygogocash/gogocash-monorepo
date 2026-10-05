@@ -179,6 +179,8 @@ touched '^scripts/check-migration-ledger\.mjs$' && MIGRATION_SCRIPTS=1
 # #3012: the D4 runbook's pin test reads the runbook and the migration index.
 touched '^docs/migration/d4-production-runbook\.md$' && MIGRATION_SCRIPTS=1
 touched '^docs/migration/README\.md$' && MIGRATION_SCRIPTS=1
+# #3011: the cutover runbook's pin test reads the runbook.
+touched '^docs/migration/cutover-runbook\.md$' && MIGRATION_SCRIPTS=1
 # #3015: the G6 ops-role pin reads the ops-run step registry, command guard and
 # manifests, and its runbook pins read the G6 runbook. The G6 step 5 lock test
 # regenerates the committed lock.
