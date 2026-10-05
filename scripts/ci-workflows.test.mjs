@@ -2788,6 +2788,36 @@ test('the D0 census engine tests run in CI delivery and in pre-push (#3029)', ()
   );
 });
 
+test('the writer-map pins run on an API-only or freeze-manifest-only change (#3029)', () => {
+  // writer-map.test.mjs reads apps/api/src and docs/migration/freeze-manifest.json
+  // when it loads and pins live API facts. The delivery filter leaves out
+  // apps/api/src (that would run the whole delivery job on every API PR), so
+  // the api-test job, which the api filter already starts for both paths, runs
+  // that one file; the delivery job lists the manifest so a manifest-only PR
+  // runs the rest of test:migration-scripts too.
+  const ci = read(CI);
+  const apiTest = jobBlock(ci, 'api-test');
+  assert.match(apiTest, /^\s{4}if:.*needs\.changes\.outputs\.api == 'true'/m);
+  assert.match(
+    apiTest,
+    /^\s+- run: node --test scripts\/migration\/test\/writer-map\.test\.mjs\s*$/m,
+    'api-test must run the writer-map pins',
+  );
+  const api = /^\s{12}api:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(api, 'ci.yml must define an api path filter');
+  assert.match(api[1], /^\s+- 'apps\/api\/\*\*'\s*$/m);
+  assert.match(api[1], /^\s+- 'docs\/migration\/freeze-manifest\.json'\s*$/m);
+
+  const filters = stripComments(ci);
+  const deliveryAt = filters.indexOf('\n            delivery:');
+  assert.notEqual(deliveryAt, -1, 'missing delivery path filter');
+  assert.match(
+    filters.slice(deliveryAt, filters.indexOf('\n            workflows:', deliveryAt)),
+    /^\s+- 'docs\/migration\/freeze-manifest\.json'\s*$/m,
+    'docs/migration/freeze-manifest.json must trigger the delivery job that runs the writer-map pins',
+  );
+});
+
 test('the G6 auth-enabled rs0 suite has its own script and never runs in CI (#3015)', () => {
   // The suite starts its own mongod with --auth and a keyFile to prove code 13,
   // so it runs by hand only; ci.yml stays lean, the same rule as the ops-run

@@ -256,6 +256,10 @@ jobs:
               - 'packages/db/**'
               - 'apps/api/scripts/money-field-inventory.ts'
               - 'apps/api/src/user/mycashback-link.ts'
+              # The census writer map joins the freeze manifest's rows to each
+              # collection. Its apps/api/src inputs are covered by a step in
+              # api-test instead, so an API PR does not start this job.
+              - 'docs/migration/freeze-manifest.json'
               # #3027: the archive rule's test reads the real ledger, so an
               # apply entry without applied_at fails on its own PR; the
               # register lint's parity tests read the register and its export.
@@ -342,6 +346,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
+      # The census writer-map pins (#3029) read apps/api/src and the freeze
+      # manifest when they load, and the delivery filter leaves out
+      # apps/api/src, so an API-only PR runs them here (well under a second).
+      - run: node --test scripts/migration/test/writer-map.test.mjs
       # test:cov, never plain test: coverage carries the #853 OOM guards.
       - run: npm run test:cov -w gogocash-api
 
