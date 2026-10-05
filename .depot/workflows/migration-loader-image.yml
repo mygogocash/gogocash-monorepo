@@ -317,7 +317,7 @@ jobs:
 
           if loader load "${common[@]}" --out /work/load --check-args >"$out"; then code=0; else code=$?; fi
           if ! { [ "$code" -eq 0 ] && grep -qx 'load: arguments ok' "$out"; }; then
-            echo "::error::load --check-args exited $code; expected 0"
+            echo "::error::load --check-args exited $code; expected 0 (arguments ok)"
             exit 1
           fi
           if loader load "${common[@]}" --out /work/load >"$out"; then code=0; else code=$?; fi

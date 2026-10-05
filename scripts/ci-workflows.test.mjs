@@ -2230,7 +2230,7 @@ if (entry === 'id') {
 }
 if (entry === '/bin/sh' && command.join(' ').includes('entrypoint.sh')) {
   fs.accessSync(path.join(onHost('/probe'), 'node'), fs.constants.X_OK);
-  err('migration-loader: mongod ready on 127.0.0.1:27017 (dbpath /data/db, TTL monitor off)');
+  if (env('FAKE_READY', '1') === '1') err('migration-loader: mongod ready on 127.0.0.1:27017 (dbpath /data/db, TTL monitor off)');
   out(env('FAKE_PROBE', '{"bindIp":"127.0.0.1","port":27017,"ttl":false}'));
   process.exit(0);
 }
@@ -2252,7 +2252,7 @@ if (command[0] === 'load' && command.includes('--check-args')) {
     err('load: ARCHIVE_KEY_INVALID the archive key is not an exact final backup key' + (process.env.FAKE_ECHO_KEY ? ' ' + flag('--archive-key') : ''));
     process.exit(2);
   }
-  out('load: arguments ok');
+  out(env('FAKE_CHECK_OUT', 'load: arguments ok'));
   process.exit(0);
 }
 if (command[0] === 'load') {
@@ -2500,6 +2500,7 @@ test('the migration-loader image smoke pins the config, the absent files, the en
     [{ FAKE_SH_EXIT: '1' }, /^/],
     [{ FAKE_PROBE: '{"bindIp":"0.0.0.0","port":27017,"ttl":false}' }, /entrypoint's mongod answered/],
     [{ FAKE_PROBE: '{"bindIp":"127.0.0.1","port":27017,"ttl":true}' }, /entrypoint's mongod answered/],
+    [{ FAKE_READY: '0' }, /entrypoint did not report its asserted mongod/],
     [{ FAKE_OUT_EXIT: '0' }, /OUT_INSIDE_REPOSITORY/],
     [{ FAKE_ECHO_KEY: '1' }, /refused archive key was echoed/],
   ];
@@ -2614,6 +2615,17 @@ test('the migration-loader image loads, verifies and records the synthetic archi
   assert.notEqual(verifyFailed.status, 0);
   assert.match(verifyFailed.stdout, /::error::verify exited 1; expected 0 \(PASS\)/);
   assert.ok(!verifyFailed.runs.some((args) => args.includes('runbook')), 'no record after a failed verify');
+  // Exit 0 alone is not enough: each command's own verdict line gates too.
+  for (const [env, message, next] of [
+    [{ FAKE_CHECK_OUT: 'load: arguments refused' }, /::error::load --check-args exited 0; expected 0 \(arguments ok\)/, 'load'],
+    [{ FAKE_LOAD_OUT: 'load: FAIL (8 namespaces, 25 documents, 0 rows, 1 failed constraints)' }, /::error::load exited 0; expected 0 \(PASS\)/, 'verify'],
+    [{ FAKE_VERIFY_OUT: 'verify: FAIL (I1 FAIL)' }, /::error::verify exited 0; expected 0 \(PASS\)/, 'runbook'],
+  ]) {
+    const failed = runLoaderImageStep('Load, verify and record the synthetic archive in the image', env);
+    assert.notEqual(failed.status, 0, `the step must fail for ${JSON.stringify(env)} at exit 0`);
+    assert.match(failed.stdout, message);
+    assert.ok(!failed.runs.some((args) => args.includes(next) && !args.includes('--check-args')), `no ${next} after ${JSON.stringify(env)}`);
+  }
   const noRecord = runLoaderImageStep('Load, verify and record the synthetic archive in the image', { FAKE_RUNBOOK_WRITE: '0' });
   assert.notEqual(noRecord.status, 0);
   assert.match(noRecord.stdout, /::error::runbook exited 0 or wrote no record/);
