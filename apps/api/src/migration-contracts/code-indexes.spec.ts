@@ -471,7 +471,7 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ],
         unique: false,
         unstated: [],
-        ref: `${file}#BRAND_AFFILIATE_REQUIRED_INDEXES[4]`,
+        ref: `${file}#REQUIRED_INDEXES[4]`,
       },
       {
         collection: 'affiliate_product_imports',
@@ -483,7 +483,7 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ],
         unique: true,
         unstated: [],
-        ref: `${file}#BRAND_AFFILIATE_REQUIRED_INDEXES[3]`,
+        ref: `${file}#REQUIRED_INDEXES[3]`,
       },
       {
         collection: 'brand_routes',
@@ -495,7 +495,7 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ],
         unique: true,
         unstated: [],
-        ref: `${file}#BRAND_AFFILIATE_REQUIRED_INDEXES[1]`,
+        ref: `${file}#REQUIRED_INDEXES[1]`,
       },
       {
         collection: 'brand_routes',
@@ -509,7 +509,7 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ],
         unique: false,
         unstated: [],
-        ref: `${file}#BRAND_AFFILIATE_REQUIRED_INDEXES[2]`,
+        ref: `${file}#REQUIRED_INDEXES[2]`,
       },
       {
         collection: 'offers',
@@ -520,7 +520,7 @@ describe('collectCodeIndexes on the real tree (#3044 S5)', () => {
         ],
         unique: false,
         unstated: [],
-        ref: `${file}#BRAND_AFFILIATE_REQUIRED_INDEXES[0]`,
+        ref: `${file}#REQUIRED_INDEXES[0]`,
       },
     ]);
     expect(

@@ -1,7 +1,7 @@
 import {
   BRAND_AFFILIATE_INDEX_MIGRATION_ID,
   BRAND_AFFILIATE_INDEX_READINESS_COLLECTION,
-  BRAND_AFFILIATE_REQUIRED_INDEXES,
+  REQUIRED_INDEXES,
   migrateBrandAffiliateIndexes,
 } from './brand-affiliate-index.migration';
 
@@ -161,7 +161,7 @@ describe('Brand affiliate index migration', () => {
     // The exported table is what the index diff reads, so it must be exactly
     // what apply builds.
     expect(created).toEqual(
-      BRAND_AFFILIATE_REQUIRED_INDEXES.map((definition) => [
+      REQUIRED_INDEXES.map((definition) => [
         definition.collection,
         definition.key,
         {

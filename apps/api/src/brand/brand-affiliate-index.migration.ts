@@ -52,7 +52,7 @@ const OFFER_BRAND_COUNTRY_KEY = { brand_id: 1, countries: 1 };
  * full, because the runner below passes its name and `unique` and nothing
  * else.
  */
-export const BRAND_AFFILIATE_REQUIRED_INDEXES: readonly IndexDefinition[] = [
+export const REQUIRED_INDEXES: readonly IndexDefinition[] = [
   {
     collection: 'offers',
     key: OFFER_BRAND_COUNTRY_KEY,
@@ -153,7 +153,7 @@ export async function migrateBrandAffiliateIndexes(
   options: { apply: boolean },
 ) {
   const byCollection = new Map<string, IndexDefinition[]>();
-  for (const definition of BRAND_AFFILIATE_REQUIRED_INDEXES) {
+  for (const definition of REQUIRED_INDEXES) {
     const rows = byCollection.get(definition.collection) ?? [];
     rows.push(definition);
     byCollection.set(definition.collection, rows);
@@ -185,7 +185,7 @@ export async function migrateBrandAffiliateIndexes(
   ).filter(
     (index) =>
       index.name === 'affiliate_product_import_external_identity_unique' &&
-      !exactIndex(index, BRAND_AFFILIATE_REQUIRED_INDEXES[3]!),
+      !exactIndex(index, REQUIRED_INDEXES[3]!),
   );
   const actions: string[] = [];
   if (!options.apply) {
@@ -194,7 +194,7 @@ export async function migrateBrandAffiliateIndexes(
     if (legacyImportIdentity.length > 0) {
       actions.push('replace_legacy_affiliate_product_import_identity');
     }
-    for (const definition of BRAND_AFFILIATE_REQUIRED_INDEXES) {
+    for (const definition of REQUIRED_INDEXES) {
       const known = (current.get(definition.collection) ?? []).some((index) =>
         exactIndex(index, definition),
       );
@@ -229,7 +229,7 @@ export async function migrateBrandAffiliateIndexes(
     actions.push(`dropped:${index.name}`);
   }
 
-  for (const definition of BRAND_AFFILIATE_REQUIRED_INDEXES) {
+  for (const definition of REQUIRED_INDEXES) {
     const collection = database.collection(definition.collection);
     const known = (await indexes(collection)).some((index) =>
       exactIndex(index, definition),
