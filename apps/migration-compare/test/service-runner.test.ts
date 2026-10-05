@@ -137,6 +137,8 @@ interface RunResult {
   readonly text: string;
   /** The one record on stdout, parsed. */
   readonly record: Record<string, any> | null;
+  /** For each ping, what was already written: stdout lines and COMPARE_EVIDENCE_DIR's files. */
+  readonly pingedAfter: readonly { readonly records: number; readonly evidence: readonly string[] | null }[];
 }
 
 async function run(
@@ -154,6 +156,7 @@ async function run(
 ): Promise<RunResult> {
   const stdout: string[] = [];
   const stderr: string[] = [];
+  const pingedAfter: { records: number; evidence: readonly string[] | null }[] = [];
   let nowMs = START_MS;
   let storeBuilt = 0;
   const code = await runNightly(argv, env, {
@@ -172,6 +175,8 @@ async function run(
     },
     ping: async (url) => {
       pings.push(url);
+      const evidenceDir = env.COMPARE_EVIDENCE_DIR;
+      pingedAfter.push({ records: stdout.length, evidence: evidenceDir === undefined ? null : readdirSync(evidenceDir) });
       return "PASS";
     },
     connect,
@@ -184,7 +189,8 @@ async function run(
     assert.ok(!text.includes(secret), `output echoed ${secret === "SENTINEL" ? "a secret" : "a path"}`);
   }
   assert.ok(stdout.length <= 1, `at most one stdout line: ${stdout.join("\n")}`);
-  return { code, stdout, stderr, text, record: stdout.length === 1 ? JSON.parse(stdout[0]!) : null };
+  for (const { records } of pingedAfter) assert.equal(records, 1, "the dead-man was pinged before the record");
+  return { code, stdout, stderr, text, record: stdout.length === 1 ? JSON.parse(stdout[0]!) : null, pingedAfter };
 }
 
 /** Every file the runner fetched is gone, and so is its work directory. */
@@ -358,12 +364,17 @@ test("with COMPARE_EVIDENCE_DIR the night's exit evidence is written there for t
   await seed(night);
   const store = fakeStore(nightObjects(night));
   const evidenceDir = mkdtempSync(join(dir, "evidence-"));
-  const { code, record, text } = await run(store, ENV({ COMPARE_EVIDENCE_DIR: evidenceDir }));
+  const { code, record, text, pingedAfter } = await run(store, ENV({ COMPARE_EVIDENCE_DIR: evidenceDir }));
   assert.equal(code, 0, text);
   assert.deepEqual(readdirSync(evidenceDir), [`compare-night-preview-${NIGHT}.json`]);
   const written = JSON.parse(readFileSync(join(evidenceDir, `compare-night-preview-${NIGHT}.json`), "utf8"));
   assert.deepEqual(written, record?.evidence);
   assert.deepEqual(pings, [DEADMAN_URL]);
+  assert.deepEqual(
+    pingedAfter,
+    [{ records: 1, evidence: [`compare-night-preview-${NIGHT}.json`] }],
+    "the evidence file and the record were written before the ping",
+  );
 });
 
 test("no archive for the night is refused: exit 4, a record, no fetch and no ping", async () => {
