@@ -4,8 +4,9 @@
 # - group "production": immutable production-frontend candidates only
 # Floating lane tags are applied by images.yml *after* scanning exact digests.
 # Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
-# The migration targets (migration-loader, ops-run, sync-bridge) are in no
-# group and carry no GHCR tag, only their Depot Registry tag:
+# The migration targets (migration-loader, ops-run, sync-bridge,
+# migration-compare) are in no group and carry no GHCR tag, only their Depot
+# Registry tag:
 # migration-image-publish.yml, on a founder dispatch from main, replaces that
 # tag with the GHCR repository, pushes by digest only and tags the digest
 # after its Trivy scan.
@@ -184,6 +185,20 @@ target "sync-bridge" {
   dockerfile = "apps/sync-bridge/Dockerfile"
   platforms  = ["linux/amd64"]
   tags       = ["gogocash-sync-bridge-depot"]
+}
+
+# --- migration-compare (#3017 K8): a static contract, in no group ---
+# Only an explicit `depot bake migration-compare` builds it, into the Depot
+# Registry tag below; it has no GHCR tag and is never published or deployed
+# from here. migration-image-publish.yml publishes it by digest on a founder
+# dispatch; the Railway service is a founder deploy step (G7, G2).
+# scripts/ci-workflows.test.mjs pins this block.
+
+target "migration-compare" {
+  context    = "."
+  dockerfile = "apps/migration-compare/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-migration-compare-depot"]
 }
 
 # --- preview deploy (GHCR) ---

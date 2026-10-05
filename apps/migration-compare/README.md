@@ -507,6 +507,52 @@ The store is the pinned aws-cli 2.22.35 (`s3api list-objects-v2` and
 and exit status, never aws's output. Production use also needs the
 PlanetScale provider (K16); see [Not built](#not-built).
 
+## Service image
+
+`Dockerfile` (#3017 K8) packages the nightly runner for the private compare
+service, and `railway.json` is its Railway config. Neither is published or
+deployed from the repository.
+
+- **What runs:** `node bin/migration-compare-nightly.ts`, the exec-form
+  `ENTRYPOINT`, with no `CMD` (the runner refuses any argument), as uid 10001
+  with no home. The CLI ships beside it for one-off `night` and
+  `canary verify` runs (`--entrypoint node`). The canary signing key never
+  enters the image.
+- **Contents:** the pg-only install closure of `@gogocash/migration-compare`
+  and `@gogocash/db` (pg, plus the bson and ajv that data-model and db load;
+  no mongodb driver, compiler, test runner or PGlite), proven in the build by
+  `scripts/migration/install-closure.mjs`; aws-cli 2.22.35 from the official
+  zip, checked against the digests `scripts/pg-backup/Dockerfile` pins; and
+  only the repository files the runner and the CLI import or read.
+  `test/image.test.ts` pins all of it and walks both entries' imports, so a
+  missing `COPY` fails in the unit tier.
+- **Railway:** one replica, `restartPolicyType` `NEVER` (a failed or refused
+  night stays failed and the dead-man pages) and `cronSchedule`
+  `30 18 * * *`: 18:30 UTC, 90 minutes after the 17:00 UTC backup and on the
+  same UTC date, which the runner takes as the night. The schedule is
+  **UNVERIFIED**: it assumes that by then the backup is uploaded, the bridge
+  has applied past T0 and the night's manifest is signed and uploaded, and
+  that Railway runs the image's `ENTRYPOINT` on each tick with no start
+  command. A late backup makes the night WAIT (retried until
+  `COMPARE_WAIT_DEADLINE_SECONDS`) or refuse with `no-archive`.
+- **Proof:** [`migration-compare-image.yml`](../../.depot/workflows/migration-compare-image.yml)
+  builds the image on the runner (never pushed) and smokes it with no
+  network: no environment exits 2, an argument exits 2 unechoed,
+  `COMPARE_PROVIDER=planetscale` and the CLI's `--provider planetscale` exit
+  4, and a store it cannot reach is recorded as exit 70 with nothing echoed.
+  It then writes the synthetic night of `test/support/night-fixture.ts` with
+  the image's own closure and runs it through the image's CLI against a
+  networkless `postgres:17`, over `sslmode=verify-full` and an exported
+  snapshot: exit 0, COUNTING, with EXACT evidence. Trivy reports HIGH and
+  CRITICAL findings.
+- **Publish and deploy:** only a founder dispatch of
+  [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
+  with target `migration-compare` publishes it (pushed by digest, Trivy on
+  that digest, then tagged). The Railway service, its variables (see
+  [Nightly runner](#nightly-runner)) and the dead-man are founder deploy
+  steps (G7, G2), and production use also needs the PlanetScale provider
+  (K16).
+
 ## Value-free output (plan §14.1)
 
 Output, errors and reports carry only namespaces, value-free paths, BSON
@@ -609,8 +655,9 @@ lines hold no value and can be kept as the spike's evidence.
 
 ## Not built
 
-- The Dockerfile, the Railway service, its image provenance and the
-  dead-man heartbeat itself (wait on G7 and G2).
+- The Railway service itself, its variables and the dead-man heartbeat
+  (founder deploy steps; wait on G7 and G2). The image is built (see
+  [Service image](#service-image)) and publishes only on a founder dispatch.
 - The nightly runner in production: it runs only the local provider until
   K16, applies no disposition register (C4), and needs the canary public
   key as a file in the service (3017-F-canary decides where it lives).

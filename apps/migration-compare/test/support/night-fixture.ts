@@ -1,4 +1,4 @@
-// One synthetic night of the compare (#3017 K9): the gzip archive, its
+// One synthetic night of the compare (#3017 K8, K9): the gzip archive, its
 // .sha256 sidecar in the form scripts/backup/mongo-r2-backup.sh uploads, a
 // canary manifest signed with a fresh Ed25519 key, and the Postgres state
 // (sync.checkpoint_history and raw.docs) that makes the night COUNTING: the
@@ -7,10 +7,17 @@
 // in memory and is never written.
 //
 // The nightly runner's tests (test/service-runner.test.ts) serve these bytes
-// from a fake object store and replay the SQL on PGlite.
+// from a fake object store and replay the SQL on PGlite. The image workflow
+// (.depot/workflows/migration-compare-image.yml) writes the same night with
+//
+//   node apps/migration-compare/test/support/night-fixture.ts <dir>
+//
+// and runs it through the image against a postgres:17 sidecar;
+// test/image.test.ts proves on PGlite that the written night is COUNTING.
 
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
 import { MANIFEST_FORMAT } from "../../src/canary/manifest.ts";
 import { oplogTsKey } from "../../src/point/history.ts";
@@ -34,6 +41,13 @@ export const ARCHIVE_LABEL = "gogocash-preview";
 export const ARCHIVE_KEY = `mongo/${ARCHIVE_LABEL}-${NIGHT}T170000Z.archive.gz`;
 /** The snapshot id the local provider imports; PGlite stands in for it. */
 export const SNAPSHOT_ID = "00000003-0000001B-1";
+
+/** Where the image workflow's psql session writes its exported snapshot id. */
+const SNAPSHOT_FILE = "/tmp/compare-snapshot";
+/** The file the workflow creates to let that session commit. */
+const DONE_FILE = "/tmp/compare-night-done";
+/** How long that session holds its snapshot at most, in seconds. */
+const HOLD_SECONDS = 600;
 
 const SYNC_SCHEMA = new URL("./sync-schema.sql", import.meta.url);
 
@@ -182,4 +196,63 @@ export function snapshotStandIn(
       end: async () => {},
     };
   };
+}
+
+/**
+ * The psql script the image workflow runs inside the Postgres sidecar, after
+ * the seed and before group 2: it exports a snapshot, writes its id to
+ * SNAPSHOT_FILE, and holds the transaction open until DONE_FILE exists (at
+ * most HOLD_SECONDS), so the image's local provider can import it.
+ */
+export const HOLD_SQL = [
+  "BEGIN ISOLATION LEVEL REPEATABLE READ;",
+  "SELECT pg_export_snapshot() AS snapshot \\gset",
+  `\\o ${SNAPSHOT_FILE}`,
+  "\\qecho :snapshot",
+  "\\o",
+  `\\! i=0; while [ ! -e ${DONE_FILE} ] && [ "$i" -lt ${HOLD_SECONDS} ]; do sleep 1; i=$((i + 1)); done`,
+  "COMMIT;",
+  "",
+].join("\n");
+
+/** The files writeNightFiles writes, by role. */
+export const NIGHT_FILES = {
+  archive: "archive.gz",
+  sha256: "archive.gz.sha256",
+  manifest: "manifest.json",
+  signature: "manifest.sig",
+  publicKey: "canary.pub.pem",
+  seed: "seed.sql",
+  nextGroup: "next-group.sql",
+  hold: "hold.sql",
+} as const;
+
+/** Writes the night's files, readable by any user, into `dir` (created if needed). */
+function writeNightFiles(dir: string): void {
+  const night = nightFixture();
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
+  const files: Record<keyof typeof NIGHT_FILES, Uint8Array | string> = {
+    archive: night.archive,
+    sha256: night.sha256File,
+    manifest: night.manifest,
+    signature: night.signature,
+    publicKey: night.publicKeyPem,
+    seed: night.seedSql,
+    nextGroup: nextGroupSql(),
+    hold: HOLD_SQL,
+  };
+  for (const [role, name] of Object.entries(NIGHT_FILES) as [keyof typeof NIGHT_FILES, string][]) {
+    writeFileSync(join(dir, name), files[role], { mode: 0o644 });
+  }
+}
+
+if (import.meta.main) {
+  const [dir, ...rest] = process.argv.slice(2);
+  if (dir === undefined || rest.length > 0 || !isAbsolute(dir)) {
+    process.stderr.write("usage: night-fixture.ts <absolute output directory>\n");
+    process.exitCode = 2;
+  } else {
+    writeNightFiles(dir);
+    process.stderr.write(`night-fixture: wrote ${Object.keys(NIGHT_FILES).length} files for ${ARCHIVE_KEY}\n`);
+  }
 }
