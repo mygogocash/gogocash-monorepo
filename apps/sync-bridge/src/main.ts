@@ -968,8 +968,9 @@ type ClearHaltPlan = Readonly<Record<string, string | boolean | null>>;
  * apps/ops-run's plan digest is: it proves the operator confirms the plan the
  * founder read, so a stale or mistyped approval refuses. The threat is a
  * stale terminal or a typo, not an adversary searching for a collision.
+ * reverse-clear-halt (src/reverse/service.ts) digests its plan the same way.
  */
-function planDigestOf(plan: ClearHaltPlan): string {
+export function planDigestOf(plan: ClearHaltPlan): string {
   const canonical = JSON.stringify(Object.fromEntries(Object.keys(plan).sort().map((key) => [key, plan[key]])));
   return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
 }

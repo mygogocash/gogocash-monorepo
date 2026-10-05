@@ -7,7 +7,15 @@ import { inspect } from "node:util";
 
 import pg from "pg";
 
-import { ConfigError, parseArchiveMeta, parseConfig, parseStatusConfig, type ConfigErrorCode } from "../src/config.ts";
+import {
+  ConfigError,
+  isReverseCommand,
+  parseArchiveMeta,
+  parseConfig,
+  parseReverseConfig,
+  parseStatusConfig,
+  type ConfigErrorCode,
+} from "../src/config.ts";
 
 // Sentinels: none of these may ever appear in an error, a printed config or
 // an inspected config. The user names and the parameter value are sentinels
@@ -698,4 +706,192 @@ test("status applies the bridge's environment rules to both targets", () => {
 test("parseConfig never takes status, so main() can never run the bridge for it", () => {
   assert.equal(configCode(["status"], ENV), "USAGE");
   assert.equal(configCode(["status", "--json"], ENV), "USAGE");
+});
+
+// ---------------------------------------------------------------------------
+// The reverse mirror's commands (#3016): their own targets, the same rules.
+// ---------------------------------------------------------------------------
+
+/** A sentinel path: the echo key file's path is never echoed either. */
+const KEY_FILE = "/sentinel-key-dir/echo.key";
+const REVERSE_ENV = {
+  SYNC_BRIDGE_REVERSE_MONGO_URI: MONGO_URI,
+  SYNC_BRIDGE_REVERSE_PG_URL: PG_URL,
+  SYNC_BRIDGE_ECHO_KEY_FILE: KEY_FILE,
+};
+const REVERSE_SENTINELS = [...SENTINELS, "sentinel-key-dir"];
+
+function reverseRefusal(argv: readonly string[], env: Record<string, string | undefined>): ConfigError {
+  const error = refusal(() => parseReverseConfig(argv, env));
+  for (const text of [error.message, String(error), error.stack ?? "", JSON.stringify(error)]) {
+    for (const sentinel of REVERSE_SENTINELS) assert.ok(!text.includes(sentinel), `${error.code} must not echo a value or the key path`);
+  }
+  return error;
+}
+
+test("reverse-run reads the reverse targets and the echo key path, keeping all of them off every printable surface", () => {
+  const run = parseReverseConfig(["reverse-run"], REVERSE_ENV);
+  assert.equal(run.command, "reverse-run");
+  assert.equal(run.mongo?.database, "gogocash");
+  assert.equal(run.mongo?.uri, MONGO_URI);
+  assert.equal(run.pg.url, PG_URL);
+  assert.equal(run.echoKeyFile, KEY_FILE);
+  // The same rules, so the same target has the same fingerprint as the forward bridge's.
+  const forward = parseConfig(["run"], ENV);
+  assert.equal(run.mongo?.fingerprint, forward.mongo.fingerprint);
+  assert.equal(run.pg.fingerprint, forward.pg.fingerprint);
+  assert.deepEqual(Object.keys(run).sort(), ["clearHalt", "command", "mongo", "pg"]);
+  for (const text of [JSON.stringify(run), inspect(run), inspect(run, { depth: null })]) {
+    for (const sentinel of REVERSE_SENTINELS) assert.ok(!text.includes(sentinel), "a printed reverse config must not carry a value or the key path");
+  }
+});
+
+test("reverse-init reads SYNC_BRIDGE_REVERSE_PG_URL only: no Mongo target and no echo key", () => {
+  const init = parseReverseConfig(["reverse-init"], { SYNC_BRIDGE_REVERSE_PG_URL: PG_URL });
+  assert.equal(init.command, "reverse-init");
+  assert.equal(init.mongo, null);
+  assert.equal(init.echoKeyFile, null);
+  assert.equal(init.pg.url, PG_URL);
+  assert.equal(reverseRefusal(["reverse-init"], {}).code, "PG_URL_MISSING");
+});
+
+test("the reverse commands never read the forward variables, and name their own in every refusal", () => {
+  // The forward bridge's credentials alone start nothing: credential separation.
+  const missing = reverseRefusal(["reverse-run"], ENV);
+  assert.equal(missing.code, "MONGO_URI_MISSING");
+  assert.match(missing.message, /^SYNC_BRIDGE_REVERSE_MONGO_URI is not set$/);
+  assert.equal(reverseRefusal(["reverse-run"], { ...ENV, SYNC_BRIDGE_REVERSE_MONGO_URI: MONGO_URI }).code, "PG_URL_MISSING");
+  for (const [env, code] of [
+    [{ ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_MONGO_URI: `mongodb://${MONGO_USER}:${PASSWORD}@${MONGO_HOST}:27017/admin` }, "MONGO_URI_SERVER_DATABASE"],
+    [{ ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_MONGO_URI: `mongodb://${MONGO_USER}:${PASSWORD}@${MONGO_HOST}:27017` }, "MONGO_URI_NO_DATABASE"],
+    [{ ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_PG_URL: PG_BASE }, "PG_URL_SSLMODE"],
+    [{ ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_PG_URL: `${PG_URL}&host=${PG_HOST}` }, "PG_URL_INVALID"],
+    [{ ...REVERSE_ENV, NODE_TLS_REJECT_UNAUTHORIZED: "0" }, "PG_TLS_VERIFY_DISABLED"],
+  ] as const) {
+    const error = reverseRefusal(["reverse-run"], env);
+    assert.equal(error.code, code);
+    assert.match(error.message, /SYNC_BRIDGE_REVERSE_(MONGO_URI|PG_URL)/, code);
+    assert.doesNotMatch(error.message.replaceAll("SYNC_BRIDGE_REVERSE_", ""), /SYNC_BRIDGE_(MONGO_URI|PG_URL)/, code);
+  }
+});
+
+test("a pooler is refused for the reverse Postgres URL exactly as for the forward one (#3016)", () => {
+  for (const url of [
+    `postgresql://${PG_USER}:${PASSWORD}@${PG_HOST}:6432/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@ep-sample-123456-pooler.ap-southeast-1.aws.neon.tech/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@aws-0-ap-southeast-1.pooler.supabase.com:5432/gogocash?sslmode=verify-full`,
+    `postgresql://${PG_USER}:${PASSWORD}@0123456789abcdef.hyperdrive.local:5432/gogocash?sslmode=verify-full`,
+  ]) {
+    for (const command of ["reverse-init", "reverse-run"]) {
+      const error = reverseRefusal([command], { ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_PG_URL: url });
+      assert.equal(error.code, "PG_URL_POOLER", `${command}, URL of ${url.length} characters`);
+      assert.match(error.message, /^SYNC_BRIDGE_REVERSE_PG_URL names a connection pooler .*direct connection/);
+      assert.equal(configCode(["run"], pgWith(url)), "PG_URL_POOLER", "the forward rule is the same");
+    }
+  }
+});
+
+test("a connection string in a reverse command's argv is refused first, unechoed, naming the reverse variables", () => {
+  for (const argv of [
+    ["reverse-run", MONGO_URI],
+    ["reverse-init", PG_URL],
+    ["reverse-run", `--x=${PG_URL}`],
+  ]) {
+    const error = reverseRefusal(argv, {});
+    assert.equal(error.code, "USAGE", `${argv.length} arguments`);
+    assert.match(error.message, /SYNC_BRIDGE_REVERSE_MONGO_URI and SYNC_BRIDGE_REVERSE_PG_URL only/);
+  }
+});
+
+test("the reverse commands take no flags, refuse a start point, and refuse every other command", () => {
+  for (const argv of [["reverse-run", "extra"], ["reverse-init", "--archive-meta", "/m.json"], ["reverse-run", `--${PASSWORD}`], [], ["run"], ["status"], ["reverse"]]) {
+    assert.equal(reverseRefusal(argv, REVERSE_ENV).code, "USAGE", JSON.stringify(argv.length));
+  }
+  assert.equal(reverseRefusal(["reverse-run", "--start", "now"], REVERSE_ENV).code, "START_NOW_REFUSED");
+  // argv before the environment.
+  assert.equal(reverseRefusal(["reverse-run", "extra"], {}).code, "USAGE");
+});
+
+test("reverse-run needs SYNC_BRIDGE_ECHO_KEY_FILE as an absolute path, never echoed", () => {
+  const unset = reverseRefusal(["reverse-run"], { ...REVERSE_ENV, SYNC_BRIDGE_ECHO_KEY_FILE: undefined });
+  assert.equal(unset.code, "ECHO_KEY_FILE_MISSING");
+  assert.match(unset.message, /^SYNC_BRIDGE_ECHO_KEY_FILE is not set/);
+  assert.equal(reverseRefusal(["reverse-run"], { ...REVERSE_ENV, SYNC_BRIDGE_ECHO_KEY_FILE: "  " }).code, "ECHO_KEY_FILE_MISSING");
+  for (const path of ["sentinel-key-dir/echo.key", "./sentinel-key-dir/echo.key", "~/sentinel-key-dir/echo.key"]) {
+    assert.equal(reverseRefusal(["reverse-run"], { ...REVERSE_ENV, SYNC_BRIDGE_ECHO_KEY_FILE: path }).code, "ECHO_KEY_FILE_INVALID");
+  }
+});
+
+test("parseConfig never takes a reverse command, so main() can never run one; isReverseCommand names exactly them", () => {
+  for (const command of ["reverse-init", "reverse-run"]) {
+    assert.equal(configCode([command], { ...ENV, ...REVERSE_ENV }), "USAGE", command);
+    assert.equal(isReverseCommand(command), true, command);
+  }
+  for (const command of ["run", "init", "clear-halt", "status", "reverse", "reverse-status", undefined]) {
+    assert.equal(isReverseCommand(command), false, String(command));
+  }
+});
+
+// reverse-clear-halt (#3016 W2): the forward clear-halt's flags, the reverse reason shape.
+
+const CLEAR = ["reverse-clear-halt", "--reason", "mongo-write-failed.11000", "--operator", "kunanon", "--environment", "preview"];
+
+test("reverse-clear-halt takes --reason <code>[.<detail>], --operator, --environment and an optional --confirm-plan-digest", () => {
+  const config = parseReverseConfig(CLEAR, REVERSE_ENV);
+  assert.equal(config.command, "reverse-clear-halt");
+  assert.deepEqual(config.clearHalt, { reason: "mongo-write-failed.11000", operator: "kunanon", environment: "preview" });
+  assert.equal(config.mongo?.uri, MONGO_URI, "the read-only Mongo check needs the target");
+  assert.equal(config.echoKeyFile, KEY_FILE, "the re-plan hashes as the consumer does");
+  const confirmed = parseReverseConfig(
+    ["reverse-clear-halt", "--reason=consumer-state-missing", "--operator=ops.bot-1", "--environment=production", "--confirm-plan-digest", "0123456789abcdef"],
+    REVERSE_ENV,
+  );
+  assert.deepEqual(confirmed.clearHalt, {
+    reason: "consumer-state-missing",
+    operator: "ops.bot-1",
+    environment: "production",
+    confirmPlanDigest: "0123456789abcdef",
+  });
+  for (const reason of ["sql-failed.ECONNRESET", "group-not-pg-owned.profile", "mongo-write-failed.MongoNetworkError", "codec-failed.presence-mismatch"]) {
+    assert.equal(parseReverseConfig([...CLEAR.slice(0, 2), reason, ...CLEAR.slice(3)], REVERSE_ENV).clearHalt?.reason, reason);
+  }
+  for (const text of [JSON.stringify(config), inspect(config, { depth: null })]) {
+    for (const sentinel of REVERSE_SENTINELS) assert.ok(!text.includes(sentinel));
+  }
+  assert.equal(parseReverseConfig(["reverse-run"], REVERSE_ENV).clearHalt, null);
+});
+
+test("reverse-clear-halt refuses a missing, repeated or malformed value without echoing it", () => {
+  const argvOf = (values: Record<string, string>) => ["reverse-clear-halt", ...Object.entries(values).flatMap(([name, value]) => [`--${name}`, value])];
+  const ok = { reason: "mongo-write-failed.11000", operator: "kunanon", environment: "preview" };
+  for (const argv of [
+    argvOf({ operator: ok.operator, environment: ok.environment }),
+    argvOf({ reason: ok.reason, environment: ok.environment }),
+    argvOf({ reason: ok.reason, operator: ok.operator }),
+    [...argvOf(ok), "--reason", ok.reason],
+    // The stored code is lowercase kebab-case, and the detail has the pager's shape.
+    argvOf({ ...ok, reason: "MongoWriteFailed" }),
+    argvOf({ ...ok, reason: "mongo-write-failed." }),
+    argvOf({ ...ok, reason: `mongo-write-failed.${PASSWORD} x` }),
+    argvOf({ ...ok, reason: `${MONGO_USER}@example` }),
+    argvOf({ ...ok, reason: `x${"y".repeat(64)}` }),
+    argvOf({ ...ok, operator: PG_USER.toUpperCase() }),
+    argvOf({ ...ok, environment: "staging" }),
+    [...argvOf(ok), "--confirm-plan-digest", "0123456789ABCDEF"],
+    [...argvOf(ok), "--confirm-plan-digest", PASSWORD],
+    [...argvOf(ok), "--archive-meta", "/m.json"],
+    [...argvOf(ok), "extra"],
+  ]) {
+    const error = reverseRefusal(argv, REVERSE_ENV);
+    assert.equal(error.code, "USAGE", `${argv.length} arguments`);
+    for (const sentinel of [PASSWORD, MONGO_USER, PG_USER.toUpperCase()]) assert.ok(!error.message.includes(sentinel), "a value is never echoed");
+  }
+  // reverse-run and reverse-init take none of its flags, and the forward clear-halt takes no reverse reason it would misread.
+  assert.equal(reverseRefusal(["reverse-run", "--reason", "x"], REVERSE_ENV).code, "USAGE");
+  assert.equal(reverseRefusal(["reverse-init", "--operator", "kunanon"], REVERSE_ENV).code, "USAGE");
+  assert.equal(configCode(CLEAR, { ...ENV, ...REVERSE_ENV }), "USAGE");
+  assert.equal(isReverseCommand("reverse-clear-halt"), true);
+  // argv first, then the same environment rules: the echo key too.
+  assert.equal(reverseRefusal(CLEAR, { ...REVERSE_ENV, SYNC_BRIDGE_ECHO_KEY_FILE: undefined }).code, "ECHO_KEY_FILE_MISSING");
+  assert.equal(reverseRefusal(CLEAR, { ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_MONGO_URI: undefined }).code, "MONGO_URI_MISSING");
 });

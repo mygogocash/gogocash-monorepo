@@ -397,6 +397,26 @@ test("usage and config refusals exit 2 before connecting", async () => {
   }
 });
 
+test("main() never runs a reverse command: exit 2 before connecting, even with the reverse variables set (#3016)", async () => {
+  // bin/sync-bridge.ts sends the reverse commands to src/reverse/service.ts;
+  // a forward composition handed one refuses it rather than running the bridge.
+  const env = {
+    ...ENV,
+    SYNC_BRIDGE_REVERSE_MONGO_URI: `mongodb://bridge_reverse:${PASSWORD}@${HOST}:27017/gogocash`,
+    SYNC_BRIDGE_REVERSE_PG_URL: `postgresql://bridge_reverse:${PASSWORD}@${HOST}:5432/gogocash?sslmode=verify-full`,
+    SYNC_BRIDGE_ECHO_KEY_FILE: "/sentinel/echo.key",
+  };
+  for (const argv of [["reverse-run"], ["reverse-init"], ["reverse-run", env.SYNC_BRIDGE_REVERSE_PG_URL]]) {
+    const fake = new Fake({ state: streaming(TOKEN) });
+    assert.equal(await main(argv, fake.deps({ env })), EXIT.USAGE, argv[0]);
+    assert.equal(fake.connects.length, 0);
+    assert.match(fake.stderr, /\bUSAGE\b/);
+    assert.equal(fake.stdout, "");
+    assertValueFree(fake);
+    assert.ok(!fake.output().includes("bridge_reverse") && !fake.output().includes("/sentinel/"), "nothing of the reverse values is echoed");
+  }
+});
+
 test("run --start now is refused with exit 2 and never connects", async () => {
   const fake = new Fake({ state: streaming(null) });
   assert.equal(await main(["run", "--start", "now"], fake.deps()), EXIT.USAGE);

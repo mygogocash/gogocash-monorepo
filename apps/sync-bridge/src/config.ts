@@ -19,6 +19,14 @@
  * `fingerprint`, a 16-hex sha256 prefix over the scheme, the sorted
  * lower-cased hosts and the database: equal for the same target whatever the
  * credentials, options or host order, and it never contains a host name.
+ *
+ * `parseReverseConfig` reads the reverse mirror's commands (#3016;
+ * src/reverse/service.ts), which bin/sync-bridge.ts also dispatches before
+ * main(): their own targets, SYNC_BRIDGE_REVERSE_MONGO_URI (bridge_reverse)
+ * and SYNC_BRIDGE_REVERSE_PG_URL, under the same rules, so the reverse
+ * service never holds the forward credentials and halts on its own. The
+ * echo key's file path, SYNC_BRIDGE_ECHO_KEY_FILE, is a path only: the
+ * service reads the key, and neither is ever printed.
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
@@ -41,6 +49,8 @@ export type ConfigErrorCode =
   | "ARCHIVE_OPLOG_EMPTY"
   | "ARCHIVE_KEY_UNEXPECTED"
   | "ARCHIVE_KEY_INVALID"
+  | "ECHO_KEY_FILE_MISSING"
+  | "ECHO_KEY_FILE_INVALID"
   | "USAGE";
 
 export class ConfigError extends Error {
@@ -122,6 +132,42 @@ export interface StatusConfig {
   readonly pg: PgTarget;
 }
 
+/** The reverse mirror's commands (src/reverse/service.ts). */
+export type ReverseCommand = "reverse-init" | "reverse-run" | "reverse-clear-halt";
+
+/** The `reverse-clear-halt` arguments, each checked against its shape: the forward clear-halt's flags. */
+export interface ReverseClearHaltArgs {
+  /**
+   * The stored halt's reason as sync.mirror_consumer holds it: its code, or
+   * its code, a dot and its detail (mongo-write-failed.11000).
+   */
+  readonly reason: string;
+  readonly operator: string;
+  readonly environment: Environment;
+  /** The plan_digest an earlier run printed, which the founder approved; required on production. */
+  readonly confirmPlanDigest?: string;
+}
+
+export interface ReverseConfig {
+  readonly command: ReverseCommand;
+  /** The `reverse-clear-halt` arguments; null for the other commands. */
+  readonly clearHalt: ReverseClearHaltArgs | null;
+  /**
+   * The bridge_reverse target, from SYNC_BRIDGE_REVERSE_MONGO_URI; null for
+   * reverse-init, which touches Postgres only and never reads the variable.
+   */
+  readonly mongo: MongoTarget | null;
+  /** From SYNC_BRIDGE_REVERSE_PG_URL. */
+  readonly pg: PgTarget;
+  /**
+   * The absolute path of the echo key file (SYNC_BRIDGE_ECHO_KEY_FILE): the
+   * keyed paths hash of the consumer's write intents, which reverse-clear-halt's
+   * re-plan computes too. Null for reverse-init. Non-enumerable, and never
+   * printed.
+   */
+  readonly echoKeyFile: string | null;
+}
+
 /**
  * How the start was derived: from the archive's own oplog bounds, or, for an
  * archive whose oplog is empty, from its key's time (plan §6.1).
@@ -141,13 +187,25 @@ export interface ArchiveBounds {
 
 const MONGO_ENV = "SYNC_BRIDGE_MONGO_URI";
 const PG_ENV = "SYNC_BRIDGE_PG_URL";
+const REVERSE_MONGO_ENV = "SYNC_BRIDGE_REVERSE_MONGO_URI";
+const REVERSE_PG_ENV = "SYNC_BRIDGE_REVERSE_PG_URL";
+const ECHO_KEY_ENV = "SYNC_BRIDGE_ECHO_KEY_FILE";
 
 const USAGE_TEXT =
   "usage: sync-bridge init --archive-meta <path|-> [--archive-key <key>] | sync-bridge run | " +
   "sync-bridge clear-halt --reason <code> --operator <name> --environment <preview|production> " +
   "[--confirm-plan-digest <plan_digest>] | " +
   "sync-bridge status [--json] [--wait-lag-zero] [--wait-past <Timestamp(t, i)|t:i>] [--timeout <seconds>] " +
-  `(connection strings come from ${MONGO_ENV} and ${PG_ENV} only)`;
+  `(connection strings come from ${MONGO_ENV} and ${PG_ENV} only) | ` +
+  "sync-bridge reverse-init | sync-bridge reverse-run | sync-bridge reverse-clear-halt --reason <code>[.<detail>] --operator <name> " +
+  `--environment <preview|production> [--confirm-plan-digest <plan_digest>] (from ${REVERSE_MONGO_ENV} and ${REVERSE_PG_ENV} only)`;
+
+/** Why a pooler is refused, by the variable that names it. */
+const POOLER_WHY: Readonly<Record<string, string>> = {
+  [PG_ENV]: "the writer lock needs a direct connection",
+  [REVERSE_PG_ENV]:
+    "the reverse mirror reads its state and the outbox age outside its batches, which a pooler may serve from another backend or a cache, so it needs a direct connection too",
+};
 
 const CONNECTION_STRING = /[a-z][a-z0-9+.-]*:\/\//i;
 const MONGO_SHAPE = /^(mongodb(?:\+srv)?):\/\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?$/i;
@@ -185,6 +243,8 @@ export const OPERATOR = /^[a-z0-9._-]{1,64}$/;
 const ENVIRONMENTS: readonly string[] = ["preview", "production"];
 /** A plan digest as clear-halt prints it: 16 lowercase hex characters. */
 const PLAN_DIGEST = /^[0-9a-f]{16}$/;
+/** A reverse halt's reason, as src/reverse/state.ts stores and compares it: a ReverseError code, then a dot and the detail. */
+const REVERSE_REASON = /^[a-z][a-z0-9-]{0,63}(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
 /**
  * A clusterTime for --wait-past: Timestamp(t, i) as the bridge prints it, or
  * t:i, each a decimal uint32 without a sign or a leading zero.
@@ -246,30 +306,30 @@ function withSecret<T extends object, K extends string>(target: T, key: K, value
   return Object.freeze(Object.defineProperty(target, key, { value, enumerable: false })) as T & Record<K, string>;
 }
 
-function parseMongoUri(raw: string | undefined): MongoTarget {
+function parseMongoUri(raw: string | undefined, variable: string = MONGO_ENV): MongoTarget {
   const uri = raw?.trim() ?? "";
-  if (uri === "") throw new ConfigError("MONGO_URI_MISSING", `${MONGO_ENV} is not set`);
+  if (uri === "") throw new ConfigError("MONGO_URI_MISSING", `${variable} is not set`);
   const match = MONGO_SHAPE.exec(uri);
   if (match === null) {
-    throw new ConfigError("MONGO_URI_INVALID", `${MONGO_ENV} is not a mongodb:// or mongodb+srv:// connection string (value not echoed)`);
+    throw new ConfigError("MONGO_URI_INVALID", `${variable} is not a mongodb:// or mongodb+srv:// connection string (value not echoed)`);
   }
   const scheme = match[1]!.toLowerCase();
   const hosts = normalizeHosts(match[2]!, scheme === "mongodb" ? 27017 : null);
   if (hosts === null) {
-    throw new ConfigError("MONGO_URI_INVALID", `${MONGO_ENV} has a host list the bridge cannot read (value not echoed)`);
+    throw new ConfigError("MONGO_URI_INVALID", `${variable} has a host list the bridge cannot read (value not echoed)`);
   }
   const database = decodeDatabase(match[3]);
   if (database === null) {
-    throw new ConfigError("MONGO_URI_INVALID", `${MONGO_ENV} has a database name that is not valid percent-encoding (value not echoed)`);
+    throw new ConfigError("MONGO_URI_INVALID", `${variable} has a database name that is not valid percent-encoding (value not echoed)`);
   }
   if (database === "") {
-    throw new ConfigError("MONGO_URI_NO_DATABASE", `${MONGO_ENV} names no database; the bridge needs an explicit /<database> in the path`);
+    throw new ConfigError("MONGO_URI_NO_DATABASE", `${variable} names no database; the bridge needs an explicit /<database> in the path`);
   }
   if (!DATABASE_NAME.test(database)) {
-    throw new ConfigError("MONGO_URI_INVALID", `${MONGO_ENV} names a database the bridge does not accept (letters, digits, '_' and '-' only; value not echoed)`);
+    throw new ConfigError("MONGO_URI_INVALID", `${variable} names a database the bridge does not accept (letters, digits, '_' and '-' only; value not echoed)`);
   }
   if (SERVER_DATABASES.has(database)) {
-    throw new ConfigError("MONGO_URI_SERVER_DATABASE", `${MONGO_ENV} names the server database ${database}; name the application database instead`);
+    throw new ConfigError("MONGO_URI_SERVER_DATABASE", `${variable} names the server database ${database}; name the application database instead`);
   }
   return withSecret({ database, fingerprint: fingerprint(scheme, hosts, database) }, "uri", uri);
 }
@@ -312,34 +372,35 @@ function parseMongoUri(raw: string | undefined): MongoTarget {
  * SYNC_BRIDGE_TEST_PG_URL straight to createPgSqlClient, so the plaintext
  * local tier needs no escape and no setting skips this check.
  */
-function parsePgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget {
-  const url = env[PG_ENV]?.trim() ?? "";
-  if (url === "") throw new ConfigError("PG_URL_MISSING", `${PG_ENV} is not set`);
+function parsePgUrl(env: Readonly<Record<string, string | undefined>>, variable: string = PG_ENV): PgTarget {
+  const url = env[variable]?.trim() ?? "";
+  if (url === "") throw new ConfigError("PG_URL_MISSING", `${variable} is not set`);
   const match = PG_SHAPE.exec(url);
   if (match === null) {
-    throw new ConfigError("PG_URL_INVALID", `${PG_ENV} is not a postgres:// or postgresql:// connection string without a fragment (value not echoed)`);
+    throw new ConfigError("PG_URL_INVALID", `${variable} is not a postgres:// or postgresql:// connection string without a fragment (value not echoed)`);
   }
   if (SPACE_OR_CONTROL.test(url) || MALFORMED_ESCAPE.test(url)) {
     throw new ConfigError(
       "PG_URL_INVALID",
-      `${PG_ENV} has a space, a control character or a malformed percent escape; percent-encode it (value not echoed)`,
+      `${variable} has a space, a control character or a malformed percent escape; percent-encode it (value not echoed)`,
     );
   }
   const hosts = normalizeHosts(match[2]!, 5432);
   if (hosts === null || hosts.length !== 1) {
-    throw new ConfigError("PG_URL_INVALID", `${PG_ENV} must name exactly one host the bridge can read (value not echoed)`);
+    throw new ConfigError("PG_URL_INVALID", `${variable} must name exactly one host the bridge can read (value not echoed)`);
   }
   // The bridge's own rule, not part of the copy: the writer lock lives in one
-  // server session (src/state/writer-lock.ts).
+  // server session (src/state/writer-lock.ts), and the reverse mirror's state
+  // and outbox reads must not come from a pooler (POOLER_WHY).
   if (isPoolerEndpoint(hosts[0]!)) {
     throw new ConfigError(
       "PG_URL_POOLER",
-      `${PG_ENV} names a connection pooler (port ${POOLER_PORT}, a pooler host or a Hyperdrive host); the writer lock needs a direct connection, port 5432 on PlanetScale (value not echoed)`,
+      `${variable} names a connection pooler (port ${POOLER_PORT}, a pooler host or a Hyperdrive host); ${POOLER_WHY[variable] ?? POOLER_WHY[PG_ENV]}, port 5432 on PlanetScale (value not echoed)`,
     );
   }
   const database = decodeDatabase(match[3]);
   if (database === null || database === "" || !DATABASE_NAME.test(database)) {
-    throw new ConfigError("PG_URL_INVALID", `${PG_ENV} must name a database in its path (letters, digits, '_' and '-' only; value not echoed)`);
+    throw new ConfigError("PG_URL_INVALID", `${variable} must name a database in its path (letters, digits, '_' and '-' only; value not echoed)`);
   }
   // Split as written: a name is never decoded, so it cannot differ from the
   // name the driver reads. Empty pairs are skipped, as URLSearchParams does.
@@ -352,16 +413,16 @@ function parsePgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget
     if (!PG_PARAMETERS.has(name)) {
       throw new ConfigError(
         "PG_URL_INVALID",
-        `${PG_ENV} has a query parameter the bridge does not accept (only ${[...PG_PARAMETERS].join(", ")}, written unencoded; value not echoed)`,
+        `${variable} has a query parameter the bridge does not accept (only ${[...PG_PARAMETERS].join(", ")}, written unencoded; value not echoed)`,
       );
     }
     // node-postgres keeps the last of a repeated parameter. The name is one of
     // the allowed five, so it is safe to print.
-    if (params.has(name)) throw new ConfigError("PG_URL_INVALID", `${PG_ENV} repeats the ${name} parameter`);
+    if (params.has(name)) throw new ConfigError("PG_URL_INVALID", `${variable} repeats the ${name} parameter`);
     params.set(name, rawValue);
   }
   if (params.get("sslmode") !== "verify-full") {
-    throw new ConfigError("PG_URL_SSLMODE", `${PG_ENV} must set sslmode=verify-full, so the server certificate and host name are verified`);
+    throw new ConfigError("PG_URL_SSLMODE", `${variable} must set sslmode=verify-full, so the server certificate and host name are verified`);
   }
   for (const [name, rawValue] of params) {
     if (!PG_FILE_PARAMETERS.has(name)) continue;
@@ -371,14 +432,14 @@ function parsePgUrl(env: Readonly<Record<string, string | undefined>>): PgTarget
     if (!isAbsolute(path)) {
       throw new ConfigError(
         "PG_URL_INVALID",
-        `${PG_ENV} sets ${name} to a path that is not absolute; node-postgres opens it relative to the working directory, and sslrootcert=system works only with libpq (value not echoed)`,
+        `${variable} sets ${name} to a path that is not absolute; node-postgres opens it relative to the working directory, and sslrootcert=system works only with libpq (value not echoed)`,
       );
     }
   }
   if (env[NODE_TLS_SWITCH] === "0") {
     throw new ConfigError(
       "PG_TLS_VERIFY_DISABLED",
-      `${NODE_TLS_SWITCH}=0 turns off certificate verification for every TLS connection in this process; unset it so ${PG_ENV} is verified`,
+      `${NODE_TLS_SWITCH}=0 turns off certificate verification for every TLS connection in this process; unset it so ${variable} is verified`,
     );
   }
   return withSecret({ fingerprint: fingerprint("postgresql", hosts, database) }, "url", url);
@@ -403,6 +464,20 @@ const FLAGS: Readonly<Record<Command, readonly string[]>> = {
 
 const STATUS_FLAGS: readonly string[] = ["--json", "--wait-lag-zero", "--wait-past", "--timeout"];
 
+/** The reverse commands' flags, read by the same rules. */
+const REVERSE_FLAGS: Readonly<Record<ReverseCommand, readonly string[]>> = {
+  "reverse-init": [],
+  "reverse-run": [],
+  "reverse-clear-halt": ["--reason", "--operator", "--environment", "--confirm-plan-digest"],
+};
+
+const REVERSE_COMMANDS = Object.keys(REVERSE_FLAGS) as ReverseCommand[];
+
+/** Whether argv[0] names a reverse command, which bin/sync-bridge.ts sends to src/reverse/service.ts, never to main(). */
+export function isReverseCommand(value: string | undefined): value is ReverseCommand {
+  return value !== undefined && (REVERSE_COMMANDS as string[]).includes(value);
+}
+
 /** The flags that take no value. */
 const SWITCHES: ReadonlySet<string> = new Set(["--json", "--wait-lag-zero"]);
 
@@ -416,8 +491,8 @@ function isCommand(value: string | undefined): value is Command {
  * Flag to value, every flag one the command takes, each at most once; a
  * switch maps to "". Values are never echoed.
  */
-function readFlags(command: Command | "status", rest: readonly string[]): Map<string, string> {
-  const allowed = command === "status" ? STATUS_FLAGS : FLAGS[command];
+function readFlags(command: Command | "status" | ReverseCommand, rest: readonly string[]): Map<string, string> {
+  const allowed = command === "status" ? STATUS_FLAGS : isReverseCommand(command) ? REVERSE_FLAGS[command] : FLAGS[command];
   const values = new Map<string, string>();
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]!;
@@ -449,15 +524,21 @@ function readFlags(command: Command | "status", rest: readonly string[]): Map<st
   return values;
 }
 
-function parseClearHalt(values: ReadonlyMap<string, string>): ClearHaltArgs {
+function parseClearHalt(values: ReadonlyMap<string, string>, command: "clear-halt" | "reverse-clear-halt" = "clear-halt"): ClearHaltArgs {
   const reason = values.get("--reason");
   const operator = values.get("--operator");
   const environment = values.get("--environment");
   if (reason === undefined || operator === undefined || environment === undefined) {
-    throw new ConfigError("USAGE", "clear-halt needs --reason <code>, --operator <name> and --environment <preview|production>");
+    throw new ConfigError("USAGE", `${command} needs --reason <code>, --operator <name> and --environment <preview|production>`);
   }
-  if (!REASON.test(reason)) {
+  if (command === "clear-halt" && !REASON.test(reason)) {
     throw new ConfigError("USAGE", "--reason must be the stored halt code: letters, digits, '.', '_' and '-', at most 64 (value not echoed)");
+  }
+  if (command === "reverse-clear-halt" && !REVERSE_REASON.test(reason)) {
+    throw new ConfigError(
+      "USAGE",
+      "--reason must be the stored halt's reason: its lowercase code, or its code, a dot and its detail, such as mongo-write-failed.11000 (value not echoed)",
+    );
   }
   if (!OPERATOR.test(operator)) {
     throw new ConfigError("USAGE", "--operator must be lowercase letters, digits, '.', '_' and '-', at most 64 (value not echoed)");
@@ -477,13 +558,13 @@ function parseClearHalt(values: ReadonlyMap<string, string>): ClearHaltArgs {
   });
 }
 
-/** The refusals every command applies to argv before anything else. */
-function guardArgv(argv: readonly string[]): void {
+/** The refusals every command applies to argv before anything else; the message names the variables the command reads. */
+function guardArgv(argv: readonly string[], variables: readonly [string, string] = [MONGO_ENV, PG_ENV]): void {
   // Before anything else, so no later error can echo one.
   if (argv.some((arg) => CONNECTION_STRING.test(arg))) {
     throw new ConfigError(
       "USAGE",
-      `a connection string was passed as an argument (not echoed); the bridge reads ${MONGO_ENV} and ${PG_ENV} only`,
+      `a connection string was passed as an argument (not echoed); the bridge reads ${variables[0]} and ${variables[1]} only`,
     );
   }
   // The bridge starts from a stored resume token or the archive-derived start,
@@ -571,6 +652,43 @@ export function parseStatusConfig(argv: readonly string[], env: Readonly<Record<
   const mongo = parseMongoUri(env[MONGO_ENV]);
   const pg = parsePgUrl(env);
   return Object.freeze({ command: "status", status, mongo, pg });
+}
+
+/**
+ * The echo key file's path from SYNC_BRIDGE_ECHO_KEY_FILE: set and absolute,
+ * since the service opens it relative to no working directory. The path is
+ * never echoed; the service reads and checks the file itself.
+ */
+function parseEchoKeyFile(env: Readonly<Record<string, string | undefined>>): string {
+  const path = env[ECHO_KEY_ENV]?.trim() ?? "";
+  if (path === "") {
+    throw new ConfigError(
+      "ECHO_KEY_FILE_MISSING",
+      `${ECHO_KEY_ENV} is not set; the reverse mirror records a keyed hash of every write it sends, and the key comes only from that file`,
+    );
+  }
+  if (!isAbsolute(path)) throw new ConfigError("ECHO_KEY_FILE_INVALID", `${ECHO_KEY_ENV} must be an absolute file path (value not echoed)`);
+  return path;
+}
+
+/**
+ * The reverse commands' configuration (src/reverse/service.ts): argv first,
+ * under the same refusals as parseConfig, then the reverse mirror's own
+ * targets under the same rules, and for reverse-run and reverse-clear-halt
+ * the echo key's path. reverse-init reads SYNC_BRIDGE_REVERSE_PG_URL only.
+ */
+export function parseReverseConfig(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): ReverseConfig {
+  guardArgv(argv, [REVERSE_MONGO_ENV, REVERSE_PG_ENV]);
+  const [command, ...rest] = argv;
+  if (!isReverseCommand(command)) throw new ConfigError("USAGE", USAGE_TEXT);
+  const values = readFlags(command, rest);
+  const clearHalt = command === "reverse-clear-halt" ? parseClearHalt(values, command) : null;
+  const init = command === "reverse-init";
+  const mongo = init ? null : parseMongoUri(env[REVERSE_MONGO_ENV], REVERSE_MONGO_ENV);
+  const pg = parsePgUrl(env, REVERSE_PG_ENV);
+  const echoKeyFile = init ? null : parseEchoKeyFile(env);
+  const config = { command, clearHalt, mongo, pg } as ReverseConfig;
+  return Object.freeze(Object.defineProperty(config, "echoKeyFile", { value: echoKeyFile, enumerable: false }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
