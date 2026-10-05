@@ -12,11 +12,18 @@
 // way the D2 toMongo does for a contracted table: a NULL column whose field
 // is not listed in _null_present is absent, and an explicit null stays null.
 // Every value is synthetic.
+//
+// The write intents (V4) go to sync.mirror_writes through a session of their
+// own: on the pg tier a second connection to the test database, on PGlite
+// (one session per database) a second PGlite that holds only the ledger.
+// matchEchoes() stands in for the forward side: each write that changed the
+// double's document is one change event, matched as the stream's would be.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { PGlite } from "@electric-sql/pglite";
 import { BSON, Decimal128, Double, ObjectId, type Document } from "mongodb";
 
 import { quoteIdent } from "../../../../packages/db/src/index.ts";
@@ -28,11 +35,14 @@ import {
   type ReverseConsumerOptions,
   type ReverseNamespace,
 } from "../../src/reverse/consumer.ts";
+import { applyMirrorWritesSchema, createDocRefHasher, findLost, matchEcho } from "../../src/reverse/echo/ledger.ts";
+import { createPathsHasher, type EchoSource } from "../../src/reverse/echo/paths-hash.ts";
 import { installEnqueueTriggers, type MirrorSpec } from "../../src/reverse/enqueue-trigger.ts";
 import type { ReverseTarget, WriteResult } from "../../src/reverse/mongo-writer.ts";
 import type { MongoOp } from "../../src/reverse/project.ts";
 import { applyReverseSchema } from "../../src/reverse/schema.ts";
 import { SqlError, type SqlClient, type SqlQueryable } from "../../src/sql/client.ts";
+import { pgliteSqlClient } from "./pglite.ts";
 import { ACCOUNTS_DDL, ACCOUNTS_NS, ACCOUNTS_SPEC } from "./reverse-enqueue-suite.ts";
 
 export interface ConsumerHarness {
@@ -53,7 +63,7 @@ export type SecondClient = (h: ConsumerHarness) => SqlClient & { end(): Promise<
 export const ID_A = "65d0000000000000000000a1";
 export const ID_B = "65d0000000000000000000b2";
 export const ID_C = "65d0000000000000000000c3";
-const ID_D = "65d0000000000000000000d4";
+export const ID_D = "65d0000000000000000000d4";
 const ID_E = "65d0000000000000000000e5";
 
 /** The top-level Mongo paths each ACCOUNTS_SPEC group's columns hold. */
@@ -154,9 +164,19 @@ export function accountsNamespace(spec: MirrorSpec = ACCOUNTS_SPEC): ReverseName
 
 // ------------------------------------------------------------ Mongo double
 
+/** One write that changed a stored document: what a change stream would carry an event for. */
+export interface StoredChange {
+  readonly op: MongoOp;
+  /** The document's bytes before and after the write; null when absent. */
+  readonly before: Uint8Array | null;
+  readonly after: Uint8Array | null;
+}
+
 export interface MemoryTarget extends ReverseTarget {
   /** Every op `write` was given, in order, failed ones included. */
   readonly log: MongoOp[];
+  /** Every write that changed a document, in order; a write that changed nothing is not here, as Mongo logs no oplog entry for it. */
+  readonly changes: StoredChange[];
   /** Throws `error` from every write `when` matches; null clears it. */
   failWhen(when: ((op: MongoOp) => boolean) | null, error?: unknown): void;
   seed(ns: string, doc: Document): void;
@@ -204,6 +224,7 @@ export function uniqueChain(needs: ReadonlyMap<string, string>): (op: MongoOp) =
 export function memoryTarget(): MemoryTarget {
   const stores = new Map<string, Map<string, Uint8Array>>();
   const log: MongoOp[] = [];
+  const changes: StoredChange[] = [];
   let failure: { readonly when: (op: MongoOp) => boolean; readonly error: unknown } | null = null;
   const store = (ns: string) => {
     let docs = stores.get(ns);
@@ -217,8 +238,17 @@ export function memoryTarget(): MemoryTarget {
     docs.set(id, new Uint8Array(BSON.serialize(doc)));
   };
 
+  /** The op's result, after logging the write as a change when it changed the document. */
+  const applied = <T>(op: MongoOp, docs: Map<string, Uint8Array>, id: string, before: Uint8Array | undefined, result: T): T => {
+    const after = docs.get(id);
+    const same = before === undefined || after === undefined ? before === after : Buffer.from(before).equals(Buffer.from(after));
+    if (!same) changes.push({ op, before: before ?? null, after: after ?? null });
+    return result;
+  };
+
   return {
     log,
+    changes,
     failWhen(when, error) {
       failure = when === null ? null : { when, error };
     },
@@ -244,12 +274,16 @@ export function memoryTarget(): MemoryTarget {
       const existing = docs.get(id);
       if (op.kind === "delete") {
         docs.delete(id);
-        return { kind: "delete", deleted: existing === undefined ? 0 : 1 };
+        return applied(op, docs, id, existing, { kind: "delete", deleted: existing === undefined ? 0 : 1 });
       }
       if (op.kind === "replace") {
         const fields = Object.entries(op.document).filter(([name]) => name !== "_id");
         save(docs, id, new Map<string, unknown>([["_id", op.key], ...fields]));
-        return { kind: "replace", matched: existing === undefined ? 0 : 1, upserted: existing === undefined };
+        return applied(op, docs, id, existing, {
+          kind: "replace",
+          matched: existing === undefined ? 0 : 1,
+          upserted: existing === undefined,
+        });
       }
       const doc = new Map<string, unknown>(
         existing === undefined ? [["_id", op.key]] : Object.entries(BSON.deserialize(existing, RAW_READ)),
@@ -263,7 +297,11 @@ export function memoryTarget(): MemoryTarget {
       for (const name of added.sort()) doc.set(name, set[name]);
       for (const name of Object.keys(op.update.$unset ?? {})) doc.delete(name);
       save(docs, id, doc);
-      return { kind: "update", matched: existing === undefined ? 0 : 1, upserted: existing === undefined };
+      return applied(op, docs, id, existing, {
+        kind: "update",
+        matched: existing === undefined ? 0 : 1,
+        upserted: existing === undefined,
+      });
     },
   };
 }
@@ -399,6 +437,138 @@ export async function withDb(makeSql: MakeConsumerSql, fn: (h: ConsumerHarness) 
 }
 
 const ZERO = { rows: 0, documents: 0, updated: 0, replaced: 0, upserted: 0, deleted: 0, deletedAbsent: 0 };
+
+// ------------------------------------------------------ write intents (V4)
+
+/** A synthetic paths-hash key: 32 bytes, never a real one (its custody is founder item 3016-FD-KEYS). */
+const INTENT_KEY = new Uint8Array(32).fill(0x3c);
+export const intentHasher = createPathsHasher(INTENT_KEY);
+/** Names the documents of lost-write reports (findLost), under a synthetic key of its own. */
+export const lostRefs = createDocRefHasher(new Uint8Array(32).fill(0x4b));
+
+/** The intents' session, and another one that reads what they committed. */
+export interface IntentLedger {
+  /** Given to the consumer as its intents session: never the batch's connection. */
+  readonly sql: SqlClient;
+  /** A session outside both the batch and the intents: what the forward matcher would use. */
+  readonly peer: SqlClient;
+  end(): Promise<void>;
+}
+
+/** A ledger in a PGlite of its own: PGlite has one session per database, which the batch holds. */
+export async function pgliteLedger(): Promise<IntentLedger> {
+  const db = new PGlite();
+  const sql = pgliteSqlClient(db);
+  await applyMirrorWritesSchema(sql);
+  return { sql, peer: sql, end: () => db.close() };
+}
+
+export interface LedgerRow {
+  readonly key: string;
+  /** The paths hash as hex: a synthetic key over synthetic values, so safe in an assertion message. */
+  readonly hash: string;
+  readonly echoed: boolean;
+}
+
+/** Every ledger row as `doc_id/group`, its hash and whether it was echoed, in write order. */
+export async function ledgerRows(q: SqlQueryable): Promise<LedgerRow[]> {
+  const { rows } = await q.query<{ doc_id: string; field_group: string; hash: string; echoed: boolean }>(
+    `SELECT doc_id, field_group, encode(paths_hash, 'hex') AS hash, echoed_at IS NOT NULL AS echoed
+     FROM sync.mirror_writes ORDER BY write_seq`,
+  );
+  return rows.map((row) => ({ key: `${row.doc_id}/${row.field_group}`, hash: row.hash, echoed: row.echoed }));
+}
+
+/** Moves every ledger row `seconds` into the past, as the harness user. */
+export async function ageLedger(q: SqlQueryable, seconds: number): Promise<void> {
+  await q.query("UPDATE sync.mirror_writes SET written_at = written_at - make_interval(secs => $1::int)", [seconds]);
+}
+
+/** The hex paths hash of `group` of `docId` from `source`. */
+function intentHash(docId: string, group: string, source: EchoSource, ns = ACCOUNTS_NS): string {
+  return Buffer.from(intentHasher.hash({ ns, docId, group, paths: ACCOUNTS_PATHS[group]! }, source)).toString("hex");
+}
+
+/** The hex paths hash of each group, as `doc_id/group` → hash, that `op` writes. */
+function opHashes(op: MongoOp, groups: readonly string[], ns = ACCOUNTS_NS): Map<string, string> {
+  return new Map(groups.map((group) => [`${opDoc(op)}/${group}`, intentHash(opDoc(op), group, { kind: "op", op }, ns)]));
+}
+
+/** Matches one event for `groups` of `docId` (matchEcho); resolves with the groups that matched no row. */
+export async function matchEvent(
+  q: SqlQueryable,
+  docId: string,
+  groups: readonly string[],
+  source: EchoSource,
+  ns = ACCOUNTS_NS,
+): Promise<string[]> {
+  const strays: string[] = [];
+  for (const group of groups) {
+    const hash = intentHasher.hash({ ns, docId, group, paths: ACCOUNTS_PATHS[group]! }, source);
+    if (!(await matchEcho(q, { ns, docId, group, hash })).matched) strays.push(`${docId}/${group}`);
+  }
+  return strays;
+}
+
+const EMPTY_DOCUMENT = new Uint8Array(BSON.serialize({}));
+
+/**
+ * Matches each change as the forward side would match its change event (plan
+ * §8.1 "Echoes"; ../../src/apply/ownership.ts OwnedEvent): an update's groups
+ * whose paths it changed, a replace's every group (with no pre-image the
+ * event says nothing narrower), a delete's every PG-owned group; each hashed
+ * over the event's post-image, or as a delete. Resolves with `doc_id/group`
+ * for each that matched no row: what the stray-write detector would report.
+ */
+async function matchEchoes(
+  q: SqlQueryable,
+  changes: readonly StoredChange[],
+  pgGroups: readonly string[],
+): Promise<string[]> {
+  const strays: string[] = [];
+  for (const { op, before, after } of changes) {
+    const docId = opDoc(op);
+    if (after === null) {
+      strays.push(...(await matchEvent(q, docId, pgGroups, { kind: "delete" })));
+      continue;
+    }
+    const seen: EchoSource = { kind: "post-image", bytes: after };
+    const was: EchoSource = { kind: "post-image", bytes: before ?? EMPTY_DOCUMENT };
+    const groups =
+      op.kind === "replace"
+        ? Object.keys(ACCOUNTS_PATHS)
+        : Object.keys(ACCOUNTS_PATHS).filter((group) => intentHash(docId, group, was) !== intentHash(docId, group, seen));
+    strays.push(...(await matchEvent(q, docId, groups, seen)));
+  }
+  return strays;
+}
+
+/** A target that runs `peek` before it sends each write: what other sessions see while the batch is open. */
+function peekingTarget(inner: ReverseTarget, peek: (op: MongoOp) => Promise<void>): ReverseTarget {
+  return {
+    async write(op) {
+      await peek(op);
+      return inner.write(op);
+    },
+  };
+}
+
+/**
+ * A SqlClient that runs `between` once, before its second transaction
+ * begins: a commit that lands between a batch's first attempt and its grown
+ * one, so the grown attempt's snapshot sees it.
+ */
+export function betweenAttempts(inner: SqlClient, between: () => Promise<unknown>): SqlClient {
+  let begun = 0;
+  return {
+    query: (text, params) => inner.query(text, params),
+    async transaction(fn) {
+      begun += 1;
+      if (begun === 2) await between();
+      return inner.transaction(fn);
+    },
+  };
+}
 
 // ------------------------------------------------------------------ suite
 
@@ -1063,5 +1233,437 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
     assert.equal((await consumer.consumeBatch()).rows, 1);
     assert.equal(target.get(ACCOUNTS_NS, oid(ID_A))!.displayName, "during the write");
     assert.deepEqual(await outboxKeys(sql), []);
+  });
+
+  // ---------------------------------------------- write intents (V4)
+
+  /**
+   * The intents' session and a peer. On a server both are connections of
+   * their own to the test database, so what the peer sees is committed; on
+   * PGlite, a second PGlite that holds only the ledger.
+   */
+  async function openLedger(h: ConsumerHarness): Promise<IntentLedger> {
+    if (secondClient === undefined) return pgliteLedger();
+    await applyMirrorWritesSchema(h.sql);
+    const own = secondClient(h);
+    const peer = secondClient(h);
+    return {
+      sql: own,
+      peer,
+      async end() {
+        await own.end();
+        await peer.end();
+      },
+    };
+  }
+
+  const withIntents = (name: string, body: (h: ConsumerHarness, ledger: IntentLedger) => Promise<void>) =>
+    test(`${label}: ${name}`, async () => {
+      await withDb(makeSql, async (h) => {
+        const ledger = await openLedger(h);
+        try {
+          await body(h, ledger);
+        } finally {
+          await ledger.end();
+        }
+      });
+    });
+
+  const intentsOn = (ledger: IntentLedger) => ({ sql: ledger.sql, hasher: intentHasher });
+  const unechoed = async (ledger: IntentLedger) => (await ledgerRows(ledger.peer)).filter((row) => !row.echoed).map((row) => row.key);
+
+  withIntents("one intent per write, a row per covered group, seen by another session before the write is sent", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    await insertAccount(sql, ID_A, { displayName: "Synthetic A" });
+    await insertAccount(sql, ID_B, { displayName: "Synthetic B" });
+    await setOwners(sql, { core: "mongo", profile: "pg", links: "pg" });
+    const inner = memoryTarget();
+    // What another session sees of the ledger as each write is about to be sent.
+    const seen: LedgerRow[][] = [];
+    const target = peekingTarget(inner, async () => {
+      seen.push(await ledgerRows(ledger.peer));
+    });
+    const consumer = consumerFor(sql, target, { intents: intentsOn(ledger) });
+
+    // An update of one group, then of two groups in one transaction.
+    await updateAccount(sql, ID_A, `"displayName" = 'Synthetic A2'`);
+    await consumer.consumeBatch();
+    await sql.transaction(async (tx) => {
+      await updateAccount(tx, ID_B, `"displayName" = 'Synthetic B2'`);
+      await insertLink(tx, ID_B, 0, "https://example.invalid/b");
+    });
+    await consumer.consumeBatch();
+    // A delete covers every PG-owned group, whichever of them its rows name
+    // (only profile's here); with every group PG-owned, a replace covers them all.
+    await sql.query("DELETE FROM app.accounts WHERE id = $1::text", [ID_A]);
+    await sql.query("DELETE FROM sync.mirror_outbox WHERE field_group = 'links'");
+    await consumer.consumeBatch();
+    await setOwners(sql, { core: "pg" });
+    await updateAccount(sql, ID_B, "tier = 'gold'");
+    await consumer.consumeBatch();
+
+    assert.deepEqual(
+      inner.log.map((op) => [op.kind, opDoc(op)]),
+      [
+        ["update", ID_A],
+        ["update", ID_B],
+        ["delete", ID_A],
+        ["replace", ID_B],
+      ],
+    );
+    const covers = [["profile"], ["profile", "links"], ["profile", "links"], ["core", "profile", "links"]];
+    const expected = inner.log.flatMap((op, i) => [...opHashes(op, covers[i]!)].map(([key, hash]) => ({ key, hash })));
+    const strip = (rows: readonly LedgerRow[]) => rows.map(({ key, hash }) => ({ key, hash }));
+    assert.deepEqual(strip(await ledgerRows(ledger.peer)), expected, "one row per covered group, holding the hash of the write");
+    // Each write's rows were committed, and visible elsewhere, before the write was sent.
+    assert.equal(seen.length, 4);
+    let upTo = 0;
+    for (const [i, rows] of seen.entries()) {
+      upTo += covers[i]!.length;
+      assert.deepEqual(strip(rows), expected.slice(0, upTo), `write ${i}`);
+    }
+    // Every write changed the document, and each event matches its write's rows.
+    assert.deepEqual(await matchEchoes(ledger.peer, inner.changes, ["profile", "links"]), []);
+    assert.deepEqual(await unechoed(ledger), []);
+  });
+
+  withIntents("per write, in order: its intent commits, then the session check, then the write is sent", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    await insertAccount(sql, ID_A, { displayName: "Synthetic A" });
+    await insertAccount(sql, ID_B, { displayName: "Synthetic B" });
+    await setOwners(sql, { profile: "pg" });
+    for (const id of [ID_A, ID_B]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+    const steps: string[] = [];
+    const intentsSql: SqlClient = {
+      async query<Row extends Record<string, unknown>>(text: string, params?: Parameters<SqlQueryable["query"]>[1]) {
+        const result = await ledger.sql.query<Row>(text, params);
+        steps.push("intent");
+        return result;
+      },
+      transaction: (fn) => ledger.sql.transaction(fn),
+    };
+    const batchSql = afterEach(sql, async (text) => {
+      if (text === "SELECT 1") steps.push("check");
+    });
+    const target = peekingTarget(memoryTarget(), async (op) => {
+      steps.push(`write ${opDoc(op) === ID_A ? "A" : "B"}`);
+    });
+
+    await createReverseConsumer({
+      sql: batchSql,
+      target,
+      namespaces: [accountsNamespace()],
+      intents: { sql: intentsSql, hasher: intentHasher },
+    }).consumeBatch();
+
+    // A process that pauses after its check has an intent older than any
+    // newer consumer's, so the newer image's echo marks it (ADR-0002).
+    assert.deepEqual(steps, ["intent", "check", "write A", "intent", "check", "write B"]);
+  });
+
+  withIntents("E11000 rounds re-send a refused write under its intent: six attempts, three rows, all echoed", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic" });
+    await setOwners(sql, { profile: "pg" });
+    for (const id of [ID_B, ID_A, ID_C]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+    const target = memoryTarget();
+    target.failWhen(uniqueChain(new Map([[ID_B, ID_A], [ID_A, ID_C]])), duplicateKey());
+
+    assert.equal((await consumerFor(sql, target, { intents: intentsOn(ledger) }).consumeBatch()).documents, 3);
+
+    assert.deepEqual(target.log.map(opDoc), [ID_B, ID_A, ID_C, ID_B, ID_A, ID_B]);
+    assert.deepEqual(
+      (await ledgerRows(ledger.peer)).map((row) => row.key),
+      [`${ID_B}/profile`, `${ID_A}/profile`, `${ID_C}/profile`],
+    );
+    assert.deepEqual(await matchEchoes(ledger.peer, target.changes, ["profile"]), []);
+    assert.deepEqual(await unechoed(ledger), []);
+  });
+
+  withIntents("a batch refused for E11000 keeps one intent per refused write, reported lost after 60 s", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic" });
+    await setOwners(sql, { profile: "pg" });
+    for (const id of [ID_A, ID_B, ID_C]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+    // A swap: A and B each need the other's write to land first; C does not.
+    const target = memoryTarget();
+    target.failWhen(uniqueChain(new Map([[ID_A, ID_B], [ID_B, ID_A]])), duplicateKey());
+
+    await rejectsReverse(consumerFor(sql, target, { intents: intentsOn(ledger) }).consumeBatch(), "mongo-write-failed", (error) => {
+      assert.equal(error.detail, 11000);
+    });
+
+    assert.deepEqual(target.log.map(opDoc), [ID_A, ID_B, ID_C, ID_A, ID_B]);
+    assert.deepEqual(
+      (await ledgerRows(ledger.peer)).map((row) => row.key),
+      [`${ID_A}/profile`, `${ID_B}/profile`, `${ID_C}/profile`],
+    );
+    // Only C's write changed Mongo, so only C's intent can be echoed.
+    assert.deepEqual(await matchEchoes(ledger.peer, target.changes, ["profile"]), []);
+    assert.deepEqual(await unechoed(ledger), [`${ID_A}/profile`, `${ID_B}/profile`]);
+    await ageLedger(ledger.peer, 61);
+    assert.deepEqual(
+      (await findLost(ledger.peer, lostRefs)).map((row) => [row.ns, row.docRef, row.group]),
+      [
+        [ACCOUNTS_NS, lostRefs.ref(ACCOUNTS_NS, ID_A), "profile"],
+        [ACCOUNTS_NS, lostRefs.ref(ACCOUNTS_NS, ID_B), "profile"],
+      ],
+    );
+  });
+
+  withIntents("a grown batch re-sends a landed write under its intent: limit 2 to 4, no row recorded twice", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic" });
+    await setOwners(sql, { profile: "pg" });
+    // C, then B, which takes a value A releases, then A: A's row lies past the first limit.
+    for (const id of [ID_C, ID_B, ID_A]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+    const target = memoryTarget();
+    target.failWhen(uniqueChain(new Map([[ID_B, ID_A]])), duplicateKey());
+
+    const counts = await consumerFor(sql, target, { batchSize: 2, maxBatchSize: 4, intents: intentsOn(ledger) }).consumeBatch();
+
+    assert.equal(counts.rows, 3);
+    // Limit 2: C lands and B is refused twice. Limit 4: C again, B refused, A, then B.
+    assert.deepEqual(target.log.map(opDoc), [ID_C, ID_B, ID_B, ID_C, ID_B, ID_A, ID_B]);
+    assert.deepEqual(
+      (await ledgerRows(ledger.peer)).map((row) => row.key),
+      [`${ID_C}/profile`, `${ID_B}/profile`, `${ID_A}/profile`],
+    );
+    // C's second write changed nothing, so it has no event: one echo for C's one row.
+    assert.deepEqual(target.changes.map((change) => opDoc(change.op)), [ID_C, ID_A, ID_B]);
+    assert.deepEqual(await matchEchoes(ledger.peer, target.changes, ["profile"]), []);
+    assert.deepEqual(await unechoed(ledger), []);
+  });
+
+  // A grown batch whose image changed between its attempts: a commit lands
+  // after the first attempt, in which C's write landed and B's was refused.
+  // An update's echo names only the groups it changed, while a replace's
+  // names every group; a landed write's echo has already marked its rows,
+  // and a refused write's rows still wait for one. So a changed update gets
+  // a row for each changed group, a changed replace whose last write landed
+  // a row for every group, and one whose last write was refused a row for
+  // each changed group only. Each case's rows are pinned exactly: one row
+  // fewer is a stray, one more is a false lost-write page.
+  const all = (id: string) => Object.keys(ACCOUNTS_PATHS).map((group) => `${id}/${group}`);
+  const WHOLE = { core: "pg", profile: "pg", links: "pg" } as const;
+  const PROFILE_ONLY = { core: "mongo", profile: "pg", links: "mongo" } as const;
+  const EXTRA_ONLY = `_extra = '{"note": "synthetic"}'::jsonb`;
+  const grownChanges: readonly {
+    readonly name: string;
+    readonly owners: Readonly<Record<string, "mongo" | "pg">>;
+    /** The commit between the attempts. */
+    readonly between: (sql: SqlClient) => Promise<unknown>;
+    /** The ledger's rows as `doc_id/group`, in write order. */
+    readonly rows: readonly string[];
+  }[] = [
+    {
+      name: "C's landed replace changes in one group: a row for every group",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_C, "tier = 'silver'"),
+      rows: [...all(ID_C), ...all(ID_B), ...all(ID_C), ...all(ID_A)],
+    },
+    {
+      // No group's hash changes, and Mongo still emits a replace event.
+      name: "C's landed replace changes only an undeclared key: a row for every group",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_C, EXTRA_ONLY),
+      rows: [...all(ID_C), ...all(ID_B), ...all(ID_C), ...all(ID_A)],
+    },
+    {
+      name: "B's refused replace changes in one group: a row for that group",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_B, "tier = 'silver'"),
+      rows: [...all(ID_C), ...all(ID_B), `${ID_B}/core`, ...all(ID_A)],
+    },
+    {
+      name: "B's refused replace changes only an undeclared key: no new row",
+      owners: WHOLE,
+      between: (sql) => updateAccount(sql, ID_B, EXTRA_ONLY),
+      rows: [...all(ID_C), ...all(ID_B), ...all(ID_A)],
+    },
+    {
+      name: "C's landed update changes: a row for its group",
+      owners: PROFILE_ONLY,
+      between: (sql) => updateAccount(sql, ID_C, `"displayName" = 'Synthetic C3'`),
+      rows: [`${ID_C}/profile`, `${ID_B}/profile`, `${ID_C}/profile`, `${ID_A}/profile`],
+    },
+    {
+      name: "B's refused update changes: a row for its group",
+      owners: PROFILE_ONLY,
+      between: (sql) => updateAccount(sql, ID_B, `"displayName" = 'Synthetic B3'`),
+      rows: [`${ID_C}/profile`, `${ID_B}/profile`, `${ID_B}/profile`, `${ID_A}/profile`],
+    },
+    {
+      // C's landed update becomes a replace, which writes its tier and so
+      // changes Mongo: its echo names profile again. B's refused update
+      // becomes a replace that keeps its profile row.
+      name: "ownership flips from partial to whole: a landed write's groups again, a refused one's new groups",
+      owners: PROFILE_ONLY,
+      between: (sql) => setOwners(sql, WHOLE),
+      rows: [`${ID_C}/profile`, `${ID_B}/profile`, ...all(ID_C), `${ID_B}/core`, `${ID_B}/links`, ...all(ID_A)],
+    },
+  ];
+  for (const change of grownChanges) {
+    withIntents(`a grown batch re-sends a changed image, ${change.name}; every row is echoed and none is stray`, async ({ sql }, ledger) => {
+      await prepareAccounts(sql);
+      for (const id of [ID_A, ID_B, ID_C]) await insertAccount(sql, id, { displayName: "Synthetic", tier: "gold" });
+      await setOwners(sql, change.owners);
+      // C, then B, which takes a value A releases, then A: A's row lies past the first limit.
+      for (const id of [ID_C, ID_B, ID_A]) await updateAccount(sql, id, `"displayName" = 'Synthetic 2'`);
+      const target = memoryTarget();
+      target.failWhen(uniqueChain(new Map([[ID_B, ID_A]])), duplicateKey());
+      const batchSql = betweenAttempts(sql, () => change.between(sql));
+
+      await consumerFor(batchSql, target, { batchSize: 2, maxBatchSize: 4, intents: intentsOn(ledger) }).consumeBatch();
+
+      // Limit 2: C lands and B is refused twice. Limit 4: C again, B refused, A, then B.
+      assert.deepEqual(target.log.map(opDoc), [ID_C, ID_B, ID_B, ID_C, ID_B, ID_A, ID_B]);
+      assert.deepEqual(await outboxKeys(sql), []);
+      assert.deepEqual(await matchEchoes(ledger.peer, target.changes, Object.keys(ACCOUNTS_PATHS)), [], "strays");
+      assert.deepEqual(await unechoed(ledger), [], "rows no event marks");
+      assert.deepEqual((await ledgerRows(ledger.peer)).map((row) => row.key), change.rows);
+    });
+  }
+
+  withIntents("a kill between intent and write sends nothing; the lost scan reports the intent once, after 60 s", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    await insertAccount(sql, ID_A, { displayName: "Synthetic A" });
+    await setOwners(sql, { profile: "pg" });
+    await updateAccount(sql, ID_A, `"displayName" = 'Synthetic A2'`);
+    const before = await outboxSeqs(sql);
+    const target = memoryTarget();
+
+    await rejectsReverse(
+      consumerFor(sql, target, {
+        intents: intentsOn(ledger),
+        hooks: {
+          beforeMongoWrite: () => {
+            throw new Error("synthetic kill between the intent and the write");
+          },
+        },
+      }).consumeBatch(),
+      "consumer-failed",
+    );
+
+    assert.deepEqual(target.log, [], "the write was never sent");
+    assert.deepEqual(target.changes, [], "so no event comes back, and nothing can look stray");
+    assert.deepEqual(await outboxSeqs(sql), before);
+    assert.deepEqual(await unechoed(ledger), [`${ID_A}/profile`]);
+    // The lost scan's window is 60 s: nothing before it, the row once after
+    // it. 50 s leaves 10 s for the statements since the INSERT, on a loaded host.
+    await ageLedger(ledger.peer, 50);
+    assert.deepEqual(await findLost(ledger.peer, lostRefs), []);
+    await ageLedger(ledger.peer, 11);
+    assert.deepEqual(
+      (await findLost(ledger.peer, lostRefs)).map((row) => [row.ns, row.docRef, row.group]),
+      [[ACCOUNTS_NS, lostRefs.ref(ACCOUNTS_NS, ID_A), "profile"]],
+    );
+    assert.deepEqual(await findLost(ledger.peer, lostRefs), []);
+  });
+
+  withIntents("a crash after the write rolls back the batch, not the intent: its echo matches, so no stray", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    await insertAccount(sql, ID_A, { displayName: "Synthetic A" });
+    await setOwners(sql, { profile: "pg" });
+    await updateAccount(sql, ID_A, `"displayName" = 'Synthetic A2'`);
+    const target = memoryTarget();
+
+    await rejectsReverse(
+      consumerFor(sql, target, {
+        intents: intentsOn(ledger),
+        hooks: {
+          afterMongoWrite: () => {
+            throw new Error("synthetic crash after the write");
+          },
+        },
+      }).consumeBatch(),
+      "consumer-failed",
+    );
+
+    assert.equal(target.changes.length, 1, "the write landed");
+    assert.deepEqual(await outboxKeys(sql), [`${ID_A}/profile`], "and the batch rolled back");
+    assert.deepEqual(await matchEchoes(ledger.peer, target.changes, ["profile"]), []);
+    assert.deepEqual(await unechoed(ledger), []);
+
+    // The rerun is another consumeBatch: it records the image again and
+    // re-sends it, which changes nothing, so its row gets no echo. That row's
+    // hash is Mongo's current one, which is what the lost-write recheck
+    // compares before it pages (./echo/ledger.ts).
+    assert.equal((await consumerFor(sql, target, { intents: intentsOn(ledger) }).consumeBatch()).documents, 1);
+    assert.equal(target.changes.length, 1);
+    const rows = await ledgerRows(ledger.peer);
+    assert.deepEqual(
+      rows.map((row) => [row.key, row.echoed]),
+      [
+        [`${ID_A}/profile`, true],
+        [`${ID_A}/profile`, false],
+      ],
+    );
+    assert.equal(rows[1]!.hash, intentHash(ID_A, "profile", { kind: "post-image", bytes: target.bytes(ACCOUNTS_NS, oid(ID_A))! }));
+    assert.deepEqual(await outboxKeys(sql), []);
+  });
+
+  withIntents("a key outside the ledger's shape cannot be hashed: the batch rejects before any write", async ({ sql }, ledger) => {
+    await prepareAccounts(sql);
+    await insertAccount(sql, ID_B, { displayName: "Synthetic B" });
+    await setOwners(sql, { profile: "pg" });
+    // A namespace whose codec takes any string key: Mongo would take one
+    // with a space, the ledger's doc_id shape does not.
+    const ns = "gogocash.string_keys";
+    await setOwners(sql, { profile: "pg" }, ns);
+    const stringKeys: ReverseNamespace = {
+      mirror: { ...ACCOUNTS_SPEC, ns },
+      paths: ACCOUNTS_PATHS,
+      codec: {
+        key: (docId) => docId,
+        read: async (_tx, docId) => new Uint8Array(BSON.serialize({ _id: docId, displayName: "Synthetic" })),
+      },
+    };
+    // A valid row first: the refusal still writes nothing for it.
+    await updateAccount(sql, ID_B, `"displayName" = 'Synthetic B2'`);
+    await insertOutbox(sql, "synthetic key", "profile", ns);
+    const before = await outboxSeqs(sql);
+    const target = memoryTarget();
+
+    await rejectsReverse(
+      createReverseConsumer({ sql, target, namespaces: [accountsNamespace(), stringKeys], intents: intentsOn(ledger) }).consumeBatch(),
+      "consumer-failed",
+      (error) => {
+        assert.equal(error.ns, ns);
+        assert.equal(error.detail, "EchoError");
+        assert.equal(error.message, `consumer-failed ${ns} EchoError`);
+      },
+    );
+    assert.deepEqual(target.log, []);
+    assert.deepEqual(await outboxSeqs(sql), before);
+    assert.deepEqual(await ledgerRows(ledger.peer), []);
+  });
+
+  test(`${label}: a write whose intent cannot be recorded is never sent; the batch rejects value-free and keeps its rows`, async () => {
+    await withDb(makeSql, async ({ sql }) => {
+      await prepareAccounts(sql);
+      await insertAccount(sql, ID_A, { displayName: "Synthetic A" });
+      await setOwners(sql, { profile: "pg" });
+      await updateAccount(sql, ID_A, `"displayName" = 'Synthetic A2'`);
+      const before = await outboxSeqs(sql);
+      const failures: readonly (readonly [SqlError, string])[] = [
+        [new SqlError("42501"), "42501"],
+        [new SqlError(null, "ECONNRESET"), "ECONNRESET"],
+      ];
+      for (const [failure, detail] of failures) {
+        const refusing: SqlClient = { query: () => Promise.reject(failure), transaction: () => Promise.reject(failure) };
+        const target = memoryTarget();
+        await rejectsReverse(
+          consumerFor(sql, target, { intents: { sql: refusing, hasher: intentHasher } }).consumeBatch(),
+          "sql-failed",
+          (error) => {
+            assert.equal(error.ns, ACCOUNTS_NS);
+            assert.equal(error.detail, detail);
+          },
+        );
+        assert.deepEqual(target.log, [], detail);
+        assert.deepEqual(await outboxSeqs(sql), before, detail);
+      }
+    });
   });
 }

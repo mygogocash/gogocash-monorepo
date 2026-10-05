@@ -22,7 +22,11 @@
   and the rejection halt (V3):
   [`classify.ts`](../../apps/sync-bridge/src/reverse/classify.ts),
   [`state.ts`](../../apps/sync-bridge/src/reverse/state.ts) and
-  [`runner.ts`](../../apps/sync-bridge/src/reverse/runner.ts).
+  [`runner.ts`](../../apps/sync-bridge/src/reverse/runner.ts),
+  and the write ledger (V4):
+  [`echo/ledger.ts`](../../apps/sync-bridge/src/reverse/echo/ledger.ts),
+  [`echo/paths-hash.ts`](../../apps/sync-bridge/src/reverse/echo/paths-hash.ts)
+  and the consumer's intents.
 
 ## Context
 
@@ -324,7 +328,8 @@ or one already at the cap, rejects with the E11000 as before.
 ### Consumer role grants
 
 The consumer's Postgres role (the `bridge_reverse` role of #3015) needs, and
-gets, only:
+gets, only the following, except on `sync.mirror_writes`, where it gets more
+than it needs:
 
 - SELECT on the mirrored tables and their child tables;
 - SELECT on `sync.ownership`;
@@ -332,6 +337,11 @@ gets, only:
 - UPDATE on `sync.mirror_consumer`, which `LOCK TABLE ... IN EXCLUSIVE MODE`
   requires, and SELECT on it (V3), which the state check and the halt
   mark's compare-and-set (`WHERE state = 'RUNNING' RETURNING id`) require;
+- INSERT (`ns`, `doc_id`, `field_group`, `paths_hash`) on
+  `sync.mirror_writes` (V4), for its intents. The grant generator
+  (`src/flip/grants.ts`, #3245) grants INSERT on the whole table instead,
+  so the role can set that table's other columns too (Grants, in
+  [The ledger (V4a)](#the-ledger-v4a));
 - USAGE on the schemas involved.
 
 It cannot write any app table. Clearing a halt is an operator's step, not
@@ -374,7 +384,8 @@ the consumer's.
   process. A process that stops between its `SELECT 1` and the write it was
   about to send, for longer than the idle timeout, could send that write
   after another consumer has written a newer snapshot. The window is one
-  write; V4's write ledger is where such a write becomes visible.
+  write. Closed by V4: the late write's echo matches no ledger row and is a
+  stray write (see [Intent first, then the session check](#intent-first-then-the-session-check)).
 
 ## Rejections and the HALTED state (V3)
 
@@ -619,8 +630,11 @@ clear-halt (`clearHalt` in `src/main.ts`):
   after it, Mongo holds the older image while the outbox rows are gone. The
   in-flight floor (`inFlightMs`, 1 s by default; the wiring slice may raise
   it toward the writer's `timeoutMS`, whose `maxTimeMS` bounds the server
-  side) narrows that window and cannot close it. V4's write ledger and V5's
-  stray-write detector are where such a write becomes visible.
+  side) narrows that window and cannot close it. Since V4 the old write's
+  intent is older than the retry's, so when the two images differ the
+  retry's echo marks it and the old write's late echo matches no row: V5's
+  stray-write detector reports it. When they are equal the old write
+  changes nothing.
 - **A transient outage longer than 60 s is a durable halt.** When Mongo is
   the failing side, the mark succeeds and the row stays HALTED after Mongo
   recovers, so a production clear needs the founder's approved digest even
@@ -633,6 +647,190 @@ clear-halt (`clearHalt` in `src/main.ts`):
   while a batch holds the lock, and the state check that sees a mark
   committed just before the lock need two connections, so they run only on
   postgres:17 (`test:pg` in the conformance workflow), never on PGlite.
+
+## Write intents and echoes (V4)
+
+[§8.1 "Echoes"](./zero-loss-plan.md#81-reverse-mirror-specification-both-routes-built-in-the-foundation)
+keeps one `sync.mirror_writes` row per reverse write. A forward event whose
+PG-owned paths hash like an unechoed row of its key is that write's echo; an
+event that matches no row is a stray write (§8.2); a row still unechoed after
+60 s pages as a lost reverse write. V4a (#3243) built the ledger and the
+keyed hash in `src/reverse/echo/`; V4b makes the consumer record a
+write-ahead intent for every write. V5a (#3259) built the stray-write
+detector's report mode in `src/reverse/stray/`, which matches an event
+against the ledger and records and pages strays and lost writes. Nothing is
+wired into `main.ts` yet: calling the detector for each forward event
+(inside the applier's group transaction, through the `OwnedEventSink` of
+#3239) and running the lost scan belong to the wiring slice (V5b).
+
+### The ledger (V4a)
+
+- **Rows.** The plan's columns (`ns`, `doc_id`, `field_group`, `write_seq`,
+  `paths_hash`, `written_at`), plus `echoed_at` and `lost_at`. `write_seq`
+  orders a key's rows; the windows read `written_at`, which the database
+  sets by default and the consumer never names (but see Grants, below).
+- **The keyed paths hash.** HMAC-SHA-256 over the group's top-level paths,
+  sorted, each entry being the path and its BSON type byte and value bytes,
+  or absent, or deleted. An explicit null and `$unset` differ, as do Int32 1
+  and Double 1, 0 and -0, and two field orders inside a subdocument. The MAC
+  also covers the namespace, the document key and the group. One function
+  hashes both sides: the consumer's `MongoOp` and the forward event's raw
+  post-image or delete, so the two cannot drift apart. It is keyed because a
+  plain hash of a low-entropy value (an email, a boolean) is reversed by
+  trying values. The key is injected, at least 32 bytes; its custody is
+  founder item 3016-FD-KEYS, and nothing in the repository generates or
+  stores one.
+- **The match.** Among the key's unechoed rows written in the last 10
+  minutes, the oldest with an equal hash is the match; it and every older
+  unechoed row of the key are marked echoed, and no newer row is. Events for
+  one document arrive in Mongo's order, so in a race (V1, then V2 before V1's
+  echo) each echo marks its own write, a value that flaps back (A, B, A)
+  marks each write, and only a stray stays unmatched. A whole-document
+  replace records a row for every group, and with no pre-image the forward
+  side matches every group of the event.
+- **The lost scan.** `sync.mirror_writes_take_lost(limit)` returns the rows
+  unechoed for 60 s or more and not yet reported, marking `lost_at` in the
+  same statement, so each is reported at most once. A report names its
+  document by `docRef`, an HMAC-SHA-256 of the namespace and the `doc_id`
+  under an injected key (`createDocRefHasher`, #3260), never by the `doc_id`.
+  The caller runs it in a transaction and commits only after the pager has
+  accepted the page; a failed page rolls back and the rows are reported
+  again. A late echo inside 10 minutes still matches a reported row.
+- **The purge.** Echoed rows, and rows older than 1 h once the lost scan has
+  reported them. This is narrower than §11.2's "after 1 h": an unreported
+  row stays until a scan reports it, so a scan that did not run for an hour
+  cannot let a lost write be purged before anyone hears of it. Retention
+  therefore depends on the scan running; the wiring slice adds a dead-man
+  condition on it.
+- **Value-free by shape.** Each text column has a CHECK on its shape, so free
+  text is refused even on a direct INSERT (23514). The `doc_id` shape is
+  `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`: an ObjectId's hex, a number or a
+  plain ASCII key. A plain ASCII `_id` that is itself a value (a username, a
+  phone number) is stored as the outbox already stores it. A namespace whose
+  string `_id` holds a space, an `@`, non-ASCII or a leading sign cannot be
+  hashed: its first batch rejects before any write and the consumer halts,
+  so the shape must be widened on purpose before such a namespace is
+  flipped.
+- **Grants** (#3015 creates the roles; `src/flip/grants.ts`, #3245,
+  generates the grants). `bridge_reverse` needs INSERT on (`ns`, `doc_id`,
+  `field_group`, `paths_hash`) only, the columns `recordIntent` names. The
+  generator grants INSERT on the whole table, and its suite pins that, so the
+  role can also set `written_at`, `echoed_at` and `lost_at`, and `write_seq`
+  with `OVERRIDING SYSTEM VALUE`; it still cannot read, change or remove a
+  row. A row it inserts with `written_at` a minute in the past is reported
+  lost at once, and 10 minutes in the past can never be matched; one with
+  `echoed_at` or `lost_at` set is never reported; one with a low `write_seq`
+  sorts before the key's other rows. A credential that can do this can also write Mongo directly,
+  so what it exposes is the lost-write evidence, not the data. Narrowing the
+  generator to the four columns is open in `src/flip/grants.ts`, outside
+  V4b. `bridge_rw`: SELECT,
+  `UPDATE (echoed_at)` and EXECUTE on the lost scan and the purge, both
+  SECURITY DEFINER with fixed windows and a pinned `search_path`. That bounds
+  the functions, not the credential: `UPDATE (echoed_at)` can mark any row
+  echoed and so purgeable, so the lost-write evidence is only as trustworthy
+  as `bridge_rw`. A third definer function for the match, with that grant
+  dropped, would close it; it changes the grant matrix, so it waits on #3015
+  or the founder.
+
+### The consumer's intents (V4b)
+
+`createReverseConsumer` takes `intents`: a client of its own and the
+injected paths hasher.
+
+1. **Planned with the write.** While the batch plans, each write gets its
+   rows: an update covers its outbox groups, a replace every group, and a
+   delete every PG-owned group, which is what the forward side sees a delete
+   event remove. Each row holds the hash of what the write puts in its
+   group. A write that cannot be hashed rejects the batch before any write
+   (`consumer-failed`, detail `EchoError`).
+2. **Committed before the write, outside the batch.** Per write: one INSERT
+   of its rows on the intents session, then `SELECT 1` on the batch's, then
+   the write. The batch's transaction commits only after every write, so an
+   intent inside it would be invisible to the forward matcher while its
+   write's echo arrives (a stray), and lost when a crash after the write
+   rolls the batch back. The intents session is another pool, or the
+   batch's pool with a second connection free; never the batch's connection.
+3. **No write without its intent.** A failed INSERT rejects the batch before
+   the write is sent: `sql-failed` with the SQLSTATE or transport code and
+   the namespace, which the runner classifies as in V3 (a lost connection
+   retries, a refusal halts).
+4. **A re-sent write records only what its echo needs.** Within one
+   `consumeBatch`, a write re-sent in an E11000 round or by a grown batch
+   keeps the rows its echo can still match and records the rest. Too few
+   rows make the echo a stray; too many leave a row that no echo marks, and
+   the lost scan reports it. A write that changes nothing in Mongo writes no
+   oplog entry and has no echo.
+   - An update's echo names only the groups whose paths it changed. A group
+     whose hash equals the one its key last recorded keeps that row: if the
+     last write landed, the group is unchanged and has no echo; if it was
+     refused, the echo matches the row.
+   - A replace's echo names every group, and a delete's every PG-owned
+     group, so the rule is per write. Re-sent byte for byte as its
+     document's last write, it keeps every row: if that write landed, this
+     one changes nothing; if it was refused, its rows are still unechoed.
+     Changed in any way, even in an undeclared key that no group hashes, it
+     keeps only a row of equal hash that no landed write has carried, since
+     a landed write's echo has already marked that row.
+   - Either way the rule follows the key's last row, not any earlier one:
+     when a grown batch's image goes back to an older one, a new row is
+     recorded, since the older row may already be echoed and the write would
+     otherwise look stray.
+5. **A failed write keeps its intent.** A write refused by Mongo, a kill
+   between the intent and the write, or a session lost before it leaves a
+   row that nothing echoes, and the lost scan reports it after 60 s. When
+   the write's failure halted the consumer, the halt explains the report;
+   otherwise it is a lost-write page.
+
+#### Intent first, then the session check
+
+The order closes the paused-process limit of V2
+([Limits](#limits)). A process that pauses after its `SELECT 1`, past the
+idle timeout, and then sends its write after another consumer has written a
+newer image, recorded its row before that consumer did. The newer image's
+echo marks that older row with its own, so the late write's echo matches no
+unechoed row: a stray write, which V5 records and pages. A pause before the
+check makes the check fail, and nothing is sent. When both images are equal,
+the late write changes nothing. Checking first and recording after would let
+a paused process record a row newer than the other consumer's, and its stale
+write would then match as an echo.
+
+### Limits (V4)
+
+- **A row no event marks.** A row is marked by its own echo or by a newer
+  row's; one event marks the oldest of a key's equal rows; and a write that
+  changes nothing in Mongo sends none. Each of these leaves one row that the
+  lost scan reports after 60 s:
+  - an image that a later `consumeBatch` records again (a runner retry, a
+    restart after a crash): if the first write landed, the re-send changes
+    nothing; if it never did, the retry's echo marks the older row and
+    leaves its own;
+  - such a re-send that landed and changed nothing, then a changed replace
+    of the same document in a grown batch: the consumer cannot tell that
+    the first had no echo, so it records the replace's unchanged groups
+    again, and the replace's echo marks the older rows and leaves these;
+  - a replayed delete of an absent document;
+  - a refused write followed in a grown batch only by a write that changes
+    nothing (the image went back between attempts).
+
+  Before paging, the wiring slice compares each reported row with Mongo's
+  current hash of the group (`./echo/ledger.ts`). That settles the first
+  three, whose hash is Mongo's current one; the last pages, as a lost write
+  that a later write superseded.
+
+- **The intents session must be free.** On a one-connection pool, or on
+  PGlite, the INSERT waits on the batch itself; the pg pool gives up after
+  its connect timeout (`sql-failed`, which retries and then halts). The
+  wiring slice gives the consumer a pool of at least two connections, or a
+  second pool.
+- **One more round trip per write.** The INSERT adds to the batch's idle gap,
+  which stays one write long. It has no statement timeout of its own; a long
+  wait (the ledger locked by a schema install) runs out the batch's idle
+  timeout, and the session check then refuses the write, which the runner
+  retries.
+- **Optional in V4.** Without `intents` nothing is recorded, as in V2 and V3,
+  so every echo would be stray once the detector is wired (V5b). The wiring
+  slice must pass it,
+  and may make it required.
 
 ## Limits and open edges
 
@@ -693,6 +891,16 @@ are no longer open at signing.
 | Page format (V3)                                            | Kind `halt`, code `reverse.<code>[.<detail>]`                                                                                                                                                                            | A new `reverse-halt` kind          | The pager's kinds stay unchanged (no ops edit); the prefix tells a reverse halt from a forward one                                                         |
 | Production clear (V3): DECIDED (founder, 2026-10-04, #3016) | A founder-approved `plan_digest` and a ledger draft, as the forward clear-halt (runbook §12); the command lands in the wiring slice, and V3's clear is a compare-and-set on the exact cause it covers                    | Operator clears alone              | Clearing resumes writes to production Mongo, a Gate-2 action (§15)                                                                                         |
 | Skip (V3): DECIDED (founder, 2026-10-04, #3016)             | None in V3: fix forward, then clear; a skip would need a ledger entry                                                                                                                                                    | Skip or dead-letter a rejected row | Every kept row is a change Mongo has not taken; dropping one loses it on rollback (§15)                                                                    |
+| Ledger columns (V4a)                                        | The plan's six, plus `echoed_at` and `lost_at`                                                                                                                                                                           | The plan's columns only            | A lost write is reported once, and that survives a restart, while `bridge_rw` holds only `UPDATE (echoed_at)`                                              |
+| Echo match (V4a)                                            | The oldest unechoed row of the key from the last 10 minutes with an equal hash; it and every older unechoed row are marked                                                                                               | The newest equal-hash row          | In a race or a flap each echo marks its own write, and only a stray stays unmatched                                                                        |
+| Ledger purge (V4a)                                          | Echoed rows, and rows older than 1 h once the lost scan has reported them                                                                                                                                                | Every row after 1 h (§11.2)        | A lost write is never purged before anyone hears of it; retention then depends on the scan running (a dead-man in the wiring slice)                        |
+| Ledger `doc_id` shape (V4a)                                 | `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`, else 23514; the hasher refuses the same                                                                                                                                           | Any text                           | Free text cannot reach the ledger; a namespace whose string `_id` falls outside halts at its first batch, so widen it before such a flip                   |
+| Ledger grants (V4a)                                         | `bridge_reverse`: INSERT on the whole table (#3245), though it needs only the four columns; `bridge_rw`: SELECT, `UPDATE (echoed_at)` and EXECUTE on the two SECURITY DEFINER functions                                  | `DELETE` and `UPDATE (lost_at)`    | Windows fixed; a four-column INSERT is open in `src/flip/grants.ts`; a definer match without `UPDATE (echoed_at)` waits on #3015 or the founder            |
+| Paths-hash key (V4a): OPEN, founder item 3016-FD-KEYS       | Injected, at least 32 bytes; nothing in the repository generates or stores one, and tests use synthetic keys                                                                                                             | A key in the service config        | Whoever holds the key can test guessed values against a hash, so its custody is the founder's call                                                         |
+| Intent session (V4b)                                        | One INSERT per write on a session of its own, committed before the write is sent                                                                                                                                         | In the batch's transaction         | The batch commits after every write: a fast echo would find no row (a stray), and a rollback after a landed write would lose it                            |
+| Intent scope (V4b)                                          | Per write, just before it: an update's outbox groups, a replace's every group, a delete's every PG-owned group                                                                                                           | One INSERT per batch, up front     | A row exists only for a write about to be sent, and covers what the forward side matches for its event                                                     |
+| Re-sent image (V4b)                                         | Within one `consumeBatch`: an update keeps an equal-hash row; a replace or delete keeps every row when re-sent byte for byte, else only equal-hash rows no landed write has carried                                      | A row per attempt; per-group reuse | An update's echo names only the groups it changed, a replace's or delete's every group: a missing row is a stray, an extra one a false lost page           |
+| Intent before the session check (V4b)                       | Intent, then `SELECT 1`, then the write                                                                                                                                                                                  | Check, then intent                 | A write sent late after a pause has an older row that a newer image's echo marks, so its own echo is a stray (V5), not a match                             |
 
 ## Consequences
 
@@ -708,12 +916,20 @@ are no longer open at signing.
   Install before a flip, outside peak writes.
 - **The outbox holds document keys** until the consumer deletes them. Erasure
   ordering is V7.
-- **Not in V1, V2 or V3.** Nothing here is wired into `main.ts` or the
-  bridge's start-up; the wiring slice does that, with the clear-halt
-  command, the heartbeat gating, the outbox-age dead-man condition and the
-  reverse-lag alert. Echo matching through `sync.mirror_writes` (V4), the
-  [stray-write detector](./zero-loss-plan.md#82-stray-write-detector) (V5),
-  the flip and rollback planners (V6) and erasure (V7) follow. Real specs and
+- **Cost per reverse write (V4).** One more INSERT, on a second
+  connection, and one HMAC per group the write covers. `sync.mirror_writes`
+  holds a row per covered group until its echo is purged, so its size
+  follows the reverse write rate times the echo delay, plus reported rows
+  for an hour.
+- **Not in V1 to V4.** Nothing here is wired into `main.ts` or the bridge's
+  start-up; the wiring slice does that, with the clear-halt command, the
+  heartbeat gating, the outbox-age dead-man condition and the reverse-lag
+  alert, the consumer's `intents`, calling the
+  [stray-write detector](./zero-loss-plan.md#82-stray-write-detector)
+  (V5a, #3259) for each forward event through the applier's
+  `OwnedEventSink`, and the lost-write scan with its recheck, its page and
+  its own dead-man condition (V5b). The flip and rollback planners (V6) and
+  erasure (V7) follow. Real specs and
   the SQL-to-rows reader for split tables need the per-field-group metadata
   of #3026.
 
@@ -910,3 +1126,77 @@ outbox read failing ENOTFOUND once halted at once as unexpected instead of
 retrying, and an `idleMs` of 0 was accepted. A mutant without the writer's
 `instanceof MongoNetworkError` branch passed every test before the
 unlabeled-subclass case was added; it now fails that case.
+
+The write ledger (V4a) has its own shared suite,
+`test/support/reverse-echo-suite.ts`, run on PGlite
+(`test/reverse-echo.test.ts`, with the hasher's unit cases) and on
+postgres:17 (`test/pg/reverse-echo.pg.test.ts`), and
+`test/rs0/reverse-echo.rs0.test.ts` on mongod 8.0.28. They prove the hash's
+exactness (null against `$unset`, Int32 against Double, 0 against -0, field
+order inside a subdocument), the matching cases above, the lost scan's
+once-only report and its rollback, the purge, the shape CHECKs, value-free
+errors and reports, the grants, and, on mongod, that a write's hash equals
+its change event's for an upsert, an update, a replace and a delete, and that
+a write that changes nothing sends no event. Against naive stubs the unit
+and PGlite tiers failed 13 of 13 and the rs0 test 1 of 1 (#3243).
+
+The consumer's intents (V4b) are cases of the consumer suite, on PGlite and
+on postgres:17, where the intents session and the reading session are
+connections of their own to the test database (on PGlite, a second PGlite
+holds the ledger), and of `test/rs0/reverse-intents.rs0.test.ts` on mongod
+8.0.28, whose change events are matched as the forward side will match them.
+They prove:
+
+- one intent per write, a row per group it covers (an update's outbox
+  groups, a delete's every PG-owned group even when its rows name fewer, a
+  replace's every group), each with the hash of the write, committed and
+  visible to another session before the write is sent, and matched by the
+  write's echo;
+- per write, the intent, then the session check, then the write;
+- E11000 rounds: three documents and six attempts record three rows, all
+  echoed; on mongod, the two seeds and a move whose taker is refused first
+  record four rows for four events, and every event matches;
+- growth: a write that landed before the batch grew is re-sent under its
+  row, and nothing is recorded twice (limit 2 to 4 on PGlite, 1 to 2 on
+  mongod); every intent is echoed;
+- growth with an image that changed between the attempts (seven cases,
+  limit 2 to 4): a changed update gets a row for its group, whether its last
+  write landed or was refused; a changed replace whose last write landed
+  gets a row for every group, even when only an undeclared key changed; one
+  whose last write was refused gets a row for its changed group, and none
+  when only an undeclared key changed; and ownership that flips from
+  partial to whole between the attempts. Each case pins the exact rows,
+  finds no stray and leaves no row unechoed. On mongod, one grown batch
+  re-sends an identical replace (no oplog entry, no new row), a landed
+  replace changed only in an undeclared key (a replace event and three new
+  rows) and a refused replace changed in one group (one new row), and every
+  event matches;
+- a refused batch keeps one row per refused write; on mongod the refused
+  writes send no event, and the lost scan reports each after 60 s;
+- a kill between the intent and the write sends nothing and leaves no event;
+  the lost scan reports the row once, after 60 s and not before;
+- a crash after the write rolls the batch back but not the intent, so the
+  landed write's echo matches it; the rerun's re-sent image changes nothing
+  and leaves one row whose hash is Mongo's current one;
+- a key outside the ledger's shape rejects the batch before any write, and a
+  failed INSERT (42501, or a lost connection) rejects it before its write,
+  value-free, with every row kept.
+
+Before the consumer recorded intents, the PGlite tier failed 9 of the 9 new
+cases and the rs0 tier 3 of 3 (every real change event was a stray). Five
+mutants now fail: no reuse (3 PGlite and 2 rs0 cases), reuse reset at each
+growth attempt (1 and 1), the session check before the intent (2), a delete
+covering only its outbox groups (1) and a replace covering only its outbox
+groups (1). The postgres:17 cases run in the conformance workflow, not
+locally.
+
+The changed-image cases came from review and were written first. Before
+the write-level rule for replaces, 3 of the 7 PGlite cases failed with
+strays (`C/profile` and `C/links`; all three of C's groups; `C/profile`
+after the flip) and the rs0 case with all three of C's groups. Against the
+final consumer these mutants fail: reuse whatever the hash (3 PGlite cases
+and 1 rs0), a changed replace recording every group (3 and 1), the landed
+flag ignored (3 and 1), no byte-identical re-send rule (2 and 1), no reuse
+(10 and 3), reuse reset at each growth attempt (8 and 2), the session check
+before the intent (1), a delete covering only its outbox groups (1) and a
+replace covering only its outbox groups (6 and 1).
