@@ -217,12 +217,12 @@ code, the approved program's wave table and §5 rules, and
 1. A transaction cluster never splits: the tables one Mongo transaction
    writes flip in one wave, unless tx-sites.md records how the coupling is
    broken (the audit outbox per store for `admin_activity_events`, the field
-   groups of `users`). `rewards` (W6, in shadow) flips with `money_core` (the
-   W7 row flips "plus W6"), so a cluster may span those two.
-2. One writer per table or field group: a table goes with the module that
-   writes it at run time. A one-off seed or a read does not decide it.
-3. Where the approved program's wave table names the table or its module, it
-   wins over a label in tx-sites.md.
+   groups of `users`).
+2. One writer per table or field group: a table flips when the module that
+   writes it at run time flips. A one-off seed or a read does not decide it.
+3. Between schemas that flip together, the approved program's wave table
+   decides, and it wins over a label in tx-sites.md. `rewards` (W6, in
+   shadow) flips with `money_core`: the W7 row flips "plus W6".
 
 `_guesses` is now empty. A mapping that has not been reviewed yet goes there.
 
@@ -232,7 +232,7 @@ code, the approved program's wave table and §5 rules, and
 | Mapping               | Was → now               | Tables                                            | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------- | ----------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `admin/credit-scores` | `money_core` → identity | `creditscoreaudits`, `creditscoreconfigs`         | Their only writer, `CreditScoresService` (admin and the customer rating module), also writes `users.credit_score` and `credit_tier`, which are identity-group fields. No money flow reads the score; withdraw only shows it in the admin user summary.                                                                                                                                                                                                                                                                        |
-| `admin/scope`         | identity → `app_config` | `admin_regions`                                   | The only run-time writer is `CountriesService.create` (W1 countries), which adds a new ISO2 to the SEA region. `AdminScopeService` only seeds the default region with `$setOnInsert` and reads regions for the admin geo scope. Rule 2 puts it with countries, although the W4 row's table list reads `admin_*`.                                                                                                                                                                                                              |
+| `admin/scope`         | identity → `app_config` | `admin_regions`                                   | The only run-time writer is `CountriesService.create` (W1 countries), which adds a new ISO2 to the SEA region. `AdminScopeService` only seeds the default region with `$setOnInsert` and reads regions for the admin geo scope. Rule 2 flips it with countries in W1. The W4 row's `admin_*` would flip it at another time, so rule 3 does not apply.                                                                                                                                                                         |
 | `flash-sale`          | catalog → `app_config`  | `flash_sale_campaigns`, `flash_sale_market_locks` | tx-sites site 45 is market-config / W1, like the floating widget (site 46). The admin pages sit under banner management. Its coupon and offer checks run before the transaction and outside it (tx-sites couplings), so no cluster crosses to W5.                                                                                                                                                                                                                                                                             |
 | `splits.users`        | + 3 fields              | `users`                                           | `quest_task_award_lock_seq` is the quest award lock on the users money-lock row (site 12, W7). `referred_by` decides who earns the referral bonus; the referral claim settle and the attribution repair (site 49) write it, as well as registration. `referral_window_days` is stamped at registration from `referralprogrammes` (`money_core`) and read only inside the quest award transaction (site 12), where it decides the referral award: an identity-to-money field like `verified_phone_e164` (approved program §5). |
 
