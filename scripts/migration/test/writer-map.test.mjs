@@ -226,10 +226,14 @@ test("users refs are split by field group, using the domains.json split", () => 
       "apps/api/src/quest-provisional-score/quest-provisional-score.operator-runtime.ts",
     ),
   );
-  // An index migration on referred_by names identity fields only.
+  // The referred_by index migration names fields of both groups: since #3268
+  // referred_by itself is money_core (an identity-to-money field that decides
+  // a referral payout, approved program §5), and the migration also names an
+  // identity field.
   const referredBy = "apps/api/src/user/referred-by-index.migration.ts";
+  assert.ok(domains.splits.users.money_core.includes("referred_by"));
   assert.ok(identity.files_naming_a_field.includes(referredBy));
-  assert.equal(money.files_naming_a_field.includes(referredBy), false);
+  assert.ok(money.files_naming_a_field.includes(referredBy));
   // A file that names the collection but no field of it may touch any group:
   // listed on every group's row, never assigned to one.
   assert.ok(identity.files_naming_no_field.includes("apps/api/src/migration/read-only-source.ts"));
