@@ -83,21 +83,28 @@ if (BASE_URL === undefined || BASE_URL === "") {
         await f.h.sql.query(`ALTER ROLE ${f.h.app} LOGIN`);
         const appUrl = new URL(url!);
         appUrl.username = f.h.app;
-        const session = createPgSqlClient({ connectionString: appUrl.toString(), applicationName: "sync-bridge-test-app", max: 1 });
+        const open = () => createPgSqlClient({ connectionString: appUrl.toString(), applicationName: "sync-bridge-test-app", max: 1 });
+        const session = open();
+        let pid: number;
         try {
-          const pid = (await session.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+          pid = (await session.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
           const result = await dryThenApply(f);
           assert.equal(result.result, "applied", `stopped: ${result.code} ${result.detail}`);
           assert.equal(result.terminated, 1);
-          const { rows } = await f.h.sql.query<{ n: bigint }>("SELECT count(*) AS n FROM pg_stat_activity WHERE pid = $1::int", [pid]);
-          assert.equal(Number(rows[0]!.n), 0, "the session is gone");
-          // The pool opens a new session; the fence refuses its write.
+        } finally {
+          await session.end();
+        }
+        const { rows } = await f.h.sql.query<{ n: bigint }>("SELECT count(*) AS n FROM pg_stat_activity WHERE pid = $1::int", [pid]);
+        assert.equal(Number(rows[0]!.n), 0, "the session is gone");
+        // A new session of the role logs in, and the fence refuses its write.
+        const fresh = open();
+        try {
           await assert.rejects(
-            session.query("UPDATE app.accounts SET tier = 'silver'"),
+            fresh.query("UPDATE app.accounts SET tier = 'silver'"),
             (error: unknown) => error instanceof SqlError && error.sqlState === "42501",
           );
         } finally {
-          await session.end();
+          await fresh.end();
         }
       },
     );
