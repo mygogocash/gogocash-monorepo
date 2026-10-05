@@ -63,12 +63,15 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
   const commands: { name: string; db: string }[] = [];
   const dir = join('/tmp', `cutover-precheck-it-${randomUUID()}`);
   const keyFile = join(dir, 'key');
-  const expected = new Map<string, string>();
+  /** The HMAC ids each row check must report, in `_id` order. */
+  const expected = new Map<string, string[]>();
 
   const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
   const leaseCollection = (key: string) => key.slice(0, key.indexOf('.'));
 
-  async function cli(): Promise<{ code: number; out: Doc[]; err: string[] }> {
+  async function cli(
+    database = dbName,
+  ): Promise<{ code: number; out: Doc[]; err: string[] }> {
     const out: string[] = [];
     const err: string[] = [];
     const code = await cutoverPrecheckCli({
@@ -76,7 +79,7 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
       env: {
         CUTOVER_PRECHECK_MONGO_URI: uriWithDatabase(
           mongoTestUri as string,
-          dbName,
+          database,
         ),
         CUTOVER_PRECHECK_HMAC_KEY_FILE: keyFile,
       },
@@ -106,16 +109,16 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
 
     // Rows that look close to a violation but must not count.
     const db = connection.db;
-    await db.collection('withdraws').insertMany([
-      { chain_record_state: 'recorded' },
-      {
-        chain_record_state: 'processing',
-        chain_record_lease_until: at(-MINUTE),
-      },
-      { chain_record_lease_until: '2099-01-01T00:00:00Z' },
-      { solana_claim_state: 'finalized', solana_lease_until: now },
-      { solana_claim_state: 'needs_review' },
-    ]);
+    await db
+      .collection('withdraws')
+      .insertMany([
+        { chain_record_state: 'recorded' },
+        { chain_record_state: 'reserved' },
+        { chain_record_state: 'failed' },
+        { chain_record_lease_until: '2099-01-01T00:00:00Z' },
+        { solana_claim_state: 'finalized', solana_lease_until: now },
+        { solana_claim_state: 'needs_review' },
+      ]);
     await db.collection('affiliate_mint_reservations').insertMany([
       {
         _id: 'reservation-live',
@@ -157,6 +160,37 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('fails store_present and exits 3 on an empty database, where every row check passes vacuously', async () => {
+    // Mongo caps a database name at 63 characters.
+    const empty = `gogocash_precheck_empty_${randomUUID().replaceAll('-', '')}`;
+    const { code, out, err } = await cli(empty);
+
+    expect(err.join('\n')).toContain(`/${empty} (read-only)`);
+    expect(code).toBe(3);
+    const checks = out.filter((line) => line.type === 'check');
+    expect(checks[0]).toEqual({
+      type: 'check',
+      check: 'store_present',
+      status: 'FAIL',
+      count: 0,
+      ids: [],
+      reason: 'STORE_EMPTY',
+    });
+    for (const line of checks.slice(1)) {
+      expect(line.status).toBe(
+        line.check === 'hold_canary' ? 'SKIPPED' : 'PASS',
+      );
+    }
+    expect(out[out.length - 1]).toMatchObject({
+      type: 'summary',
+      fail: 1,
+      ok: false,
+    });
+    // Reads never create a database.
+    const { databases } = await connection.db.admin().listDatabases();
+    expect(databases.map((entry) => entry.name)).not.toContain(empty);
+  });
+
   it('passes every row check on a quiet store, end to end through the CLI', async () => {
     const { code, out, err } = await cli();
 
@@ -183,11 +217,19 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
       await db
         .collection(collection)
         .insertOne({ ...doc, _id: id } as unknown as Doc);
-      expected.set(check, hmacId(KEY, id));
+      expected.set(check, [...(expected.get(check) ?? []), hmacId(KEY, id)]);
       return id;
     };
     await plant('withdrawals_broadcast:chain_record', 'withdraws', {
       chain_record_state: 'broadcast',
+    });
+    // Outcome unknown: the process may have sent the transaction before it
+    // marked the row broadcast, and the stale lease is never taken over.
+    await plant('withdrawals_broadcast:chain_record', 'withdraws', {
+      status: 'pending',
+      chain_record_state: 'processing',
+      chain_record_lease_until: at(-MINUTE),
+      flag_reason: 'chain_record_broadcast_unknown',
     });
     await plant('withdrawals_broadcast:solana', 'withdraws', {
       solana_claim_state: 'sending',
@@ -206,7 +248,7 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
       const id = await plant(`outbox_drained:${outbox}`, outbox, {
         lease_expires_at: at(MINUTE),
       });
-      expected.set(`lease_free:${outbox}.lease_expires_at`, hmacId(KEY, id));
+      expected.set(`lease_free:${outbox}.lease_expires_at`, [hmacId(KEY, id)]);
     }
     for (const [key, lease] of Object.entries(CUTOVER_LEASES)) {
       if (expected.has(`lease_free:${key}`)) continue;
@@ -231,16 +273,27 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
       ssvPausedSince: paused,
     });
 
-    const rows = report.filter((result) => result.check !== 'hold_canary');
+    expect(report[0]).toEqual({
+      check: 'store_present',
+      status: 'PASS',
+      count: 0,
+      ids: [],
+    });
+    const rows = report.filter(
+      (result) =>
+        result.check !== 'store_present' && result.check !== 'hold_canary',
+    );
     expect(rows.map((result) => result.check).sort()).toEqual(
       [...expected.keys()].sort(),
     );
+    expect(expected.get('withdrawals_broadcast:chain_record')).toHaveLength(2);
     for (const result of rows) {
+      const ids = expected.get(result.check) as string[];
       expect(result).toEqual<CutoverPrecheckResult>({
         check: result.check,
         status: 'FAIL',
-        count: 1,
-        ids: [expected.get(result.check) as string],
+        count: ids.length,
+        ids,
       });
     }
     expect(report[report.length - 1]).toMatchObject({
@@ -263,13 +316,16 @@ describeWithMongo('cutover precheck real-Mongo contract', () => {
 
     expect(code).toBe(3);
     for (const line of out.filter((entry) => entry.type === 'check')) {
-      if (line.check === 'hold_canary') continue;
+      if (line.check === 'hold_canary' || line.check === 'store_present') {
+        continue;
+      }
+      const ids = expected.get(line.check as string) as string[];
       expect(line).toEqual({
         type: 'check',
         check: line.check,
         status: 'FAIL',
-        count: 1,
-        ids: [expected.get(line.check as string)],
+        count: ids.length,
+        ids,
       });
     }
     expect(out[out.length - 1]).toMatchObject({

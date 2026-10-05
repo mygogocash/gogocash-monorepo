@@ -45,13 +45,22 @@ const ZONED_INSTANT =
 
 const USAGE = `${NAME}: the plan §9.4 T-15 cutover precheck (#3011). Read-only.
 
+In the api container (the runtime image has no npm; no -- separator):
+  cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/cutover-precheck.ts --ssv-paused-since=<instant> [options]
+
+On a developer machine:
   npm run cutover:precheck -w gogocash-api -- --ssv-paused-since=<instant> [options]
 
 Required:
-  --ssv-paused-since=<instant>  when the API deployment carrying
-                                REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1 began
-                                serving (its "rewarded-ads permit-issuance=paused"
-                                boot line), as ISO 8601 with a zone, e.g.
+  --ssv-paused-since=<instant>  when the redeploy carrying
+                                REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1 converged:
+                                the last replica without the pause had stopped
+                                serving. Not the new replica's
+                                "rewarded-ads permit-issuance=paused" boot line:
+                                in a rolling deploy an old replica can still
+                                issue a permit after it, and that FAIL never
+                                clears on a re-run; re-run with the converged
+                                time instead. ISO 8601 with a zone, e.g.
                                 2026-10-04T09:45:00Z or 2026-10-04T16:45:00+07:00
 
 Options:
@@ -59,13 +68,19 @@ Options:
   --max-time-ms=<n>        time limit per read (1-3600000, default ${DEFAULT_MAX_TIME_MS})
 
 Environment:
-  CUTOVER_PRECHECK_MONGO_URI       a mongodb:// URI for a read-only user (required)
+  CUTOVER_PRECHECK_MONGO_URI       a mongodb:// or mongodb+srv:// URI for a
+                                   read-only user, naming the database in its
+                                   path, e.g. mongodb+srv://<host>/<database>
+                                   (required)
   CUTOVER_PRECHECK_HMAC_KEY_FILE   a regular file of mode 0600 holding the HMAC key
                                    as at least 64 hex characters (required; never
                                    printed)
 
 Checks, each PASS, FAIL or SKIPPED:
-  withdrawals_broadcast:<rail>     0 withdrawals on chain and unconfirmed
+  store_present                    the database holds withdrawals (not empty or
+                                   mistyped, where every other check would pass)
+  withdrawals_broadcast:<rail>     0 withdrawals that may be on chain and
+                                   unconfirmed
   reservations_provider_started    0 affiliate mints with an unknown provider outcome
   outbox_drained:<collection>      0 unsettled rows in each outbox
   lease_free:<collection>.<field>  0 leases held, 0 claimed jobs running
@@ -99,6 +114,8 @@ type CliIo = {
 
 type Config = {
   readonly uri: string;
+  /** The URI's hosts and database, for stderr. Never its credentials. */
+  readonly target: { readonly hosts: string[]; readonly database: string };
   readonly hmacKey: Buffer;
   readonly ssvPausedSince: Date;
   readonly idCap: number | undefined;
@@ -121,12 +138,8 @@ export async function cutoverPrecheckCli(io: CliIo): Promise<number> {
     return 0;
   }
 
-  const target = describeMongoTarget(config.uri);
-  io.err(
-    `${NAME}: mongo ${target.hosts.join(',')}/${
-      target.database ?? '(driver default)'
-    } (read-only)`,
-  );
+  const { hosts, database } = config.target;
+  io.err(`${NAME}: mongo ${hosts.join(',')}/${database} (read-only)`);
   let opened: OpenSource | null = null;
   try {
     opened = await (io.openSource ?? openMongoSource)(
@@ -178,7 +191,7 @@ function readConfig({ argv, env }: CliIo, now: Date): Config | null {
   const pausedRaw = value('ssv-paused-since');
   if (pausedRaw === undefined) {
     usage(
-      '--ssv-paused-since is required: when the deployment carrying the permit-issuance pause began serving.',
+      '--ssv-paused-since is required: when the redeploy carrying the permit-issuance pause converged.',
     );
   }
   const ssvPausedSince = new Date(pausedRaw);
@@ -202,14 +215,23 @@ function readConfig({ argv, env }: CliIo, now: Date): Config | null {
   if (!uri) {
     usage('CUTOVER_PRECHECK_MONGO_URI is required (use a read-only user).');
   }
-  if (!describeMongoTarget(uri)) {
+  const target = describeMongoTarget(uri);
+  if (!target) {
     usage(
       'CUTOVER_PRECHECK_MONGO_URI is not a mongodb:// or mongodb+srv:// URI this tool can describe safely.',
+    );
+  }
+  // Without a path the driver reads its default database, which holds none of
+  // the checked collections, so every row check would pass.
+  if (target.database === null) {
+    usage(
+      'CUTOVER_PRECHECK_MONGO_URI must name the database in its path (mongodb+srv://<host>/<database>).',
     );
   }
 
   return {
     uri,
+    target: { hosts: target.hosts, database: target.database },
     hmacKey: readHmacKeyFile(env.CUTOVER_PRECHECK_HMAC_KEY_FILE),
     ssvPausedSince,
     idCap,
@@ -276,6 +298,14 @@ async function openMongoSource(
       ...scriptMongoAppNameOption('cutover-precheck'),
     })
     .asPromise();
+  // readConfig refused a URI without a database; this guards the driver.
+  if (connection.db.databaseName !== describeMongoTarget(uri)?.database) {
+    await connection.close().catch(() => undefined);
+    throw Object.assign(
+      new Error('Connected database does not match the URI.'),
+      { code: 'DATABASE_MISMATCH' },
+    );
+  }
   return {
     source: readOnlySource(connection.db, { maxTimeMS }),
     close: async () => {

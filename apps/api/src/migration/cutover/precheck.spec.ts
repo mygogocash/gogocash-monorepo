@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
@@ -40,6 +41,7 @@ type Fixtures = Record<string, Doc[]>;
 
 /** The report contract: every check, in order. */
 const EXPECTED_CHECKS = [
+  'store_present',
   'withdrawals_broadcast:chain_record',
   'withdrawals_broadcast:solana',
   'reservations_provider_started',
@@ -71,7 +73,10 @@ const EXPECTED_CHECKS = [
   'ssv_issuance_paused',
   'hold_canary',
 ];
-const ROW_CHECKS = EXPECTED_CHECKS.filter((check) => check !== 'hold_canary');
+/** The checks that count offending rows: all but the store and the canary. */
+const ROW_CHECKS = EXPECTED_CHECKS.filter(
+  (check) => check !== 'store_present' && check !== 'hold_canary',
+);
 
 // ---------------------------------------------------------------------------
 // A small in-memory stand-in for the read-only facade, covering only the
@@ -208,11 +213,9 @@ function quiet(): Fixtures {
   const fixtures: Fixtures = {
     withdraws: [
       { _id: new Types.ObjectId(), chain_record_state: 'recorded' },
-      {
-        _id: new Types.ObjectId(),
-        chain_record_state: 'processing',
-        chain_record_lease_until: at(-MINUTE),
-      },
+      // Reserved: no submission owner yet, so nothing has been sent.
+      { _id: new Types.ObjectId(), chain_record_state: 'reserved' },
+      { _id: new Types.ObjectId(), chain_record_state: 'failed' },
       { _id: new Types.ObjectId(), solana_claim_state: 'finalized' },
       {
         _id: new Types.ObjectId(),
@@ -354,6 +357,15 @@ function schemaFiles(dir: string): string[] {
 /** A field name that reads as a lease (`lease_…`, `…_lease_…`, `leaseX`). */
 const LEASE_NAME = /(?:^|_)lease(?:_|[A-Z])/;
 
+/**
+ * A field naming who holds a lease (`…lease_id`, `…lease_token`,
+ * `…lease_owner`, `leaseOwner`, `owner_token`), whatever its expiry is called.
+ */
+const LEASE_HOLDER = /(?:lease_?(?:id|token|owner)|^owner_token)$/i;
+
+const fieldOf = (key: string) => key.slice(key.indexOf('#') + 1);
+const fileOf = (key: string) => key.slice(0, key.indexOf('#'));
+
 describe('cutover precheck inventory (#3011)', () => {
   it('classifies every side-effect job in the freeze manifest exactly once', () => {
     const manifest = JSON.parse(
@@ -402,13 +414,61 @@ describe('cutover precheck inventory (#3011)', () => {
     const checked = Object.values(CUTOVER_LEASES)
       .filter((lease) => LEASE_NAME.test(lease.field))
       .map((lease) => `${lease.schema}#${lease.field}`);
-    const unchecked = Object.keys(UNCHECKED_LEASES);
+    const unchecked = Object.keys(UNCHECKED_LEASES).filter((key) =>
+      LEASE_NAME.test(fieldOf(key)),
+    );
 
     expect(declared.size).toBeGreaterThan(0);
     expect(new Set([...checked, ...unchecked]).size).toBe(
       checked.length + unchecked.length,
     );
     expect([...checked, ...unchecked].sort()).toEqual([...declared].sort());
+  });
+
+  it('classifies every schema with a lease holder or a running claim, whatever its expiry is called', () => {
+    const classified = new Set([
+      ...Object.values(CUTOVER_LEASES).map(
+        (lease) => `${lease.schema}#${lease.field}`,
+      ),
+      ...Object.keys(UNCHECKED_LEASES),
+    ]);
+    const classifiedFiles = new Set([...classified].map(fileOf));
+    const holders: string[] = [];
+    const unclassified: string[] = [];
+    for (const path of schemaFiles(SRC)) {
+      const file = relative(SRC, path).split(sep).join('/');
+      const text = readFileSync(path, 'utf8');
+      // A holder field means the schema leases its rows: some lease in it
+      // must be checked, or listed with the reason it is not.
+      for (const [, field] of text.matchAll(/^\s*([A-Za-z_]+)\??:/gm)) {
+        if (!LEASE_HOLDER.test(field)) continue;
+        holders.push(`${file}#${field}`);
+        if (!classifiedFiles.has(file)) unclassified.push(`${file}#${field}`);
+      }
+      // A `running` status is a claim held until the run ends.
+      if (text.includes(`'running'`) && !classified.has(`${file}#status`)) {
+        unclassified.push(`${file}#status`);
+      }
+    }
+
+    expect(holders).toEqual(
+      expect.arrayContaining([
+        'customer-billing/schemas/revenuecat-webhook-inbox.schema.ts#processing_lease_id',
+        'withdraw/schemas/withdraw.schema.ts#chain_record_lease_owner',
+        'admin/schemas/admin-invite-state.schema.ts#leaseOwner',
+      ]),
+    );
+    expect(unclassified).toEqual([]);
+  });
+
+  it('lists in UNCHECKED_LEASES only fields their schema declares, each with a reason', () => {
+    expect(Object.keys(UNCHECKED_LEASES).length).toBeGreaterThan(0);
+    for (const [key, reason] of Object.entries(UNCHECKED_LEASES)) {
+      const text = readFileSync(join(SRC, fileOf(key)), 'utf8');
+      expect(text).toMatch(new RegExp(`^\\s*${fieldOf(key)}\\??:`, 'm'));
+      if (fieldOf(key) === 'status') expect(text).toContain(`'running'`);
+      expect(reason.length).toBeGreaterThan(40);
+    }
   });
 
   it('reads each lease from the field and collection its schema declares', () => {
@@ -452,7 +512,7 @@ describe('runCutoverPrecheck (#3011)', () => {
       reason: 'HOLD_NOT_BUILT',
     });
     expect(summarizeCutoverPrecheck(report)).toEqual({
-      pass: ROW_CHECKS.length,
+      pass: ROW_CHECKS.length + 1,
       fail: 0,
       skipped: 1,
       ok: true,
@@ -472,11 +532,42 @@ describe('runCutoverPrecheck (#3011)', () => {
         ids: [expected.get(check)],
       });
     }
+    expect(byCheck(report).get('store_present')?.status).toBe('PASS');
     expect(summarizeCutoverPrecheck(report)).toEqual({
-      pass: 0,
+      pass: 1,
       fail: ROW_CHECKS.length,
       skipped: 1,
       ok: false,
+    });
+  });
+
+  it('fails store_present on an empty or wrong database, where every row check passes vacuously', async () => {
+    const report = await run({}).results;
+
+    expect(report[0]).toEqual({
+      check: 'store_present',
+      status: 'FAIL',
+      count: 0,
+      ids: [],
+      reason: 'STORE_EMPTY',
+    });
+    for (const check of ROW_CHECKS) {
+      expect(byCheck(report).get(check)?.status).toBe('PASS');
+    }
+    expect(summarizeCutoverPrecheck(report)).toMatchObject({
+      fail: 1,
+      ok: false,
+    });
+
+    // Any withdrawal row at all is enough: the check reads one _id.
+    const present = await run({
+      withdraws: [{ _id: new Types.ObjectId(), status: 'completed' }],
+    }).results;
+    expect(byCheck(present).get('store_present')).toEqual({
+      check: 'store_present',
+      status: 'PASS',
+      count: 0,
+      ids: [],
     });
   });
 
@@ -562,13 +653,16 @@ describe('runCutoverPrecheck (#3011)', () => {
 
   it('counts both rails of in-flight withdrawals and nothing settled', async () => {
     expect(IN_FLIGHT_WITHDRAWALS).toEqual({
-      chain_record: { chain_record_state: 'broadcast' },
+      chain_record: {
+        chain_record_state: { $in: ['processing', 'broadcast'] },
+      },
       solana: { solana_claim_state: { $in: ['sending', 'submitted'] } },
     });
     const fixtures = quiet();
     fixtures.withdraws.push(
       { _id: new Types.ObjectId(), solana_claim_state: 'sending' },
       { _id: new Types.ObjectId(), solana_claim_state: 'submitted' },
+      { _id: new Types.ObjectId(), chain_record_state: 'broadcast' },
     );
     const report = byCheck(await run(fixtures).results);
 
@@ -577,8 +671,41 @@ describe('runCutoverPrecheck (#3011)', () => {
       count: 2,
     });
     expect(report.get('withdrawals_broadcast:chain_record')).toMatchObject({
-      status: 'PASS',
+      status: 'FAIL',
+      count: 1,
     });
+  });
+
+  it('counts a chain-record withdrawal in processing whatever its lease, because a stale one is never taken over', async () => {
+    const fixtures = quiet();
+    const processing = [
+      // The process may have died after sending and before marking the row
+      // broadcast; the service flags it and never sends a second transaction.
+      {
+        status: 'pending',
+        chain_record_state: 'processing',
+        chain_record_lease_until: at(-MINUTE),
+        flag_reason: 'chain_record_broadcast_unknown',
+      },
+      {
+        chain_record_state: 'processing',
+        chain_record_lease_until: at(MINUTE),
+      },
+      { chain_record_state: 'processing' },
+    ].map((doc) => ({ _id: new Types.ObjectId(), ...doc }));
+    fixtures.withdraws.push(...processing);
+    const report = byCheck(await run(fixtures).results);
+
+    expect(report.get('withdrawals_broadcast:chain_record')).toEqual({
+      check: 'withdrawals_broadcast:chain_record',
+      status: 'FAIL',
+      count: 3,
+      ids: processing.map((doc) => hmacId(KEY, doc._id)),
+    });
+    // Only the live lease is also a held lease.
+    expect(
+      report.get('lease_free:withdraws.chain_record_lease_until'),
+    ).toMatchObject({ status: 'FAIL', count: 1 });
   });
 
   it('treats a permit created at the pause instant as issued after it', async () => {
@@ -623,12 +750,64 @@ describe('runCutoverPrecheck (#3011)', () => {
     );
   });
 
+  it('never reports a count below the ids it lists, when rows arrive between the count and the find', async () => {
+    const fixtures = quiet();
+    const arrived = ['stuck-a', 'stuck-b', 'stuck-c'];
+    const { source } = fakeSource(fixtures);
+    // The count saw one row; three were there by the time of the find.
+    const racing: ReadOnlySource = {
+      collection: (name) => {
+        const inner = source.collection(name);
+        if (name !== 'affiliate_mint_reservations') return inner;
+        return {
+          ...inner,
+          countDocuments: async (filter) => {
+            const count = await inner.countDocuments(filter);
+            fixtures.affiliate_mint_reservations.push(
+              ...arrived
+                .slice(1)
+                .map((_id) => ({ _id, status: 'provider_started' })),
+            );
+            return count;
+          },
+        };
+      },
+    };
+    fixtures.affiliate_mint_reservations.push({
+      _id: arrived[0],
+      status: 'provider_started',
+    });
+    const report = await runCutoverPrecheck({
+      source: racing,
+      hmacKey: KEY,
+      now: NOW,
+      ssvPausedSince: PAUSED,
+    });
+
+    expect(byCheck(report).get('reservations_provider_started')).toEqual({
+      check: 'reservations_provider_started',
+      status: 'FAIL',
+      count: 3,
+      ids: arrived.map((id) => hmacId(KEY, id)),
+    });
+  });
+
   it('reads _id only, never aggregates, and reports nothing but names, counts and HMAC ids', async () => {
     const { fixtures } = violations();
     const { fake, results } = run(fixtures);
     const report = await results;
 
-    const finds = fake.calls.filter((call) => call.method === 'find');
+    const [presence, ...finds] = fake.calls.filter(
+      (call) => call.method === 'find',
+    );
+    // store_present reads one _id from withdraws, before any row check.
+    expect(presence).toEqual({
+      collection: 'withdraws',
+      method: 'find',
+      filter: {},
+      options: { projection: { _id: 1 }, limit: 1 },
+    });
+    expect(fake.calls[0]).toBe(presence);
     expect(finds.length).toBe(ROW_CHECKS.length);
     for (const call of finds) {
       expect(call.options).toEqual({
@@ -664,13 +843,16 @@ describe('runCutoverPrecheck (#3011)', () => {
       count: 0,
       ids: [],
     });
-    expect(await hold(canary(async () => ({ status: 503 })))).toEqual({
-      check: 'hold_canary',
-      status: 'FAIL',
-      count: 0,
-      ids: [],
-      reason: 'HOLD_CANARY_NOT_200',
-    });
+    for (const status of [503, 204, 201]) {
+      // Any other answer fails, a different 2xx included.
+      expect(await hold(canary(async () => ({ status })))).toEqual({
+        check: 'hold_canary',
+        status: 'FAIL',
+        count: 0,
+        ids: [],
+        reason: 'HOLD_CANARY_NOT_200',
+      });
+    }
     const failed = await hold(
       canary(async () => {
         throw new Error('https://hold.example/capture?token=hold-secret');
@@ -728,6 +910,7 @@ describe('cutover-precheck CLI (#3011)', () => {
   const keyFile = join(dir, 'key');
   const openKeyFile = join(dir, 'key-0644');
   const shortKeyFile = join(dir, 'key-short');
+  const linkedKeyFile = join(dir, 'key-link');
   const CLI_KEY_HEX = 'cd'.repeat(32);
   const CLI_KEY = Buffer.from(CLI_KEY_HEX, 'hex');
   const URI = 'mongodb://reader:s3cret-pass@127.0.0.1:1/gogocash';
@@ -742,6 +925,8 @@ describe('cutover-precheck CLI (#3011)', () => {
     writeFileSync(keyFile, `${CLI_KEY_HEX}\n`, { mode: 0o600 });
     writeFileSync(openKeyFile, `${CLI_KEY_HEX}\n`, { mode: 0o644 });
     writeFileSync(shortKeyFile, 'cd'.repeat(16), { mode: 0o600 });
+    // A link to the valid 0600 key: refused because it is a link.
+    symlinkSync(keyFile, linkedKeyFile);
   });
 
   afterAll(() => {
@@ -789,9 +974,15 @@ describe('cutover-precheck CLI (#3011)', () => {
 
   it('prints usage for --help and exits 0', async () => {
     const { code, out } = await cli(['--help'], {});
+    const text = out.join('\n');
     expect(code).toBe(0);
-    expect(out.join('\n')).toContain('CUTOVER_PRECHECK_HMAC_KEY_FILE');
-    expect(out.join('\n')).toContain('--ssv-paused-since');
+    expect(text).toContain('CUTOVER_PRECHECK_HMAC_KEY_FILE');
+    expect(text).toContain('--ssv-paused-since');
+    // The api runtime image has no npm: the in-container form runs node.
+    expect(text).toContain(
+      'cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/cutover-precheck.ts --ssv-paused-since=<instant>',
+    );
+    expect(text).toContain('converged');
   });
 
   it.each([
@@ -847,6 +1038,28 @@ describe('cutover-precheck CLI (#3011)', () => {
       PAUSE,
       { ...ENV, CUTOVER_PRECHECK_HMAC_KEY_FILE: shortKeyFile },
     ],
+    [
+      'a key file reached through a symlink',
+      PAUSE,
+      { ...ENV, CUTOVER_PRECHECK_HMAC_KEY_FILE: linkedKeyFile },
+    ],
+    [
+      'a URI with no database path',
+      PAUSE,
+      {
+        ...ENV,
+        CUTOVER_PRECHECK_MONGO_URI: 'mongodb://reader:s3cret-pass@127.0.0.1:1',
+      },
+    ],
+    [
+      'a URI with options but no database path',
+      PAUSE,
+      {
+        ...ENV,
+        CUTOVER_PRECHECK_MONGO_URI:
+          'mongodb+srv://reader:s3cret-pass@cluster0.example.net/?retryWrites=true',
+      },
+    ],
   ])('exits 2 for %s before connecting', async (_label, argv, env) => {
     const { open, opened } = fakeOpen(quiet());
     const { code, out, err, text } = await cli(argv, env, open);
@@ -877,7 +1090,7 @@ describe('cutover-precheck CLI (#3011)', () => {
         type: 'summary',
         checked_at: NOW.toISOString(),
         ssv_paused_since: PAUSED.toISOString(),
-        pass: ROW_CHECKS.length,
+        pass: ROW_CHECKS.length + 1,
         fail: 0,
         skipped: 1,
         ok: true,
@@ -928,6 +1141,22 @@ describe('cutover-precheck CLI (#3011)', () => {
       fail: ROW_CHECKS.length,
       ok: false,
     });
+  });
+
+  it('exits 3 on an empty database, so a wrong database name is never a Go', async () => {
+    const { open } = fakeOpen({});
+    const { code, out } = await cli(PAUSE, ENV, open);
+
+    expect(code).toBe(3);
+    expect(lines(out, 'check')[0]).toEqual({
+      type: 'check',
+      check: 'store_present',
+      status: 'FAIL',
+      count: 0,
+      ids: [],
+      reason: 'STORE_EMPTY',
+    });
+    expect(lines(out, 'summary')[0]).toMatchObject({ fail: 1, ok: false });
   });
 
   it('exits 1 on a read error, printing a server code or a redacted message, and still closes', async () => {
