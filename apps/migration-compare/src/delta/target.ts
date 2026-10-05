@@ -18,6 +18,9 @@
 // - Given namespaces (a Route A wave's collections), both read only theirs.
 // - checkpointAt reads the newest committed group's clusterTime, the
 //   statement apps/sync-bridge/src/flip/barrier.ts polls for lag 0.
+// - databaseHasRows tells whether raw.docs holds any row of a database,
+//   whenever written: a prefix range over the primary key's ns, so it stops
+//   at the first row and reads no document.
 //
 // Every value stays bytes; nothing is decoded. Errors name a column, never
 // its content.
@@ -54,6 +57,8 @@ export interface ChangedRowsReader {
   ): Promise<bigint>;
   /** The newest committed group's group_max_cluster_time, or null with no group. */
   checkpointAt(): Promise<bigint | null>;
+  /** True when raw.docs holds a row of `database` ('<database>.<collection>'). */
+  databaseHasRows(database: string): Promise<boolean>;
 }
 
 interface Statements {
@@ -91,6 +96,15 @@ const STATEMENTS: Readonly<Record<ChangedTable, readonly [Statements, Statements
 };
 const CHECKPOINT_AT =
   "SELECT group_max_cluster_time AS at FROM sync.checkpoint_history ORDER BY seq DESC LIMIT 1";
+/**
+ * In byte order, the namespaces of a database are exactly those from
+ * '<database>.' up to, not including, '<database>/' ('/' follows '.'), and a
+ * database name holds neither.
+ */
+const DATABASE_HAS_ROWS = `SELECT EXISTS (
+  SELECT 1 FROM raw.docs
+  WHERE ns >= ($1::text || '.') COLLATE "C" AND ns < ($1::text || '/') COLLATE "C"
+) AS found`;
 
 export function sqlChangedRowsReader(
   session: SqlQueryable,
@@ -149,6 +163,15 @@ export function sqlChangedRowsReader(
       if (at === undefined) return null;
       if (typeof at !== "bigint") throw new TypeError("int8-expected: at");
       return at;
+    },
+
+    async databaseHasRows(database) {
+      const { rows } = await session.query<{ found: unknown }>(DATABASE_HAS_ROWS, [
+        database,
+      ]);
+      const found = rows[0]?.found;
+      if (typeof found !== "boolean") throw new TypeError("bool-expected: found");
+      return found;
     },
   };
 }

@@ -1,9 +1,9 @@
 // The in-window delta verify (#3011, #3017) on a real postgres:17: through a
 // read-only session, with a second session that moves the target mid-run (the
 // path PGlite cannot run, because it has one session), a delete only the
-// bridge's delete log records, a Route A scope, and the keyset paging in
-// COLLATE "C" byte order, scoped or not. The fenced Mongo is a synthetic
-// stand-in.
+// bridge's delete log records, a Route A scope (a mistyped database refused),
+// and the keyset paging and the database probe in COLLATE "C" byte order,
+// scoped or not. The fenced Mongo is a synthetic stand-in.
 
 import assert from "node:assert/strict";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -18,6 +18,7 @@ import {
 import { keyHex } from "../../src/compare/key.ts";
 import { sqlTargetReader } from "../../src/compare/target.ts";
 import {
+  DeltaInputError,
   runDeltaVerify,
   type DeltaRun,
   type LiveChange,
@@ -273,6 +274,16 @@ pgTest("through a read-only session, a Route A scope lists and counts only the w
     const whole = await verify(reader, liveDouble(LIVE, [...CHANGES, ...serving]), contractsDir);
     assert.equal(whole.report.verdict, "FAIL");
     assert.deepEqual(whole.report.reasons, ["changed-after-barrier", "diff", "target-moved"]);
+
+    // A mistyped database still resolves the wave's contract (db: null), so
+    // it would list nothing and pass: it is refused before the verdict reads.
+    await assert.rejects(
+      runDeltaVerify(
+        { live, target: sqlTargetReader(reader), changed: sqlChangedRowsReader(reader) },
+        { since: SINCE, until: UNTIL, database: "ap", contractsDir, collections: ["users"] },
+      ),
+      (error) => error instanceof DeltaInputError && error.code === "database-unknown",
+    );
   } finally {
     await reader.end();
     await writer.end();
@@ -294,6 +305,7 @@ pgTest("keysAfter pages one key at a time in COLLATE \"C\" byte order, every key
       row("app.Z_", user(3), 2000),
       row("app.a", user(1), 2000),
       row("app.a", user(7), 900),
+      row("a.pp", user(5), 900),
     ]);
     const listed: string[] = [];
     for await (const { ns, key } of sqlChangedRowsReader(reader, { batchSize: 1 }).keysAfter(
@@ -320,6 +332,15 @@ pgTest("keysAfter pages one key at a time in COLLATE \"C\" byte order, every key
     assert.deepEqual(inScope, [`app.B ${k(1)}`, `app.a ${k(1)}`, `app.a ${k(2)}`]);
     assert.equal(await scoped.countAfter("raw.docs", since, ["app.a", "app.B"]), 3n);
     assert.equal(await scoped.countAfter("raw.docs", since, ["app.b"]), 0n);
+
+    // The database probe bounds app's rows by "app." and "app/" in the same
+    // byte order, whenever they were written.
+    for (const database of ["app", "a"]) {
+      assert.equal(await scoped.databaseHasRows(database), true, database);
+    }
+    for (const database of ["ap", "App", "pp"]) {
+      assert.equal(await scoped.databaseHasRows(database), false, database);
+    }
 
     // The delete log pages over (ns, id, cluster_time): a key deleted twice
     // is listed twice, in the same byte order.
