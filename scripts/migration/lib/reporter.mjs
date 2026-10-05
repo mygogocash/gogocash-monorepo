@@ -17,6 +17,8 @@
 // renderReport runs the same check and renders JSON plus a markdown summary
 // built only from the checked record, so neither can hold anything else.
 
+import { ARCHIVE_KEY_SHAPE } from "./archive-age.mjs";
+import { CONTENT_SHA256, SERVER_VERSION } from "./archive-identity.mjs";
 import { isHmacId } from "./hmac-ids.mjs";
 import { CENSUS_SCHEMA } from "./types.mjs";
 import {
@@ -61,6 +63,23 @@ export const BASE_VOCABULARY = Object.freeze([
   "malformed",
   "blockers",
   "sections",
+  "archive",
+  "key_shape",
+  ARCHIVE_KEY_SHAPE,
+  "stamp",
+  "year",
+  "month",
+  "day",
+  "hour",
+  "minute",
+  "second",
+  "content_sha256",
+  "server_version",
+  "oplog",
+  "first",
+  "last",
+  "seconds",
+  "increment",
   "paths",
   "path",
   "segments",
@@ -86,7 +105,7 @@ export function isReportableDatabase(name) {
   return typeof name === "string" && DB_NAME.test(name);
 }
 
-function isReportableCollection(name) {
+export function isReportableCollection(name) {
   return typeof name === "string" && COLLECTION_NAME.test(name);
 }
 
@@ -128,6 +147,14 @@ function checkString(value, at, key, allowed) {
   }
   if (key === "collection") {
     if (!isReportableCollection(value)) throw new ValueFreeError("namespace", at);
+    return;
+  }
+  if (key === "content_sha256") {
+    if (!CONTENT_SHA256.test(value)) throw new ValueFreeError("string", at);
+    return;
+  }
+  if (key === "server_version") {
+    if (!SERVER_VERSION.test(value)) throw new ValueFreeError("string", at);
     return;
   }
   if (TYPE_SET.has(value) || isHmacId(value) || allowed.has(value)) return;

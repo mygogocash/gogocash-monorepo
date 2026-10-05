@@ -90,6 +90,24 @@ const isoOf = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 const entryText = (name) =>
   PLAIN_ENTRY_NAME.test(name) ? name : "an entry whose file name is not plain";
 
+/** The shape census.json records. The label is not part of it. */
+export const ARCHIVE_KEY_SHAPE = "mongo/<label>-<YYYY-MM-DDTHHMMSSZ>.archive.gz";
+
+/**
+ * The value-free shape of a final backup key: the pattern, and the UTC stamp
+ * as calendar parts. Throws ARCHIVE_KEY_INVALID, without the key, for
+ * anything else. The label is not returned.
+ */
+export function archiveKeyShape(key) {
+  archiveStampFromKey(key);
+  const match = ARCHIVE_KEY.exec(key);
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  return {
+    key_shape: ARCHIVE_KEY_SHAPE,
+    stamp: { year, month, day, hour, minute, second },
+  };
+}
+
 /**
  * The UTC stamp of a final backup key, in epoch ms. Throws
  * ARCHIVE_KEY_INVALID, without the key, for anything else.

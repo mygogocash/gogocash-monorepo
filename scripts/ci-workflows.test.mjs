@@ -4293,6 +4293,8 @@ test('the census workflow checks its exact census arguments with the pinned cens
     '"$CENSUS_WORK_DIR/backup.archive.gz"',
     '--archive-key',
     '"$ARCHIVE_KEY"',
+    '--content-sha256',
+    '"$CENSUS_CONTENT_SHA256"',
     '--expect-db',
     '"$CENSUS_EXPECT_DB"',
     '--source',

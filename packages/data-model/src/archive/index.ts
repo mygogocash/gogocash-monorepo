@@ -9,7 +9,7 @@ export type {
   NamespaceMetadata,
   Prelude,
 } from "./read-archive.ts";
-export { summarizeArchive } from "./summary.ts";
+export { observeOplog, summarizeArchive } from "./summary.ts";
 export type {
   ArchiveSummary,
   NamespaceSummary,

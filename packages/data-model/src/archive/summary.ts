@@ -29,6 +29,23 @@ export interface ArchiveSummary {
   readonly oplog: OplogSummary;
 }
 
+/**
+ * Records one oplog timestamp. The first is the earliest and the last is the
+ * latest; a timestamp that does not strictly increase is `oplog-not-monotonic`.
+ * The census identity uses the same fold, so the two cannot drift.
+ */
+export function observeOplog(
+  oplog: { firstTs: OplogTs | null; lastTs: OplogTs | null },
+  ts: OplogTs,
+  offset: number,
+): void {
+  if (oplog.lastTs !== null && compareTs(ts, oplog.lastTs) <= 0) {
+    throw new ArchiveError("oplog-not-monotonic", offset);
+  }
+  oplog.firstTs ??= ts;
+  oplog.lastTs = ts;
+}
+
 /** Folds every event; throws when oplog timestamps do not strictly increase. */
 export async function summarizeArchive(
   events: AsyncIterable<ArchiveEvent>,
@@ -75,12 +92,8 @@ export async function summarizeArchive(
       ns.maxDocBytes = Math.max(ns.maxDocBytes, event.bytes.length);
     } else if (event.kind === "oplog") {
       const { ts, applyOps, partialTxn } = event.markers;
-      if (oplog.lastTs !== null && compareTs(ts, oplog.lastTs) <= 0) {
-        throw new ArchiveError("oplog-not-monotonic", event.offset);
-      }
+      observeOplog(oplog, ts, event.offset);
       oplog.entries += 1;
-      oplog.firstTs ??= ts;
-      oplog.lastTs = ts;
       if (applyOps) oplog.applyOpsEntries += 1;
       if (partialTxn) oplog.partialTxnEntries += 1;
     } else {
