@@ -129,8 +129,10 @@ it to at least 2× projected spend, with alerts at 75% and 90%
 and the API offline. Add the alert on PlanetScale storage, backup and egress
 extras that erratum 10 maps G7 to; whether that alert exists is UNVERIFIED.
 
-Ledger `g7-spend-headroom`. PR #3146 drafts the recording template and is open;
-the founder merges it. G7 comes **before** any production `sync-bridge`,
+Ledger `g7-spend-headroom`. The template is
+[`templates/g7-spend-headroom.md`](./ledger/templates/g7-spend-headroom.md)
+(#3146). No signed entry exists until the founder records the limit and signs
+it. G7 comes **before** any production `sync-bridge`,
 `compare` or `migration-loader` service is created, and before the production
 `ops-run` service.
 
