@@ -2256,6 +2256,14 @@ if (command[0] === 'load' && command.includes('--check-args')) {
   process.exit(0);
 }
 if (command[0] === 'load') {
+  // The report's post-load steps, as the default scope plans them.
+  const report = onHost(flag('--out') + '/load-report.json');
+  fs.mkdirSync(path.dirname(report), { recursive: true });
+  const step = (kind, result) => ({ kind, name: kind, table: null, result, sqlstate: null, reason: null });
+  fs.writeFileSync(
+    report,
+    JSON.stringify({ result: 'PASS', constraints: [step('index', 'PASS'), step('unique', 'PASS'), step('trigger', 'PASS'), step('write-rules', env('FAKE_WRITE_RULES', 'PASS'))] }),
+  );
   out(env('FAKE_LOAD_OUT', 'load: PASS (8 namespaces, 25 documents, 31 rows, 0 failed constraints)'));
   out('load: wrote /work/load/load-report.json');
   process.exit(Number(env('FAKE_LOAD_EXIT', '0')));
@@ -2540,11 +2548,13 @@ test('the migration-loader image loads, verifies and records the synthetic archi
   assert.match(e2eStep, /^ {10}PGUSER: postgres$/m);
   assert.match(e2eStep, /^ {10}PGDATABASE: postgres$/m);
   const e2e = stripComments(censusStepScript(raw, 'Load, verify and record the synthetic archive in the image'));
+  // The default scope (all), as migration-rehearsal.yml runs it: every
+  // contract is planned, so the post-load steps include the write rules.
   assert.ok(
-    e2e.includes(
-      'common=(--archive /archive/synthetic.archive.gz --archive-key "$archive_key" --expect-db gogocash --target psql --register-status any --scope present)',
-    ),
+    e2e.includes('common=(--archive /archive/synthetic.archive.gz --archive-key "$archive_key" --expect-db gogocash --target psql --register-status any)'),
   );
+  assert.doesNotMatch(stripComments(raw), /--scope\b/, 'no loader command narrows the scope');
+  assert.ok(e2e.includes('sudo cat "$RUNNER_TEMP/loader-work/load/load-report.json" | node -e'), 'the load report is read after the load');
   assert.match(e2e, /archive_key="mongo\/synthetic-\$\(date -u \+%Y-%m-%dT%H%M%SZ\)\.archive\.gz"/);
   assert.match(e2e, /--volume "\$RUNNER_TEMP\/loader-archive:\/archive:ro"/);
   assert.match(e2e, /--volume "\$RUNNER_TEMP\/loader-pgsock:\/run\/pgsock"/);
@@ -2556,6 +2566,7 @@ test('the migration-loader image loads, verifies and records the synthetic archi
   assert.equal(passed.status, 0, passed.stdout + passed.stderr);
   assert.ok(passed.record, 'the runbook record is written');
   assert.match(passed.summary, /^load: PASS \(/m);
+  assert.match(passed.summary, /^load post-load steps: 1 index, 1 unique, 1 trigger, 1 write-rules; write-rules PASS$/m);
   assert.match(passed.summary, /^verify: PASS \(/m);
   assert.match(passed.summary, /the #3029 fixture's clean variant through load --target psql/);
   const commands = passed.runs.filter((args) => args[0] === 'run').map((args) => args.slice(args.indexOf(LOADER_IMAGE_TAG) + 1));
@@ -2588,6 +2599,14 @@ test('the migration-loader image loads, verifies and records the synthetic archi
   assert.notEqual(loadFailed.status, 0);
   assert.match(loadFailed.stdout, /::error::load exited 1; expected 0 \(PASS\)/);
   assert.ok(!loadFailed.runs.some((args) => args.includes('verify')), 'no verify after a failed load');
+  // A narrowed plan skips the write rules (write-rule-tables-absent): the
+  // load still exits 0 with PASS, so the report must fail the step.
+  for (const result of ['SKIPPED', 'FAIL']) {
+    const narrowed = runLoaderImageStep('Load, verify and record the synthetic archive in the image', { FAKE_WRITE_RULES: result });
+    assert.notEqual(narrowed.status, 0, `write-rules ${result} must fail the step`);
+    assert.match(narrowed.stdout, /::error::the load did not build the write rules/);
+    assert.ok(!narrowed.runs.some((args) => args.includes('verify')), 'no verify after a narrowed load');
+  }
   const verifyFailed = runLoaderImageStep('Load, verify and record the synthetic archive in the image', {
     FAKE_VERIFY_EXIT: '1',
     FAKE_VERIFY_OUT: 'verify: FAIL (I1 FAIL)',

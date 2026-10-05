@@ -26,13 +26,17 @@ name: Migration Loader Image
 #   `runbook --rehearsal synthetic`, each in its own container of the image,
 #   into a digest-pinned postgres:17 that has no network (builtin C.UTF-8)
 #   over its bind-mounted unix socket directory. Every command exits 0: load
-#   PASS, verify PASS (no gating check failed) and the record written.
+#   PASS with the write rules built, verify PASS (no gating check failed)
+#   and the record written.
 #
 # The loader runs with --register-status any because the committed register
-# is all proposed (a signed run refuses it), and --scope present because the
-# fixture holds four of the code-known collections. The archive key is
-# mongo/synthetic-<the run's UTC time>.archive.gz, so the archive rule passes
-# against the image's own ledger copy whatever has been ledgered since.
+# is all proposed (a signed run refuses it), and with the default scope (all),
+# as migration-rehearsal.yml runs it: every contract is planned, so the
+# post-load steps build every index, unique, trigger and the write rules,
+# and the step fails unless load-report.json has the write rules at PASS.
+# The archive key is mongo/synthetic-<the run's UTC time>.archive.gz, so the
+# archive rule passes against the image's own ledger copy whatever has been
+# ledgered since.
 #
 # Then Trivy (images.yml's pinned build, installed and warmed line for line)
 # scans the local image for HIGH/CRITICAL findings with the shared
@@ -204,12 +208,12 @@ jobs:
             echo "::error::load --check-args without flags exited $code; expected 2 with flag-required"
             exit 1
           fi
-          if docker run --rm --network none migration-loader-image:smoke load --archive /tmp/none.archive.gz --archive-key "$key" --expect-db gogocash --target psql --register-status any --scope present --out /app/out --check-args 2>"$err"; then code=0; else code=$?; fi
+          if docker run --rm --network none migration-loader-image:smoke load --archive /tmp/none.archive.gz --archive-key "$key" --expect-db gogocash --target psql --register-status any --out /app/out --check-args 2>"$err"; then code=0; else code=$?; fi
           if ! { [ "$code" -eq 2 ] && grep -qF 'OUT_INSIDE_REPOSITORY' "$err"; }; then
             echo "::error::an --out under /app exited $code; expected 2 with OUT_INSIDE_REPOSITORY"
             exit 1
           fi
-          if docker run --rm --network none migration-loader-image:smoke load --archive /tmp/none.archive.gz --archive-key "mongo/latest.archive.gz" --expect-db gogocash --target psql --register-status any --scope present --out /tmp/out --check-args 2>"$err"; then code=0; else code=$?; fi
+          if docker run --rm --network none migration-loader-image:smoke load --archive /tmp/none.archive.gz --archive-key "mongo/latest.archive.gz" --expect-db gogocash --target psql --register-status any --out /tmp/out --check-args 2>"$err"; then code=0; else code=$?; fi
           if ! { [ "$code" -eq 2 ] && grep -qF 'ARCHIVE_KEY_INVALID' "$err"; }; then
             echo "::error::a key that is not a final backup key exited $code; expected 2 with ARCHIVE_KEY_INVALID"
             exit 1
@@ -287,7 +291,8 @@ jobs:
       # environment, by name only: PGHOST is the socket directory, so the
       # loader's psql 17 and its pg client both use the socket. The work
       # directory belongs to the image user, mode 0700. Exit 0 is required of
-      # every command: load PASS, verify PASS, the record written.
+      # every command: load PASS with the write rules at PASS in its report,
+      # verify PASS, the record written.
       - name: Load, verify and record the synthetic archive in the image
         env:
           PGHOST: /run/pgsock
@@ -299,7 +304,7 @@ jobs:
           gid="$(docker run --rm --network none --entrypoint id migration-loader-image:smoke -g)"
           sudo install -d -m 0700 -o "$uid" -g "$gid" "$RUNNER_TEMP/loader-work"
           archive_key="mongo/synthetic-$(date -u +%Y-%m-%dT%H%M%SZ).archive.gz"
-          common=(--archive /archive/synthetic.archive.gz --archive-key "$archive_key" --expect-db gogocash --target psql --register-status any --scope present)
+          common=(--archive /archive/synthetic.archive.gz --archive-key "$archive_key" --expect-db gogocash --target psql --register-status any)
           loader() {
             docker run --rm --network none \
               --volume "$RUNNER_TEMP/loader-archive:/archive:ro" \
@@ -322,6 +327,23 @@ jobs:
             exit 1
           fi
           grep '^load: PASS ' "$out" >> "$GITHUB_STEP_SUMMARY"
+          # The default scope plans every contract, so the load builds the
+          # write rules and they PASS. A narrowed plan would skip them
+          # (write-rule-tables-absent) with most of the post-load steps and
+          # still print load: PASS. The report belongs to the image user,
+          # mode 0600, and holds step kinds and results, no value.
+          if ! steps="$(sudo cat "$RUNNER_TEMP/loader-work/load/load-report.json" | node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const rules = report.constraints.filter((step) => step.kind === "write-rules");
+            if (rules.length !== 1 || rules[0].result !== "PASS") process.exit(1);
+            const kinds = new Map();
+            for (const step of report.constraints) kinds.set(step.kind, (kinds.get(step.kind) ?? 0) + 1);
+            console.log([...kinds].map(([kind, count]) => count + " " + kind).join(", "));
+          ')"; then
+            echo "::error::the load did not build the write rules: load-report.json has no write-rules step at PASS"
+            exit 1
+          fi
+          echo "load post-load steps: $steps; write-rules PASS" >> "$GITHUB_STEP_SUMMARY"
           if loader verify "${common[@]}" --load-report /work/load/load-report.json --out /work/verify >"$out"; then code=0; else code=$?; fi
           cat "$out"
           if ! { [ "$code" -eq 0 ] && grep -q '^verify: PASS ' "$out"; }; then
