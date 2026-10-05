@@ -346,12 +346,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
+      # test:cov, never plain test: coverage carries the #853 OOM guards.
+      - run: npm run test:cov -w gogocash-api
       # The census writer-map pins (#3029) read apps/api/src and the freeze
       # manifest when they load, and the delivery filter leaves out
       # apps/api/src, so an API-only PR runs them here (well under a second).
+      # After the coverage run, so a failing pin never skips the API suite.
       - run: node --test scripts/migration/test/writer-map.test.mjs
-      # test:cov, never plain test: coverage carries the #853 OOM guards.
-      - run: npm run test:cov -w gogocash-api
 
   app:
     name: app · typecheck + tests

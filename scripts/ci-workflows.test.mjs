@@ -2803,6 +2803,11 @@ test('the writer-map pins run on an API-only or freeze-manifest-only change (#30
     /^\s+- run: node --test scripts\/migration\/test\/writer-map\.test\.mjs\s*$/m,
     'api-test must run the writer-map pins',
   );
+  // After the coverage run, so a failing pin never skips the API suite.
+  const writerMapAt = apiTest.search(/^\s+- run: node --test scripts\/migration\/test\/writer-map\.test\.mjs\s*$/m);
+  const coverageAt = apiTest.search(/^\s+- run: npm run test:cov -w gogocash-api\s*$/m);
+  assert.notEqual(coverageAt, -1, 'api-test must run the API coverage suite');
+  assert.ok(writerMapAt > coverageAt, 'api-test must run the writer-map pins after npm run test:cov');
   const api = /^\s{12}api:\n((?:\s{14}.*\n)+)/m.exec(ci);
   assert.ok(api, 'ci.yml must define an api path filter');
   assert.match(api[1], /^\s+- 'apps\/api\/\*\*'\s*$/m);
