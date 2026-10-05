@@ -49,6 +49,7 @@ const inputs = loadInputs({ registerStatus: "any" });
 const scratch = mkdtempSync(join(tmpdir(), "loader-verify-indexes-"));
 const PLANTED_VALUES = ["R-1", "synthetic-phone-1"];
 const USERS = '"identity"."users"';
+const WITHDRAWS = '"money_core"."withdraws"';
 const REFERRAL = '"identity"."users__uniq_user_referral_code"';
 const PHONE = '"identity"."users__uniq_user_verified_phone_e164"';
 const PHONE_WHERE = `("verified_phone_e164" IS NOT NULL OR 'verified_phone_e164' = ANY(_null_present))`;
@@ -188,17 +189,40 @@ test("a clean load passes I6: every built sparse or partial unique has the archi
   assert.deepEqual(counts.rows[0], { referral: "1", phone: "2" });
 });
 
-test("the unique steps the emitter still defers (unique-mixed on withdraws) are SKIPPED by the load and neither compared nor failures", async () => {
-  const skipped = loadReport.constraints.filter(
-    (c) => c.kind === "unique" && c.result === "SKIPPED" && c.table === "money_core.withdraws",
+test("the uniques over a Mixed or multi-typed path on withdraws are built on the class key, and I6 counts their expression indexes", async () => {
+  // user_id is Mixed (`type: Types.ObjectId`), chain_record_chain_id is a Number.
+  const keyed = comparedSteps.filter(
+    (step) => step.table === "money_core.withdraws" && step.sql!.includes('"money_core"."mongo_key"('),
   );
-  assert.ok(skipped.length > 0);
-  assert.ok(skipped.every((c) => c.reason === "unique-mixed"));
-  const skippedNames = new Set(skipped.map((c) => c.name));
-  assert.ok(!comparedSteps.some((step) => skippedNames.has(step.name)));
-  const report = await verifyAfter();
-  assert.equal(check(report, "I6").result, "PASS");
-  assert.equal(check(report, "I6").indexes, comparedSteps.length);
+  assert.ok(keyed.length >= 5);
+  assert.ok(keyed.some((step) => step.name === "uniq_withdraw_solana_active_slot_per_user"));
+  for (const step of keyed) {
+    const built = loadReport.constraints.find(
+      (c) => c.kind === "unique" && c.name === step.name && c.table === step.table,
+    );
+    assert.equal(built?.result, "PASS", step.name);
+  }
+  assert.ok(!loadReport.constraints.some((c) => c.reason === "unique-mixed" || c.reason === "unique-multi-type"));
+  // A row the archive does not index entering the expression index's predicate moves its count.
+  const report = await verifyAfter(async (db) => {
+    const before = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM ${WITHDRAWS} WHERE "solana_slot_active" = true`,
+    );
+    assert.equal(before.rows[0]!.n, "0");
+    const updated = await db.query(
+      `UPDATE ${WITHDRAWS} SET "solana_slot_active" = true WHERE id = (SELECT min(id) FROM ${WITHDRAWS}) RETURNING 1`,
+    );
+    assert.equal(updated.rows.length, 1);
+  });
+  assert.equal(check(report, "I6").failures, 1);
+  assert.deepEqual(i6Sample(report), [
+    {
+      ns: "gogocash.withdraws",
+      id: null,
+      path: "money_core.withdraws:uniq_withdraw_solana_active_slot_per_user",
+      kind: "count",
+    },
+  ]);
 });
 
 test("a partial unique rebuilt without its `> ''` predicate counts the empty referral_code and fails I6 count", async () => {

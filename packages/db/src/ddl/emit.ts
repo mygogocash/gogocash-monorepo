@@ -3,7 +3,9 @@
 // Mongo enforces (§4.1), so NOT NULL, enum CHECKs, foreign keys and uniques
 // Mongo is not known to enforce are never emitted; they go to `deferred`.
 // Anything the draft cannot map exactly is deferred too, never guessed, and
-// every deferred line starts with a bracketed reason code.
+// every deferred line starts with a bracketed reason code. A unique over a
+// Mixed or multi-typed path, and a multi-typed _id, is keyed on
+// (type_class, canonical_value) through ./mongo-key.ts.
 
 import type {
   BsonTypeName,
@@ -12,6 +14,12 @@ import type {
   ContractPath,
 } from "../contract.ts";
 import { nameAllocator, quoteIdent } from "./identifiers.ts";
+import {
+  keyExpression,
+  KEY_OVERLOADS,
+  type KeyArguments,
+  type KeyOverload,
+} from "./mongo-key.ts";
 import {
   presenceTest,
   translatePartialFilter,
@@ -59,7 +67,7 @@ export interface EmitResult {
   readonly sql: string;
   /** What the draft leaves out and why, one line each, value-free. */
   readonly deferred: string[];
-  /** Every relation the SQL creates (table, child tables, indexes), in order. */
+  /** Every relation `sql` and `keyIndexes` create (tables, indexes), in order. */
   readonly relations: string[];
   /** Every declared path's columns, parent table first, then child tables. */
   readonly layout: ColumnLayout[];
@@ -67,6 +75,16 @@ export interface EmitResult {
   readonly triggers: string;
   /** Code-declared uniques deferred as [unique-not-live], by index name. */
   readonly uniqueNotLive: string[];
+  /**
+   * The unique indexes on the (type_class, canonical_value) key (plan §4):
+   * a multi-typed _id's, and every live unique over a Mixed or multi-typed
+   * path. They call the schema's key functions, so they apply after `sql`
+   * once ./mongo-key.ts keyFunctions(schema, keyFunctions) has run; "" when
+   * the table has none. They are kept out of `sql`, which stays plain DDL.
+   */
+  readonly keyIndexes: string;
+  /** The key function overloads `keyIndexes` calls. */
+  readonly keyFunctions: readonly KeyOverload[];
 }
 
 type FieldLayout = Omit<ColumnLayout, "table">;
@@ -268,6 +286,13 @@ interface Column {
   readonly shape: Shape;
   /** A text column holding strings (not ObjectIds): its btree key width is unknown. */
   readonly wideKey: boolean;
+  /**
+   * How a unique keys the field on (type_class, canonical_value): a tagged
+   * column (or tagged money string) by its __t and value, a Mixed field by
+   * its <f>_ejson and <f>_state; null for a single-typed column, which a
+   * unique keys by the column itself.
+   */
+  readonly key: KeyArguments | null;
 }
 
 function scalarSql(
@@ -285,8 +310,26 @@ interface IdKey {
   readonly columns: string[];
   readonly primaryKey: string | null;
   readonly filter: Column | null;
-  readonly deferred: string | null;
 }
+
+/**
+ * A multi-typed _id as a unique key field: its (id__t, id) cells, keyed by
+ * class. The (id__t, id) primary key stays the row key the codec, the loader
+ * and the bridge write by; the key index beside it adds Mongo's own _id
+ * equality (Int32 5 = Double 5.0), which the tag in the primary key keeps
+ * apart.
+ */
+const ID_KEY: Column = {
+  filter: {
+    column: "id",
+    presenceName: "_id",
+    typeTag: "id__t",
+    kind: "tagged",
+  },
+  shape: { kind: "tagged", numeric: false },
+  wideKey: true,
+  key: { overload: "text", args: ["id__t", "id"] },
+};
 
 function idKey(id: Field | undefined): IdKey {
   const types = valueTypes(id?.path);
@@ -308,19 +351,17 @@ function idKey(id: Field | undefined): IdKey {
           },
           shape: { kind: "scalar", type },
           wideKey: type === "string",
+          key: null,
         },
-        deferred: null,
       };
     }
   }
-  // §4: a key Mongo can hold in several type classes is (type_class, value).
-  const declared =
-    types.length === 0 ? "not declared" : `declared ${types.join(", ")}`;
+  // §4: a key Mongo can hold in several type classes is (type_class, value):
+  // the (id__t, id) row key, plus the ID_KEY unique index emitContract adds.
   return {
     columns: ["id__t smallint NOT NULL", 'id text COLLATE "C" NOT NULL'],
     primaryKey: "PRIMARY KEY (id__t, id)",
     filter: null,
-    deferred: `[id-multi-type] _id: ${declared}; the key becomes (type_class, canonical_value) in #3026 (§4)`,
   };
 }
 
@@ -562,6 +603,7 @@ function buildFields(
         },
         shape,
         wideKey: false,
+        key: null,
       });
       continue;
     }
@@ -617,6 +659,7 @@ function buildFields(
         },
         shape,
         wideKey: true,
+        key: { overload: "ejson", args: [ejson, state] },
       });
       lay(field, {
         column: valueName,
@@ -658,6 +701,7 @@ function buildFields(
         },
         shape,
         wideKey: true,
+        key: tag === null ? null : { overload: "text", args: [tag, text] },
       });
       continue;
     }
@@ -687,6 +731,10 @@ function buildFields(
         },
         shape,
         wideKey: !shape.numeric,
+        key: {
+          overload: shape.numeric ? "numeric" : "text",
+          args: [tag, value],
+        },
       });
       continue;
     }
@@ -713,6 +761,7 @@ function buildFields(
       },
       shape,
       wideKey: shape.type === undefined || SCALAR[shape.type] === "text",
+      key: null,
     });
   }
   return out;
@@ -768,7 +817,13 @@ function filterColumnFor(context: ColumnContext) {
 function emitIndex(
   index: ContractIndex,
   context: IndexContext,
-): { sql?: string; deferred: string[]; uniqueNotLive?: true } {
+): {
+  sql?: string;
+  deferred: string[];
+  uniqueNotLive?: true;
+  /** The key function overloads `sql` calls. */
+  keys?: KeyOverload[];
+} {
   const deferred: string[] = [];
   const defer = (line: string) => ({ deferred: [...deferred, line] });
   const label = `index ${index.name}`;
@@ -796,6 +851,11 @@ function emitIndex(
   const keyColumns: Column[] = [];
   for (const [field] of index.key) {
     if (field === "_id" && context.id.filter === null) {
+      // A unique keys a multi-typed _id by class; another index has no key yet.
+      if (index.unique) {
+        keyColumns.push(ID_KEY);
+        continue;
+      }
       return defer(
         `[id-multi-type] ${label}: the key includes _id, which has a multi-type key`,
       );
@@ -862,21 +922,10 @@ function emitIndex(
         uniqueNotLive: true,
       };
     }
-    if (keyColumns.some((column) => column.shape.kind === "structured")) {
-      return defer(
-        `[unique-mixed] unique ${index.name}: a unique over a mixed path needs the (type_class, canonical_value) key (§4)`,
-      );
-    }
-    if (
-      keyColumns.some(
-        (column) => column.shape.kind === "tagged" && !column.shape.numeric,
-      )
-    ) {
-      return defer(
-        `[unique-multi-type] unique ${index.name}: a unique over a multi-typed path needs the (type_class, canonical_value) key (§4)`,
-      );
-    }
   }
+  // §4: a unique over a Mixed or multi-typed path keys each such field on
+  // (type_class, canonical_value), the census's key, never on its column.
+  const keyOf = (column: Column) => (index.unique ? column.key : null);
 
   const predicates: string[] = [];
   if (index.sparse) {
@@ -911,15 +960,23 @@ function emitIndex(
       deferred,
     };
   }
+  const overloads = new Set<KeyOverload>();
   const keys = index.key.map(([, direction], position) => {
     const column = keyColumns[position]!;
+    const key = keyOf(column);
     const text =
       column.shape.kind === "scalar" && column.shape.type === "string";
-    const expression =
-      fold && text ? `lower(${column.filter.column})` : column.filter.column;
+    let expression = column.filter.column;
+    if (key !== null) {
+      overloads.add(key.overload);
+      expression = keyExpression(context.schema, key, fold);
+    } else if (fold && text) {
+      expression = `lower(${column.filter.column})`;
+    }
     return direction === -1 ? `${expression} DESC` : expression;
   });
-  if (keyColumns.some((column) => column.wideKey)) {
+  // A class key is text whatever the column holds.
+  if (keyColumns.some((column) => column.wideKey || keyOf(column) !== null)) {
     deferred.push(
       `[key-width] ${label}: key width unverified; the census must show max indexed bytes < 2704 (§4.1)`,
     );
@@ -929,6 +986,7 @@ function emitIndex(
   return {
     sql: `CREATE ${unique}INDEX ${name} ON ${target} (${keys.join(", ")})${nulls}${where};`,
     deferred,
+    ...(overloads.size > 0 ? { keys: [...overloads] } : {}),
   };
 }
 
@@ -1026,6 +1084,8 @@ export function emitContract(
       layout: [],
       triggers: "",
       uniqueNotLive: [],
+      keyIndexes: "",
+      keyFunctions: [],
     };
   }
   const relation = nameAllocator();
@@ -1044,7 +1104,6 @@ export function emitContract(
       `[disposition-unknown] collection ${collection}: disposition unknown blocks the D0 exit (plan §3)`,
     );
   }
-  if (id.deferred !== null) deferred.push(id.deferred);
   // Postgres rejects btree entries over 2704 bytes and Mongo does not, so a
   // text key needs the census to bound the longest _id.
   if (id.primaryKey !== null || id.filter?.wideKey === true) {
@@ -1117,6 +1176,17 @@ export function emitContract(
     id,
     relation: allocate,
   };
+  const keyIndexes: string[] = [];
+  const overloads = new Set<KeyOverload>();
+  if (id.primaryKey !== null) {
+    // Mongo's _id index on a multi-typed _id: the (id__t, id) key keeps
+    // Int32 5 and Double 5.0 apart, so the class key enforces their equality.
+    const name = quoteIdent(allocate(`${table}___id_`));
+    overloads.add("text");
+    keyIndexes.push(
+      `CREATE UNIQUE INDEX ${name} ON ${target(table)} (${keyExpression(options.schema, ID_KEY.key!, false)}) NULLS NOT DISTINCT;`,
+    );
+  }
   const { kept, conflicts } = dedupeIndexes(contract.indexes);
   deferred.push(...conflicts);
   const uniqueNotLive: string[] = [];
@@ -1125,7 +1195,10 @@ export function emitContract(
     if (index.expireAfterSeconds !== undefined)
       deferred.push(ttlLine(index, context));
     const result = emitIndex(index, context);
-    if (result.sql) statements.push(result.sql);
+    if (result.sql) {
+      (result.keys === undefined ? statements : keyIndexes).push(result.sql);
+    }
+    for (const overload of result.keys ?? []) overloads.add(overload);
     if (result.uniqueNotLive) uniqueNotLive.push(index.name);
     deferred.push(...result.deferred);
   }
@@ -1147,5 +1220,7 @@ export function emitContract(
     layout,
     triggers: `${triggers.join("\n\n")}\n`,
     uniqueNotLive,
+    keyIndexes: keyIndexes.length === 0 ? "" : `${keyIndexes.join("\n\n")}\n`,
+    keyFunctions: KEY_OVERLOADS.filter((overload) => overloads.has(overload)),
   };
 }

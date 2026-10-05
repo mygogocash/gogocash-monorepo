@@ -5,6 +5,46 @@
 
 CREATE SCHEMA IF NOT EXISTS "catalog";
 
+-- The (type_class, canonical_value) unique key (plan §4), called by the key indexes below
+CREATE OR REPLACE FUNCTION "catalog"."mongo_key"(tag smallint, value text, folded boolean) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE
+  n numeric;
+  digits text;
+  zeros integer;
+  class text;
+BEGIN
+  -- Missing (no tag), an explicit null (10) or undefined (6): Mongo keys all as null.
+  IF tag IS NULL OR tag IN (6, 10) THEN
+    IF tag IS NULL AND value IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'MK003', MESSAGE = '[mongo-key-presence] a value without a type tag cannot be keyed';
+    END IF;
+    RETURN 'null:';
+  END IF;
+  IF value IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'MK001', MESSAGE = '[mongo-key-bytes] the value is held in a fidelity column, so it cannot be keyed';
+  END IF;
+  IF tag IN (1, 16, 18, 19) THEN
+    IF value = 'NaN' THEN RETURN 'number:nan'; END IF;
+    IF value = 'Infinity' THEN RETURN 'number:inf'; END IF;
+    IF value = '-Infinity' THEN RETURN 'number:-inf'; END IF;
+    n := trim_scale(value::numeric);
+    IF n = 0 THEN RETURN 'number:0e0'; END IF;
+    -- <m>e<e>: the significant digits without leading or trailing zeros.
+    digits := ltrim(replace(abs(n)::text, '.', ''), '0');
+    zeros := length(digits) - length(rtrim(digits, '0'));
+    RETURN 'number:' || CASE WHEN n < 0 THEN '-' ELSE '' END || rtrim(digits, '0') || 'e' || (zeros - scale(n))::text;
+  END IF;
+  IF tag IN (2, 14) THEN
+    RETURN 'string:' || CASE WHEN folded THEN lower(value COLLATE "C") ELSE value END;
+  END IF;
+  class := CASE tag WHEN 3 THEN 'object' WHEN 4 THEN 'array' WHEN 5 THEN 'binData' WHEN 7 THEN 'objectId' WHEN 8 THEN 'bool' WHEN 9 THEN 'date' WHEN 11 THEN 'regex' WHEN 12 THEN 'dbPointer' WHEN 13 THEN 'javascript' WHEN 15 THEN 'javascriptWithScope' WHEN 17 THEN 'timestamp' WHEN 127 THEN 'maxKey' WHEN 255 THEN 'minKey' END;
+  IF class IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'MK004', MESSAGE = '[mongo-key-type] an unknown type tag cannot be keyed';
+  END IF;
+  RETURN class || ':' || value;
+END;
+$fn$;
+
 -- affiliate_mint_reservations (apps/api/src/involve/schemas/affiliate-mint-reservation.schema.ts#AffiliateMintReservationSchema)
 CREATE TABLE "catalog"."affiliate_mint_reservations" (
   id text COLLATE "C" PRIMARY KEY,
@@ -237,6 +277,8 @@ CREATE TABLE "catalog"."brand_catalog_migrations" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE UNIQUE INDEX "brand_catalog_migrations___id_" ON "catalog"."brand_catalog_migrations" ("catalog"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
 
 CREATE FUNCTION "catalog"."brand_catalog_migrations__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
@@ -863,6 +905,8 @@ CREATE TABLE "catalog"."environment_sentinels" (
   PRIMARY KEY (id__t, id)
 );
 
+CREATE UNIQUE INDEX "environment_sentinels___id_" ON "catalog"."environment_sentinels" ("catalog"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
+
 CREATE FUNCTION "catalog"."environment_sentinels__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   RETURN NEW;
@@ -903,80 +947,6 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "favoriteoffers__presence" BEFORE INSERT OR UPDATE ON "catalog"."favoriteoffers" FOR EACH ROW EXECUTE FUNCTION "catalog"."favoriteoffers__presence"();
-
--- flash_sale_campaigns (apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts#FlashSaleCampaignRecordSchema)
-CREATE TABLE "catalog"."flash_sale_campaigns" (
-  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
-  "__v" integer,
-  "appearance_ejson" json,
-  "appearance" jsonb,
-  "appearance_state" text CHECK ("appearance_state" IN ('missing', 'null', 'empty', 'value')),
-  "createdAt" timestamptz(3),
-  "created_by" text,
-  "enabled" boolean,
-  "ends_at" timestamptz(3),
-  "items_ejson" json,
-  "items" jsonb,
-  "items_state" text CHECK ("items_state" IN ('missing', 'null', 'empty', 'value')),
-  "market" text,
-  "starts_at" timestamptz(3),
-  "subtitle" text,
-  "title" text,
-  "updatedAt" timestamptz(3),
-  "updated_by" text,
-  _null_present text[] NOT NULL DEFAULT '{}',
-  _extra_ejson json,
-  _extra_bson bytea,
-  _extra jsonb,
-  _src_ts bigint,
-  _image_source text,
-  _migrated_at timestamptz(3),
-  _row_hash bytea
-);
-
-CREATE INDEX "flash_sale_campaigns__flash_sale_market_window" ON "catalog"."flash_sale_campaigns" ("market", "enabled", "starts_at", "ends_at");
-
-CREATE FUNCTION "catalog"."flash_sale_campaigns__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
-BEGIN
-  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
-  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
-  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
-  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
-  IF NEW."ends_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ends_at'); END IF;
-  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
-  IF NEW."starts_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'starts_at'); END IF;
-  IF NEW."subtitle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'subtitle'); END IF;
-  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
-  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
-  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
-  RETURN NEW;
-END;
-$fn$;
-CREATE TRIGGER "flash_sale_campaigns__presence" BEFORE INSERT OR UPDATE ON "catalog"."flash_sale_campaigns" FOR EACH ROW EXECUTE FUNCTION "catalog"."flash_sale_campaigns__presence"();
-
--- flash_sale_market_locks (apps/api/src/flash-sale/schemas/flash-sale-market-lock.schema.ts#FlashSaleMarketLockSchema)
-CREATE TABLE "catalog"."flash_sale_market_locks" (
-  id text COLLATE "C" PRIMARY KEY,
-  "rev__t" smallint,
-  "rev" numeric,
-  "rev_neg_zero" boolean,
-  _null_present text[] NOT NULL DEFAULT '{}',
-  _extra_ejson json,
-  _extra_bson bytea,
-  _extra jsonb,
-  _src_ts bigint,
-  _image_source text,
-  _migrated_at timestamptz(3),
-  _row_hash bytea
-);
-
-CREATE FUNCTION "catalog"."flash_sale_market_locks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
-BEGIN
-  IF NEW."rev" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rev'); END IF;
-  RETURN NEW;
-END;
-$fn$;
-CREATE TRIGGER "flash_sale_market_locks__presence" BEFORE INSERT OR UPDATE ON "catalog"."flash_sale_market_locks" FOR EACH ROW EXECUTE FUNCTION "catalog"."flash_sale_market_locks__presence"();
 
 -- gogosense_activation_events (apps/api/src/gototrack/schemas/gototrack-activation-event.schema.ts#GototrackActivationEventSchema)
 CREATE TABLE "catalog"."gogosense_activation_events" (
@@ -1540,6 +1510,8 @@ CREATE TABLE "catalog"."missingorders" (
   _row_hash bytea,
   PRIMARY KEY (id__t, id)
 );
+
+CREATE UNIQUE INDEX "missingorders___id_" ON "catalog"."missingorders" ("catalog"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;
 
 CREATE FUNCTION "catalog"."missingorders__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN

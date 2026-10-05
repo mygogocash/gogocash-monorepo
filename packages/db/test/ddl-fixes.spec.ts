@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import type { ContractIndex } from "../src/contract.ts";
 import { emitContract } from "../src/ddl/emit.ts";
+import { keyFunctions } from "../src/ddl/mongo-key.ts";
 import {
   translatePartialFilter,
   UnsupportedFilterError,
@@ -101,7 +102,7 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     await apply("f_names", sql);
   });
 
-  it("keys a raw-only, mixed or numeric _id on (id__t, id) and keeps a string _id as a plain key", async () => {
+  it("keys a raw-only, mixed or numeric _id on (id__t, id) with its (type_class, canonical_value) unique, and keeps a string _id as a plain key", async () => {
     const raw = emitContract(
       rawOnly(
         "quest_conversion_score_operations",
@@ -113,9 +114,20 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       `  id__t smallint NOT NULL,\n  id text COLLATE "C" NOT NULL,\n`,
     );
     expect(raw.sql).toContain(`  PRIMARY KEY (id__t, id)\n);`);
-    expect(raw.deferred).toContain(
-      "[id-multi-type] _id: not declared; the key becomes (type_class, canonical_value) in #3026 (§4)",
+    // Mongo's _id index: Int32 5 and Double 5.0 are one _id there.
+    expect(raw.keyIndexes).toBe(
+      `CREATE UNIQUE INDEX "quest_conversion_score_operations___id_" ON "f_ids"."quest_conversion_score_operations" ("f_ids"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;\n`,
     );
+    // The key index is not plain DDL: it needs the schema's key function.
+    expect(raw.sql).not.toContain("mongo_key");
+    expect(raw.keyFunctions).toEqual(["text"]);
+    expect(raw.relations).toEqual([
+      "quest_conversion_score_operations",
+      "quest_conversion_score_operations___id_",
+    ]);
+    expect(
+      raw.deferred.some((line) => line.startsWith("[id-multi-type]")),
+    ).toBe(false);
     expect(raw.deferred).toContain(
       "[disposition-unknown] collection quest_conversion_score_operations: disposition unknown blocks the D0 exit (plan §3)",
     );
@@ -134,9 +146,10 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       { schema: "f_ids" },
     );
     expect(mixed.sql).toContain(`  PRIMARY KEY (id__t, id)\n);`);
-    expect(mixed.deferred).toContain(
-      "[id-multi-type] _id: declared objectId, string; the key becomes (type_class, canonical_value) in #3026 (§4)",
+    expect(mixed.keyIndexes).toContain(
+      `CREATE UNIQUE INDEX "mixed_ids___id_" ON "f_ids"."mixed_ids" ("f_ids"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;`,
     );
+    // Only a unique keys a multi-typed _id by class; another index waits.
     expect(mixed.deferred).toContain(
       "[id-multi-type] index x_1__id_1: the key includes _id, which has a multi-type key",
     );
@@ -148,8 +161,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       },
     );
     expect(numeric.sql).toContain(`  PRIMARY KEY (id__t, id)\n);`);
-    expect(numeric.deferred).toContain(
-      "[id-multi-type] _id: declared int; the key becomes (type_class, canonical_value) in #3026 (§4)",
+    expect(numeric.keyIndexes).toContain(
+      `CREATE UNIQUE INDEX "numeric_ids___id_" ON "f_ids"."numeric_ids" ("f_ids"."mongo_key"(id__t, id, false)) NULLS NOT DISTINCT;`,
     );
 
     const text = emitContract(
@@ -167,7 +180,15 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     );
     expect(text.sql).toContain(`  id text COLLATE "C" PRIMARY KEY,\n`);
     expect(text.sql).toContain(`(id, "beat_at");`);
-    await apply("f_ids", raw.sql, mixed.sql, numeric.sql, text.sql);
+    await apply(
+      "f_ids",
+      ...keyFunctions("f_ids", ["text"]),
+      ...[raw, mixed, numeric].flatMap((emitted) => [
+        emitted.sql,
+        emitted.keyIndexes,
+      ]),
+      text.sql,
+    );
   });
 
   it("defers $type on a Mixed path instead of reading it as IS NOT NULL", async () => {
@@ -446,8 +467,8 @@ describe("draft DDL fixes (census #3044 [2])", () => {
     await apply("f_money_scalar", sql);
   });
 
-  it("always defers a unique over a Mixed path, and a unique over a multi-typed text path", async () => {
-    const { sql, deferred } = emitContract(
+  it("keys a unique over a Mixed path or a multi-typed path on (type_class, canonical_value), and a single-typed field on its column", async () => {
+    const { sql, deferred, keyIndexes, ...emitted } = emitContract(
       contract(
         "offers",
         [
@@ -475,18 +496,28 @@ describe("draft DDL fixes (census #3044 [2])", () => {
       ),
       { schema: "f_unique_mixed" },
     );
-    expect(deferred).toContain(
-      "[unique-mixed] unique mycashback_linked_ids_1: a unique over a mixed path needs the (type_class, canonical_value) key (§4)",
+    expect(deferred.filter((line) => !line.startsWith("[key-width]"))).toEqual(
+      [],
     );
-    expect(deferred).toContain(
-      "[unique-multi-type] unique source_1_offer_id_1: a unique over a multi-typed path needs the (type_class, canonical_value) key (§4)",
+    expect(keyIndexes).toContain(
+      `CREATE UNIQUE INDEX "offers__mycashback_linked_ids_1" ON "f_unique_mixed"."offers" ("f_unique_mixed"."mongo_key"("mycashback_linked_ids_ejson", "mycashback_linked_ids_state", false)) NULLS NOT DISTINCT;`,
     );
-    expect(sql).not.toContain("mycashback_linked_ids_1");
-    // Numbers compare by value in Postgres numeric as in Mongo, so 5 = 5.0.
-    expect(sql).toContain(
-      `CREATE UNIQUE INDEX "offers__rank_1" ON "f_unique_mixed"."offers" ("rank") NULLS NOT DISTINCT;`,
+    expect(keyIndexes).toContain(
+      `CREATE UNIQUE INDEX "offers__source_1_offer_id_1" ON "f_unique_mixed"."offers" ("source", "f_unique_mixed"."mongo_key"("offer_id__t", "offer_id", false)) NULLS NOT DISTINCT;`,
     );
-    await apply("f_unique_mixed", sql);
+    // A numeric-tagged column too: its key fails closed on a value the
+    // codec keeps in the fidelity columns instead of keying it as NULL.
+    expect(keyIndexes).toContain(
+      `CREATE UNIQUE INDEX "offers__rank_1" ON "f_unique_mixed"."offers" ("f_unique_mixed"."mongo_key"("rank__t", "rank", false)) NULLS NOT DISTINCT;`,
+    );
+    expect(sql).not.toContain("mongo_key");
+    expect(emitted.keyFunctions).toEqual(["text", "numeric", "ejson"]);
+    await apply(
+      "f_unique_mixed",
+      ...keyFunctions("f_unique_mixed", emitted.keyFunctions),
+      sql,
+      keyIndexes,
+    );
   });
 
   it("lists constraints on nested paths and keeps non-money subdocument arrays as jsonb with a deferred line", async () => {

@@ -51,9 +51,15 @@ The expected Postgres definition is derived from the Mongo spec in
 `index-parity.ts`, not taken from the emitter, so an emitter regression shows
 up as a mismatch:
 
-- `_id_` is the table's primary key, on `(id)` or `(id__t, id)`.
+- `_id_` is the table's primary key, on `(id)` or `(id__t, id)`. A
+  `(id__t, id)` key also needs its `(type_class, canonical_value)` unique
+  index `<table>___id_` on `mongo_key(id__t, id, false)`, which is matched to
+  `_id_` and never counted as extra (#3026, see
+  [data-contracts.md](./data-contracts.md)).
 - A key field `f` is column `f` (`_id` is `id`; a money string is `f_text`),
-  and `-1` is `DESC`.
+  and `-1` is `DESC`. In a unique, a Mixed field is
+  `mongo_key(f_ejson, f_state, <folded>)`, and a multi-typed field (or `_id`)
+  is `mongo_key(f__t, f, <folded>)`, with `f_text` for a money string.
 - `unique` is `UNIQUE ... NULLS NOT DISTINCT`.
 - `sparse` or a partial filter means a predicate must exist. Its text is
   recorded in the row; whether it means the same as the filter is the

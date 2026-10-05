@@ -91,7 +91,8 @@ the same checks as specs:
   `rate_limit_hits` and the `quest_conversion_score_operator_*` collections)
   have no model, so their contract has no paths and an `unknown` disposition,
   which blocks the D0 exit (§3). Their draft table holds only the fidelity
-  columns (`_extra_bson` included) and a `(id__t, id)` key, as the D3 loader's
+  columns (`_extra_bson` included), a `(id__t, id)` key and the
+  `(type_class, canonical_value)` unique on it (below), as the D3 loader's
   `raw__<db>` tables do.
 - **Money under a Mixed field.** An inventory money path below a Mixed field
   (`rewardlists.data.*.reward`) is recorded as a Mixed path with its scale; the
@@ -110,9 +111,63 @@ draft follows plan §4 and §4.1, with these choices:
   12 collections already have a real `expires_at` field. The purge is never
   emitted (`[ttl]`).
 - **Uniques Mongo is not known to enforce are deferred** (`[unique-not-live]`):
-  every code-declared unique, until #3033 and D0 confirm them live. Uniques over
-  Mixed or multi-typed text paths are always deferred (`[unique-mixed]`,
-  `[unique-multi-type]`).
+  every code-declared unique, until #3033 and D0 confirm them live. A live
+  unique over a Mixed or multi-typed path is built on the
+  `(type_class, canonical_value)` key below.
+- **The `(type_class, canonical_value)` key (#3026, `src/ddl/mongo-key.ts`).**
+  Postgres compares a typed column within its own type, and Mongo compares an
+  index key by BSON class and value. So a unique over a Mixed path (the 98
+  `type: Types.ObjectId` props among them), over a multi-typed path (every
+  `Number` path, which is `double` and `int`), or over a multi-typed `_id` is
+  an expression index on `<schema>.mongo_key(...)`, never on the columns. The
+  sparse presence test and the translated partial filter stay its predicate,
+  so an I6 count works on it unchanged. No column is added: the function reads
+  the cells the D2 codec already writes, `__t` with its value, or `<f>_ejson`
+  with `<f>_state`, so the codec, the loader and the reverse mirror do not
+  change. Each key field is one text, `<class>:<canonical>`, with the census
+  evaluator's semantics (`scripts/migration/lib/uniqueness.mjs`), and
+  `test/mongo-key.pglite.spec.ts` checks that Postgres refuses and accepts
+  exactly what the census decides on one fixture set:
+  - Int32, Int64, Double and Decimal128 are one class keyed by the shortest
+    round-trip decimal as `<m>e<e>`, so `5 = 5.0 = 5n`, `-0 = 0` and
+    `NaN = NaN`. A Double in canonical EJSON is spelled exactly, so it is
+    re-read through `float8`, whose output with `extra_float_digits = 1` (pinned
+    on the function) is the shortest round-trip text.
+  - A string or symbol keys by its exact text, ASCII-lowercased under a
+    strength-2 collation, as `lower()` does under `"C"`. A Mixed key under a
+    case-insensitive collation stays `[collation]`.
+  - null, undefined and a missing field key as null; a sparse or partial
+    index leaves a missing field out first, through its predicate.
+  - Every other type keys by its class and exact value, so an ObjectId never
+    equals its hex string. An empty array is its own key.
+  - A multi-typed `_id` keeps the `(id__t, id)` primary key, which the codec,
+    the loader and the bridge write by, and gets the unique index
+    `<table>___id_` on `mongo_key(id__t, id, false)` beside it. That index adds
+    Mongo's own `_id` equality (Int32 5 = Double 5.0), which the tag in the
+    primary key keeps apart. Index parity matches `_id_` to the pair. A
+    non-unique index over a multi-typed `_id` stays `[id-multi-type]`.
+
+  What the cells cannot answer fails closed with its own SQLSTATE instead of
+  being keyed by a guess. The loader reports only the SQLSTATE, and the
+  message holds the reason code and never a value:
+
+  | SQLSTATE | Reason code          | Meaning                                                                                                                                                                                                                                |
+  | -------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `MK001`  | `mongo-key-bytes`    | The value sits in a fidelity column or the row's extras: a `__t` with a NULL value, or a Mixed `<f>_state` of `value` or `empty` with a NULL `<f>_ejson` (NUL or invalid UTF-8, a NaN payload, a Decimal128 PG would print otherwise). |
+  | `MK002`  | `mongo-key-multikey` | A non-empty array in a Mixed key: Mongo keys each element, which one btree key cannot.                                                                                                                                                 |
+  | `MK003`  | `mongo-key-presence` | Cells that disagree on presence: a value without a `__t`, or `<f>_ejson` beside a missing or null state.                                                                                                                               |
+  | `MK004`  | `mongo-key-type`     | A `__t` or EJSON shape the key does not know.                                                                                                                                                                                          |
+
+  The functions are `IMMUTABLE`, pin `search_path` to `pg_catalog` like every
+  generated function, and are created with `CREATE OR REPLACE` once per schema,
+  ahead of the tables in its draft file (and by the D3 loader right after
+  `CREATE SCHEMA`). `emitContract` returns the key indexes in `keyIndexes` and
+  the overloads they call in `keyFunctions`, apart from `sql`, so `sql` stays
+  plain DDL. The roles that write a keyed table need `EXECUTE` on the
+  functions: PUBLIC holds it by default, so D1 final must grant it explicitly
+  if it revokes PUBLIC EXECUTE (#3024). Each class key adds a `[key-width]`
+  line, because the key is text whatever the column holds.
+
 - **Money stored as a string** keeps the original in `<f>_text` with a derived
   `numeric` (`numeric(78,0)` for on-chain base units) beside it, as plan §4
   maps decimal and atomic strings (`[money-text]`).
@@ -149,8 +204,75 @@ draft follows plan §4 and §4.1, with these choices:
   collations are deferred (`[collation]`).
 - **Domains** come from the approved program's waves (W1 `app_config` to W7
   `money_core`; `money_core` rather than `money` to avoid the Postgres `money`
-  type). Every mapping listed in `domains.json` `_guesses` is a draft for
-  review in #3026.
+  type). The mappings and their code evidence are in
+  [Domain mappings](#domain-mappings-3026) below.
+
+## Domain mappings (#3026)
+
+`domains.json` decides each table's schema, and so the wave it flips in. The
+34 mappings the draft marked as guesses (`_guesses`) were checked against the
+code, the approved program's wave table and §5 rules, and
+[tx-sites.md](./tx-sites.md). Three rules decide a mapping, in this order:
+
+1. A transaction cluster never splits: the tables one Mongo transaction
+   writes flip in one wave, unless tx-sites.md records how the coupling is
+   broken (the audit outbox per store for `admin_activity_events`, the field
+   groups of `users`).
+2. One writer per table or field group: a table flips when the module that
+   writes it at run time flips. A one-off seed or a read does not decide it.
+3. Between schemas that flip together, the approved program's wave table
+   decides, and it wins over a label in tx-sites.md. `rewards` (W6, in
+   shadow) flips with `money_core`: the W7 row flips "plus W6".
+
+`_guesses` is now empty. A mapping that has not been reviewed yet goes there.
+
+**Changed.** Five tables move schema, and three `users` fields join the
+`money_core` group:
+
+| Mapping               | Was → now               | Tables                                            | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ----------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin/credit-scores` | `money_core` → identity | `creditscoreaudits`, `creditscoreconfigs`         | Their only writer, `CreditScoresService` (admin and the customer rating module), also writes `users.credit_score` and `credit_tier`, which are identity-group fields. No money flow reads the score; withdraw only shows it in the admin user summary.                                                                                                                                                                                                                                                                        |
+| `admin/scope`         | identity → `app_config` | `admin_regions`                                   | The only run-time writer is `CountriesService.create` (W1 countries), which adds a new ISO2 to the SEA region. `AdminScopeService` only seeds the default region with `$setOnInsert` and reads regions for the admin geo scope. Rule 2 flips it with countries in W1. The W4 row's `admin_*` would flip it at another time, so rule 3 does not apply.                                                                                                                                                                         |
+| `flash-sale`          | catalog → `app_config`  | `flash_sale_campaigns`, `flash_sale_market_locks` | tx-sites site 45 is market-config / W1, like the floating widget (site 46). The admin pages sit under banner management. Its coupon and offer checks run before the transaction and outside it (tx-sites couplings), so no cluster crosses to W5.                                                                                                                                                                                                                                                                             |
+| `splits.users`        | + 3 fields              | `users`                                           | `quest_task_award_lock_seq` is the quest award lock on the users money-lock row (site 12, W7). `referred_by` decides who earns the referral bonus; the referral claim settle and the attribution repair (site 49) write it, as well as registration. `referral_window_days` is stamped at registration from `referralprogrammes` (`money_core`) and read only inside the quest award transaction (site 12), where it decides the referral award: an identity-to-money field like `verified_phone_e164` (approved program §5). |
+
+**Confirmed unchanged:**
+
+| Mapping                                                                                                                                                         | Schema (wave)     | Evidence                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin/activity` (`admin_activity_events`)                                                                                                                      | identity (W4)     | The admin audit log; the W4 row lists `admin_*`. It is appended inside transactions of several waves, so tx-sites recommends an audit outbox per store relayed to this one table; that does not change its schema.                                                                                   |
+| `admin/notifications` (`admin_notification_reads`)                                                                                                              | identity (W4)     | Per-admin read markers, written only by `AdminNotificationService`.                                                                                                                                                                                                                                  |
+| `admin/subscriptions` (`subscriptionplans`, `subscriptions`)                                                                                                    | identity (W4)     | Only the admin `SubscriptionsService` reads or writes them; W4 carries customer billing and memberships.                                                                                                                                                                                             |
+| `admin/brand-grouping` (`brand_groupings`)                                                                                                                      | catalog (W5)      | Written by `BrandGroupingService` and read by `BrandService` (W5 brand).                                                                                                                                                                                                                             |
+| `admin/shop-links` (`shop_links`)                                                                                                                               | catalog (W5)      | tx-sites site 52 (the Xtra import) is catalog / W5.                                                                                                                                                                                                                                                  |
+| `coupons`, `coupon_activities`                                                                                                                                  | catalog (W5)      | The offer module's merchant coupons (W5, "the offer remainder"). The W7 row's coupons are the withdraw-fee coupons, already in `money_core` (`withdraw_fee_coupons`).                                                                                                                                |
+| `environment_sentinels`                                                                                                                                         | catalog (W5)      | Raw-only; read and written by the Involve affiliate-mint reconciliation and its repair script.                                                                                                                                                                                                       |
+| `missionorders`, `missingorders`                                                                                                                                | catalog (W5)      | Missing-order claims, submitted through the offer module and traced against `offers`, `deeplinks` and `tracking_taps`. `missingorders` is the legacy shape the missing-orders migration folds into `missionorders`.                                                                                  |
+| `tracking-tap` (`tracking_taps`)                                                                                                                                | catalog (W5)      | Affiliate click taps written by the tracking-tap module and read by the missing-order partner tracer.                                                                                                                                                                                                |
+| `all_brand_banners`, `specific_page_banners`                                                                                                                    | `app_config` (W1) | Written by `AdminBannerService` (admin config ops); the W1 row lists `banners`.                                                                                                                                                                                                                      |
+| `landingrailconfigs`                                                                                                                                            | `app_config` (W1) | Written by `AdminMerchandisingService`, which also writes `topbrandconfigs` (W1).                                                                                                                                                                                                                    |
+| `floating-widget` (`floating_widget_sets`)                                                                                                                      | `app_config` (W1) | tx-sites site 46 is market-config / W1.                                                                                                                                                                                                                                                              |
+| `channel-usage` (`channel_usage_snapshots`)                                                                                                                     | engagement (W3)   | LINE OA usage snapshots written by the channel-usage cron; W3 carries notifications.                                                                                                                                                                                                                 |
+| `spend` (`spend_bank_connections`, `spend_categories`, `spend_import_jobs`, `spend_txs`, `spend_wallets`)                                                       | spend (W3)        | The W3 row lists spend and `spend_*`.                                                                                                                                                                                                                                                                |
+| `daily-checkin` (`daily_checkins`)                                                                                                                              | `rewards` (W6)    | tx-sites site 7: the claim writes `daily_checkins`, `points` (`rewards`) and, on Day 7, `withdraw_fee_coupons` (`money_core`) in one transaction. `rewards` flips with W7, so the cluster stays whole, and `daily_checkins` sits with `points` and `rewarded_ad_permits` as the couplings note asks. |
+| `commerce_carts`, `commerce_inventory_reservations`, `commerce_orders`, `commerce_payment_attempts`                                                             | `money_core` (W7) | The W7 row lists commerce/Stripe.                                                                                                                                                                                                                                                                    |
+| `referralclaims`, `referralcodeentries`, `referralfunneldays`, `referrallinkopens`, `referralpayouts`, `referralprogrammes`, `referralshares`, `referralvisits` | `money_core` (W7) | The W7 row lists referrals: `referralpayouts` is the payout ledger, `referralprogrammes` the payout terms (site 48), and the claim settle writes `users.referred_by`. tx-sites labels sites 48 and 49 "referral / W6"; W6 flips with W7, and rule 3 applies.                                         |
+| `splits.users`, the 11 listed before                                                                                                                            | `money_core` (W7) | `address`, `email_mcb` and `verified_phone_e164` are named by approved program §5. The `mycashback_*` fields are written by the claim verify and money operations (sites 2 and 50), `wallet_frozen*` by the wallet freeze, and `withdraw_lock_seq` is the per-user money lock (site 15).             |
+
+**Effect on the role diffs.** None for either gate:
+
+- G3 (`roles/roles.sql`, `npm run roles:diff`): the manifest grants USAGE on
+  the eight `domains.json` schemas, and that set is unchanged. Table and
+  column grants wait for D1 final. `test/roles-manifest.spec.ts` (the schema
+  set equals `domains.json`) and `test/role-diff.spec.ts` pass.
+- G6 (the Mongo roles, `docs/migration/g6-plan.lock.json`, #3015): the plan
+  is built from the code contracts' collection names and the ops-run
+  manifests. `domains.json` is not an input, and no contract changed.
+
+When the users split reaches the bridge (the per-group metadata still open in
+#3026), the three added fields belong to the `money_core` group, so they stay
+Mongo-owned until W7 with the rest of that group, and the bridge's per-group
+column grants (`apps/sync-bridge/src/flip/grants.ts`) follow that ownership.
 
 ## Write rules, money tables and the §4.1 deferral list (#3026)
 

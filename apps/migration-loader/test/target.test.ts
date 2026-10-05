@@ -45,9 +45,16 @@ test("there are 186 committed contracts and no required extension", () => {
 test("scope 'all' applies before and after the load on PGlite for every contract", async () => {
   // D1 carries the codec columns itself (#3026): preLoad only creates.
   assert.deepEqual(
-    allPlan.preLoad.filter((statement) => !/^CREATE (SCHEMA IF NOT EXISTS|TABLE) /.test(statement)),
+    allPlan.preLoad.filter(
+      (statement) => !/^CREATE (SCHEMA IF NOT EXISTS|TABLE|OR REPLACE FUNCTION) /.test(statement),
+    ),
     [],
   );
+  // Each schema's three key functions once, right after its CREATE SCHEMA.
+  const schemas = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE SCHEMA "));
+  const functions = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE OR REPLACE FUNCTION "));
+  assert.equal(functions.length, 3 * (schemas.length - 1), "every schema but sync");
+  assert.equal(new Set(functions).size, functions.length);
   const db = new PGlite();
   const port = await pglitePort({ db });
   try {
@@ -71,9 +78,21 @@ test("scope 'all' applies before and after the load on PGlite for every contract
 
 test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED code", () => {
   const counts = deferralCounts();
-  const uniques = allPlan.postLoad.filter((step) => step.kind === "unique");
+  const all = allPlan.postLoad.filter((step) => step.kind === "unique");
+  // The 13 raw-only contracts' multi-typed _id gets its class-key unique.
+  const idKeys = all.filter((step) => step.name.endsWith("___id_"));
+  assert.equal(idKeys.length, 13);
+  for (const step of idKeys) assert.match(step.sql!, /\."mongo_key"\(id__t, id, false\)\) NULLS NOT DISTINCT;$/);
+  const uniques = all.filter((step) => !idKeys.includes(step));
   assert.equal(uniques.length, counts.get("unique-not-live"));
   assert.equal(uniques.length, 181);
+  // A unique over a Mixed or multi-typed path is built on the class key now;
+  // what is still SKIPPED is a filter the translator refuses.
+  assert.deepEqual(
+    uniques.filter((step) => step.skip !== null).map((step) => step.skip).sort(),
+    ["partial-filter", "type-on-mixed", "type-on-mixed"],
+  );
+  assert.ok(uniques.some((step) => step.sql?.includes('."mongo_key"(') === true));
   for (const step of uniques) {
     assert.ok((step.sql === null) !== (step.skip === null), `${step.name}: sql xor skip`);
     if (step.sql !== null) assert.match(step.sql, /^CREATE UNIQUE INDEX "[^"]+" ON "[^"]+"\."[^"]+" .* NULLS NOT DISTINCT/);

@@ -4,7 +4,10 @@
 // disagree on a table, a column or an index.
 //
 // Before the load (preLoad):
-//   - CREATE SCHEMA for every planned schema;
+//   - CREATE SCHEMA for every planned schema, each followed by the
+//     (type_class, canonical_value) key functions (packages/db mongo-key.ts):
+//     a unique over a Mixed or multi-typed path, built after the load, keys
+//     on them;
 //   - each contract's CREATE TABLE statements (parent and child tables) from
 //     emitContract().sql, with the primary key inline. Building the key after
 //     the load would be faster, but D1 declares it inline and COPY then
@@ -17,11 +20,14 @@
 //     covers in the expected database, keyed (id__t, id) like rawOnlyModel.
 // After the load (postLoad), in this order:
 //   - 'index': emitContract's CREATE INDEX statements;
-//   - 'unique': every [unique-not-live] index of the deferral list, built as
-//     if live: the contract is emitted again with that one index's source set
-//     to 'live' and the CREATE UNIQUE INDEX it then produces is the step. An
-//     index the emitter still defers (a unique over a mixed or multi-typed
-//     path, say) is SKIPPED with that reason code;
+//   - 'unique': emitContract's CREATE UNIQUE INDEX statements and its
+//     keyIndexes (the class-key unique on a multi-typed _id among them,
+//     raw-only tables included), then every [unique-not-live] index of the
+//     deferral list, built as if live: the contract is emitted again with
+//     that one index's source set to 'live' and the CREATE UNIQUE INDEX it
+//     then produces is the step. An index the emitter still defers (a
+//     partial filter it cannot translate, say) is SKIPPED with that reason
+//     code;
 //   - 'trigger': each contract's presence triggers;
 //   - 'write-rules': the append-only triggers, which need both
 //     terms_decisions and pdpa-consent.
@@ -49,6 +55,7 @@ import { deferralDocument, type DeferralSource } from "../../../packages/db/src/
 import { resolveDomain, type Domains } from "../../../packages/db/src/ddl/domains.ts";
 import { emitContract, type EmitResult } from "../../../packages/db/src/ddl/emit.ts";
 import { pgName } from "../../../packages/db/src/ddl/identifiers.ts";
+import { keyFunctions } from "../../../packages/db/src/ddl/mongo-key.ts";
 import { anomaliesRegister, LINK_OWNER, linkOwnerTable } from "../../../packages/db/src/ddl/money.ts";
 import { writeRules, type RuleTarget } from "../../../packages/db/src/ddl/triggers.ts";
 import { quoteIdent, type QualifiedTable } from "./ports/types.ts";
@@ -173,6 +180,24 @@ function statementsOf(emitted: EmitResult): string[] {
   return sql === "" ? [] : sql.split(/\n\n(?=CREATE )/).map((statement) => statement.trim());
 }
 
+/** emitContract().keyIndexes as single statements: each a CREATE UNIQUE INDEX. */
+function keyStatementsOf(emitted: EmitResult): string[] {
+  const sql = emitted.keyIndexes.trim();
+  return sql === "" ? [] : sql.split(/\n\n(?=CREATE )/).map((statement) => statement.trim());
+}
+
+/** A schema's CREATE SCHEMA and its key functions, which preLoad creates once. */
+function schemaStatements(schema: string): string[] {
+  return [`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema)};`, ...keyFunctions(schema)];
+}
+
+/** The unique step of one key index statement, or null when it is not a CREATE UNIQUE INDEX. */
+function keyStep(statement: string): PostLoadStep | null {
+  const index = indexStatementOf(statement);
+  if (index === null || !index.unique) return null;
+  return { kind: "unique", name: index.name, table: `${index.schema}.${index.table}`, sql: statement, skip: null };
+}
+
 /** A contract for a namespace no code contract covers: no paths, so (id__t, id) plus metadata. */
 function rawOnlyContract(db: string, collection: string): Contract {
   return {
@@ -219,8 +244,8 @@ function uniqueStep(
     indexes: contract.indexes.map((index) => (index.name === name ? { ...index, source: "live" } : index)),
   };
   const emitted = emitContract(live, { schema });
-  const before = new Set(statementsOf(original));
-  const fresh = statementsOf(emitted).filter(
+  const before = new Set([...statementsOf(original), ...keyStatementsOf(original)]);
+  const fresh = [...statementsOf(emitted), ...keyStatementsOf(emitted)].filter(
     (statement) => !before.has(statement) && statement.startsWith("CREATE UNIQUE INDEX "),
   );
   const table = `${schema}.${parent}`;
@@ -356,6 +381,11 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
       };
       (step.kind === "index" ? indexSteps : uniqueSteps).push(step);
     }
+    for (const statement of keyStatementsOf(emitted)) {
+      const step = keyStep(statement);
+      if (step === null) throw new TargetPlanError("unexpected-statement", contract.namespace.collection);
+      uniqueSteps.push(step);
+    }
     for (const name of emitted.uniqueNotLive) {
       uniqueSteps.push(uniqueStep(contract, schema, parent, emitted, name));
     }
@@ -388,6 +418,7 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
   claim(ANOMALIES, "anomalies");
 
   const raw: string[] = [];
+  const rawUniqueSteps: PostLoadStep[] = [];
   const rawSchemas = new Set<string>();
   for (const [ns, { db, collection }] of [...rawNamespaces].sort(([a], [b]) => compareText(a, b))) {
     const schema = pgName(`${RAW_ONLY_SCHEMA_PREFIX}${db}`);
@@ -399,11 +430,15 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     const model = rawOnlyModel({ db, collection });
     claim({ schema, table }, "parent");
     rawSchemas.add(schema);
+    // The table, and the class-key unique on its multi-typed _id.
     const statements = statementsOf(emitted);
-    if (statements.length !== 1 || !statements[0]!.startsWith("CREATE TABLE ")) {
+    const keys = keyStatementsOf(emitted);
+    const unique = keys.length === 1 ? keyStep(keys[0]!) : null;
+    if (statements.length !== 1 || !statements[0]!.startsWith("CREATE TABLE ") || unique === null) {
       throw new TargetPlanError("unexpected-statement", ns);
     }
     raw.push(statements[0]!);
+    rawUniqueSteps.push(unique);
     targets.set(ns, { ns, kind: "raw-only", schema, table, model, contract: null });
   }
 
@@ -445,18 +480,18 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
   }
 
   const preLoad = [
-    ...[...schemas].sort(compareText).map((schema) => `CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema)};`),
+    ...[...schemas].sort(compareText).flatMap(schemaStatements),
     ...creates,
     linkOwnerSql,
     anomaliesRegister(),
-    ...[...rawSchemas].sort(compareText).map((schema) => `CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schema)};`),
+    ...[...rawSchemas].sort(compareText).flatMap(schemaStatements),
     ...raw,
   ];
 
   return {
     extensions: REQUIRED_EXTENSIONS,
     preLoad,
-    postLoad: [...indexSteps, ...uniqueSteps, ...triggerSteps, writeRuleStep],
+    postLoad: [...indexSteps, ...uniqueSteps, ...rawUniqueSteps, ...triggerSteps, writeRuleStep],
     deferredToFlip,
     linkOwner,
     anomalies: ANOMALIES,

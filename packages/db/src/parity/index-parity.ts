@@ -296,6 +296,12 @@ interface ExpectedKey {
   readonly column: string;
   readonly lower: boolean;
   readonly desc: boolean;
+  /**
+   * For a unique over a Mixed or multi-typed path (plan §4), the
+   * (type_class, canonical_value) key: `mongo_key(<a>, <b>, <folded>)` over
+   * the field's two cells, unquoted; null for a key on the column itself.
+   */
+  readonly key: string | null;
 }
 
 interface Expected {
@@ -313,6 +319,21 @@ const NUMERIC: ReadonlySet<BsonTypeName> = new Set([
   "long",
   "decimal",
 ]);
+/** The types a typed column holds (plan §4); any other type is Mixed storage. */
+const SCALAR: ReadonlySet<BsonTypeName> = new Set([
+  ...NUMERIC,
+  "string",
+  "objectId",
+  "bool",
+  "date",
+  "binData",
+  "timestamp",
+  "regex",
+  "symbol",
+  "javascript",
+]);
+const keyOf = (a: string, b: string, folded: boolean) =>
+  `mongo_key(${a}, ${b}, ${folded})`;
 
 function valueTypes(path: ContractPath | undefined): BsonTypeName[] {
   if (path === undefined) return [];
@@ -354,8 +375,15 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
       throw new Underivable(`a ${direction} key`);
     }
     if (field.includes(".")) throw new Underivable("a nested key");
+    const desc = direction === -1;
     if (field === "_id") {
-      return { field, column: "id", lower: false, desc: direction === -1 };
+      const types = valueTypes(top.get("_id"));
+      const plain =
+        types.length === 1 &&
+        (types[0] === "objectId" || types[0] === "string");
+      // A multi-typed _id is (id__t, id); a unique keys it by class.
+      const key = !plain && index.unique ? keyOf("id__t", "id", fold) : null;
+      return { field, column: "id", lower: false, desc, key };
     }
     const path = top.get(field);
     if (path === undefined) {
@@ -366,11 +394,27 @@ function expectedFor(index: BaselineIndex, contract: Contract): Expected {
       path.money !== null &&
       types.includes("string") &&
       types.every((type) => type === "string" || NUMERIC.has(type));
+    const column = pgName(moneyText ? `${field}_text` : field);
+    const mixed =
+      types.length === 0 ||
+      types.some((type) => !SCALAR.has(type)) ||
+      path.fidelity !== "none" ||
+      contract.paths.some(
+        (other) => other.segments.length > 1 && other.segments[0] === field,
+      );
+    const tagged = types.length > 1 || path.type_tag;
+    let key: string | null = null;
+    if (index.unique && mixed) {
+      key = keyOf(pgName(`${field}_ejson`), pgName(`${field}_state`), fold);
+    } else if (index.unique && tagged) {
+      key = keyOf(pgName(`${field}__t`), column, fold);
+    }
     return {
       field,
-      column: pgName(moneyText ? `${field}_text` : field),
+      column,
       lower: fold && types.length === 1 && types[0] === "string",
-      desc: direction === -1,
+      desc,
+      key,
     };
   });
 
@@ -400,10 +444,20 @@ function unquote(identifier: string): string {
     : identifier;
 }
 
+/** A call of a mongo_key overload, schema-qualified or not, as pg_get_indexdef prints it. */
+const MONGO_KEY_CALL =
+  /^(?:(?:"(?:[^"]|"")+"|[^".(),]+)\.)?mongo_key\(((?:"(?:[^"]|"")+"|[^",()]+)(?:, (?:"(?:[^"]|"")+"|[^",()]+))*)\)$/;
+const ARGUMENT = /"(?:[^"]|"")+"|[^",()]+/g;
+
 function describeFound(key: CatalogIndexKey): string {
   if (key.column !== null) return `column ${key.column}`;
   const lower = /^lower\((.+)\)$/.exec(key.definition);
   if (lower !== null) return `lower(${unquote(lower[1]!)})`;
+  const call = MONGO_KEY_CALL.exec(key.definition);
+  if (call !== null) {
+    const args = call[1]!.match(ARGUMENT)!.map((arg) => unquote(arg.trim()));
+    return `mongo_key(${args.join(", ")})`;
+  }
   return `expression ${key.definition}`;
 }
 
@@ -421,7 +475,8 @@ function differencesOf(expected: Expected, found: CatalogIndex): string[] {
     const actual = found.keys[position];
     if (actual === undefined) return;
     const label = `key ${position + 1}`;
-    const want = key.lower ? `lower(${key.column})` : `column ${key.column}`;
+    const want =
+      key.key ?? (key.lower ? `lower(${key.column})` : `column ${key.column}`);
     const have = describeFound(actual);
     if (want !== have) out.push(`${label}: expected ${want}, found ${have}`);
     if (expected.method === "gin") {
@@ -453,17 +508,54 @@ function differencesOf(expected: Expected, found: CatalogIndex): string[] {
   return out;
 }
 
-/** The primary key stands for `_id_`: its last key column is id. */
-function primaryDifferences(found: CatalogIndex): string[] {
+const isTaggedPrimary = (found: CatalogIndex) =>
+  found.keys.length === 2 &&
+  found.keys[0]!.column === "id__t" &&
+  found.keys[1]!.column === "id";
+
+/** Mongo's _id index on a multi-typed _id, beside the (id__t, id) primary key. */
+const ID_KEY_INDEX: Expected = {
+  method: "btree",
+  keys: [
+    {
+      field: "_id",
+      column: "id",
+      lower: false,
+      desc: false,
+      key: keyOf("id__t", "id", false),
+    },
+  ],
+  unique: true,
+  nullsNotDistinct: true,
+  predicate: null,
+};
+
+/**
+ * The primary key stands for `_id_`: its last key column is id. A
+ * (id__t, id) key keeps Int32 5 and Double 5.0 apart, so Mongo's _id equality
+ * needs its (type_class, canonical_value) unique index `<table>___id_` too.
+ */
+function primaryDifferences(
+  found: CatalogIndex,
+  idKey: CatalogIndex | null,
+  idKeyName: string,
+): string[] {
   const columns = found.keys.map((key) => key.column);
-  const ok =
-    (columns.length === 1 && columns[0] === "id") ||
-    (columns.length === 2 && columns[0] === "id__t" && columns[1] === "id");
-  return ok
-    ? []
-    : [
-        `primary key: expected (id) or (id__t, id), found (${columns.join(", ")})`,
-      ];
+  const plain = columns.length === 1 && columns[0] === "id";
+  if (!plain && !isTaggedPrimary(found)) {
+    return [
+      `primary key: expected (id) or (id__t, id), found (${columns.join(", ")})`,
+    ];
+  }
+  if (plain) return [];
+  if (idKey === null) {
+    return [
+      `primary key (id__t, id): expected the (type_class, canonical_value) unique index ${idKeyName}, found none`,
+    ];
+  }
+  return differencesOf(ID_KEY_INDEX, idKey).map(
+    (difference) => `${idKeyName} ${difference}`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -547,6 +639,8 @@ export function compareIndexParity(
     readonly scope: Scope | undefined;
     readonly expected: Expected | string;
     found: CatalogIndex | null;
+    /** For `_id_` on a (id__t, id) primary key, its class-key unique index. */
+    idKey: CatalogIndex | null;
   }
   const claimed = new Set<CatalogIndex>();
   const pending: Pending[] = [...baseline]
@@ -563,7 +657,7 @@ export function compareIndexParity(
           expected = `cannot derive the Postgres definition: ${error.message}`;
         }
       }
-      return { entry, scope, expected, found: null };
+      return { entry, scope, expected, found: null, idKey: null };
     });
 
   // By name first: the primary key for _id_, else <table>__<index>.
@@ -580,6 +674,19 @@ export function compareIndexParity(
     if (found !== undefined && !claimed.has(found)) {
       item.found = found;
       claimed.add(found);
+    }
+    if (
+      entry.name === "_id_" &&
+      found !== undefined &&
+      isTaggedPrimary(found)
+    ) {
+      const idKey = candidates.find(
+        (index) => !index.primary && index.name === wanted,
+      );
+      if (idKey !== undefined && !claimed.has(idKey)) {
+        item.idKey = idKey;
+        claimed.add(idKey);
+      }
     }
   }
   // Then by definition, for an index that exists under another name.
@@ -598,13 +705,18 @@ export function compareIndexParity(
     }
   }
 
-  const rows: ParityRow[] = pending.map(({ entry, scope, expected, found }) => {
+  const rows: ParityRow[] = pending.map((item) => {
+    const { entry, scope, expected, found } = item;
     let parityClass: ParityClass = "missing";
     let differences: string[] = [];
     if (found !== null) {
       differences =
         entry.name === "_id_"
-          ? primaryDifferences(found)
+          ? primaryDifferences(
+              found,
+              item.idKey,
+              `${found.schema}.${pgName(`${scope!.table}___id_`)}`,
+            )
           : typeof expected === "string"
             ? [expected]
             : differencesOf(expected, found);
