@@ -12,8 +12,9 @@
  * which writes entries/<name>.md.sig next to the entry.
  *
  * WHAT IT CHECKS.
- *   - Only README.md, TEMPLATE.md, allowed_signers and entries/*.md (+ .sig)
- *     live under the ledger.
+ *   - Only README.md, TEMPLATE.md, allowed_signers, templates/*.md (gate
+ *     templates) and entries/*.md (+ .sig) live under the ledger. Templates
+ *     carry no personal data or connection details either.
  *   - allowed_signers holds at most one key, restricted to the ledger
  *     namespace, and README.md names that key's fingerprint
  *     ("Fingerprint: SHA256:..."), or "Fingerprint: PENDING-FOUNDER" when
@@ -21,6 +22,13 @@
  *   - Every entry has the required front-matter fields, each on one line
  *     only, a lowercase kebab-case step_id, no personal data or connection
  *     details, and a signature that verifies against that key.
+ *   - A G7 entry (step id g7-*, #3035) also records the Railway hard limit
+ *     before and after the raise, the projection it was sized from, the alert
+ *     thresholds, the database extras alert and the Depot runner region, each
+ *     in its shape, with pending-g3 in both database alert fields or in
+ *     neither, and a result of exactly PASS, FAIL or ABORTED. Unless the
+ *     result is FAIL or ABORTED, it must show a hard limit of at least twice
+ *     the projection and alerts at 75% and 90% (plan §2.1 G7, Amendment A1).
  *
  * Output names a path and a rule, never a value. Exit 0 clean, 1 a violation,
  * 2 could not verify (ssh-keygen missing while entries need it), so the check
@@ -68,9 +76,6 @@ const REQUIRED_FIELDS = [
   "run_id",
   "result",
 ];
-// Fields a duplicate rule may name. Any other repeated key is reported
-// without its name, since a key the ledger does not define may hold anything.
-const NAMED_FIELDS = new Set([...REQUIRED_FIELDS, "applied_at"]);
 
 // Raw evidence belongs in the private evidence bucket, never in git.
 const VALUE_RULES = [
@@ -86,6 +91,97 @@ const VALUE_RULES = [
   ["internal hostname", /\.(?:railway\.internal|up\.railway\.app)\b/i],
 ];
 
+// #3035: plan §2.1 G7, read through Amendment A1 (PlanetScale replaces the
+// Neon usage alert with an alert on storage, backup and egress extras, set on
+// whichever console bills the database). Each field's accepted shape.
+//
+// A G7 id is recognised in any case, quoted, or with `_` as its separator, so
+// a misspelt one still gets the G7 rules as well as "invalid step_id".
+const G7_STEP = /^["']?g7(?:[-_]|["']?$)/i;
+const RESULTS = ["PASS", "FAIL", "ABORTED"];
+const WHOLE_USD = /^(?:0|[1-9]\d{0,8})$/;
+const REGION_LIST =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*(?:,\s*[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+const G7_FIELDS = {
+  spend_limit_before_usd: (value) => value === "none" || WHOLE_USD.test(value),
+  spend_limit_usd: (value) => value === "none" || WHOLE_USD.test(value),
+  projected_monthly_usd: (value) => WHOLE_USD.test(value) && value !== "0",
+  alert_thresholds_pct: (value) => percentList(value) !== null,
+  database_alert_usd: (value) =>
+    value === "pending-g3" || WHOLE_USD.test(value),
+  database_alert_on: (value) =>
+    ["planetscale", "cloudflare", "pending-g3"].includes(value),
+  runner_region: (value) => REGION_LIST.test(value),
+};
+
+// Fields a duplicate rule may name. Any other repeated key is reported
+// without its name, since a key the ledger does not define may hold anything.
+const NAMED_FIELDS = new Set([
+  ...REQUIRED_FIELDS,
+  "applied_at",
+  ...Object.keys(G7_FIELDS),
+]);
+
+/** `[75, 90]` as numbers, or null unless it is a list of 1-100 integers. */
+function percentList(value) {
+  const match = /^\[\s*(\d{1,3}(?:\s*,\s*\d{1,3})*)\s*\]$/.exec(value);
+  if (match === null) return null;
+  const list = match[1].split(",").map((item) => Number(item.trim()));
+  return list.every((pct) => pct >= 1 && pct <= 100) ? list : null;
+}
+
+/**
+ * G7 rules an entry breaks, by name only, read from its front-matter pairs.
+ * validateEntry refuses a repeated key ("duplicate <key>"), so each field is
+ * read once: its first line with a value, trimmed of all whitespace (a stray
+ * carriage return included) but not of quotes, so `"PASS"` is not PASS.
+ */
+function g7Violations(pairs) {
+  const fields = new Map();
+  for (const [key, raw] of pairs) {
+    const value = raw.trim();
+    if (value !== "" && !fields.has(key)) fields.set(key, value);
+  }
+  const violations = [];
+  for (const [field, valid] of Object.entries(G7_FIELDS)) {
+    if (!fields.has(field)) violations.push(`missing ${field}`);
+    else if (!valid(fields.get(field))) {
+      violations.push(`g7 ${field}: wrong shape`);
+    }
+  }
+  // The PASS rules compare the limit, projection and alert values, so they
+  // need every G7 field present and in its shape.
+  const fieldsOk = violations.length === 0;
+  // pending-g3 means no database alert exists yet, which is true of both
+  // fields or of neither.
+  const databaseAlert = ["database_alert_usd", "database_alert_on"]
+    .filter((field) => fields.has(field))
+    .map((field) => fields.get(field) === "pending-g3");
+  if (databaseAlert.includes(true) && databaseAlert.includes(false)) {
+    violations.push("g7 database alert: inconsistent");
+  }
+  const result = fields.get("result");
+  if (result !== undefined && !RESULTS.includes(result)) {
+    violations.push("g7 result: wrong shape");
+  }
+  // A FAIL or ABORTED entry truthfully records what fell short; only a PASS
+  // claims the headroom and the alerts. The PASS rules are skipped only when
+  // the result is exactly FAIL or ABORTED, so a misspelt PASS or a missing
+  // result cannot hide a pass.
+  const claimsNoPass = result === "FAIL" || result === "ABORTED";
+  if (!fieldsOk || claimsNoPass) return violations;
+  const limit = fields.get("spend_limit_usd");
+  const projected = fields.get("projected_monthly_usd");
+  if (limit === "none") violations.push("g7 PASS: no hard limit");
+  else if (Number(limit) < 2 * Number(projected)) {
+    violations.push("g7 PASS: hard limit below 2x projected spend");
+  }
+  const alerts = percentList(fields.get("alert_thresholds_pct"));
+  if (!alerts.includes(75)) violations.push("g7 PASS: no 75% alert");
+  if (!alerts.includes(90)) violations.push("g7 PASS: no 90% alert");
+  return violations;
+}
+
 const FIXED_FILES = new Set([
   "README.md",
   "TEMPLATE.md",
@@ -94,6 +190,14 @@ const FIXED_FILES = new Set([
 ]);
 const ENTRY = /^entries\/[^/]+\.md$/;
 const SIGNATURE = /^entries\/[^/]+\.md\.sig$/;
+const GATE_TEMPLATE = /^templates\/[^/]+\.md$/;
+
+/** Value rules a ledger text breaks, by name only. */
+function valueViolations(text) {
+  return VALUE_RULES.filter(([, pattern]) => pattern.test(text)).map(
+    ([rule]) => rule,
+  );
+}
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---\n/;
 // The `s` flag lets a value hold a stray carriage return, so such a line
@@ -178,10 +282,17 @@ export function validateEntry(text) {
         : "duplicate front-matter field";
       if (!violations.includes(rule)) violations.push(rule);
     }
+    // #3035: a G7 id on any step_id line, in any spelling, brings the G7
+    // rules, so neither a second line nor a misspelling sheds them.
+    if (
+      pairs.some(
+        ([key, value]) => key === "step_id" && G7_STEP.test(value.trim()),
+      )
+    ) {
+      violations.push(...g7Violations(pairs));
+    }
   }
-  for (const [rule, pattern] of VALUE_RULES) {
-    if (pattern.test(text)) violations.push(rule);
-  }
+  violations.push(...valueViolations(text));
   return violations;
 }
 
@@ -240,7 +351,14 @@ export function verifyLedgerTree({ root, sshKeygen = "ssh-keygen" }) {
 
   const files = listFiles(root);
   for (const file of files) {
-    if (!FIXED_FILES.has(file) && !ENTRY.test(file) && !SIGNATURE.test(file)) {
+    if (file === "TEMPLATE.md" || GATE_TEMPLATE.test(file)) {
+      const text = readFileSync(join(root, file), "utf8");
+      for (const rule of valueViolations(text)) report(file, rule);
+    } else if (
+      !FIXED_FILES.has(file) &&
+      !ENTRY.test(file) &&
+      !SIGNATURE.test(file)
+    ) {
       report(file, "unexpected file");
     }
   }
