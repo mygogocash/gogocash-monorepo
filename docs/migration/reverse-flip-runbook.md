@@ -10,8 +10,9 @@ rollback section. Nothing here has been run against preview or production.
 
 ## Status
 
-- **Library only.** `runFlip` (`apps/sync-bridge/src/flip/flip.ts`) is
-  merged with this runbook. No command runs it yet: the CLI entry
+- **Library only.** `runFlip` (`apps/sync-bridge/src/flip/flip.ts`) and
+  `runRollback` (`apps/sync-bridge/src/flip/rollback.ts`) are merged with
+  this runbook. No command runs them yet: the CLI entry
   (`apps/sync-bridge/bin/flip.ts`, beside `export-evidence`, so it stays off
   `src/main.ts`) is a follow-up of the reverse-wiring lane, which owns
   `src/main.ts`, `src/config.ts` and `bin/` this wave. That entry reads the
@@ -40,7 +41,10 @@ The planner applies grants, so it runs as the owner of the mirrored tables
 - `sync.flip_journal`, which the first apply creates (CREATE on `sync`), or
   ownership of it once the schema owner has created it;
 - the catalog reads of the preflight (`pg_trigger`, `pg_proc`,
-  `pg_auth_members` and the rest).
+  `pg_auth_members` and the rest);
+- for a rollback, membership in `pg_signal_backend` (or in the fence roles)
+  to terminate their sessions, and UPDATE on `sync.mirror_consumer` for the
+  consumer's lock.
 
 It must not be an app role or one an app role can act as: the preflight
 reports an app role that owns, or can come to own, a capture object.
@@ -135,6 +139,72 @@ fields and the run id, saves it under `ledger/entries/` and signs it. The
 step ids are the cutover runbook's pinned `cutover-switch` and
 `cutover-rollback`; the scope is a field of its own.
 
+## The rollback
+
+`runRollback(sql, input, { apply, confirmPlanDigest })` moves one flipped
+scope back to Mongo ownership, the inverse of the flip order. It takes the
+fence roles (the app roles whose writes step 1 stops; never a bridge role)
+and a consumer built as `bridge_reverse`, of which it uses only `drain`. Run
+it with `reverse-run` stopped, or the planner's drain meets a busy consumer
+and stops with `drain-failed consumer-busy`. Dry-run is the default. In
+order:
+
+| Step | What                                                                                                                                                                                                                                                                                                            | Who                                    |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 1    | Fence Postgres: REVOKE the fence roles' INSERT, UPDATE, DELETE and TRUNCATE on every table of the scope's namespaces, checked effective in the same transaction, then `pg_terminate_backend` on their sessions, waiting up to 5 s for each                                                                      | Planner                                |
+| 2    | Drain the outbox with the consumer's `drain` until a batch reads no row, then the preflight again                                                                                                                                                                                                               | Planner                                |
+| 3    | Record `T_rb` after the last mirror write and stop the consumer: the step 5 transaction takes the consumer's lock and the `sync.checkpoint` row lock, so `T_rb` is the bridge's last committed group. The triggers stay enabled ([ADR-0002](./adr-0002-reverse-mirror-capture.md#reconciliation-with-the-plan)) | Planner                                |
+| 4    | The scope's Postgres TTL purges off, before the apply. None is built yet                                                                                                                                                                                                                                        | Founder (Gate 2), PENDING              |
+| 5    | In the same transaction as step 3: the ownership rows to `mongo` with `since_token` = `T_rb` and `since_lsn`, and `bridge_rw`'s column grants restored (V6d). Outbox rows still queued for the scope were written after the fence: they are kept and reported                                                   | Planner                                |
+| 6    | Unfence Mongo, only after step 1, and check that a canary write succeeds (#3042 S6, not built)                                                                                                                                                                                                                  | Founder via `ops-run`, PENDING         |
+| 7    | Switch routes, side-effect jobs and R2-deleting jobs back by the [freeze manifest](./zero-loss-plan.md#93-freeze-manifest-generated)                                                                                                                                                                            | Founder (Gate 2), PENDING              |
+| 8    | Forward CDC takes the scope back from `T_rb`: forward ownership applies every later event while the bridge streams inside both G5 windows. Outside them, the per-group re-seed ([plan §7.3](./zero-loss-plan.md#73-resume-failure-and-re-seed)), which #3020 lists and nobody has built                         | `sync-bridge run` (automatic), PENDING |
+| 9    | Replay the erasure ledger (I9). No issue owns the orchestrator (3016-FD-ERASURE)                                                                                                                                                                                                                                | No owner, PENDING                      |
+
+### Plan, outcomes and a run that stops
+
+The plan's facts are the environment, the Postgres fingerprint, the applying
+role, the route, the scope and its groups, the stage, the fence roles and
+whether they already write none of the scope's tables, the preflight verdict
+(`outbox-not-empty` left out, since step 2 drains it), the digest of the
+grant statements under the restored ownership, the scope's forward pause rows
+and the refusal. The outbox count is printed but kept out of the digest. The
+confirmation rule is the flip's.
+
+Results are the flip's. Refusals: `preflight` (for example a HALTED reverse
+mirror, which cannot drain), `grants-refused`, `not-flipped` (a scoped group
+was never Postgres-owned), `ownership-half-flipped`, `flip-in-flight` and
+`reverse-schema-missing`, plus `confirmation-required` and
+`plan-digest-mismatch`. Stops: `fence-not-effective` (a grant through PUBLIC,
+a group or another grantor still lets a fence role write; the REVOKE rolls
+back), `drain-failed` (with the consumer's code), `drain-incomplete`,
+`preflight`, `checkpoint-not-streaming`, `checkpoint-not-committed`,
+`ownership-changed`, `plan-changed` and `grant-not-effective`.
+
+A run killed after step 1 or 2 leaves ownership with Postgres and the fence
+in place. The next plan shows the fence, under a new digest, and repeats
+steps 1 and 2, which are idempotent. A kill inside the step 3 and 5
+transaction rolls both back. After the commit, a re-apply is a no-op.
+
+### Post-fence rows and T_rb
+
+- An outbox row for the scope still queued in step 5 was written after the
+  fence by a role step 1 did not cover (the table owner, say). It stays in
+  `sync.mirror_outbox` as evidence and is reported per group. A consumer that
+  later reads it fails closed and halts, which pages; removing it is a
+  ledgered decision, never the planner's (no skip, ADR-0002).
+- `T_rb` is the forward checkpoint when step 5 commits. The bridge may not
+  have applied the echoes of the drained writes by then: it applies them
+  after `T_rb`, in stream order, and each carries what Postgres holds, so the
+  scope converges on the drained state.
+
+### The ledger draft
+
+After an apply, the planner renders the runbook's `cutover-rollback` entry
+with `scope: <label>`, the plan digest, `T_rb` as a clusterTime, a checkpoint
+seq and an LSN, the rows drained, the sessions terminated and the post-fence
+rows kept, and names steps 4 and 6 to 9 as outside the planner.
+
 ## Limits
 
 - `T_switch` is the forward checkpoint at the pause. Events after it on the
@@ -143,6 +213,13 @@ step ids are the cutover runbook's pinned `cutover-switch` and
 - A Route A wave flips one scope at a time: a second scope's apply is
   refused while another is between its pause and its step 5.
 - The Route B grant covers the specs' tables only.
+- The rollback fences whole tables: rolling back one group of a namespace
+  whose other group is still Postgres-owned also stops the app's writes to
+  that group until the routes switch back.
+- After a rollback the forward run applies only events after `T_rb`. A stray
+  write before it (possible only on a field-group flip, which the stray-write
+  detector reports) reaches Postgres with the document's next event, whose
+  post-image carries Mongo's current state.
 
 ## Verification
 
@@ -151,4 +228,11 @@ cd apps/sync-bridge
 node --test test/flip-plan.test.ts                                         # PGlite
 SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/flip.pg.test.ts           # postgres:17 (conformance workflow)
 SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/flip.rs0.test.ts
+node --test test/flip-rollback.test.ts                                     # PGlite
+SYNC_BRIDGE_TEST_PG_URL=... node --test test/pg/rollback.pg.test.ts       # postgres:17 (conformance workflow)
+SYNC_BRIDGE_TEST_MONGOD=<mongod 8.0.28> node --test test/rs0/rollback.rs0.test.ts
 ```
+
+The rs0 rollback test that restarts forward CDC at `T_rb` covers the
+[§14.2-B](./zero-loss-plan.md#142-conformance-and-chaos) case "a CDC restart
+at `T_rb`" in `apps/sync-bridge/test/conformance/cases.ts`.

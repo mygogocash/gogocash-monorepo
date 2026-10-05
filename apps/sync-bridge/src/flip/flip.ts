@@ -58,6 +58,7 @@
 // apply, which needs CREATE on sync). Nothing here prints a value, a document
 // id, a resume token or a connection string.
 
+import { quoteIdent } from "../../../../packages/db/src/index.ts";
 import { formatAppliedAt } from "../ledger-draft.ts";
 import { SqlError, type SqlClient, type SqlQueryable } from "../sql/client.ts";
 import { int64ToTs } from "../state/store.ts";
@@ -234,7 +235,7 @@ function checkFlipInput(input: FlipInput): CheckedFlip {
 
 /** The DML statement Route B's step 5 runs. */
 const dmlStatement = (checked: CheckedFlip): string =>
-  `GRANT SELECT, INSERT, UPDATE, DELETE ON ${checked.dmlTables.map((t) => t.relation).join(", ")} TO ${checked.dmlRole}`;
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON ${checked.dmlTables.map((t) => t.relation).join(", ")} TO ${quoteIdent(checked.dmlRole!)}`;
 
 interface FlipState {
   readonly executor: string;
