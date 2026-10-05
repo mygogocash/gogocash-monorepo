@@ -245,10 +245,14 @@ rs0Test("an empty-oplog fallback start just after the live oplog's first entry s
     assert.equal(point?.state, "STREAMING");
     assert.ok(point?.token instanceof Uint8Array, "the token advanced");
     assert.ok((await count(b.sql, "sync.checkpoint_history")) >= 2);
-    // Healthy: beats after commits, one stop at the end, no alert.
+    // Healthy: beats after commits, one stop at the end. The collection's
+    // create is the one page (plan §7.1); it carries the namespace only.
     assert.ok(b.heartbeat.includes("beat"));
     assert.equal(b.heartbeat.at(-1), "stop");
-    assert.deepEqual(b.alerts, []);
+    assert.deepEqual(
+      b.alerts.map((alert) => ({ kind: alert.kind, code: alert.code, ns: alert.ns })),
+      [{ kind: "collection-created", code: "create", ns }],
+    );
     assert.ok(!b.output().includes(key) && !b.output().includes(KEY_LABEL), "the archive key is never printed");
   } finally {
     await b.close();
@@ -281,10 +285,11 @@ rs0Test("clear-halt on the real ports: the probe resumes the stored token, appli
     );
     assert.deepEqual({ ...rows[0] }, { halt_kind: null, cleared_reason: "transform-failed", cleared_by: "rs0-drill", cleared: true });
 
-    // A set minutes old is under the 24 h oplog margin: paged, and still cleared.
+    // The run already paged the collection create. A set minutes old is under
+    // the 24 h oplog margin: paged, and still cleared.
     assert.deepEqual(
       b.alerts.map((alert) => alert.kind),
-      ["margin-low", "halt-cleared"],
+      ["collection-created", "margin-low", "halt-cleared"],
     );
     const draft = b.stdout().slice(b.stdout().indexOf("---\n"));
     assert.match(draft, /^step_id: d4-clear-halt$/m);
