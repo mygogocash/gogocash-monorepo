@@ -35,7 +35,7 @@ import {
   type ReverseConsumerOptions,
   type ReverseNamespace,
 } from "../../src/reverse/consumer.ts";
-import { applyMirrorWritesSchema, findLost, matchEcho } from "../../src/reverse/echo/ledger.ts";
+import { applyMirrorWritesSchema, createDocRefHasher, findLost, matchEcho } from "../../src/reverse/echo/ledger.ts";
 import { createPathsHasher, type EchoSource } from "../../src/reverse/echo/paths-hash.ts";
 import { installEnqueueTriggers, type MirrorSpec } from "../../src/reverse/enqueue-trigger.ts";
 import type { ReverseTarget, WriteResult } from "../../src/reverse/mongo-writer.ts";
@@ -443,6 +443,8 @@ const ZERO = { rows: 0, documents: 0, updated: 0, replaced: 0, upserted: 0, dele
 /** A synthetic paths-hash key: 32 bytes, never a real one (its custody is founder item 3016-FD-KEYS). */
 const INTENT_KEY = new Uint8Array(32).fill(0x3c);
 export const intentHasher = createPathsHasher(INTENT_KEY);
+/** Names the documents of lost-write reports (findLost), under a synthetic key of its own. */
+export const lostRefs = createDocRefHasher(new Uint8Array(32).fill(0x4b));
 
 /** The intents' session, and another one that reads what they committed. */
 export interface IntentLedger {
@@ -1401,10 +1403,10 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
     assert.deepEqual(await unechoed(ledger), [`${ID_A}/profile`, `${ID_B}/profile`]);
     await ageLedger(ledger.peer, 61);
     assert.deepEqual(
-      (await findLost(ledger.peer)).map((row) => [row.ns, row.group]),
+      (await findLost(ledger.peer, lostRefs)).map((row) => [row.ns, row.docRef, row.group]),
       [
-        [ACCOUNTS_NS, "profile"],
-        [ACCOUNTS_NS, "profile"],
+        [ACCOUNTS_NS, lostRefs.ref(ACCOUNTS_NS, ID_A), "profile"],
+        [ACCOUNTS_NS, lostRefs.ref(ACCOUNTS_NS, ID_B), "profile"],
       ],
     );
   });
@@ -1550,13 +1552,13 @@ export function reverseConsumerSuite(makeSql: MakeConsumerSql, label: string, se
     // The lost scan's window is 60 s: nothing before it, the row once after
     // it. 50 s leaves 10 s for the statements since the INSERT, on a loaded host.
     await ageLedger(ledger.peer, 50);
-    assert.deepEqual(await findLost(ledger.peer), []);
+    assert.deepEqual(await findLost(ledger.peer, lostRefs), []);
     await ageLedger(ledger.peer, 11);
     assert.deepEqual(
-      (await findLost(ledger.peer)).map((row) => [row.ns, row.group]),
-      [[ACCOUNTS_NS, "profile"]],
+      (await findLost(ledger.peer, lostRefs)).map((row) => [row.ns, row.docRef, row.group]),
+      [[ACCOUNTS_NS, lostRefs.ref(ACCOUNTS_NS, ID_A), "profile"]],
     );
-    assert.deepEqual(await findLost(ledger.peer), []);
+    assert.deepEqual(await findLost(ledger.peer, lostRefs), []);
   });
 
   withIntents("a crash after the write rolls back the batch, not the intent: its echo matches, so no stray", async ({ sql }, ledger) => {

@@ -82,10 +82,10 @@
 //   ADR-0002).
 //
 // Not here: matching echoes and the lost-write scan (the forward side and
-// the wiring slice, ./echo/ledger.ts), the stray-write detector (V5),
-// ownership writes and the flip and rollback planners (V6), erasure ordering
-// (V7). Nothing skips or dead-letters a row: a halt is fixed forward, then
-// cleared.
+// the wiring slice, ./echo/ledger.ts), the stray-write detector (V5,
+// ./stray/), ownership writes and the flip and rollback planners (V6),
+// erasure ordering (V7). Nothing skips or dead-letters a row: a halt is
+// fixed forward, then cleared.
 // Nothing here is wired into main.ts yet; the wiring slice constructs a
 // consumer with the bridge_reverse Postgres role (SELECT on the mirrored
 // tables and sync.ownership, SELECT and DELETE on sync.mirror_outbox, SELECT

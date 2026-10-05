@@ -42,6 +42,7 @@ import {
   insertAccount,
   intentHasher,
   ledgerRows,
+  lostRefs,
   matchEvent,
   outboxKeys,
   pgliteLedger,
@@ -228,10 +229,10 @@ rs0Test("rs0: refused writes send no change event; a swap's two intents stay une
     assert.deepEqual(await keys(f), ["A true", "B true", "A false", "B false"]);
     await ageLedger(f.ledger.peer, 61);
     assert.deepEqual(
-      (await findLost(f.ledger.peer)).map((row) => [row.ns, row.group]),
+      (await findLost(f.ledger.peer, lostRefs)).map((row) => [row.ns, row.docRef, row.group]),
       [
-        [f.ns, "profile"],
-        [f.ns, "profile"],
+        [f.ns, lostRefs.ref(f.ns, ID_A), "profile"],
+        [f.ns, lostRefs.ref(f.ns, ID_B), "profile"],
       ],
     );
   });

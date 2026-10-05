@@ -656,10 +656,12 @@ PG-owned paths hash like an unechoed row of its key is that write's echo; an
 event that matches no row is a stray write (§8.2); a row still unechoed after
 60 s pages as a lost reverse write. V4a (#3243) built the ledger and the
 keyed hash in `src/reverse/echo/`; V4b makes the consumer record a
-write-ahead intent for every write. Nothing is wired into `main.ts` yet:
-matching each forward event (inside the applier's group transaction, through
-the `OwnedEventSink` of #3239) and paging lost writes belong to the wiring
-slice and V5.
+write-ahead intent for every write. V5a (#3259) built the stray-write
+detector's report mode in `src/reverse/stray/`, which matches an event
+against the ledger and records and pages strays and lost writes. Nothing is
+wired into `main.ts` yet: calling the detector for each forward event
+(inside the applier's group transaction, through the `OwnedEventSink` of
+#3239) and running the lost scan belong to the wiring slice (V5b).
 
 ### The ledger (V4a)
 
@@ -688,10 +690,12 @@ slice and V5.
   side matches every group of the event.
 - **The lost scan.** `sync.mirror_writes_take_lost(limit)` returns the rows
   unechoed for 60 s or more and not yet reported, marking `lost_at` in the
-  same statement, so each is reported at most once. The caller runs it in a
-  transaction and commits only after the pager has accepted the page; a
-  failed page rolls back and the rows are reported again. A late echo inside
-  10 minutes still matches a reported row.
+  same statement, so each is reported at most once. A report names its
+  document by `docRef`, an HMAC-SHA-256 of the namespace and the `doc_id`
+  under an injected key (`createDocRefHasher`, #3260), never by the `doc_id`.
+  The caller runs it in a transaction and commits only after the pager has
+  accepted the page; a failed page rolls back and the rows are reported
+  again. A late echo inside 10 minutes still matches a reported row.
 - **The purge.** Echoed rows, and rows older than 1 h once the lost scan has
   reported them. This is narrower than §11.2's "after 1 h": an unreported
   row stays until a scan reports it, so a scan that did not run for an hour
@@ -824,7 +828,8 @@ write would then match as an echo.
   timeout, and the session check then refuses the write, which the runner
   retries.
 - **Optional in V4.** Without `intents` nothing is recorded, as in V2 and V3,
-  so every echo would be stray once V5 runs. The wiring slice must pass it,
+  so every echo would be stray once the detector is wired (V5b). The wiring
+  slice must pass it,
   and may make it required.
 
 ## Limits and open edges
@@ -919,11 +924,12 @@ are no longer open at signing.
 - **Not in V1 to V4.** Nothing here is wired into `main.ts` or the bridge's
   start-up; the wiring slice does that, with the clear-halt command, the
   heartbeat gating, the outbox-age dead-man condition and the reverse-lag
-  alert, the consumer's `intents`, matching each forward event through the
-  applier's `OwnedEventSink`, and the lost-write scan with its recheck, its
-  page and its own dead-man condition. The
-  [stray-write detector](./zero-loss-plan.md#82-stray-write-detector) (V5),
-  the flip and rollback planners (V6) and erasure (V7) follow. Real specs and
+  alert, the consumer's `intents`, calling the
+  [stray-write detector](./zero-loss-plan.md#82-stray-write-detector)
+  (V5a, #3259) for each forward event through the applier's
+  `OwnedEventSink`, and the lost-write scan with its recheck, its page and
+  its own dead-man condition (V5b). The flip and rollback planners (V6) and
+  erasure (V7) follow. Real specs and
   the SQL-to-rows reader for split tables need the per-field-group metadata
   of #3026.
 
