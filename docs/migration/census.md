@@ -123,9 +123,44 @@ including constant-named sites such as `RATE_LIMIT_HITS_COLLECTION`. It is
 "reachable from", not "writes": a code ref proves that a file names the
 collection, not that it writes to it, and an injected model reaches the
 collection from files no ref lists. The section carries
-`basis: reachable-from-code-refs` to say so. Boot seeders, R2-deleting jobs
-and side-effect jobs are not separated out, because the code contracts do not
-record them.
+`basis: reachable-from-code-refs` to say so.
+
+Boot seeders, R2-deleting jobs, side-effect jobs and scheduler sites come
+from the [freeze manifest](./freeze-manifest.json) (#3157), which keys each
+writer `file#Class.method`: a `data-write` lifecycle hook is a boot seeder,
+and `r2_delete_jobs`, `side_effect_jobs` and `scheduler_sites` are taken as
+listed. `manifest_rows` lists each row once with its roles, its side effects
+(merged across the lists it appears in) and the collections its file
+reaches, in two lists (`manifest_join: code-ref-or-schema-import`):
+
+- `collections_by_code_ref`: the file is one of the collection's code-ref
+  files;
+- `collections_by_schema_import`: the file value-imports the collection's
+  schema file (`import { User } from './schemas/user.schema'`, not
+  `import type`), which is how an injected model reaches it. One import hop,
+  relative or `src/` specifiers only.
+
+Each collection lists the rows that reach it under `boot_seeders`,
+`r2_delete_jobs`, `side_effect_jobs` and `scheduler_sites`. The join is per
+file, not per method: a row reaches every collection its file reaches, and a
+cron that delegates to a service in another file reaches none. Such a row
+keeps both lists empty and is counted in `manifest_rows_unjoined`; review
+those by hand before G6 or the §9.3 freeze relies on the map.
+
+Collections that `packages/db/ddl/domains.json` splits across Postgres
+schemas (`users` and `offers`) get one `field_groups` row per group: the
+table's own schema, resolved as the D1 draft resolves it, with the remaining
+top-level fields, and each split group with its listed fields. A reaching
+file is listed under a group (`files_naming_a_field`) when its source names
+one of the group's fields as a whole identifier (`field_split:
+file-names-a-field`), so the list is a superset of the files that use the
+field. A file that names none of the collection's fields may touch any
+group: it is listed under `files_naming_no_field` on every row of the
+collection instead.
+
+The manifest and every source the join reads must exist; a missing one, or a
+manifest key the report could not print, stops the census. The apps/api
+freeze-manifest sweep keeps the manifest and the code in step.
 
 It also reconciles the archive: each namespace outside the system databases
 is `code-known`, `view` or `unknown`, and each code collection is `observed`
@@ -584,6 +619,103 @@ this order:
 13. It always runs `docker rm -f -v`, shreds the archive and the mongod checks'
     line, and removes the canary and sink directories.
 
+## The D0 exit evaluator
+
+`scripts/migration/d0-exit.mjs` checks the
+[plan §3 exit](./zero-loss-plan.md#3-stage-d0-census-and-data-contracts-counts-and-shapes-only--2--3-ew)
+over one census output directory, so the exit is no longer judged by hand:
+
+```sh
+node scripts/migration/d0-exit.mjs --census /tmp/census-fixture --out /tmp/d0-exit
+```
+
+It reads `census.json` and `contracts/*.json` (each checked with
+`validateContract`) and nothing else, and reports each criterion as `met` or
+`not_met` with a count and a fixed reason:
+
+| Criterion                              | Met when                                                                                                                          |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `census-blockers`                      | the census's own seven blockers are 0                                                                                             |
+| `namespaces-have-contracts`            | every namespace the writer map reconciles has a contract; those no code names are also listed, and their dispositions decide them |
+| `dispositions-decided`                 | no contract and no contract path is `unknown`, and each contract lists every path the key census observed in its namespace        |
+| `edges-disposed`                       | every nonzero edge counter has a table disposition that is neither `block` nor `unknown`                                          |
+| `duplicates-ticketed`                  | no duplicate key and no cross-user mycashback collision is left, and every unique check was evaluated                             |
+| `orphans-ticketed`                     | no orphan or unresolvable reference of a listed user-key-map source is left                                                       |
+| `reconciled-count-recorded`            | the writer-map reconciliation counts are in the census                                                                            |
+| `user-key-map-recorded`                | the user-key map has at least one source                                                                                          |
+| `usermycashbacks-disposition-recorded` | the `usermycashbacks` contract exists and its collection disposition is decided ([decision 3](./zero-loss-plan.md#decision-3))    |
+
+The exit is `met` only when all nine are; it then exits 0, and otherwise 3,
+with the report and drafts written either way. Exit 1 is a malformed census,
+an invalid contract or a failed value-free check, and exit 2 a usage error,
+a census directory without `census.json` or `contracts/`, a census file the
+process cannot read (reported by error code only) or a refused `--out`.
+Everything is evaluated before `--out` is created, so a failure writes
+nothing. `--out` follows the census's rules: outside the repository and its
+worktrees, new or empty, not a symbolic link, mode 700, files mode 600
+written exclusively, re-checked before each write.
+
+**Decided contracts.** `census.mjs` writes every collection and path
+disposition as `unknown`, so on an unedited census output
+`dispositions-decided` and `usermycashbacks-disposition-recorded` are never
+met and the evaluator never exits 0. That is the intended fail-closed
+default. To evaluate decided dispositions, replace each preview contract in
+the census output's `contracts/` with its decided version before running
+`d0-exit.mjs`: same file name (`<db>.<collection>.json`), still valid under
+`validateContract`, and still outside the repository like the rest of the
+output (see below). A `--contracts <dir>` option that reads the decided set
+from elsewhere is a possible follow-up; it does not exist yet. A decided
+contract carried over from an earlier census says nothing about a field that
+first appears in the newer archive, so every path the key census observed in
+a namespace must also be listed in its contract: each one that is not counts
+as undecided, under `unknown_dispositions[].unlisted_paths`. Decide it from
+the new run's preview contract, which lists every observed path.
+
+**Unevaluated unique checks.** A unique the census could not evaluate
+(`unsupported_key`, `unsupported_filter` or `metadata_after_documents`)
+carries no tickets or counts. It is not a malformed census: it trips the
+census blocker `unique_checks_not_evaluated`, keeps `duplicates-ticketed`
+`not_met` with the reason `checks-not-evaluated` (its duplicates are
+unknown), is counted under `tickets.unique_checks_not_evaluated`, and gets no
+draft.
+
+**The edge-disposition table.** `scripts/migration/lib/edge-dispositions.mjs`
+maps each of the 39 counter kinds of the edge census to `fidelity`,
+`type-tag`, `block` or `unknown`, with the codec columns it lands in
+(`<f>`, `<f>__t`, `<f>_neg_zero`, `<f>__subtype`, `_extra_ejson`,
+`_extra_bson`) and the code it is derived from. Dotted, `$`-prefixed,
+duplicate and invalid UTF-8 names and invalid UTF-8 or NUL strings go to
+`_extra_bson`; a Double −0 goes to `<f>_neg_zero` beside a numeric or text
+column, pending [decision 12](./zero-loss-plan.md#decision-12); a date outside
+the timestamptz range goes to `_extra_bson`, or `<f>__t` plus its text on a
+tagged path; a type split is `type-tag`. `key_reserved_collision` and the
+three `level_*` collisions block until a rename is designed, the two
+`tx_hash` counters block until the case-insensitive unique is decided (plan
+§4), and a document over 16 MiB blocks. `level_names_unchecked` and
+`documents_over_8mb` are `unknown` until someone decides them in the table.
+The tests run one document per non-blocking kind through the edge census and
+`toPg` and check that it trips the counter, lands in a listed column and comes
+back byte for byte. The report lists every nonzero counter that blocks, has
+no table entry (a kind the edge census never reports is printed as
+`<unlisted-counter>`, never echoed) or is `unknown`, and, separately, every
+counter whose column waits on a decision; those do not block the exit.
+
+**Ticket drafts.** `tickets/duplicate-NNN.md` (one per unique check with
+duplicates), `money-risk-NNN.md` (the cross-user mycashback collisions of a
+namespace) and `orphan-NNN.md` (one per listed user-key-map source with
+orphans or unresolvable references) follow the
+[house issue style](../../.claude/skills/gogocash-issue-style/SKILL.md):
+title, labels, What, Why it matters, Where to look, Pre-existing, Related.
+They hold namespaces, paths, counts, census labels and the run's HMAC ids
+only; every interpolated value is checked like the report's, and the rest is
+fixed prose. The census's ticket caps carry over: a group it left out is
+counted in the draft and keeps the criterion `not_met` with
+`groups-left-out`. The evaluator never files a draft and cannot see filed
+issues, so a duplicate or an orphan keeps its criterion `not_met`
+(`drafts-to-file`) until it is fixed in Mongo through `ops-run` and a new
+census no longer finds it. Acting on the ids needs the run's HMAC key, an
+open decision below.
+
 ## Outputs stay out of git
 
 As for the other read-only scripts in [README.md](./README.md), the outputs
@@ -630,3 +762,11 @@ Plan §3 expects that commit; this runbook does not authorise it.
 - Custody of the per-run HMAC key, or a recompute path, so that `ops-run`
   can act on duplicate and orphan tickets.
 - The ledgered decision to commit live contracts with presence counts.
+- How a duplicate or an orphan that is **modeled** rather than fixed in
+  Mongo (plan §3 allows either) is recorded, so that `d0-exit.mjs` can count
+  it as ticketed. Until then only a census that no longer finds it meets
+  `duplicates-ticketed` and `orphans-ticketed`, which fails closed.
+- Whether the four blocking edge dispositions (`key_reserved_collision`, the
+  `level_*` collisions) can move to a fidelity column: the D2 codec already
+  keeps an undeclared colliding name in `_extra_ejson`, so the block waits
+  only on the rename design.
