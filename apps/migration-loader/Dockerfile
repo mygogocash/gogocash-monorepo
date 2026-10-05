@@ -2,8 +2,12 @@
 #
 # BUILD CONTEXT = monorepo ROOT. The bake target is docker-bake.hcl
 # "migration-loader", which is in no group and has no registry tag, so no
-# cache-warm or publish run builds it. Nothing builds or deploys this image
-# without a reviewed PR that adds it to a lane on purpose.
+# cache-warm run builds it. Nothing deploys this image without a reviewed PR
+# that adds it to a lane on purpose. Two workflows build it:
+# .depot/workflows/migration-loader-image.yml builds it on its runner for a
+# PR (never pushed) and proves it with a synthetic load into a networkless
+# postgres:17, and migration-image-publish.yml publishes it by digest only on
+# a founder dispatch.
 #
 # What runs: docker/entrypoint.sh starts a loopback-only mongod with the TTL
 # monitor off, then the loader CLI (bin/migration-loader.ts) under Node type
@@ -57,6 +61,16 @@ RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
       --workspace @gogocash/db \
  && mkdir -p apps/migration-loader/node_modules
 
+# The official node binary is linked against libatomic.so.1. The mongo
+# runtime does not ship that library, and the dynamic linker then exits 127
+# (the shell reports `node` as not found) even when the binary is on PATH.
+# Export the copy this image already has. Do not apt-install it in the runtime.
+RUN set -eu; \
+    lib="$(ldd /usr/local/bin/node | awk '/libatomic\.so\.1/ { print $3; exit }')"; \
+    [ -n "$lib" ] && [ -e "$lib" ]; \
+    mkdir -p /export/node-libs; \
+    cp -L "$lib" /export/node-libs/libatomic.so.1
+
 FROM mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
 
 # The PGDG psql 17 client at an exact version. PGDG keeps only the newest
@@ -64,7 +78,7 @@ FROM mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a9
 # install until the pin is bumped by PR: it never floats. gpg is needed only
 # to read the key's fingerprint; the apt-mark lines remove it and anything
 # else this step added that psql does not need.
-ARG PSQL_VERSION=17.11-1.pgdg24.04+1
+ARG PSQL_VERSION=17.11-1.pgdg24.04+2
 # The PGDG archive signing key (key id ACCC4CF8), as published at
 # https://www.postgresql.org/download/linux/ubuntu/.
 ARG PGDG_SIGNER_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
@@ -100,9 +114,17 @@ RUN set -eu; \
     /usr/lib/postgresql/17/bin/psql --version | grep -Eq '^psql \(PostgreSQL\) 17\.'
 
 # The psql 17 binary itself, ahead of the postgresql-common version wrapper.
-ENV PATH=/usr/lib/postgresql/17/bin:$PATH
+# The mongo image PATH does not include /usr/local/bin, where this image
+# copies node. Name that directory, or `node` is not found. The smoke probe
+# still finds its stand-in first via PATH=/probe:$PATH.
+ENV PATH=/usr/lib/postgresql/17/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
+# /usr/lib is on the dynamic linker's built-in path. The filename is the
+# SONAME, so `node` loads it without an LD_LIBRARY_PATH (a path here would
+# also be inherited by the psql client the loader spawns).
+COPY --from=node /export/node-libs/libatomic.so.1 /usr/lib/libatomic.so.1
+RUN ldconfig
 
 WORKDIR /app
 COPY --from=node /app/node_modules ./node_modules
@@ -110,8 +132,13 @@ COPY --from=node /app/apps/migration-loader/node_modules ./apps/migration-loader
 
 # The loader and only the repository inputs it reads. The package.json files
 # carry "type": "module" for the type-stripped sources; packages/money is
-# imported by the data-model transforms.
-COPY apps/migration-loader ./apps/migration-loader
+# imported by the data-model transforms. Of the loader workspace only the
+# entry, its sources, the entrypoint and the manifest ship: no tests (they
+# import PGlite), bench, README, tsconfig or Railway config.
+COPY apps/migration-loader/package.json ./apps/migration-loader/package.json
+COPY apps/migration-loader/bin ./apps/migration-loader/bin
+COPY apps/migration-loader/src ./apps/migration-loader/src
+COPY apps/migration-loader/docker ./apps/migration-loader/docker
 COPY packages/data-model/package.json ./packages/data-model/package.json
 COPY packages/data-model/src ./packages/data-model/src
 COPY packages/money/package.json ./packages/money/package.json

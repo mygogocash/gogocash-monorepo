@@ -1,0 +1,447 @@
+name: Migration Loader Image
+
+# The migration-loader image proof (#3022 L6), synthetic values only:
+# apps/migration-loader/Dockerfile built on the runner's own engine, never
+# pushed and with no registry login, then smoke-tested and run end to end
+# with no network:
+#
+# - the image config: user mongodb:mongodb (not root), the exec-form
+#   ENTRYPOINT ["/app/apps/migration-loader/docker/entrypoint.sh"] and workdir
+#   /app;
+# - no test files, bench, lockfile, npm config, npm, compiler or PGlite is in
+#   the image, and nothing under /app is writable by the image user;
+# - the entrypoint's own mongod, probed through the entrypoint itself: a
+#   stand-in `node` first on PATH asks it for its bind address, port and TTL
+#   monitor state in place of the loader, which must answer 127.0.0.1, 27017
+#   and false;
+# - `load --check-args` refusals, each exit 2: no flags (flag-required), an
+#   --out inside the image's repository root /app (OUT_INSIDE_REPOSITORY) and
+#   an archive key that is not a final backup key (ARCHIVE_KEY_INVALID, the
+#   key not echoed);
+# - end to end: the #3029 fixture's clean variant (archiveOf(cleanDocs()) in
+#   apps/migration-loader/test/support/loader-archive.ts, the archive the
+#   loader's load and verify tests PASS on PGlite), written by the image's
+#   own node with the fixture sources mounted read-only for that one
+#   container; then `load --check-args`, `load --target psql`, `verify` and
+#   `runbook --rehearsal synthetic`, each in its own container of the image,
+#   into a digest-pinned postgres:17 that has no network (builtin C.UTF-8)
+#   over its bind-mounted unix socket directory. Every command exits 0: load
+#   PASS with the write rules built, verify PASS (no gating check failed)
+#   and the record written.
+#
+# The loader runs with --register-status any because the committed register
+# is all proposed (a signed run refuses it), and with the default scope (all),
+# as migration-rehearsal.yml runs it: every contract is planned, so the
+# post-load steps build every index, unique, trigger and the write rules,
+# and the step fails unless load-report.json has the write rules at PASS.
+# The archive key is mongo/synthetic-<the run's UTC time>.archive.gz, so the
+# archive rule passes against the image's own ledger copy whatever has been
+# ledgered since.
+#
+# Then Trivy (images.yml's pinned build, installed and warmed line for line)
+# scans the local image for HIGH/CRITICAL findings with the shared
+# .trivyignore.yaml and no --ignore-unfixed, and writes them to the step
+# summary. The scan is report-only (--exit-code 0), as in
+# sync-bridge-image.yml, until the founder decides whether a finding should
+# block a PR; a scanner or database failure still fails the job. The blocking
+# gate is the publish workflow's scan of the exact pushed digest
+# (migration-image-publish.yml).
+#
+# ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs), so the
+# build runs here; ci.yml runs the image's static contract
+# (scripts/migration/test/loader-image.test.mjs) in the migration scripts
+# suite.
+#
+# Triggers: a PR that touches the loader workspace, a repository file the
+# image copies (packages/data-model, packages/db, packages/money, the copied
+# scripts/migration/lib files and their ledger checker, the money field
+# inventory, the disposition register and the ledger), the fixture the
+# synthetic archive is written from, this workflow or the install inputs (the
+# root manifest, the lockfile and .npmrc, which the build stage copies); and
+# manual dispatch. No schedule and no push. Nothing is published, and no
+# Railway service is touched: the image publish (a founder dispatch of
+# migration-image-publish.yml) and the private Railway service are founder
+# steps. The lane provenance audit receives the automatic read-only workflow
+# token (contents: read) through env: it exits 0 on a PR and audits the
+# lanes on dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "apps/migration-loader/**"
+      - "packages/data-model/**"
+      - "packages/db/**"
+      - "packages/money/**"
+      - "scripts/migration/lib/archive-age.mjs"
+      - "scripts/migration/lib/uniqueness.mjs"
+      - "scripts/migration/lib/references.mjs"
+      - "scripts/migration/lib/money-rules.mjs"
+      - "scripts/migration/lib/engine.mjs"
+      - "scripts/migration/lib/hmac-ids.mjs"
+      - "scripts/migration/lib/walker.mjs"
+      - "scripts/migration/lib/reporter.mjs"
+      - "scripts/migration/lib/types.mjs"
+      - "scripts/check-migration-ledger.mjs"
+      - "apps/api/scripts/money-field-inventory.ts"
+      - "docs/migration/disposition-register.json"
+      - "docs/migration/ledger/**"
+      - "scripts/migration/test/fixtures/synthetic-archive-writer.mjs"
+      - ".depot/workflows/migration-loader-image.yml"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-loader-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: migration-loader · image build + synthetic load
+    runs-on: depot-ubuntu-24.04-4
+    # The build (apt and npm inside it), the smoke and the synthetic load,
+    # plus the Trivy download, database warm and scan of a mongo-based image.
+    timeout-minutes: 30
+    env:
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before Docker or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      # Built into the runner's own engine: no push, no registry login, no
+      # Depot builder. The build stage runs npm ci --ignore-scripts
+      # --omit=dev for the three workspaces; apt verifies psql 17 against the
+      # signed indexes.
+      - name: Build the migration-loader image (no push, no registry login)
+        run: |
+          set -euo pipefail
+          docker build --file apps/migration-loader/Dockerfile --tag migration-loader-image:smoke .
+
+      # Every container runs with --network none and --rm, so the image's
+      # anonymous /data/db volume goes with it.
+      - name: Smoke the image
+        run: |
+          set -euo pipefail
+          err="$RUNNER_TEMP/migration-loader-smoke.err"
+
+          # 1. The image config: the user, the entry and the workdir.
+          meta="$(docker image inspect --format '{{json .Config.User}} {{json .Config.Entrypoint}} {{json .Config.WorkingDir}}' migration-loader-image:smoke)"
+          if [ "$meta" != '"mongodb:mongodb" ["/app/apps/migration-loader/docker/entrypoint.sh"] "/app"' ]; then
+            echo "::error::the image config differs from the pins: $meta"
+            exit 1
+          fi
+
+          # 2. The container user is mongodb, not root.
+          user="$(docker run --rm --network none --entrypoint id migration-loader-image:smoke -un)"
+          uid="$(docker run --rm --network none --entrypoint id migration-loader-image:smoke -u)"
+          if [ "$user" != "mongodb" ] || [ "$uid" = "0" ]; then
+            echo "::error::the container runs as $user ($uid), not the mongodb user"
+            exit 1
+          fi
+
+          # 3. Nothing the runtime does not need, and nothing under /app the
+          # image user can write.
+          docker run --rm --network none --entrypoint /bin/sh migration-loader-image:smoke -c '
+            set -eu
+            for path in /app/apps/migration-loader/test /app/apps/migration-loader/bench /app/apps/migration-loader/tsconfig.json /app/packages/data-model/test /app/scripts/migration/test /app/package-lock.json /app/.npmrc /usr/local/bin/npm /app/node_modules/typescript /app/apps/migration-loader/node_modules/typescript /app/node_modules/@electric-sql; do
+              if [ -e "$path" ]; then echo "::error::$path is in the image"; exit 1; fi
+            done
+            found="$(find /app/apps /app/packages /app/scripts \( -name "*.test.*" -o -name "*.spec.*" \) -print -quit)"
+            if [ -n "$found" ]; then echo "::error::a test file is in the image"; exit 1; fi
+            if command -v tsc >/dev/null 2>&1; then echo "::error::a TypeScript compiler is on the image PATH"; exit 1; fi
+            writable="$(find /app -writable -print -quit)"
+            if [ -n "$writable" ]; then echo "::error::the image user can write under /app"; exit 1; fi
+          '
+
+          # 4. The entrypoint's mongod, through the entrypoint: a stand-in
+          # `node` first on PATH (mounted read-only) runs where the loader
+          # would and asks mongod for its bind address, port and TTL monitor
+          # state. The entrypoint has already asserted the TTL state and
+          # printed its ready line; its EXIT trap stops mongod after.
+          mkdir -p "$RUNNER_TEMP/loader-probe"
+          cat > "$RUNNER_TEMP/loader-probe/node" <<'PROBE'
+          #!/bin/sh
+          exec mongosh --quiet --host 127.0.0.1 --port 27017 --eval 'const o = db.adminCommand({ getCmdLineOpts: 1 }).parsed; print(JSON.stringify({ bindIp: o.net.bindIp, port: o.net.port, ttl: db.adminCommand({ getParameter: 1, ttlMonitorEnabled: 1 }).ttlMonitorEnabled }))'
+          PROBE
+          chmod 755 "$RUNNER_TEMP/loader-probe" "$RUNNER_TEMP/loader-probe/node"
+          probe="$(docker run --rm --network none --volume "$RUNNER_TEMP/loader-probe:/probe:ro" --entrypoint /bin/sh migration-loader-image:smoke -c 'PATH=/probe:$PATH exec /app/apps/migration-loader/docker/entrypoint.sh' 2>"$err")"
+          if [ "$probe" != '{"bindIp":"127.0.0.1","port":27017,"ttl":false}' ]; then
+            echo "::error::the entrypoint's mongod answered $probe; expected 127.0.0.1:27017 with the TTL monitor off"
+            exit 1
+          fi
+          if ! grep -qF 'migration-loader: mongod ready on 127.0.0.1:27017 (dbpath /data/db, TTL monitor off)' "$err"; then
+            echo "::error::the entrypoint did not report its asserted mongod"
+            exit 1
+          fi
+
+          # 5. load --check-args refusals, each exit 2 before any archive byte
+          # is read or any connection is made. The archive rule runs before
+          # the --out check, so the key carries the run's own UTC time.
+          key="mongo/synthetic-$(date -u +%Y-%m-%dT%H%M%SZ).archive.gz"
+          if docker run --rm --network none migration-loader-image:smoke load --check-args 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'load: flag-required --archive' "$err"; }; then
+            echo "::error::load --check-args without flags exited $code; expected 2 with flag-required"
+            exit 1
+          fi
+          if docker run --rm --network none migration-loader-image:smoke load --archive /tmp/none.archive.gz --archive-key "$key" --expect-db gogocash --target psql --register-status any --out /app/out --check-args 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'OUT_INSIDE_REPOSITORY' "$err"; }; then
+            echo "::error::an --out under /app exited $code; expected 2 with OUT_INSIDE_REPOSITORY"
+            exit 1
+          fi
+          if docker run --rm --network none migration-loader-image:smoke load --archive /tmp/none.archive.gz --archive-key "mongo/latest.archive.gz" --expect-db gogocash --target psql --register-status any --out /tmp/out --check-args 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'ARCHIVE_KEY_INVALID' "$err"; }; then
+            echo "::error::a key that is not a final backup key exited $code; expected 2 with ARCHIVE_KEY_INVALID"
+            exit 1
+          fi
+          if grep -qF 'mongo/latest' "$err"; then
+            echo "::error::the refused archive key was echoed"
+            exit 1
+          fi
+
+          echo "migration-loader image smoke: user mongodb, exec-form entrypoint, workdir /app; no test file, bench, lockfile, npm, compiler or PGlite; /app read-only to the image user; the entrypoint's mongod on 127.0.0.1:27017 with the TTL monitor off; load --check-args refusals exit 2 (no flags, --out under /app, an invalid archive key, unechoed)." >> "$GITHUB_STEP_SUMMARY"
+
+      # The #3029 fixture's clean variant, written by the image's own node
+      # (its bson, ajv and data-model sources). The fixture sources are
+      # mounted read-only into this one container only: the image itself
+      # holds no test file (the smoke above).
+      - name: Write the synthetic archive
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/loader-archive"
+          docker run --rm --network none \
+            --volume "$GITHUB_WORKSPACE/apps/migration-loader/test/support:/app/apps/migration-loader/test/support:ro" \
+            --volume "$GITHUB_WORKSPACE/packages/data-model/test/fixtures:/app/packages/data-model/test/fixtures:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts/migration/test/fixtures:/app/scripts/migration/test/fixtures:ro" \
+            --entrypoint node migration-loader-image:smoke --input-type=module \
+            -e 'import { archiveOf, cleanDocs } from "/app/apps/migration-loader/test/support/loader-archive.ts"; process.stdout.write(archiveOf(cleanDocs()));' \
+            | gzip -n > "$RUNNER_TEMP/loader-archive/synthetic.archive.gz"
+          gzip -t "$RUNNER_TEMP/loader-archive/synthetic.archive.gz"
+          chmod 644 "$RUNNER_TEMP/loader-archive/synthetic.archive.gz"
+          bytes="$(wc -c < "$RUNNER_TEMP/loader-archive/synthetic.archive.gz" | tr -d ' ')"
+          sha="$(sha256sum "$RUNNER_TEMP/loader-archive/synthetic.archive.gz" | awk '{print $1}')"
+          echo "synthetic archive: $bytes bytes gzip, sha256 $sha" >> "$GITHUB_STEP_SUMMARY"
+
+      # The rehearsal's postgres: 17.11 by digest, initialised with the
+      # builtin C.UTF-8 locale. --network none: the container has loopback
+      # only and no port is published; the loader containers reach it through
+      # the bind-mounted unix socket directory, so trust authentication
+      # reaches nothing else.
+      - name: Start postgres 17 with no network
+        run: |
+          set -euo pipefail
+          container="migration-loader-image-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'PG_CONTAINER_NAME=%s\n' "$container" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/loader-pgsock"
+          docker run -d --network none \
+            --name "$container" \
+            --volume "$RUNNER_TEMP/loader-pgsock:/var/run/postgresql" \
+            --env POSTGRES_HOST_AUTH_METHOD=trust \
+            --env POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8' \
+            postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f >/dev/null
+          # The image's init phase runs a temporary server on the same socket;
+          # ready means PID 1 is the final postgres and it accepts connections.
+          ready=0
+          for _ in $(seq 1 60); do
+            if [ "$(docker exec "$container" cat /proc/1/comm 2>/dev/null)" = "postgres" ] &&
+              docker exec --user postgres "$container" pg_isready -q -h /var/run/postgresql; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::postgres 17 did not become ready"
+            exit 1
+          fi
+          locale="$(docker exec --user postgres "$container" psql -X -A -t -h /var/run/postgresql -U postgres -d postgres \
+            -c "SELECT datlocprovider::text || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
+          if [ "$locale" != "b|C.UTF-8|UTF8" ]; then
+            echo "::error::postgres 17 is not builtin C.UTF-8 / UTF8"
+            exit 1
+          fi
+          echo "postgres 17 ready: builtin C.UTF-8, UTF8, no network"
+
+      # Each command in its own container of the image, so each runs through
+      # the entrypoint and its mongod. The connection comes from the libpq
+      # environment, by name only: PGHOST is the socket directory, so the
+      # loader's psql 17 and its pg client both use the socket. The work
+      # directory belongs to the image user, mode 0700. Exit 0 is required of
+      # every command: load PASS with the write rules at PASS in its report,
+      # verify PASS, the record written.
+      - name: Load, verify and record the synthetic archive in the image
+        env:
+          PGHOST: /run/pgsock
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: |
+          set -euo pipefail
+          uid="$(docker run --rm --network none --entrypoint id migration-loader-image:smoke -u)"
+          gid="$(docker run --rm --network none --entrypoint id migration-loader-image:smoke -g)"
+          sudo install -d -m 0700 -o "$uid" -g "$gid" "$RUNNER_TEMP/loader-work"
+          archive_key="mongo/synthetic-$(date -u +%Y-%m-%dT%H%M%SZ).archive.gz"
+          common=(--archive /archive/synthetic.archive.gz --archive-key "$archive_key" --expect-db gogocash --target psql --register-status any)
+          loader() {
+            docker run --rm --network none \
+              --volume "$RUNNER_TEMP/loader-archive:/archive:ro" \
+              --volume "$RUNNER_TEMP/loader-work:/work" \
+              --volume "$RUNNER_TEMP/loader-pgsock:/run/pgsock" \
+              --env PGHOST --env PGUSER --env PGDATABASE \
+              migration-loader-image:smoke "$@"
+          }
+          out="$RUNNER_TEMP/loader-e2e.out"
+
+          if loader load "${common[@]}" --out /work/load --check-args >"$out"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 0 ] && grep -qx 'load: arguments ok' "$out"; }; then
+            echo "::error::load --check-args exited $code; expected 0 (arguments ok)"
+            exit 1
+          fi
+          if loader load "${common[@]}" --out /work/load >"$out"; then code=0; else code=$?; fi
+          cat "$out"
+          if ! { [ "$code" -eq 0 ] && grep -q '^load: PASS ' "$out"; }; then
+            echo "::error::load exited $code; expected 0 (PASS)"
+            exit 1
+          fi
+          grep '^load: PASS ' "$out" >> "$GITHUB_STEP_SUMMARY"
+          # The default scope plans every contract, so the load builds the
+          # write rules and they PASS. A narrowed plan would skip them
+          # (write-rule-tables-absent) with most of the post-load steps and
+          # still print load: PASS. The report belongs to the image user,
+          # mode 0600, and holds step kinds and results, no value.
+          if ! steps="$(sudo cat "$RUNNER_TEMP/loader-work/load/load-report.json" | node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const rules = report.constraints.filter((step) => step.kind === "write-rules");
+            if (rules.length !== 1 || rules[0].result !== "PASS") process.exit(1);
+            const kinds = new Map();
+            for (const step of report.constraints) kinds.set(step.kind, (kinds.get(step.kind) ?? 0) + 1);
+            console.log([...kinds].map(([kind, count]) => count + " " + kind).join(", "));
+          ')"; then
+            echo "::error::the load did not build the write rules: load-report.json has no write-rules step at PASS"
+            exit 1
+          fi
+          echo "load post-load steps: $steps; write-rules PASS" >> "$GITHUB_STEP_SUMMARY"
+          if loader verify "${common[@]}" --load-report /work/load/load-report.json --out /work/verify >"$out"; then code=0; else code=$?; fi
+          cat "$out"
+          if ! { [ "$code" -eq 0 ] && grep -q '^verify: PASS ' "$out"; }; then
+            echo "::error::verify exited $code; expected 0 (PASS)"
+            exit 1
+          fi
+          grep '^verify: PASS ' "$out" >> "$GITHUB_STEP_SUMMARY"
+          if loader runbook --load-report /work/load/load-report.json --verify-report /work/verify/verify-report.json \
+            --rehearsal synthetic --target-kind ephemeral-postgres-17 --archive-key "$archive_key" \
+            --out /work/record/rehearsal-record.md >"$out"; then code=0; else code=$?; fi
+          cat "$out"
+          if [ "$code" -ne 0 ] || ! sudo test -s "$RUNNER_TEMP/loader-work/record/rehearsal-record.md"; then
+            echo "::error::runbook exited $code or wrote no record; expected 0 and a record"
+            exit 1
+          fi
+
+          echo "migration-loader image synthetic load: the #3029 fixture's clean variant through load --target psql into a networkless postgres 17 over its unix socket, then verify and runbook, each exit 0." >> "$GITHUB_STEP_SUMMARY"
+
+      # The scanner images.yml runs, line for line.
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.72.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
+          # artifact cache intermittently 404s a layer mid-download, and Trivy's
+          # repository fallback does not cover that error class. Invoke each
+          # repository independently before backing off so a registry outage
+          # cannot block lane-tag promotion as if it were an image finding.
+          repositories=(
+            mirror.gcr.io/aquasec/trivy-db:2
+            ghcr.io/aquasecurity/trivy-db:2
+          )
+          for attempt in 1 2 3 4; do
+            for repository in "${repositories[@]}"; do
+              if trivy image --download-db-only \
+                --cache-dir "$TRIVY_CACHE_DIR" \
+                --db-repository "$repository"; then
+                echo "trivy-db ready via ${repository} (attempt ${attempt})"
+                exit 0
+              fi
+              echo "trivy-db fetch failed via ${repository}"
+            done
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not an image finding — re-run this job."
+          exit 1
+
+      # The image on the runner's own engine (--image-src docker, so Trivy
+      # never looks the name up in a registry), with the shared exception
+      # policy and no --ignore-unfixed. Report-only: --exit-code 0 keeps a
+      # finding from failing the PR until the founder decides; any other
+      # Trivy failure still fails the job. --skip-db-update pins the DB
+      # warmed above.
+      - name: Scan the image (HIGH/CRITICAL, report-only)
+        run: |
+          set -euo pipefail
+          trivy image --severity CRITICAL,HIGH --exit-code 0 \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
+            --ignorefile .trivyignore.yaml \
+            --image-src docker \
+            --output "$RUNNER_TEMP/migration-loader-trivy.txt" \
+            migration-loader-image:smoke
+          {
+            echo "### migration-loader image: Trivy HIGH/CRITICAL (report-only)"
+            echo ""
+            echo "Findings do not fail this PR yet; migration-image-publish.yml blocks on them before any tag."
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/migration-loader-trivy.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The postgres container with its volumes, any container a cancelled run
+      # left, the image, and the work directories (the work and socket
+      # directories belong to container users, hence sudo).
+      - name: Remove the containers, the image and the work directories
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -n "${PG_CONTAINER_NAME:-}" ]; then
+            docker rm -f -v "$PG_CONTAINER_NAME" >/dev/null 2>&1 || true
+          fi
+          docker ps --all --quiet --filter "ancestor=migration-loader-image:smoke" | xargs --no-run-if-empty docker rm -f -v
+          if docker image inspect migration-loader-image:smoke >/dev/null 2>&1; then
+            docker image rm --force migration-loader-image:smoke
+          fi
+          sudo rm -rf "$RUNNER_TEMP/loader-work" "$RUNNER_TEMP/loader-pgsock" "$RUNNER_TEMP/loader-archive" "$RUNNER_TEMP/loader-probe"

@@ -6,8 +6,8 @@
 // entrypoint, the Railway config and the bake target may contain, so a review
 // of the image is a review of these files. Zero npm dependencies.
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, posix, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -92,6 +92,23 @@ test("node comes from the NODE_SLIM_DIGEST image that apps/admin/Dockerfile pins
     ofOp(runtime, "COPY").some((item) => /^--from=node \/usr\/local\/bin\/node \/usr\/local\/bin\/node$/.test(item.args)),
     "the runtime copies /usr/local/bin/node from the node stage",
   );
+  // Node 26's linux binary needs libatomic.so.1. The mongo base does not
+  // ship it, so the dynamic linker exits 127 and the shell reports node as
+  // not found. The library is copied from the digest-pinned node stage.
+  const build = list.slice(0, list.findLastIndex((item) => item.op === "FROM"));
+  assert.ok(
+    ofOp(build, "RUN").some((item) => /ldd \/usr\/local\/bin\/node/.test(item.args) && /libatomic\.so\.1/.test(item.args)),
+    "the node stage exports libatomic.so.1 from ldd of the pinned node binary",
+  );
+  assert.ok(
+    ofOp(runtime, "COPY").some((item) => /^--from=node \/export\/node-libs\/libatomic\.so\.1 \/usr\/lib\/libatomic\.so\.1$/.test(item.args)),
+    "the runtime copies libatomic.so.1 onto the dynamic linker's built-in path",
+  );
+  const libatomicCopy = ofOp(runtime, "COPY").find((item) => /libatomic\.so\.1/.test(item.args));
+  assert.ok(
+    ofOp(runtime, "RUN").some((item) => item.args === "ldconfig" && runtime.indexOf(item) > runtime.indexOf(libatomicCopy)),
+    "ldconfig runs after libatomic.so.1 is copied",
+  );
 });
 
 test("the build stage installs only the loader closure, without lifecycle scripts", () => {
@@ -120,12 +137,21 @@ test("the build stage installs only the loader closure, without lifecycle script
   );
 });
 
-test("the runtime copies the loader and the pinned inputs it reads", () => {
-  const copies = ofOp(runtimeStage(dockerfile()), "COPY")
+/** The repository paths the runtime stage copies from the build context, in order. */
+const runtimeCopies = () =>
+  ofOp(runtimeStage(dockerfile()), "COPY")
     .filter((item) => !item.args.startsWith("--from="))
     .map((item) => item.args.split(/\s+/).filter((part) => !part.startsWith("--"))[0]);
+
+test("the runtime copies the loader and the pinned inputs it reads", () => {
+  const copies = runtimeCopies();
   for (const path of [
-    "apps/migration-loader",
+    // The loader's runtime files only: the entry, its sources, the
+    // entrypoint and the manifest that makes the .ts sources ES modules.
+    "apps/migration-loader/package.json",
+    "apps/migration-loader/bin",
+    "apps/migration-loader/src",
+    "apps/migration-loader/docker",
     "packages/data-model/src",
     "packages/db/src",
     "packages/db/contracts",
@@ -152,6 +178,98 @@ test("the runtime copies the loader and the pinned inputs it reads", () => {
   for (const path of copies) {
     assert.doesNotMatch(path, /^(?:\.|\.\/|\*|apps\/?$|packages\/?$|docs\/?$|scripts\/?$)/, `${path} copies too much`);
     assert.doesNotMatch(path, /\.env|\.npmrc/, `${path} must not ship configuration`);
+  }
+});
+
+test("the runtime holds none of the loader's tests, benches or build files", () => {
+  // The workspace as a whole would bring test/ (PGlite tests and the
+  // synthetic-archive support), bench/, tsconfig.json, the README, this
+  // Dockerfile and railway.json into the image. The image proof
+  // (.depot/workflows/migration-loader-image.yml) checks the built image for
+  // the same paths.
+  const copies = runtimeCopies();
+  assert.ok(!copies.includes("apps/migration-loader"), "the runtime copies the loader's runtime files, not the whole workspace");
+  for (const path of copies.filter((copy) => copy.startsWith("apps/migration-loader/"))) {
+    assert.match(
+      path,
+      /^apps\/migration-loader\/(?:package\.json|bin|src|docker)$/,
+      `${path} is not a loader runtime file`,
+    );
+  }
+  for (const path of copies) {
+    assert.doesNotMatch(path, /(?:^|\/)(?:test|tests|bench|fixtures)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]s$/, `${path} is a test or bench path`);
+  }
+});
+
+/**
+ * Source without its comment lines, so prose cannot add a specifier (read as
+ * apps/sync-bridge/test/image.test.ts reads it).
+ */
+const code = (source) =>
+  source
+    .split("\n")
+    .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/.test(line))
+    .join("\n");
+
+/** The repository files that relative imports reach from `entries`, and the bare packages imported. */
+function reach(entries) {
+  const files = new Set();
+  const bare = new Map();
+  const queue = [...entries];
+  while (queue.length > 0) {
+    const rel = queue.shift();
+    if (files.has(rel)) continue;
+    files.add(rel);
+    const abs = resolve(repoRoot, rel);
+    assert.ok(existsSync(abs) && statSync(abs).isFile(), `${rel} is imported but does not exist`);
+    const text = code(readFileSync(abs, "utf8"));
+    assert.doesNotMatch(text, /\brequire\s*\(|\bcreateRequire\b/, `${rel}: CommonJS loading cannot be followed`);
+    assert.doesNotMatch(text, /\bimport\s*\(\s*[^"'\s]/, `${rel}: a computed import() cannot be followed`);
+    const specifiers = [
+      ...text.matchAll(/\bfrom\s*["']([^"']+)["']/g),
+      ...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g),
+      ...text.matchAll(/^\s*import\s+["']([^"']+)["']/gm),
+    ].map((match) => match[1]);
+    for (const specifier of specifiers) {
+      if (specifier.startsWith(".")) {
+        queue.push(posix.normalize(posix.join(posix.dirname(rel), specifier)));
+      } else if (!specifier.startsWith("node:")) {
+        const name = specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0];
+        const importers = bare.get(name) ?? [];
+        // One file can import a package twice (the package and a subpath).
+        if (!importers.includes(rel)) bare.set(name, [...importers, rel]);
+      }
+    }
+  }
+  return { files, bare };
+}
+
+test("every module the loader entry imports sits under a runtime COPY, and every package is in the installed closure", () => {
+  // The runtime copies named paths, not the workspace, so a new import of a
+  // file outside them would fail only in the built image. Commands are
+  // imported when chosen (src/cli.ts), and import() with a literal is
+  // followed, so every command's modules are reached.
+  const { files, bare } = reach(["apps/migration-loader/bin/migration-loader.ts"]);
+  const copies = runtimeCopies();
+  const missing = [...files].filter((path) => !copies.some((copy) => path === copy || path.startsWith(`${copy}/`)));
+  assert.deepEqual(missing, [], "a module the loader imports is not copied into the runtime");
+  for (const path of ["load-command.ts", "verify-command.ts", "runbook-command.ts", "ports/psql.ts"]) {
+    assert.ok(files.has(`apps/migration-loader/src/${path}`), `src/${path} must be reached from the entry`);
+  }
+  for (const path of files) assert.doesNotMatch(path, /(?:^|\/)(?:test|bench)\//, `${path} must not be needed at runtime`);
+
+  // The build stage installs the three workspaces' dependencies with
+  // --omit=dev. PGlite is a devDependency, imported only by the pglite
+  // adapter, which loads only for --target pglite
+  // (apps/migration-loader/test/cli-production-closure.test.ts).
+  assert.deepEqual(bare.get("@electric-sql/pglite"), ["apps/migration-loader/src/ports/pglite.ts"]);
+  const installed = new Set(
+    ["apps/migration-loader", "packages/data-model", "packages/db"].flatMap((dir) =>
+      Object.keys(JSON.parse(read(`${dir}/package.json`)).dependencies ?? {}),
+    ),
+  );
+  for (const name of [...bare.keys()].filter((name) => name !== "@electric-sql/pglite")) {
+    assert.ok(installed.has(name), `${name} is imported but is not a dependency the build stage installs`);
   }
 });
 

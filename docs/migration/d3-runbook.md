@@ -352,8 +352,13 @@ agent or MCP server ever gets access to the branch.
    reports to the rehearsal's ledger entry.
 7. **Daily age check.** A scheduled check fails on any `rehearsal-*` branch
    older than 7 days. It replaces the plan's check for a missing
-   `expires_at` (Amendment A1, Branches row). UNVERIFIED: the check is not
-   built yet; #3028 owns it.
+   `expires_at` (Amendment A1, Branches row). The evaluator is
+   `scripts/migration/rehearsal-branch-age.mjs` and the workflow is
+   `.depot/workflows/rehearsal-branch-age.yml`. UNVERIFIED: the PlanetScale
+   branch lister is not built, so the workflow refuses and has no schedule
+   until G3 and decision 11 confirm the branch-list API and the token scope.
+   Until then, run the evaluator by hand on a listing of
+   `{ name, created_at }` entries (`--branches-file`).
 8. **Founder: delete the branch and the credentials.** Delete the branch,
    remove the `etl_loader` and `verify_ro` service variables, and record the
    deletion in the ledger. Do this after every rehearsal 3, clean or not.
@@ -376,6 +381,7 @@ criterion 1).
 - PlanetScale branch creation time (spike S5) and native branch expiry.
 - Whether `verify_ro` can read the loaded tables before #3026's grants.
 - The CA bundle for `PGSSLMODE=verify-full` on a PlanetScale branch.
-- The daily `rehearsal-*` age check (#3028) does not exist yet.
+- The daily `rehearsal-*` age check has no PlanetScale branch lister and no
+  schedule yet (step 7).
 - Whether the 10-minute budget is feasible at about 1.5M documents. No
   postgres 17 synthetic run has been recorded.
