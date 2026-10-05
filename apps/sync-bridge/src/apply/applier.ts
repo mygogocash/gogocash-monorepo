@@ -14,7 +14,9 @@
 //      byte against the source's document at the group's clusterTime
 //      (../capture/image-read.ts), written with _image_source 'delta' and
 //      recorded in sync.image_rebuilds;
-//   4. the group's other expanded events as metadata rows;
+//   4. the group's other expanded events as metadata rows, listed on the
+//      outcome so a page can fire once for that commit (a duplicate group
+//      lists none);
 //   5. the group's stream counts into sync.stream_counts;
 //   6. the resume token into sync.checkpoint, refused unless STREAMING (and,
 //      once the fence is armed, unless the writer epoch is the one this
@@ -133,6 +135,12 @@ export interface ApplyOutcome {
   readonly frozen: number;
   /** The namespaces with a rebuilt post-image, sorted and distinct. */
   readonly rebuilt: readonly string[];
+  /**
+   * The expanded events this commit recorded, in stream order: namespace and
+   * operation type only. Empty when the group was already applied, so a page
+   * fired from this list happens once per event and not again on a replay.
+   */
+  readonly ddl: readonly { readonly operationType: string; readonly ns: string | null }[];
 }
 
 export interface Applier {
@@ -556,7 +564,7 @@ export function createApplier(deps: {
           const place = await placeOf(tx, token, clusterTime, armed);
           if (place.kind === "duplicate") {
             checkpointAfter = place.stored;
-            return { seq: place.seq, upserts: 0, deletes: 0, excluded: 0, frozen: 0, rebuilt: [] };
+            return { seq: place.seq, upserts: 0, deletes: 0, excluded: 0, frozen: 0, rebuilt: [], ddl: [] };
           }
 
           const owned =
@@ -580,6 +588,7 @@ export function createApplier(deps: {
             }
           }
           if (owned !== null && owner!.sink !== undefined) await recordOwned(tx, group, owned, clusterTime, token);
+          const ddl: { operationType: string; ns: string | null }[] = [];
           for (const event of group.expanded) {
             // Interim: S4 owns the final policy for each event type.
             await tx.query(
@@ -587,6 +596,7 @@ export function createApplier(deps: {
                VALUES ($1::text, $2::text, $3::bigint, $4::bytea)`,
               [event.ns, event.operationType, clusterTime, token],
             );
+            ddl.push({ operationType: event.operationType, ns: event.ns });
           }
 
           for (const { ns, op, events } of group.opCounts ?? []) {
@@ -645,6 +655,7 @@ export function createApplier(deps: {
             excluded: counts.excluded,
             frozen: counts.frozen,
             rebuilt: [...rebuilt].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+            ddl,
           };
         });
         // Committed, or committed already: this process's stream goes on

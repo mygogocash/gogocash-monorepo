@@ -1285,10 +1285,12 @@ export function applierSuite(makeSql: MakeSql, label: string): void {
     ]);
     assert.equal(once.unmapped, 1);
     assert.equal(once.history.length, 2);
+    assert.deepEqual(first.ddl, [{ operationType: "create", ns: "gogocash.brand_new" }]);
 
     // Delivered again (a retry after an unknown commit outcome, or a stream
     // that re-delivers the last group): its token is the committed one.
     const again = await applier.apply(COUNTED_GROUP_2);
+    assert.deepEqual(again.ddl, []);
     assert.deepEqual(
       { seq: again.seq, upserts: again.upserts, deletes: again.deletes, excluded: again.excluded, rebuilt: again.rebuilt },
       { seq: first.seq, upserts: 0, deletes: 0, excluded: 0, rebuilt: [] },

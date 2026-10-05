@@ -106,7 +106,9 @@ export type AlertKind =
   | "halt-cleared"
   | "margin-low"
   | "lag-high"
-  | "images-missing";
+  | "images-missing"
+  | "collection-created"
+  | "index-drift";
 
 /** A page, value-free: a kind, a code and a namespace or null. */
 export interface Alert {
@@ -383,6 +385,31 @@ function rebuiltOf(outcome: unknown): string[] {
   return rebuilt.filter((ns): ns is string => typeof ns === "string" && NAMESPACE.test(ns));
 }
 
+/** Index or collection changes that page index-drift and block a flip (plan §7.1). */
+const INDEX_DRIFT_OPS: ReadonlySet<string> = new Set(["createIndexes", "dropIndexes", "modify"]);
+
+/**
+ * One page per expanded event this commit recorded (A's ApplyOutcome.ddl).
+ * A replay returns an empty list, and nothing here re-reads the table, so a
+ * later batch or a 5-minute check does not page the same event again.
+ * Anything but `create` and the index-drift operation types is ignored: an
+ * operation type or a namespace outside its shape could carry a value.
+ */
+function ddlPages(outcome: unknown): { kind: "collection-created" | "index-drift"; code: string; ns: string | null }[] {
+  const ddl = field(outcome, "ddl");
+  if (!Array.isArray(ddl)) return [];
+  const pages: { kind: "collection-created" | "index-drift"; code: string; ns: string | null }[] = [];
+  for (const event of ddl) {
+    const operationType = field(event, "operationType");
+    if (typeof operationType !== "string") continue;
+    const kind = operationType === "create" ? "collection-created" : INDEX_DRIFT_OPS.has(operationType) ? "index-drift" : null;
+    if (kind === null) continue;
+    const ns = field(event, "ns");
+    pages.push({ kind, code: operationType, ns: typeof ns === "string" && NAMESPACE.test(ns) ? ns : null });
+  }
+  return pages;
+}
+
 /** The stream start a stored state resumes from. */
 function startOf(state: CheckpointState): StreamStart {
   return state.token !== null ? { kind: "resume", token: state.token } : { kind: "archive", startAt: state.startAt };
@@ -524,6 +551,19 @@ function pageRebuilt<Batch, Group>(context: Context<Batch, Group>, pages: Rebuil
   const note = `${since} rebuilt group${since === 1 ? "" : "s"} since the last page for it`;
   // alert() catches the sink's failures; this catch covers a stderr that throws.
   context.alert("image-rebuilt", "image-rebuilt", ns, note).catch(() => undefined);
+}
+
+/**
+ * Pages each DDL event of a committed group and never waits for the page.
+ * `create` is collection-created; createIndexes, dropIndexes and modify are
+ * index-drift. The stderr note is the count (always 1: one page per event)
+ * and the operation type. A duplicate group's empty list pages nothing.
+ */
+function pageDdl<Batch, Group>(context: Context<Batch, Group>, outcome: unknown): void {
+  for (const page of ddlPages(outcome)) {
+    // alert() catches the sink's failures; this catch covers a stderr that throws.
+    context.alert(page.kind, page.code, page.ns, `1 ${page.code}`).catch(() => undefined);
+  }
 }
 
 /**
@@ -743,6 +783,7 @@ async function onePass<Batch, Group>(
         if (lag.caughtUp(at, batchAt)) beat(context);
         pageLagHigh(context, lag, at);
         for (const ns of rebuiltOf(outcome)) pageRebuilt(context, rebuiltPages, ns);
+        pageDdl(context, outcome);
       }
       if (closed.length === 0 && grouper.open === false) {
         // Idle: the batch closed nothing and nothing is pending, so every
