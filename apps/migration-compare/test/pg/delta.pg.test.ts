@@ -1,10 +1,12 @@
 // The in-window delta verify (#3011, #3017) on a real postgres:17: through a
 // read-only session, with a second session that moves the target mid-run (the
-// path PGlite cannot run, because it has one session), and the keyset paging
-// in COLLATE "C" byte order. The fenced Mongo is a synthetic stand-in.
+// path PGlite cannot run, because it has one session), a delete only the
+// bridge's delete log records, a Route A scope, and the keyset paging in
+// COLLATE "C" byte order, scoped or not. The fenced Mongo is a synthetic
+// stand-in.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -95,10 +97,34 @@ const APPLIED: readonly SeedRow[] = [
   row("app.users", user(4), 2100),
 ];
 
-async function seed(writer: SqlQueryable, rows: readonly SeedRow[]): Promise<void> {
+/** The sync schema the compare reads, with the bridge's own sync.delete_log DDL. */
+async function applySchema(writer: SqlQueryable): Promise<void> {
+  await applySyncSchema(writer);
+  const statement = readFileSync(
+    new URL("../../../sync-bridge/src/state/sync-schema.sql", import.meta.url),
+    "utf8",
+  )
+    .split(/;[ \t]*$/m)
+    .find((chunk) => /CREATE TABLE IF NOT EXISTS sync\.delete_log \(/.test(chunk));
+  assert.ok(statement !== undefined, "the bridge schema must create sync.delete_log");
+  await writer.query(statement);
+}
+
+async function seed(
+  writer: SqlQueryable,
+  rows: readonly SeedRow[],
+  deletes: readonly { ns: string; doc: Uint8Array; t: number }[] = [],
+): Promise<void> {
   await writer.query("TRUNCATE raw.docs");
   await writer.query("TRUNCATE sync.checkpoint_history");
+  await writer.query("TRUNCATE sync.delete_log");
   await seedRawDocs(writer, rows);
+  for (const { ns, doc: d, t } of deletes) {
+    await writer.query(
+      "INSERT INTO sync.delete_log (ns, id, cluster_time) VALUES ($1, $2, $3)",
+      [ns, keyOf(d), clusterTimeOf(t, 1)],
+    );
+  }
   await writer.query(
     `INSERT INTO sync.checkpoint_history (group_max_cluster_time, resume_token, lsn_before)
      VALUES ($1, $2, pg_current_wal_insert_lsn())`,
@@ -106,10 +132,21 @@ async function seed(writer: SqlQueryable, rows: readonly SeedRow[]): Promise<voi
   );
 }
 
-function verify(reader: SqlQueryable, live: LiveSource, contractsDir: string): Promise<DeltaRun> {
+function verify(
+  reader: SqlQueryable,
+  live: LiveSource,
+  contractsDir: string,
+  collections?: readonly string[],
+): Promise<DeltaRun> {
   return runDeltaVerify(
-    { live, target: sqlTargetReader(reader), changed: sqlChangedRowsReader(reader) },
-    { since: SINCE, until: UNTIL, database: "app", contractsDir },
+    { live, target: sqlTargetReader(reader), changed: sqlChangedRowsReader(reader, { batchSize: 1 }) },
+    {
+      since: SINCE,
+      until: UNTIL,
+      database: "app",
+      contractsDir,
+      ...(collections === undefined ? {} : { collections }),
+    },
   );
 }
 
@@ -119,7 +156,7 @@ pgTest("through a read-only session: identical stores pass, a changed key missin
   const reader = await db.connect({ readOnly: true });
   const contractsDir = mkdtempSync(join(tmpdir(), "compare-delta-pg-"));
   try {
-    await applySyncSchema(writer);
+    await applySchema(writer);
 
     await seed(writer, APPLIED);
     const live = liveDouble(LIVE, CHANGES);
@@ -148,6 +185,20 @@ pgTest("through a read-only session: identical stores pass, a changed key missin
       differs.diffs.map((d) => [d.ns, d.path, d.kind]),
       [["app.users", "v", "value"]],
     );
+
+    // The bridge deleted user 1, which Mongo never deleted: only its delete
+    // log lists the key.
+    await seed(writer, [APPLIED[1]!, APPLIED[2]!, APPLIED[3]!], [
+      { ns: "app.users", doc: user(5), t: 2200 },
+      { ns: "app.users", doc: user(1), t: 2500 },
+    ]);
+    const lost = await verify(reader, liveDouble(LIVE, CHANGES), contractsDir);
+    assert.equal(lost.report.verdict, "FAIL");
+    assert.deepEqual(
+      lost.diffs.map((d) => [d.ns, d.path, d.kind]),
+      [["app.users", "", "missing-in-target"]],
+    );
+    assert.equal(lost.report.target_keys_listed, 4);
   } finally {
     await reader.end();
     await writer.end();
@@ -162,7 +213,7 @@ pgTest("a row a second session commits during the verify fails target-moved at t
   const reader = await db.connect({ readOnly: true });
   const contractsDir = mkdtempSync(join(tmpdir(), "compare-delta-pg-"));
   try {
-    await applySyncSchema(writer);
+    await applySchema(writer);
     await seed(writer, APPLIED);
     let wrote = false;
     const live = liveDouble(LIVE, CHANGES, async () => {
@@ -184,12 +235,48 @@ pgTest("a row a second session commits during the verify fails target-moved at t
   }
 });
 
+pgTest("through a read-only session, a Route A scope lists and counts only the wave's rows while the rest of the database keeps changing", async () => {
+  const db = await freshDatabase();
+  const writer = await db.connect();
+  const reader = await db.connect({ readOnly: true });
+  const contractsDir = mkdtempSync(join(tmpdir(), "compare-delta-pg-"));
+  try {
+    await applySchema(writer);
+    // The api still serves app.orders: one write before the in-window
+    // barrier and one after it, both applied by the bridge.
+    const serving = [write(3000, "app.orders", user(8)), write(4700, "app.orders", user(9))];
+    await seed(writer, [
+      ...APPLIED,
+      row("app.orders", user(8), 3000),
+      row("app.orders", user(9), 4700),
+    ]);
+    const live = liveDouble(LIVE, [...CHANGES, ...serving]);
+    const scoped = await verify(reader, live, contractsDir, ["users"]);
+    assert.equal(scoped.report.verdict, "PASS");
+    assert.deepEqual(scoped.report.reasons, []);
+    assert.equal(scoped.report.out_of_scope_changes, 2);
+    assert.equal(scoped.report.target_keys_listed, 2);
+    assert.equal(scoped.report.target_rows_after_since, 2);
+    assert.equal(scoped.report.target_rows_after_until, 0);
+    assert.equal(live.asked.some((key) => key.startsWith("app.orders")), false);
+
+    const whole = await verify(reader, liveDouble(LIVE, [...CHANGES, ...serving]), contractsDir);
+    assert.equal(whole.report.verdict, "FAIL");
+    assert.deepEqual(whole.report.reasons, ["changed-after-barrier", "diff", "target-moved"]);
+  } finally {
+    await reader.end();
+    await writer.end();
+    await db.drop();
+    rmSync(contractsDir, { recursive: true, force: true });
+  }
+});
+
 pgTest("keysAfter pages one key at a time in COLLATE \"C\" byte order, every key once", async () => {
   const db = await freshDatabase();
   const writer = await db.connect();
   const reader = await db.connect({ readOnly: true });
   try {
-    await applySyncSchema(writer);
+    await applySchema(writer);
     // Byte order puts upper case before lower case; a linguistic order would not.
     await seedRawDocs(writer, [
       row("app.a", user(2), 2000),
@@ -200,6 +287,7 @@ pgTest("keysAfter pages one key at a time in COLLATE \"C\" byte order, every key
     ]);
     const listed: string[] = [];
     for await (const { ns, key } of sqlChangedRowsReader(reader, { batchSize: 1 }).keysAfter(
+      "raw.docs",
       clusterTimeOf(SINCE.t, SINCE.i),
     )) {
       listed.push(`${ns} ${keyHex(key)}`);
@@ -211,6 +299,30 @@ pgTest("keysAfter pages one key at a time in COLLATE \"C\" byte order, every key
       `app.a ${k(1)}`,
       `app.a ${k(2)}`,
     ]);
+
+    // Scoped to two namespaces: the same order, the third one never listed.
+    const scoped = sqlChangedRowsReader(reader, { batchSize: 1 });
+    const since = clusterTimeOf(SINCE.t, SINCE.i);
+    const inScope: string[] = [];
+    for await (const { ns, key } of scoped.keysAfter("raw.docs", since, ["app.a", "app.B"])) {
+      inScope.push(`${ns} ${keyHex(key)}`);
+    }
+    assert.deepEqual(inScope, [`app.B ${k(1)}`, `app.a ${k(1)}`, `app.a ${k(2)}`]);
+    assert.equal(await scoped.countAfter("raw.docs", since, ["app.a", "app.B"]), 3n);
+    assert.equal(await scoped.countAfter("raw.docs", since, ["app.b"]), 0n);
+
+    // The delete log pages over (ns, id, cluster_time): a key deleted twice
+    // is listed twice, in the same byte order.
+    await writer.query(
+      "INSERT INTO sync.delete_log (ns, id, cluster_time) VALUES ($1, $2, $3), ($1, $2, $4), ($5, $2, $3)",
+      ["app.a", keyOf(user(4)), clusterTimeOf(3000, 1), clusterTimeOf(2000, 1), "app.B"],
+    );
+    const deletes: string[] = [];
+    for await (const { ns, key } of scoped.keysAfter("sync.delete_log", since)) {
+      deletes.push(`${ns} ${keyHex(key)}`);
+    }
+    assert.deepEqual(deletes, [`app.B ${k(4)}`, `app.a ${k(4)}`, `app.a ${k(4)}`]);
+    assert.equal(await scoped.countAfter("sync.delete_log", since, ["app.a"]), 2n);
   } finally {
     await reader.end();
     await writer.end();

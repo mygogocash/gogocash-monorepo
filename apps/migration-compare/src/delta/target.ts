@@ -1,11 +1,16 @@
 // What the in-window delta verify (#3011, #3017) reads from Postgres beyond
-// the nightly compare's TargetReader (../compare/target.ts), whose rawDocs
-// and rowsAfter it reuses:
+// the nightly compare's TargetReader (../compare/target.ts), whose rawDocs it
+// reuses. Two tables record what the #3020 bridge applied, each row at its
+// change's cluster time: raw.docs holds every document it wrote, and
+// sync.delete_log every delete, which leaves no raw.docs row (plan §7):
 //
-// - keysAfter lists the raw.docs keys the #3020 bridge wrote after a cluster
-//   time, by keyset over the (ns, id) primary key, so no page re-reads a row
+// - keysAfter lists a table's keys after a cluster time, by keyset over its
+//   primary key ((ns, id) for raw.docs, (ns, id, cluster_time) for the delete
+//   log, so a key deleted twice is listed twice), so no page re-reads a row
 //   and no document is fetched: only the keys of documents that changed are
 //   read, never a whole namespace.
+// - countAfter counts the same rows.
+// - Given namespaces (a Route A wave's collections), both read only theirs.
 // - checkpointAt reads the newest committed group's clusterTime, the
 //   statement apps/sync-bridge/src/flip/barrier.ts polls for lag 0.
 //
@@ -16,26 +21,69 @@ import type { SqlParam, SqlQueryable, SqlRows } from "../sql/session.ts";
 
 const DEFAULT_BATCH_SIZE = 500;
 
-/** One raw.docs key the bridge wrote after a cluster time. */
+/** The bridge's two records of what it applied. */
+export type ChangedTable = "raw.docs" | "sync.delete_log";
+
+/** One key the bridge wrote or deleted after a cluster time. */
 export interface ChangedRow {
   readonly ns: string;
-  /** The {_id} key document, as raw.docs.id holds it. */
+  /** The {_id} key document, as the table's id column holds it. */
   readonly key: Uint8Array;
 }
 
 export interface ChangedRowsReader {
-  /** Every key whose cluster_time is after `sinceKey` ((t << 32) | i), by (ns, id). */
-  keysAfter(sinceKey: bigint): AsyncIterable<ChangedRow>;
+  /**
+   * Every row of `table` whose cluster_time is after `afterKey`
+   * ((t << 32) | i), by primary key; only those of `namespaces` when given.
+   */
+  keysAfter(
+    table: ChangedTable,
+    afterKey: bigint,
+    namespaces?: readonly string[],
+  ): AsyncIterable<ChangedRow>;
+  /** The count of the rows keysAfter lists. */
+  countAfter(
+    table: ChangedTable,
+    afterKey: bigint,
+    namespaces?: readonly string[],
+  ): Promise<bigint>;
   /** The newest committed group's group_max_cluster_time, or null with no group. */
   checkpointAt(): Promise<bigint | null>;
 }
 
-const FIRST_KEYS =
-  "SELECT ns, id FROM raw.docs WHERE cluster_time > $1 ORDER BY ns, id LIMIT $2";
-// The row comparison walks the primary key from the last key returned; ns is
-// COLLATE "C", so the order is byte order on both columns.
-const NEXT_KEYS =
-  "SELECT ns, id FROM raw.docs WHERE cluster_time > $1 AND (ns, id) > ($2::text, $3::bytea) ORDER BY ns, id LIMIT $4";
+interface Statements {
+  readonly first: string;
+  readonly next: string;
+  readonly count: string;
+}
+
+/**
+ * The keyset's statements over `table`. The next page's row comparison walks
+ * the primary key from the last key returned; ns is COLLATE "C", so the order
+ * is byte order on every column. A scope adds `ns = ANY($2::text[])` and
+ * shifts the later parameters by one.
+ */
+function statementsFor(table: ChangedTable, scoped: boolean): Statements {
+  const key = table === "raw.docs" ? "ns, id" : "ns, id, cluster_time";
+  const last =
+    table === "raw.docs" ? ["text", "bytea"] : ["text", "bytea", "bigint"];
+  const from = scoped ? 3 : 2;
+  const where = `FROM ${table} WHERE cluster_time > $1${scoped ? " AND ns = ANY($2::text[])" : ""}`;
+  const after = last.map((type, k) => `$${from + k}::${type}`).join(", ");
+  return {
+    first: `SELECT ${key} ${where} ORDER BY ${key} LIMIT $${from}`,
+    next: `SELECT ${key} ${where} AND (${key}) > (${after}) ORDER BY ${key} LIMIT $${from + last.length}`,
+    count: `SELECT count(*) AS n ${where}`,
+  };
+}
+
+const STATEMENTS: Readonly<Record<ChangedTable, readonly [Statements, Statements]>> = {
+  "raw.docs": [statementsFor("raw.docs", false), statementsFor("raw.docs", true)],
+  "sync.delete_log": [
+    statementsFor("sync.delete_log", false),
+    statementsFor("sync.delete_log", true),
+  ],
+};
 const CHECKPOINT_AT =
   "SELECT group_max_cluster_time AS at FROM sync.checkpoint_history ORDER BY seq DESC LIMIT 1";
 
@@ -47,24 +95,47 @@ export function sqlChangedRowsReader(
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
     throw new RangeError("batch-size-invalid");
   }
+  const pick = (table: ChangedTable, namespaces?: readonly string[]) => ({
+    statements: STATEMENTS[table][namespaces === undefined ? 0 : 1],
+    scope: namespaces === undefined ? [] : [namespaces],
+  });
   return {
-    async *keysAfter(sinceKey) {
-      let last: ChangedRow | null = null;
+    async *keysAfter(table, afterKey, namespaces) {
+      const { statements, scope } = pick(table, namespaces);
+      let last: readonly SqlParam[] | null = null;
       for (;;) {
         const params: readonly SqlParam[] =
           last === null
-            ? [sinceKey, batchSize]
-            : [sinceKey, last.ns, last.key, batchSize];
-        const { rows }: SqlRows<{ ns: unknown; id: unknown }> =
-          await session.query(last === null ? FIRST_KEYS : NEXT_KEYS, params);
+            ? [afterKey, ...scope, batchSize]
+            : [afterKey, ...scope, ...last, batchSize];
+        const { rows }: SqlRows<{ ns: unknown; id: unknown; cluster_time?: unknown }> =
+          await session.query(last === null ? statements.first : statements.next, params);
         for (const row of rows) {
           if (typeof row.ns !== "string") throw new TypeError("text-expected: ns");
           if (!(row.id instanceof Uint8Array)) throw new TypeError("bytea-expected: id");
-          last = { ns: row.ns, key: row.id };
-          yield last;
+          if (table === "raw.docs") {
+            last = [row.ns, row.id];
+          } else {
+            if (typeof row.cluster_time !== "bigint") {
+              throw new TypeError("int8-expected: cluster_time");
+            }
+            last = [row.ns, row.id, row.cluster_time];
+          }
+          yield { ns: row.ns, key: row.id };
         }
         if (rows.length < batchSize) return;
       }
+    },
+
+    async countAfter(table, afterKey, namespaces) {
+      const { statements, scope } = pick(table, namespaces);
+      const { rows } = await session.query<{ n: unknown }>(statements.count, [
+        afterKey,
+        ...scope,
+      ]);
+      const n = rows[0]?.n;
+      if (typeof n !== "bigint") throw new TypeError("int8-expected: n");
+      return n;
     },
 
     async checkpointAt() {

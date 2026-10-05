@@ -46,6 +46,11 @@ const HMAC_ID = /^hmac:[0-9a-f]{64}$/;
 const SINCE: OplogTs = { t: 1000, i: 1 };
 const UNTIL: OplogTs = { t: 4600, i: 1 };
 const RAW_DOCS_READ = "SELECT id, doc FROM raw.docs WHERE ns";
+/** The bridge's schema: its sync.delete_log DDL is applied as written. */
+const BRIDGE_SCHEMA = new URL(
+  "../../sync-bridge/src/state/sync-schema.sql",
+  import.meta.url,
+);
 
 const oid = (n: number) =>
   Uint8Array.from([0x65, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0, n]);
@@ -56,6 +61,17 @@ const order = (n: number) => doc(int32("_id", n), int32("total", n * 10));
 const row = (ns: string, d: Uint8Array, t = 900, i = 1): SeedRow => ({
   ns,
   doc: d,
+  clusterTime: clusterTimeOf(t, i),
+});
+/** One delete the bridge applied and logged: the key of `d` at (t, i). */
+interface LoggedDelete {
+  readonly ns: string;
+  readonly key: Uint8Array;
+  readonly clusterTime: bigint;
+}
+const deleted = (ns: string, d: Uint8Array, t: number, i = 1): LoggedDelete => ({
+  ns,
+  key: keyOf(d),
   clusterTime: clusterTimeOf(t, i),
 });
 const write = (t: number, ns: string, d: Uint8Array): LiveChange => ({
@@ -152,6 +168,27 @@ let conn: Connection;
 let dir: string;
 let EMPTY: string;
 
+/** The bridge's own CREATE TABLE for sync.delete_log, which the shared test schema does not carry. */
+function deleteLogDdl(): string {
+  const statement = readFileSync(BRIDGE_SCHEMA, "utf8")
+    .split(/;[ \t]*$/m)
+    .find((chunk) => /CREATE TABLE IF NOT EXISTS sync\.delete_log \(/.test(chunk));
+  assert.ok(statement !== undefined, "the bridge schema must create sync.delete_log");
+  return statement;
+}
+
+async function seedDeletes(
+  sql: SqlQueryable,
+  deletes: readonly LoggedDelete[],
+): Promise<void> {
+  for (const { ns, key, clusterTime } of deletes) {
+    await sql.query(
+      "INSERT INTO sync.delete_log (ns, id, cluster_time) VALUES ($1, $2, $3)",
+      [ns, key, clusterTime],
+    );
+  }
+}
+
 async function seedCheckpoint(sql: SqlQueryable, at: bigint): Promise<void> {
   await sql.query(
     `INSERT INTO sync.checkpoint_history (group_max_cluster_time, resume_token, lsn_before)
@@ -166,8 +203,10 @@ async function verify(
   options: Partial<DeltaOptions> = {},
   session: SqlQueryable = conn,
   checkpoint: bigint | null = clusterTimeOf(UNTIL.t, UNTIL.i),
+  deletes: readonly LoggedDelete[] = [],
 ): Promise<DeltaRun> {
   await seedRawDocs(conn, rows);
+  await seedDeletes(conn, deletes);
   if (checkpoint !== null) await seedCheckpoint(conn, checkpoint);
   const batch =
     options.batchSize === undefined ? {} : { batchSize: options.batchSize };
@@ -206,6 +245,7 @@ const withoutKey = (rows: readonly SeedRow[], d: Uint8Array) =>
 before(async () => {
   conn = await pgliteConnection();
   await applySyncSchema(conn);
+  await conn.query(deleteLogDdl());
   dir = mkdtempSync(join(tmpdir(), "compare-delta-"));
   EMPTY = mkdtempSync(join(dir, "empty-"));
 });
@@ -213,6 +253,7 @@ before(async () => {
 beforeEach(async () => {
   await conn.query("TRUNCATE raw.docs");
   await conn.query("TRUNCATE sync.checkpoint_history");
+  await conn.query("TRUNCATE sync.delete_log");
 });
 
 after(async () => {
@@ -222,7 +263,9 @@ after(async () => {
 
 test("identical stores pass: every changed key reads the same on both sides, a delete included", async () => {
   const live = liveDouble(LIVE, CHANGES());
-  const run = await verify(live, APPLIED);
+  const run = await verify(live, APPLIED, {}, conn, undefined, [
+    deleted("app.users", user(5), 2200),
+  ]);
   assert.deepEqual(run.diffs, []);
   assert.equal(run.report.verdict, "PASS");
   assert.deepEqual(run.report.reasons, []);
@@ -231,8 +274,8 @@ test("identical stores pass: every changed key reads the same on both sides, a d
   assert.equal(run.report.disposition, "none");
   assert.deepEqual(run.report.checkpoint_at, UNTIL);
   assert.equal(run.report.live_changes, 3);
-  assert.equal(run.report.target_keys_listed, 2);
-  assert.equal(run.report.target_rows_after_since, 2);
+  assert.equal(run.report.target_keys_listed, 3);
+  assert.equal(run.report.target_rows_after_since, 3);
   assert.equal(run.report.target_rows_after_until, 0);
   assert.equal(run.report.changed_after_barrier, 0);
   assert.equal(run.report.keys, 3);
@@ -245,7 +288,7 @@ test("identical stores pass: every changed key reads the same on both sides, a d
       ns: "app.users",
       model: "raw-only",
       live_keys: 3,
-      target_keys: 2,
+      target_keys: 3,
       keys: 3,
       diffs: 0,
     },
@@ -339,6 +382,44 @@ test("a delete the bridge missed fails as extra-in-target", async () => {
     [["app.users", "", "extra-in-target"]],
   );
   assert.equal(run.report.absent, 0);
+});
+
+test("a delete the bridge logged with no live change for it is read, and fails as missing-in-target", async () => {
+  // The bridge removed user 1's row at 2500, but Mongo never deleted user 1:
+  // neither raw.docs nor the live changes list the key, only the delete log.
+  const live = liveDouble(LIVE, CHANGES());
+  const run = await verify(
+    live,
+    withoutKey(APPLIED, user(1)),
+    {},
+    conn,
+    undefined,
+    [deleted("app.users", user(5), 2200), deleted("app.users", user(1), 2500)],
+  );
+  assert.equal(run.report.verdict, "FAIL");
+  assert.deepEqual(run.report.reasons, ["diff"]);
+  assert.deepEqual(
+    run.diffs.map((d) => [d.ns, d.path, d.kind]),
+    [["app.users", "", "missing-in-target"]],
+  );
+  assert.ok(live.asked.includes(keyOfUser(1)));
+  assert.equal(run.report.target_keys_listed, 4);
+  assert.equal(run.report.target_rows_after_since, 4);
+  assert.equal(run.report.keys, 4);
+});
+
+test("a delete logged after the in-window barrier fails target-moved", async () => {
+  const run = await verify(
+    liveDouble(LIVE, CHANGES()),
+    APPLIED,
+    {},
+    conn,
+    undefined,
+    [deleted("app.users", user(5), 2200), deleted("app.users", user(5), 4700)],
+  );
+  assert.deepEqual(run.diffs, []);
+  assert.equal(run.report.target_rows_after_until, 1);
+  assert.deepEqual(run.report.reasons, ["target-moved"]);
 });
 
 test("a row the bridge wrote after the T-60 barrier is compared even when the live source lists no change for it", async () => {
@@ -460,13 +541,34 @@ test("a drop or rename in the compared database fails namespace-unresolved; anot
   assert.deepEqual(dropped.report.reasons, ["namespace-unresolved"]);
 });
 
-test("an exclude-ephemeral namespace is counted and never read, whenever it changed", async () => {
+/** A contracts directory where rate_limit_hits is exclude-ephemeral. */
+function excludedContracts(): string {
   const contractsDir = mkdtempSync(join(dir, "excluded-"));
   const hits = JSON.parse(
     readFileSync(join(CODE_CONTRACTS, "rate_limit_hits.json"), "utf8"),
   ) as { collection_disposition: string };
   hits.collection_disposition = "exclude-ephemeral";
   writeFileSync(join(contractsDir, "rate_limit_hits.json"), JSON.stringify(hits));
+  return contractsDir;
+}
+
+test("a drop or rename of an exclude-ephemeral namespace still fails namespace-unresolved", async () => {
+  // A rename's event names its source only, so a rename of an excluded
+  // collection onto a compared one would otherwise go unseen.
+  const run = await verify(
+    liveDouble(LIVE, [
+      ...CHANGES(),
+      { kind: "namespace", clusterTime: { t: 3000, i: 1 }, ns: "app.rate_limit_hits" },
+    ]),
+    APPLIED,
+    { contractsDir: excludedContracts() },
+  );
+  assert.equal(run.report.unresolved_namespaces, 1);
+  assert.deepEqual(run.report.reasons, ["namespace-unresolved"]);
+});
+
+test("an exclude-ephemeral namespace is counted and never read, whenever it changed", async () => {
+  const contractsDir = excludedContracts();
   const live = liveDouble(LIVE, [
     ...CHANGES(),
     write(3000, "app.rate_limit_hits", user(20)),
@@ -538,6 +640,15 @@ test("bad options are refused before any read", async () => {
     [{ database: "a.b" }, "database-invalid"],
     [{ batchSize: 0 }, "batch-size-invalid"],
     [{ diffCap: -1 }, "diff-cap-invalid"],
+    [{ collections: [] }, "collections-invalid"],
+    [{ collections: ["users", "users"] }, "collections-invalid"],
+    [{ collections: [""] }, "collections-invalid"],
+    [{ collections: ["a$b"] }, "collections-invalid"],
+    [{ collections: ["a\u0000b"] }, "collections-invalid"],
+    [{ collections: ["system.views"] }, "collections-invalid"],
+    [{ collections: ["x".repeat(256)] }, "collections-invalid"],
+    [{ collections: [7 as unknown as string] }, "collections-invalid"],
+    [{ collections: "users" as unknown as string[] }, "collections-invalid"],
   ];
   for (const [patch, code] of cases) {
     await assert.rejects(
@@ -654,6 +765,166 @@ test("changed keys are read in batches from both sides", async () => {
   );
 });
 
+// A Route A wave window: the wave is app.users, fenced; the rest of the api
+// keeps serving app.orders, so orders change before and after the in-window
+// barrier, and the bridge keeps applying them (order 4 not yet).
+const SERVING = (): LiveChange[] => [
+  write(3000, "app.orders", order(2)),
+  write(4700, "app.orders", order(3)),
+  write(4800, "app.orders", order(4)),
+];
+const SERVING_LIVE = {
+  ...LIVE,
+  "app.orders": [order(1), order(2), order(3), order(4)],
+};
+const SERVING_ROWS: readonly SeedRow[] = [
+  row("app.orders", order(2), 3000),
+  row("app.orders", order(3), 4700),
+];
+
+test("a Route A scope compares only the wave's collections while the rest of the database keeps changing", async () => {
+  const live = liveDouble(SERVING_LIVE, [...CHANGES(), ...SERVING()]);
+  const session = recording(conn);
+  const run = await verify(
+    live,
+    [...APPLIED, ...SERVING_ROWS],
+    { collections: ["users"] },
+    session,
+    undefined,
+    // The serving collections delete too, after the barrier as well.
+    [deleted("app.orders", order(7), 3100), deleted("app.orders", order(8), 4900)],
+  );
+  assert.deepEqual(run.diffs, []);
+  assert.equal(run.report.verdict, "PASS");
+  assert.deepEqual(run.report.reasons, []);
+  assert.deepEqual(run.report.collections, ["users"]);
+  assert.equal(run.report.live_changes, 6);
+  assert.equal(run.report.out_of_scope_changes, 3);
+  assert.equal(run.report.changed_after_barrier, 0);
+  assert.equal(run.report.target_keys_listed, 2);
+  assert.equal(run.report.target_rows_after_since, 2);
+  assert.equal(run.report.target_rows_after_until, 0);
+  assert.equal(run.report.keys, 3);
+  assert.deepEqual(
+    run.report.namespaces.map((n) => n.ns),
+    ["app.users"],
+  );
+  // No key of the serving collections is read from either side.
+  assert.equal(live.asked.some((key) => key.startsWith("app.orders")), false);
+  assert.equal(
+    rawDocsAsked(session.calls).some((key) => key.startsWith("app.orders")),
+    false,
+  );
+
+  // The same window over the whole database fails: the rest of it moved.
+  await conn.query("TRUNCATE raw.docs");
+  await conn.query("TRUNCATE sync.checkpoint_history");
+  const whole = await verify(
+    liveDouble(SERVING_LIVE, [...CHANGES(), ...SERVING()]),
+    [...APPLIED, ...SERVING_ROWS],
+  );
+  assert.equal(whole.report.collections, null);
+  assert.equal(whole.report.out_of_scope_changes, 0);
+  assert.equal(whole.report.verdict, "FAIL");
+  assert.deepEqual(whole.report.reasons, [
+    "changed-after-barrier",
+    "diff",
+    "target-moved",
+  ]);
+});
+
+test("a Route A scope still fails a wave key missing in Postgres, a wave change after the barrier and a wave row after it", async () => {
+  const run = await verify(
+    liveDouble(SERVING_LIVE, [
+      ...CHANGES(),
+      ...SERVING(),
+      write(4900, "app.users", user(2)),
+    ]),
+    [
+      ...withoutKey(withoutKey(APPLIED, user(4)), user(1)),
+      row("app.users", user(1), 4950),
+      ...SERVING_ROWS,
+    ],
+    { collections: ["users", "wallets"] },
+  );
+  assert.equal(run.report.verdict, "FAIL");
+  assert.deepEqual(run.report.reasons, [
+    "changed-after-barrier",
+    "diff",
+    "target-moved",
+  ]);
+  assert.deepEqual(
+    run.diffs.map((d) => [d.ns, d.path, d.kind]),
+    [["app.users", "", "missing-in-target"]],
+  );
+  assert.equal(run.report.changed_after_barrier, 1);
+  assert.equal(run.report.target_rows_after_until, 1);
+  assert.equal(run.report.out_of_scope_changes, 3);
+});
+
+test("a Route A scope still fails a drop or rename anywhere in the database, and ignores another database", async () => {
+  const run = await verify(
+    liveDouble(SERVING_LIVE, [
+      ...CHANGES(),
+      { kind: "namespace", clusterTime: { t: 3000, i: 1 }, ns: "app.orders" },
+      { kind: "namespace", clusterTime: { t: 3001, i: 1 }, ns: "crm.users" },
+    ]),
+    APPLIED,
+    { collections: ["users"] },
+  );
+  assert.equal(run.report.unresolved_namespaces, 1);
+  assert.equal(run.report.other_database_changes, 1);
+  assert.deepEqual(run.report.reasons, ["namespace-unresolved"]);
+});
+
+test("a namespace change during the verify is caught by the closing read, in or out of the scope", async () => {
+  for (const ns of ["app.users", "app.orders"]) {
+    await conn.query("TRUNCATE raw.docs");
+    await conn.query("TRUNCATE sync.checkpoint_history");
+    const changes = CHANGES();
+    const live = liveDouble(LIVE, changes, async () => {
+      if (changes.length === 3) {
+        changes.push({ kind: "namespace", clusterTime: { t: 4800, i: 1 }, ns });
+      }
+    });
+    const run = await verify(live, APPLIED, { collections: ["users"] });
+    assert.equal(run.report.changed_after_barrier, 1, ns);
+    assert.deepEqual(run.report.reasons, ["changed-after-barrier"], ns);
+  }
+});
+
+test("keysAfter and countAfter read only the namespaces asked for, page by page", async () => {
+  await seedRawDocs(conn, [
+    row("app.b", order(2), 1001),
+    row("app.a", order(3), 2000),
+    row("app.a", order(1), 1000, 2),
+    row("app.c", order(1), 3000),
+    row("app.c", order(2), 999),
+    row("app.d", order(1), 4000),
+  ]);
+  const session = recording(conn);
+  const reader = sqlChangedRowsReader(session, { batchSize: 1 });
+  const listed: string[] = [];
+  for await (const { ns, key } of reader.keysAfter(
+    "raw.docs",
+    clusterTimeOf(SINCE.t, SINCE.i),
+    ["app.a", "app.c"],
+  )) {
+    listed.push(`${ns} ${keyHex(key)}`);
+  }
+  const k = (n: number) => keyHex(keyOf(order(n)));
+  assert.deepEqual(listed, [`app.a ${k(1)}`, `app.a ${k(3)}`, `app.c ${k(1)}`]);
+  assert.equal(session.calls.length, 4);
+  const since = clusterTimeOf(SINCE.t, SINCE.i);
+  assert.equal(await reader.countAfter("raw.docs", since, ["app.a", "app.c"]), 3n);
+  assert.equal(
+    await reader.countAfter("raw.docs", clusterTimeOf(2500, 1), ["app.c", "app.d"]),
+    2n,
+  );
+  assert.equal(await reader.countAfter("raw.docs", since, ["app.z"]), 0n);
+  assert.equal(await reader.countAfter("raw.docs", since), 5n);
+});
+
 test("keysAfter lists every key after the cluster time, across namespaces, in (ns, id) order, page by page", async () => {
   await seedRawDocs(conn, [
     row("app.b", order(2), 1001),
@@ -665,7 +936,10 @@ test("keysAfter lists every key after the cluster time, across namespaces, in (n
   const session = recording(conn);
   const reader = sqlChangedRowsReader(session, { batchSize: 2 });
   const listed: string[] = [];
-  for await (const { ns, key } of reader.keysAfter(clusterTimeOf(SINCE.t, SINCE.i))) {
+  for await (const { ns, key } of reader.keysAfter(
+    "raw.docs",
+    clusterTimeOf(SINCE.t, SINCE.i),
+  )) {
     listed.push(`${ns} ${keyHex(key)}`);
   }
   const k = (n: number) => keyHex(keyOf(order(n)));
@@ -675,6 +949,44 @@ test("keysAfter lists every key after the cluster time, across namespaces, in (n
     `app.b ${k(2)}`,
   ]);
   assert.equal(session.calls.length, 2);
+});
+
+test("keysAfter and countAfter read every delete logged after the cluster time, each entry once, page by page", async () => {
+  // One key deleted twice (deleted, re-inserted, deleted again) logs twice.
+  await seedDeletes(conn, [
+    deleted("app.b", order(1), 2000),
+    deleted("app.a", order(2), 3000),
+    deleted("app.a", order(2), 1500),
+    deleted("app.a", order(1), 999),
+    deleted("app.c", order(1), 1200),
+  ]);
+  const session = recording(conn);
+  const reader = sqlChangedRowsReader(session, { batchSize: 1 });
+  const since = clusterTimeOf(SINCE.t, SINCE.i);
+  const list = async (namespaces?: readonly string[]) => {
+    const listed: string[] = [];
+    for await (const { ns, key } of reader.keysAfter("sync.delete_log", since, namespaces)) {
+      listed.push(`${ns} ${keyHex(key)}`);
+    }
+    return listed;
+  };
+  const k = (n: number) => keyHex(keyOf(order(n)));
+  assert.deepEqual(await list(), [
+    `app.a ${k(2)}`,
+    `app.a ${k(2)}`,
+    `app.b ${k(1)}`,
+    `app.c ${k(1)}`,
+  ]);
+  assert.equal(session.calls.length, 5);
+  assert.deepEqual(await list(["app.a", "app.c"]), [
+    `app.a ${k(2)}`,
+    `app.a ${k(2)}`,
+    `app.c ${k(1)}`,
+  ]);
+  assert.equal(await reader.countAfter("sync.delete_log", since), 4n);
+  assert.equal(await reader.countAfter("sync.delete_log", since, ["app.b"]), 1n);
+  // raw.docs is untouched by deletes.
+  assert.equal(await reader.countAfter("raw.docs", since), 0n);
 });
 
 test("checkpointAt reads the newest group's cluster time, and null with no group", async () => {

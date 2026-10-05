@@ -10,13 +10,15 @@
 // operation_time). The changed keys are the union of two lists, so neither
 // side can hide a loss:
 //   - the live side: every document change to `database` after `since`, from
-//     the LiveSource. A write the bridge missed is listed only here, and a
-//     delete leaves no row to list at all;
-//   - the target side: every raw.docs key whose cluster_time is after `since`
-//     (./target.ts). A row the bridge wrote with no matching change is
-//     listed only here. A row of another database is an extra at once: the
-//     bridge mirrors one database and never writes one, so it is not read
-//     from the live side.
+//     the LiveSource. A write or a delete the bridge missed is listed only
+//     here;
+//   - the target side: every raw.docs key and every sync.delete_log entry
+//     whose cluster_time is after `since` (./target.ts). A row the bridge
+//     wrote, or a delete it applied, with no matching change is listed only
+//     here: a delete leaves no raw.docs row, so without its log entry a
+//     delete Mongo never made would not be read at all. A row of another
+//     database is an extra at once: the bridge mirrors one database and never
+//     writes one, so it is not read from the live side.
 // Each changed key of a compared namespace is read from both sides in
 // batches (never one query per document) and judged as the nightly compare
 // judges a T0 document: absent on both is equal (a delete both applied);
@@ -29,17 +31,31 @@
 // namespaces are counted, never read, as in the nightly compare; typed rows
 // are not checked (typed: not-checked).
 //
+// Scope. Route B takes the whole store down, so the whole database is
+// compared. A Route A wave fences only its own collections while the rest of
+// the api keeps serving (plan §8 step 1, runbook section 11), so the caller
+// names the wave's collections (`collections`): a document change to any
+// other collection is counted and ignored, the target side lists and counts
+// only the wave's rows and logged deletes, and only the wave's collections
+// can change after the barrier. A drop or rename anywhere in the database still fails, because a
+// rename's change names its source alone.
+//
+// Postgres is read on one read-only session; the reading role needs SELECT
+// on raw.docs, sync.delete_log and sync.checkpoint_history.
+//
 // The verdict is PASS only when there is no diff and no raw-bytes-differ
 // row, and the comparison was exact. Each way it can fail is a reason:
 //   - diff: any diff, listed or past the cap;
 //   - raw-bytes-differ: a v1-equal row that is not byte-exact;
 //   - barrier-not-applied: the bridge's newest group is before `until`, so
 //     lag is not 0;
-//   - changed-after-barrier: a compared namespace changed after `until`,
-//     read at the start and again at the end, so the live state is not the
-//     state the barrier proves applied (the fence did not hold);
-//   - target-moved: raw.docs holds a row after `until`, at the start or the
-//     end, or the rows after `since` at the end are not the keys listed;
+//   - changed-after-barrier: a compared namespace, or any namespace of the
+//     database by a drop or rename, changed after `until`, read at the start
+//     and again at the end, so the live state is not the state the barrier
+//     proves applied (the fence did not hold);
+//   - target-moved: raw.docs or sync.delete_log holds a row in scope after
+//     `until`, at the start or the end, or the rows in scope after `since` at
+//     the end are not the ones listed;
 //   - namespace-unresolved: a drop, rename or other namespace-level change
 //     (or a database-level one) in the compared database, whose keys its
 //     changes cannot list.
@@ -51,14 +67,17 @@
 // (the {_id} document raw.docs.id holds); it rejects when it can no longer
 // prove it holds every change after `since` (the oplog rolled past it).
 // documents reads the live documents by key. Its errors must be value-free.
-// Postgres is read on one read-only session.
 //
-// Not covered yet, and failing closed: a namespace whose every field group
-// Postgres already owns (a Route A flip before this one) has a frozen
-// raw.docs (plan §7.2, apps/sync-bridge/src/apply/ownership.ts), so a
-// reverse-mirror write to it in the window reads as a diff and the verdict is
-// FAIL, never a false PASS. Skipping frozen namespaces needs the bridge's
-// split specs to tell which are frozen.
+// Not covered yet, and failing closed, never a false PASS:
+//   - a field-group flip (W4 users identity, W5 offers): its collection
+//     cannot be fenced, so the fields that stay in Mongo keep changing and
+//     the scoped verify fails changed-after-barrier. Checking only the
+//     flipped groups needs the bridge's split specs;
+//   - a namespace whose every field group Postgres already owns (an earlier
+//     Route A flip) has a frozen raw.docs (plan §7.2,
+//     apps/sync-bridge/src/apply/ownership.ts), so a reverse-mirror write to
+//     it in the window reads as a diff when it is compared: leave it out of
+//     `collections`. An unscoped run cannot, so it fails.
 //
 // Output holds namespaces, value-free paths (declared names only in a
 // contracted namespace, top-level names only in a raw-only one), kinds,
@@ -82,10 +101,12 @@ import { documentKeyOf, keyHex } from "../compare/key.ts";
 import { namespaceModels, type NamespaceModel } from "../compare/models.ts";
 import { COMPARE_DIFF_CAP, type CompareDiffKind } from "../compare/run-compare.ts";
 import type { TargetReader } from "../compare/target.ts";
-import type { ChangedRowsReader } from "./target.ts";
+import type { ChangedRowsReader, ChangedTable } from "./target.ts";
 
 const DEFAULT_BATCH_SIZE = 500;
 const MAX_UINT32 = 0xffff_ffff;
+/** What the bridge applied: the documents it wrote and the deletes it logged. */
+const TARGET_TABLES: readonly ChangedTable[] = ["raw.docs", "sync.delete_log"];
 
 /** One change the live source reports, at its commit's clusterTime. */
 export type LiveChange =
@@ -123,9 +144,9 @@ export interface LiveSource {
 
 export interface DeltaSources {
   readonly live: LiveSource;
-  /** raw.docs by key and rows after a cluster time (../compare/target.ts). */
-  readonly target: Pick<TargetReader, "rawDocs" | "rowsAfter">;
-  /** raw.docs keys after a cluster time and the newest group (./target.ts). */
+  /** raw.docs by key (../compare/target.ts). */
+  readonly target: Pick<TargetReader, "rawDocs">;
+  /** raw.docs and delete-log keys after a cluster time, and the newest group (./target.ts). */
   readonly changed: ChangedRowsReader;
 }
 
@@ -136,6 +157,11 @@ export interface DeltaOptions {
   readonly until: OplogTs;
   /** The one user database the bridge mirrors; the only one compared. */
   readonly database: string;
+  /**
+   * A Route A wave's fenced collections of `database`, the only ones
+   * compared; absent, every collection (Route B).
+   */
+  readonly collections?: readonly string[];
   /** Directory of code contracts; default packages/db/contracts/code. */
   readonly contractsDir?: string | URL;
   /** The disposition the bridge applies; default identity. */
@@ -172,6 +198,8 @@ export interface DeltaReport {
   readonly relation: typeof RELATION_V1;
   /** The compared database. */
   readonly database: string;
+  /** The compared collections, sorted; null for the whole database. */
+  readonly collections: readonly string[] | null;
   readonly since: OplogTs;
   readonly until: OplogTs;
   readonly verdict: "PASS" | "FAIL";
@@ -185,15 +213,17 @@ export interface DeltaReport {
   readonly live_changes: number;
   /** Of those, changes to another database: ignored. */
   readonly other_database_changes: number;
-  /** Changes to a compared namespace after `until` (the larger of two reads). */
+  /** Of those, document changes to a collection outside `collections`: ignored. */
+  readonly out_of_scope_changes: number;
+  /** Changes to a compared namespace, or drops and renames in the database, after `until` (the larger of two reads). */
   readonly changed_after_barrier: number;
   /** Namespaces, plus the database, whose keys the changes cannot list. */
   readonly unresolved_namespaces: number;
-  /** raw.docs keys listed after `since`, every namespace. */
+  /** raw.docs rows and delete-log entries listed after `since`: every namespace, or those in scope. */
   readonly target_keys_listed: number;
-  /** raw.docs rows after `since`, counted at the end. */
+  /** raw.docs rows and delete-log entries after `since` (in scope), counted at the end. */
   readonly target_rows_after_since: number;
-  /** raw.docs rows after `until`, the larger of the start and end counts. */
+  /** raw.docs rows and delete-log entries after `until` (in scope), the larger of the start and end counts. */
   readonly target_rows_after_until: number;
   /** Distinct changed keys of excluded namespaces: never read. */
   readonly excluded: number;
@@ -229,6 +259,7 @@ export type DeltaInputErrorCode =
   | "until-invalid"
   | "window-invalid"
   | "database-invalid"
+  | "collections-invalid"
   | "batch-size-invalid"
   | "diff-cap-invalid"
   | "dispose-not-bytes"
@@ -307,6 +338,25 @@ function keyHexOf(raw: Uint8Array): string | null {
   }
 }
 
+/** A collection name a fence can name: no '$' or NUL, not system.*, at most 255 characters. */
+const COLLECTION_NAME = /^(?!system\.)[^$\x00]{1,255}$/;
+
+/** The scope, sorted, or null for the whole database. */
+function checkCollections(collections: unknown): readonly string[] | null {
+  if (collections === undefined) return null;
+  if (
+    !Array.isArray(collections) ||
+    collections.length === 0 ||
+    !collections.every(
+      (name) => typeof name === "string" && COLLECTION_NAME.test(name),
+    ) ||
+    new Set(collections).size !== collections.length
+  ) {
+    throw new DeltaInputError("collections-invalid");
+  }
+  return [...(collections as string[])].sort();
+}
+
 const TOP_LEVEL_NAME = /^([A-Za-z_$][A-Za-z0-9_$-]*)/;
 const NOTHING_DECLARED: DeclaredNames = new Map();
 
@@ -323,6 +373,7 @@ function topLevelOnly(path: string): DeclaredNames {
 }
 
 function checkOptions(options: DeltaOptions): {
+  collections: readonly string[] | null;
   batchSize: number;
   diffCap: number;
 } {
@@ -334,6 +385,7 @@ function checkOptions(options: DeltaOptions): {
   if (!isUserDatabase(options.database)) {
     throw new DeltaInputError("database-invalid");
   }
+  const collections = checkCollections(options.collections);
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
     throw new DeltaInputError("batch-size-invalid");
@@ -342,7 +394,7 @@ function checkOptions(options: DeltaOptions): {
   if (!Number.isSafeInteger(diffCap) || diffCap < 0) {
     throw new DeltaInputError("diff-cap-invalid");
   }
-  return { batchSize, diffCap };
+  return { collections, batchSize, diffCap };
 }
 
 /** The change, checked against the contract: committed after `after`. */
@@ -369,7 +421,7 @@ export async function runDeltaVerify(
   sources: DeltaSources,
   options: DeltaOptions,
 ): Promise<DeltaRun> {
-  const { batchSize, diffCap } = checkOptions(options);
+  const { collections, batchSize, diffCap } = checkOptions(options);
   const { live, target, changed } = sources;
   const { since, until, database } = options;
   const sinceKey = keyOfTs(since);
@@ -386,8 +438,24 @@ export async function runDeltaVerify(
   };
 
   /** A 'db.coll' namespace of the compared database. */
-  const compared = (ns: string): boolean =>
+  const inDatabase = (ns: string): boolean =>
     ns.startsWith(`${database}.`) && ns.length > database.length + 1;
+  const scope =
+    collections === null
+      ? null
+      : collections.map((collection) => `${database}.${collection}`);
+  const inScope = new Set(scope);
+  /** A namespace of the database that is compared: in scope, if there is one. */
+  const compared = (ns: string): boolean =>
+    scope === null ? inDatabase(ns) : inScope.has(ns);
+  /** raw.docs rows and delete-log entries (in scope) after a cluster time. */
+  const rowsAfter = async (key: bigint): Promise<bigint> => {
+    let total = 0n;
+    for (const table of TARGET_TABLES) {
+      total += await changed.countAfter(table, key, scope ?? undefined);
+    }
+    return total;
+  };
 
   const states = new Map<string, NamespaceState>();
   const stateOf = (ns: string): NamespaceState => {
@@ -446,11 +514,12 @@ export async function runDeltaVerify(
 
   // 1. Lag 0, and no row past the in-window barrier: read before anything else.
   const checkpoint = await changed.checkpointAt();
-  const rowsAfterUntilStart = await target.rowsAfter(untilKey);
+  const rowsAfterUntilStart = await rowsAfter(untilKey);
 
   // 2. The live side's changes after the T-60 barrier.
   let liveChanges = 0;
   let otherDatabaseChanges = 0;
+  let outOfScopeChanges = 0;
   let afterBarrierStart = 0;
   for await (const raw of live.changesAfter(database, since)) {
     const change = checkChange(raw, since);
@@ -465,33 +534,47 @@ export async function runDeltaVerify(
       if (afterBarrier) afterBarrierStart += 1;
       continue;
     }
-    if (!compared(change.ns)) {
+    if (!inDatabase(change.ns)) {
       otherDatabaseChanges += 1;
       continue;
     }
-    const state = stateOf(change.ns);
-    if (state.model.kind === "excluded") {
-      if (change.kind === "document") markKey(state, change.key, "live");
+    if (change.kind === "namespace") {
+      // Any namespace of the database: a rename names its source alone.
+      unresolvedNamespaces.add(change.ns);
+      if (afterBarrier) afterBarrierStart += 1;
       continue;
     }
-    if (afterBarrier) afterBarrierStart += 1;
-    if (change.kind === "namespace") unresolvedNamespaces.add(change.ns);
-    else markKey(state, change.key, "live");
+    if (!compared(change.ns)) {
+      outOfScopeChanges += 1;
+      continue;
+    }
+    const state = stateOf(change.ns);
+    markKey(state, change.key, "live");
+    if (afterBarrier && state.model.kind !== "excluded") afterBarrierStart += 1;
   }
 
-  // 3. The target side's keys after the T-60 barrier.
+  // 3. The target side's keys after the T-60 barrier: the rows the bridge
+  //    wrote and the deletes it logged.
   let listed = 0;
-  for await (const { ns, key } of changed.keysAfter(sinceKey)) {
-    listed += 1;
-    const state = stateOf(ns);
-    if (!compared(ns)) {
-      state.unread += 1;
-      addDiff(state, idOfKey(key), "", "extra-in-target");
-    } else if (!isDocumentKey(key)) {
-      state.unread += 1;
-      addDiff(state, null, "", "malformed");
-    } else {
-      markKey(state, key, "target");
+  for (const table of TARGET_TABLES) {
+    for await (const { ns, key } of changed.keysAfter(
+      table,
+      sinceKey,
+      scope ?? undefined,
+    )) {
+      listed += 1;
+      // A delete logged in another database leaves nothing to be extra.
+      if (table === "sync.delete_log" && !compared(ns)) continue;
+      const state = stateOf(ns);
+      if (!compared(ns)) {
+        state.unread += 1;
+        addDiff(state, idOfKey(key), "", "extra-in-target");
+      } else if (!isDocumentKey(key)) {
+        state.unread += 1;
+        addDiff(state, null, "", "malformed");
+      } else {
+        markKey(state, key, "target");
+      }
     }
   }
 
@@ -550,13 +633,15 @@ export async function runDeltaVerify(
   }
 
   // 5. The closing reads: neither store moved past the in-window barrier.
-  const rowsAfterUntilEnd = await target.rowsAfter(untilKey);
-  const rowsAfterSince = await target.rowsAfter(sinceKey);
+  const rowsAfterUntilEnd = await rowsAfter(untilKey);
+  const rowsAfterSince = await rowsAfter(sinceKey);
   let afterBarrierEnd = 0;
   for await (const raw of live.changesAfter(database, until)) {
     const change = checkChange(raw, until);
     if (change.kind === "database") {
       if (change.database === database) afterBarrierEnd += 1;
+    } else if (change.kind === "namespace") {
+      if (inDatabase(change.ns)) afterBarrierEnd += 1;
     } else if (
       compared(change.ns) &&
       models.resolve(change.ns).kind !== "excluded"
@@ -588,6 +673,7 @@ export async function runDeltaVerify(
   const report: DeltaReport = {
     relation: RELATION_V1,
     database,
+    collections,
     since: { t: since.t, i: since.i },
     until: { t: until.t, i: until.i },
     verdict: reasons.length === 0 ? "PASS" : "FAIL",
@@ -597,6 +683,7 @@ export async function runDeltaVerify(
     checkpoint_at: checkpoint === null ? null : tsOfKey(checkpoint),
     live_changes: liveChanges,
     other_database_changes: otherDatabaseChanges,
+    out_of_scope_changes: outOfScopeChanges,
     changed_after_barrier: changedAfterBarrier,
     unresolved_namespaces: unresolved,
     target_keys_listed: listed,
