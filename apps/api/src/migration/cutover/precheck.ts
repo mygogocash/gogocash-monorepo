@@ -16,6 +16,10 @@ import type {
  * `ReadOnlySource` facade, which has no write method, plus a find projecting
  * `_id` only when the count is not zero.
  *
+ * Every row check passes on a database that holds none of these collections,
+ * so a run pointed at the wrong database would read as a Go. `store_present`
+ * runs first and fails unless the store holds at least one withdrawal.
+ *
  * A result is PASS (no offending row), FAIL (at least one) or SKIPPED (a fixed
  * reason code), with the count and up to the id cap of keyed HMAC ids (see
  * `hmac-id.ts`) of the offending rows, and nothing else: no raw id, no amount,
@@ -35,7 +39,10 @@ export type CutoverPrecheckStatus = 'PASS' | 'FAIL' | 'SKIPPED';
  * reaches a result.
  */
 export type CutoverPrecheckReason =
-  'HOLD_NOT_BUILT' | 'HOLD_CANARY_NOT_200' | 'HOLD_CANARY_FAILED';
+  | 'STORE_EMPTY'
+  | 'HOLD_NOT_BUILT'
+  | 'HOLD_CANARY_NOT_200'
+  | 'HOLD_CANARY_FAILED';
 
 export const CUTOVER_PRECHECK_ID_CAP = 20;
 
@@ -177,18 +184,28 @@ type LeaseSpec = {
   readonly schema: string;
   readonly field: string;
   /**
-   * `expiry`: held while the field is a time after now; an expired lease is
-   * free, because the next claimant takes it over. `running`: a claim with no
-   * expiry, held while the field reads `running`.
+   * `expiry`: held while the field is a time after now. An expired lease is
+   * free, because the next claimant takes it over, with one exception: a
+   * withdrawal's chain-record lease is never taken over once the row is
+   * `processing`, so that state is counted by
+   * `withdrawals_broadcast:chain_record` whatever its lease.
+   *
+   * `running`: held while the field reads `running`. The claim has no expiry
+   * field, but its drain tick reclaims a row whose `started_at` is older than
+   * the job's stale window (60 seconds for a spend import, 20 minutes for a
+   * tracking-liveness run). A crashed run therefore reads as held until the
+   * first tick after that window, which errs on the safe side.
    */
   readonly held: 'expiry' | 'running';
 };
 
 /**
  * Every lease taken on a row, keyed `<collection>.<field>` (`.running` for a
- * claim). Free means none is held. The spec sweeps every schema for a Date
- * field named like a lease and fails when one is neither here nor in
- * `UNCHECKED_LEASES`.
+ * claim). Free means none is held. The spec sweeps every schema and fails on
+ * a Date field named like a lease, a schema with a lease-holder field
+ * (`…lease_id`, `…lease_token`, `…lease_owner`, `owner_token`) or a schema
+ * with a `running` status, when it is neither here nor in `UNCHECKED_LEASES`.
+ * A lease with none of those names would still go unnoticed.
  */
 export const CUTOVER_LEASES = {
   'admin_invite_states.leaseExpiresAt': {
@@ -351,28 +368,42 @@ const LEASE_SOURCES: Readonly<
 };
 
 /**
- * Lease fields the precheck deliberately does not check, keyed
- * `<schema file>#<field>`, each with the reason.
+ * Lease-shaped fields the precheck deliberately does not check, keyed
+ * `<schema file>#<field>` (`#status` for a running claim), each with the
+ * reason.
  */
 export const UNCHECKED_LEASES: Readonly<Record<string, string>> = {
   'involve/schemas/affiliate-mint-reservation.schema.ts#lease_expires_at':
     "A member's Shop Now tap holds it for the length of one mint request, so it is live in normal traffic until maintenance stops requests at T+0; the uncertain state it can leave behind is the reservations_provider_started check.",
+  'customer-billing/schemas/revenuecat-webhook-inbox.schema.ts#processing_expires_at':
+    'One RevenueCat webhook delivery holds it (with processing_lease_id) for the length of that request, so it is live in normal traffic until maintenance stops requests at T+0. A delivery the stop cuts off gets no success answer, so the event is delivered again and takes the expired lease over.',
+  'admin/money-operations/schemas/admin-money-operation.schema.ts#status':
+    'A running admin money operation is a claim held by one admin request, since the work runs inside the request, so it is live in admin traffic until maintenance stops requests at T+0. A run that a crash cuts off is only marked abandoned by the next apply on the same target, once it is 30 minutes old, so a check would fail on any crashed run left behind, however old.',
+  'ops-alert/schemas/scheduler-heartbeat.schema.ts#owner_token':
+    "Not a lease: the cron owner's per-process boot UUID, kept for alert bodies. Nothing claims work with it, and the watchdog reads only beat recency.",
 };
 
 /**
- * Withdrawal states that are on chain and unconfirmed. `chain_record_state`
- * `broadcast` is the plan §9.4 row as written. The Solana rail's
- * `sending` (signed and being sent) and `submitted` (sent, not yet final) are
- * the same risk on its own state machine, so they count too.
+ * Withdrawal states that may be on chain and unconfirmed. `chain_record_state`
+ * `broadcast` is the plan §9.4 row as written. `processing` counts too,
+ * whatever its lease: the process may have sent the transaction before it
+ * marked the row `broadcast`, and withdraw.service.ts never takes a stale
+ * `processing` lease over (it flags the row `chain_record_broadcast_unknown`,
+ * because lease expiry is never permission to send a second transaction).
+ * That is the service's own in-flight predicate. A live `processing` lease
+ * also fails `lease_free:withdraws.chain_record_lease_until`. The Solana
+ * rail's `sending` (signed and being sent) and `submitted` (sent, not yet
+ * final) are the same risk on its own state machine, so they count too.
  */
 export const IN_FLIGHT_WITHDRAWALS = {
-  chain_record: { chain_record_state: 'broadcast' },
+  chain_record: { chain_record_state: { $in: ['processing', 'broadcast'] } },
   solana: { solana_claim_state: { $in: ['sending', 'submitted'] } },
 } as const;
 
 export type InFlightWithdrawal = keyof typeof IN_FLIGHT_WITHDRAWALS;
 
 export type CutoverPrecheckName =
+  | 'store_present'
   | `withdrawals_broadcast:${InFlightWithdrawal}`
   | 'reservations_provider_started'
   | `outbox_drained:${CutoverOutbox}`
@@ -492,7 +523,7 @@ export async function runCutoverPrecheck(
 ): Promise<CutoverPrecheckResult[]> {
   const { source, hmacKey, now, ssvPausedSince } = input;
   const idCap = checkInput(input);
-  const results: CutoverPrecheckResult[] = [];
+  const results: CutoverPrecheckResult[] = [await storePresentResult(source)];
   for (const { check, open, filter } of rowChecks(now, ssvPausedSince)) {
     const { count, ids } = await countAndSample(
       open(source),
@@ -526,6 +557,28 @@ export function summarizeCutoverPrecheck(
     skipped: count('SKIPPED'),
     ok: fail === 0,
   };
+}
+
+/**
+ * PASS when the store holds at least one withdrawal. A live store always
+ * does; an empty or mistyped database, or the driver's default one, holds
+ * none, and there every row check would pass. The read is one `_id`.
+ */
+async function storePresentResult(
+  source: ReadOnlySource,
+): Promise<CutoverPrecheckResult> {
+  const rows = await source
+    .collection('withdraws')
+    .find({}, { projection: { _id: 1 }, limit: 1 });
+  return rows.length > 0
+    ? { check: 'store_present', status: 'PASS', count: 0, ids: [] }
+    : {
+        check: 'store_present',
+        status: 'FAIL',
+        count: 0,
+        ids: [],
+        reason: 'STORE_EMPTY',
+      };
 }
 
 async function holdCanaryResult(
