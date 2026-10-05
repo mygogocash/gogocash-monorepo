@@ -218,7 +218,9 @@ function reach(entries) {
         queue.push(posix.normalize(posix.join(posix.dirname(rel), specifier)));
       } else if (!specifier.startsWith("node:")) {
         const name = specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0];
-        bare.set(name, [...(bare.get(name) ?? []), rel]);
+        const importers = bare.get(name) ?? [];
+        // One file can import a package twice (the package and a subpath).
+        if (!importers.includes(rel)) bare.set(name, [...importers, rel]);
       }
     }
   }
@@ -304,7 +306,7 @@ test("the entrypoint starts mongod on loopback with the TTL monitor off, then th
   );
   assert.doesNotMatch(script, /bind_ip_all|0\.0\.0\.0|::\/0|--bind_ip\s+(?!127\.0\.0\.1\b)/);
   assert.match(script, /getParameter: 1, ttlMonitorEnabled: 1/, "the TTL monitor state is asserted");
-  assert.match(script, /^\s*node \/app\/apps\/migration-loader\/bin\/migration-loader\.ts "\$@"$/m);
+  assert.match(script, /^\s*\/usr\/local\/bin\/node \/app\/apps\/migration-loader\/bin\/migration-loader\.ts "\$@"$/m);
   assert.match(script, /^trap [^\n]+ EXIT$/m, "mongod is shut down on exit");
   assert.match(script, /mongod --dbpath \/data\/db --shutdown|shutdown: 1/);
   assert.doesNotMatch(script, /\b(?:cat|tail|head)\b[^\n]*mongod\.log/, "the mongod log can quote values");

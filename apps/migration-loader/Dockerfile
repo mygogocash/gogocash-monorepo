@@ -104,7 +104,10 @@ RUN set -eu; \
     /usr/lib/postgresql/17/bin/psql --version | grep -Eq '^psql \(PostgreSQL\) 17\.'
 
 # The psql 17 binary itself, ahead of the postgresql-common version wrapper.
-ENV PATH=/usr/lib/postgresql/17/bin:$PATH
+# List the directories the entrypoint needs. Appending $PATH is not enough:
+# this stage does not inherit /usr/local/bin or /usr/bin from the mongo image,
+# so node and mongod would be missing and the container would exit 127.
+ENV PATH=/usr/lib/postgresql/17/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 
