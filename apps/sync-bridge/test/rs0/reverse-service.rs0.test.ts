@@ -1,8 +1,9 @@
 // The reverse mirror's service against a real mongod 8.0.28 replica set
 // (#3016): runReverse() with the production composition
-// (connectReversePorts: a MongoClient connected at start-up and the writer
-// acknowledged with w:'majority', j:true) and PGlite as Postgres, with V1's
-// synthetic accounts tables and their capture triggers. The intents go to a
+// (connectReversePorts: a MongoClient connected at start-up, the writer
+// acknowledged with w:'majority', j:true, and reverse-clear-halt's read-only
+// checks) and PGlite as Postgres, with V1's synthetic accounts tables and
+// their capture triggers. The intents go to a
 // second PGlite, as PGlite has one session per database and the batch holds
 // it. Each test has its own Mongo database and PGlite; values are synthetic,
 // and nothing here prints one.
@@ -15,7 +16,15 @@ import { MongoClient, type Db, type Document } from "mongodb";
 import { EXIT } from "../../src/main.ts";
 import type { Alert } from "../../src/ops/types.ts";
 import type { MirrorSpec } from "../../src/reverse/enqueue-trigger.ts";
-import { connectReversePorts, runReverse, type ReverseDeps, type ReverseTuning } from "../../src/reverse/service.ts";
+import type { MongoOp } from "../../src/reverse/project.ts";
+import {
+  connectReversePorts,
+  createMongoChecks,
+  docKeyOf,
+  runReverse,
+  type ReverseDeps,
+  type ReverseTuning,
+} from "../../src/reverse/service.ts";
 import { loadReverseState, markReverseHalted } from "../../src/reverse/state.ts";
 import type { SqlClient } from "../../src/sql/client.ts";
 import { pgliteSqlClient } from "../support/pglite.ts";
@@ -58,6 +67,10 @@ interface Fixture {
   /** Called after every runner sleep; a test aborts the controller here. */
   onSleep: () => Promise<void> | void;
   deps(options?: { tuning?: ReverseTuning; uri?: string; serverSelectionTimeoutMS?: number }): ReverseDeps;
+  /** Runs reverse-clear-halt with these flags (operator kunanon, preview by default); the output is kept. */
+  clear(flags: Record<string, string>): Promise<number>;
+  /** The stdout so far. */
+  stdout(): string;
 }
 
 /** The replica set's own URI for a fresh client, built from the shared client's host. */
@@ -91,7 +104,12 @@ async function withFixture(rs: Rs0, prefix: string, fn: (f: Fixture) => Promise<
       controller,
       clients: [],
       output: () => stdout + stderr,
+      stdout: () => stdout,
       onSleep: () => undefined,
+      clear(flags) {
+        const argv = ["reverse-clear-halt", ...Object.entries({ operator: "kunanon", environment: "preview", ...flags }).flatMap(([k, v]) => [`--${k}`, v])];
+        return runReverse(argv, f.deps());
+      },
       deps(options = {}) {
         return {
           // The composition below connects to the replica set; these values are synthetic and only parsed.
@@ -265,5 +283,129 @@ rs0Test("a mongod that cannot be reached is a failed start (exit 4), not a close
     assert.deepEqual(f.pages, []);
     assert.deepEqual(f.clients, [{ closed: true }]);
     assert.ok(!f.output().includes("127.0.0.1"));
+  });
+});
+
+// ------------------------------------------------------ reverse-clear-halt
+
+const digestIn = (text: string) => [...text.matchAll(/^sync-bridge: plan_digest: ([0-9a-f]{16})$/gm)].at(-1)?.[1];
+
+rs0Test("reverse-clear-halt on mongod: a holder outside the kept rows is cause-persists; released, production clears with the founder's digest and the rows drain", async (rs) => {
+  await withFixture(rs, "rev_clear_dup", async (f) => {
+    await accounts(f).createIndex({ email: 1 }, { unique: true, sparse: true });
+    await accounts(f).insertOne({ _id: oid(ID_HOLDER), email: "held@example.invalid" } as Document);
+    await setOwners(f.sql, { profile: "pg" }, f.ns);
+    await insertAccount(f.sql, ID_A, { displayName: "Synthetic value A" });
+    await updateAccount(f.sql, ID_A, "email = 'held@example.invalid', email_state = 'value'");
+    assert.equal(await runReverse(["reverse-run"], f.deps()), EXIT.HALTED);
+    const seqs = await outboxSeqs(f.sql);
+
+    assert.equal(await f.clear({ reason: "mongo-write-failed.11000", environment: "production" }), EXIT.HALTED);
+    assert.match(f.output(), /cause-persists \(unique-value-held\) in the read-only Mongo check/);
+    assert.equal((await loadReverseState(f.sql)).state, "HALTED");
+    assert.deepEqual(await outboxSeqs(f.sql), seqs);
+
+    // The fix: the stray holder lets go of the value in Mongo.
+    await accounts(f).updateOne({ _id: oid(ID_HOLDER) } as Document, { $unset: { email: "" } });
+    const before = f.stdout().length;
+    assert.equal(await f.clear({ reason: "mongo-write-failed.11000", environment: "production" }), EXIT.USAGE);
+    const planned = f.stdout().slice(before);
+    assert.match(planned, /re-plan planned \(2 kept rows, 1 document\); Mongo checks: reachable, write-privileges \(no authenticated user\), unique-holders$/m);
+    const digest = digestIn(planned);
+    assert.ok(digest !== undefined);
+    assert.equal(await f.clear({ reason: "mongo-write-failed.11000", environment: "production", "confirm-plan-digest": digest }), EXIT.OK, f.output());
+    assert.deepEqual(f.pages.at(-1), { kind: "halt-cleared", code: "reverse.mongo-write-failed.11000", ns: f.ns });
+    assert.equal(await accounts(f).countDocuments({ _id: oid(ID_A) } as Document), 0, "the clear itself writes nothing to Mongo");
+
+    abortWhenDrained(f);
+    assert.equal(await runReverse(["reverse-run"], f.deps()), EXIT.OK, f.output());
+    assert.equal((await accounts(f).findOne({ _id: oid(ID_A) } as Document))?.email, "held@example.invalid");
+    assert.doesNotMatch(f.output(), VALUE_RE);
+    assert.ok(!f.output().includes(PASSWORD));
+  });
+});
+
+rs0Test("reverse-clear-halt on mongod: a swap whose holders are both kept rows is planned-unchecked, never a false clear or a false persist", async (rs) => {
+  await withFixture(rs, "rev_clear_swap", async (f) => {
+    await accounts(f).createIndex({ email: 1 }, { unique: true, sparse: true });
+    await setOwners(f.sql, { profile: "pg" }, f.ns);
+    await insertAccount(f.sql, ID_A, { email: "a@example.invalid", email_state: "value" });
+    await insertAccount(f.sql, ID_B, { email: "b@example.invalid", email_state: "value" });
+    abortWhenDrained(f);
+    assert.equal(await runReverse(["reverse-run"], f.deps()), EXIT.OK, f.output());
+    // Swap the two values in one Postgres transaction: neither write can land first.
+    await f.sql.transaction(async (tx) => {
+      await tx.query("UPDATE app.accounts SET email = 'swap@example.invalid' WHERE id = $1::text", [ID_A]);
+      await tx.query("UPDATE app.accounts SET email = 'a@example.invalid' WHERE id = $1::text", [ID_B]);
+      await tx.query("UPDATE app.accounts SET email = 'b@example.invalid' WHERE id = $1::text", [ID_A]);
+    });
+    const halted = new AbortController();
+    const deps = { ...f.deps(), signal: halted.signal };
+    assert.equal(await runReverse(["reverse-run"], deps), EXIT.HALTED, f.output());
+    assert.equal((await loadReverseState(f.sql)).haltDetail, "11000");
+    const before = f.stdout().length;
+    assert.equal(await f.clear({ reason: "mongo-write-failed.11000", environment: "production" }), EXIT.USAGE);
+    assert.match(f.stdout().slice(before), /re-plan planned-unchecked \(\d+ kept rows, 2 documents\); Mongo checks: .*unique-holders unchecked$/m);
+  });
+});
+
+rs0Test("reverse-clear-halt on mongod: a 17420 image still over 16 MiB is cause-persists; trimmed in Postgres, it clears", async (rs) => {
+  await withFixture(rs, "rev_clear_size", async (f) => {
+    await setOwners(f.sql, { profile: "pg" }, f.ns);
+    await insertAccount(f.sql, ID_A, { displayName: "x".repeat(16 * 1024 * 1024 + 60) });
+    assert.equal(await runReverse(["reverse-run"], f.deps()), EXIT.HALTED, f.output());
+    const row = await loadReverseState(f.sql);
+    const reason = `mongo-write-failed.${row.haltDetail}`;
+    assert.match(reason, /^mongo-write-failed\.(17420|10334)$/);
+    assert.equal(await f.clear({ reason }), EXIT.HALTED);
+    assert.match(f.output(), /cause-persists \(image-too-large\) in the read-only Mongo check: a planned image is over 16 MiB/);
+    await updateAccount(f.sql, ID_A, `"displayName" = 'Synthetic value A'`);
+    assert.equal(await f.clear({ reason }), EXIT.OK, f.output());
+    assert.match(f.stdout(), /re-plan planned \(\d+ kept rows?, 1 document\); Mongo checks: reachable, write-privileges \(no authenticated user\), image-size$/m);
+  });
+});
+
+/** An update op of the accounts collection setting `set`, as projectOp builds one. */
+const updateOp = (ns: string, id: string, set: Document): MongoOp => ({ kind: "update", ns, key: oid(id), update: { $set: set } });
+
+rs0Test("createMongoChecks reads Mongo's own rules: collation, sparse and absent fields, partial indexes, nulls and arrays, and a holder inside the window", async (rs) => {
+  await withFixture(rs, "rev_checks", async (f) => {
+    const checks = createMongoChecks(rs.client);
+    const collection = accounts(f);
+    await collection.insertOne({ _id: oid(ID_HOLDER), email: "Held@Example.Invalid", tag: "t1", code: "c1" } as Document);
+    // A case-insensitive unique index: "held@example.invalid" collides with the holder's value.
+    await collection.createIndex({ email: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
+    const empty = new Set<string>();
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { email: "held@example.invalid" })], empty), "persists");
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { email: "free@example.invalid" })], empty), "clear");
+    // The holder is a kept row of its own: the batch may move it first.
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { email: "held@example.invalid" })], new Set([docKeyOf(f.ns, oid(ID_HOLDER))])), "unchecked");
+    // The document itself is never its own holder.
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_HOLDER, { email: "Held@Example.Invalid" })], empty), "clear");
+    // A null or an array is not decided here.
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { email: null })], empty), "unchecked");
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { email: ["held@example.invalid"] })], empty), "unchecked");
+
+    await collection.dropIndexes();
+    await collection.createIndex({ tag: 1 }, { unique: true, sparse: true });
+    // An image without the field is not in a sparse index.
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { other: "x" })], empty), "clear");
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { tag: "t1" })], empty), "persists");
+
+    await collection.dropIndexes();
+    await collection.createIndex({ code: 1 }, { unique: true, partialFilterExpression: { code: { $type: "string" } } });
+    assert.equal(await checks.uniqueHolders([updateOp(f.ns, ID_A, { code: "c1" })], empty), "unchecked", "a partial index is not decided here");
+
+    // A delete has no image; a collection that does not exist has no index.
+    assert.equal(await checks.uniqueHolders([{ kind: "delete", ns: f.ns, key: oid(ID_A) }], empty), "clear");
+    assert.equal(await checks.uniqueHolders([updateOp(`${f.db.databaseName}.absent`, ID_A, { email: "x" })], empty), "clear");
+
+    // The image of an update is the stored document with the update applied.
+    await collection.insertOne({ _id: oid(ID_A), big: "y".repeat(10 * 1024 * 1024) } as Document);
+    assert.equal(await checks.imageSizes([updateOp(f.ns, ID_A, { more: "z".repeat(7 * 1024 * 1024) })]), "persists");
+    assert.equal(await checks.imageSizes([updateOp(f.ns, ID_A, { more: "z" })]), "clear");
+
+    // No access control on this set: no authenticated user to check.
+    assert.equal(await checks.missingWrites(new Map([[f.ns, ["insert", "update"]]])), null);
   });
 });

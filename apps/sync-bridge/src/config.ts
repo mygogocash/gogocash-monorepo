@@ -133,10 +133,25 @@ export interface StatusConfig {
 }
 
 /** The reverse mirror's commands (src/reverse/service.ts). */
-export type ReverseCommand = "reverse-init" | "reverse-run";
+export type ReverseCommand = "reverse-init" | "reverse-run" | "reverse-clear-halt";
+
+/** The `reverse-clear-halt` arguments, each checked against its shape: the forward clear-halt's flags. */
+export interface ReverseClearHaltArgs {
+  /**
+   * The stored halt's reason as sync.mirror_consumer holds it: its code, or
+   * its code, a dot and its detail (mongo-write-failed.11000).
+   */
+  readonly reason: string;
+  readonly operator: string;
+  readonly environment: Environment;
+  /** The plan_digest an earlier run printed, which the founder approved; required on production. */
+  readonly confirmPlanDigest?: string;
+}
 
 export interface ReverseConfig {
   readonly command: ReverseCommand;
+  /** The `reverse-clear-halt` arguments; null for the other commands. */
+  readonly clearHalt: ReverseClearHaltArgs | null;
   /**
    * The bridge_reverse target, from SYNC_BRIDGE_REVERSE_MONGO_URI; null for
    * reverse-init, which touches Postgres only and never reads the variable.
@@ -146,8 +161,9 @@ export interface ReverseConfig {
   readonly pg: PgTarget;
   /**
    * The absolute path of the echo key file (SYNC_BRIDGE_ECHO_KEY_FILE): the
-   * keyed paths hash of the consumer's write intents. Null for reverse-init.
-   * Non-enumerable, and never printed.
+   * keyed paths hash of the consumer's write intents, which reverse-clear-halt's
+   * re-plan computes too. Null for reverse-init. Non-enumerable, and never
+   * printed.
    */
   readonly echoKeyFile: string | null;
 }
@@ -181,7 +197,8 @@ const USAGE_TEXT =
   "[--confirm-plan-digest <plan_digest>] | " +
   "sync-bridge status [--json] [--wait-lag-zero] [--wait-past <Timestamp(t, i)|t:i>] [--timeout <seconds>] " +
   `(connection strings come from ${MONGO_ENV} and ${PG_ENV} only) | ` +
-  `sync-bridge reverse-init | sync-bridge reverse-run (from ${REVERSE_MONGO_ENV} and ${REVERSE_PG_ENV} only)`;
+  "sync-bridge reverse-init | sync-bridge reverse-run | sync-bridge reverse-clear-halt --reason <code>[.<detail>] --operator <name> " +
+  `--environment <preview|production> [--confirm-plan-digest <plan_digest>] (from ${REVERSE_MONGO_ENV} and ${REVERSE_PG_ENV} only)`;
 
 /** Why a pooler is refused, by the variable that names it. */
 const POOLER_WHY: Readonly<Record<string, string>> = {
@@ -226,6 +243,8 @@ export const OPERATOR = /^[a-z0-9._-]{1,64}$/;
 const ENVIRONMENTS: readonly string[] = ["preview", "production"];
 /** A plan digest as clear-halt prints it: 16 lowercase hex characters. */
 const PLAN_DIGEST = /^[0-9a-f]{16}$/;
+/** A reverse halt's reason, as src/reverse/state.ts stores and compares it: a ReverseError code, then a dot and the detail. */
+const REVERSE_REASON = /^[a-z][a-z0-9-]{0,63}(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
 /**
  * A clusterTime for --wait-past: Timestamp(t, i) as the bridge prints it, or
  * t:i, each a decimal uint32 without a sign or a leading zero.
@@ -449,6 +468,7 @@ const STATUS_FLAGS: readonly string[] = ["--json", "--wait-lag-zero", "--wait-pa
 const REVERSE_FLAGS: Readonly<Record<ReverseCommand, readonly string[]>> = {
   "reverse-init": [],
   "reverse-run": [],
+  "reverse-clear-halt": ["--reason", "--operator", "--environment", "--confirm-plan-digest"],
 };
 
 const REVERSE_COMMANDS = Object.keys(REVERSE_FLAGS) as ReverseCommand[];
@@ -504,15 +524,21 @@ function readFlags(command: Command | "status" | ReverseCommand, rest: readonly 
   return values;
 }
 
-function parseClearHalt(values: ReadonlyMap<string, string>): ClearHaltArgs {
+function parseClearHalt(values: ReadonlyMap<string, string>, command: "clear-halt" | "reverse-clear-halt" = "clear-halt"): ClearHaltArgs {
   const reason = values.get("--reason");
   const operator = values.get("--operator");
   const environment = values.get("--environment");
   if (reason === undefined || operator === undefined || environment === undefined) {
-    throw new ConfigError("USAGE", "clear-halt needs --reason <code>, --operator <name> and --environment <preview|production>");
+    throw new ConfigError("USAGE", `${command} needs --reason <code>, --operator <name> and --environment <preview|production>`);
   }
-  if (!REASON.test(reason)) {
+  if (command === "clear-halt" && !REASON.test(reason)) {
     throw new ConfigError("USAGE", "--reason must be the stored halt code: letters, digits, '.', '_' and '-', at most 64 (value not echoed)");
+  }
+  if (command === "reverse-clear-halt" && !REVERSE_REASON.test(reason)) {
+    throw new ConfigError(
+      "USAGE",
+      "--reason must be the stored halt's reason: its lowercase code, or its code, a dot and its detail, such as mongo-write-failed.11000 (value not echoed)",
+    );
   }
   if (!OPERATOR.test(operator)) {
     throw new ConfigError("USAGE", "--operator must be lowercase letters, digits, '.', '_' and '-', at most 64 (value not echoed)");
@@ -638,7 +664,7 @@ function parseEchoKeyFile(env: Readonly<Record<string, string | undefined>>): st
   if (path === "") {
     throw new ConfigError(
       "ECHO_KEY_FILE_MISSING",
-      `${ECHO_KEY_ENV} is not set; reverse-run records a keyed hash of every write it sends, and the key comes only from that file`,
+      `${ECHO_KEY_ENV} is not set; the reverse mirror records a keyed hash of every write it sends, and the key comes only from that file`,
     );
   }
   if (!isAbsolute(path)) throw new ConfigError("ECHO_KEY_FILE_INVALID", `${ECHO_KEY_ENV} must be an absolute file path (value not echoed)`);
@@ -648,19 +674,20 @@ function parseEchoKeyFile(env: Readonly<Record<string, string | undefined>>): st
 /**
  * The reverse commands' configuration (src/reverse/service.ts): argv first,
  * under the same refusals as parseConfig, then the reverse mirror's own
- * targets under the same rules, and for reverse-run the echo key's path.
- * reverse-init reads SYNC_BRIDGE_REVERSE_PG_URL only.
+ * targets under the same rules, and for reverse-run and reverse-clear-halt
+ * the echo key's path. reverse-init reads SYNC_BRIDGE_REVERSE_PG_URL only.
  */
 export function parseReverseConfig(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): ReverseConfig {
   guardArgv(argv, [REVERSE_MONGO_ENV, REVERSE_PG_ENV]);
   const [command, ...rest] = argv;
   if (!isReverseCommand(command)) throw new ConfigError("USAGE", USAGE_TEXT);
-  readFlags(command, rest);
+  const values = readFlags(command, rest);
+  const clearHalt = command === "reverse-clear-halt" ? parseClearHalt(values, command) : null;
   const init = command === "reverse-init";
   const mongo = init ? null : parseMongoUri(env[REVERSE_MONGO_ENV], REVERSE_MONGO_ENV);
   const pg = parsePgUrl(env, REVERSE_PG_ENV);
   const echoKeyFile = init ? null : parseEchoKeyFile(env);
-  const config = { command, mongo, pg } as ReverseConfig;
+  const config = { command, clearHalt, mongo, pg } as ReverseConfig;
   return Object.freeze(Object.defineProperty(config, "echoKeyFile", { value: echoKeyFile, enumerable: false }));
 }
 

@@ -17,11 +17,12 @@
  * src/ops/from-env.ts checks them before anything connects, and they reach
  * only the global fetch.
  *
- * The reverse mirror's commands (`reverse-init`, `reverse-run`; #3016) are
- * dispatched here too, before main(), to src/reverse/service.ts, with their
- * own clients (bridge_reverse on Mongo, appName and application_name
- * `sync-bridge-reverse`), their own dead-man (SYNC_BRIDGE_REVERSE_DEADMAN_URL)
- * and the echo key read from SYNC_BRIDGE_ECHO_KEY_FILE. SIGTERM and SIGINT
+ * The reverse mirror's commands (`reverse-init`, `reverse-run`,
+ * `reverse-clear-halt`; #3016) are dispatched here too, before main(), to
+ * src/reverse/service.ts, with their own clients (bridge_reverse on Mongo,
+ * appName and application_name `sync-bridge-reverse`), their own dead-man
+ * (SYNC_BRIDGE_REVERSE_DEADMAN_URL) and the echo key read from
+ * SYNC_BRIDGE_ECHO_KEY_FILE. SIGTERM and SIGINT
  * abort reverse-run between batches. The mirrored namespaces come with the
  * contracted reverse specs (#3016 W3a); until then none is configured, and a
  * queued outbox row halts as ns-unconfigured rather than being skipped.

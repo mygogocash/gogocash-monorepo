@@ -551,7 +551,7 @@ test("connectReversePorts connects Mongo at start-up and closes both clients whe
         throw new Error("unused");
       },
     }) as unknown as MongoClient;
-  const config = { command: "reverse-run" as const, mongo: null, pg: { fingerprint: "0".repeat(16), url: "" }, echoKeyFile: KEY_PATH };
+  const config = { command: "reverse-run" as const, clearHalt: null, mongo: null, pg: { fingerprint: "0".repeat(16), url: "" }, echoKeyFile: KEY_PATH };
 
   const ports = await connectReversePorts(config, { targets: () => ({ mongo: client(false), sql }), writeTimeoutMS: 30_000 });
   assert.deepEqual(calls, ["mongo.connect"]);

@@ -18,13 +18,45 @@
  * connects (`clearHaltDraftProblems`), because a draft rejected after the
  * clear is too late. This mirrors apps/ops-run/src/ledger-draft.ts without
  * importing it: the workspaces never import each other.
+ *
+ * `reverse-clear-halt` (#3016; src/reverse/service.ts) prints the same kind of
+ * draft for a reverse mirror halt, under its own step id, with the cleared
+ * reason, namespace and halt kind and what its rolled-back re-plan showed
+ * (founder decision of 2026-10-04: a production reverse clear needs the
+ * founder's plan digest and a ledger draft).
  */
 import { validateEntry } from "../../../scripts/check-migration-ledger.mjs";
 
 import type { Environment } from "./config.ts";
+import type { ReverseHaltKind } from "./reverse/classify.ts";
 import type { HaltKind } from "./state/store.ts";
 
 export const CLEAR_HALT_STEP_ID = "d4-clear-halt";
+export const REVERSE_CLEAR_HALT_STEP_ID = "reverse-clear-halt";
+
+/**
+ * What reverse-clear-halt's rolled-back re-plan showed: every kept document
+ * planned and every read-only Mongo check passed; planned, but the halt's
+ * Mongo rule could not be evaluated read-only (the approved plan says which);
+ * or no kept row, which only a transient or unexpected halt allows.
+ */
+export type ReverseProbeOutcome = "planned" | "planned-unchecked" | "no-rows";
+
+export interface ReverseClearHaltDraftInput {
+  readonly environment: Environment;
+  readonly operator: string;
+  /** The cleared halt's reason: its code, or its code, a dot and its detail. */
+  readonly reason: string;
+  /** The cleared halt's namespace, or null when it had none. */
+  readonly ns: string | null;
+  /** Null only in the planned draft main() checks before it reads the row. */
+  readonly haltKind: ReverseHaltKind | null;
+  readonly probe: ReverseProbeOutcome;
+  /** When the clear committed, from `formatAppliedAt`. */
+  readonly appliedAt: string;
+  /** The confirmed plan digest, or null when the clear needed none. */
+  readonly planDigest: string | null;
+}
 
 export interface ClearHaltDraftInput {
   readonly environment: Environment;
@@ -50,6 +82,11 @@ const PROBES: readonly string[] = ["applied", "no-group", "skipped"];
 const APPLIED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const PLAN_DIGEST = /^[0-9a-f]{16}$/;
 const CHECKER = "scripts/check-migration-ledger.mjs";
+/** A reverse halt's reason, the shape src/reverse/state.ts stores. */
+const REVERSE_REASON = /^[a-z][a-z0-9-]{0,63}(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
+const NAMESPACE = /^[A-Za-z0-9_-]{1,63}\.[A-Za-z0-9_.-]{1,200}$/;
+const REVERSE_HALT_KINDS: readonly string[] = ["rejection", "refusal", "transient", "unexpected"];
+const REVERSE_PROBES: readonly string[] = ["planned", "planned-unchecked", "no-rows"];
 
 /**
  * `date` in UTC as `YYYY-MM-DDTHH:MM:SSZ`, rounded UP to the whole second, so
@@ -129,5 +166,61 @@ result: PASS
 ---
 
 sync-bridge clear-halt on ${input.environment} cleared a HALTED store whose reason was ${input.reason} (halt kind ${input.haltKind ?? "not recorded"}). The read-only pre-open check of the resume point passed${margin}; the rolled-back probe ${PROBE_TEXT[input.probe]}. The store is STREAMING again, and the next run resumes from the stored checkpoint.
+`;
+}
+
+/** The reverse draft's wrong-shape fields, by name. */
+function reverseShapeProblems(input: ReverseClearHaltDraftInput): string[] {
+  const checks: Array<[string, boolean]> = [
+    ["environment", ENVIRONMENTS.includes(input.environment)],
+    ["operator", typeof input.operator === "string" && OPERATOR.test(input.operator)],
+    ["reason", typeof input.reason === "string" && REVERSE_REASON.test(input.reason)],
+    ["namespace", input.ns === null || (typeof input.ns === "string" && NAMESPACE.test(input.ns))],
+    ["halt kind", input.haltKind === null || REVERSE_HALT_KINDS.includes(input.haltKind)],
+    ["probe", REVERSE_PROBES.includes(input.probe)],
+    ["applied_at", isAppliedAt(input.appliedAt)],
+    ["plan_digest", input.planDigest === null || (typeof input.planDigest === "string" && PLAN_DIGEST.test(input.planDigest))],
+  ];
+  return checks.filter(([, ok]) => !ok).map(([field]) => field);
+}
+
+/** Why a reverse draft built from `input` would be refused, value-free; empty when it renders. */
+export function reverseClearHaltDraftProblems(input: ReverseClearHaltDraftInput): string[] {
+  const shape = reverseShapeProblems(input);
+  if (shape.length > 0) return shape.map((field) => `${field}: wrong shape`);
+  const rules = ledgerViolations(reverseDraftText(input));
+  return rules.length > 0 ? [`${CHECKER}: ${rules.join(", ")}`] : [];
+}
+
+export function renderReverseClearHaltDraft(input: ReverseClearHaltDraftInput): string {
+  const problems = reverseClearHaltDraftProblems(input);
+  if (problems.length > 0) throw new TypeError(`ledger draft: ${problems.join("; ")}`);
+  return reverseDraftText(input);
+}
+
+const REVERSE_PROBE_TEXT: Readonly<Record<ReverseProbeOutcome, string>> = {
+  planned: "planned every kept document, and the read-only Mongo checks passed",
+  "planned-unchecked":
+    "planned every kept document; the read-only Mongo checks passed, but could not evaluate this halt's own rule, as the approved plan states",
+  "no-rows": "found no kept row, which this halt kind allows",
+};
+
+function reverseDraftText(input: ReverseClearHaltDraftInput): string {
+  return `---
+step_id: ${REVERSE_CLEAR_HALT_STEP_ID}
+environment: ${input.environment}
+plan_digest: ${input.planDigest ?? "none"}
+operator: ${input.operator}
+approver: <founder fills: who approved>
+approval_quote: "<founder fills: the approval, quoted exactly>"
+approved_at: <founder fills: ISO 8601 UTC timestamp of the approval>
+pre_counts: none
+post_counts: none
+run_id: <founder fills: the Railway deployment id of the reverse mirror service>
+applied_at: ${input.appliedAt}
+result: PASS
+---
+
+sync-bridge reverse-clear-halt on ${input.environment} cleared a HALTED reverse mirror whose reason was ${input.reason}${input.ns === null ? "" : ` in ${input.ns}`} (halt kind ${input.haltKind ?? "not recorded"}). The rolled-back re-plan of the kept outbox batch ${REVERSE_PROBE_TEXT[input.probe]}. No outbox row was skipped or deleted: the reverse mirror is RUNNING again, and the next reverse-run mirrors the kept rows in order.
 `;
 }

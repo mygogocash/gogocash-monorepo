@@ -740,7 +740,7 @@ test("reverse-run reads the reverse targets and the echo key path, keeping all o
   const forward = parseConfig(["run"], ENV);
   assert.equal(run.mongo?.fingerprint, forward.mongo.fingerprint);
   assert.equal(run.pg.fingerprint, forward.pg.fingerprint);
-  assert.deepEqual(Object.keys(run).sort(), ["command", "mongo", "pg"]);
+  assert.deepEqual(Object.keys(run).sort(), ["clearHalt", "command", "mongo", "pg"]);
   for (const text of [JSON.stringify(run), inspect(run), inspect(run, { depth: null })]) {
     for (const sentinel of REVERSE_SENTINELS) assert.ok(!text.includes(sentinel), "a printed reverse config must not carry a value or the key path");
   }
@@ -830,4 +830,68 @@ test("parseConfig never takes a reverse command, so main() can never run one; is
   for (const command of ["run", "init", "clear-halt", "status", "reverse", "reverse-status", undefined]) {
     assert.equal(isReverseCommand(command), false, String(command));
   }
+});
+
+// reverse-clear-halt (#3016 W2): the forward clear-halt's flags, the reverse reason shape.
+
+const CLEAR = ["reverse-clear-halt", "--reason", "mongo-write-failed.11000", "--operator", "kunanon", "--environment", "preview"];
+
+test("reverse-clear-halt takes --reason <code>[.<detail>], --operator, --environment and an optional --confirm-plan-digest", () => {
+  const config = parseReverseConfig(CLEAR, REVERSE_ENV);
+  assert.equal(config.command, "reverse-clear-halt");
+  assert.deepEqual(config.clearHalt, { reason: "mongo-write-failed.11000", operator: "kunanon", environment: "preview" });
+  assert.equal(config.mongo?.uri, MONGO_URI, "the read-only Mongo check needs the target");
+  assert.equal(config.echoKeyFile, KEY_FILE, "the re-plan hashes as the consumer does");
+  const confirmed = parseReverseConfig(
+    ["reverse-clear-halt", "--reason=consumer-state-missing", "--operator=ops.bot-1", "--environment=production", "--confirm-plan-digest", "0123456789abcdef"],
+    REVERSE_ENV,
+  );
+  assert.deepEqual(confirmed.clearHalt, {
+    reason: "consumer-state-missing",
+    operator: "ops.bot-1",
+    environment: "production",
+    confirmPlanDigest: "0123456789abcdef",
+  });
+  for (const reason of ["sql-failed.ECONNRESET", "group-not-pg-owned.profile", "mongo-write-failed.MongoNetworkError", "codec-failed.presence-mismatch"]) {
+    assert.equal(parseReverseConfig([...CLEAR.slice(0, 2), reason, ...CLEAR.slice(3)], REVERSE_ENV).clearHalt?.reason, reason);
+  }
+  for (const text of [JSON.stringify(config), inspect(config, { depth: null })]) {
+    for (const sentinel of REVERSE_SENTINELS) assert.ok(!text.includes(sentinel));
+  }
+  assert.equal(parseReverseConfig(["reverse-run"], REVERSE_ENV).clearHalt, null);
+});
+
+test("reverse-clear-halt refuses a missing, repeated or malformed value without echoing it", () => {
+  const argvOf = (values: Record<string, string>) => ["reverse-clear-halt", ...Object.entries(values).flatMap(([name, value]) => [`--${name}`, value])];
+  const ok = { reason: "mongo-write-failed.11000", operator: "kunanon", environment: "preview" };
+  for (const argv of [
+    argvOf({ operator: ok.operator, environment: ok.environment }),
+    argvOf({ reason: ok.reason, environment: ok.environment }),
+    argvOf({ reason: ok.reason, operator: ok.operator }),
+    [...argvOf(ok), "--reason", ok.reason],
+    // The stored code is lowercase kebab-case, and the detail has the pager's shape.
+    argvOf({ ...ok, reason: "MongoWriteFailed" }),
+    argvOf({ ...ok, reason: "mongo-write-failed." }),
+    argvOf({ ...ok, reason: `mongo-write-failed.${PASSWORD} x` }),
+    argvOf({ ...ok, reason: `${MONGO_USER}@example` }),
+    argvOf({ ...ok, reason: `x${"y".repeat(64)}` }),
+    argvOf({ ...ok, operator: PG_USER.toUpperCase() }),
+    argvOf({ ...ok, environment: "staging" }),
+    [...argvOf(ok), "--confirm-plan-digest", "0123456789ABCDEF"],
+    [...argvOf(ok), "--confirm-plan-digest", PASSWORD],
+    [...argvOf(ok), "--archive-meta", "/m.json"],
+    [...argvOf(ok), "extra"],
+  ]) {
+    const error = reverseRefusal(argv, REVERSE_ENV);
+    assert.equal(error.code, "USAGE", `${argv.length} arguments`);
+    for (const sentinel of [PASSWORD, MONGO_USER, PG_USER.toUpperCase()]) assert.ok(!error.message.includes(sentinel), "a value is never echoed");
+  }
+  // reverse-run and reverse-init take none of its flags, and the forward clear-halt takes no reverse reason it would misread.
+  assert.equal(reverseRefusal(["reverse-run", "--reason", "x"], REVERSE_ENV).code, "USAGE");
+  assert.equal(reverseRefusal(["reverse-init", "--operator", "kunanon"], REVERSE_ENV).code, "USAGE");
+  assert.equal(configCode(CLEAR, { ...ENV, ...REVERSE_ENV }), "USAGE");
+  assert.equal(isReverseCommand("reverse-clear-halt"), true);
+  // argv first, then the same environment rules: the echo key too.
+  assert.equal(reverseRefusal(CLEAR, { ...REVERSE_ENV, SYNC_BRIDGE_ECHO_KEY_FILE: undefined }).code, "ECHO_KEY_FILE_MISSING");
+  assert.equal(reverseRefusal(CLEAR, { ...REVERSE_ENV, SYNC_BRIDGE_REVERSE_MONGO_URI: undefined }).code, "MONGO_URI_MISSING");
 });
