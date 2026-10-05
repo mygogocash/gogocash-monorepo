@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { Contract } from "../src/contract.ts";
@@ -252,21 +253,36 @@ describe("money columns", () => {
     ]);
   });
 
-  it("exempts a Mixed money leaf the emitter defers as [money-mixed]", async () => {
+  it("checks a Mixed money leaf's derived numeric in its child table, and exempts a Mixed money field the emitter defers", async () => {
     const rewards = () =>
       contract("lint_rewardlists", [
         OBJECT_ID,
         path(["data"], ["array"]),
         path(["data", "*"], ["object"]),
         path(["data", "*", "reward"], ["mixed"], { money: MONEY }),
+        path(["bonus"], ["mixed"], { money: MONEY }),
       ]);
+    const { sql, deferred } = emitContract(rewards(), {
+      schema: "lint_money_mixed",
+    });
+    expect(deferred).toContain(
+      "[money-mixed] money bonus: the schema types it Mixed, so its numeric column is decided in #3026",
+    );
+    expect(await lintApplied(["lint_money_mixed"], sql, [rewards()])).toEqual(
+      [],
+    );
     expect(
       await lintApplied(
-        ["lint_money_mixed"],
-        emitContract(rewards(), { schema: "lint_money_mixed" }).sql,
+        ["lint_money_mixed_bad"],
+        emitContract(rewards(), { schema: "lint_money_mixed_bad" }).sql.replace(
+          `"reward" numeric`,
+          `"reward" jsonb`,
+        ),
         [rewards()],
       ),
-    ).toEqual([]);
+    ).toEqual([
+      "[money-column] lint_money_mixed_bad.lint_rewardlists__data.reward (money data.*.reward) is jsonb; money must be numeric or bigint",
+    ]);
   });
 });
 
@@ -338,7 +354,8 @@ describe("committed D1 draft", () => {
 
     expect(lintSqlText(files)).toEqual([]);
 
-    const draft = new PGlite();
+    // catalog.sql runs CREATE EXTENSION pg_trgm (the text index, plan §4).
+    const draft = new PGlite({ extensions: { pg_trgm } });
     try {
       for (const file of files) await draft.exec(file.sql);
       const columns = await readColumns(draft);

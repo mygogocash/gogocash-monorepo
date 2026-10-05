@@ -14,7 +14,8 @@
 //     so does not loosen the bound;
 //   - a conversion whose catalog_max_cap is in VND, a market currency whose
 //     census scale (0) is not toPg's (6);
-//   - a rewardlist whose reward the contract keeps in its ejson only.
+//   - a rewardlist whose Mixed reward, not exact at USD scale, the codec
+//     copies to its derived numeric and registers (#3026).
 // A clean load passes; each test then changes a clone of the target and
 // checks the value-free (namespace, path, kind) failures.
 import assert from "node:assert/strict";
@@ -235,18 +236,19 @@ test("a clean load reconciles the register with the census money rules: exact wh
   assert.equal(anomalies.failures, 0);
   assert.equal(anomalies.oracle, "census-evaluator");
   // The register: the wallet's 0.1 + 0.2, 0.000000005, 1.005, 0.123456789,
-  // NaN and +Infinity, the fixture wallet's 0.1 + 0.2, and three withdraws
-  // (no currency read as THB, XYZ at the contract's scale, THB). The census,
-  // on the compared paths: the same balance rows (its Decimal128 NaN taken
-  // off) plus the THB variant and THB withdraws and the VND cap. The paths
-  // are the inventory's withdraws (17), usermycashbacks (2) and conversions
-  // (11) fields; the rewardlist's reward is untyped.
+  // NaN and +Infinity, the fixture wallet's 0.1 + 0.2, three withdraws (no
+  // currency read as THB, XYZ at the contract's scale, THB) and the
+  // rewardlist's reward. The census, on the compared paths: the same balance
+  // rows (its Decimal128 NaN taken off) plus the THB variant and THB
+  // withdraws, the VND cap and the reward. The paths are the inventory's
+  // withdraws (17), usermycashbacks (2), conversions (11) and rewardlists (1)
+  // fields; since #3026 none is untyped.
   assert.deepEqual(anomalies.reconciliation, {
-    paths: 30,
-    register_rows: 10,
-    census_rows: 10,
+    paths: 31,
+    register_rows: 11,
+    census_rows: 11,
     currency_unjudged: 4,
-    untyped: 1,
+    untyped: 0,
   });
   for (const id of ["I1", "I2", "I3", "I6", "I7", "orphans"]) assert.equal(check(report, id).result, "PASS", id);
   assert.equal(report.result, "PASS");
@@ -314,12 +316,12 @@ test("a register row on a path no compared census field claims is register-only,
       `INSERT INTO ${REGISTER} (collection, _id, path, f8_bits, shortest_decimal, residue_class) VALUES
          ('usermycashbacks', 'x1', 'balance.0.synthetic-secret-name', 0, '0', 'gt_1e_6'),
          ('synthetic-no-such-collection', 'x2', 'amount', 0, '0', 'gt_1e_6'),
-         ('rewardlists', '${REWARDLIST}', 'data.0.reward', 0, '0', 'gt_1e_6')`,
+         ('rewardlists', '${REWARDLIST}', 'name', 0, '0', 'gt_1e_6')`,
     );
   });
   assert.deepEqual(anomalyEntries(report), [
     { ns: "*", path: REGISTER_NAME, kind: "register-only" },
-    { ns: "gogocash.rewardlists", path: "/data/*/reward", kind: "register-only" },
+    { ns: "gogocash.rewardlists", path: "/name", kind: "register-only" },
     { ns: BALANCE, path: REGISTER_NAME, kind: "register-only" },
   ]);
   assert.equal(check(report, "anomalies").failures, 3);
@@ -374,6 +376,8 @@ test("every committed code contract registers an inexact money double exactly wh
       assert.deepEqual(registered.rule.currency, [currency]);
     }
   }
-  // rewardlists data.*.reward is 'mixed': a structured slot with no money copy.
-  assert.equal(untyped, 1);
+  // Every inventory money path has a numeric cell since #3026: rewardlists
+  // data.*.reward, which is 'mixed', through the derived numeric beside its
+  // ejson, read at the currency beside it.
+  assert.equal(untyped, 0);
 });

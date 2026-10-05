@@ -5,7 +5,10 @@
 // Anything the draft cannot map exactly is deferred too, never guessed, and
 // every deferred line starts with a bracketed reason code. A unique over a
 // Mixed or multi-typed path, and a multi-typed _id, is keyed on
-// (type_class, canonical_value) through ./mongo-key.ts.
+// (type_class, canonical_value) through ./mongo-key.ts. A nested key under a
+// subdocument or Mixed field is an expression on its derived jsonb (a unique:
+// the class key of the path in <f>_ejson), and a text index on string fields
+// is a pg_trgm GIN index, whose extension `extensions` lists.
 
 import type {
   BsonTypeName,
@@ -85,6 +88,11 @@ export interface EmitResult {
   readonly keyIndexes: string;
   /** The key function overloads `keyIndexes` calls. */
   readonly keyFunctions: readonly KeyOverload[];
+  /**
+   * The extensions `sql` needs, by name, sorted: CREATE EXTENSION IF NOT
+   * EXISTS runs for each before it (pg_trgm for a text index).
+   */
+  readonly extensions: readonly string[];
 }
 
 type FieldLayout = Omit<ColumnLayout, "table">;
@@ -471,10 +479,14 @@ function childTableBody(field: Field): {
       return;
     }
     if (deeper || types.some((type) => SCALAR[type] === undefined)) {
-      // Money is never typed as json on purpose: a Mixed money leaf keeps
-      // fidelity here and #3026 picks its numeric column.
-      if (money) deferred.push(moneyMixed(dotted(path!)));
       columns.push({ name: `${name}_ejson`, sql: () => "json" });
+      // Money is never only in json (§4, #3026): a Mixed money leaf keeps its
+      // value in <leaf>_ejson, authoritative until the flip, and the codec
+      // copies a number to a derived numeric <leaf> beside it (shortest
+      // decimal, registered when not exact at its scale). No typmod: the copy
+      // is never rounded. A money leaf with deeper paths stays deferred.
+      if (money && !deeper) columns.push({ name, sql: () => "numeric" });
+      else if (money) deferred.push(moneyMixed(dotted(path!)));
       record("structured", first, null, true);
     } else if (types.length > 1 || path?.type_tag === true) {
       columns.push({ name: `${name}__t`, sql: () => "smallint" });
@@ -630,13 +642,11 @@ function buildFields(
           );
           continue;
         }
+        // §4, decided in #3026: <f>_ejson stays authoritative until the
+        // flip; the copy is derived from it and I3 checks it per value.
         const copyName = take(path.segments.join("__"));
         physical.push(copyName);
-        const copy = quoteIdent(copyName);
-        out.columns.push(`${copy} numeric`);
-        out.deferred.push(
-          `[money-subdocument] money ${dotted(path)}: copied to ${copy} numeric; which column is authoritative is decided in #3026`,
-        );
+        out.columns.push(`${quoteIdent(copyName)} numeric`);
       }
       if (
         shape.array &&
@@ -656,6 +666,7 @@ function buildFields(
           kind: shape.array ? "array" : "structured",
           state,
           bsonTypes: types,
+          jsonb: value,
         },
         shape,
         wideKey: true,
@@ -784,6 +795,8 @@ interface IndexContext {
   readonly columns: Map<string, Column>;
   readonly id: IdKey;
   readonly relation: (name: string) => string;
+  /** The contract's paths: they show an array below a nested key's root. */
+  readonly paths: readonly ContractPath[];
 }
 
 type ColumnContext = Pick<IndexContext, "columns" | "id">;
@@ -814,6 +827,136 @@ function filterColumnFor(context: ColumnContext) {
   };
 }
 
+/** A contract segment for a stored name: JSON-Pointer-escaped. */
+const pointerSegment = (name: string) =>
+  name.replaceAll("~", "~0").replaceAll("/", "~1");
+
+const multikey = (label: string) =>
+  `[multikey] ${label}: an array path is multikey in Mongo, mapped in #3026`;
+
+/**
+ * A nested key field (`a.b`) under a subdocument or Mixed field: the derived
+ * jsonb at the path, `("a" -> 'b')`, and for a unique the class key of the
+ * path in <f>_ejson. Mongo keys an array on the path element by element, so
+ * a root or a step the contract declares as an array is multikey; an
+ * undeclared array fails closed in the class key (MK002). Anything else the
+ * draft cannot read exactly is a deferred line, returned as a string.
+ */
+function nestedColumn(
+  context: IndexContext,
+  field: string,
+  label: string,
+): Column | string {
+  const segments = field.split(".");
+  const [root, ...below] = segments as [string, ...string[]];
+  if (segments.some((segment) => segment === "" || /^[0-9]+$/.test(segment))) {
+    return `[nested-key] ${label}: a positional or empty path segment, needs review`;
+  }
+  const column = context.columns.get(root);
+  if (column === undefined) {
+    return `[undeclared-field] ${label}: the key names a field the contract does not declare`;
+  }
+  if (isArrayColumn(column)) return multikey(label);
+  const jsonb = column.filter.jsonb;
+  if (
+    column.shape.kind !== "structured" ||
+    jsonb === undefined ||
+    column.key?.overload !== "ejson"
+  ) {
+    return `[nested-key] ${label}: the path's root is not a subdocument or Mixed field, needs review`;
+  }
+  const pointer = segments.map(pointerSegment);
+  for (let depth = 2; depth <= pointer.length; depth += 1) {
+    const prefix = pointer.slice(0, depth);
+    const array = context.paths.some((path) => {
+      const head = path.segments.slice(0, depth);
+      if (head.length !== depth || head.some((s, i) => s !== prefix[i])) {
+        return false;
+      }
+      return path.segments.length === depth
+        ? valueTypes(path).includes("array")
+        : path.segments[depth] === "*";
+    });
+    if (array) return multikey(label);
+  }
+  const step = (part: string) => `'${part.replaceAll("'", "''")}'`;
+  return {
+    filter: {
+      column: `(${below.reduce((expression, part) => `${expression} -> ${step(part)}`, jsonb)})`,
+      presenceName: field,
+      typeTag: null,
+      kind: "structured",
+    },
+    shape: { kind: "structured", array: false, mixed: true },
+    wideKey: true,
+    key: { overload: "path", args: column.key.args, path: below.join(".") },
+  };
+}
+
+/**
+ * A text index (§4: text index → pg_trgm): a GIN index with gin_trgm_ops on
+ * each key's string column. Only text keys on single-typed string fields
+ * map; a compound with other keys, a nested or non-string field, or a unique
+ * stays `[text-index]`.
+ */
+function emitTextIndex(
+  index: ContractIndex,
+  context: IndexContext,
+): { sql?: string; deferred: string[]; extensions?: string[] } {
+  const label = `index ${index.name}`;
+  const defer = (why: string) => ({
+    deferred: [`[text-index] ${label}: ${why}, needs review (§4)`],
+  });
+  if (index.unique) return defer("a unique text index");
+  if (index.key.some(([, direction]) => direction !== "text")) {
+    return defer("a text index with other keys");
+  }
+  const columns: Column[] = [];
+  for (const [field] of index.key) {
+    const column = field.includes(".") ? undefined : columnFor(context, field);
+    if (
+      column === undefined ||
+      column.shape.kind !== "scalar" ||
+      column.shape.type !== "string"
+    ) {
+      return defer("a text key on a field that is not a single-typed string");
+    }
+    columns.push(column);
+  }
+  const predicates: string[] = [];
+  if (index.sparse) {
+    const tests = columns.map((column) => presenceTest(column.filter));
+    predicates.push(tests.length === 1 ? tests[0]! : `(${tests.join(" OR ")})`);
+  }
+  if (index.partialFilterExpression) {
+    try {
+      predicates.push(
+        translatePartialFilter(
+          index.partialFilterExpression,
+          filterColumnFor(context),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof UnsupportedFilterError) {
+        return {
+          deferred: [`[${error.code}] ${label}: ${error.message}, needs review`],
+        };
+      }
+      throw error;
+    }
+  }
+  const name = quoteIdent(context.relation(`${context.table}__${index.name}`));
+  const target = `${quoteIdent(context.schema)}.${quoteIdent(context.table)}`;
+  const where =
+    predicates.length > 0 ? ` WHERE ${predicates.join(" AND ")}` : "";
+  const keys = columns.map((column) => `${column.filter.column} gin_trgm_ops`);
+  return {
+    sql: `CREATE INDEX ${name} ON ${target} USING gin (${keys.join(", ")})${where};`,
+    deferred: [],
+    extensions: ["pg_trgm"],
+  };
+}
+
 function emitIndex(
   index: ContractIndex,
   context: IndexContext,
@@ -823,33 +966,42 @@ function emitIndex(
   uniqueNotLive?: true;
   /** The key function overloads `sql` calls. */
   keys?: KeyOverload[];
+  /** The extensions `sql` needs. */
+  extensions?: string[];
 } {
   const deferred: string[] = [];
   const defer = (line: string) => ({ deferred: [...deferred, line] });
   const label = `index ${index.name}`;
 
+  if (index.key.some(([, direction]) => keyFamily(direction) === "text")) {
+    return emitTextIndex(index, context);
+  }
   for (const [, direction] of index.key) {
     const family = keyFamily(direction);
-    if (family === "text") {
-      return defer(
-        `[text-index] ${label}: text index, maps to tsvector/pg_trgm in #3026 (§4)`,
-      );
-    }
     if (family !== null) {
       return defer(`[geo-or-hashed] ${label}: ${family} key, mapped in #3026`);
     }
   }
+  // Nested keys first, so their reason wins as it always has.
+  const nested = new Map<string, Column>();
   for (const [field] of index.key) {
     if (!field.includes(".")) continue;
-    const root = context.columns.get(field.split(".")[0]!);
+    const column = nestedColumn(context, field, label);
+    if (typeof column === "string") return defer(column);
+    nested.set(field, column);
+  }
+  if (nested.size > 0 && index.sparse) {
     return defer(
-      root !== undefined && isArrayColumn(root)
-        ? `[multikey] ${label}: an array path is multikey in Mongo, mapped in #3026`
-        : `[nested-key] ${label}: nested key, mapped in #3026`,
+      `[nested-key] ${label}: a sparse index over a nested key, needs review`,
     );
   }
   const keyColumns: Column[] = [];
   for (const [field] of index.key) {
+    const inner = nested.get(field);
+    if (inner !== undefined) {
+      keyColumns.push(inner);
+      continue;
+    }
     if (field === "_id" && context.id.filter === null) {
       // A unique keys a multi-typed _id by class; another index has no key yet.
       if (index.unique) {
@@ -1086,6 +1238,7 @@ export function emitContract(
       uniqueNotLive: [],
       keyIndexes: "",
       keyFunctions: [],
+      extensions: [],
     };
   }
   const relation = nameAllocator();
@@ -1175,6 +1328,7 @@ export function emitContract(
     columns: built.byField,
     id,
     relation: allocate,
+    paths: contract.paths,
   };
   const keyIndexes: string[] = [];
   const overloads = new Set<KeyOverload>();
@@ -1190,6 +1344,7 @@ export function emitContract(
   const { kept, conflicts } = dedupeIndexes(contract.indexes);
   deferred.push(...conflicts);
   const uniqueNotLive: string[] = [];
+  const extensions = new Set<string>();
   for (const index of kept) {
     if (index.name === "_id_") continue;
     if (index.expireAfterSeconds !== undefined)
@@ -1199,6 +1354,7 @@ export function emitContract(
       (result.keys === undefined ? statements : keyIndexes).push(result.sql);
     }
     for (const overload of result.keys ?? []) overloads.add(overload);
+    for (const extension of result.extensions ?? []) extensions.add(extension);
     if (result.uniqueNotLive) uniqueNotLive.push(index.name);
     deferred.push(...result.deferred);
   }
@@ -1222,5 +1378,6 @@ export function emitContract(
     uniqueNotLive,
     keyIndexes: keyIndexes.length === 0 ? "" : `${keyIndexes.join("\n\n")}\n`,
     keyFunctions: KEY_OVERLOADS.filter((overload) => overloads.has(overload)),
+    extensions: [...extensions].sort(),
   };
 }

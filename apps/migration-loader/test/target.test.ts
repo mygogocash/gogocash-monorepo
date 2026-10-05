@@ -9,11 +9,12 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 
 import { parseDomains } from "../../../packages/db/src/ddl/domains.ts";
 import { readCatalog } from "../src/catalog.ts";
 import { pglitePort } from "../src/ports/pglite.ts";
-import { planTarget, RAW_ONLY_SCHEMA_PREFIX, REQUIRED_EXTENSIONS } from "../src/target.ts";
+import { planTarget, RAW_ONLY_SCHEMA_PREFIX } from "../src/target.ts";
 import { EXPECT_DB, REPO_ROOT, codeContracts, namespaces, rowsOf, wellFormedDocs } from "./support/loader-archive.ts";
 
 const contracts = [...codeContracts().values()];
@@ -36,10 +37,13 @@ function deferralCounts(): Map<string, number> {
 
 const allPlan = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: [] });
 
-test("there are 186 committed contracts and no required extension", () => {
+test("there are 186 committed contracts and pg_trgm is the one extension, for the involve_shops text index", () => {
   assert.equal(contracts.length, 186);
-  assert.deepEqual(REQUIRED_EXTENSIONS, []);
-  assert.deepEqual(allPlan.extensions, []);
+  assert.deepEqual(allPlan.extensions, ["pg_trgm"]);
+  // A plan without the text index needs none.
+  const present = planTarget({ contracts, domains, expectDb: EXPECT_DB, namespaces: namespaces(), scope: "present" });
+  assert.equal(present.resolve(EXPECT_DB, "users").kind, "contract");
+  assert.deepEqual(present.extensions, []);
 });
 
 test("scope 'all' applies before and after the load on PGlite for every contract", async () => {
@@ -50,14 +54,16 @@ test("scope 'all' applies before and after the load on PGlite for every contract
     ),
     [],
   );
-  // Each schema's three key functions once, right after its CREATE SCHEMA.
+  // Each schema's four key functions once, right after its CREATE SCHEMA.
   const schemas = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE SCHEMA "));
   const functions = allPlan.preLoad.filter((statement) => statement.startsWith("CREATE OR REPLACE FUNCTION "));
-  assert.equal(functions.length, 3 * (schemas.length - 1), "every schema but sync");
+  assert.equal(functions.length, 4 * (schemas.length - 1), "every schema but sync");
   assert.equal(new Set(functions).size, functions.length);
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { pg_trgm } });
   const port = await pglitePort({ db });
   try {
+    // As load.ts does: the extensions first, since the text index needs pg_trgm.
+    for (const extension of allPlan.extensions) await port.exec(`CREATE EXTENSION IF NOT EXISTS "${extension}";`);
     for (const statement of allPlan.preLoad) await port.exec(statement);
     for (const step of allPlan.postLoad) {
       if (step.sql !== null) await port.exec(step.sql);
@@ -85,13 +91,16 @@ test("each unique-not-live entry yields one CREATE UNIQUE INDEX or a SKIPPED cod
   for (const step of idKeys) assert.match(step.sql!, /\."mongo_key"\(id__t, id, false\)\) NULLS NOT DISTINCT;$/);
   const uniques = all.filter((step) => !idKeys.includes(step));
   assert.equal(uniques.length, counts.get("unique-not-live"));
-  assert.equal(uniques.length, 181);
-  // A unique over a Mixed or multi-typed path is built on the class key now;
-  // what is still SKIPPED is a filter the translator refuses.
+  assert.equal(uniques.length, 183);
+  // A unique over a Mixed, multi-typed or nested path is built on the class
+  // key now, and $type on a Mixed path translates; what is still SKIPPED is a
+  // filter the translator refuses ($ne, and a filter on a nested path).
   assert.deepEqual(
     uniques.filter((step) => step.skip !== null).map((step) => step.skip).sort(),
-    ["partial-filter", "type-on-mixed", "type-on-mixed"],
+    ["nested-filter", "partial-filter"],
   );
+  const nested = uniques.find((step) => step.name === "cleanup_key_1_asset_object_key_1")!;
+  assert.match(nested.sql!, /\."mongo_key"\("asset_ejson", "asset_state", 'object_key', false\)\) NULLS NOT DISTINCT;$/);
   assert.ok(uniques.some((step) => step.sql?.includes('."mongo_key"(') === true));
   for (const step of uniques) {
     assert.ok((step.sql === null) !== (step.skip === null), `${step.name}: sql xor skip`);

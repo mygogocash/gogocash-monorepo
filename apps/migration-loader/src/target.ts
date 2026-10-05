@@ -3,7 +3,10 @@
 // (packages/db generate-ddl buildDraft), so the loader and the draft cannot
 // disagree on a table, a column or an index.
 //
-// Before the load (preLoad):
+// Before the load, `extensions`: the extensions the planned contracts'
+// indexes need (pg_trgm for a text index, plan §4), which load.ts creates
+// with CREATE EXTENSION IF NOT EXISTS before any DDL, since a restored branch
+// does not carry them. Then preLoad:
 //   - CREATE SCHEMA for every planned schema, each followed by the
 //     (type_class, canonical_value) key functions (packages/db mongo-key.ts):
 //     a unique over a Mixed or multi-typed path, built after the load, keys
@@ -61,8 +64,6 @@ import { writeRules, type RuleTarget } from "../../../packages/db/src/ddl/trigge
 import { quoteIdent, type QualifiedTable } from "./ports/types.ts";
 
 export const RAW_ONLY_SCHEMA_PREFIX = "raw__";
-/** Extensions the target must have; the D1 draft references none. */
-export const REQUIRED_EXTENSIONS: readonly string[] = [];
 
 export const SYSTEM_DATABASES: ReadonlySet<string> = new Set(["admin", "config", "local"]);
 /** mongodump --oplog's namespace: its entries are oplog events, never rows. */
@@ -99,6 +100,7 @@ export interface PlannedTable extends QualifiedTable {
 }
 
 export interface TargetPlan {
+  /** The extensions the planned indexes need (emitContract().extensions), sorted. */
   readonly extensions: readonly string[];
   readonly preLoad: readonly string[];
   readonly postLoad: readonly PostLoadStep[];
@@ -488,8 +490,10 @@ export function planTarget(input: PlanTargetInput): TargetPlan {
     ...raw,
   ];
 
+  const extensions = [...new Set(planned.flatMap(({ emitted }) => emitted.extensions))].sort(compareText);
+
   return {
-    extensions: REQUIRED_EXTENSIONS,
+    extensions,
     preLoad,
     postLoad: [...indexSteps, ...uniqueSteps, ...rawUniqueSteps, ...triggerSteps, writeRuleStep],
     deferredToFlip,
