@@ -1,7 +1,7 @@
-// The rehearsal-branch age check (#3022 L9, Amendment A1): the evaluator over
-// an injected branch list, its value-free report and the CLI, which refuses
-// the PlanetScale lister until G3 and decision 11 confirm the real API.
-// Synthetic branch lists only; nothing here makes a network call.
+// The rehearsal-branch age check (#3022, #3009, Amendment A1, errata 10):
+// the evaluator over an injected branch list, its value-free report and the
+// CLI. --live exits 4 and makes no request: the PlanetScale branch-list API
+// is UNVERIFIED (G3 / spike S5). Synthetic branch lists only.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +11,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  EXIT,
+  LIVE_REFUSAL,
   MAX_AGE_MS,
   evaluateBranchAges,
   formatReport,
@@ -25,6 +27,10 @@ const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 9, 5, 12, 0, 0);
 /** A strict UTC ISO 8601 time `ms` before NOW. */
 const ago = (ms) => new Date(NOW - ms).toISOString();
+
+const CONNECTION = "postgres://etl_loader:supersecret@aws.connect.psdb.cloud:5432/gogocash";
+const ORG_ID = "org_01J9ABCDEFGHJKMNPQRSTVWXYZ";
+const HOSTNAME = "aws-ap-southeast-1.psdb.cloud";
 
 test("a rehearsal branch 6d 23h old passes and one 7d 1h old fails", () => {
   const young = evaluateBranchAges([{ name: "rehearsal-2026-09-28", created_at: ago(6 * DAY + 23 * HOUR) }], { now: NOW });
@@ -44,7 +50,7 @@ test("older than 7 days fails: exactly 7 days passes, one millisecond more fails
   assert.equal(at(0), "PASS", "a branch created this instant is 0 ms old");
 });
 
-test("branches that are not rehearsal-* are ignored, whatever their age or timestamp", () => {
+test("branches that are not rehearsal-* are ignored, and a list with none passes", () => {
   const report = evaluateBranchAges(
     [
       { name: "main", created_at: ago(400 * DAY) },
@@ -64,6 +70,18 @@ test("branches that are not rehearsal-* are ignored, whatever their age or times
     ["rehearsal-2026-10-04"],
     "only rehearsal-* branches are evaluated and reported",
   );
+
+  const none = evaluateBranchAges(
+    [
+      { name: "main", created_at: ago(400 * DAY) },
+      { name: HOSTNAME, created_at: ago(400 * DAY) },
+    ],
+    { now: NOW },
+  );
+  assert.equal(none.result, "PASS");
+  assert.equal(none.rehearsal, 0);
+  assert.equal(evaluateBranchAges([], { now: NOW }).result, "PASS");
+  assert.equal(evaluateBranchAges([], { now: NOW }).failure, null);
 });
 
 test("a malformed or impossible created_at on a rehearsal branch fails closed", () => {
@@ -102,11 +120,8 @@ test("a rehearsal branch created after now fails closed", () => {
   assert.deepEqual(report.branches, [{ name: "rehearsal-x", age_ms: null, status: "created-at-future" }]);
 });
 
-test("a listing that is empty, not a list, or holds an entry without a string name fails closed", () => {
-  // A database always has its default branch, so an empty listing means the
-  // lister read the wrong thing, not that no branch is too old.
-  assert.deepEqual(evaluateBranchAges([], { now: NOW }).failure, "listing-empty");
-  assert.equal(evaluateBranchAges([], { now: NOW }).result, "FAIL");
+test("a listing that is not a list of { name, created_at } entries fails closed; an empty list passes", () => {
+  assert.equal(evaluateBranchAges([], { now: NOW }).result, "PASS");
   for (const listing of [null, {}, "main", [null], [{ created_at: ago(DAY) }], [{ name: 7, created_at: ago(DAY) }]]) {
     const report = evaluateBranchAges(listing, { now: NOW });
     assert.equal(report.result, "FAIL", JSON.stringify(listing));
@@ -119,7 +134,14 @@ test("a listing that is empty, not a list, or holds an entry without a string na
 test("the report prints rehearsal branch names and ages only, and withholds a name it cannot print safely", () => {
   const report = evaluateBranchAges(
     [
-      { name: "main", created_at: ago(400 * DAY), id: "secret-branch-id-1" },
+      {
+        name: "main",
+        created_at: ago(400 * DAY),
+        id: "secret-branch-id-1",
+        connection_string: CONNECTION,
+        org_id: ORG_ID,
+        hostname: HOSTNAME,
+      },
       { name: "rehearsal-2026-09-20", created_at: ago(7 * DAY + HOUR + 30 * 60 * 1000) },
       { name: "rehearsal-2026-10-04", created_at: ago(DAY + 2 * HOUR) },
       { name: "rehearsal-x\n::error::injected", created_at: ago(8 * DAY) },
@@ -136,63 +158,84 @@ test("the report prints rehearsal branch names and ages only, and withholds a na
     "rehearsal-branch-age: rehearsal-bad-time created_at unreadable: fails closed",
   ]);
   const text = lines.join("\n");
-  for (const value of ["main", "secret-branch-id-1", "::error::", "2026-13-01", ago(DAY + 2 * HOUR)]) {
+  for (const value of [
+    "main",
+    "secret-branch-id-1",
+    "::error::",
+    "2026-13-01",
+    ago(DAY + 2 * HOUR),
+    CONNECTION,
+    ORG_ID,
+    HOSTNAME,
+    "postgres://",
+    "supersecret",
+    "psdb.cloud",
+  ]) {
     assert.ok(!text.includes(value), `the report must not print ${JSON.stringify(value)}`);
   }
   assert.deepEqual(formatReport(evaluateBranchAges([], { now: NOW })), [
-    "rehearsal-branch-age: FAIL (the listing is empty: a database always has its default branch)",
+    "rehearsal-branch-age: PASS (0 branches listed: 0 rehearsal-*, 0 ignored; 0 over 7 days, 0 created_at unreadable or in the future)",
   ]);
   assert.deepEqual(formatReport(evaluateBranchAges([null], { now: NOW })), [
     "rehearsal-branch-age: FAIL (the listing is not a list of { name, created_at } entries)",
   ]);
 });
 
-/** Runs main() with captured output and an injected lister table. */
+test("a rehearsal name that contains a hostname is withheld and still fails when it is over 7 days", () => {
+  const name = `rehearsal-${HOSTNAME}`;
+  const report = evaluateBranchAges(
+    [{ name, created_at: ago(8 * DAY), connection_string: CONNECTION, org_id: ORG_ID }],
+    { now: NOW },
+  );
+  assert.equal(report.result, "FAIL");
+  assert.equal(report.branches[0].name, "(name withheld)");
+  assert.equal(report.branches[0].status, "over-age");
+  const text = formatReport(report).join("\n");
+  for (const value of [name, HOSTNAME, CONNECTION, ORG_ID, "example", "psdb"]) {
+    assert.ok(!text.includes(value), text);
+  }
+});
+
+/** Runs main() with captured output. `readFile` replaces the listing read. */
 async function run(argv, deps = {}) {
   const out = [];
   const err = [];
-  const code = await main(argv, { io: { out: (line) => out.push(line), err: (line) => err.push(line) }, now: () => NOW, ...deps });
+  const code = await main(argv, {
+    io: { out: (line) => out.push(line), err: (line) => err.push(line) },
+    now: () => NOW,
+    ...deps,
+  });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-test("the CLI refuses the PlanetScale lister until G3 and decision 11 confirm the API, and never calls it", async () => {
-  let called = false;
-  const refused = await run(["--lister", "planetscale"], {
-    listers: {
-      planetscale: async () => {
-        called = true;
-        return [];
-      },
+test("--live exits 4 with the fixed unverified message and reads nothing", async () => {
+  let reads = 0;
+  const refused = await run(["--live", "--branches-file", CONNECTION], {
+    readFile: () => {
+      reads += 1;
+      return "[]";
+    },
+    now: () => {
+      throw new Error("clock must not run");
     },
   });
-  assert.equal(refused.code, 2);
-  assert.equal(called, false, "no lister is invoked, even an injected one");
-  assert.match(refused.err, /lister-unverified/);
-  assert.match(refused.err, /G3/);
-  assert.match(refused.err, /decision 11/);
-  assert.equal(refused.out, "", "a refusal prints no PASS or FAIL");
+  assert.equal(refused.code, EXIT.LIVE_UNVERIFIED);
+  assert.equal(reads, 0);
+  assert.equal(refused.err, `rehearsal-branch-age: ${LIVE_REFUSAL}`);
+  assert.match(refused.err, /PlanetScale branch-list API is UNVERIFIED \(G3 \/ spike S5\)/);
+  assert.match(refused.err, /no request was made/);
+  assert.equal(refused.out, "");
+  for (const value of [CONNECTION, "postgres://", "supersecret", "psdb.cloud"]) {
+    assert.ok(!refused.err.includes(value), refused.err);
+  }
+
+  const assigned = await run(["--live=true"]);
+  assert.equal(assigned.code, 4);
+  assert.equal(assigned.err, `rehearsal-branch-age: ${LIVE_REFUSAL}`);
+  assert.equal(assigned.out, "");
 });
 
-test("an injected lister supplies the listing; one that throws is exit 2 with nothing echoed", async () => {
-  const listed = await run(["--lister", "synthetic"], {
-    listers: { synthetic: async () => [{ name: "main", created_at: ago(9 * DAY) }, { name: "rehearsal-b", created_at: ago(8 * DAY) }] },
-  });
-  assert.equal(listed.code, 1);
-  assert.match(listed.out, /rehearsal-b 8d 0h 0m old: over 7 days/);
-  const broken = await run(["--lister", "synthetic"], {
-    listers: {
-      synthetic: async () => {
-        throw new Error("token secret-token-value rejected");
-      },
-    },
-  });
-  assert.equal(broken.code, 2);
-  assert.match(broken.err, /listing-unreadable/);
-  assert.ok(!broken.err.includes("secret-token-value"), "a lister error is not echoed");
-  assert.equal(broken.out, "");
-});
-
-test("the CLI reads an injected listing file: exit 0 on PASS, 1 on FAIL, 2 on a usage error", async () => {
+test("the CLI reads a listing file: exit 0 when every rehearsal branch is within 7 days or there are none, exit 1 when one is older", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rehearsal-branch-age-"));
   try {
     const file = (name, value) => {
@@ -201,7 +244,7 @@ test("the CLI reads an injected listing file: exit 0 on PASS, 1 on FAIL, 2 on a 
       return path;
     };
     const young = file("young.json", [
-      { name: "main", created_at: ago(90 * DAY) },
+      { name: "main", created_at: ago(90 * DAY), connection_string: CONNECTION, org_id: ORG_ID, hostname: HOSTNAME },
       { name: "rehearsal-a", created_at: ago(6 * DAY + 23 * HOUR) },
     ]);
     const old = file("old.json", [
@@ -211,13 +254,41 @@ test("the CLI reads an injected listing file: exit 0 on PASS, 1 on FAIL, 2 on a 
     const passed = await run(["--branches-file", young]);
     assert.equal(passed.code, 0, passed.err);
     assert.match(passed.out, /^rehearsal-branch-age: PASS \(2 branches listed: 1 rehearsal-\*, 1 ignored; 0 over 7 days/);
+    assert.match(passed.out, /rehearsal-a 6d 23h 0m old: ok/);
+    for (const value of [CONNECTION, ORG_ID, HOSTNAME, "main", "postgres://", "supersecret"]) {
+      assert.ok(!`${passed.out}\n${passed.err}`.includes(value), value);
+    }
     const failed = await run(["--branches-file", old]);
     assert.equal(failed.code, 1);
     assert.match(failed.out, /rehearsal-a 7d 1h 0m old: over 7 days/);
 
+    const none = await run([
+      "--branches-file",
+      file("none.json", [{ name: "main", created_at: ago(400 * DAY), hostname: HOSTNAME, org_id: ORG_ID }]),
+    ]);
+    assert.equal(none.code, 0, none.err);
+    assert.match(none.out, /PASS \(1 branches listed: 0 rehearsal-\*/);
+    assert.ok(!none.out.includes(HOSTNAME));
+    assert.ok(!none.out.includes(ORG_ID));
+    assert.ok(!none.out.includes("main"));
+
+    const empty = await run(["--branches-file", file("empty.json", [])]);
+    assert.equal(empty.code, 0, empty.err);
+    assert.match(empty.out, /PASS \(0 branches listed: 0 rehearsal-\*/);
+
     // --now replaces the clock (a strict UTC time), so a listing can be replayed.
     const replayed = await run(["--branches-file", old, "--now", ago(2 * DAY)], { now: () => Number.NaN });
     assert.equal(replayed.code, 0, replayed.err);
+
+    const liveWithFile = await run(["--branches-file", young, "--live"], {
+      readFile: () => {
+        throw new Error(`read ${CONNECTION}`);
+      },
+    });
+    assert.equal(liveWithFile.code, 4);
+    assert.equal(liveWithFile.out, "");
+    assert.ok(!liveWithFile.err.includes(CONNECTION));
+    assert.ok(!liveWithFile.err.includes("read postgres"));
 
     for (const argv of [
       [],
@@ -241,14 +312,16 @@ test("the CLI reads an injected listing file: exit 0 on PASS, 1 on FAIL, 2 on a 
   }
 });
 
-test("run as a script, it refuses the PlanetScale lister with exit 2 and makes no network call", () => {
-  const result = spawnSync(process.execPath, [CLI, "--lister", "planetscale"], { encoding: "utf8" });
-  assert.equal(result.status, 2, result.stderr);
-  assert.match(result.stderr, /lister-unverified/);
+test("run as a script, --live exits 4 and the source makes no network call", () => {
+  const result = spawnSync(process.execPath, [CLI, "--live"], { encoding: "utf8" });
+  assert.equal(result.status, 4, result.stderr);
+  assert.equal(result.stderr, `rehearsal-branch-age: ${LIVE_REFUSAL}\n`);
+  assert.equal(result.stdout, "");
   // Zero dependencies and nothing that could reach a network.
   const source = readFileSync(CLI, "utf8");
   const imports = [...source.matchAll(/^import\s[^;]*?from\s+"([^"]+)";/gms)].map((match) => match[1]);
   assert.ok(imports.length > 0);
   for (const specifier of imports) assert.match(specifier, /^node:(?:fs|path|process|url)$/, specifier);
   assert.doesNotMatch(source, /\bfetch\s*\(|node:(?:https?|net|tls|dns|child_process)/);
+  assert.doesNotMatch(source, /api\.planetscale\.com|neon\.tech|railway\.app/);
 });
