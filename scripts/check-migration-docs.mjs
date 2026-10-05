@@ -12,14 +12,15 @@
 //      a `#fragment` must land on a heading slug (GitHub's rules) or an explicit
 //      `<a id>` in the target. Scoped to links FROM docs/migration, so legacy
 //      docs elsewhere cannot fail this gate.
-//   2. REDACTION. The two plan docs, the data inventory (#3028) and the D4-P
-//      preview checklist (#3014) must not contain URLs, hostnames on the TLD
-//      allowlist below, host:port pairs, IPs, emails, 32-hex and Neon ids,
-//      reference variables, local paths, the held v2 plan, or the exposure
-//      wording the issue lists. Literal tokens (a bucket name, a Neon project
-//      that shares a person's name) are matched by the SHA-256 of each
-//      lowercased word, so this file never re-commits them. It is a deny-list
-//      of known shapes, not a proof: new evidence still gets a human review.
+//   2. REDACTION. The two plan docs, the data inventory (#3028), the D4-P
+//      preview checklist and the D4-P run runbook (#3014) must not contain
+//      URLs, hostnames on the TLD allowlist below, host:port pairs, IPs,
+//      emails, 32-hex and Neon ids, reference variables, local paths, the
+//      held v2 plan, or the exposure wording the issue lists. Literal tokens
+//      (a bucket name, a Neon project that shares a person's name) are
+//      matched by the SHA-256 of each lowercased word, so this file never
+//      re-commits them. It is a deny-list of known shapes, not a proof: new
+//      evidence still gets a human review.
 //   3. INDEX. docs/migration/README.md links every redacted doc.
 //   4. VENDOR CLI. In every tracked docs/migration/**/*.md, a fenced block
 //      (blockquoted ones included) with a line that invokes `pscale` or
@@ -44,14 +45,16 @@ const INDEX = `${ROOT_DIR}/README.md`;
 const LEDGER_ENTRIES = `${ROOT_DIR}/ledger/entries/`;
 /**
  * The two committed plans every migration issue cites, the inventory of every
- * store that holds personal data (#3028), and the D4-P preview checklist
- * (#3014), which describes how the preview database is reached and run.
+ * store that holds personal data (#3028), and the D4-P preview checklist and
+ * run runbook (#3014), which describe how the preview database and the
+ * preview services are reached and run.
  */
 const REDACTED_DOCS = [
   `${ROOT_DIR}/zero-loss-plan.md`,
   `${ROOT_DIR}/approved-program.md`,
   `${ROOT_DIR}/data-inventory.md`,
   `${ROOT_DIR}/d4p-preview-checklist.md`,
+  `${ROOT_DIR}/d4p-run-runbook.md`,
 ];
 
 /**
