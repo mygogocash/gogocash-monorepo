@@ -96,7 +96,7 @@ than guess.
 
 - [ ] Review Depot's terms and DPA, accept or execute them, and file them.
 - [ ] Record the runner region or regions Depot reports for the organisation,
-      as region codes. The G7 ledger template proposed in #3146 records the
+      as region codes. The G7 ledger template merged in #3146 records the
       same value as `runner_region`; record it once and cite it in both
       entries.
 - [ ] Record whether Depot's terms or DPA say that each job's machine and
@@ -215,8 +215,9 @@ of recipient or a materially longer retention period) takes effect.
 ## 10. Ledger entry
 
 A dedicated G1 ledger template (`ledger/templates/g1-processor-transfer-update.md`)
-is a follow-up: it lives under `docs/migration/ledger/**`, which needs a founder
-merge, and comes after #3146 creates `templates/`. Until then:
+is the next ledger follow-up. #3146 created `templates/` with the G7 entry.
+The G1 file lives under `docs/migration/ledger/**`, so it needs a founder
+merge. Until that template exists:
 
 - [ ] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) with
       `step_id: g1-processor-transfer-update`, the id
@@ -238,7 +239,7 @@ merge, and comes after #3146 creates `templates/`. Until then:
 
 ## Out of scope
 
-- The G1 ledger template and its checker rules (follow-up after #3146).
+- The G1 ledger template and its checker rules (unblocked by #3146).
 - Shipping the new notice inside the app and moving its baseline pin
   (`apps/api/src/legal-documents/legal-baseline-hashes.ts`), and adding the
   new vendors to `data-processor-registry.ts` once code reaches them: agent
