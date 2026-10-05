@@ -5,6 +5,39 @@
 
 CREATE SCHEMA IF NOT EXISTS "app_config";
 
+-- admin_regions (apps/api/src/admin/scope/admin-region.schema.ts#AdminRegionSchema)
+CREATE TABLE "app_config"."admin_regions" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "countryCodes_ejson" json,
+  "countryCodes" jsonb,
+  "countryCodes_state" text CHECK ("countryCodes_state" IN ('missing', 'null', 'empty', 'value')),
+  "createdAt" timestamptz(3),
+  "label" text,
+  "slug" text,
+  "updatedAt" timestamptz(3),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE FUNCTION "app_config"."admin_regions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'label'); END IF;
+  IF NEW."slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slug'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "admin_regions__presence" BEFORE INSERT OR UPDATE ON "app_config"."admin_regions" FOR EACH ROW EXECUTE FUNCTION "app_config"."admin_regions__presence"();
+
 -- all_brand_banners (apps/api/src/offer/schemas/banner.schema.ts#BannerSchema)
 CREATE TABLE "app_config"."all_brand_banners" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -299,6 +332,80 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "countries__presence" BEFORE INSERT OR UPDATE ON "app_config"."countries" FOR EACH ROW EXECUTE FUNCTION "app_config"."countries__presence"();
+
+-- flash_sale_campaigns (apps/api/src/flash-sale/schemas/flash-sale-campaign.schema.ts#FlashSaleCampaignRecordSchema)
+CREATE TABLE "app_config"."flash_sale_campaigns" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "appearance_ejson" json,
+  "appearance" jsonb,
+  "appearance_state" text CHECK ("appearance_state" IN ('missing', 'null', 'empty', 'value')),
+  "createdAt" timestamptz(3),
+  "created_by" text,
+  "enabled" boolean,
+  "ends_at" timestamptz(3),
+  "items_ejson" json,
+  "items" jsonb,
+  "items_state" text CHECK ("items_state" IN ('missing', 'null', 'empty', 'value')),
+  "market" text,
+  "starts_at" timestamptz(3),
+  "subtitle" text,
+  "title" text,
+  "updatedAt" timestamptz(3),
+  "updated_by" text,
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "flash_sale_campaigns__flash_sale_market_window" ON "app_config"."flash_sale_campaigns" ("market", "enabled", "starts_at", "ends_at");
+
+CREATE FUNCTION "app_config"."flash_sale_campaigns__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."created_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'created_by'); END IF;
+  IF NEW."enabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'enabled'); END IF;
+  IF NEW."ends_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'ends_at'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."starts_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'starts_at'); END IF;
+  IF NEW."subtitle" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'subtitle'); END IF;
+  IF NEW."title" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'title'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updated_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updated_by'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "flash_sale_campaigns__presence" BEFORE INSERT OR UPDATE ON "app_config"."flash_sale_campaigns" FOR EACH ROW EXECUTE FUNCTION "app_config"."flash_sale_campaigns__presence"();
+
+-- flash_sale_market_locks (apps/api/src/flash-sale/schemas/flash-sale-market-lock.schema.ts#FlashSaleMarketLockSchema)
+CREATE TABLE "app_config"."flash_sale_market_locks" (
+  id text COLLATE "C" PRIMARY KEY,
+  "rev__t" smallint,
+  "rev" numeric,
+  "rev_neg_zero" boolean,
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE FUNCTION "app_config"."flash_sale_market_locks__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."rev" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'rev'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "flash_sale_market_locks__presence" BEFORE INSERT OR UPDATE ON "app_config"."flash_sale_market_locks" FOR EACH ROW EXECUTE FUNCTION "app_config"."flash_sale_market_locks__presence"();
 
 -- floating_widget_sets (apps/api/src/floating-widget/schemas/floating-widget-set.schema.ts#FloatingWidgetSetSchema)
 CREATE TABLE "app_config"."floating_widget_sets" (

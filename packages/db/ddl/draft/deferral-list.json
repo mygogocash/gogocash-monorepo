@@ -78,6 +78,19 @@
   },
   "schemas": {
     "app_config": {
+      "admin_regions": {
+        "required": [
+          {"path":"countryCodes","column":"countryCodes_ejson","location":"fidelity"},
+          "label",
+          "slug"
+        ],
+        "immutable": [
+          "createdAt"
+        ],
+        "unique-not-live": [
+          {"index":"slug_1","columns":["slug"]}
+        ]
+      },
       "all_brand_banners": {
         "enum": [
           "link_kind_1",
@@ -157,6 +170,44 @@
         ],
         "unique-not-live": [
           {"index":"uniq_country_iso2","columns":["iso2"]}
+        ]
+      },
+      "flash_sale_campaigns": {
+        "required": [
+          "created_by",
+          "enabled",
+          "ends_at",
+          {"path":"items.*.kind","column":"items_ejson","location":"fidelity"},
+          {"path":"items.*.position","column":"items_ejson","location":"fidelity"},
+          {"path":"items.*.ref_id","column":"items_ejson","location":"fidelity"},
+          "market",
+          "starts_at",
+          "title",
+          "updated_by"
+        ],
+        "enum": [
+          {"path":"items.*.kind","column":"items_ejson","location":"fidelity"}
+        ],
+        "min": [
+          {"path":"items.*.position","column":"items_ejson","location":"fidelity"}
+        ],
+        "max": [
+          {"path":"items.*.position","column":"items_ejson","location":"fidelity"}
+        ],
+        "match": [
+          "market"
+        ],
+        "default-null": [
+          "subtitle"
+        ],
+        "immutable": [
+          "createdAt"
+        ]
+      },
+      "flash_sale_market_locks": {
+        "required": [
+          {"path":"_id","column":"id"},
+          "rev"
         ]
       },
       "floating_widget_sets": {
@@ -574,44 +625,6 @@
         ],
         "immutable": [
           "createdAt"
-        ]
-      },
-      "flash_sale_campaigns": {
-        "required": [
-          "created_by",
-          "enabled",
-          "ends_at",
-          {"path":"items.*.kind","column":"items_ejson","location":"fidelity"},
-          {"path":"items.*.position","column":"items_ejson","location":"fidelity"},
-          {"path":"items.*.ref_id","column":"items_ejson","location":"fidelity"},
-          "market",
-          "starts_at",
-          "title",
-          "updated_by"
-        ],
-        "enum": [
-          {"path":"items.*.kind","column":"items_ejson","location":"fidelity"}
-        ],
-        "min": [
-          {"path":"items.*.position","column":"items_ejson","location":"fidelity"}
-        ],
-        "max": [
-          {"path":"items.*.position","column":"items_ejson","location":"fidelity"}
-        ],
-        "match": [
-          "market"
-        ],
-        "default-null": [
-          "subtitle"
-        ],
-        "immutable": [
-          "createdAt"
-        ]
-      },
-      "flash_sale_market_locks": {
-        "required": [
-          {"path":"_id","column":"id"},
-          "rev"
         ]
       },
       "gogosense_activation_events": {
@@ -1902,19 +1915,6 @@
           {"index":"chain_id_1","columns":["chain_id"]}
         ]
       },
-      "admin_regions": {
-        "required": [
-          {"path":"countryCodes","column":"countryCodes_ejson","location":"fidelity"},
-          "label",
-          "slug"
-        ],
-        "immutable": [
-          "createdAt"
-        ],
-        "unique-not-live": [
-          {"index":"slug_1","columns":["slug"]}
-        ]
-      },
       "admin_roles": {
         "required": [
           "label",
@@ -1953,6 +1953,37 @@
         ],
         "unique-not-live": [
           {"index":"tokenHash_1","columns":["tokenHash"]}
+        ]
+      },
+      "creditscoreaudits": {
+        "required": [
+          "change_type",
+          "new_score",
+          "new_tier",
+          "previous_score",
+          "previous_tier",
+          "reason",
+          {"path":"user_id","column":"user_id_ejson","location":"fidelity"}
+        ],
+        "ref": [
+          {"path":"user_id","column":"user_id_ejson","location":"fidelity","model":"User","target":"identity.users"}
+        ],
+        "default-null": [
+          "admin_id"
+        ],
+        "immutable": [
+          "createdAt"
+        ]
+      },
+      "creditscoreconfigs": {
+        "required": [
+          {"path":"tiers.*.color","column":"tiers_ejson","location":"fidelity"},
+          {"path":"tiers.*.max_score","column":"tiers_ejson","location":"fidelity"},
+          {"path":"tiers.*.min_score","column":"tiers_ejson","location":"fidelity"},
+          {"path":"tiers.*.name","column":"tiers_ejson","location":"fidelity"}
+        ],
+        "immutable": [
+          "createdAt"
         ]
       },
       "data-export-request": {
@@ -2649,37 +2680,6 @@
           {"index":"uniq_conversion_quest_payout_key","columns":["quest_payout_key"]},
           {"index":"uniq_conversion_reward_idempotency_key","columns":["reward_idempotency_key"]},
           {"index":"uniq_referral_bonus_payout","columns":["referral_bonus_payout_key"]}
-        ]
-      },
-      "creditscoreaudits": {
-        "required": [
-          "change_type",
-          "new_score",
-          "new_tier",
-          "previous_score",
-          "previous_tier",
-          "reason",
-          {"path":"user_id","column":"user_id_ejson","location":"fidelity"}
-        ],
-        "ref": [
-          {"path":"user_id","column":"user_id_ejson","location":"fidelity","model":"User","target":"identity.users"}
-        ],
-        "default-null": [
-          "admin_id"
-        ],
-        "immutable": [
-          "createdAt"
-        ]
-      },
-      "creditscoreconfigs": {
-        "required": [
-          {"path":"tiers.*.color","column":"tiers_ejson","location":"fidelity"},
-          {"path":"tiers.*.max_score","column":"tiers_ejson","location":"fidelity"},
-          {"path":"tiers.*.min_score","column":"tiers_ejson","location":"fidelity"},
-          {"path":"tiers.*.name","column":"tiers_ejson","location":"fidelity"}
-        ],
-        "immutable": [
-          "createdAt"
         ]
       },
       "feerates": {

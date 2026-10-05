@@ -227,39 +227,6 @@ END;
 $fn$;
 CREATE TRIGGER "admin_refresh_chains__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_refresh_chains" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_refresh_chains__presence"();
 
--- admin_regions (apps/api/src/admin/scope/admin-region.schema.ts#AdminRegionSchema)
-CREATE TABLE "identity"."admin_regions" (
-  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
-  "__v" integer,
-  "countryCodes_ejson" json,
-  "countryCodes" jsonb,
-  "countryCodes_state" text CHECK ("countryCodes_state" IN ('missing', 'null', 'empty', 'value')),
-  "createdAt" timestamptz(3),
-  "label" text,
-  "slug" text,
-  "updatedAt" timestamptz(3),
-  _null_present text[] NOT NULL DEFAULT '{}',
-  _extra_ejson json,
-  _extra_bson bytea,
-  _extra jsonb,
-  _src_ts bigint,
-  _image_source text,
-  _migrated_at timestamptz(3),
-  _row_hash bytea
-);
-
-CREATE FUNCTION "identity"."admin_regions__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
-BEGIN
-  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
-  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
-  IF NEW."label" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'label'); END IF;
-  IF NEW."slug" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'slug'); END IF;
-  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
-  RETURN NEW;
-END;
-$fn$;
-CREATE TRIGGER "admin_regions__presence" BEFORE INSERT OR UPDATE ON "identity"."admin_regions" FOR EACH ROW EXECUTE FUNCTION "identity"."admin_regions__presence"();
-
 -- admin_roles (apps/api/src/admin/roles/admin-role.schema.ts#AdminRoleRecordSchema)
 CREATE TABLE "identity"."admin_roles" (
   id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
@@ -375,6 +342,94 @@ BEGIN
 END;
 $fn$;
 CREATE TRIGGER "admintokens__presence" BEFORE INSERT OR UPDATE ON "identity"."admintokens" FOR EACH ROW EXECUTE FUNCTION "identity"."admintokens__presence"();
+
+-- creditscoreaudits (apps/api/src/admin/credit-scores/schemas/credit-score-audit.schema.ts#CreditScoreAuditSchema)
+CREATE TABLE "identity"."creditscoreaudits" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "admin_id" text,
+  "change_type" text,
+  "createdAt" timestamptz(3),
+  "new_score__t" smallint,
+  "new_score" numeric,
+  "new_score_neg_zero" boolean,
+  "new_tier" text,
+  "previous_score__t" smallint,
+  "previous_score" numeric,
+  "previous_score_neg_zero" boolean,
+  "previous_tier" text,
+  "reason" text,
+  "score_breakdown_ejson" json,
+  "score_breakdown" jsonb,
+  "score_breakdown_state" text CHECK ("score_breakdown_state" IN ('missing', 'null', 'empty', 'value')),
+  "updatedAt" timestamptz(3),
+  "user_id_ejson" json,
+  "user_id" jsonb,
+  "user_id_state" text CHECK ("user_id_state" IN ('missing', 'null', 'empty', 'value')),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE INDEX "creditscoreaudits__user_id_1" ON "identity"."creditscoreaudits" ("user_id");
+
+CREATE FUNCTION "identity"."creditscoreaudits__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."admin_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'admin_id'); END IF;
+  IF NEW."change_type" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'change_type'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."new_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'new_score'); END IF;
+  IF NEW."new_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'new_tier'); END IF;
+  IF NEW."previous_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'previous_score'); END IF;
+  IF NEW."previous_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'previous_tier'); END IF;
+  IF NEW."reason" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'reason'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "creditscoreaudits__presence" BEFORE INSERT OR UPDATE ON "identity"."creditscoreaudits" FOR EACH ROW EXECUTE FUNCTION "identity"."creditscoreaudits__presence"();
+
+-- creditscoreconfigs (apps/api/src/admin/credit-scores/schemas/credit-score-config.schema.ts#CreditScoreConfigSchema)
+CREATE TABLE "identity"."creditscoreconfigs" (
+  id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^[0-9a-f]{24}$'),
+  "__v" integer,
+  "createdAt" timestamptz(3),
+  "max_score__t" smallint,
+  "max_score" numeric,
+  "max_score_neg_zero" boolean,
+  "tiers_ejson" json,
+  "tiers" jsonb,
+  "tiers_state" text CHECK ("tiers_state" IN ('missing', 'null', 'empty', 'value')),
+  "updatedAt" timestamptz(3),
+  "weights_ejson" json,
+  "weights" jsonb,
+  "weights_state" text CHECK ("weights_state" IN ('missing', 'null', 'empty', 'value')),
+  _null_present text[] NOT NULL DEFAULT '{}',
+  _extra_ejson json,
+  _extra_bson bytea,
+  _extra jsonb,
+  _src_ts bigint,
+  _image_source text,
+  _migrated_at timestamptz(3),
+  _row_hash bytea
+);
+
+CREATE FUNCTION "identity"."creditscoreconfigs__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
+BEGIN
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."max_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'max_score'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  RETURN NEW;
+END;
+$fn$;
+CREATE TRIGGER "creditscoreconfigs__presence" BEFORE INSERT OR UPDATE ON "identity"."creditscoreconfigs" FOR EACH ROW EXECUTE FUNCTION "identity"."creditscoreconfigs__presence"();
 
 -- data-export-request (apps/api/src/pdpa/schemas/data-export-request.schema.ts#DataExportRequestSchema)
 CREATE TABLE "identity"."data-export-request" (
