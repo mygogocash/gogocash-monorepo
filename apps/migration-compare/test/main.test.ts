@@ -11,6 +11,7 @@ import {
 } from "../../../packages/data-model/src/index.ts";
 import { DispositionInputError } from "../src/disposition.ts";
 import { crashLine, EXIT, main, outcomeText } from "../src/main.ts";
+import { SqlError } from "../src/sql/session.ts";
 import { writeKeyFile, writeRegister, type RowSpec } from "./support/disposition.ts";
 
 // Every path below is a throwaway file; no command reaches a database.
@@ -286,6 +287,13 @@ test("a valid register and key pass the startup checks (the night then reads the
     assert.match(text, /crash: Error ENOENT/);
     assert.ok(!text.includes(key.hex), "the key was echoed");
   }
+});
+
+test("a SqlError crash prints the SQLSTATE and never the driver message", () => {
+  const refused = new SqlError("28P01");
+  refused.message = "sql-error 28P01 postgres://leak";
+  assert.equal(crashLine(refused), "crash: SqlError 28P01");
+  assert.equal(crashLine(new SqlError(null)), "crash: SqlError");
 });
 
 test("a disposition failure mid-compare crashes printing the error name and code only", () => {

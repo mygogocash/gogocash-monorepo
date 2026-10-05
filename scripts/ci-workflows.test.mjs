@@ -2004,7 +2004,7 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   // CLI's night on the local provider over verify-full, sharing only the
   // sidecar's loopback; COUNTING with EXACT evidence and nothing echoed.
   const nightStep = named('Run a synthetic night through the image').text;
-  assert.match(nightStep, /^ {10}COMPARE_PG_URL: "postgres:\/\/postgres:not-a-secret@127\.0\.0\.1:5432\/postgres\?sslmode=verify-full&sslrootcert=\/compare-ca\/ca\.crt"$/m);
+  assert.match(nightStep, /^ {10}COMPARE_PG_URL: "postgres:\/\/postgres:not-a-secret@compare-pg:5432\/postgres\?sslmode=verify-full&sslrootcert=\/compare-ca\/ca\.crt"$/m);
   assert.match(nightStep, /^ {10}COMPARE_CANARY_PUBLIC_KEY_FILE: "\/compare-night\/canary\.pub\.pem"$/m);
   assert.match(nightStep, /^ {10}POSTGRES_PASSWORD: "not-a-secret"$/m);
   const fixture = read('apps/migration-compare/test/support/night-fixture.ts');
@@ -2028,8 +2028,11 @@ test('the migration-compare image build, smoke and synthetic night run in their 
     night,
     /docker run --rm --network none \\\n\s+--volume "\$GITHUB_WORKSPACE\/apps\/migration-compare\/test\/support:\/app\/apps\/migration-compare\/test\/support:ro" \\\n\s+--volume "\$GITHUB_WORKSPACE\/packages\/data-model\/test\/fixtures:\/app\/packages\/data-model\/test\/fixtures:ro" \\\n\s+--volume "\$night:\/compare-night" \\\n\s+--entrypoint node "\$image" \/app\/apps\/migration-compare\/test\/support\/night-fixture\.ts \/compare-night$/m,
   );
-  // TLS from a throwaway CA, for 127.0.0.1; the CA key never outlives the step's start.
-  assert.match(night, /'subjectAltName=IP:127\.0\.0\.1'/);
+  // TLS from a throwaway CA, for the DNS name compare-pg. An IP SAN does not
+  // match: node-postgres omits servername for an IP, and Node then checks localhost.
+  assert.match(night, /'subjectAltName=DNS:compare-pg'/);
+  assert.match(night, /127\.0\.0\.1 compare-pg localhost/);
+  assert.match(night, /--volume "\$work\/hosts:\/etc\/hosts:ro"/);
   assert.match(night, /rm -f "\$tls\/ca\.key" "\$tls\/server\.csr" "\$ca\/ca\.srl"/);
   // The sidecar: the pinned postgres:17, no network, TLS on.
   assert.match(night, /docker run -d --name "\$pg" --network none \\$/m);
@@ -2070,9 +2073,9 @@ test('the migration-compare image build, smoke and synthetic night run in their 
   assert.match(night, /\[\[ "\$snapshot" =~ \^\[0-9A-F\]\{8\}-\[0-9A-F\]\{8\}-\[0-9\]\+\$ \]\]/);
   assert.match(night, /--provider local --snapshot "\$snapshot" --database gogocash \\$/m);
   assert.match(night, /--evidence-out "\/compare-out\/\$evidence" --environment preview \\$/m);
-  assert.match(night, /--volume "\$night:\/compare-night:ro" --volume "\$ca:\/compare-ca:ro" --volume "\$out:\/compare-out" \\$/m);
+  assert.match(night, /--volume "\$night:\/compare-night:ro" --volume "\$ca:\/compare-ca:ro" --volume "\$out:\/compare-out" --volume "\$work\/hosts:\/etc\/hosts:ro" \\$/m);
   assert.match(night, /if \[ "\$code" -ne 0 \]; then/);
-  assert.match(night, /grep -qF -e 'not-a-secret' -e '127\.0\.0\.1' "\$work\/night\.out" "\$work\/night\.err" "\$work\/outcome\.json" "\$work\/\$evidence"/);
+  assert.match(night, /grep -qF -e 'not-a-secret' -e '127\.0\.0\.1' -e 'compare-pg' "\$work\/night\.out" "\$work\/night\.err" "\$work\/outcome\.json" "\$work\/\$evidence"/);
   assert.match(night, /' "\$work\/night\.out" "\$work\/outcome\.json" "\$work\/\$evidence"$/m);
   for (const check of [
     'outcome.verdict?.kind === "COUNTING"',

@@ -231,10 +231,21 @@ function readText(path: string): string | null {
 /** The error's name and a printable code, never its message. */
 export function crashLine(error: unknown): string {
   const name = error instanceof Error ? error.name : "non-Error";
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && PRINTABLE_CODE.test(code)
-    ? `crash: ${name} ${code}`
-    : `crash: ${name}`;
+  const code = crashCode(error);
+  return code === null ? `crash: ${name}` : `crash: ${name} ${code}`;
+}
+
+/**
+ * A SQLSTATE, or `error.code` when that is a short token. SqlError stores the
+ * SQLSTATE on `sqlState`, not `code`. Messages stay out: a driver message can
+ * quote a connection string.
+ */
+function crashCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as { code?: unknown; sqlState?: unknown };
+  if (typeof record.sqlState === "string" && PRINTABLE_CODE.test(record.sqlState)) return record.sqlState;
+  if (typeof record.code === "string" && PRINTABLE_CODE.test(record.code)) return record.code;
+  return null;
 }
 
 function exitOf(outcome: NightOutcome): number {

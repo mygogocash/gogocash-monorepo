@@ -296,7 +296,7 @@ jobs:
       # of a throwaway, networkless container.
       - name: Run a synthetic night through the image
         env:
-          COMPARE_PG_URL: "postgres://postgres:not-a-secret@127.0.0.1:5432/postgres?sslmode=verify-full&sslrootcert=/compare-ca/ca.crt"
+          COMPARE_PG_URL: "postgres://postgres:not-a-secret@compare-pg:5432/postgres?sslmode=verify-full&sslrootcert=/compare-ca/ca.crt"
           COMPARE_CANARY_PUBLIC_KEY_FILE: "/compare-night/canary.pub.pem"
           COMPARE_RUN_ID: "migration-compare-image-smoke"
           POSTGRES_PASSWORD: "not-a-secret"
@@ -327,16 +327,19 @@ jobs:
             --volume "$night:/compare-night" \
             --entrypoint node "$image" /app/apps/migration-compare/test/support/night-fixture.ts /compare-night
 
-          # 2. A throwaway CA and a certificate for 127.0.0.1, so the CLI
-          # verifies the server and its address as it does in production.
+          # 2. A throwaway CA and a certificate for the DNS name compare-pg.
+          # The night's /etc/hosts sends that name to 127.0.0.1. node-postgres
+          # sets TLS servername only for a DNS host; an IP host leaves it
+          # unset, and Node then checks the name localhost, which an IP SAN
+          # does not match.
           openssl req -x509 -new -newkey rsa:2048 -nodes -sha256 -days 1 \
             -subj '/CN=compare-image throwaway CA' \
             -addext 'basicConstraints=critical,CA:TRUE' \
             -addext 'keyUsage=critical,keyCertSign,cRLSign' \
             -keyout "$tls/ca.key" -out "$ca/ca.crt" >/dev/null 2>&1
-          openssl req -new -newkey rsa:2048 -nodes -sha256 -subj '/CN=127.0.0.1' \
+          openssl req -new -newkey rsa:2048 -nodes -sha256 -subj '/CN=compare-pg' \
             -keyout "$tls/server.key" -out "$tls/server.csr" >/dev/null 2>&1
-          printf '%s\n' 'subjectAltName=IP:127.0.0.1' 'basicConstraints=CA:FALSE' \
+          printf '%s\n' 'subjectAltName=DNS:compare-pg' 'basicConstraints=CA:FALSE' \
             'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' \
             >"$tls/server.ext"
           openssl x509 -req -sha256 -days 1 -in "$tls/server.csr" \
@@ -403,10 +406,15 @@ jobs:
           fi
           docker exec "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -f /compare-night/next-group.sql >/dev/null
 
+          # compare-pg is the name the certificate and verify-full check.
+          # It resolves only to the sidecar loopback this container shares.
+          printf '%s\n' '127.0.0.1 compare-pg localhost' '::1 localhost' >"$work/hosts"
+          chmod 0644 "$work/hosts"
+
           # 5. The night, through the image's CLI.
           if docker run --rm --network "container:$pg" \
             --env COMPARE_PG_URL --env COMPARE_CANARY_PUBLIC_KEY_FILE --env COMPARE_RUN_ID \
-            --volume "$night:/compare-night:ro" --volume "$ca:/compare-ca:ro" --volume "$out:/compare-out" \
+            --volume "$night:/compare-night:ro" --volume "$ca:/compare-ca:ro" --volume "$out:/compare-out" --volume "$work/hosts:/etc/hosts:ro" \
             --entrypoint node "$image" /app/apps/migration-compare/bin/migration-compare.ts night \
             --archive /compare-night/archive.gz --archive-key "$archive_key" \
             --sha256-file /compare-night/archive.gz.sha256 \
@@ -433,7 +441,7 @@ jobs:
             fi
             docker run --rm --network none --volume "$out:/compare-out:ro" --entrypoint cat "$image" "/compare-out/$file" >"$work/$file"
           done
-          if grep -qF -e 'not-a-secret' -e '127.0.0.1' "$work/night.out" "$work/night.err" "$work/outcome.json" "$work/$evidence"; then
+          if grep -qF -e 'not-a-secret' -e '127.0.0.1' -e 'compare-pg' "$work/night.out" "$work/night.err" "$work/outcome.json" "$work/$evidence"; then
             echo "::error::the night echoed a connection-string value"
             exit 1
           fi
