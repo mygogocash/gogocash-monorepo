@@ -6,9 +6,10 @@
 // stand-in.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   compareTs,
@@ -37,6 +38,9 @@ import {
 import { applySyncSchema } from "../support/pglite.ts";
 import { freshDatabase, pgTest } from "./harness.ts";
 
+const CODE_CONTRACTS = fileURLToPath(
+  new URL("../../../../packages/db/contracts/code/", import.meta.url),
+);
 const SINCE: OplogTs = { t: 1000, i: 1 };
 const UNTIL: OplogTs = { t: 4600, i: 1 };
 
@@ -242,6 +246,8 @@ pgTest("through a read-only session, a Route A scope lists and counts only the w
   const contractsDir = mkdtempSync(join(tmpdir(), "compare-delta-pg-"));
   try {
     await applySchema(writer);
+    // A wave names contracted collections only: the wave's contract.
+    copyFileSync(join(CODE_CONTRACTS, "users.json"), join(contractsDir, "users.json"));
     // The api still serves app.orders: one write before the in-window
     // barrier and one after it, both applied by the bridge.
     const serving = [write(3000, "app.orders", user(8)), write(4700, "app.orders", user(9))];
@@ -259,6 +265,10 @@ pgTest("through a read-only session, a Route A scope lists and counts only the w
     assert.equal(scoped.report.target_rows_after_since, 2);
     assert.equal(scoped.report.target_rows_after_until, 0);
     assert.equal(live.asked.some((key) => key.startsWith("app.orders")), false);
+    assert.deepEqual(
+      scoped.report.namespaces.map((n) => [n.ns, n.model]),
+      [["app.users", "contract"]],
+    );
 
     const whole = await verify(reader, liveDouble(LIVE, [...CHANGES, ...serving]), contractsDir);
     assert.equal(whole.report.verdict, "FAIL");

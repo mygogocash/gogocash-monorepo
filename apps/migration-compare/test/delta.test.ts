@@ -2,7 +2,7 @@
 // stand-in for the fenced, read-only Mongo. Nothing here is real data.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -445,6 +445,28 @@ test("a row the bridge wrote after the T-60 barrier is compared even when the li
   assert.equal(run.report.keys, 4);
 });
 
+test("a delete logged in another database fails as extra-in-target, as a row written there does", async () => {
+  const live = liveDouble(LIVE, CHANGES());
+  const run = await verify(live, APPLIED, {}, conn, undefined, [
+    deleted("app.users", user(5), 2200),
+    deleted("crm.users", user(31), 2600),
+  ]);
+  assert.equal(run.report.verdict, "FAIL");
+  assert.deepEqual(run.report.reasons, ["diff"]);
+  assert.deepEqual(
+    run.diffs.map((d) => [d.ns, d.path, d.kind]),
+    [["crm.users", "", "extra-in-target"]],
+  );
+  assert.match(run.diffs[0]!.id!, HMAC_ID);
+  assert.equal(live.asked.some((key) => key.startsWith("crm.")), false);
+  assert.equal(run.report.target_keys_listed, 4);
+  assert.equal(run.report.target_rows_after_since, 4);
+  assert.deepEqual(
+    run.report.namespaces.find((n) => n.ns === "crm.users"),
+    { ns: "crm.users", model: "raw-only", live_keys: 0, target_keys: 1, keys: 0, diffs: 1 },
+  );
+});
+
 test("a live change after the in-window barrier fails changed-after-barrier", async () => {
   const run = await verify(
     liveDouble(LIVE, [...CHANGES(), write(4700, "app.users", user(3))]),
@@ -541,6 +563,32 @@ test("a drop or rename in the compared database fails namespace-unresolved; anot
   assert.deepEqual(dropped.report.reasons, ["namespace-unresolved"]);
 });
 
+test("a rename into the compared database from another one fails namespace-unresolved, and changed-after-barrier when it lands during the verify", async () => {
+  // The change names its source in ns and its destination in to, as the
+  // change stream's rename event does.
+  const rename = (t: number): LiveChange => ({
+    kind: "namespace",
+    clusterTime: { t, i: 1 },
+    ns: "crm.staging",
+    to: "app.users",
+  });
+  const options = { collections: ["users"], contractsDir: contractsOf("users") };
+  const run = await verify(liveDouble(LIVE, [...CHANGES(), rename(3000)]), APPLIED, options);
+  assert.equal(run.report.unresolved_namespaces, 1);
+  assert.equal(run.report.other_database_changes, 0);
+  assert.deepEqual(run.report.reasons, ["namespace-unresolved"]);
+
+  await conn.query("TRUNCATE raw.docs");
+  await conn.query("TRUNCATE sync.checkpoint_history");
+  const changes = CHANGES();
+  const live = liveDouble(LIVE, changes, async () => {
+    if (changes.length === 3) changes.push(rename(4800));
+  });
+  const during = await verify(live, APPLIED, options);
+  assert.equal(during.report.changed_after_barrier, 1);
+  assert.deepEqual(during.report.reasons, ["changed-after-barrier"]);
+});
+
 /** A contracts directory where rate_limit_hits is exclude-ephemeral. */
 function excludedContracts(): string {
   const contractsDir = mkdtempSync(join(dir, "excluded-"));
@@ -549,6 +597,18 @@ function excludedContracts(): string {
   ) as { collection_disposition: string };
   hits.collection_disposition = "exclude-ephemeral";
   writeFileSync(join(contractsDir, "rate_limit_hits.json"), JSON.stringify(hits));
+  return contractsDir;
+}
+
+/** A contracts directory holding only the code contracts of `collections`: a wave's. */
+function contractsOf(...collections: string[]): string {
+  const contractsDir = mkdtempSync(join(dir, "wave-"));
+  for (const collection of collections) {
+    copyFileSync(
+      join(CODE_CONTRACTS, `${collection}.json`),
+      join(contractsDir, `${collection}.json`),
+    );
+  }
   return contractsDir;
 }
 
@@ -660,7 +720,7 @@ test("bad options are refused before any read", async () => {
   assert.deepEqual(live.reads, []);
 });
 
-test("a change at or before the T-60 barrier, or with a key that is not an {_id} document, is refused", async () => {
+test("a change at or before the T-60 barrier, with a key that is not an {_id} document or with a rename destination that is not a name, is refused", async () => {
   const early: LiveSource = {
     async *changesAfter() {
       yield write(SINCE.t, "app.users", user(3));
@@ -678,7 +738,19 @@ test("a change at or before the T-60 barrier, or with a key that is not an {_id}
     },
     documents: async () => new Map(),
   };
-  for (const live of [early, badKey]) {
+  // After the in-window barrier, so the closing read cannot refuse it first.
+  const badRename: LiveSource = {
+    async *changesAfter() {
+      yield {
+        kind: "namespace",
+        clusterTime: { t: 4700, i: 1 },
+        ns: "crm.staging",
+        to: 7 as unknown as string,
+      };
+    },
+    documents: async () => new Map(),
+  };
+  for (const live of [early, badKey, badRename]) {
     await conn.query("TRUNCATE sync.checkpoint_history");
     await assert.rejects(
       verify(live, []),
@@ -788,7 +860,7 @@ test("a Route A scope compares only the wave's collections while the rest of the
   const run = await verify(
     live,
     [...APPLIED, ...SERVING_ROWS],
-    { collections: ["users"] },
+    { collections: ["users"], contractsDir: contractsOf("users") },
     session,
     undefined,
     // The serving collections delete too, after the barrier as well.
@@ -845,7 +917,7 @@ test("a Route A scope still fails a wave key missing in Postgres, a wave change 
       row("app.users", user(1), 4950),
       ...SERVING_ROWS,
     ],
-    { collections: ["users", "wallets"] },
+    { collections: ["users", "pushdevices"], contractsDir: contractsOf("users", "pushdevices") },
   );
   assert.equal(run.report.verdict, "FAIL");
   assert.deepEqual(run.report.reasons, [
@@ -860,6 +932,59 @@ test("a Route A scope still fails a wave key missing in Postgres, a wave change 
   assert.equal(run.report.changed_after_barrier, 1);
   assert.equal(run.report.target_rows_after_until, 1);
   assert.equal(run.report.out_of_scope_changes, 3);
+  // Every scoped collection is reported, one nothing touched with zeros.
+  assert.deepEqual(
+    run.report.namespaces.map((n) => [n.ns, n.model, n.live_keys, n.target_keys, n.keys]),
+    [
+      ["app.pushdevices", "contract", 0, 0, 0],
+      ["app.users", "contract", 4, 2, 5],
+    ],
+  );
+});
+
+test("a scoped collection that is not a contracted, compared collection is refused before any read", async () => {
+  // A mistyped name lists nothing on either side, so it would compare
+  // nothing and pass: here user 4's insert is missing in Postgres.
+  const live = liveDouble(LIVE, CHANGES());
+  const session = recording(conn);
+  await seedRawDocs(conn, withoutKey(APPLIED, user(4)));
+  await seedCheckpoint(conn, clusterTimeOf(UNTIL.t, UNTIL.i));
+  const sources = {
+    live,
+    target: sqlTargetReader(session),
+    changed: sqlChangedRowsReader(session),
+  };
+  const base: DeltaOptions = {
+    since: SINCE,
+    until: UNTIL,
+    database: "app",
+    contractsDir: contractsOf("users"),
+  };
+  const cases: Partial<DeltaOptions>[] = [
+    // Mistyped.
+    { collections: ["user"] },
+    { collections: ["users", "user"] },
+    // Raw-only: no contract.
+    { collections: ["users"], contractsDir: EMPTY },
+    // Exclude-ephemeral: counted, never compared.
+    { collections: ["rate_limit_hits"], contractsDir: excludedContracts() },
+  ];
+  for (const patch of cases) {
+    await assert.rejects(
+      runDeltaVerify(sources, { ...base, ...patch }),
+      (error) =>
+        error instanceof DeltaInputError &&
+        error.code === "collection-unknown" &&
+        error.message === "collection-unknown",
+      JSON.stringify(patch.collections),
+    );
+  }
+  assert.deepEqual(session.calls, []);
+  assert.deepEqual(live.reads, []);
+
+  // Named right, the same stores fail.
+  const run = await runDeltaVerify(sources, { ...base, collections: ["users"] });
+  assert.deepEqual(run.report.reasons, ["diff"]);
 });
 
 test("a Route A scope still fails a drop or rename anywhere in the database, and ignores another database", async () => {
@@ -870,7 +995,7 @@ test("a Route A scope still fails a drop or rename anywhere in the database, and
       { kind: "namespace", clusterTime: { t: 3001, i: 1 }, ns: "crm.users" },
     ]),
     APPLIED,
-    { collections: ["users"] },
+    { collections: ["users"], contractsDir: contractsOf("users") },
   );
   assert.equal(run.report.unresolved_namespaces, 1);
   assert.equal(run.report.other_database_changes, 1);
@@ -887,7 +1012,10 @@ test("a namespace change during the verify is caught by the closing read, in or 
         changes.push({ kind: "namespace", clusterTime: { t: 4800, i: 1 }, ns });
       }
     });
-    const run = await verify(live, APPLIED, { collections: ["users"] });
+    const run = await verify(live, APPLIED, {
+      collections: ["users"],
+      contractsDir: contractsOf("users"),
+    });
     assert.equal(run.report.changed_after_barrier, 1, ns);
     assert.deepEqual(run.report.reasons, ["changed-after-barrier"], ns);
   }
