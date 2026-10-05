@@ -231,10 +231,21 @@ function readText(path: string): string | null {
 /** The error's name and a printable code, never its message. */
 export function crashLine(error: unknown): string {
   const name = error instanceof Error ? error.name : "non-Error";
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && PRINTABLE_CODE.test(code)
-    ? `crash: ${name} ${code}`
-    : `crash: ${name}`;
+  const code = crashCode(error);
+  return code === null ? `crash: ${name}` : `crash: ${name} ${code}`;
+}
+
+/**
+ * A SQLSTATE, or `error.code` when that is a short token. SqlError stores the
+ * SQLSTATE on `sqlState`, not `code`. Messages stay out: a driver message can
+ * quote a connection string.
+ */
+function crashCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as { code?: unknown; sqlState?: unknown };
+  if (typeof record.sqlState === "string" && PRINTABLE_CODE.test(record.sqlState)) return record.sqlState;
+  if (typeof record.code === "string" && PRINTABLE_CODE.test(record.code)) return record.code;
+  return null;
 }
 
 function exitOf(outcome: NightOutcome): number {
@@ -373,9 +384,10 @@ async function writeDurably(path: string, text: string): Promise<void> {
 
 /**
  * The canary manifest verifier from COMPARE_CANARY_PUBLIC_KEY_FILE, or a
- * usage message naming the variable only.
+ * usage message naming the variable only. The nightly runner
+ * (src/service/config.ts) runs it too, before it fetches the archive.
  */
-function verifierFromEnv(
+export function verifierFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): ManifestVerifier | { readonly refused: string } {
   const keyFile = env.COMPARE_CANARY_PUBLIC_KEY_FILE;
@@ -544,13 +556,22 @@ function canaryVerify(
  * Runs one CLI command and returns its exit code. `connect` opens every
  * Postgres session the night uses (the history read and the compare point);
  * it defaults to connectPg and is replaced only by tests, which stand
- * Postgres in with PGlite to drive main end to end.
+ * Postgres in with PGlite to drive main end to end. `ping`, when given,
+ * replaces the COMPARE_DEADMAN_URL ping: the nightly runner
+ * (src/service/runner.ts) passes one that only notes the request, and pings
+ * after its own record.
  */
 export async function main(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   io: Io = processIo,
-  { connect = connectPg }: { readonly connect?: (connectionString: string) => Promise<PgConnection> } = {},
+  {
+    connect = connectPg,
+    ping,
+  }: {
+    readonly connect?: (connectionString: string) => Promise<PgConnection>;
+    readonly ping?: () => Promise<"PASS" | "FAIL">;
+  } = {},
 ): Promise<number> {
   try {
     refuseUrlArguments(argv);
@@ -742,6 +763,7 @@ export async function main(
       }
     },
     async ping() {
+      if (ping !== undefined) return ping();
       if (deadmanUrl === undefined || deadmanUrl === "") {
         io.stderr("migration-compare: deadman not configured");
         return "FAIL";

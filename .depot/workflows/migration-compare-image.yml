@@ -1,0 +1,544 @@
+name: Migration Compare Image
+
+# The migration-compare image proof (#3017 K8), synthetic values only:
+# apps/migration-compare/Dockerfile built on the runner's own engine, never
+# pushed and with no registry login, then:
+#
+# - smoke-tested with no network: the image config (user 10001:10001, no
+#   exposed port, the exec-form ENTRYPOINT
+#   ["node", "/app/apps/migration-compare/bin/migration-compare-nightly.ts"]
+#   with no CMD, workdir /app/apps/migration-compare, no COMPARE_, AWS_ or
+#   node-flag variable); the container runs as uid 10001 and aws-cli 2.22.35
+#   runs from the copied install; the runner refuses no environment (exit 2)
+#   and any argument (exit 2, a connection string unechoed), and the CLI
+#   refuses a connection string as an argument (exit 2, unechoed);
+#   COMPARE_PROVIDER=planetscale and the CLI's --provider planetscale exit 4
+#   (provider-unverified); a full synthetic configuration without the canary
+#   public key is refused before the store is built (exit 2, no record), and
+#   with a synthetic public key and no network the store cannot be reached,
+#   and the run records exit 70, reason r2-list-failed, echoing no
+#   credential, account id, bucket or connection string; no test files, lockfile, npm config, compiler, PGlite, mongodb
+#   driver, scanner, curl or unzip is in the image, nothing under /app is
+#   writable by uid 10001, and /tmp is;
+# - one synthetic night through the image: test/support/night-fixture.ts
+#   writes the night (the gzip archive and its sidecar, a canary manifest
+#   signed with a key that exists only in that process, the Postgres seed)
+#   inside the image, with the image's own closure, no network and only the
+#   two fixture directories mounted read-only; a postgres:17 sidecar
+#   (PG17_IMAGE) with no network and TLS from a throwaway CA holds a snapshot
+#   exported after the seed and before group 2; the image's CLI runs
+#   `night --provider local` against it over sslmode=verify-full, sharing
+#   only the sidecar's loopback, and must exit 0 with a COUNTING verdict and
+#   EXACT evidence, echoing no connection-string value.
+#
+# Then Trivy (images.yml's pinned build, installed and warmed line for line)
+# scans the local image for HIGH/CRITICAL findings with the shared
+# .trivyignore.yaml and no --ignore-unfixed, and writes them to the step
+# summary. The scan is report-only (--exit-code 0) until the founder decides
+# whether a finding should block a migration-compare PR, as for the
+# sync-bridge image; a scanner or database failure still fails the job. The
+# blocking gate is the publish workflow's scan of the exact pushed digest
+# (migration-image-publish.yml).
+#
+# ci.yml may never run Docker engines (scripts/ci-workflows.test.mjs), so the
+# build runs here; ci.yml runs the image's static contract
+# (apps/migration-compare/test/image.test.ts) in the unit tier, including a
+# PGlite proof that the night the fixture writes is COUNTING.
+#
+# Triggers: a PR that touches the workspace, a repository file the image
+# copies or runs (packages/data-model, whose test/fixtures the night writer
+# also uses, packages/db, packages/money, the hidden-code scan and the
+# install-closure check), this workflow or the install inputs (the lockfile,
+# .npmrc and every workspace's package.json, which the build stage copies so
+# that npm ci installs the closure install-closure computes); and manual
+# dispatch. No schedule and no push. Nothing is published, and no Railway
+# service is touched: the service, its variables and the image publish (a
+# founder dispatch of migration-image-publish.yml) are founder deploy steps.
+# The lane provenance audit receives the automatic read-only workflow token
+# (contents: read) through env: it exits 0 on a PR and audits the lanes on
+# dispatch.
+
+on:
+  pull_request:
+    paths:
+      - "apps/migration-compare/**"
+      - "packages/data-model/**"
+      - "packages/db/**"
+      - "packages/money/**"
+      - "scripts/migration/install-closure.mjs"
+      - "scripts/migration/lib/install-closure.mjs"
+      - "scripts/check-hidden-code.mjs"
+      - ".depot/workflows/migration-compare-image.yml"
+      - "package-lock.json"
+      - ".npmrc"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-compare-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: migration-compare · image build + smoke + synthetic night
+    runs-on: depot-ubuntu-24.04-4
+    # The build, the smoke (the unreachable-store case waits out aws-cli's
+    # retries) and the night, plus the Trivy download, database warm and scan.
+    timeout-minutes: 25
+    env:
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
+      # The postgres:17.11 index digest the pg-backup workflows and the
+      # compare's conformance tier run (PG17_IMAGE in scripts/ci-workflows.test.mjs).
+      PG_IMAGE: "postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only,
+      # before Docker or any repository tooling runs.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Node alone, before any repository tooling. On a pull_request event the
+      # script has nothing to check and exits 0; on dispatch it audits the
+      # lane tips with the read-only workflow token.
+      - name: Verify lane commit provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_EVENT: ${{ github.event_name }}
+        run: node scripts/check-commit-provenance.mjs
+
+      # Built into the runner's own engine: no push, no registry login, no
+      # Depot builder. The Dockerfile's build stage runs its own hidden-code
+      # scan, then npm ci and the install-closure check in one RUN, so the
+      # build fails when the installed tree differs from the lockfile's
+      # closure; the aws-cli stage fails on a zip that does not match its pin.
+      - name: Build the migration-compare image (no push, no registry login)
+        run: |
+          set -euo pipefail
+          docker build --file apps/migration-compare/Dockerfile --tag migration-compare-image:smoke .
+
+      # Every container runs with --network none and --rm. Values reach docker
+      # by name only (--env NAME). The connection string points at port 1 on
+      # the container's own loopback, where nothing listens; not-a-secret is
+      # the marker that must never be echoed. The R2 credentials and account
+      # id are random per run, so no secret-shaped literal sits in this file.
+      - name: Smoke the image
+        env:
+          COMPARE_PG_URL: "postgres://smoke:not-a-secret@127.0.0.1:1/smoke?sslmode=verify-full"
+          COMPARE_PROVIDER: "local"
+          COMPARE_SNAPSHOT: "00000003-0000001B-1"
+          COMPARE_DATABASE: "gogocash"
+          COMPARE_ENVIRONMENT: "preview"
+          COMPARE_ARCHIVE_LABEL: "gogocash-preview"
+          COMPARE_MANIFEST_PREFIX: "compare/canary/"
+          COMPARE_NIGHT: "2026-10-02"
+          COMPARE_R2_BUCKET: "compare-smoke-bucket"
+          COMPARE_CANARY_PUBLIC_KEY_FILE: "/compare-key/canary.pub.pem"
+        run: |
+          set -euo pipefail
+          image=migration-compare-image:smoke
+          err="$RUNNER_TEMP/migration-compare-smoke.err"
+          out="$RUNNER_TEMP/migration-compare-smoke.out"
+
+          # 1. The image config: the user, no exposed port, the entry, no
+          # command, the workdir, and no variable the service must supply.
+          docker image inspect --format '{{json .Config}}' "$image" | node -e '
+            let raw = "";
+            process.stdin.on("data", (chunk) => (raw += chunk));
+            process.stdin.on("end", () => {
+              const config = JSON.parse(raw);
+              const problems = [];
+              if (config.User !== "10001:10001") problems.push("User");
+              if (config.ExposedPorts) problems.push("ExposedPorts");
+              if (JSON.stringify(config.Entrypoint) !== JSON.stringify(["node", "/app/apps/migration-compare/bin/migration-compare-nightly.ts"])) problems.push("Entrypoint");
+              if (config.Cmd && config.Cmd.length > 0) problems.push("Cmd");
+              if (config.WorkingDir !== "/app/apps/migration-compare") problems.push("WorkingDir");
+              if ((config.Env ?? []).some((entry) => /^(?:COMPARE_|AWS_|NODE_OPTIONS=|NODE_TLS_REJECT_UNAUTHORIZED=)/.test(entry))) problems.push("Env");
+              if (problems.length > 0) {
+                console.log(`::error::the image config differs from the pins: ${problems.join(", ")}`);
+                process.exit(1);
+              }
+            });
+          '
+
+          # 2. The container user is uid 10001, and aws-cli 2.22.35 runs from
+          # the copied install.
+          if [ "$(docker run --rm --network none --entrypoint id "$image" -u)" != "10001" ]; then
+            echo "::error::the container does not run as uid 10001"
+            exit 1
+          fi
+          version="$(docker run --rm --network none --entrypoint aws "$image" --version 2>&1)"
+          case "$version" in
+            "aws-cli/2.22.35 "*) ;;
+            *)
+              echo "::error::aws-cli 2.22.35 does not run in the image"
+              exit 1
+              ;;
+          esac
+
+          # 3. No environment at all: refused before anything is fetched.
+          if docker run --rm --network none "$image" 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'migration-compare-nightly: COMPARE_PROVIDER is not set' "$err"; }; then
+            echo "::error::the runner without the environment exited $code; expected 2, COMPARE_PROVIDER is not set"
+            exit 1
+          fi
+
+          # 4. The runner takes no argument: a connection string as one is
+          # refused and not echoed.
+          if docker run --rm --network none "$image" "$COMPARE_PG_URL" 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'takes no arguments (not echoed)' "$err" && ! grep -q 'not-a-secret' "$err"; }; then
+            echo "::error::the runner with an argument exited $code, or echoed it; expected 2, unechoed"
+            exit 1
+          fi
+
+          # 5. The CLI refuses a connection string as an argument, unechoed.
+          if docker run --rm --network none --entrypoint node "$image" /app/apps/migration-compare/bin/migration-compare.ts night "$COMPARE_PG_URL" 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'a URL or connection string was passed as an argument (not echoed)' "$err" && ! grep -q 'not-a-secret' "$err"; }; then
+            echo "::error::the CLI with a connection string argument exited $code, or echoed it; expected 2, unechoed"
+            exit 1
+          fi
+
+          # 6. The PlanetScale provider is refused until K16 (exit 4,
+          # provider-unverified): the runner's variable and the CLI's flag.
+          if docker run --rm --network none --env COMPARE_PROVIDER=planetscale "$image" 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 4 ] && grep -qF 'migration-compare-nightly: refused: provider-unverified' "$err"; }; then
+            echo "::error::COMPARE_PROVIDER=planetscale exited $code; expected 4, provider-unverified"
+            exit 1
+          fi
+          if docker run --rm --network none --entrypoint node "$image" /app/apps/migration-compare/bin/migration-compare.ts night \
+            --archive /nonexistent/archive.gz --archive-key mongo/gogocash-preview-2026-10-02T170000Z.archive.gz \
+            --sha256-file /nonexistent/archive.gz.sha256 --manifest /nonexistent/manifest.json \
+            --signature /nonexistent/manifest.sig --out /tmp/outcome.json --provider planetscale --database gogocash \
+            2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 4 ] && grep -qF 'migration-compare: refused: provider-unverified' "$err"; }; then
+            echo "::error::the CLI with --provider planetscale exited $code; expected 4, provider-unverified"
+            exit 1
+          fi
+
+          # 7. A full synthetic configuration and no network. Without the
+          # canary public key the runner refuses before the store is built:
+          # exit 2, no record, no aws call. With a synthetic Ed25519 public key
+          # (its private half never leaves the node process that made it),
+          # mounted read-only, the runner gets past its refusals, aws-cli
+          # cannot reach the store, and the run is recorded as exit 70, reason
+          # r2-list-failed, with nothing echoed. aws-cli retries a failed
+          # connection, so this waits out its attempts (the runner kills a
+          # listing after 120 s).
+          COMPARE_R2_ACCOUNT_ID="$(openssl rand -hex 16)"
+          COMPARE_R2_ACCESS_KEY_ID="$(openssl rand -hex 10)"
+          COMPARE_R2_SECRET_ACCESS_KEY="$(openssl rand -hex 20)"
+          export COMPARE_R2_ACCOUNT_ID COMPARE_R2_ACCESS_KEY_ID COMPARE_R2_SECRET_ACCESS_KEY
+          if docker run --rm --network none \
+            --env COMPARE_PROVIDER --env COMPARE_SNAPSHOT --env COMPARE_DATABASE --env COMPARE_ENVIRONMENT \
+            --env COMPARE_ARCHIVE_LABEL --env COMPARE_MANIFEST_PREFIX --env COMPARE_NIGHT \
+            --env COMPARE_R2_ACCOUNT_ID --env COMPARE_R2_BUCKET --env COMPARE_R2_ACCESS_KEY_ID --env COMPARE_R2_SECRET_ACCESS_KEY \
+            --env COMPARE_PG_URL "$image" >"$out" 2>"$err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && [ ! -s "$out" ] && grep -qF 'migration-compare-nightly: COMPARE_CANARY_PUBLIC_KEY_FILE is not set' "$err" && ! grep -q 'not-a-secret' "$err"; }; then
+            echo "::error::the runner without the canary public key exited $code; expected 2 before the store, with no record and nothing echoed"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/migration-compare-smoke-key"
+          mkdir -p "$key"
+          node -e 'process.stdout.write(require("node:crypto").generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }))' >"$key/canary.pub.pem"
+          chmod 0755 "$key"
+          chmod 0644 "$key/canary.pub.pem"
+          if timeout 300 docker run --rm --network none \
+            --volume "$key:/compare-key:ro" --env COMPARE_CANARY_PUBLIC_KEY_FILE \
+            --env COMPARE_PROVIDER --env COMPARE_SNAPSHOT --env COMPARE_DATABASE --env COMPARE_ENVIRONMENT \
+            --env COMPARE_ARCHIVE_LABEL --env COMPARE_MANIFEST_PREFIX --env COMPARE_NIGHT \
+            --env COMPARE_R2_ACCOUNT_ID --env COMPARE_R2_BUCKET --env COMPARE_R2_ACCESS_KEY_ID --env COMPARE_R2_SECRET_ACCESS_KEY \
+            --env COMPARE_PG_URL "$image" >"$out" 2>"$err"; then code=0; else code=$?; fi
+          if ! node -e '
+            const lines = require("node:fs").readFileSync(process.argv[1], "utf8").trim().split("\n");
+            const record = JSON.parse(lines.at(-1));
+            const ok = lines.length === 1 && record.schema === "migration-compare-nightly/v1" && record.exit === 70 &&
+              record.reason === "r2-list-failed" && record.archive_key === null && record.outcome === null;
+            process.exit(ok ? 0 : 1);
+          ' "$out" || [ "$code" -ne 70 ]; then
+            echo "::error::the unreachable store exited $code; expected 70 and one record with reason r2-list-failed"
+            exit 1
+          fi
+          if grep -qF -e "$COMPARE_R2_ACCOUNT_ID" -e "$COMPARE_R2_ACCESS_KEY_ID" -e "$COMPARE_R2_SECRET_ACCESS_KEY" -e "$COMPARE_R2_BUCKET" -e 'not-a-secret' "$out" "$err"; then
+            echo "::error::the store failure echoed a credential, the account id, the bucket or the connection string"
+            exit 1
+          fi
+
+          # 8. Nothing the runtime does not need; nothing under /app the compare
+          # user can write; /tmp writable, for the runner's work directory.
+          docker run --rm --network none --entrypoint /bin/sh "$image" -c '
+            set -eu
+            for path in /app/apps/migration-compare/test /app/apps/migration-compare/spike /app/package-lock.json /app/.npmrc /app/node_modules/typescript /app/node_modules/@electric-sql /app/node_modules/mongodb /app/scripts /usr/bin/curl /usr/bin/unzip; do
+              if [ -e "$path" ]; then echo "::error::$path is in the image"; exit 1; fi
+            done
+            writable="$(find /app -writable -print -quit)"
+            if [ -n "$writable" ]; then echo "::error::uid 10001 can write under /app"; exit 1; fi
+            if [ ! -w /tmp ]; then echo "::error::uid 10001 cannot write /tmp"; exit 1; fi
+          '
+
+          echo "migration-compare image smoke: uid 10001, no exposed port, exec-form runner entry with no CMD; aws-cli 2.22.35 runs; refusals exit 2 (no environment, an argument, a URL argument to the CLI, no canary public key before the store) and 4 (planetscale by variable and by flag); an unreachable store is recorded as exit 70 r2-list-failed with nothing echoed; no test, lockfile, compiler, mongodb driver or curl; /app read-only to the compare user." >> "$GITHUB_STEP_SUMMARY"
+
+      # The image's real night path, with no network: the CLI's night on the
+      # local snapshot provider against a postgres:17 sidecar over
+      # sslmode=verify-full, with a manifest signed by a key that never leaves
+      # the fixture process. The sidecar's password is the not-a-secret marker
+      # of a throwaway, networkless container.
+      - name: Run a synthetic night through the image
+        env:
+          COMPARE_PG_URL: "postgres://postgres:not-a-secret@compare-pg:5432/postgres?sslmode=verify-full&sslrootcert=/compare-ca/ca.crt"
+          COMPARE_CANARY_PUBLIC_KEY_FILE: "/compare-night/canary.pub.pem"
+          COMPARE_RUN_ID: "migration-compare-image-smoke"
+          POSTGRES_PASSWORD: "not-a-secret"
+        run: |
+          set -euo pipefail
+          image=migration-compare-image:smoke
+          pg=compare-image-pg
+          work="$RUNNER_TEMP/compare-night"
+          night="$work/night"
+          out="$work/out"
+          tls="$work/tls"
+          ca="$work/ca"
+          archive_key=mongo/gogocash-preview-2026-10-02T170000Z.archive.gz
+          evidence=compare-night-preview-2026-10-02.json
+          mkdir -p "$night" "$out" "$tls" "$ca"
+          # The image user (uid 10001) writes the night and the outcome, so
+          # those two directories are open to it; the runner reads them.
+          chmod 0777 "$night" "$out"
+          chmod 0755 "$work" "$ca"
+
+          # 1. The night, written by test/support/night-fixture.ts inside the
+          # image with its own closure (bson and ajv; the runner installs
+          # nothing), no network and only the two fixture directories mounted
+          # read-only. The canary signing key exists only in that process.
+          docker run --rm --network none \
+            --volume "$GITHUB_WORKSPACE/apps/migration-compare/test/support:/app/apps/migration-compare/test/support:ro" \
+            --volume "$GITHUB_WORKSPACE/packages/data-model/test/fixtures:/app/packages/data-model/test/fixtures:ro" \
+            --volume "$night:/compare-night" \
+            --entrypoint node "$image" /app/apps/migration-compare/test/support/night-fixture.ts /compare-night
+
+          # 2. A throwaway CA and a certificate for the DNS name compare-pg.
+          # The night's /etc/hosts sends that name to 127.0.0.1. node-postgres
+          # sets TLS servername only for a DNS host; an IP host leaves it
+          # unset, and Node then checks the name localhost, which an IP SAN
+          # does not match.
+          openssl req -x509 -new -newkey rsa:2048 -nodes -sha256 -days 1 \
+            -subj '/CN=compare-image throwaway CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' \
+            -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$tls/ca.key" -out "$ca/ca.crt" >/dev/null 2>&1
+          openssl req -new -newkey rsa:2048 -nodes -sha256 -subj '/CN=compare-pg' \
+            -keyout "$tls/server.key" -out "$tls/server.csr" >/dev/null 2>&1
+          printf '%s\n' 'subjectAltName=DNS:compare-pg' 'basicConstraints=CA:FALSE' \
+            'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' \
+            >"$tls/server.ext"
+          openssl x509 -req -sha256 -days 1 -in "$tls/server.csr" \
+            -CA "$ca/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial \
+            -extfile "$tls/server.ext" -out "$tls/server.crt" >/dev/null 2>&1
+          rm -f "$tls/ca.key" "$tls/server.csr" "$ca/ca.srl"
+          chmod 0644 "$ca/ca.crt"
+          # The postgres image runs as root until docker-entrypoint.sh drops to
+          # postgres, so this wrapper can install the key as postgres-owned
+          # 0600, which the server requires.
+          cat >"$tls/entrypoint.sh" <<'EOF'
+          #!/bin/sh
+          set -eu
+          install -d -o postgres -g postgres -m 0700 /etc/compare-tls
+          install -o postgres -g postgres -m 0644 /compare-tls/server.crt /etc/compare-tls/server.crt
+          install -o postgres -g postgres -m 0600 /compare-tls/server.key /etc/compare-tls/server.key
+          exec docker-entrypoint.sh "$@"
+          EOF
+          chmod 0700 "$tls/entrypoint.sh"
+
+          # 3. The sidecar: postgres:17 with TLS and no network at all. The
+          # night's container joins its network namespace, so it reaches
+          # Postgres on loopback and nothing else. Checked over TCP: the
+          # image's init-time server listens on its socket only.
+          docker run -d --name "$pg" --network none \
+            --env POSTGRES_PASSWORD --env LANG=C.UTF-8 \
+            --volume "$tls:/compare-tls:ro" --volume "$night:/compare-night:ro" \
+            --entrypoint /compare-tls/entrypoint.sh \
+            "$PG_IMAGE" postgres -c ssl=on \
+            -c ssl_cert_file=/etc/compare-tls/server.crt -c ssl_key_file=/etc/compare-tls/server.key \
+            >/dev/null
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec "$pg" pg_isready -q -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::the Postgres sidecar did not become ready"
+            exit 1
+          fi
+
+          # 4. The seed (the bridge schema, raw.docs with the planted canaries,
+          # group 1), then a session that exports a snapshot and holds it open
+          # (hold.sql writes the id to /tmp/compare-snapshot and commits once
+          # /tmp/compare-night-done exists), then group 2 after the export, so
+          # the snapshot holds exactly the expected seq.
+          docker exec "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -f /compare-night/seed.sql >/dev/null
+          docker exec -d "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -f /compare-night/hold.sql
+          snapshot=""
+          for attempt in $(seq 1 60); do
+            snapshot="$(docker exec "$pg" cat /tmp/compare-snapshot 2>/dev/null || true)"
+            if [[ "$snapshot" =~ ^[0-9A-F]{8}-[0-9A-F]{8}-[0-9]+$ ]]; then
+              break
+            fi
+            snapshot=""
+            sleep 1
+          done
+          if [ -z "$snapshot" ]; then
+            echo "::error::the hold session exported no snapshot"
+            exit 1
+          fi
+          docker exec "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -f /compare-night/next-group.sql >/dev/null
+
+          # compare-pg is the name the certificate and verify-full check.
+          # It resolves only to the sidecar loopback this container shares.
+          printf '%s\n' '127.0.0.1 compare-pg localhost' '::1 localhost' >"$work/hosts"
+          chmod 0644 "$work/hosts"
+
+          # 5. The night, through the image's CLI.
+          if docker run --rm --network "container:$pg" \
+            --env COMPARE_PG_URL --env COMPARE_CANARY_PUBLIC_KEY_FILE --env COMPARE_RUN_ID \
+            --volume "$night:/compare-night:ro" --volume "$ca:/compare-ca:ro" --volume "$out:/compare-out" --volume "$work/hosts:/etc/hosts:ro" \
+            --entrypoint node "$image" /app/apps/migration-compare/bin/migration-compare.ts night \
+            --archive /compare-night/archive.gz --archive-key "$archive_key" \
+            --sha256-file /compare-night/archive.gz.sha256 \
+            --manifest /compare-night/manifest.json --signature /compare-night/manifest.sig \
+            --out /compare-out/outcome.json --provider local --snapshot "$snapshot" --database gogocash \
+            --evidence-out "/compare-out/$evidence" --environment preview \
+            >"$work/night.out" 2>"$work/night.err"; then code=0; else code=$?; fi
+          docker exec "$pg" touch /tmp/compare-night-done
+          # The night's output is value-free by contract, so it is shown as is.
+          sed 's/^/[night] /' "$work/night.out" "$work/night.err"
+
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the synthetic night exited $code; expected 0 (COUNTING)"
+            exit 1
+          fi
+          # The CLI writes the outcome and the evidence private to the compare
+          # user (0600), so they are checked and read back through the image,
+          # as that user.
+          for file in outcome.json "$evidence"; do
+            mode="$(docker run --rm --network none --volume "$out:/compare-out:ro" --entrypoint stat "$image" -c '%a %u' "/compare-out/$file")"
+            if [ "$mode" != "600 10001" ]; then
+              echo "::error::$file is not private to the compare user (mode and owner: $mode)"
+              exit 1
+            fi
+            docker run --rm --network none --volume "$out:/compare-out:ro" --entrypoint cat "$image" "/compare-out/$file" >"$work/$file"
+          done
+          if grep -qF -e 'not-a-secret' -e '127.0.0.1' -e 'compare-pg' "$work/night.out" "$work/night.err" "$work/outcome.json" "$work/$evidence"; then
+            echo "::error::the night echoed a connection-string value"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const [stdoutFile, outcomeFile, evidenceFile] = process.argv.slice(1);
+            const outcome = JSON.parse(fs.readFileSync(stdoutFile, "utf8").trim().split("\n").at(-1));
+            const written = JSON.parse(fs.readFileSync(outcomeFile, "utf8"));
+            const evidence = JSON.parse(fs.readFileSync(evidenceFile, "utf8"));
+            const ok =
+              outcome.schema === "migration-compare-night/v1" && outcome.verdict?.kind === "COUNTING" &&
+              written.verdict?.kind === "COUNTING" &&
+              evidence.schema === "d4-compare-night/v1" && evidence.verdict === "EXACT" &&
+              evidence.canaries_planted === 2 && evidence.canaries_found === 2 && evidence.unplanned_diffs === 0;
+            if (!ok) {
+              console.log("::error::the synthetic night is not COUNTING with EXACT evidence");
+              process.exit(1);
+            }
+            console.log(`COUNTING: ${evidence.canaries_found} of ${evidence.canaries_planted} canaries found, ${evidence.unplanned_diffs} unplanned diffs, ${evidence.documents_compared} documents compared`);
+          ' "$work/night.out" "$work/outcome.json" "$work/$evidence"
+
+          echo "migration-compare synthetic night: written in the image with no network; postgres:17 sidecar with no network, TLS from a throwaway CA and a snapshot held before group 2; the image's CLI night over sslmode=verify-full exits 0, COUNTING, EXACT evidence, nothing echoed." >> "$GITHUB_STEP_SUMMARY"
+
+      # The scanner images.yml runs, line for line.
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.72.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
+          # artifact cache intermittently 404s a layer mid-download, and Trivy's
+          # repository fallback does not cover that error class. Invoke each
+          # repository independently before backing off so a registry outage
+          # cannot block lane-tag promotion as if it were an image finding.
+          repositories=(
+            mirror.gcr.io/aquasec/trivy-db:2
+            ghcr.io/aquasecurity/trivy-db:2
+          )
+          for attempt in 1 2 3 4; do
+            for repository in "${repositories[@]}"; do
+              if trivy image --download-db-only \
+                --cache-dir "$TRIVY_CACHE_DIR" \
+                --db-repository "$repository"; then
+                echo "trivy-db ready via ${repository} (attempt ${attempt})"
+                exit 0
+              fi
+              echo "trivy-db fetch failed via ${repository}"
+            done
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not an image finding — re-run this job."
+          exit 1
+
+      # The image on the runner's own engine (--image-src docker, so Trivy
+      # never looks the name up in a registry), with the shared exception
+      # policy and no --ignore-unfixed. Report-only: --exit-code 0 keeps a
+      # finding from failing the PR until the founder decides; any other
+      # Trivy failure still fails the job. --skip-db-update pins the DB
+      # warmed above.
+      - name: Scan the image (HIGH/CRITICAL, report-only)
+        run: |
+          set -euo pipefail
+          trivy image --severity CRITICAL,HIGH --exit-code 0 \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
+            --ignorefile .trivyignore.yaml \
+            --image-src docker \
+            --output "$RUNNER_TEMP/migration-compare-trivy.txt" \
+            migration-compare-image:smoke
+          {
+            echo "### migration-compare image: Trivy HIGH/CRITICAL (report-only)"
+            echo ""
+            echo "Findings do not fail this PR yet; migration-image-publish.yml blocks on them before any tag."
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/migration-compare-trivy.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the smoke containers and image
+        if: always()
+        run: |
+          set -euo pipefail
+          docker ps --all --quiet --filter "ancestor=migration-compare-image:smoke" | xargs --no-run-if-empty docker rm -f -v
+          docker ps --all --quiet --filter "name=^compare-image-pg$" | xargs --no-run-if-empty docker rm -f -v
+          if docker image inspect migration-compare-image:smoke >/dev/null 2>&1; then
+            docker image rm --force migration-compare-image:smoke
+          fi

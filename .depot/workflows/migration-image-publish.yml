@@ -9,10 +9,11 @@ name: Migration Image Publish
 #
 # Targets, each in no group in docker-bake.hcl and with no GHCR tag there
 # (only its Depot Registry tag, which the publish replaces):
-# sync-bridge (#3020), ops-run (#3042 S9) and migration-loader (#3022). The
-# pg-backup producer joins once the founder picks "image by digest" for #3023
-# S6; until then scripts/pg-backup/producer-image.test.mjs pins that only its
-# round trip builds it. Adding a target is one bake target plus one entry in
+# sync-bridge (#3020), ops-run (#3042 S9), migration-loader (#3022) and
+# migration-compare (#3017 K8). The pg-backup producer joins once the founder
+# picks "image by digest" for #3023 S6; until then
+# scripts/pg-backup/producer-image.test.mjs pins that only its round trip
+# builds it. Adding a target is one bake target plus one entry in
 # the input list, the guard and the image map below.
 #
 # Registry: ghcr.io/mygogocash/<image> (PUBLISH_REGISTRY) by default, pending
@@ -65,6 +66,7 @@ on:
           - sync-bridge
           - ops-run
           - migration-loader
+          - migration-compare
       sha:
         description: Full 40-hex SHA of the main commit to build
         required: true
@@ -102,8 +104,9 @@ jobs:
           fi
           case "$PUBLISH_TARGET" in
             sync-bridge|ops-run|migration-loader) ;;
+            migration-compare) ;;
             *)
-              echo "::error::target must be sync-bridge, ops-run or migration-loader"
+              echo "::error::target must be sync-bridge, ops-run, migration-loader or migration-compare"
               exit 1
               ;;
           esac
@@ -254,6 +257,7 @@ jobs:
             sync-bridge) image=gogocash-sync-bridge ;;
             ops-run) image=gogocash-ops-run ;;
             migration-loader) image=gogocash-migration-loader ;;
+            migration-compare) image=gogocash-migration-compare ;;
             *)
               echo "::error::no image is mapped for target $PUBLISH_TARGET"
               exit 1

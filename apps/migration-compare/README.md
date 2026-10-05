@@ -329,10 +329,10 @@ production recheck, a Gate-2 read that is not built: the CLI refuses it.
 
 Two tiers, both synthetic:
 
-| Tier    | Command                                          | Runs                                                                                                                                                                                                                                                                 | Where                                                                                                       |
-| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, the typed reader over D1 rows the bridge's own applier wrote, canary plan and signing, manifest, verdict, night, CLI, the S4/S5 spike harness | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
-| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard, the spike reader against a snapshot exported between two markers                                           | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
+| Tier    | Command                                          | Runs                                                                                                                                                                                                                                                                                                                                                           | Where                                                                                                       |
+| ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, the typed reader over D1 rows the bridge's own applier wrote, canary plan and signing, manifest, verdict, night, CLI, the nightly runner over a fake store and clock (and its aws-cli store over a fake `aws`), the S4/S5 spike harness | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
+| real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:17`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard, the spike reader against a snapshot exported between two markers                                                                                                                                     | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
 
 The real-PG tier skips without `COMPARE_TEST_PG_URL` and fails when
 `COMPARE_REQUIRE_PG=1`, so the conformance workflow cannot pass by skipping.
@@ -429,6 +429,146 @@ Exit codes:
 | 4    | REFUSED: no valid compare point (`NO_T0`, `HISTORY_NOT_MONOTONIC`, `BEFORE_HISTORY`, `WINDOW_EMPTY`, `OUT_OF_RETENTION`), a seq-guard refusal (`SEQ_MISMATCH`, `HISTORY_EMPTY`), `archive-sha-mismatch`, `provider-unverified` or `fallback-not-built`.                                          |
 | 70   | Crash: an unexpected error, including a document the disposition register cannot dispose and a D1 table or column the typed check cannot read; only its name and code are printed. Nothing is recorded (except the outcome, when only the evidence write failed) and the dead-man is not pinged. |
 | 75   | WAIT: `BRIDGE_BEHIND` or `TOO_RECENT`; retry later.                                                                                                                                                                                                                                              |
+
+## Nightly runner
+
+`bin/migration-compare-nightly.ts` (`src/service/`) is what the compare
+service runs once a night. The CLI needs local files; the runner produces
+them and runs the same night in process:
+
+1. It refuses any argument (exit 2, not echoed) and any unusable variable
+   below (exit 2, the variable named, the value never), and
+   `COMPARE_PROVIDER=planetscale` (exit 4, `provider-unverified`), before
+   anything is fetched. main's variables are checked here too, with main's
+   own rules and exit codes, so a misconfigured service never downloads the
+   archive just to refuse it: `COMPARE_PG_URL` (`sslmode=verify-full`),
+   `COMPARE_CANARY_PUBLIC_KEY_FILE` (set, readable, an Ed25519 public key),
+   the `COMPARE_SNAPSHOT` id format, `COMPARE_FALLBACK_*` (enabled: exit 4,
+   `fallback-not-built`), and no `COMPARE_HMAC_KEY_FILE` (the runner applies
+   no disposition register).
+2. It lists `mongo/<COMPARE_ARCHIVE_LABEL>-<night>T` in the private backup
+   bucket, read-only, and picks the newest exact
+   `mongo/<label>-<night>T<HHMMSS>Z.archive.gz`. Sidecars, `.meta.json`,
+   `.incoming/` partials, other labels and other nights never match. None:
+   exit 4 (`no-archive`). The night is the UTC date of the run's start, or
+   `COMPARE_NIGHT`.
+3. It fetches the archive, its `.sha256` sidecar, and the night's manifest
+   and signature, `<COMPARE_MANIFEST_PREFIX><night>.manifest.json` and
+   `.manifest.sig`, into a private (0700) work directory under the system
+   temp directory.
+4. It runs `night` in process with `--provider local` and `--snapshot`
+   from `COMPARE_SNAPSHOT`, and always with `--evidence-out` and
+   `--environment` from `COMPARE_ENVIRONMENT`, so every verdict has its D4
+   exit evidence. A sidecar that does not match the archive is
+   `archive-sha-mismatch` (exit 4) before any connection.
+5. On WAIT (exit 75) it sleeps for the outcome's `retryAfterMs` (60 s when
+   there is none, as for `BRIDGE_BEHIND`; at most 15 minutes; at least 1 s)
+   and runs the night again on the same files, until the next sleep would end
+   past the deadline (`COMPARE_WAIT_DEADLINE_SECONDS` after the start). Then
+   it exits 75 with `reason: "wait-deadline"` and does not ping, so the
+   dead-man pages.
+6. It writes the evidence file (with `COMPARE_EVIDENCE_DIR`), then the
+   record, and only then, when the night asked for a ping (a COUNTING or
+   FAIL verdict), pings `COMPARE_DEADMAN_URL`. main never sees that URL: it
+   asks through a seam (`main(..., { ping })`) that only notes the request,
+   so the ping follows the runner's record. A failed evidence write is a
+   crash (exit 70, `reason: "evidence-write-failed"`), never pinged.
+7. It removes the work directory, archive included, on every path it
+   controls: success, FAIL, a refusal, a crash. A container that is killed
+   outright loses its writable layer with it. The files are unlinked, not
+   overwritten; no erasure is claimed on SSD or copy-on-write storage.
+
+The record is one `migration-compare-nightly/v1` JSON line on stdout:
+`environment`, `night`, `archive_key` (null without an archive), `attempts`,
+`exit`, `reason` (`no-archive`, `wait-deadline`, `evidence-write-failed`, an
+`r2-*` code, or null), main's `outcome` (null when main recorded none) and
+the `evidence` (null without a verdict). The exit code is the night's (see
+[CLI](#cli)), 75 after the deadline, and 70 when the store or the evidence
+write fails, or when the runner itself crashes (for example, a temp directory
+it cannot create); a runner crash writes no record and is never pinged.
+
+Variables (besides main's `COMPARE_PG_URL`, `COMPARE_CANARY_PUBLIC_KEY_FILE`
+and `COMPARE_FALLBACK_*`, which the runner checks first and passes through to
+the night unchanged):
+
+| Variable                        | Purpose                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `COMPARE_PROVIDER`              | Required. `local` (the only provider built); `planetscale` is refused with exit 4 until K16.                                                                                                                             |
+| `COMPARE_SNAPSHOT`              | Required with `local`: the exported snapshot id.                                                                                                                                                                         |
+| `COMPARE_DATABASE`              | Required: the database the bridge mirrors (`--database`).                                                                                                                                                                |
+| `COMPARE_ENVIRONMENT`           | Required: `preview` or `production` (`--environment` of the evidence).                                                                                                                                                   |
+| `COMPARE_ARCHIVE_LABEL`         | Required: the backup's `BACKUP_LABEL`, the `<env>` of `mongo/<env>-<stamp>.archive.gz`.                                                                                                                                  |
+| `COMPARE_MANIFEST_PREFIX`       | Required: the key prefix of the night's signed manifest, lowercase segments each ending in `/`, for example `compare/canary/`.                                                                                           |
+| `COMPARE_R2_ACCOUNT_ID`         | Required: the Cloudflare account id of the backup bucket's endpoint.                                                                                                                                                     |
+| `COMPARE_R2_BUCKET`             | Required: the private backup bucket (never the public media `R2_*` names).                                                                                                                                               |
+| `COMPARE_R2_ACCESS_KEY_ID`      | Required: a read-only R2 key for that bucket. It and the secret reach `aws` only through the child's environment (with the endpoint), never a command line; no `COMPARE_` variable reaches `aws`.                        |
+| `COMPARE_R2_SECRET_ACCESS_KEY`  | Required: that key's secret.                                                                                                                                                                                             |
+| `COMPARE_NIGHT`                 | Optional `YYYY-MM-DD`: compare another night than the start's UTC date (a rerun).                                                                                                                                        |
+| `COMPARE_WAIT_DEADLINE_SECONDS` | Optional, 0 to 72000, default 7200: how long after the start a WAIT may still be retried. 0 never retries. The cap (20 hours) keeps a night out of the next day's cron tick.                                             |
+| `COMPARE_EVIDENCE_DIR`          | Optional absolute directory: also write the evidence there as `compare-night-<environment>-<night>.json`, the name the tracker expects, through a synced temporary file. Without it, the evidence is only in the record. |
+| `COMPARE_DEADMAN_URL`           | Optional, https only. Read by the runner, not by main; unset logs `deadman not configured`.                                                                                                                              |
+| `COMPARE_RUN_ID`                | Optional: the evidence's `run_id`. Unset, the runner uses `nightly-<environment>-<night>-<start epoch ms>`.                                                                                                              |
+
+The store is the pinned aws-cli 2.22.35 (`s3api list-objects-v2` and
+`get-object` only, with R2's checksum settings from
+`scripts/backup/mongo-r2-backup.sh`); a failure is `R2Error` with its code
+and exit status, never aws's output. Production use also needs the
+PlanetScale provider (K16); see [Not built](#not-built).
+
+## Service image
+
+`Dockerfile` (#3017 K8) packages the nightly runner for the private compare
+service, and `railway.json` is its Railway config. Neither is published or
+deployed from the repository.
+
+- **What runs:** `node bin/migration-compare-nightly.ts`, the exec-form
+  `ENTRYPOINT`, with no `CMD` (the runner refuses any argument), as uid 10001
+  with no home. The CLI ships beside it for one-off `night` and
+  `canary verify` runs (`--entrypoint node`). The canary signing key never
+  enters the image.
+- **Contents:** the pg-only install closure of `@gogocash/migration-compare`
+  and `@gogocash/db` (pg, plus the bson and ajv that data-model and db load;
+  no mongodb driver, compiler, test runner or PGlite), proven in the build by
+  `scripts/migration/install-closure.mjs`; aws-cli 2.22.35 from the official
+  zip, checked against the digests `scripts/pg-backup/Dockerfile` pins; and
+  only the repository files the runner and the CLI import or read.
+  `test/image.test.ts` pins all of it and walks both entries' imports, so a
+  missing `COPY` fails in the unit tier.
+- **Railway:** one replica, `restartPolicyType` `NEVER` (a failed or refused
+  night stays failed and the dead-man pages) and `cronSchedule`
+  `30 18 * * *`: 18:30 UTC, 90 minutes after the 17:00 UTC backup and on the
+  same UTC date, which the runner takes as the night. The schedule is
+  **UNVERIFIED**: it assumes that by then the backup is uploaded, the bridge
+  has applied past T0 and the night's manifest is signed and uploaded, and
+  that Railway runs the image's `ENTRYPOINT` on each tick with no start
+  command. A late backup makes the night WAIT (retried until
+  `COMPARE_WAIT_DEADLINE_SECONDS`) or refuse with `no-archive`.
+- **Evidence directory:** the runner runs as uid 10001 and nothing under
+  `/app` is writable, so `COMPARE_EVIDENCE_DIR` must name a directory uid
+  10001 can write. Otherwise every night ends with exit 70
+  `evidence-write-failed`, unpinged, and the dead-man pages. A Railway volume
+  may be mounted root-owned (UNVERIFIED, as is whether `RAILWAY_RUN_UID` or a
+  change of ownership is the fix), so its ownership is a founder deploy step.
+  Leaving the variable unset keeps the evidence in the stdout record only.
+- **Proof:** [`migration-compare-image.yml`](../../.depot/workflows/migration-compare-image.yml)
+  builds the image on the runner (never pushed) and smokes it with no
+  network: no environment exits 2, an argument exits 2 unechoed,
+  `COMPARE_PROVIDER=planetscale` and the CLI's `--provider planetscale` exit
+  4, a full configuration without the canary public key exits 2 before the
+  store, and with a synthetic key a store it cannot reach is recorded as exit
+  70 with nothing echoed.
+  It then writes the synthetic night of `test/support/night-fixture.ts` with
+  the image's own closure and runs it through the image's CLI against a
+  networkless `postgres:17`, over `sslmode=verify-full` and an exported
+  snapshot: exit 0, COUNTING, with EXACT evidence. Trivy reports HIGH and
+  CRITICAL findings.
+- **Publish and deploy:** only a founder dispatch of
+  [`migration-image-publish.yml`](../../.depot/workflows/migration-image-publish.yml)
+  with target `migration-compare` publishes it (pushed by digest, Trivy on
+  that digest, then tagged). The Railway service, its variables (see
+  [Nightly runner](#nightly-runner)) and the dead-man are founder deploy
+  steps (G7, G2), and production use also needs the PlanetScale provider
+  (K16).
 
 ## Value-free output (plan §14.1)
 
@@ -532,8 +672,12 @@ lines hold no value and can be kept as the spike's evidence.
 
 ## Not built
 
-- The Dockerfile, the Railway service, its image provenance and the
-  dead-man heartbeat itself (wait on G7 and G2).
+- The Railway service itself, its variables and the dead-man heartbeat
+  (founder deploy steps; wait on G7 and G2). The image is built (see
+  [Service image](#service-image)) and publishes only on a founder dispatch.
+- The nightly runner in production: it runs only the local provider until
+  K16, applies no disposition register (C4), and needs the canary public
+  key as a file in the service (3017-F-canary decides where it lives).
 - Who holds the canary signing key and signs nightly without a founder step,
   who plants canaries through the bridge (the withheld-event hook), and
   reverting them by re-derive. `canary plan`, `sign` and `verify` make and

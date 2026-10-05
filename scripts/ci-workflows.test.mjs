@@ -154,6 +154,8 @@ const ARCHIVE_READER_RS0 = '.depot/workflows/archive-reader-rs0.yml';
 const OPS_RUN_RS0 = '.depot/workflows/ops-run-rs0.yml';
 // The sync-bridge image build and smoke (#3020 packaging).
 const SYNC_BRIDGE_IMAGE = '.depot/workflows/sync-bridge-image.yml';
+// The migration-compare image build, smoke and synthetic night (#3017 K8).
+const MIGRATION_COMPARE_IMAGE = '.depot/workflows/migration-compare-image.yml';
 // The one publish path for the migration images (#3042 B3, #3020).
 const MIGRATION_IMAGE_PUBLISH = '.depot/workflows/migration-image-publish.yml';
 const MIGRATION_CENSUS = '.depot/workflows/migration-census.yml';
@@ -197,6 +199,7 @@ const ACTIVE_DEPOT = [
   SYNC_BRIDGE_CONFORMANCE,
   OPS_RUN_RS0,
   SYNC_BRIDGE_IMAGE,
+  MIGRATION_COMPARE_IMAGE,
   MIGRATION_IMAGE_PUBLISH,
   MIGRATION_CENSUS,
   PG_BACKUP_ROUNDTRIP,
@@ -247,6 +250,7 @@ test('Node Docker builders pin the patched 26.5.1 images by multi-arch digest', 
     'apps/app/Dockerfile.web.depot',
     'apps/app/Dockerfile.web.railway',
     'apps/sync-bridge/Dockerfile',
+    'apps/migration-compare/Dockerfile',
   ]) {
     assert.match(read(file), new RegExp(`^FROM node:26\\.5\\.1-slim@${NODE_SLIM_DIGEST}`, 'm'));
   }
@@ -1745,6 +1749,430 @@ test('the sync-bridge image build and smoke run in their own lean, secret-free D
   );
 });
 
+test('docker-bake.hcl builds migration-compare in no group and pushes nowhere (#3017 K8)', () => {
+  // Like sync-bridge: only an explicit `depot bake migration-compare` builds
+  // it, into the Depot Registry. Publishing is a founder dispatch of
+  // migration-image-publish.yml; the Railway service is a founder deploy step.
+  const bake = read(DOCKER_BAKE);
+  const block = /^target "migration-compare" \{\n([\s\S]*?)^\}/m.exec(bake);
+  assert.ok(block, 'docker-bake.hcl declares target "migration-compare"');
+  assert.deepEqual(
+    block[1]
+      .split('\n')
+      .map((line) => line.trim().replace(/\s*=\s*/, ' = '))
+      .filter(Boolean),
+    [
+      'context = "."',
+      'dockerfile = "apps/migration-compare/Dockerfile"',
+      'platforms = ["linux/amd64"]',
+      'tags = ["gogocash-migration-compare-depot"]',
+    ],
+    'the migration-compare target builds one platform into one Depot Registry tag, with no args',
+  );
+  assert.doesNotMatch(block[1], /\b(?:args|inherits|secret)\b|ghcr|GHCR_PREFIX/i, 'no build args, parent, secret or GHCR tag');
+  for (const group of bake.matchAll(/^group "([^"]+)" \{\n([\s\S]*?)^\}/gm)) {
+    assert.doesNotMatch(group[2], /"migration-compare"/, `migration-compare must not be in group ${group[1]}`);
+  }
+  const code = bake
+    .replace(block[0], '')
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+  assert.doesNotMatch(code, /migration-compare/, 'nothing else names the migration-compare target');
+  for (const file of [IMAGES, DOCKER_CACHE]) {
+    assert.doesNotMatch(read(file), /migration-compare/, `${file} must not build or publish migration-compare`);
+  }
+});
+
+test('the migration-compare image build, smoke and synthetic night run in their own lean, secret-free Depot workflow (#3017 K8)', () => {
+  // The image needs a Docker engine, which ci.yml may never run. The workflow
+  // builds apps/migration-compare/Dockerfile on the runner, never pushes it,
+  // smoke-tests it with no network, and runs one synthetic COUNTING night
+  // through it against a networkless postgres:17 sidecar. ci.yml runs the
+  // image's static contract (apps/migration-compare/test/image.test.ts). The
+  // only token the workflow sees is the automatic read-only workflow token,
+  // and only in the provenance step.
+  const raw = read(MIGRATION_COMPARE_IMAGE);
+  const w = stripComments(raw);
+  assert.match(w, /^name: Migration Compare Image$/m);
+  const on = /^on:[ \t]*\n((?:[ \t]*\n|[ \t]+\S.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...on.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]),
+    ['pull_request', 'workflow_dispatch'],
+    'the migration-compare image workflow triggers on a PR and on dispatch only',
+  );
+  assert.deepEqual(
+    [...on.matchAll(/^ {6}- "([^"]+)"[ \t]*$/gm)].map((match) => match[1]),
+    [
+      'apps/migration-compare/**',
+      'packages/data-model/**',
+      'packages/db/**',
+      'packages/money/**',
+      'scripts/migration/install-closure.mjs',
+      'scripts/migration/lib/install-closure.mjs',
+      'scripts/check-hidden-code.mjs',
+      MIGRATION_COMPARE_IMAGE,
+      'package-lock.json',
+      '.npmrc',
+      // The build stage copies every workspace manifest, as the sync-bridge
+      // image's does, so any of them can break the install.
+      'apps/*/package.json',
+      'packages/*/package.json',
+    ],
+    'the workflow runs on a PR touching the workspace, a file the image copies or runs, itself or the install inputs',
+  );
+  assert.doesNotMatch(w, /^\s+(?:schedule|push):/m, 'the migration-compare image workflow has no schedule and no push trigger');
+
+  // Every permissions block, top-level or job-level, is exactly contents: read.
+  const permissionBlocks = permissionBlocksOf(w);
+  assert.ok(permissionBlocks.some((block) => block.indent === 0), 'the workflow declares top-level permissions');
+  for (const block of permissionBlocks) {
+    assert.equal(block.inline, '', 'a permissions block may not be inline (write-all, {})');
+    assert.deepEqual(block.body, ['contents: read'], 'every permissions block is exactly contents: read');
+  }
+  assert.doesNotMatch(w, /\bsecrets\./, 'the migration-compare image workflow must not receive a secret');
+
+  // One job, sized and bounded for a build, a smoke, a night and a scan.
+  const job = jobBlock(w, 'image');
+  assert.match(job, /^\s+runs-on:\s*depot-ubuntu-24\.04-4\s*$/m);
+  assert.match(job, /^\s+timeout-minutes:\s*25\s*$/m);
+  // Comment lines inside the env block are blank once comments are stripped.
+  assert.match(job, new RegExp(`^ {4}env:\\n {6}TRIVY_CACHE_DIR: /tmp/trivy-cache\\n(?:[ \\t]*\\n)* {6}PG_IMAGE: "${escapeRegExp(PG17_IMAGE)}"$`, 'm'));
+  assert.deepEqual(
+    [...w.slice(w.search(/^jobs:/m)).matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]),
+    ['image'],
+    'the migration-compare image workflow has exactly one job',
+  );
+
+  // Only the two pinned actions run. Checkout keeps no token, and setup-node
+  // restores no cache.
+  const uses = [...w.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(uses.map((ref) => ref.split('@')[0]).sort(), ['actions/checkout', 'actions/setup-node']);
+  for (const ref of uses) assert.match(ref, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+  const chunks = w.slice(w.search(/^jobs:/m)).split(/^ {6}- /m).slice(1);
+  const usingAction = (action) => chunks.filter((step) => new RegExp(`^\\s*uses:\\s*actions/${action}@`, 'm').test(step));
+  assert.match(usingAction('checkout')[0], /^\s+persist-credentials:\s*false\s*$/m, 'checkout must not persist credentials');
+  assert.match(usingAction('setup-node')[0], /^\s+package-manager-cache:\s*false\s*$/m);
+  assert.match(usingAction('setup-node')[0], /^\s+node-version:\s*"26\.5\.1"\s*$/m);
+  assert.doesNotMatch(w, /^\s*-\s*\{/m, 'flow-style steps would hide uses: from these checks');
+  assert.doesNotMatch(w, /["']uses["']\s*:/, 'quoted uses: keys would hide actions from these checks');
+  assert.doesNotMatch(w, /upload-artifact|actions\/cache/, 'no artifact or cache');
+  assert.doesNotMatch(w, /continue-on-error/, 'no step may be advisory');
+  assert.doesNotMatch(w, /\bnpm (?:ci|install|run|exec)\b|\bnpx\b/, 'the runner installs nothing: npm runs only inside the image build');
+
+  // The automatic token reaches exactly one place: the provenance step's env.
+  assert.equal((w.match(/github\.token/g) ?? []).length, 1, 'github.token may appear exactly once');
+  const steps = workflowSteps(raw);
+  const named = (name) => {
+    const step = steps.find((s) => s.name === name);
+    assert.ok(step, `missing step: ${name}`);
+    return step;
+  };
+  const provenance = named('Verify lane commit provenance').text;
+  assert.match(provenance, /^\s+GH_TOKEN:\s*\$\{\{ github\.token \}\}\s*$/m);
+  assert.match(provenance, /^\s+PROVENANCE_EVENT:\s*\$\{\{ github\.event_name \}\}\s*$/m);
+  assert.match(provenance, /^\s+run:\s*node scripts\/check-commit-provenance\.mjs\s*$/m);
+
+  const order = [
+    'Hidden code (before anything executes)',
+    'Verify lane commit provenance',
+    'Build the migration-compare image (no push, no registry login)',
+    'Smoke the image',
+    'Run a synthetic night through the image',
+    'Install Trivy',
+    'Warm Trivy vulnerability database',
+    'Scan the image (HIGH/CRITICAL, report-only)',
+    'Remove the smoke containers and image',
+  ];
+  assert.deepEqual(steps.map((s) => s.name), order, 'the steps run in this order, with nothing in between');
+  assert.match(named(order[0]).text, /^\s+run:\s*node scripts\/check-hidden-code\.mjs\s*$/m);
+  for (const name of [order[2], order[3], order[4]]) assert.doesNotMatch(named(name).text, /^\s+if:/m, `${name} must not be conditional`);
+
+  // The image is built on the runner's own engine and never leaves it.
+  assert.deepEqual(
+    stripComments(censusStepScript(raw, order[2])).split('\n').map((l) => l.trim()).filter(Boolean),
+    ['set -euo pipefail', 'docker build --file apps/migration-compare/Dockerfile --tag migration-compare-image:smoke .'],
+  );
+  // ghcr.io appears only as the Trivy database's fallback repository.
+  assert.doesNotMatch(
+    w,
+    /docker (?:push|login)|\bbuildx\b|--push\b|depot (?:build|bake)|ghcr\.io(?!\/aquasecurity\/trivy-db:2$)/im,
+    'the image is never pushed',
+  );
+
+  // Both run steps parse, and every container they start is bounded: no
+  // published port, no privilege, no user change, and no secret-shaped value
+  // on a command line (values reach docker by name only).
+  const smoke = stripComments(censusStepScript(raw, 'Smoke the image'));
+  const night = stripComments(censusStepScript(raw, 'Run a synthetic night through the image'));
+  for (const [name, script] of [['smoke', smoke], ['night', night]]) {
+    const parsed = spawnSync('bash', ['-n', '-c', script], { encoding: 'utf8' });
+    assert.equal(parsed.status, 0, `the ${name} script must parse: ${parsed.stderr}`);
+    assert.match(script, /^set -euo pipefail$/m);
+    for (const line of script.split('\n').filter((l) => /\bdocker run\b/.test(l))) {
+      assert.doesNotMatch(line, /(?:^|\s)(?:-p|--publish|-P|--publish-all)\b/, `no container publishes a port: ${line.trim()}`);
+      assert.doesNotMatch(line, /--privileged|--cap-add|--user\b|-u 0\b|--network host/, `no container gains privileges, changes user or uses the host network: ${line.trim()}`);
+      assert.doesNotMatch(line, /(?:COMPARE_PG_URL|COMPARE_R2_[A-Z_]+|POSTGRES_PASSWORD)=/, `a connection string or credential is passed by name only: ${line.trim()}`);
+    }
+  }
+
+  // The smoke: no network, the synthetic connection string from the step env,
+  // random R2 credentials generated in the script.
+  const smokeStep = named('Smoke the image').text;
+  assert.match(smokeStep, /^ {10}COMPARE_PG_URL: "postgres:\/\/smoke:not-a-secret@127\.0\.0\.1:1\/smoke\?sslmode=verify-full"$/m);
+  assert.doesNotMatch(smokeStep, /^ {10}COMPARE_R2_(?:ACCOUNT_ID|ACCESS_KEY_ID|SECRET_ACCESS_KEY):/m, 'no R2 credential literal in the workflow');
+  for (const name of ['COMPARE_R2_ACCOUNT_ID', 'COMPARE_R2_ACCESS_KEY_ID', 'COMPARE_R2_SECRET_ACCESS_KEY']) {
+    assert.match(smoke, new RegExp(`^${name}="\\$\\(openssl rand -hex \\d+\\)"$`, 'm'), `${name} is random per run`);
+  }
+  const smokeRuns = smoke.split('\n').filter((line) => /\bdocker run\b/.test(line));
+  assert.ok(smokeRuns.length >= 9, 'every smoke case is its own docker run');
+  for (const line of smokeRuns) assert.match(line, /docker run --rm --network none /, `every smoke container runs with no network and is removed: ${line.trim()}`);
+  // The image config, read as JSON: user, ports, entry, no command, workdir, env.
+  assert.match(smoke, /docker image inspect --format '\{\{json \.Config\}\}' "\$image" \| node -e '/);
+  assert.ok(smoke.includes('JSON.stringify(["node", "/app/apps/migration-compare/bin/migration-compare-nightly.ts"])'));
+  for (const check of ['config.User !== "10001:10001"', 'config.ExposedPorts', 'config.Cmd && config.Cmd.length > 0', 'config.WorkingDir !== "/app/apps/migration-compare"', 'COMPARE_|AWS_|NODE_OPTIONS=']) {
+    assert.ok(smoke.includes(check), `the config check must include ${check}`);
+  }
+  assert.match(smoke, /docker run --rm --network none --entrypoint id "\$image" -u\)" != "10001"/);
+  assert.match(smoke, /docker run --rm --network none --entrypoint aws "\$image" --version 2>&1\)"/);
+  assert.match(smoke, /"aws-cli\/2\.22\.35 "\*\) ;;/);
+  // Refusals: no environment, an argument, a URL argument to the CLI (exit
+  // 2); planetscale by variable and by flag (exit 4).
+  assert.match(smoke, /docker run --rm --network none "\$image" 2>"\$err"/, 'no environment at all');
+  assert.match(smoke, /grep -qF 'migration-compare-nightly: COMPARE_PROVIDER is not set' "\$err"/);
+  assert.match(smoke, /docker run --rm --network none "\$image" "\$COMPARE_PG_URL" 2>"\$err"/, 'an argument to the runner');
+  assert.match(smoke, /grep -qF 'takes no arguments \(not echoed\)' "\$err"/);
+  assert.match(smoke, /bin\/migration-compare\.ts night "\$COMPARE_PG_URL" 2>"\$err"/, 'a URL argument to the CLI');
+  assert.match(smoke, /grep -qF 'a URL or connection string was passed as an argument \(not echoed\)' "\$err"/);
+  assert.equal((smoke.match(/! grep -q 'not-a-secret' "\$err"/g) ?? []).length, 3, 'both argument cases and the missing canary key check the marker is not echoed');
+  assert.match(smoke, /docker run --rm --network none --env COMPARE_PROVIDER=planetscale "\$image" 2>"\$err"/);
+  assert.match(smoke, /grep -qF 'migration-compare-nightly: refused: provider-unverified' "\$err"/);
+  assert.match(smoke, /--out \/tmp\/outcome\.json --provider planetscale --database gogocash/);
+  assert.match(smoke, /grep -qF 'migration-compare: refused: provider-unverified' "\$err"/);
+  for (const code of ['2', '4']) assert.match(smoke, new RegExp(`\\[ "\\$code" -eq ${code} \\]`));
+  // Main's variables are checked before the store: a full configuration
+  // without the canary public key exits 2 with no record and no aws call.
+  assert.match(smokeStep, /^ {10}COMPARE_CANARY_PUBLIC_KEY_FILE: "\/compare-key\/canary\.pub\.pem"$/m);
+  assert.match(
+    smoke,
+    /\[ "\$code" -eq 2 \] && \[ ! -s "\$out" \] && grep -qF 'migration-compare-nightly: COMPARE_CANARY_PUBLIC_KEY_FILE is not set' "\$err"/,
+  );
+  // The synthetic public key: made by node with no private key on disk,
+  // readable by uid 10001, mounted read-only only into the store run.
+  assert.match(
+    smoke,
+    /^node -e 'process\.stdout\.write\(require\("node:crypto"\)\.generateKeyPairSync\("ed25519"\)\.publicKey\.export\(\{ type: "spki", format: "pem" \}\)\)' >"\$key\/canary\.pub\.pem"$/m,
+  );
+  assert.match(smoke, /^chmod 0644 "\$key\/canary\.pub\.pem"$/m);
+  assert.equal((smoke.match(/--env COMPARE_CANARY_PUBLIC_KEY_FILE\b/g) ?? []).length, 1, 'only the store run gets the canary public key');
+  assert.ok(
+    smoke.indexOf("COMPARE_CANARY_PUBLIC_KEY_FILE is not set") < smoke.indexOf('--volume "$key:/compare-key:ro" --env COMPARE_CANARY_PUBLIC_KEY_FILE'),
+    'the refusal without the key runs before the store run',
+  );
+  // The unreachable store: one record, exit 70, r2-list-failed, nothing echoed.
+  assert.match(smoke, /if timeout 300 docker run --rm --network none \\\n\s+--volume "\$key:\/compare-key:ro" --env COMPARE_CANARY_PUBLIC_KEY_FILE \\$/m);
+  assert.match(smoke, /record\.exit === 70 &&\n\s+record\.reason === "r2-list-failed" && record\.archive_key === null && record\.outcome === null;/);
+  assert.match(smoke, /\|\| \[ "\$code" -ne 70 \]; then/);
+  assert.match(
+    smoke,
+    /grep -qF -e "\$COMPARE_R2_ACCOUNT_ID" -e "\$COMPARE_R2_ACCESS_KEY_ID" -e "\$COMPARE_R2_SECRET_ACCESS_KEY" -e "\$COMPARE_R2_BUCKET" -e 'not-a-secret' "\$out" "\$err"/,
+  );
+  // What the runtime must not hold, nothing under /app writable, /tmp writable.
+  assert.match(smoke, /docker run --rm --network none --entrypoint \/bin\/sh "\$image" -c '/);
+  for (const path of [
+    '/app/apps/migration-compare/test',
+    '/app/apps/migration-compare/spike',
+    '/app/package-lock.json',
+    '/app/.npmrc',
+    '/app/node_modules/typescript',
+    '/app/node_modules/@electric-sql',
+    '/app/node_modules/mongodb',
+    '/app/scripts',
+    '/usr/bin/curl',
+    '/usr/bin/unzip',
+  ]) {
+    assert.ok(smoke.includes(` ${path}`), `the smoke must check that ${path} is absent`);
+  }
+  assert.match(smoke, /find \/app -writable -print -quit/);
+  assert.match(smoke, /\[ ! -w \/tmp \]/);
+  assert.match(smoke, />> "\$GITHUB_STEP_SUMMARY"/);
+  const summaries = (script) => script.split('\n').filter((l) => l.includes('GITHUB_STEP_SUMMARY')).join('\n');
+  assert.doesNotMatch(summaries(smoke), /\$COMPARE|not-a-secret|\$err|\$out/, 'the smoke summary line is value-free');
+
+  // The night: the fixture's files and hold-session paths, written inside the
+  // image with no network; a networkless postgres:17 sidecar with TLS; the
+  // CLI's night on the local provider over verify-full, sharing only the
+  // sidecar's loopback; COUNTING with EXACT evidence and nothing echoed.
+  const nightStep = named('Run a synthetic night through the image').text;
+  assert.match(nightStep, /^ {10}COMPARE_PG_URL: "postgres:\/\/postgres:not-a-secret@compare-pg:5432\/postgres\?sslmode=verify-full&sslrootcert=\/compare-ca\/ca\.crt"$/m);
+  assert.match(nightStep, /^ {10}COMPARE_CANARY_PUBLIC_KEY_FILE: "\/compare-night\/canary\.pub\.pem"$/m);
+  assert.match(nightStep, /^ {10}POSTGRES_PASSWORD: "not-a-secret"$/m);
+  const fixture = read('apps/migration-compare/test/support/night-fixture.ts');
+  const nightFiles = /export const NIGHT_FILES = \{\n([\s\S]*?)\n\} as const;/.exec(fixture)?.[1] ?? '';
+  const files = Object.fromEntries([...nightFiles.matchAll(/^ {2}(\w+): "([^"]+)",$/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(Object.keys(files), ['archive', 'sha256', 'manifest', 'signature', 'publicKey', 'seed', 'nextGroup', 'hold']);
+  for (const role of Object.keys(files)) {
+    if (role === 'publicKey') continue;
+    assert.ok(night.includes(`/compare-night/${files[role]}`), `the night step reads the fixture's ${role} file, /compare-night/${files[role]}`);
+  }
+  assert.ok(nightStep.includes(`/compare-night/${files.publicKey}`), 'the canary public key is the fixture file');
+  for (const path of ['/tmp/compare-snapshot', '/tmp/compare-night-done']) {
+    assert.ok(fixture.includes(`"${path}"`), `the fixture's hold script uses ${path}`);
+    assert.ok(night.includes(path), `the night step uses ${path}`);
+  }
+  assert.ok(night.includes('archive_key=mongo/gogocash-preview-2026-10-02T170000Z.archive.gz'));
+  assert.ok(fixture.includes('export const ARCHIVE_KEY = `mongo/${ARCHIVE_LABEL}-${NIGHT}T170000Z.archive.gz`;'));
+  assert.ok(fixture.includes('export const ARCHIVE_LABEL = "gogocash-preview";') && fixture.includes('export const NIGHT = "2026-10-02";'));
+  // The writer: the image itself, no network, the two fixture directories read-only.
+  assert.match(
+    night,
+    /docker run --rm --network none \\\n\s+--volume "\$GITHUB_WORKSPACE\/apps\/migration-compare\/test\/support:\/app\/apps\/migration-compare\/test\/support:ro" \\\n\s+--volume "\$GITHUB_WORKSPACE\/packages\/data-model\/test\/fixtures:\/app\/packages\/data-model\/test\/fixtures:ro" \\\n\s+--volume "\$night:\/compare-night" \\\n\s+--entrypoint node "\$image" \/app\/apps\/migration-compare\/test\/support\/night-fixture\.ts \/compare-night$/m,
+  );
+  // TLS from a throwaway CA, for the DNS name compare-pg. An IP SAN does not
+  // match: node-postgres omits servername for an IP, and Node then checks localhost.
+  assert.match(night, /'subjectAltName=DNS:compare-pg'/);
+  assert.match(night, /127\.0\.0\.1 compare-pg localhost/);
+  assert.match(night, /--volume "\$work\/hosts:\/etc\/hosts:ro"/);
+  assert.match(night, /rm -f "\$tls\/ca\.key" "\$tls\/server\.csr" "\$ca\/ca\.srl"/);
+  // The sidecar: the pinned postgres:17, no network, TLS on.
+  assert.match(night, /docker run -d --name "\$pg" --network none \\$/m);
+  assert.match(night, /"\$PG_IMAGE" postgres -c ssl=on \\$/m);
+  assert.match(night, /^pg=compare-image-pg$/m);
+  const nightRuns = night.split('\n').filter((line) => /\bdocker run\b/.test(line));
+  assert.deepEqual(
+    nightRuns.map((line) => line.trim().replace(/\s*\\$/, '').replace(/ --volume .*$/, '')),
+    [
+      'docker run --rm --network none',
+      'docker run -d --name "$pg" --network none',
+      'if docker run --rm --network "container:$pg"',
+      'mode="$(docker run --rm --network none',
+      'docker run --rm --network none',
+    ],
+    'the writer, the sidecar and the reads with no network, and the night on the sidecar\'s loopback only',
+  );
+  // The outcome and the evidence are private to the compare user, and read
+  // back through the image as that user.
+  assert.match(night, /--entrypoint stat "\$image" -c '%a %u' "\/compare-out\/\$file"\)"\n\s+if \[ "\$mode" != "600 10001" \]; then/);
+  assert.match(night, /--volume "\$out:\/compare-out:ro" --entrypoint cat "\$image" "\/compare-out\/\$file" >"\$work\/\$file"/);
+  // Order: seed, the held snapshot, group 2 after it, the night, then release.
+  const at = (needle) => {
+    const index = night.indexOf(needle);
+    assert.notEqual(index, -1, `the night step must contain ${needle}`);
+    return index;
+  };
+  const sequence = [
+    'night-fixture.ts /compare-night',
+    '-f /compare-night/seed.sql',
+    'docker exec -d "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres -f /compare-night/hold.sql',
+    'cat /tmp/compare-snapshot',
+    '-f /compare-night/next-group.sql',
+    'if docker run --rm --network "container:$pg"',
+    'docker exec "$pg" touch /tmp/compare-night-done',
+  ];
+  for (let i = 1; i < sequence.length; i += 1) assert.ok(at(sequence[i - 1]) < at(sequence[i]), `${sequence[i - 1]} comes before ${sequence[i]}`);
+  assert.match(night, /\[\[ "\$snapshot" =~ \^\[0-9A-F\]\{8\}-\[0-9A-F\]\{8\}-\[0-9\]\+\$ \]\]/);
+  assert.match(night, /--provider local --snapshot "\$snapshot" --database gogocash \\$/m);
+  assert.match(night, /--evidence-out "\/compare-out\/\$evidence" --environment preview \\$/m);
+  assert.match(night, /--volume "\$night:\/compare-night:ro" --volume "\$ca:\/compare-ca:ro" --volume "\$out:\/compare-out" --volume "\$work\/hosts:\/etc\/hosts:ro" \\$/m);
+  assert.match(night, /if \[ "\$code" -ne 0 \]; then/);
+  assert.match(night, /grep -qF -e 'not-a-secret' -e '127\.0\.0\.1' -e 'compare-pg' "\$work\/night\.out" "\$work\/night\.err" "\$work\/outcome\.json" "\$work\/\$evidence"/);
+  assert.match(night, /' "\$work\/night\.out" "\$work\/outcome\.json" "\$work\/\$evidence"$/m);
+  for (const check of [
+    'outcome.verdict?.kind === "COUNTING"',
+    'written.verdict?.kind === "COUNTING"',
+    'evidence.schema === "d4-compare-night/v1" && evidence.verdict === "EXACT"',
+    'evidence.canaries_planted === 2 && evidence.canaries_found === 2 && evidence.unplanned_diffs === 0',
+  ]) {
+    assert.ok(night.includes(check), `the night must check ${check}`);
+  }
+  assert.match(night, />> "\$GITHUB_STEP_SUMMARY"/);
+  assert.doesNotMatch(summaries(night), /\$COMPARE|not-a-secret|\$snapshot|\$work/, 'the night summary line is value-free');
+
+  // The PR run scans what it built, report-only, with images.yml's Trivy:
+  // the same contract as the sync-bridge image workflow.
+  const images = read(IMAGES);
+  for (const name of ['Install Trivy', 'Warm Trivy vulnerability database']) {
+    assert.equal(stripComments(censusStepScript(raw, name)), stripComments(censusStepScript(images, name)), `${name} is images.yml's step, line for line`);
+  }
+  const scan = stripComments(censusStepScript(raw, 'Scan the image (HIGH/CRITICAL, report-only)'));
+  assert.deepEqual(commandArgs(scan, 'trivy image'), [
+    '--severity',
+    'CRITICAL,HIGH',
+    '--exit-code',
+    '0',
+    '--cache-dir',
+    '"$TRIVY_CACHE_DIR"',
+    '--skip-db-update',
+    '--ignorefile',
+    '.trivyignore.yaml',
+    '--image-src',
+    'docker',
+    '--output',
+    '"$RUNNER_TEMP/migration-compare-trivy.txt"',
+    'migration-compare-image:smoke',
+  ]);
+  assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL findings are still reported');
+  assert.equal((w.match(/\btrivy image --severity/g) ?? []).length, 1, 'one scan');
+  {
+    // The scan step, run as written against a fake trivy.
+    const root = mkdtempSync(join(tmpdir(), 'migration-compare-image-scan-'));
+    try {
+      mkdirSync(join(root, 'bin'));
+      writeFileSync(
+        join(root, 'bin', 'trivy'),
+        [
+          '#!/usr/bin/env bash',
+          'while [ "$#" -gt 0 ]; do if [ "$1" = "--output" ]; then out="$2"; fi; shift; done',
+          'printf "Total: 1 (HIGH: 1, CRITICAL: 0)\\n" > "$out"',
+          'exit "${FAKE_TRIVY_EXIT:-0}"',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(root, 'bin', 'trivy'), 0o755);
+      const summary = join(root, 'summary');
+      const runScan = (extra = {}) => {
+        writeFileSync(summary, '');
+        return spawnSync('bash', ['-c', scan], {
+          cwd: root,
+          encoding: 'utf8',
+          env: { PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`, RUNNER_TEMP: root, TRIVY_CACHE_DIR: join(root, 'cache'), GITHUB_STEP_SUMMARY: summary, ...extra },
+        });
+      };
+      const reported = runScan();
+      assert.equal(reported.status, 0, reported.stdout + reported.stderr);
+      assert.match(readFileSync(summary, 'utf8'), /Total: 1 \(HIGH: 1, CRITICAL: 0\)/, 'the findings reach the step summary');
+      assert.match(readFileSync(summary, 'utf8'), /report-only/);
+      assert.equal(runScan({ FAKE_TRIVY_EXIT: '1' }).status, 1, 'a scanner failure fails the job');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  // The image, the sidecar and any container a cancelled run left go, whatever happened before.
+  assert.match(named('Remove the smoke containers and image').text, /^\s+if:\s*always\(\)\s*$/m);
+  const cleanup = stripComments(censusStepScript(raw, 'Remove the smoke containers and image'));
+  assert.match(cleanup, /docker ps --all --quiet --filter "ancestor=migration-compare-image:smoke" \| xargs --no-run-if-empty docker rm -f -v/);
+  assert.match(cleanup, /docker ps --all --quiet --filter "name=\^compare-image-pg\$" \| xargs --no-run-if-empty docker rm -f -v/);
+  assert.match(cleanup, /docker image rm --force migration-compare-image:smoke/);
+
+  // Expressions reach shells through env, never interpolated into a script.
+  for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
+    assert.match(line, /^\s*(?:-\s+)?(?:[A-Z][A-Z0-9_]*|name|group):\s/, `a workflow expression may only feed env, a name or a group: ${line.trim()}`);
+  }
+
+  // ci.yml stays lean, and pre-push never needs Docker.
+  for (const file of [CI, PRE_PUSH]) {
+    assert.ok(!read(file).includes('apps/migration-compare/Dockerfile'), `${file} must not build the migration-compare image`);
+    assert.ok(!read(file).includes('migration-compare-image'), `${file} must not run the image workflow's steps`);
+  }
+
+  assert.match(
+    read(DEPOT_WORKFLOWS_README),
+    /^\| `migration-compare-image\.yml` \| PR touching `apps\/migration-compare\/\*\*`[^|\n]+\+ manual \| [^|\n]+\| none \|$/m,
+    'the workflows README must list the migration-compare image workflow, its trigger and that it has no secrets',
+  );
+});
+
 // The one publish path for the migration images (#3042 B3, #3020): a founder
 // dispatch from main with a bake target and a 40-hex main SHA. The image is
 // pushed by digest only, Trivy scans that exact digest, and only then is it
@@ -1756,6 +2184,8 @@ const MIGRATION_PUBLISH_TARGETS = {
   'sync-bridge': 'gogocash-sync-bridge',
   'ops-run': 'gogocash-ops-run',
   'migration-loader': 'gogocash-migration-loader',
+  // The compare service image (#3017 K8).
+  'migration-compare': 'gogocash-migration-compare',
 };
 const MIGRATION_PUBLISH_VERIFY_STEPS = [
   'Guard the dispatch inputs',
@@ -5942,10 +6372,11 @@ test('ci.yml, pre-push and knip gate the migration-compare workspace (#3017)', (
   assert.match(hook, /npm run test -w @gogocash\/migration-compare/);
   assert.doesNotMatch(hook, /test:pg/, 'pre-push must not run a test:pg tier');
 
-  // knip treats the binary as an entry, so an unwired export still fails dead-code.
+  // knip treats both binaries (the CLI and the nightly runner the image runs,
+  // #3017 K9) as entries, so an unwired export still fails dead-code.
   const knip = JSON.parse(read('knip.json'));
   const workspace = knip.workspaces['apps/migration-compare'];
-  assert.deepEqual(workspace?.entry, ['bin/migration-compare.ts', 'test/**/*.test.ts']);
+  assert.deepEqual(workspace?.entry, ['bin/migration-compare.ts', 'bin/migration-compare-nightly.ts', 'test/**/*.test.ts']);
   assert.deepEqual(workspace?.project, ['bin/**/*.ts', 'src/**/*.ts', 'test/**/*.ts']);
 
   // Decision 17: pg 8.22.0 pinned exactly, and the compare never connects to
