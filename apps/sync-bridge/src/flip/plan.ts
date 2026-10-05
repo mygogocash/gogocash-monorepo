@@ -385,6 +385,15 @@ export async function grantsDigestOf(
   }
 }
 
+/** Which of `roles` exist: a privilege function raises 42704 on any other. */
+export async function knownRoles(q: SqlQueryable, roles: readonly string[]): Promise<Set<string>> {
+  const { rows } = await q.query<{ name: string }>(
+    "SELECT rolname::text AS name FROM pg_catalog.pg_roles WHERE rolname = ANY ($1::text[])",
+    [roles],
+  );
+  return new Set(rows.map((row) => row.name));
+}
+
 /**
  * The first of `tables` on which `role` may write (INSERT, UPDATE, DELETE or
  * TRUNCATE, on the table or any column, held directly, inherited or through

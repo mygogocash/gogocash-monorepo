@@ -438,6 +438,11 @@ export function flipSuite(makeSql: MakeFlipSql, engine: string): void {
     assert.match(String(open.plan.facts.dml), / open$/);
     assert.equal(await snapshot(h.sql), before);
 
+    // A DML role that does not exist is the preflight's finding, not a failed read.
+    const ghost = await runFlip(h.sql, flipInput(h, { ...routeB, dmlRole: "ghost_rw", appRoles: [h.app, "ghost_rw"] }));
+    assert.deepEqual([ghost.result, ghost.code], ["refused", "preflight"]);
+    assert.deepEqual(ghost.findings.map((f) => `${f.code} ${f.detail}`), ["app-role-unknown ghost_rw"]);
+
     await h.sql.query(`REVOKE ALL ON app.accounts, app.accounts__links, app.notes FROM ${quoteIdent(h.app)}`);
     const result = await dryThenApply(h, routeB);
     assert.equal(result.result, "applied", `stopped: ${result.code} ${result.detail}`);

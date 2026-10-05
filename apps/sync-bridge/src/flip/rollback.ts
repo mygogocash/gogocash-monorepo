@@ -75,6 +75,7 @@ import {
   grantsDigestOf,
   groupNames,
   IN_SCOPE,
+  knownRoles,
   lockForwardPoint,
   PlanError,
   planDigestOf,
@@ -227,8 +228,9 @@ async function readState(sql: SqlClient, input: RollbackInput, checked: CheckedR
     const present = await relationExists(tx, "sync.ownership");
     const ownership = present ? await readOwnership(tx) : [];
     const grants = await grantsDigestOf(tx, input.specs, withOwners(ownership, scope, "mongo"), checked.roles);
-    let fenced = true;
-    for (const role of checked.fenceRoles) {
+    const known = await knownRoles(tx, checked.fenceRoles);
+    let fenced = known.size === checked.fenceRoles.length;
+    for (const role of known) {
       if ((await writableTable(tx, role, checked.tables)) !== null) fenced = false;
     }
     const count = async (table: string) =>
@@ -239,6 +241,8 @@ async function readState(sql: SqlClient, input: RollbackInput, checked: CheckedR
     const queued = await count("sync.mirror_outbox");
     const journaled = await count("sync.flip_journal");
     const base = { executor, grants, fenced, paused, queued };
+    // A typo in a fence role would leave the real one writing.
+    if (known.size < checked.fenceRoles.length) return { ...base, stage: null, refusal: "fence-role-unknown" };
     if (!present) return { ...base, stage: null, refusal: "reverse-schema-missing" };
     if (journaled > 0) return { ...base, stage: null, refusal: "flip-in-flight" };
 

@@ -76,6 +76,7 @@ import {
   grantsDigestOf,
   groupNames,
   IN_SCOPE,
+  knownRoles,
   lockForwardPoint,
   PlanError,
   planDigestOf,
@@ -256,7 +257,11 @@ async function readState(sql: SqlClient, input: FlipInput, checked: CheckedFlip)
     const executor = (await tx.query<{ name: string }>("SELECT current_user::text AS name")).rows[0]!.name;
     const ownership = (await relationExists(tx, "sync.ownership")) ? await readOwnership(tx) : [];
     const grants = await grantsDigestOf(tx, input.specs, withOwners(ownership, scope, "pg"), checked.roles);
-    const dmlOpen = checked.dmlRole === null ? null : await writableTable(tx, checked.dmlRole, checked.dmlTables);
+    // An unknown DML role is the preflight's app-role-unknown, not a failed read.
+    const dmlOpen =
+      checked.dmlRole === null || !(await knownRoles(tx, [checked.dmlRole])).has(checked.dmlRole)
+        ? null
+        : await writableTable(tx, checked.dmlRole, checked.dmlTables);
     const inScope = new Set(scope.groups.map((g) => key(g.ns, g.group)));
     const base = { executor, grants, dmlOpen, tSwitch: null };
 

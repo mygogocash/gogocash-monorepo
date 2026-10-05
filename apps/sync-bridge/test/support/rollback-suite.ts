@@ -291,6 +291,9 @@ export function rollbackSuite(makeSql: MakeFlipSql, engine: string): void {
     let result = await runRollback(f.h.sql, rollbackInput(f));
     assert.deepEqual([result.result, result.code], ["refused", "preflight"]);
     assert.deepEqual(result.findings.map((finding) => finding.code), ["consumer-halted"]);
+    // A fence role that does not exist: a typo would leave the real one writing.
+    result = await runRollback(f.h.sql, rollbackInput(f, { fenceRoles: [f.h.app, "ghost_rw"] }), { apply: true });
+    assert.deepEqual([result.result, result.code], ["refused", "fence-role-unknown"]);
     // A group that was never flipped.
     const core = { label: "w4", groups: [{ ns: ACCOUNTS_NS, group: "core" }] };
     result = await runRollback(f.h.sql, rollbackInput(f, { scope: core }));

@@ -173,7 +173,8 @@ confirmation rule is the flip's.
 
 Results are the flip's. Refusals: `preflight` (for example a HALTED reverse
 mirror, which cannot drain), `grants-refused`, `not-flipped` (a scoped group
-was never Postgres-owned), `ownership-half-flipped`, `flip-in-flight` and
+was never Postgres-owned), `fence-role-unknown` (a typo would leave the real
+role writing), `ownership-half-flipped`, `flip-in-flight` and
 `reverse-schema-missing`, plus `confirmation-required` and
 `plan-digest-mismatch`. Stops: `fence-not-effective` (a grant through PUBLIC,
 a group or another grantor still lets a fence role write; the REVOKE rolls
