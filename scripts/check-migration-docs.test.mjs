@@ -456,6 +456,57 @@ test("check-migration-docs > given the README drops the D4-P checklist > then it
   }
 });
 
+test("check-migration-docs > given redacted material in the D4-P run runbook > then its lines fire too", () => {
+  // The D4-P run runbook (#3014) drives the preview services, the preview
+  // database's failover and the bridge's credentials, so it is held to the
+  // plans' redaction rules like the checklist.
+  const root = repo({
+    "docs/migration/README.md": `${INDEX}[Run](./d4p-run-runbook.md)\n`,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/d4p-run-runbook.md": [
+      "# D4-P run runbook",
+      "Point the bridge at db-preview.example.dev:5432 directly.",
+      "Page oncall@example.org when the soak fails.",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /d4p-run-runbook\.md:2: redaction rule "hostname"/,
+    );
+    assert.match(
+      result.stderr,
+      /d4p-run-runbook\.md:2: redaction rule "host-port"/,
+    );
+    assert.match(result.stderr, /d4p-run-runbook\.md:3: redaction rule "email"/);
+    assert.doesNotMatch(result.stderr, /example\.(?:dev|org)|oncall@/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given the README drops the D4-P run runbook > then it fails", () => {
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/d4p-run-runbook.md": "# D4-P run runbook\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /README\.md does not link \.\/d4p-run-runbook\.md/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("check-migration-docs > given a pscale or neonctl command in a fenced block without UNVERIFIED > then rule vendor-cli fires by line", () => {
   // Neither CLI is installed where the checklists are written, so a vendor
   // command is a guess until the founder checks its --help. The block that

@@ -94,8 +94,9 @@ governs, so the preview run comes before any production oplog change or
 production collMod.
 
 1. **The D4-P exit** (#3014): 7 consecutive days at 0 unplanned diffs on
-   preview, plus coverage. Ledger `d4p-exit`, environment `preview`. Check it
-   with `node scripts/migration/d4-exit-status.mjs --env preview`.
+   preview, plus coverage, run by the [D4-P run runbook](./d4p-run-runbook.md).
+   Ledger `d4p-exit`, environment `preview`. Check it with
+   `node scripts/migration/d4-exit-status.mjs --env preview`.
 2. **[Decision 9](./zero-loss-plan.md#decision-9)**: the founder approves
    production D4 as a new deliverable, after the D4-P exit. Ledger
    `decision-9-production-d4`. Without it, the program stops at the approved
