@@ -56,6 +56,19 @@ const RUNNER_ONLY: ReadonlySet<string> = new Set([
   "COMPARE_R2_SECRET_ACCESS_KEY",
 ]);
 
+/**
+ * main's environment: the runner's without the dead-man URL and the store's
+ * credentials (RUNNER_ONLY), and with COMPARE_RUN_ID set, from the
+ * configuration or derived per run. `env` itself is not changed.
+ */
+export function mainEnvOf(env: Env, config: RunnerConfig, night: string, startMs: number): Record<string, string | undefined> {
+  const mainEnv: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(env).filter(([name]) => !RUNNER_ONLY.has(name)),
+  );
+  mainEnv.COMPARE_RUN_ID = config.runId ?? `nightly-${config.environment}-${night}-${startMs}`;
+  return mainEnv;
+}
+
 interface Io {
   stdout(line: string): void;
   stderr(line: string): void;
@@ -255,10 +268,7 @@ async function judgeNight(input: JudgeInput): Promise<NightResult> {
     }
   }
 
-  const mainEnv: Record<string, string | undefined> = Object.fromEntries(
-    Object.entries(env).filter(([name]) => !RUNNER_ONLY.has(name)),
-  );
-  mainEnv.COMPARE_RUN_ID = config.runId ?? `nightly-${config.environment}-${night}-${startMs}`;
+  const mainEnv = mainEnvOf(env, config, night, startMs);
   const argv = [
     "night",
     "--archive",

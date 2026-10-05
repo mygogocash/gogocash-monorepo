@@ -17,7 +17,8 @@ import { join } from "node:path";
 import { after, afterEach, beforeEach, test } from "node:test";
 
 import { awsCliObjectStore, R2Error, r2ConfigFromEnv, type ObjectStore } from "../src/service/r2.ts";
-import { retrySleepMs, runNightly } from "../src/service/runner.ts";
+import { runnerConfigFromEnv } from "../src/service/config.ts";
+import { mainEnvOf, retrySleepMs, runNightly } from "../src/service/runner.ts";
 import {
   ARCHIVE_LABEL,
   DATABASE,
@@ -354,6 +355,109 @@ test("a crash in the night never pings, and the archive is gone", async () => {
   assert.equal(record.exit, 70);
   assert.equal(record.outcome, null, "a crashed night records nothing");
   assertNothingLeft(store);
+});
+
+test("a fetch that fails is recorded as r2-fetch-failed: exit 70, no connection, no ping, and the archive already fetched is gone", async () => {
+  const night = nightFixture();
+  await seed(night);
+  // The likeliest real failure: the night's manifest is not uploaded yet.
+  const objects = nightObjects(night);
+  objects.delete(MANIFEST_KEY);
+  const store = fakeStore(objects);
+  const { code, record, text } = await run(store, ENV());
+  assert.equal(code, 70, text);
+  assert.match(text, /crash: fetching the manifest failed: r2-fetch-failed/);
+  assert.deepEqual(
+    store.fetched.map(({ key }) => key),
+    [night.archiveKey, `${night.archiveKey}.sha256`, MANIFEST_KEY],
+    "the signature is not fetched after the manifest failed",
+  );
+  assert.ok(record);
+  assert.equal(record.exit, 70);
+  assert.equal(record.reason, "r2-fetch-failed");
+  assert.equal(record.archive_key, night.archiveKey);
+  assert.equal(record.attempts, 0);
+  assert.equal(record.outcome, null);
+  assert.equal(connects, 0, "nothing connected");
+  assert.deepEqual(pings, []);
+  assertNothingLeft(store);
+});
+
+test("a listing that fails is recorded as r2-list-failed: exit 70, no fetch and no ping", async () => {
+  writePublicKey();
+  const base = fakeStore(new Map());
+  const store: FakeStore = {
+    ...base,
+    store: {
+      ...base.store,
+      async list(prefix) {
+        base.listed.push(prefix);
+        throw new R2Error("r2-list-failed", 255);
+      },
+    },
+  };
+  const { code, record, text } = await run(store, ENV());
+  assert.equal(code, 70, text);
+  assert.match(text, /crash: listing the night's archives failed: r2-list-failed \(exit 255\)/);
+  assert.deepEqual(store.listed, [`mongo/${ARCHIVE_LABEL}-${NIGHT}T`]);
+  assert.deepEqual(store.fetched, []);
+  assert.ok(record);
+  assert.equal(record.exit, 70);
+  assert.equal(record.reason, "r2-list-failed");
+  assert.equal(record.archive_key, null);
+  assert.equal(record.outcome, null);
+  assert.deepEqual(pings, []);
+  assert.deepEqual(readdirSync(workRoot), []);
+});
+
+test("a crash in the runner itself records nothing and never pings, and the files already fetched are gone", async () => {
+  const night = nightFixture();
+  await seed(night);
+  const base = fakeStore(nightObjects(night));
+  // Not an R2Error: the sidecar is written, then the store throws.
+  const store: FakeStore = {
+    ...base,
+    store: {
+      ...base.store,
+      async fetch(key, destination) {
+        await base.store.fetch(key, destination);
+        if (key.endsWith(".sha256")) throw new TypeError("synthetic store crash");
+      },
+    },
+  };
+  const { code, record, text } = await run(store, ENV());
+  assert.equal(code, 70, text);
+  assert.match(text, /migration-compare-nightly: crash: TypeError$/m);
+  assert.equal(record, null, "a runner crash writes no record");
+  assert.equal(store.fetched.length, 2, "the archive and the sidecar were written");
+  assert.equal(connects, 0);
+  assert.deepEqual(pings, []);
+  assertNothingLeft(store);
+});
+
+test("main's environment drops the dead-man URL and the store's credentials, and carries the run id", () => {
+  writePublicKey();
+  const env = ENV(R2_ENV);
+  const mainEnv = mainEnvOf(env, runnerConfigFromEnv(env), NIGHT, START_MS);
+  for (const name of [
+    "COMPARE_DEADMAN_URL",
+    "COMPARE_R2_ACCOUNT_ID",
+    "COMPARE_R2_BUCKET",
+    "COMPARE_R2_ACCESS_KEY_ID",
+    "COMPARE_R2_SECRET_ACCESS_KEY",
+  ]) {
+    assert.equal(name in mainEnv, false, `${name} reaches main`);
+  }
+  for (const secret of ["SENTINEL_TOKEN", "SENTINEL_ACCESS_KEY_ID", "SENTINEL_SECRET_ACCESS_KEY"]) {
+    assert.ok(!JSON.stringify(mainEnv).includes(secret), `${secret} reaches main`);
+  }
+  assert.equal(mainEnv.COMPARE_PG_URL, PG_URL);
+  assert.equal(mainEnv.COMPARE_CANARY_PUBLIC_KEY_FILE, publicKeyFile);
+  assert.equal(mainEnv.COMPARE_SNAPSHOT, SNAPSHOT_ID);
+  assert.equal(mainEnv.COMPARE_RUN_ID, `nightly-preview-${NIGHT}-${START_MS}`, "a run id derived per run");
+  assert.equal(env.COMPARE_RUN_ID, undefined, "the runner's own environment is unchanged");
+  const rerun = { ...env, COMPARE_RUN_ID: "rerun-2026-10-02.1" };
+  assert.equal(mainEnvOf(rerun, runnerConfigFromEnv(rerun), NIGHT, START_MS).COMPARE_RUN_ID, "rerun-2026-10-02.1");
 });
 
 test("an evidence directory write that fails after the verdict crashes the run: no ping, the archive is gone", async () => {
