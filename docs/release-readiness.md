@@ -31,6 +31,12 @@ post-merge run is load-bearing: GitHub attaches PR checks to a different SHA,
 while promotion deliberately verifies the exact commit that will reach
 `preview` and `production`.
 
+Unattended Promote polls this script with `--strict`. Exit `0` means ready.
+Exit `2` means required checks are still pending (retry). Any other non-zero
+exit is terminal: a required check already concluded cancelled/failure, or
+trusted review is missing. The promote job no-ops if `origin/main` moves past
+the commit during that poll.
+
 The GitHub review object is the review receipt when an admin Approves. Admin
 permission is resolved via the collaborators permission API. If any GitHub
 evidence is unavailable, promotion fails closed. Repository identity is pinned
