@@ -29,6 +29,7 @@
     "test:rs0": "vitest run test/rs0 --no-file-parallelism",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "archive:meta": "node bin/archive-meta.ts",
+    "archive:g0a": "node bin/g0a-fingerprint.ts",
     "test:roundtrip": "node bin/roundtrip.ts"
   },
   "dependencies": {

@@ -7,8 +7,9 @@ order. It is the T0 source of [plan §6.1](./zero-loss-plan.md#61-snapshot-point
 the first and last oplog timestamps of the seeding archive become the stream
 start and T0 (invariant I4, [plan §0](./zero-loss-plan.md#0-zero-data-loss-invariants)).
 Its consumers are the value-free `archive:meta` CLI
-(`packages/data-model/bin/archive-meta.ts`, `archive-meta/v1`), the sync
-bridge's `init --archive-meta`, and the dump-window index of
+(`packages/data-model/bin/archive-meta.ts`, `archive-meta/v1`), the archive-side
+G0-a fingerprint CLI (`packages/data-model/bin/g0a-fingerprint.ts`, #3038), the
+sync bridge's `init --archive-meta`, and the dump-window index of
 [apps/migration-compare](../../apps/migration-compare/README.md).
 
 The reader never decodes a user document or an oplog entry's payload. Only the
