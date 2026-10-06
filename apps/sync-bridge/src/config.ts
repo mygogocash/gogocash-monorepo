@@ -20,6 +20,12 @@
  * lower-cased hosts and the database: equal for the same target whatever the
  * credentials, options or host order, and it never contains a host name.
  *
+ * `parseWaitBarrierConfig` reads the read-only `wait-barrier` command
+ * (src/flip/wait-command.ts), also dispatched before main(): it waits until
+ * ops-run's sync-barrier is applied (plan §8 step 2). It reads
+ * SYNC_BRIDGE_PG_URL only; the barrier id, operationTime, timeout and
+ * database come from argv. The id is never printed.
+ *
  * `parseReverseConfig` reads the reverse mirror's commands (#3016;
  * src/reverse/service.ts), which bin/sync-bridge.ts also dispatches before
  * main(): their own targets, SYNC_BRIDGE_REVERSE_MONGO_URI (bridge_reverse)
@@ -46,6 +52,7 @@ import { isAbsolute } from "node:path";
 
 import { compareTs, type OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
 import { archiveStampFromKey } from "../../../scripts/migration/lib/archive-age.mjs";
+import { BARRIER_ID_PATTERN, MAX_BARRIER_WAIT_MS } from "./flip/barrier.ts";
 
 export type ConfigErrorCode =
   | "MONGO_URI_MISSING"
@@ -176,6 +183,28 @@ export interface StatusConfig {
   readonly pg: PgTarget;
 }
 
+/** The `wait-barrier` arguments: the barrier ops-run printed, a bound, and the application database. */
+export interface WaitBarrierArgs {
+  readonly json: boolean;
+  /** The Mongo database that holds `sync_barrier` (founder fact #3177 Q4). */
+  readonly database: string;
+  /** From `--operation-time`, the printed `operation_time`. */
+  readonly clusterTime: OplogTs;
+  /** The longest the wait may take, in seconds: 1 to MAX_BARRIER_WAIT_MS / 1000. */
+  readonly timeoutSeconds: number;
+  /**
+   * The barrier document's `_id` (`applied: barrier_id ...`). Non-enumerable,
+   * so JSON.stringify and inspect of the args never show it.
+   */
+  readonly id: string;
+}
+
+export interface WaitBarrierConfig {
+  readonly command: "wait-barrier";
+  readonly waitBarrier: WaitBarrierArgs;
+  readonly pg: PgTarget;
+}
+
 /** The reverse mirror's commands (src/reverse/service.ts). */
 export type ReverseCommand = "reverse-init" | "reverse-run" | "reverse-clear-halt";
 
@@ -245,6 +274,8 @@ const USAGE_TEXT =
   "[--confirm-plan-digest <plan_digest>] | " +
   "sync-bridge status [--json] [--wait-lag-zero] [--wait-past <Timestamp(t, i)|t:i>] [--timeout <seconds>] " +
   `(connection strings come from ${MONGO_ENV} and ${PG_ENV} only) | ` +
+  "sync-bridge wait-barrier --id <barrier_id> --operation-time <Timestamp(t, i)|t:i> --timeout <seconds> --database <name> [--json] " +
+  `(connection string comes from ${PG_ENV} only) | ` +
   "sync-bridge reverse-init | sync-bridge reverse-run | sync-bridge reverse-clear-halt --reason <code>[.<detail>] --operator <name> " +
   `--environment <preview|production> [--confirm-plan-digest <plan_digest>] (from ${REVERSE_MONGO_ENV} and ${REVERSE_PG_ENV} only)`;
 
@@ -512,6 +543,8 @@ const FLAGS: Readonly<Record<Command, readonly string[]>> = {
 
 const STATUS_FLAGS: readonly string[] = ["--json", "--wait-lag-zero", "--wait-past", "--timeout"];
 
+const WAIT_BARRIER_FLAGS: readonly string[] = ["--id", "--operation-time", "--timeout", "--database", "--json"];
+
 /** The reverse commands' flags, read by the same rules. */
 const REVERSE_FLAGS: Readonly<Record<ReverseCommand, readonly string[]>> = {
   "reverse-init": [],
@@ -521,9 +554,37 @@ const REVERSE_FLAGS: Readonly<Record<ReverseCommand, readonly string[]>> = {
 
 const REVERSE_COMMANDS = Object.keys(REVERSE_FLAGS) as ReverseCommand[];
 
+type FlagCommand = Command | "status" | "wait-barrier" | ReverseCommand;
+
 /** Whether argv[0] names a reverse command, which bin/sync-bridge.ts sends to src/reverse/service.ts, never to main(). */
 export function isReverseCommand(value: string | undefined): value is ReverseCommand {
   return value !== undefined && (REVERSE_COMMANDS as string[]).includes(value);
+}
+
+/** Whether argv[0] is `wait-barrier`, which bin/sync-bridge.ts sends to src/flip/wait-command.ts, never to main(). */
+export function isWaitBarrierCommand(value: string | undefined): value is "wait-barrier" {
+  return value === "wait-barrier";
+}
+
+function flagsOf(command: FlagCommand): readonly string[] {
+  switch (command) {
+    case "status":
+      return STATUS_FLAGS;
+    case "wait-barrier":
+      return WAIT_BARRIER_FLAGS;
+    case "reverse-init":
+    case "reverse-run":
+    case "reverse-clear-halt":
+      return REVERSE_FLAGS[command];
+    case "init":
+    case "run":
+    case "clear-halt":
+      return FLAGS[command];
+    default: {
+      const exhaustive: never = command;
+      return exhaustive;
+    }
+  }
 }
 
 /** The flags that take no value. */
@@ -539,8 +600,8 @@ function isCommand(value: string | undefined): value is Command {
  * Flag to value, every flag one the command takes, each at most once; a
  * switch maps to "". Values are never echoed.
  */
-function readFlags(command: Command | "status" | ReverseCommand, rest: readonly string[]): Map<string, string> {
-  const allowed = command === "status" ? STATUS_FLAGS : isReverseCommand(command) ? REVERSE_FLAGS[command] : FLAGS[command];
+function readFlags(command: FlagCommand, rest: readonly string[]): Map<string, string> {
+  const allowed = flagsOf(command);
   const values = new Map<string, string>();
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]!;
@@ -606,13 +667,17 @@ function parseClearHalt(values: ReadonlyMap<string, string>, command: "clear-hal
   });
 }
 
+function namedVariables(variables: readonly string[]): string {
+  return variables.length === 1 ? variables[0]! : `${variables[0]} and ${variables[1]}`;
+}
+
 /** The refusals every command applies to argv before anything else; the message names the variables the command reads. */
-function guardArgv(argv: readonly string[], variables: readonly [string, string] = [MONGO_ENV, PG_ENV]): void {
+function guardArgv(argv: readonly string[], variables: readonly string[] = [MONGO_ENV, PG_ENV]): void {
   // Before anything else, so no later error can echo one.
   if (argv.some((arg) => CONNECTION_STRING.test(arg))) {
     throw new ConfigError(
       "USAGE",
-      `a connection string was passed as an argument (not echoed); the bridge reads ${variables[0]} and ${variables[1]} only`,
+      `a connection string was passed as an argument (not echoed); the bridge reads ${namedVariables(variables)} only`,
     );
   }
   // The bridge starts from a stored resume token or the archive-derived start,
@@ -741,13 +806,13 @@ export function parseConfig(argv: readonly string[], env: Readonly<Record<string
   return Object.freeze(config);
 }
 
-/** The --wait-past clusterTime; the value is never echoed. */
-function parseWaitPast(value: string): OplogTs {
+/** A clusterTime from --wait-past or --operation-time; the value is never echoed. */
+function parseWaitPast(value: string, flag: "--wait-past" | "--operation-time" = "--wait-past"): OplogTs {
   const match = WAIT_PAST.exec(value);
   const t = Number(match?.[1] ?? match?.[3]);
   const i = Number(match?.[2] ?? match?.[4]);
   if (match === null || !isUint32(t) || !isUint32(i)) {
-    throw new ConfigError("USAGE", "--wait-past must be a clusterTime, Timestamp(<t>, <i>) or <t>:<i>, each a uint32 (value not echoed)");
+    throw new ConfigError("USAGE", `${flag} must be a clusterTime, Timestamp(<t>, <i>) or <t>:<i>, each a uint32 (value not echoed)`);
   }
   return { t, i };
 }
@@ -785,6 +850,53 @@ export function parseStatusConfig(argv: readonly string[], env: Readonly<Record<
   const mongo = parseMongoUri(env[MONGO_ENV]);
   const pg = parsePgUrl(env);
   return Object.freeze({ command: "status", status, mongo, pg });
+}
+
+const MAX_BARRIER_WAIT_SECONDS = MAX_BARRIER_WAIT_MS / 1000;
+
+function parseWaitBarrierArgs(argv: readonly string[]): WaitBarrierArgs {
+  guardArgv(argv, [PG_ENV]);
+  const [command, ...rest] = argv;
+  if (command !== "wait-barrier") throw new ConfigError("USAGE", USAGE_TEXT);
+  const values = readFlags(command, rest);
+  const id = values.get("--id");
+  const operationTime = values.get("--operation-time");
+  const timeoutValue = values.get("--timeout");
+  const database = values.get("--database");
+  if (id === undefined || operationTime === undefined || timeoutValue === undefined || database === undefined) {
+    throw new ConfigError(
+      "USAGE",
+      "wait-barrier needs --id <barrier_id>, --operation-time <Timestamp(t, i)|t:i>, --timeout <seconds> and --database <name>",
+    );
+  }
+  if (!BARRIER_ID_PATTERN.test(id)) {
+    throw new ConfigError("USAGE", "--id must be the barrier_id ops-run printed (value not echoed)");
+  }
+  const clusterTime = parseWaitPast(operationTime, "--operation-time");
+  if (clusterTime.t === 0) {
+    throw new ConfigError(
+      "USAGE",
+      "--operation-time must be a clusterTime, Timestamp(<t>, <i>) or <t>:<i>, each a uint32 (value not echoed)",
+    );
+  }
+  const timeoutSeconds = TIMEOUT.test(timeoutValue) ? Number(timeoutValue) : 0;
+  if (timeoutSeconds < 1 || timeoutSeconds > MAX_BARRIER_WAIT_SECONDS) {
+    throw new ConfigError("USAGE", `--timeout must be whole seconds from 1 to ${MAX_BARRIER_WAIT_SECONDS} (value not echoed)`);
+  }
+  if (!DATABASE_NAME.test(database) || SERVER_DATABASES.has(database)) {
+    throw new ConfigError("USAGE", "--database must name the application database that holds sync_barrier (value not echoed)");
+  }
+  return withSecret({ json: values.has("--json"), database, clusterTime, timeoutSeconds }, "id", id);
+}
+
+/** The `wait-barrier` command's configuration: argv first, then SYNC_BRIDGE_PG_URL only. */
+export function parseWaitBarrierConfig(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+): WaitBarrierConfig {
+  const waitBarrier = parseWaitBarrierArgs(argv);
+  const pg = parsePgUrl(env);
+  return Object.freeze({ command: "wait-barrier", waitBarrier, pg });
 }
 
 /**

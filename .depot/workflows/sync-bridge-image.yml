@@ -17,7 +17,9 @@ name: Sync Bridge Image
 #   the image layout, and export-evidence without arguments exits 2;
 # - the operator commands (#3020): `status --wait-lag-zero` without --timeout
 #   exits 2, `status` against the closed targets exits 4 with nothing echoed,
-#   and `init --archive-meta -` reads its line from stdin (an invalid one
+#   `wait-barrier` without the required flags exits 2, `wait-barrier` against a
+#   closed Postgres target exits 4 with nothing echoed, and
+#   `init --archive-meta -` reads its line from stdin (an invalid one
 #   exits 2);
 # - no test files, lockfile, npm config, compiler, PGlite, scanner or
 #   install-closure check is in the image, and nothing under /app is writable
@@ -205,7 +207,9 @@ jobs:
           # 10. The operator commands (#3020), with their own error file:
           # status dispatches before main() and refuses a wait without
           # --timeout; against the closed targets it cannot read the
-          # checkpoint (exit 4, ECONNREFUSED at once, nothing echoed); and
+          # checkpoint (exit 4, ECONNREFUSED at once, nothing echoed);
+          # wait-barrier refuses missing flags (exit 2) and against a closed
+          # Postgres target cannot read the checkpoint (exit 4, nothing echoed);
           # init --archive-meta - reads the archive-meta line from stdin, so
           # an invalid line is refused before anything connects.
           status_err="$RUNNER_TEMP/sync-bridge-status-smoke.err"
@@ -223,12 +227,27 @@ jobs:
             echo "::error::status echoed a connection-string value"
             exit 1
           fi
+          wait_err="$RUNNER_TEMP/sync-bridge-wait-barrier-smoke.err"
+          if docker run --rm --network none sync-bridge-image:smoke wait-barrier 2>"$wait_err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 2 ] && grep -qF 'wait-barrier needs --id <barrier_id>' "$wait_err"; }; then
+            echo "::error::wait-barrier without flags exited $code; expected 2"
+            exit 1
+          fi
+          if docker run --rm --network none --env SYNC_BRIDGE_PG_URL sync-bridge-image:smoke wait-barrier --id barrier-20261004T101500Z-3f9a0c12 --operation-time 'Timestamp(1700000000, 1)' --timeout 1 --database gogocash 2>"$wait_err"; then code=0; else code=$?; fi
+          if ! { [ "$code" -eq 4 ] && grep -qF 'could not read the checkpoint (SqlError ECONNREFUSED)' "$wait_err"; }; then
+            echo "::error::wait-barrier against a closed target exited $code; expected 4, could not read the checkpoint"
+            exit 1
+          fi
+          if grep -qF -e 'not-a-secret' -e '127.0.0.1' -e 'barrier-20261004T101500Z-3f9a0c12' "$wait_err"; then
+            echo "::error::wait-barrier echoed a connection-string value or the barrier id"
+            exit 1
+          fi
           if echo '{"schema":"not-archive-meta"}' | docker run --rm --network none -i --env SYNC_BRIDGE_MONGO_URI --env SYNC_BRIDGE_PG_URL sync-bridge-image:smoke init --archive-meta - 2>"$status_err"; then code=0; else code=$?; fi
           if ! { [ "$code" -eq 2 ] && grep -qF 'ARCHIVE_META_INVALID' "$status_err"; }; then
             echo "::error::init --archive-meta - with an invalid line on stdin exited $code; expected 2 with ARCHIVE_META_INVALID"
             exit 1
           fi
-          echo "sync-bridge image smoke, operator commands: status without --timeout exits 2; status against closed targets exits 4 with no value echoed; init --archive-meta - reads stdin." >> "$GITHUB_STEP_SUMMARY"
+          echo "sync-bridge image smoke, operator commands: status without --timeout exits 2; status against closed targets exits 4 with no value echoed; wait-barrier without flags exits 2; wait-barrier against a closed target exits 4 with no value echoed; init --archive-meta - reads stdin." >> "$GITHUB_STEP_SUMMARY"
 
           echo "sync-bridge image smoke: uid 10001, no exposed port, exec-form entry; refusals exit 2 (no environment, --start, URI argument); closed targets exit 4 with no value echoed; contracts load; no test, lockfile or compiler; /app read-only to the bridge user." >> "$GITHUB_STEP_SUMMARY"
 
