@@ -38,6 +38,9 @@ const TARGET_VARIABLES = [
   "SYNC_BRIDGE_TEST_MONGO_INITIATE",
   "SYNC_BRIDGE_REQUIRE_MONGO",
   "SYNC_BRIDGE_REQUIRE_PG",
+  "SYNC_BRIDGE_TEST_MONGO_CONTAINER",
+  "SYNC_BRIDGE_TEST_MONGODUMP",
+  "SYNC_BRIDGE_REQUIRE_DUMP",
 ];
 
 /** The files a tier's package script runs, relative to apps/sync-bridge and sorted. */

@@ -13,7 +13,9 @@
 
 import assert from "node:assert/strict";
 
+import { BarrierError, waitForBarrier } from "../../src/flip/barrier.ts";
 import { runFlip, type FlipInput } from "../../src/flip/flip.ts";
+import { createCheckpointStore } from "../../src/state/store.ts";
 import { checkpointOf } from "../support/applier-suite.ts";
 import { cartOf, ID_A, outboxOf, setOwner } from "../support/ownership-suite.ts";
 import { APP_ROLE, docOf, openFlipBridge, type FlipBridge } from "./flip-bridge.ts";
@@ -190,6 +192,56 @@ rs0Test(
       assert.equal((await cartOf(bridge.sql, ID_A))?.status, "synthetic-v2");
       assert.equal((await bridge.coll.findOne(filter))?.status, "synthetic-v2");
       assert.equal(await bridge.equivalent(ID_A), true);
+    } finally {
+      await bridge.close();
+    }
+  },
+);
+
+rs0Test(
+  "RESEED_REQUIRED after a W1 flip: PG-owned writes survive, wait-barrier refuses, and Mongo and Postgres stay equal",
+  async (rs) => {
+    const bridge = await openFlipBridge(rs, "reseed_w1");
+    try {
+      const filter = { _id: docOf(ID_A)._id };
+      await bridge.coll.insertOne(docOf(ID_A));
+      const barrier = await bridge.writeBarrier();
+      await bridge.sync();
+
+      const dry = await runFlip(bridge.sql, input(bridge, barrier));
+      assert.equal(dry.result, "dry-run", `refused: ${dry.code} ${dry.findings.map((f) => f.code).join(",")}`);
+      const applied = await runFlip(bridge.sql, input(bridge, barrier), { apply: true, confirmPlanDigest: dry.plan.digest });
+      assert.equal(applied.result, "applied", `stopped: ${applied.code} ${applied.detail}`);
+
+      await bridge.sql.query(`UPDATE "${bridge.spec.schema}"."${bridge.spec.table}" SET status = 'pg-after-flip' WHERE id = $1::text`, [
+        ID_A,
+      ]);
+      assert.equal((await bridge.consumer.drain({ maxBatches: 10 })).updated, 1);
+
+      await bridge.coll.updateOne(filter, { $set: { currency: "USD" } });
+      await bridge.sync();
+      assert.equal((await cartOf(bridge.sql, ID_A))?.status, "pg-after-flip");
+      assert.equal((await cartOf(bridge.sql, ID_A))?.currency, "USD");
+
+      await createCheckpointStore(bridge.sql).markReseedRequired("ChangeStreamHistoryLost");
+      assert.equal((await checkpointOf(bridge.sql)).state, "RESEED_REQUIRED");
+      await assert.rejects(
+        () => waitForBarrier(bridge.sql, barrier, { timeoutMs: 2_000, intervalMs: 50 }),
+        (error: unknown) => error instanceof BarrierError && error.code === "barrier-reseed-required",
+      );
+
+      await bridge.sql.query(`UPDATE "${bridge.spec.schema}"."${bridge.spec.table}" SET status = 'pg-during-reseed' WHERE id = $1::text`, [
+        ID_A,
+      ]);
+      assert.equal((await bridge.consumer.drain({ maxBatches: 10 })).updated, 1);
+
+      const row = await cartOf(bridge.sql, ID_A);
+      assert.equal(row?.status, "pg-during-reseed", "the PG-owned write during re-seed is kept");
+      assert.equal(row?.currency, "USD", "the Mongo-owned field from before the mark is kept");
+      assert.equal((await bridge.coll.findOne(filter))?.status, "pg-during-reseed");
+      assert.equal((await bridge.coll.findOne(filter))?.currency, "USD");
+      assert.equal(await bridge.equivalent(ID_A), true, "0 diffs; 0 lost PG writes");
+      assert.equal((await checkpointOf(bridge.sql)).state, "RESEED_REQUIRED");
     } finally {
       await bridge.close();
     }
