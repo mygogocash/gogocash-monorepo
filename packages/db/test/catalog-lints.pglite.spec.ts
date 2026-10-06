@@ -159,6 +159,49 @@ describe("metadata and TTL columns", () => {
     ).toEqual([]);
   });
 
+  it("requires per-group metadata columns on a split table", async () => {
+    const users = () =>
+      contract("lint_users", [
+        OBJECT_ID,
+        path(["email"], ["string"]),
+        path(["wallet_frozen"], ["bool"]),
+      ]);
+    const split = {
+      home: "lint_split",
+      others: { money_core: ["wallet_frozen"] },
+    };
+    const sql = emitContract(users(), { schema: "lint_split", split }).sql;
+    await db.exec(`CREATE SCHEMA "lint_split";\n${sql}`);
+    try {
+      const domains = parseDomains({
+        version: 1,
+        schemas: { lint_split: "W4", money_core: "W7" },
+        modules: {},
+        collections: { lint_users: "lint_split" },
+        splits: { lint_users: { money_core: ["wallet_frozen"] } },
+      });
+      expect(
+        lintCatalog(
+          { columns: await readColumns(db), names: await readNames(db) },
+          { contracts: [users()], domains },
+        ),
+      ).toEqual([]);
+      await db.exec(
+        `ALTER TABLE lint_split.lint_users DROP COLUMN _row_hash_money_core;`,
+      );
+      expect(
+        lintCatalog(
+          { columns: await readColumns(db), names: await readNames(db) },
+          { contracts: [users()], domains },
+        ),
+      ).toEqual([
+        "[metadata-column] lint_split.lint_users._row_hash_money_core is missing",
+      ]);
+    } finally {
+      await db.exec(`DROP SCHEMA "lint_split" CASCADE;`);
+    }
+  });
+
   it("flags a missing or retyped metadata column, a missing or unwanted TTL column and a TTL column named expires_at", async () => {
     const ddl = [
       emitContract(sessions(), { schema: "lint_meta_bad" }).sql,

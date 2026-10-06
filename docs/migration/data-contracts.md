@@ -206,8 +206,10 @@ draft follows plan §4 and §4.1, with these choices:
   `[money-mixed]`, and a money leaf in a nested array `[money-subdocument]`;
   no committed contract has either.
 - **Split tables** (`users`, whose money group flips at W7, and `offers`, whose
-  `extra_point` does) are recorded in `domains.json` `splits`; the draft lists
-  them as `[split-table]`, and the per-group metadata columns come in #3026.
+  `extra_point` does) are recorded in `domains.json` `splits`. Each group owns
+  `_null_present_<group>`, `_row_hash_<group>` and `_src_ts_<group>` beside the
+  combined `_null_present`, `_row_hash` and `_src_ts` (the encoder still writes
+  those until the per-group bind). `_extra_*` stays unsplit until W7.
 - **Codec columns (#3026).** The D2 codec (`packages/data-model` `toPg`)
   writes three kinds of cell besides the typed columns, and each has a draft
   column. `_extra_bson bytea` is on every table, child tables included: the
@@ -352,9 +354,9 @@ code, the approved program's wave table and §5 rules, and
   is built from the code contracts' collection names and the ops-run
   manifests. `domains.json` is not an input, and no contract changed.
 
-When the users split reaches the bridge (the per-group metadata still open in
-#3026), the three added fields belong to the `money_core` group, so they stay
-Mongo-owned until W7 with the rest of that group, and the bridge's per-group
+When the users split reaches the bridge, the three added fields belong to the
+`money_core` group, so they stay Mongo-owned until W7 with the rest of that
+group, and the bridge's per-group
 column grants (`apps/sync-bridge/src/flip/grants.ts`) follow that ownership.
 
 ## Write rules, money tables and the §4.1 deferral list (#3026)

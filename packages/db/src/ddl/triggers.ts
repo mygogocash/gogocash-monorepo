@@ -109,6 +109,14 @@ export function presenceTrigger(options: {
   /** Function and trigger name, at most 63 bytes (the emitter's allocator). */
   readonly name: string;
   readonly layout: readonly ColumnLayout[];
+  /**
+   * Presence arrays to clear a name from. Default: the combined
+   * `_null_present`. A split parent also lists `_null_present_<group>`.
+   */
+  readonly presenceBags?: readonly {
+    readonly column: string;
+    readonly names: readonly string[];
+  }[];
 }): string {
   const tracked = options.layout.filter(
     (entry) =>
@@ -116,10 +124,22 @@ export function presenceTrigger(options: {
       entry.state === null &&
       entry.mongoPath !== "_id",
   );
+  const ident = (column: string) =>
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(column) ? column : quoteIdent(column);
+  const bags = options.presenceBags ?? [
+    {
+      column: "_null_present",
+      names: tracked.map((entry) => entry.presenceName),
+    },
+  ];
   const body = [
-    ...tracked.map(
-      (entry) =>
-        `  IF NEW.${quoteIdent(entry.column)} IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, ${literal(entry.presenceName)}); END IF;`,
+    ...tracked.flatMap((entry) =>
+      bags
+        .filter((bag) => bag.names.includes(entry.presenceName))
+        .map(
+          (bag) =>
+            `  IF NEW.${quoteIdent(entry.column)} IS NOT NULL THEN NEW.${ident(bag.column)} := array_remove(NEW.${ident(bag.column)}, ${literal(entry.presenceName)}); END IF;`,
+        ),
     ),
     "  RETURN NEW;",
   ];

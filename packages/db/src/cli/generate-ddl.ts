@@ -34,8 +34,8 @@ import {
   DomainError,
   parseDomains,
   resolveDomain,
-  splitLines,
   staleOverrides,
+  tableSplit,
 } from "../ddl/domains.ts";
 import { anomaliesRegister, LINK_OWNER, linkOwnerTable } from "../ddl/money.ts";
 import { keyFunctions } from "../ddl/mongo-key.ts";
@@ -156,8 +156,11 @@ export function buildDraft(
     compareText(a.namespace.collection, b.namespace.collection),
   )) {
     const schema = resolveDomain(contract, domains);
-    const emitted = emitContract(contract, { schema });
-    emitted.deferred.push(...splitLines(contract, schema, domains));
+    const split = tableSplit(contract, schema, domains);
+    const emitted = emitContract(contract, {
+      schema,
+      ...(split === null ? {} : { split }),
+    });
     for (const relation of emitted.relations) {
       claim(schema, relation, contract.namespace.collection);
     }

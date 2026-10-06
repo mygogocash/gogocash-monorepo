@@ -262,6 +262,62 @@ SET search_path = shadow_fn, public;`);
   });
 });
 
+describe("presence trigger on a split table", () => {
+  const users = () =>
+    contract("users", [
+      OBJECT_ID,
+      path(["email"], ["string"]),
+      path(["wallet_frozen"], ["bool"]),
+    ]);
+  const split = {
+    home: "identity",
+    others: { money_core: ["wallet_frozen"] as const },
+  };
+
+  beforeAll(async () => {
+    const emitted = emitContract(users(), { schema: "t_split", split });
+    await db.exec(`CREATE SCHEMA "t_split";`);
+    await db.exec(emitted.sql);
+    await db.exec(emitted.triggers);
+  });
+
+  it("clears the combined list and the owning group's list when a value is set", async () => {
+    await db.query(
+      `INSERT INTO t_split.users (id, email, wallet_frozen, _null_present, _null_present_identity, _null_present_money_core) VALUES ($1, 'a@x.test', true, '{email,wallet_frozen}', '{email}', '{wallet_frozen}')`,
+      [id(10)],
+    );
+    const { rows } = await db.query<{
+      n: string[];
+      i: string[];
+      m: string[];
+    }>(
+      `SELECT _null_present AS n, _null_present_identity AS i, _null_present_money_core AS m FROM t_split.users WHERE id = $1`,
+      [id(10)],
+    );
+    expect(rows[0]!.n).toEqual([]);
+    expect(rows[0]!.i).toEqual([]);
+    expect(rows[0]!.m).toEqual([]);
+  });
+
+  it("clears only the home group when a home-group column is set", async () => {
+    await db.query(
+      `INSERT INTO t_split.users (id, email, wallet_frozen, _null_present, _null_present_identity, _null_present_money_core) VALUES ($1, 'b@x.test', NULL, '{email,wallet_frozen}', '{email}', '{wallet_frozen}')`,
+      [id(11)],
+    );
+    const { rows } = await db.query<{
+      n: string[];
+      i: string[];
+      m: string[];
+    }>(
+      `SELECT _null_present AS n, _null_present_identity AS i, _null_present_money_core AS m FROM t_split.users WHERE id = $1`,
+      [id(11)],
+    );
+    expect(rows[0]!.n).toEqual(["wallet_frozen"]);
+    expect(rows[0]!.i).toEqual([]);
+    expect(rows[0]!.m).toEqual(["wallet_frozen"]);
+  });
+});
+
 const CONTRACTS = join(resolve(import.meta.dirname, ".."), "contracts/code");
 const committed = (name: string) =>
   JSON.parse(readFileSync(join(CONTRACTS, `${name}.json`), "utf8")) as Contract;

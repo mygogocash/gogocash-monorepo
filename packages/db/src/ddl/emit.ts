@@ -16,7 +16,12 @@ import type {
   ContractIndex,
   ContractPath,
 } from "../contract.ts";
-import { nameAllocator, quoteIdent } from "./identifiers.ts";
+import { fieldGroup, splitGroupNames, type TableSplit } from "./domains.ts";
+import {
+  MAX_IDENTIFIER_BYTES,
+  nameAllocator,
+  quoteIdent,
+} from "./identifiers.ts";
 import {
   keyExpression,
   KEY_OVERLOADS,
@@ -35,6 +40,13 @@ import { DraftRuleError, presenceTrigger } from "./triggers.ts";
 export interface EmitOptions {
   /** The Postgres schema (domain) the table belongs to. */
   readonly schema: string;
+  /**
+   * Split tables (plan §4): each field group owns `_null_present_<group>`,
+   * `_row_hash_<group>` and `_src_ts_<group>`. The combined `_null_present`,
+   * `_row_hash` and `_src_ts` stay so the encoder can keep writing them until
+   * the per-group bind lands. `_extra_*` stays unsplit until W7.
+   */
+  readonly split?: TableSplit;
 }
 
 /**
@@ -142,7 +154,31 @@ const METADATA = [
   "_row_hash bytea",
 ];
 const METADATA_NAMES = METADATA.map((column) => column.split(" ")[0]!);
+/** Kinds that get a `_<group>` copy on a split table, matching METADATA order. */
+const GROUP_METADATA = [
+  ["_null_present", "text[] NOT NULL DEFAULT '{}'"],
+  ["_src_ts", "bigint"],
+  ["_row_hash", "bytea"],
+] as const;
 const TTL_COLUMN = "_ttl_expires_at";
+
+function groupMetadataNames(split: TableSplit): string[] {
+  return splitGroupNames(split).flatMap((group) =>
+    GROUP_METADATA.map(([kind]) => `${kind}_${group}`),
+  );
+}
+
+function groupMetadataSql(split: TableSplit): string[] {
+  return splitGroupNames(split).flatMap((group) =>
+    GROUP_METADATA.map(([kind, sql]) => {
+      const name = `${kind}_${group}`;
+      if (Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_BYTES) {
+        throw new DraftRuleError("GROUP_METADATA_UNAVAILABLE", name);
+      }
+      return `${name} ${sql}`;
+    }),
+  );
+}
 const CHILD_RESERVED = [
   "parent_id",
   "ordinal",
@@ -1183,7 +1219,10 @@ function dedupeIndexes(indexes: readonly ContractIndex[]): {
 }
 
 /** The table's columns, named in one table-wide pass (shared by every caller). */
-function prepare(contract: Contract): {
+function prepare(
+  contract: Contract,
+  split?: TableSplit,
+): {
   readonly id: IdKey;
   readonly ttl: boolean;
   readonly built: Built;
@@ -1197,6 +1236,7 @@ function prepare(contract: Contract): {
     ...(id.primaryKey === null ? ["id"] : ["id__t", "id"]),
     ...(ttl ? [TTL_COLUMN] : []),
     ...METADATA_NAMES,
+    ...(split === undefined ? [] : groupMetadataNames(split)),
   ];
   const built = buildFields(
     fields.filter((field) => field.name !== "_id"),
@@ -1249,7 +1289,7 @@ export function emitContract(
     return allocated;
   };
   const table = allocate(collection);
-  const { id, ttl, built } = prepare(contract);
+  const { id, ttl, built } = prepare(contract, options.split);
 
   const deferred: string[] = [];
   if (contract.collection_disposition === "unknown") {
@@ -1289,6 +1329,9 @@ export function emitContract(
         ...built.columns,
         ...(ttl ? [`${TTL_COLUMN} timestamptz(3)`] : []),
         ...METADATA,
+        ...(options.split === undefined
+          ? []
+          : groupMetadataSql(options.split)),
         ...(id.primaryKey === null ? [] : [id.primaryKey]),
       ]
         .map((column) => `  ${column}`)
@@ -1361,12 +1404,35 @@ export function emitContract(
   // Named last, so every table and index keeps the name it had before the
   // triggers existed; functions are not relations, so they stay out of
   // `relations`.
+  const parentPresence = layout
+    .filter(
+      (entry) =>
+        entry.table === table &&
+        entry.state === null &&
+        entry.mongoPath !== "_id",
+    )
+    .map((entry) => entry.presenceName);
+  const splitBags =
+    options.split === undefined
+      ? undefined
+      : [
+          { column: "_null_present", names: parentPresence },
+          ...splitGroupNames(options.split).map((group) => ({
+            column: `_null_present_${group}`,
+            names: parentPresence.filter(
+              (name) => fieldGroup(options.split!, name) === group,
+            ),
+          })),
+        ];
   const triggers = tables.map((name) =>
     presenceTrigger({
       schema: options.schema,
       table: name,
       name: relation(`${name}__presence`),
       layout,
+      ...(name === table && splitBags !== undefined
+        ? { presenceBags: splitBags }
+        : {}),
     }),
   );
   return {
