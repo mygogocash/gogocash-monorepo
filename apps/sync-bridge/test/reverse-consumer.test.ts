@@ -21,7 +21,7 @@ import {
   type MongoClient,
 } from "mongodb";
 
-import { modelFor, toPg, type PgRows } from "../../../packages/data-model/src/index.ts";
+import { modelFor, newObjectId, toMongo, toPg, TransformError, type PgRows } from "../../../packages/data-model/src/index.ts";
 import { validateContract } from "../../../packages/db/src/index.ts";
 import { objectIdKey, toMongoCodec } from "../src/reverse/codec.ts";
 import { createReverseConsumer, ReverseError, ReverseSpecError, type ReverseNamespace } from "../src/reverse/consumer.ts";
@@ -258,6 +258,70 @@ test("toMongoCodec over the real siwenonces contract: a listed null is $set null
   assert.deepEqual(absent.update, { $set: { address: "0xsynthetic" }, $unset: { nonce: "" } });
   assert.equal((await op("gone")).kind, "delete");
   assert.deepEqual(reads, ["listed", "absent", "gone"]);
+});
+
+test("toMongoCodec truncates leftover-µs timestamptz cells toward -infinity before toMongo", async () => {
+  const model = siweModel();
+  const leftoverOf = (createdAt: Date, leftoverMicros: bigint): PgRows => {
+    const rows = toPg(
+      model,
+      new Uint8Array(BSON.serialize({ _id: ObjectId.createFromHexString(ID), __v: 0, address: "0xsynthetic", createdAt })),
+    );
+    return { ...rows, parent: { table: rows.parent.table, cells: { ...rows.parent.cells, createdAt: leftoverMicros } } };
+  };
+  const codecOf = (rows: PgRows) =>
+    toMongoCodec(
+      model,
+      async () => rows,
+      () => ObjectId.createFromHexString(ID),
+    );
+  const parsed = async (rows: PgRows): Promise<{ createdAt: Date }> => {
+    assert.throws(
+      () => toMongo(model, rows),
+      (error: unknown) => error instanceof TransformError && error.code === "sub-millisecond" && error.path === "createdAt",
+    );
+    const bytes = await codecOf(rows).read(unreachable, ID);
+    assert.ok(bytes !== null);
+    return BSON.deserialize(bytes, RAW_READ) as { createdAt: Date };
+  };
+
+  const whole = await parsed(leftoverOf(new Date(1_700_000_000_000), 1_700_000_000_000_500n));
+  assert.ok(whole.createdAt instanceof Date);
+  assert.equal(whole.createdAt.getTime(), 1_700_000_000_000);
+
+  const negative = await parsed(leftoverOf(new Date(-1), -1n));
+  assert.ok(negative.createdAt instanceof Date);
+  assert.equal(negative.createdAt.getTime(), -1);
+});
+
+test("toMongoCodec reverses a PG-native newObjectId as a BSON ObjectId with that timestamp prefix", async () => {
+  const model = siweModel();
+  const nowMs = 1_700_000_123_456;
+  const minted = newObjectId(nowMs);
+  const hex = minted.toHexString();
+  const rows = toPg(
+    model,
+    new Uint8Array(
+      BSON.serialize({
+        _id: ObjectId.createFromHexString(hex),
+        __v: 0,
+        address: "0xsynthetic",
+        createdAt: new Date(nowMs),
+      }),
+    ),
+  );
+  const codec = toMongoCodec(
+    model,
+    async () => rows,
+    objectIdKey,
+  );
+  assert.equal((codec.key(hex) as ObjectId).toHexString(), hex);
+  const bytes = await codec.read(unreachable, hex);
+  assert.ok(bytes !== null);
+  const parsed = BSON.deserialize(bytes, RAW_READ) as { _id: ObjectId };
+  assert.ok(parsed._id instanceof ObjectId);
+  assert.equal(parsed._id.toHexString(), hex);
+  assert.equal(parsed._id.getTimestamp().getTime(), Math.floor(nowMs / 1000) * 1000);
 });
 
 // -------------------------------------------------- writer (fake client)
