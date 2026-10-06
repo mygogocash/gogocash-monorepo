@@ -14,3 +14,7 @@ result: <PASS | FAIL | ABORTED>
 
 <One or two plain sentences. No personal data, credentials, hostnames or ids:
 raw evidence goes to the private evidence bucket, referenced by its key.>
+
+The pull request that adds this entry must use `Refs #NNNN` for any still-open
+issue whose work is not done (including G2 / #2785 until it is actually PASS).
+Never `Closes`, `Fixes`, or `Resolves` — GitHub will close the issue on merge.
