@@ -24,7 +24,6 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
-    "@gogocash/data-model": "0.1.0",
     "ajv": "8.20.0"
   }
 }

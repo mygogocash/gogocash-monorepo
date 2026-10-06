@@ -55,9 +55,3 @@ export type {
   DeferralSource,
   Recipe,
 } from "./ddl/deferral.ts";
-export {
-  createRouteBStores,
-  readDbBackend,
-  DbBackendError,
-} from "./route-b/index.ts";
-export type { DbBackend, RouteBStores } from "./route-b/index.ts";

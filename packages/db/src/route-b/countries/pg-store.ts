@@ -37,7 +37,10 @@ function rowFrom(row: Record<string, unknown>): CountryRow {
 }
 
 export class PostgresCountryStore implements CountryStore {
-  constructor(private readonly sql: SqlClient) {}
+  private readonly sql: SqlClient;
+  constructor(sql: SqlClient) {
+    this.sql = sql;
+  }
 
   async list(): Promise<CountryRow[]> {
     const result = await this.sql.query<Record<string, unknown>>(
