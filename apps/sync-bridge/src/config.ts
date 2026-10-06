@@ -27,6 +27,14 @@
  * service never holds the forward credentials and halts on its own. The
  * echo key's file path, SYNC_BRIDGE_ECHO_KEY_FILE, is a path only: the
  * service reads the key, and neither is ever printed.
+ *
+ * The optional disposition register (#3020 B-1) is the same shape: paths
+ * only, from SYNC_BRIDGE_REGISTER_FILE and SYNC_BRIDGE_HMAC_KEY_FILE, plus
+ * SYNC_BRIDGE_REGISTER_STATUS (`signed` or `any`). Unset, applyDisposition
+ * is not run. There is no default file. bin/sync-bridge.ts reads the files
+ * before any client exists. Neither path, nor the key, is ever printed.
+ * The D4 production runbook section 9 lists each of these as a credential
+ * row (scripts/migration/test/d4-production-runbook.test.mjs).
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
@@ -51,6 +59,10 @@ export type ConfigErrorCode =
   | "ARCHIVE_KEY_INVALID"
   | "ECHO_KEY_FILE_MISSING"
   | "ECHO_KEY_FILE_INVALID"
+  | "REGISTER_FILE_MISSING"
+  | "REGISTER_FILE_INVALID"
+  | "REGISTER_STATUS_INVALID"
+  | "HMAC_KEY_FILE_INVALID"
   | "USAGE";
 
 export class ConfigError extends Error {
@@ -79,6 +91,9 @@ export interface PgTarget {
 export type Command = "init" | "run" | "clear-halt";
 
 export type Environment = "preview" | "production";
+
+/** 'signed' refuses any proposed row; 'any' is for synthetic runs. */
+export type RegisterStatusMode = "signed" | "any";
 
 /** The `clear-halt` arguments, each checked against its shape. */
 export interface ClearHaltArgs {
@@ -111,6 +126,23 @@ export interface BridgeConfig {
   readonly clearHalt: ClearHaltArgs | null;
   readonly mongo: MongoTarget;
   readonly pg: PgTarget;
+  /**
+   * The absolute path of the disposition register export
+   * (SYNC_BRIDGE_REGISTER_FILE). Null when unset, so applyDisposition is not
+   * run. Non-enumerable, and never printed.
+   */
+  readonly registerFile: string | null;
+  /**
+   * The status gate for that file: `signed` (the default when a file is
+   * set) or `any`. Null when no register file is set.
+   */
+  readonly registerStatus: RegisterStatusMode | null;
+  /**
+   * The absolute path of the HMAC key file (SYNC_BRIDGE_HMAC_KEY_FILE).
+   * Null when unset. Required later, when any row is `hmac`. Non-enumerable,
+   * and never printed.
+   */
+  readonly hmacKeyFile: string | null;
 }
 
 /** The `status` arguments (src/status/status.ts), each checked against its shape. */
@@ -190,6 +222,9 @@ const PG_ENV = "SYNC_BRIDGE_PG_URL";
 const REVERSE_MONGO_ENV = "SYNC_BRIDGE_REVERSE_MONGO_URI";
 const REVERSE_PG_ENV = "SYNC_BRIDGE_REVERSE_PG_URL";
 const ECHO_KEY_ENV = "SYNC_BRIDGE_ECHO_KEY_FILE";
+const REGISTER_FILE_ENV = "SYNC_BRIDGE_REGISTER_FILE";
+const REGISTER_STATUS_ENV = "SYNC_BRIDGE_REGISTER_STATUS";
+const HMAC_KEY_FILE_ENV = "SYNC_BRIDGE_HMAC_KEY_FILE";
 
 const USAGE_TEXT =
   "usage: sync-bridge init --archive-meta <path|-> [--archive-key <key>] | sync-bridge run | " +
@@ -593,19 +628,83 @@ function parseArgs(argv: readonly string[]): ParsedArgs {
   return { command, archiveMetaPath, archiveKey: values.get("--archive-key") ?? null, clearHalt: null };
 }
 
+/**
+ * The optional disposition register's paths: absolute, or unset. A status or
+ * HMAC key without a register file is refused, so a half-config cannot start.
+ * The files themselves are read later, before any client exists.
+ */
+function parseRegisterConfig(env: Readonly<Record<string, string | undefined>>): {
+  readonly registerFile: string | null;
+  readonly registerStatus: RegisterStatusMode | null;
+  readonly hmacKeyFile: string | null;
+} {
+  const registerFile = env[REGISTER_FILE_ENV]?.trim() ?? "";
+  const statusRaw = env[REGISTER_STATUS_ENV]?.trim() ?? "";
+  const hmacKeyFile = env[HMAC_KEY_FILE_ENV]?.trim() ?? "";
+  if (registerFile === "") {
+    if (statusRaw !== "") {
+      throw new ConfigError(
+        "REGISTER_FILE_MISSING",
+        `${REGISTER_STATUS_ENV} is set, but ${REGISTER_FILE_ENV} is not; the status gate applies only with a register file`,
+      );
+    }
+    if (hmacKeyFile !== "") {
+      throw new ConfigError(
+        "REGISTER_FILE_MISSING",
+        `${HMAC_KEY_FILE_ENV} is set, but ${REGISTER_FILE_ENV} is not; the HMAC key applies only with a register file`,
+      );
+    }
+    return { registerFile: null, registerStatus: null, hmacKeyFile: null };
+  }
+  if (!isAbsolute(registerFile)) {
+    throw new ConfigError(
+      "REGISTER_FILE_INVALID",
+      `${REGISTER_FILE_ENV} must be an absolute file path (value not echoed)`,
+    );
+  }
+  let registerStatus: RegisterStatusMode = "signed";
+  if (statusRaw !== "") {
+    if (statusRaw !== "signed" && statusRaw !== "any") {
+      throw new ConfigError(
+        "REGISTER_STATUS_INVALID",
+        `${REGISTER_STATUS_ENV} must be signed or any (value not echoed)`,
+      );
+    }
+    registerStatus = statusRaw;
+  }
+  if (hmacKeyFile !== "" && !isAbsolute(hmacKeyFile)) {
+    throw new ConfigError(
+      "HMAC_KEY_FILE_INVALID",
+      `${HMAC_KEY_FILE_ENV} must be an absolute file path (value not echoed)`,
+    );
+  }
+  return {
+    registerFile,
+    registerStatus,
+    hmacKeyFile: hmacKeyFile === "" ? null : hmacKeyFile,
+  };
+}
+
 /** argv first, so a usage refusal never depends on, or reads, the environment. */
 export function parseConfig(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): BridgeConfig {
   const args = parseArgs(argv);
   const mongo = parseMongoUri(env[MONGO_ENV]);
   const pg = parsePgUrl(env);
-  return Object.freeze({
+  const register = parseRegisterConfig(env);
+  const config = {
     command: args.command,
     archiveMetaPath: args.archiveMetaPath,
     archiveKey: args.archiveKey,
     clearHalt: args.clearHalt,
     mongo,
     pg,
-  });
+    registerStatus: register.registerStatus,
+    registerFile: register.registerFile,
+    hmacKeyFile: register.hmacKeyFile,
+  };
+  Object.defineProperty(config, "registerFile", { value: register.registerFile, enumerable: false });
+  Object.defineProperty(config, "hmacKeyFile", { value: register.hmacKeyFile, enumerable: false });
+  return Object.freeze(config);
 }
 
 /** The --wait-past clusterTime; the value is never echoed. */

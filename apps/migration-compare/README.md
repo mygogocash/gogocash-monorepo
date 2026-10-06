@@ -693,6 +693,7 @@ lines hold no value and can be kept as the spike's evidence.
   or `fidelity-column-missing`). A typed check after a flip, once Postgres
   owns field groups (plan section 8.1), is not designed.
 - Deploy-time disposition: the C4 key custody (where the HMAC key file
-  lives) and the bridge's matching register wiring (#3020, B-1). The CLI
-  applies a register only with `--register`; all rows of the committed
-  register are `proposed` today, so the default `signed` mode refuses it.
+  lives). The bridge reads the same register from `SYNC_BRIDGE_REGISTER_FILE`
+  (#3020, B-1). The CLI applies a register only with `--register`; all rows
+  of the committed register are `proposed` today, so the default `signed`
+  mode refuses it.

@@ -73,6 +73,10 @@ test("parses run and init, keeping the connection strings off every printable su
   // The export bin (A) reads exactly these; the control fields stay null for run.
   assert.equal(run.archiveKey, null);
   assert.equal(run.clearHalt, null);
+  assert.equal(run.registerFile, null);
+  assert.equal(run.registerStatus, null);
+  assert.equal(run.hmacKeyFile, null);
+  assert.deepEqual(Object.keys(run).sort(), ["archiveKey", "archiveMetaPath", "clearHalt", "command", "mongo", "pg", "registerStatus"]);
   for (const text of [JSON.stringify(run), inspect(run), inspect(run, { depth: null }), String(run.mongo.fingerprint), String(run.pg.fingerprint)]) {
     for (const sentinel of SENTINELS) assert.ok(!text.includes(sentinel), "a printed config must not carry a connection-string part");
   }
@@ -83,6 +87,59 @@ test("parses run and init, keeping the connection strings off every printable su
   assert.equal(parseConfig(["init", "--archive-meta=/evidence/a.json"], ENV).archiveMetaPath, "/evidence/a.json");
   assert.equal(init.archiveKey, null);
   assert.equal(init.clearHalt, null);
+  assert.equal(init.registerFile, null);
+});
+
+const REGISTER_SENTINEL = "sentinel-register-dir";
+const HMAC_SENTINEL = "sentinel-hmac-dir";
+
+test("a register file is an optional absolute path, never echoed, defaulting to signed", () => {
+  const registerFile = `/${REGISTER_SENTINEL}/register.json`;
+  const hmacKeyFile = `/${HMAC_SENTINEL}/hmac.key`;
+  const config = parseConfig(["run"], {
+    ...ENV,
+    SYNC_BRIDGE_REGISTER_FILE: registerFile,
+    SYNC_BRIDGE_HMAC_KEY_FILE: hmacKeyFile,
+  });
+  assert.equal(config.registerFile, registerFile);
+  assert.equal(config.registerStatus, "signed");
+  assert.equal(config.hmacKeyFile, hmacKeyFile);
+  assert.deepEqual(Object.keys(config).sort(), ["archiveKey", "archiveMetaPath", "clearHalt", "command", "mongo", "pg", "registerStatus"]);
+  for (const text of [JSON.stringify(config), inspect(config), inspect(config, { depth: null }), String(config)]) {
+    assert.ok(!text.includes(REGISTER_SENTINEL), "the register path is never printed");
+    assert.ok(!text.includes(HMAC_SENTINEL), "the HMAC key path is never printed");
+  }
+  assert.equal(
+    parseConfig(["run"], { ...ENV, SYNC_BRIDGE_REGISTER_FILE: registerFile, SYNC_BRIDGE_REGISTER_STATUS: "any" }).registerStatus,
+    "any",
+  );
+});
+
+test("a relative register or HMAC path, a status other than signed or any, and a half-config are refused, never echoed", () => {
+  const registerFile = `/${REGISTER_SENTINEL}/register.json`;
+  for (const path of [`${REGISTER_SENTINEL}/register.json`, `./${REGISTER_SENTINEL}/register.json`, `~/${REGISTER_SENTINEL}/register.json`]) {
+    const error = refusal(() => parseConfig(["run"], { ...ENV, SYNC_BRIDGE_REGISTER_FILE: path }));
+    assert.equal(error.code, "REGISTER_FILE_INVALID", path);
+    assert.ok(!error.message.includes(REGISTER_SENTINEL), "the register path is never echoed");
+  }
+  for (const path of [`${HMAC_SENTINEL}/hmac.key`, `./${HMAC_SENTINEL}/hmac.key`]) {
+    const error = refusal(() =>
+      parseConfig(["run"], { ...ENV, SYNC_BRIDGE_REGISTER_FILE: registerFile, SYNC_BRIDGE_HMAC_KEY_FILE: path }),
+    );
+    assert.equal(error.code, "HMAC_KEY_FILE_INVALID", path);
+    assert.ok(!error.message.includes(HMAC_SENTINEL), "the HMAC key path is never echoed");
+  }
+  const status = refusal(() =>
+    parseConfig(["run"], { ...ENV, SYNC_BRIDGE_REGISTER_FILE: registerFile, SYNC_BRIDGE_REGISTER_STATUS: "maybe" }),
+  );
+  assert.equal(status.code, "REGISTER_STATUS_INVALID");
+  assert.ok(!status.message.includes("maybe"));
+
+  const statusOnly = refusal(() => parseConfig(["run"], { ...ENV, SYNC_BRIDGE_REGISTER_STATUS: "signed" }));
+  assert.equal(statusOnly.code, "REGISTER_FILE_MISSING");
+  const hmacOnly = refusal(() => parseConfig(["run"], { ...ENV, SYNC_BRIDGE_HMAC_KEY_FILE: `/${HMAC_SENTINEL}/hmac.key` }));
+  assert.equal(hmacOnly.code, "REGISTER_FILE_MISSING");
+  assert.ok(!hmacOnly.message.includes(HMAC_SENTINEL));
 });
 
 const KEY = "mongo/gogocash-prod-2026-10-03T030000Z.archive.gz";

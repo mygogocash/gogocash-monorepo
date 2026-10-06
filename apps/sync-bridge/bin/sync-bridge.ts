@@ -17,6 +17,12 @@
  * src/ops/from-env.ts checks them before anything connects, and they reach
  * only the global fetch.
  *
+ * The optional disposition register (#3020 B-1) is paths only
+ * (SYNC_BRIDGE_REGISTER_FILE, SYNC_BRIDGE_HMAC_KEY_FILE,
+ * SYNC_BRIDGE_REGISTER_STATUS). The registry thunk reads the files before
+ * any client exists. Unset, applyDisposition is not run. There is no default
+ * file.
+ *
  * The reverse mirror's commands (`reverse-init`, `reverse-run`,
  * `reverse-clear-halt`; #3016) are dispatched here too, before main(), to
  * src/reverse/service.ts, with their own clients (bridge_reverse on Mongo,
@@ -31,6 +37,7 @@ import { readFile } from "node:fs/promises";
 
 import { MongoClient } from "mongodb";
 
+import { registryOptionsFromConfig } from "../src/apply/disposition-input.ts";
 import { createTransformRegistry } from "../src/apply/transform-registry.ts";
 import { isReverseCommand, type BridgeConfig, type ReverseConfig, type StatusConfig } from "../src/config.ts";
 import { connectPorts } from "../src/connect.ts";
@@ -48,7 +55,7 @@ const now = () => new Date();
 
 const connect = (config: BridgeConfig) =>
   connectPorts(config, {
-    registry: () => createTransformRegistry(),
+    registry: () => createTransformRegistry(registryOptionsFromConfig(config)),
     targets: ({ mongo, pg }) => ({
       mongo: new MongoClient(mongo.uri, { appName: "sync-bridge", serverSelectionTimeoutMS: 10_000 }),
       sql: createPgSqlClient({ connectionString: pg.url, applicationName: "sync-bridge", max: 3 }),
