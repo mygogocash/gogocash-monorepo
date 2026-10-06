@@ -466,9 +466,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "reverse.identity-null-with-money-in-flight",
     group: "reverse",
     plan: "a PG-owned identity null set while a Mongo money event on the same user is in flight → presence preserved and exactly one reverse write",
-    status: "pending",
-    reason:
-      "Needs the forward applier and the reverse consumer running together on one partly flipped users document (#3016). Its parts are covered: a NULL not in _null_present is $unset and an explicit null is kept (pg reverse-consumer), a partial write leaves Mongo-owned fields as they were (reverse-writer.rs0), and a forward-applied write enqueues nothing (pg reverse-enqueue).",
+    status: "covered",
+    scope:
+      "End to end on rs0 (#3016): a split commerce_carts document with status PG-owned (identity analog) and currency Mongo-owned (money analog). An explicit null is recorded in _null_present while a currency update sits unapplied; the consumer writes the null once; the forward run then applies the money field and keeps the null presence. Parts also covered: a NULL not in _null_present is $unset (pg reverse-consumer), a partial write leaves Mongo-owned fields (reverse-writer.rs0), a forward-applied write enqueues nothing (pg reverse-enqueue).",
+    tests: [
+      rs0(
+        "flip",
+        "a PG-owned identity null while a Mongo money event is in flight: presence is kept and the consumer writes once",
+      ),
+    ],
   },
 
   // -------------------------------------------------------------- fidelity

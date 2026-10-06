@@ -5,9 +5,11 @@
 // event on the flipped group is withheld while the rest of the document still
 // applies; a Postgres write to the group enqueues, and the reverse consumer
 // mirrors it to Mongo, whose echo the forward bridge withholds in turn. Mongo
-// and Postgres end equal under relation v1. The forward bridge, the consumer
-// and the planner share one in-process PGlite (./flip-bridge.ts). Every
-// document is synthetic; nothing here prints a value.
+// and Postgres end equal under relation v1. The same harness covers the
+// #3018 echo race and a PG-owned identity-null with a Mongo money event in
+// flight. The forward bridge, the consumer and the planner share one
+// in-process PGlite (./flip-bridge.ts). Every document is synthetic; nothing
+// here prints a value.
 
 import assert from "node:assert/strict";
 
@@ -80,6 +82,64 @@ rs0Test("after a digest-gated flip, a forward event on the flipped group is with
     await bridge.close();
   }
 });
+
+rs0Test(
+  "a PG-owned identity null while a Mongo money event is in flight: presence is kept and the consumer writes once",
+  async (rs) => {
+    const bridge = await openFlipBridge(rs, "identity_null");
+    try {
+      const filter = { _id: docOf(ID_A)._id };
+      await bridge.coll.insertOne(docOf(ID_A));
+      await bridge.sync();
+      await setOwner(bridge.sql, "status", "pg", null, bridge.ns);
+
+      // Money analog (core.currency) is still Mongo-owned and sits unapplied.
+      await bridge.coll.updateOne(filter, { $set: { currency: "USD" } });
+
+      await bridge.sql.query(
+        `UPDATE "${bridge.spec.schema}"."${bridge.spec.table}"
+         SET status = NULL, _null_present = array_append(_null_present, 'status')
+         WHERE id = $1::text`,
+        [ID_A],
+      );
+      assert.deepEqual(await outboxOf(bridge.sql), [`${ID_A}/status`]);
+      const drained = await bridge.consumer.drain({ maxBatches: 10 });
+      assert.deepEqual(
+        { documents: drained.documents, updated: drained.updated },
+        { documents: 1, updated: 1 },
+        "exactly one reverse write",
+      );
+      assert.deepEqual(await outboxOf(bridge.sql), []);
+
+      const before = await cartOf(bridge.sql, ID_A);
+      assert.equal(before?.status, null);
+      assert.ok(before?.nulls.includes("status"));
+      assert.equal(before?.currency, "THB", "the Mongo money event is still in flight");
+
+      const mongoBefore = await bridge.coll.findOne(filter);
+      assert.equal(mongoBefore?.status, null);
+      assert.equal(mongoBefore?.currency, "USD");
+
+      await bridge.sync();
+
+      const after = await cartOf(bridge.sql, ID_A);
+      assert.equal(after?.status, null, "the PG-owned null is not overwritten");
+      assert.ok(after?.nulls.includes("status"), "presence is kept");
+      assert.equal(after?.currency, "USD", "the Mongo-owned money field applies");
+      const mongo = await bridge.coll.findOne(filter);
+      assert.equal(mongo?.status, null);
+      assert.equal(mongo?.currency, "USD");
+      assert.equal(await bridge.equivalent(ID_A), true);
+      const writes = await bridge.sql.query<{ n: bigint }>(
+        `SELECT count(*) AS n FROM sync.mirror_writes WHERE ns = $1::text AND field_group = 'status'`,
+        [bridge.ns],
+      );
+      assert.equal(Number(writes.rows[0]!.n), 1, "still exactly one reverse write");
+    } finally {
+      await bridge.close();
+    }
+  },
+);
 
 rs0Test(
   "the echo race: V1 then V2 before V1's echo; the consumer writes both, then the forward sink marks each and records no stray",
