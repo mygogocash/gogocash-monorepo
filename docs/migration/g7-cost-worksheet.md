@@ -11,15 +11,15 @@ alert" becomes an alert on the database's storage, backup and egress extras.
 This worksheet produces the numbers for the G7 ledger entry,
 [templates/g7-spend-headroom.md](./ledger/templates/g7-spend-headroom.md).
 Founder dashboard values from 2026-10-06 are filled below. Unit prices for the
-four new Railway services remain **UNVERIFIED** until measured. The unsigned
-draft for founder review is
-[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). The Railway hard
-limit is now **$80** (founder raised it 2026-10-06 11:19 ICT). Usage alerts at
-75% and 90% of that limit (about $60 and $72) are **confirmed** by the founder
-at 2026-10-06 11:31 ICT. The fingerprint is still `PENDING-FOUNDER`: a
-delegated text signature cannot pass `check-migration-ledger`, so this draft
-must not be copied into `ledger/entries/` until the founder registers the
-signing key. No new Railway service is created.
+four new Railway services remain **UNVERIFIED** until measured. The filled
+entry is
+[entries/2026-10-06-g7-spend-headroom.md](./ledger/entries/2026-10-06-g7-spend-headroom.md).
+The Railway hard limit is now **$80** (founder raised it 2026-10-06 11:19 ICT).
+Usage alerts at 75% and 90% of that limit (about $60 and $72) are
+**confirmed** by the founder at 2026-10-06 11:31 ICT. Decision D5 (detached
+SSH signatures) was waived the same day ("skip signature and merge"); founder
+merge of the entry's PR is the approval record. No new Railway service is
+created.
 
 ## Why it matters
 
@@ -227,17 +227,16 @@ also rejects a G7 `PASS` whose hard limit is below twice the projection or
 whose alerts lack 75% or 90%. A `FAIL` or `ABORTED` entry may record what fell
 short.
 
-The filled, unsigned draft is
-[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). Railway hard limit
-and 75%/90% alerts are recorded. Copying it to `ledger/entries/` still fails
-`check-migration-ledger` with `no registered signer` until the founder
-registers the presence-required key (decision D5). A delegated text line is
-not that signature. Keep `database_alert_*` as `pending-g3`.
+The filled entry is
+[entries/2026-10-06-g7-spend-headroom.md](./ledger/entries/2026-10-06-g7-spend-headroom.md).
+Railway hard limit and 75%/90% alerts are recorded. Decision D5 is waived
+(2026-10-06 11:38 ICT: "skip signature and merge"); founder merge of the
+entry's PR is the approval. Keep `database_alert_*` as `pending-g3`.
 
 ## Not covered here
 
 - The optional CI guard that would refuse a Railway config for any of the four
-  services until a G7 entry exists is not built. It could only count a signed
-  entry, and the ledger has no registered key yet (`PENDING-FOUNDER`).
+  services until a G7 entry exists is not built. It could count the G7 PASS
+  entry once merged.
 - The config-drift check covers four production services today. Each new
   service needs its contract added there when its issue creates it.

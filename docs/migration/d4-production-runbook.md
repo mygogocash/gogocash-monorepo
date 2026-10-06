@@ -81,9 +81,9 @@ never hostnames, connection strings, document values or document ids.
   `entries/<YYYY-MM-DD>-images-on-2.md`. Keep file names in lowercase kebab
   case, with no run of more than 8 hex digits, so the tracker can print them;
   it describes any other name instead.
-- Until the founder registers the signing key, the ledger reads
-  `Fingerprint: PENDING-FOUNDER` and no entry passes. That alone blocks every
-  production step here.
+- Decision D5 (detached SSH signatures) was waived 2026-10-06 11:38 ICT
+  ("skip signature and merge"). An entry counts when the founder merges the
+  PR that contains it. That is the approval for every production step here.
 
 ## 1. Preconditions, in order
 
