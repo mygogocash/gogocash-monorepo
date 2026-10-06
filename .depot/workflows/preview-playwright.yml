@@ -1,0 +1,126 @@
+name: Preview Playwright
+
+# Nightly + manual run of the EXISTING Playwright suites against Railway
+# preview hosts — never production:
+#   8 app specs   (apps/app/e2e, design-parity excluded — same as e2e-run-tests.sh)
+#   5 admin specs (apps/admin/e2e)
+#   9 cross-system specs (e2e/cross-system)
+#
+# FAIL CLOSED on #2785 (P0 supply-chain). Do not merge this workflow, do not
+# attach Depot secrets, and do not dispatch the lift sentinel until that
+# incident is closed and named keys are rotated. Schedule from main is a
+# no-op until a human dispatch confirms the lift. Native Depot CI only.
+
+on:
+  schedule:
+    - cron: "15 3 * * *" # nightly, after the 02:00 UTC smoke
+  workflow_dispatch:
+    inputs:
+      confirm_2785_closed:
+        description: Type issue-2785-closed-and-keys-rotated only after #2785 is closed and named keys are rotated. Leave empty to keep the gate.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-playwright
+  cancel-in-progress: true
+
+env:
+  E2E_API_URL: https://api-preview.gogocash.co
+  E2E_ADMIN_URL: https://admin-preview.gogocash.co
+  E2E_APP_URL: https://preview.gogocash.co
+  MOBILE_PLAYWRIGHT_BASE_URL: https://preview.gogocash.co
+  MOBILE_PLAYWRIGHT_NO_SERVER: "1"
+  ADMIN_PLAYWRIGHT_NO_SERVER: "1"
+  E2E_HOSTED_PREVIEW: "1"
+  CI: "1"
+
+jobs:
+  gate:
+    name: 2785 supply-chain gate
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run_suites: ${{ steps.decide.outputs.run_suites }}
+    steps:
+      - name: Preview hosts only
+        run: |
+          set -euo pipefail
+          test "${E2E_API_URL}" = "https://api-preview.gogocash.co"
+          test "${E2E_ADMIN_URL}" = "https://admin-preview.gogocash.co"
+          test "${E2E_APP_URL}" = "https://preview.gogocash.co"
+          test "${MOBILE_PLAYWRIGHT_BASE_URL}" = "https://preview.gogocash.co"
+          echo "Preview targets locked. Production hosts are refused."
+
+      - name: Decide whether suites may run
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CONFIRM: ${{ github.event.inputs.confirm_2785_closed }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${CONFIRM}" = "issue-2785-closed-and-keys-rotated" ]; then
+            echo "run_suites=true" >> "$GITHUB_OUTPUT"
+            echo "Gate lifted by dispatch confirmation after #2785 close + rotation."
+            exit 0
+          fi
+          echo "run_suites=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::Gated on #2785. Nightly/manual Playwright will not hit preview, install browsers, or receive secrets until issue-2785-closed-and-keys-rotated is dispatched after close + rotation."
+
+  playwright:
+    name: Existing suites against preview
+    needs: gate
+    if: needs.gate.outputs.run_suites == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      - name: Install dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --include=dev
+
+      - name: Refuse production hosts
+        run: |
+          set -euo pipefail
+          for url in "${E2E_API_URL}" "${E2E_ADMIN_URL}" "${E2E_APP_URL}" "${MOBILE_PLAYWRIGHT_BASE_URL}"; do
+            case "$url" in
+              https://api-preview.gogocash.co|https://admin-preview.gogocash.co|https://preview.gogocash.co) ;;
+              *) echo "::error::Refusing non-preview host: ${url}"; exit 1 ;;
+            esac
+          done
+
+      - name: Install Playwright browsers (chromium + webkit)
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Cross-system Playwright (9 specs)
+        run: npx playwright test --config e2e/playwright.config.ts
+
+      - name: Admin Playwright (5 specs)
+        run: npm run test:e2e -w gogocash-admin
+
+      - name: Customer Playwright (8 specs; design-parity excluded)
+        run: npm run test:e2e -w @gogocash/mobile -- --project=backend-desktop --project=backend-mobile --project=commerce-checkout-webkit

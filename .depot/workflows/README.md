@@ -37,6 +37,7 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `native-ios.yml` | manual | EAS **cloud** iOS build; the runner only submits the job, because a local iOS build needs macOS/Xcode that Linux cannot host. Optional opt-in App Store Connect submit. | `EXPO_TOKEN` |
 | `production-smoke.yml` | cron `0 2,14 * * *` + push → `production` + manual | External uptime + `scripts/railway-acceptance.sh` foreign-host guard on canonical prod hosts + `scripts/check-production-assetlinks.mjs` (production hosts serve only production assetlinks fingerprints, #2994). Restores the retired Actions production smoke on Depot. | `CLOUDFLARE_ACCESS_CLIENT_ID` / `CLOUDFLARE_ACCESS_CLIENT_SECRET` |
 | `staging-smoke.yml` | cron `0 2,14 * * *` + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback when `INVOLVE_POSTBACK_TEST_TOKEN` is set. | Access token pair; optional `INVOLVE_POSTBACK_TEST_TOKEN` |
+| `preview-playwright.yml` | cron nightly `15 3 * * *` + manual | Existing Playwright suites (8 app, 5 admin, 9 cross-system) against `preview.gogocash.co` / `admin-preview` / `api-preview`. Fail-closed on #2785 until dispatch confirms close + key rotation. Never production. | none |
 
 Every third-party action is pinned to a full commit SHA. Downloaded scanner and
 native-tool archives are verified against their official release SHA-256 values

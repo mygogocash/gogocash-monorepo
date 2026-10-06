@@ -21,11 +21,33 @@ async function ensureAdminStorageState(adminUrl: string): Promise<void> {
   await browser.close();
 }
 
+function applySeedFile(outPath: string): void {
+  process.env.E2E_SEED_OUT = outPath;
+  if (!fs.existsSync(outPath)) {
+    return;
+  }
+  const seed = JSON.parse(fs.readFileSync(outPath, "utf8")) as {
+    adminToken?: string;
+    customerToken?: string;
+  };
+  if (seed.adminToken) {
+    process.env.E2E_ADMIN_TOKEN = seed.adminToken;
+  }
+  if (seed.customerToken) {
+    process.env.E2E_CUSTOMER_TOKEN = seed.customerToken;
+  }
+}
+
 export default async function globalSetup(): Promise<void> {
   const outPath = path.resolve(process.cwd(), ".e2e/seed.json");
   const mongoUri =
     process.env.MONGO_URI ?? "mongodb://localhost:27017/gogocash-e2e?replicaSet=rs0";
   const adminUrl = process.env.E2E_ADMIN_URL ?? "http://localhost:3000";
+
+  if (process.env.E2E_HOSTED_PREVIEW === "1") {
+    applySeedFile(outPath);
+    return;
+  }
 
   try {
     if (!fs.existsSync(outPath) || process.env.E2E_FORCE_SEED === "1") {
@@ -38,17 +60,6 @@ export default async function globalSetup(): Promise<void> {
     await fs.promises.access(outPath);
   }
 
-  process.env.E2E_SEED_OUT = outPath;
-  const seed = JSON.parse(fs.readFileSync(outPath, "utf8")) as {
-    adminToken?: string;
-    customerToken?: string;
-  };
-  if (seed.adminToken) {
-    process.env.E2E_ADMIN_TOKEN = seed.adminToken;
-  }
-  if (seed.customerToken) {
-    process.env.E2E_CUSTOMER_TOKEN = seed.customerToken;
-  }
-
+  applySeedFile(outPath);
   await ensureAdminStorageState(adminUrl);
 }

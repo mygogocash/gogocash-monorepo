@@ -36,6 +36,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `native-ios.yml` | manual | **Fallback only.** EAS **cloud** iOS build on `depot-ubuntu-24.04-4` — submits to Expo's fleet rather than compiling locally. Kept as the escape hatch when the macOS lane is broken, but it spends Expo cloud quota (15 builds/month, 45-min timeout on Free). A run here means the primary lane needs fixing. |
 | `production-smoke.yml` | twice daily + push → `production` + manual | Live prod uptime + cross-env API-host guard via `scripts/railway-acceptance.sh` + Digital Asset Links fingerprint check on `gogocash.co`, `www`, `app` via `scripts/check-production-assetlinks.mjs` (#2994). Replaces the retired Actions cron on Depot runners. |
 | `staging-smoke.yml` | twice daily + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback (`INVOLVE_POSTBACK_TEST_TOKEN`). |
+| `preview-playwright.yml` | nightly + manual | Existing Playwright suites (8 app, 5 admin, 9 cross-system) against preview hosts only. Fail-closed until #2785 is closed and keys are rotated; no Depot secrets in this PR. |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
