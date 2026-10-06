@@ -35,6 +35,8 @@
 //     compression < 1.8.2             (CVE-2026-87776)
 //     proxy-addr < 2.0.8              (CVE-2026-90711)
 //     source-map-js < 1.2.2           (CVE-2026-93749)
+//   Trivy 2026-10-06 (gogocash-api image; CRITICAL, omit-dev hides on fs):
+//     tinypool < 2.1.2                (CVE-2026-104848 / CVE-2026-104849)
 //   Dependabot 2026-10-01:
 //     #122 piscina < 4.9.4            (GHSA-67c8-pqhq-4rmx / CVE-2026-102992)
 //     #121 basic-ftp < 6.2.1          (GHSA-c475-qrg2-pj4r / CVE-2026-102990)
@@ -823,6 +825,21 @@ test("lockfile > source-map-js > every copy is >= 1.2.2 (CVE-2026-93749)", () =>
     stale,
     [],
     "source-map-js below 1.2.2 — CVE-2026-93749 (DoS via malformed indexed source maps). Keep the root override and regenerate package-lock.json with npm",
+  );
+});
+
+test("lockfile > tinypool > every copy is >= 2.1.2 (CVE-2026-104848 / CVE-2026-104849)", () => {
+  // repomix (root devDependency) declares ^2.1.0. The API runtime image copies
+  // root node_modules wholesale, so tinypool reaches the candidate digest even
+  // though DevSecOps `trivy fs` omits development dependencies and stays green.
+  assert.equal(manifest.overrides?.tinypool, "2.1.2");
+  const stale = lockEntriesFor("tinypool").filter(
+    ({ version }) => compareVersions(version, "2.1.2") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "tinypool below 2.1.2 — CVE-2026-104848 / CVE-2026-104849 (CRITICAL prototype-pollution gadgets to RCE). Keep the root override and regenerate package-lock.json with npm",
   );
 });
 
