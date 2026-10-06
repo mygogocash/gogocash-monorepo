@@ -257,5 +257,11 @@ test("the runbook is founder copy-paste in 4b order and does not sign the ledger
   assert.match(text, /expected to FAIL/);
   assert.match(text, /Do not run `ssh-keygen -Y sign`/);
   assert.match(checklist, /gogocash-prod-post-create\.md/);
-  assert.match(text, /Hyperdrive is out of scope/);
+  assert.match(text, /planetscale-gogocash-prod-main-hg1x/);
+  assert.match(text, /f05ce9ae15dc48da9c318a000f88beac/);
+  assert.match(text, /no longer unfinished/);
+  assert.match(text, /Do not add a Worker wrangler binding before cutover/);
+  assert.match(text, /least-privilege app role/);
+  assert.match(checklist, /G3\/#3024 is postponed/);
+  assert.doesNotMatch(text, /Hyperdrive is out of scope/);
 });
