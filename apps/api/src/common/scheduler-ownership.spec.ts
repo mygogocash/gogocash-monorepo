@@ -14,7 +14,7 @@ function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off solana_sender=off watchdog=on maintenance=off db_backend=mongo',
     );
   });
 
@@ -28,7 +28,7 @@ describe('describeSchedulerOwnership', () => {
         PURCHASE_PAYOUT_REPAIR: 'apply',
       }),
     ).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=on referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply',
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=on referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply solana_sender=off watchdog=on maintenance=off db_backend=mongo',
     );
   });
 
@@ -180,6 +180,211 @@ describe('describeSchedulerOwnership', () => {
     });
   });
 
+  /**
+   * Contract v0 §9.6: `solana_sender` is appended last. It reports the env half
+   * of the sender's gates (§9 table): the CRON owner, the opt-in rail switch
+   * (only the literal 'true'), the opt-out sender switch (only 'false'
+   * disables) and the existing settlement switches. The latch, config,
+   * attestation, genesis, signer and watcher heartbeat are runtime reads a
+   * boot line cannot see.
+   */
+  describe('solana_sender', () => {
+    const on = {
+      SOLANA_WITHDRAW_ENABLED: 'true',
+    };
+
+    it('stays ahead of the cutover tail, so every existing grep still matches', () => {
+      const line = describeSchedulerOwnership(on);
+      expect(line).toContain('purchase_payout_repair=off solana_sender=on');
+      expect(
+        line.endsWith(
+          ' solana_sender=on watchdog=on maintenance=off db_backend=mongo',
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['the rail switch is unset', {}, 'off'],
+      ['the rail switch is the literal true', on, 'on'],
+      [
+        'the sender switch is unset or anything but false',
+        { ...on, SOLANA_WITHDRAW_SENDER_ENABLED: 'true' },
+        'on',
+      ],
+      [
+        'the sender switch is false',
+        { ...on, SOLANA_WITHDRAW_SENDER_ENABLED: 'false' },
+        'off',
+      ],
+      [
+        'this stack does not own the crons',
+        { ...on, CRON_ENABLED: 'false' },
+        'off',
+      ],
+      [
+        'settlements are braked',
+        { ...on, WITHDRAWAL_SETTLEMENTS_ENABLED: 'false' },
+        'off',
+      ],
+      [
+        'the withdrawals master is off',
+        { ...on, WITHDRAWALS_ENABLED: 'false' },
+        'off',
+      ],
+      ['the rail switch is false', { SOLANA_WITHDRAW_ENABLED: 'false' }, 'off'],
+      ['the rail switch is blank', { SOLANA_WITHDRAW_ENABLED: '  ' }, 'off'],
+    ])('given %s > then %s', (_label, env, expected) => {
+      expect(field(env as NodeJS.ProcessEnv, 'solana_sender')).toBe(expected);
+    });
+
+    /**
+     * The rail switch is an exact match, unlike the trim-and-lowercase opt-ins
+     * above, so `TRUE` leaves the rail off. Saying `off` alone would let that
+     * pass for a switch nobody set.
+     */
+    it.each(['TRUE', ' true', '1', 'yes', 'on'])(
+      'given the rail switch %j > then off(invalid), which is what the runtime does with it',
+      (raw) => {
+        expect(field({ SOLANA_WITHDRAW_ENABLED: raw }, 'solana_sender')).toBe(
+          'off(invalid)',
+        );
+      },
+    );
+
+    /** Opt-out: only the literal 'false' stops the sender, so `FALSE` does not. */
+    it.each(['FALSE', '0', 'off'])(
+      'given the sender switch %j > then on(invalid), because the sender still runs',
+      (raw) => {
+        expect(
+          field(
+            { ...on, SOLANA_WITHDRAW_SENDER_ENABLED: raw },
+            'solana_sender',
+          ),
+        ).toBe('on(invalid)');
+      },
+    );
+
+    it('reads the injected env, never the ambient process env', () => {
+      const names = [
+        'SOLANA_WITHDRAW_ENABLED',
+        'WITHDRAWAL_SETTLEMENTS_ENABLED',
+        'WITHDRAWALS_ENABLED',
+      ] as const;
+      const saved = names.map((name) => process.env[name]);
+      process.env.SOLANA_WITHDRAW_ENABLED = 'true';
+      process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
+      process.env.WITHDRAWALS_ENABLED = 'false';
+      try {
+        expect(field({}, 'solana_sender')).toBe('off');
+        // Settlements and the master are read from the injected env too.
+        expect(field(on, 'solana_sender')).toBe('on');
+      } finally {
+        names.forEach((name, i) => {
+          if (saved[i] === undefined) delete process.env[name];
+          else process.env[name] = saved[i];
+        });
+      }
+    });
+
+    it('never echoes a raw switch value', () => {
+      const line = describeSchedulerOwnership({
+        SOLANA_WITHDRAW_ENABLED: 'raw-rail-value',
+        SOLANA_WITHDRAW_SENDER_ENABLED: 'raw-sender-value',
+      });
+      expect(line).not.toMatch(/raw-/);
+    });
+  });
+
+  /**
+   * The cutover tail (#3011, plan §9.3 and §9.4): the freeze's all-off check
+   * reads `watchdog=`, and the flip reads `maintenance=` and `db_backend=`.
+   * Appended after `solana_sender`, so every existing grep still matches.
+   */
+  describe('watchdog', () => {
+    // Same reading as scheduler-heartbeat-watchdog.cron.ts and
+    // scheduler-healthy-digest.cron.ts: only the literal 'false' disables.
+    it.each([
+      ['unset', undefined, 'on'],
+      ['blank', '  ', 'on'],
+      ['true', 'true', 'on'],
+      ['false', 'false', 'off'],
+    ])('given %s (raw %j) > then reports %s', (_label, raw, expected) => {
+      expect(
+        field(
+          raw === undefined ? {} : { SCHEDULER_WATCHDOG_ENABLED: raw },
+          'watchdog',
+        ),
+      ).toBe(expected);
+    });
+
+    it.each(['FALSE', ' false', '0', 'off', 'no'])(
+      'given %j > then on(invalid), because the watchdog still runs',
+      (raw) => {
+        expect(field({ SCHEDULER_WATCHDOG_ENABLED: raw }, 'watchdog')).toBe(
+          'on(invalid)',
+        );
+      },
+    );
+  });
+
+  describe('maintenance', () => {
+    // Same reading as readMaintenanceMode: opt-in, only the literal '1'.
+    it.each([
+      ['unset', undefined, 'off'],
+      ['blank', ' ', 'off'],
+      ['1', '1', 'on'],
+      ['0', '0', 'off'],
+    ])('given %s (raw %j) > then reports %s', (_label, raw, expected) => {
+      expect(
+        field(
+          raw === undefined ? {} : { MAINTENANCE_MODE_ENABLED: raw },
+          'maintenance',
+        ),
+      ).toBe(expected);
+    });
+
+    it.each(['true', 'TRUE', ' 1', 'on', 'yes'])(
+      'given %j > then off(invalid), because the guard stays off',
+      (raw) => {
+        expect(field({ MAINTENANCE_MODE_ENABLED: raw }, 'maintenance')).toBe(
+          'off(invalid)',
+        );
+      },
+    );
+  });
+
+  describe('db_backend', () => {
+    // Nothing reads DB_BACKEND yet, so every instance runs on Mongo.
+    it.each([
+      ['unset', undefined],
+      ['blank', '  '],
+      ['mongo', 'mongo'],
+    ])('given %s > then reports mongo', (_label, raw) => {
+      expect(
+        field(raw === undefined ? {} : { DB_BACKEND: raw }, 'db_backend'),
+      ).toBe('mongo');
+    });
+
+    it.each(['postgres', 'MONGO', 'pg'])(
+      'given %j > then mongo(invalid), because no code reads it yet',
+      (raw) => {
+        expect(field({ DB_BACKEND: raw }, 'db_backend')).toBe('mongo(invalid)');
+      },
+    );
+  });
+
+  it('never echoes a raw watchdog, maintenance or backend value', () => {
+    const line = describeSchedulerOwnership({
+      SCHEDULER_WATCHDOG_ENABLED: 'raw-watchdog-value',
+      MAINTENANCE_MODE_ENABLED: 'raw-maintenance-value',
+      DB_BACKEND: 'raw-backend-value',
+    });
+    expect(line).not.toMatch(/raw-/);
+    expect(line).toMatch(
+      / watchdog=on\(invalid\) maintenance=off\(invalid\) db_backend=mongo\(invalid\)$/,
+    );
+  });
+
   describe('given the ambient process env disagrees with the injected env', () => {
     const names = [
       'CRON_ENABLED',
@@ -187,6 +392,10 @@ describe('describeSchedulerOwnership', () => {
       'REFERRAL_VIEW_TRACKING_ENABLED',
       'REFERRAL_RECONCILE_APPLY',
       'PURCHASE_PAYOUT_REPAIR',
+      'TRACKING_LIVENESS_PROBES_ENABLED',
+      'SCHEDULER_WATCHDOG_ENABLED',
+      'MAINTENANCE_MODE_ENABLED',
+      'DB_BACKEND',
     ] as const;
     const saved: Partial<Record<(typeof names)[number], string>> = {};
 
@@ -197,6 +406,10 @@ describe('describeSchedulerOwnership', () => {
       process.env.REFERRAL_VIEW_TRACKING_ENABLED = 'true';
       process.env.REFERRAL_RECONCILE_APPLY = 'true';
       process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      process.env.TRACKING_LIVENESS_PROBES_ENABLED = 'false';
+      process.env.SCHEDULER_WATCHDOG_ENABLED = 'false';
+      process.env.MAINTENANCE_MODE_ENABLED = '1';
+      process.env.DB_BACKEND = 'postgres';
     });
 
     afterEach(() => {
@@ -212,6 +425,8 @@ describe('describeSchedulerOwnership', () => {
       expect(line).toContain(
         'referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
       );
+      expect(line).toContain('tracking_liveness_probes=on ');
+      expect(line).toMatch(/ watchdog=on maintenance=off db_backend=mongo$/);
     });
 
     it('then an injected tracking switch is read against the injected cron owner, not the ambient one', () => {

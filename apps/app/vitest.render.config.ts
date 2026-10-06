@@ -97,6 +97,12 @@ export default defineConfig({
         find: "@xmartlabs/react-native-line",
         replacement: stub("reactNativeLineStub.ts"),
       },
+      // Android-only MWA package (root and /encoding); evaluating it calls
+      // TurboModuleRegistry.getEnforcing, so no render mount may load it.
+      {
+        find: /^@solana-mobile\/mobile-wallet-adapter-protocol(\/.*)?$/,
+        replacement: stub("solanaMobileWalletAdapterStub.ts"),
+      },
       // Dual-SDK platform files (firebase phone recaptcha precedent): force web
       // roots in the happy-dom harness so posthog-react-native stays out of the
       // default AppProviders graph. Native-client tests import `.native` explicitly.

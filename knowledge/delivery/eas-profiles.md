@@ -3,7 +3,7 @@ type: Environment
 title: EAS build profiles
 description: Which profile targets which API, Android perf knobs, and the iOS credentials blocker.
 tags: [audience:internal, delivery, mobile]
-timestamp: 2026-09-28T00:00:00+07:00
+timestamp: 2026-10-02T00:00:00+07:00
 ---
 
 # EAS build profiles
@@ -24,6 +24,10 @@ Android compute on Depot uses `eas build --local` — see
 | `staging-gogopass`  | extends `closedtest`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` for post–quest sandbox / pilot devices    |
 | `production-gogopass` | extends `production`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after launch §6 sign-off            |
 | `production-push-internal` | extends `production`; `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=1`; isolated OTA channel. Android: EAS internal APK (dogfood). iOS store-signed TestFlight is **parked** until Identifiers can enable Push Notifications (company verification; same lock as SIWA). Store profiles stay `"0"`. Do not OTA this flag onto the production channel. |
+| `production-dappstore` | extends `production`; `api.gogocash.co` / Solana mainnet identity, Solana UI **off** (`EXPO_PUBLIC_ENABLE_SOLANA_WALLET=0`), GoGoPass off. Solana dApp Store listing APK (#2995): `buildType: apk`, `credentialsSource: local` (the dApp Store keystore), so the founder builds it only with `eas build --local` on the Mac, never on cloud EAS or Depot. Own channel `production-dappstore` with no OTA (`checkAutomatically: NEVER` plus an early return in the launch hook), `arm64-v8a` only, en/th/vi resource locales (`withAndroidLocaleFilters`), no Play Integrity token or dialog. Preflight requires `ANDROID_DAPPSTORE_SIGNING_CERT_SHA1` / `_SHA256` (well-formed, SHA-1 different from the Play app-signing key) and `EAS_BUILD_RUNNER=local-build-plugin`, so a cloud run fails before it signs. That check cannot undo the upload: a cloud attempt has already sent the dApp Store keystore to EAS and is a keystore rotation trigger. No submit entry. |
+| `dappstore-devnet` | extends `preview`; `api-preview.gogocash.co` / Solana devnet, Solana UI **on** (`EXPO_PUBLIC_ENABLE_SOLANA_WALLET=1`, `EXPO_PUBLIC_SOLANA_CLUSTER=devnet`), GoGoPass and GoGoTrack off. Internal APK signed with the EAS-managed Play upload key (not a separate preview key, see [the cost-reduction plan](../../docs/superpowers/plans/2026-09-03-eas-build-cost-reduction.md)); a [native-android.yml](../../.depot/workflows/native-android.yml) option. Own channel `dappstore-devnet` with no OTA, `arm64-v8a` only, en/th/vi locales, no Play Integrity token. No submit entry. |
+
+Android links the Mobile Wallet Adapter native module (`@solana-mobile/mobile-wallet-adapter-protocol`) only for `development`, `dappstore-devnet` and local builds with no EAS profile. Every other profile leaves it out, so no Play binary carries it. `production-dappstore` leaves it out too, because it lists with Solana off; a profile that turns Solana on must be added ([`apps/app/react-native.config.js`](../../apps/app/react-native.config.js), #3125). iOS never links it.
 
 Submit-only (no matching build profile):
 

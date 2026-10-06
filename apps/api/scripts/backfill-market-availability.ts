@@ -65,6 +65,7 @@ import {
   type Market,
   parseMarketListFilter,
 } from '../src/utils/market';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type MarketAvailabilityBackfillOptions = { apply: boolean };
 
@@ -223,7 +224,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('backfill-market-availability'),
+  );
   const model = mongoose.model(
     MarketAvailabilityEntry.name,
     MarketAvailabilityEntrySchema,

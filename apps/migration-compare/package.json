@@ -1,0 +1,21 @@
+{
+  "name": "@gogocash/migration-compare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The exact nightly compare of the Mongo archive against Postgres at a point in time (#3017, Amendment A1). Prints names, counts and HMAC ids, never document values or connection strings.",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:pg": "node --test --test-concurrency=1 test/pg/*.pg.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "pg": "8.22.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@types/pg": "8.15.6",
+    "bson": "7.3.1",
+    "typescript": "^7.0.2"
+  }
+}

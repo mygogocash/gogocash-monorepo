@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import test from "node:test";
 
-import { validateProductionMobileBuildEnv as validateProductionMobileBuildEnvRaw } from "./validate-production-mobile-build-env.mjs";
+import {
+  PRODUCTION_BUILD_PROFILE_CONTRACTS,
+  validateDappStoreDevnetBuildEnv,
+  validateProductionMobileBuildEnv as validateProductionMobileBuildEnvRaw,
+} from "./validate-production-mobile-build-env.mjs";
 
 const testPosthogKey = "phc_public_project_key";
 const testNativeFirebaseApiFingerprintSha256 = createHash("sha256")
@@ -684,4 +689,431 @@ test("fails closed when a production build would hide the GoGoTrack catalog", ()
       }),
     /EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG must equal the production release contract/,
   );
+});
+
+// #2995 — Solana dApp Store lanes. Before this, both profiles fell through the
+// unknown-profile branch and built with no preflight at all (FEAS-7).
+const testDappStoreSha1 = "AABBCCDDEEFF00112233445566778899AABBCCDD";
+const testDappStoreSha256 =
+  "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
+
+function validDappStoreEnv(overrides = {}) {
+  return validEnv({
+    EAS_BUILD_PROFILE: "production-dappstore",
+    EAS_BUILD_RUNNER: "local-build-plugin",
+    EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "0",
+    ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: testDappStoreSha1,
+    ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: testDappStoreSha256,
+    ...overrides,
+  });
+}
+
+test("exposes one contract per validated production-extending profile", () => {
+  assert.deepEqual(Object.keys(PRODUCTION_BUILD_PROFILE_CONTRACTS).sort(), [
+    "production",
+    "production-closed",
+    "production-dappstore",
+    "production-gogopass",
+  ]);
+  assert.deepEqual(PRODUCTION_BUILD_PROFILE_CONTRACTS["production-dappstore"], {
+    gogopass: "0",
+    solana: "0",
+    platforms: ["android"],
+    runner: "local-build-plugin",
+    extraRequired: [
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+    ],
+  });
+});
+
+test("accepts a complete production-dappstore Android environment without exposing values", () => {
+  const logs = [];
+  const originalLog = console.log;
+  console.log = (...args) => logs.push(args.join(" "));
+  let result;
+  try {
+    result = validateProductionMobileBuildEnv({
+      env: validDappStoreEnv(),
+      readFile,
+    });
+  } finally {
+    console.log = originalLog;
+  }
+  assert.deepEqual(result, {
+    checked: true,
+    platform: "android",
+    profile: "production-dappstore",
+  });
+  const output = logs.join("\n");
+  assert.doesNotMatch(output, new RegExp(testDappStoreSha1));
+  assert.doesNotMatch(output, new RegExp(testDappStoreSha256));
+});
+
+for (const name of [
+  "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
+  "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+]) {
+  test(`production-dappstore fails closed without ${name}, naming only the variable`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv({ [name]: "" }),
+          readFile,
+        }),
+      (error) => {
+        assert.match(error.message, new RegExp(`${name} is required`));
+        return true;
+      },
+    );
+  });
+
+  test(`production-dappstore rejects a placeholder ${name} without echoing it`, () => {
+    const sentinel = "REPLACE_WITH_SENTINEL_0123456789";
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv({ [name]: sentinel }),
+          readFile,
+        }),
+      (error) => {
+        assert.match(
+          error.message,
+          new RegExp(`${name} must not contain a release placeholder`),
+        );
+        assert.doesNotMatch(error.message, new RegExp(sentinel));
+        return true;
+      },
+    );
+  });
+}
+
+test("production-dappstore never echoes the dApp Store fingerprints on failure", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validDappStoreEnv({ EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "1" }),
+        readFile,
+      }),
+    (error) => {
+      assert.doesNotMatch(error.message, new RegExp(testDappStoreSha1));
+      assert.doesNotMatch(error.message, new RegExp(testDappStoreSha256));
+      return true;
+    },
+  );
+});
+
+for (const [label, overrides, expectedError] of [
+  [
+    "the Solana UI on",
+    { EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "1" },
+    /EXPO_PUBLIC_ENABLE_SOLANA_WALLET must equal the production release contract/,
+  ],
+  [
+    "the Solana flag unset",
+    { EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "" },
+    /EXPO_PUBLIC_ENABLE_SOLANA_WALLET must equal the production release contract/,
+  ],
+  [
+    "GoGoPass on",
+    { EXPO_PUBLIC_ENABLE_GOGOPASS: "1" },
+    /EXPO_PUBLIC_ENABLE_GOGOPASS must equal the production release contract/,
+  ],
+  [
+    "an iOS build",
+    {
+      EAS_BUILD_PLATFORM: "ios",
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+        "production-ios.apps.googleusercontent.com",
+      GOOGLE_SERVICES_JSON: "",
+      GOOGLE_SERVICE_INFO_PLIST: "/secrets/GoogleService-Info.plist",
+    },
+    /production-dappstore builds android only/,
+  ],
+  [
+    "the production API contract broken",
+    { EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co" },
+    /EXPO_PUBLIC_API_URL must equal the production release contract/,
+  ],
+]) {
+  test(`production-dappstore rejects ${label}`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv(overrides),
+          readFile: overrides.GOOGLE_SERVICE_INFO_PLIST
+            ? () => validGoogleServiceInfoPlist
+            : readFile,
+        }),
+      expectedError,
+    );
+  });
+}
+
+// The dApp Store fingerprints feed verify-android-signing-fingerprint.mjs, so a
+// garbled value, or the Play key pasted into the dApp Store slot, must fail here
+// rather than at the artifact check. Sentinels prove no value is echoed.
+for (const [label, overrides, expectedError, sentinel] of [
+  [
+    "a malformed dApp Store SHA-1",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: "ZZ11SENTINEL1111111111111111111111111111" },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint/,
+    "ZZ11SENTINEL",
+  ],
+  [
+    "a SHA-256 in the dApp Store SHA-1 slot",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: testDappStoreSha256 },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint/,
+    testDappStoreSha256,
+  ],
+  [
+    "a malformed dApp Store SHA-256",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: "SENTINEL256-not-a-fingerprint" },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint/,
+    "SENTINEL256",
+  ],
+  [
+    "a SHA-1 in the dApp Store SHA-256 slot",
+    { ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: testDappStoreSha1 },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint/,
+    testDappStoreSha1,
+  ],
+  [
+    "the Play app-signing SHA-1 reused as the dApp Store SHA-1",
+    {
+      ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: testAndroidAppSigningCertSha1
+        .toLowerCase()
+        .match(/../g)
+        .join(":"),
+    },
+    /ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must differ from the Play app-signing certificate/,
+    testAndroidAppSigningCertSha1,
+  ],
+]) {
+  test(`production-dappstore rejects ${label} without echoing it`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv(overrides),
+          readFile,
+        }),
+      (error) => {
+        assert.match(error.message, expectedError);
+        assert.doesNotMatch(error.message, new RegExp(sentinel, "i"));
+        assert.match(error.message, /No secret values were printed/);
+        return true;
+      },
+    );
+  });
+}
+
+test("production-dappstore accepts colon-formatted dApp Store fingerprints", () => {
+  const colons = (value) => value.match(/../g).join(":");
+  assert.equal(
+    validateProductionMobileBuildEnv({
+      env: validDappStoreEnv({
+        ANDROID_DAPPSTORE_SIGNING_CERT_SHA1: colons(testDappStoreSha1),
+        ANDROID_DAPPSTORE_SIGNING_CERT_SHA256: colons(testDappStoreSha256),
+      }),
+      readFile,
+    }).checked,
+    true,
+  );
+});
+
+// credentialsSource "local" means a cloud run of production-dappstore uploads
+// the dApp Store keystore. Preflight cannot undo that upload, but it stops a
+// cloud-signed APK from being produced. EAS sets EAS_BUILD_RUNNER to
+// local-build-plugin for `eas build --local` and eas-build on its cloud.
+for (const [label, runner] of [
+  ["no EAS_BUILD_RUNNER", ""],
+  ["the EAS cloud runner", "eas-build"],
+  ["an unknown runner", "Local-Build-Plugin "],
+]) {
+  test(`production-dappstore rejects ${label}`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreEnv({ EAS_BUILD_RUNNER: runner }),
+          readFile,
+        }),
+      /production-dappstore must be built with eas build --local/,
+    );
+  });
+}
+
+test("only production-dappstore pins the build runner", () => {
+  for (const [name, contract] of Object.entries(
+    PRODUCTION_BUILD_PROFILE_CONTRACTS,
+  )) {
+    assert.equal(
+      contract.runner,
+      name === "production-dappstore" ? "local-build-plugin" : undefined,
+      name,
+    );
+  }
+  assert.equal(
+    validateDappStoreDevnetBuildEnv({
+      env: validDappStoreDevnetEnv({ EAS_BUILD_RUNNER: "eas-build" }),
+    }).checked,
+    true,
+  );
+});
+
+test("existing production profiles keep their contract: no dApp Store names or Solana pin required", () => {
+  for (const env of [
+    validEnv(),
+    validEnv({ EAS_BUILD_PROFILE: "production" }),
+    validGoGoPassEnv(),
+  ]) {
+    assert.equal(
+      validateProductionMobileBuildEnv({ env, readFile }).checked,
+      true,
+    );
+  }
+});
+
+function validDappStoreDevnetEnv(overrides = {}) {
+  return {
+    EAS_BUILD_PROFILE: "dappstore-devnet",
+    EAS_BUILD_PLATFORM: "android",
+    EXPO_PUBLIC_APP_ENV: "staging",
+    EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co",
+    EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
+    EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "1",
+    EXPO_PUBLIC_SOLANA_CLUSTER: "devnet",
+    EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
+    ...overrides,
+  };
+}
+
+test("accepts the dappstore-devnet lane on api-preview with Solana on devnet", () => {
+  assert.deepEqual(
+    validateProductionMobileBuildEnv({ env: validDappStoreDevnetEnv() }),
+    { checked: true, platform: "android", profile: "dappstore-devnet" },
+  );
+  assert.deepEqual(
+    validateDappStoreDevnetBuildEnv({ env: validDappStoreDevnetEnv() }),
+    { checked: true, platform: "android", profile: "dappstore-devnet" },
+  );
+});
+
+for (const [label, overrides, expectedError] of [
+  [
+    "Solana off",
+    { EXPO_PUBLIC_ENABLE_SOLANA_WALLET: "0" },
+    /EXPO_PUBLIC_ENABLE_SOLANA_WALLET must equal "1"/,
+  ],
+  [
+    "a mainnet cluster",
+    { EXPO_PUBLIC_SOLANA_CLUSTER: "mainnet-beta" },
+    /EXPO_PUBLIC_SOLANA_CLUSTER must equal "devnet"/,
+  ],
+  [
+    "GoGoPass on",
+    { EXPO_PUBLIC_ENABLE_GOGOPASS: "1" },
+    /EXPO_PUBLIC_ENABLE_GOGOPASS must equal "0"/,
+  ],
+  [
+    "the production API",
+    { EXPO_PUBLIC_API_URL: "https://api.gogocash.co" },
+    /EXPO_PUBLIC_API_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "a production API path",
+    { EXPO_PUBLIC_API_URL: "https://API.gogocash.co/v1" },
+    /EXPO_PUBLIC_API_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "a cleartext API URL",
+    { EXPO_PUBLIC_API_URL: "http://api-preview.gogocash.co" },
+    /EXPO_PUBLIC_API_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "a cleartext frontend URL",
+    { EXPO_PUBLIC_FRONTEND_URL: "http://app-staging.gogocash.co" },
+    /EXPO_PUBLIC_FRONTEND_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "a missing API URL",
+    { EXPO_PUBLIC_API_URL: "" },
+    /EXPO_PUBLIC_API_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "the production frontend",
+    { EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co" },
+    /EXPO_PUBLIC_FRONTEND_URL must be an HTTPS URL off the production host/,
+  ],
+  [
+    "the production app env",
+    { EXPO_PUBLIC_APP_ENV: "production" },
+    /EXPO_PUBLIC_APP_ENV must not be production/,
+  ],
+  [
+    "an iOS build",
+    { EAS_BUILD_PLATFORM: "ios" },
+    /dappstore-devnet builds android only/,
+  ],
+]) {
+  test(`dappstore-devnet rejects ${label}`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validDappStoreDevnetEnv(overrides),
+        }),
+      (error) => {
+        assert.match(error.message, expectedError);
+        assert.match(error.message, /No secret values were printed/);
+        return true;
+      },
+    );
+  });
+}
+
+// Every eas.json profile whose extends chain reaches `production` inherits the
+// production API and identity, so it is either validated or exempt for a
+// stated reason. A new production lane can no longer skip preflight silently.
+const PREFLIGHT_EXEMPT = {
+  "production-push-internal":
+    "Android internal-distribution dogfood APK; the iOS store lane is parked (knowledge/delivery/eas-profiles.md), and adding preflight would change an existing build",
+  "production-gototrack":
+    "internal detector APK that sets EXPO_PUBLIC_ENABLE_GOTOTRACK=1, which the production contract forbids; it has no submit entry",
+};
+
+test("every eas.json profile extending production is validated or exempt with a reason", () => {
+  const eas = JSON.parse(
+    fs.readFileSync(new URL("../apps/app/eas.json", import.meta.url), "utf8"),
+  );
+  const chainReachesProduction = (name) => {
+    const seen = new Set();
+    let current = name;
+    while (current && !seen.has(current)) {
+      if (current === "production") return true;
+      seen.add(current);
+      current = eas.build[current]?.extends;
+    }
+    return false;
+  };
+  const productionExtending = Object.keys(eas.build).filter(
+    chainReachesProduction,
+  );
+  assert.ok(productionExtending.includes("production-dappstore"));
+  for (const name of productionExtending) {
+    const validated = Object.hasOwn(PRODUCTION_BUILD_PROFILE_CONTRACTS, name);
+    const exempt = Object.hasOwn(PREFLIGHT_EXEMPT, name);
+    assert.ok(
+      validated !== exempt,
+      `${name} must be validated or exempt (exactly one)`,
+    );
+    if (exempt) assert.ok(PREFLIGHT_EXEMPT[name].length > 40);
+  }
+  for (const name of [
+    ...Object.keys(PRODUCTION_BUILD_PROFILE_CONTRACTS),
+    ...Object.keys(PREFLIGHT_EXEMPT),
+  ]) {
+    assert.ok(
+      productionExtending.includes(name),
+      `${name} is listed but no longer extends production`,
+    );
+  }
 });

@@ -14,8 +14,7 @@ const CPS = new Types.ObjectId();
 const KOL = new Types.ObjectId();
 const SG = new Types.ObjectId();
 const WORLD = new Types.ObjectId();
-const VN_ONLY = new Types.ObjectId();
-const OTHER_BRAND = new Types.ObjectId();
+const MY_ONLY = new Types.ObjectId();
 const SHOPEE = new Types.ObjectId();
 
 function offer(patch: Partial<GroupingOffer> & { _id: Types.ObjectId }) {
@@ -75,6 +74,7 @@ describe('planBrandGrouping (#2875)', () => {
     const plan = planBrandGrouping(input());
 
     expect(plan.blockers).toEqual([]);
+    expect(plan.join_brand).toBeNull();
     expect(plan.changes.link_offer_ids).toEqual([String(CPS), String(KOL)]);
     expect(plan.brand).toMatchObject({
       _id: null,
@@ -192,27 +192,259 @@ describe('planBrandGrouping (#2875)', () => {
     expect(plan.changes.link_offer_ids).toEqual([]);
   });
 
-  it('given a link already in another brand > then apply is blocked and names that brand', () => {
-    const other = offer({
-      _id: VN_ONLY,
-      offer_name: 'Shopee Mall',
-      brand_id: OTHER_BRAND,
+  describe('moving a link out of another brand (#2875 slice B)', () => {
+    const MALL = new Types.ObjectId();
+    const MALL_TH = new Types.ObjectId();
+    const MALL_TH_2 = new Types.ObjectId();
+    const MALL_TH_3 = new Types.ObjectId();
+    const MALL_MY = new Types.ObjectId();
+    const mallTh = offer({
+      _id: MALL_TH,
+      offer_name: 'Shopee Mall TH - CPS',
+      brand_id: MALL,
+      commission_store: 2,
     });
-    const plan = planBrandGrouping(
-      input({
-        offers: [cps, other],
-        currentBrands: new Map([
-          [
-            String(OTHER_BRAND),
-            { _id: OTHER_BRAND, brand_name: 'Shopee Mall' } as GroupingBrand,
-          ],
-        ]),
-      }),
-    );
+    const mallTh2 = offer({
+      _id: MALL_TH_2,
+      offer_name: 'Shopee Mall TH (KOL)',
+      brand_id: MALL,
+      commission_store: 1,
+    });
+    const mallTh3 = offer({
+      _id: MALL_TH_3,
+      offer_name: 'Shopee Mall TH (App)',
+      brand_id: MALL,
+      commission_store: 1.5,
+    });
+    const mallMy = offer({
+      _id: MALL_MY,
+      offer_name: 'Shopee Mall MY - CPS',
+      countries_iso: ['MY'],
+      brand_id: MALL,
+      commission_store: 3,
+    });
+    const mallBrand = {
+      _id: MALL,
+      brand_name: 'Shopee Mall',
+      main_links: [{ country: 'TH', offer_id: MALL_TH }],
+    } as GroupingBrand;
 
-    expect(plan.blockers).toContain(
-      'Shopee Mall already belongs to Shopee Mall. Take it out of that brand first.',
-    );
+    function moving(members: GroupingOffer[], patch = {}) {
+      return input({
+        offers: [cps, mallTh],
+        currentBrands: new Map([[String(MALL), mallBrand]]),
+        currentMembers: new Map([[String(MALL), members]]),
+        ...patch,
+      });
+    }
+
+    it('given a link already in another brand > then it moves, and the preview says Move from that brand', () => {
+      const plan = planBrandGrouping(moving([mallTh, mallTh2]));
+
+      expect(plan.blockers).toEqual([]);
+      expect(plan.changes.link_offer_ids).toEqual([
+        String(CPS),
+        String(MALL_TH),
+      ]);
+      expect(plan.changes.moves).toEqual([
+        { offer_id: String(MALL_TH), from_brand_id: String(MALL) },
+      ]);
+      const row = plan.links.find((l) => l.offer_id === String(MALL_TH))!;
+      expect(row.move_from).toEqual({
+        brand_id: String(MALL),
+        brand_name: 'Shopee Mall',
+      });
+      expect(row.before.brand_name).toBe('Shopee Mall');
+      expect(row.after.name).toBe('Shopee');
+      expect(
+        plan.links.find((l) => l.offer_id === String(CPS))!.move_from,
+      ).toBeNull();
+    });
+
+    it("given the moved link is its brand's main link and one live link stays > then the preview says which link becomes main there", () => {
+      const plan = planBrandGrouping(moving([mallTh, mallTh2]));
+
+      expect(plan.sources).toEqual([
+        {
+          brand_id: String(MALL),
+          name: 'Shopee Mall',
+          moving: [{ offer_id: String(MALL_TH), name: 'Shopee Mall TH - CPS' }],
+          links_left: 1,
+          becomes_empty: false,
+          markets: { before: ['TH'], after: ['TH'] },
+          main_links: [
+            {
+              country: 'TH',
+              before: {
+                offer_id: String(MALL_TH),
+                name: 'Shopee Mall TH - CPS',
+              },
+              after: {
+                offer_id: String(MALL_TH_2),
+                name: 'Shopee Mall TH (KOL)',
+              },
+              country_left: false,
+            },
+          ],
+          consequences: [
+            "Shopee Mall TH (KOL) becomes Shopee Mall's main link in TH.",
+          ],
+        },
+      ]);
+    });
+
+    it('given two live links stay and the picked main link leaves > then the preview says the brand loses its main link there', () => {
+      const plan = planBrandGrouping(moving([mallTh, mallTh2, mallTh3]));
+
+      expect(plan.sources[0].main_links).toEqual([
+        {
+          country: 'TH',
+          before: { offer_id: String(MALL_TH), name: 'Shopee Mall TH - CPS' },
+          after: null,
+          country_left: false,
+        },
+      ]);
+      expect(plan.sources[0].consequences).toEqual([
+        'Shopee Mall loses its main link in TH. Pick one on its brand page.',
+      ]);
+    });
+
+    it('given only a switched-off link stays in TH > then the preview says the brand has no live link there', () => {
+      const plan = planBrandGrouping(
+        moving([mallTh, { ...mallTh2, disabled: true } as GroupingOffer]),
+      );
+
+      expect(plan.sources[0].main_links).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          after: null,
+          country_left: false,
+        }),
+      ]);
+      expect(plan.sources[0].consequences).toEqual([
+        'Shopee Mall will have no live link in TH.',
+      ]);
+    });
+
+    it('given the brand also sells in MY and its only TH link moves > then the preview says it has no link in TH any more', () => {
+      const plan = planBrandGrouping(moving([mallTh, mallMy]));
+
+      expect(plan.sources[0].markets).toEqual({
+        before: ['TH', 'MY'],
+        after: ['MY'],
+      });
+      expect(plan.sources[0].main_links).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          after: null,
+          country_left: true,
+        }),
+      ]);
+      expect(plan.sources[0].consequences).toEqual([
+        'Shopee Mall will have no link in TH any more.',
+      ]);
+    });
+
+    it("given a link that is not its brand's main link moves > then nothing changes for that brand's main links", () => {
+      const plan = planBrandGrouping(
+        moving([mallTh, mallTh2], {
+          offers: [cps, mallTh2],
+        }),
+      );
+
+      expect(plan.sources[0].main_links).toEqual([]);
+      expect(plan.sources[0].consequences).toEqual([]);
+      expect(plan.sources[0].links_left).toBe(1);
+    });
+
+    it("given the moved link is its brand's only link > then the preview says the brand is left empty and kept", () => {
+      const plan = planBrandGrouping(moving([mallTh]));
+
+      expect(plan.blockers).toEqual([]);
+      expect(plan.sources[0]).toMatchObject({
+        links_left: 0,
+        becomes_empty: true,
+        markets: { before: ['TH'], after: [] },
+        consequences: [
+          'Shopee Mall will have no links left. The brand is kept, not deleted.',
+        ],
+      });
+    });
+
+    it('given the link points at a brand that no longer exists > then it moves, and the preview says so instead of what that brand loses', () => {
+      const plan = planBrandGrouping(
+        moving([mallTh, mallTh2], { currentBrands: new Map() }),
+      );
+
+      expect(plan.blockers).toEqual([]);
+      expect(
+        plan.links.find((l) => l.offer_id === String(MALL_TH))!.move_from,
+      ).toEqual({
+        brand_id: String(MALL),
+        brand_name: 'a brand that no longer exists',
+      });
+      expect(plan.sources).toEqual([
+        expect.objectContaining({
+          brand_id: String(MALL),
+          name: 'a brand that no longer exists',
+          main_links: [],
+          consequences: [
+            'That brand no longer exists, so nothing else changes.',
+          ],
+        }),
+      ]);
+    });
+
+    it('given the link is in a deleted (switched-off) brand > then it moves, and the preview says Undo will not put it back there', () => {
+      const plan = planBrandGrouping(
+        moving([mallTh, mallTh2], {
+          currentBrands: new Map([
+            [String(MALL), { ...mallBrand, disabled: true }],
+          ]),
+        }),
+      );
+
+      expect(plan.blockers).toEqual([]);
+      expect(plan.sources[0].consequences).toContain(
+        'Shopee Mall is deleted, so Undo will not put links back into it.',
+      );
+    });
+
+    it('given a brand route of its brand points at the link > then the move is blocked', () => {
+      const plan = planBrandGrouping(
+        moving([mallTh, mallTh2], {
+          routedLinkIds: new Set([String(MALL_TH)]),
+        }),
+      );
+
+      expect(plan.blockers).toEqual([
+        'Shopee Mall TH - CPS is a brand route of Shopee Mall. Remove that route on Shopee Mall first.',
+      ]);
+      expect(plan.changes).toEqual({
+        link_offer_ids: [],
+        moves: [],
+        brand_media: {},
+      });
+    });
+
+    it('given a link of another brand that does not work in the chosen country > then it is still blocked', () => {
+      const plan = planBrandGrouping(
+        moving([mallTh, mallMy], { offers: [cps, mallMy] }),
+      );
+
+      expect(plan.blockers).toContain(
+        'Shopee Mall MY - CPS does not work in TH.',
+      );
+      expect(plan.changes.moves).toEqual([]);
+    });
+
+    it('given the source brand changed after the preview > then the plan hash changes, so Apply asks for a fresh preview', () => {
+      const one = planBrandGrouping(moving([mallTh, mallTh2]));
+      const two = planBrandGrouping(moving([mallTh, mallTh2, mallTh3]));
+
+      expect(one.changes.link_offer_ids).toEqual(two.changes.link_offer_ids);
+      expect(one.plan_hash).not.toBe(two.plan_hash);
+    });
   });
 
   it('given a new brand name that is already used > then apply is blocked and points to that brand', () => {
@@ -230,6 +462,8 @@ describe('planBrandGrouping (#2875)', () => {
     expect(plan.blockers).toContain(
       'A brand called "Shopee" already exists. Join that brand instead of creating a second one.',
     );
+    // The admin can join it in one step, even when it has no links here yet.
+    expect(plan.join_brand).toEqual({ _id: String(SHOPEE), name: 'Shopee' });
   });
 
   it('given a new brand with one link > then apply is blocked', () => {
@@ -286,6 +520,39 @@ describe('planBrandGrouping (#2875)', () => {
         'Every chosen link is already in this brand.',
       ]);
       expect(plan.links[0].already_in_brand).toBe(true);
+    });
+
+    it('given a Thai-only brand and a Malaysian link > then the link joins from Malaysia and each country keeps its own main link', () => {
+      const my = offer({
+        _id: MY_ONLY,
+        offer_name: 'Shopee MY - CPS',
+        countries_iso: ['MY'],
+        commission_store: 2.5,
+      });
+      const plan = planBrandGrouping(
+        input({
+          country: 'MY',
+          offers: [my],
+          target: { kind: 'existing', brand, members: [member] },
+        }),
+      );
+
+      expect(plan.blockers).toEqual([]);
+      expect(plan.join_brand).toBeNull();
+      expect(plan.changes.link_offer_ids).toEqual([String(MY_ONLY)]);
+      expect(plan.markets).toEqual({ before: ['TH'], after: ['TH', 'MY'] });
+      expect(plan.main_links).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          offer_id: String(CPS),
+          customer_rate: 1.4,
+        }),
+        expect.objectContaining({
+          country: 'MY',
+          offer_id: String(MY_ONLY),
+          customer_rate: 2.5,
+        }),
+      ]);
     });
 
     it('given the brand is switched off > then apply is blocked', () => {

@@ -402,7 +402,10 @@ mongo_audit() {
 const mongoose = require('mongoose');
 const fail = (message, code = 2) => { console.error(message); process.exitCode = code; };
 (async () => {
-  await mongoose.connect(process.env.MONGO_URI, { autoIndex: false });
+  await mongoose.connect(process.env.MONGO_URI, {
+    autoIndex: false,
+    appName: 'gogocash-script-policy-category-integrity-qa',
+  });
   const db = mongoose.connection.db;
   const id = new mongoose.Types.ObjectId(process.env.CATEGORY_ID);
   const marker = process.env.QA_MARKER;
@@ -553,7 +556,10 @@ verify_involve_local_absent() {
 const mongoose = require('mongoose');
 (async () => {
   if (!mongoose.Types.ObjectId.isValid(process.env.INVOLVE_LOCAL_OFFER_ID)) process.exit(2);
-  await mongoose.connect(process.env.MONGO_URI, { autoIndex: false });
+  await mongoose.connect(process.env.MONGO_URI, {
+    autoIndex: false,
+    appName: 'gogocash-script-policy-category-integrity-qa',
+  });
   const offers = mongoose.connection.db.collection('offers');
   const exact = await offers.countDocuments({
     _id: new mongoose.Types.ObjectId(process.env.INVOLVE_LOCAL_OFFER_ID),

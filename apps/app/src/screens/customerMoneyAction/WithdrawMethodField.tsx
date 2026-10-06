@@ -37,6 +37,7 @@ export function WithdrawMethodField({
   onSelectManualCurrency,
   onSelectMethod,
   selectedMethodId,
+  solanaWalletListed = false,
   withdrawMethod,
   withdrawMethodValidationAttempted,
 }: {
@@ -52,6 +53,12 @@ export function WithdrawMethodField({
   onSelectManualCurrency: (currency: ManualWithdrawCurrency) => void;
   onSelectMethod: (method: string) => void;
   selectedMethodId: string;
+  /**
+   * #2997: "Solana wallet (USDC)" is listed only when the build ceiling, the
+   * MWA module and GET /withdraw/solana/config agree, or while a Solana
+   * withdrawal is in progress (useSolanaWithdrawOption `listed`).
+   */
+  solanaWalletListed?: boolean;
   withdrawMethod: string;
   withdrawMethodValidationAttempted: boolean;
 }) {
@@ -80,6 +87,9 @@ export function WithdrawMethodField({
                   label: tc("MiniPay (Crypto)"),
                 },
               ]
+            : []),
+          ...(solanaWalletListed
+            ? [{ value: "solana_usdc", label: tc("Solana wallet (USDC)") }]
             : []),
         ]}
         placeholder={tc(withdrawCopy.bankTransfer)}
@@ -122,7 +132,7 @@ export function WithdrawMethodField({
             {manualCurrency}
           </Text>
         </View>
-      ) : (
+      ) : solanaWalletListed && withdrawMethod === "solana_usdc" ? null : (
         /* Only show the required-field border after a rejected submit. A saved
             default method is hydrated above and should never look invalid on load. */
         <MoneyActionSelect

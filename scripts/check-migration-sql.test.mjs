@@ -187,6 +187,7 @@ test("selects SQL anywhere and code only under the migration workspaces", () => 
     "packages/db/src/encoder.ts",
     "packages/data-model/src/transform.ts",
     "apps/sync-bridge/src/apply.mjs",
+    "apps/migration-compare/src/point/history.ts",
     "scripts/migration/backfill.mjs",
   ]) {
     assert.equal(isMigrationSqlTarget(path), true, path);
@@ -199,6 +200,18 @@ test("selects SQL anywhere and code only under the migration workspaces", () => 
   ]) {
     assert.equal(isMigrationSqlTarget(path), false, path);
   }
+});
+
+test("scans the migration-loader workspace, which writes every row by COPY (#3022)", () => {
+  for (const path of [
+    "apps/migration-loader/bin/migration-loader.ts",
+    "apps/migration-loader/src/ports/psql.ts",
+    "apps/migration-loader/bench/load.ts",
+  ]) {
+    assert.equal(isMigrationSqlTarget(path), true, path);
+  }
+  assert.equal(isMigrationSqlTarget("apps/migration-loader/README.md"), false);
+  assert.equal(isMigrationSqlTarget("apps/migration-loader-x/src/a.ts"), false);
 });
 
 function repo() {

@@ -103,23 +103,33 @@ submit to `GoGoCash Alpha`.
 ## 4. Android App Links
 
 The app has `autoVerify` intent filters for `app.gogocash.co`,
-`app-staging.gogocash.co`, and `gogocash.co`. The committed
-`/.well-known/assetlinks.json` publishes the production Play App Signing
-SHA-256 for `co.gogocash.app` (#1966). That digest is the single SHA-256
-registered on Firebase project `gogocash-7518f` for the production Android
-app — the same certificate Google Sign-In already requires. Do **not** replace
-it with the upload-key fingerprint; Play re-signs the APK.
+`app-staging.gogocash.co`, and `gogocash.co`. `/.well-known/assetlinks.json`
+is chosen per environment at build time (#2994):
+`scripts/finalize-web-routes.mjs` copies one of two committed files from
+`apps/app/well-known/`, and fails the export unless `EXPO_PUBLIC_APP_ENV` and
+the `EXPO_PUBLIC_FRONTEND_URL` host name the same environment.
+
+- `assetlinks.production.json` (gogocash.co, www, app.gogocash.co) publishes
+  only the production Play App Signing SHA-256 for `co.gogocash.app` (#1966).
+  That digest is the single SHA-256 registered on Firebase project
+  `gogocash-7518f` for the production Android app — the same certificate
+  Google Sign-In already requires. Do **not** add the upload-key fingerprint
+  here; Play re-signs store APKs, and the upload key can sign from CI.
+- `assetlinks.staging.json` (preview.gogocash.co, app-staging.gogocash.co)
+  publishes the Play App Signing SHA-256 plus the Play upload key SHA-256, so
+  upload-signed internal APKs (dappstore-devnet) verify app-staging.
 
 After changing the file:
 
-1. Redeploy the web app so `gogocash.co`, `app.gogocash.co`, and
-   `app-staging.gogocash.co` all serve the new body.
+1. Redeploy both web artifacts: production (`gogocash.co`, `app.gogocash.co`)
+   and preview (`preview.gogocash.co`, `app-staging.gogocash.co`). Curl each
+   host and check it serves its own file.
 2. Verify with
    `https://developers.google.com/digital-asset-links/tools/generator`.
 3. Confirm on a Play-installed build that a `gogocash.co` link opens the app.
 4. Add a second statement (own package + own SHA-256) only if staging Play
-   builds of `co.gogocash.app.staging` should also verify. Add the upload-key
-   SHA only if sideloaded builds of `co.gogocash.app` should verify.
+   builds of `co.gogocash.app.staging` should also verify. The upload-key SHA
+   lives in `assetlinks.staging.json` only, never the production file.
 
 ## 5–6. Build & CI contract (handled in this PR)
 

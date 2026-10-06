@@ -24,6 +24,11 @@
  * its update filter that every other path does.
  */
 
+import {
+  REFERRAL_CHAIN_WALK_LIMIT,
+  inviterChainReaches,
+} from './referral-chain';
+
 /**
  * Thirty days from the account being created.
  *
@@ -37,11 +42,11 @@ export const REFERRAL_NAME_INVITER_WINDOW_DAYS = 30;
 const MS_DAY = 86_400_000;
 
 /**
- * How far up the named inviter's own chain the loop guard looks. The same
- * limit as the admin repair's guard (`referral-attribution-repair.ts`), so
- * both doors that write `referred_by` refuse the same loops.
+ * How far up the named inviter's own chain the loop guard looks: the shared
+ * walk's limit (`referral-chain.ts`), so every door that writes `referred_by`
+ * refuses the same loops.
  */
-export const REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT = 25;
+export const REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT = REFERRAL_CHAIN_WALK_LIMIT;
 
 /**
  * `referral_cycle`: the member named somebody they themselves invited,
@@ -122,46 +127,12 @@ export function decideNameInviter(
   return { ok: true };
 }
 
-const OBJECT_ID_HEX = /^[a-f0-9]{24}$/;
-
-function idOrEmpty(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const id = value.trim().toLowerCase();
-  return OBJECT_ID_HEX.test(id) ? id : '';
-}
-
 /**
- * Does `startId`'s inviter chain (`referred_by` → `referred_by` …) contain
- * `targetId`? Read-only and bounded: at most
- * `REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT` reads, and it stops early at the top
- * of the chain, at an id that is missing or not an ObjectId, or at a loop that
- * does not include the target. A reader failure is thrown, never read as "no
- * loop", so the caller refuses rather than credits on a guess.
- *
- * `readReferredBy` returns the member's stored `referred_by` (or nothing when
- * the member does not exist).
+ * The loop guard itself lives in `referral-chain.ts`, shared with every other
+ * door that writes `referred_by`. Re-exported so this module still reads as
+ * the whole of the friend's rule.
  */
-export async function inviterChainReaches(
-  readReferredBy: (userId: string) => Promise<unknown>,
-  startId: string,
-  targetId: string,
-  limit: number = REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT,
-): Promise<boolean> {
-  const target = idOrEmpty(targetId);
-  let cursor = idOrEmpty(startId);
-  if (!target || !cursor) return false;
-
-  const seen = new Set<string>([cursor]);
-  for (let hop = 0; hop < limit; hop += 1) {
-    const next = idOrEmpty(await readReferredBy(cursor));
-    if (!next) return false;
-    if (next === target) return true;
-    if (seen.has(next)) return false;
-    seen.add(next);
-    cursor = next;
-  }
-  return false;
-}
+export { inviterChainReaches };
 
 function dateOrNull(value: unknown): Date | null {
   if (value instanceof Date) {

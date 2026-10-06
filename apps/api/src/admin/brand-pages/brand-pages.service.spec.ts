@@ -773,6 +773,73 @@ describe('BrandPagesService', () => {
       expect(kol?.excluded_reason).toBe('not_live');
     });
 
+    it('given the KOL link switched back on but the partner does not allow cashback on it > then it shows so, is left out of the suggestion, and the main link stays', async () => {
+      useOffers((o) =>
+        String(o._id) === String(KOL)
+          ? { disabled: false, cashback_allowed: false }
+          : {},
+      );
+
+      const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+
+      expect(
+        page.programmes.find((p) => p.offer_id === String(KOL))?.state,
+      ).toBe('cashback_not_allowed');
+      expect(page.main_link?.offer_id).toBe(String(CPS));
+      expect(page.countries_without_main).toEqual([]);
+      expect(page.link_suggestions[0]).toMatchObject({
+        suggested_offer_id: String(CPS),
+        reason: 'only_eligible_link',
+      });
+      const kol = page.link_suggestions[0].candidates.find(
+        (c) => c.offer_id === String(KOL),
+      );
+      expect(kol?.excluded_reason).toBe('cashback_not_allowed');
+      const calls = offerModel.find.mock.calls;
+      const projection = String(calls[calls.length - 1]?.[1]).split(' ');
+      expect(projection).toContain('cashback_allowed');
+    });
+
+    it('given a stored TH pick on a link later marked cashback not allowed > then TH falls back to its only live link', async () => {
+      useOffers((o) =>
+        String(o._id) === String(KOL)
+          ? { disabled: false, cashback_allowed: false }
+          : {},
+      );
+      brandModel.findById.mockImplementation(() =>
+        lean({
+          ...BRANDS[0],
+          main_links: [{ country: 'TH', offer_id: KOL, set_by: 'hq' }],
+        }),
+      );
+
+      const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+
+      expect(page.main_link).toMatchObject({
+        offer_id: String(CPS),
+        picked_on: 'auto',
+      });
+      expect(page.customer_rate).toBe(0.29);
+    });
+
+    it('given the brands list > then a link the partner does not allow cashback on is never counted as live', async () => {
+      useOffers((o) =>
+        String(o._id) === String(KOL)
+          ? { disabled: false, cashback_allowed: false }
+          : {},
+      );
+
+      const result = await service.list({ country: 'TH' }, HQ_ACCESS);
+
+      const projection = String(offerModel.find.mock.calls[0]?.[1]).split(' ');
+      expect(projection).toContain('cashback_allowed');
+      const shopee = result.data.find((r) => r.name === 'Shopee');
+      expect(
+        shopee?.programmes.find((p) => p.offer_id === String(KOL))?.state,
+      ).toBe('cashback_not_allowed');
+      expect(shopee?.main_link?.offer_id).toBe(String(CPS));
+    });
+
     it('given the All tab > then there is one suggestion per country with more than one link', async () => {
       const page = await service.get(String(SHOPEE), 'ALL', HQ_ACCESS);
 
@@ -1115,6 +1182,28 @@ describe('BrandPagesService', () => {
         ),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(brandModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a link the partner does not allow cashback on, with its Live switch on > then it can never be the main link, and the reason says so', async () => {
+      useOffers((o) =>
+        String(o._id) === String(KOL)
+          ? { disabled: false, cashback_allowed: false }
+          : {},
+      );
+
+      const attempt = service.setMainLink(
+        String(SHOPEE),
+        'TH',
+        String(KOL),
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+      await expect(attempt).rejects.toThrow(/partner does not allow cashback/);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
     });
 
     it('given a programme from another brand > then it is not found', async () => {

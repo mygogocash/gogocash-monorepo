@@ -11,10 +11,11 @@
 // fail-closed paths that need no network.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { evaluateLanes, evaluatePush, githubApi } from "./check-commit-provenance.mjs";
+import { LANES, evaluateLanes, evaluatePush, githubApi } from "./check-commit-provenance.mjs";
 
 const script = fileURLToPath(new URL("./check-commit-provenance.mjs", import.meta.url));
 
@@ -282,6 +283,35 @@ test("check-commit-provenance > given an API failure > then evaluation throws in
   );
 });
 
+// #3192 asked whether DevSecOps could run on main pushes only, since promotion
+// evidence is read by exact SHA from the main run. It cannot: the lane branch
+// of evaluatePush above only ever runs when a preview or production push
+// triggers the workflow, so dropping a lane from the trigger silently turns
+// this tripwire off for that lane.
+test("devsecops push trigger covers every release lane: lane-mode provenance only runs on a lane push (#3192)", () => {
+  const workflow = readFileSync(
+    fileURLToPath(new URL("../.depot/workflows/devsecops.yml", import.meta.url)),
+    "utf8",
+  );
+  const trigger = workflow.match(/^ {2}push:\s*\n\s+branches:\s*\[([^\]]*)\]/m);
+  assert.ok(trigger, "devsecops.yml must declare a push trigger with an inline branches list");
+  const branches = trigger[1].split(",").map((branch) => branch.trim());
+
+  for (const lane of LANES) {
+    assert.ok(
+      branches.includes(lane),
+      `devsecops.yml push trigger must include "${lane}". The lane mode of ` +
+        "check-commit-provenance.mjs evaluatePush (tip verified and on main) runs only " +
+        "when a preview or production push triggers DevSecOps, and it is the only push-time " +
+        "check of a lane tip (#2785) that does not depend on which paths changed. Without it, " +
+        "images.yml's lane-equality guard fires only when image paths change, release-readiness " +
+        "and promote.yml fail closed only at the next promote, and the weekly scheduled audit " +
+        "(evaluateLanes) is the backstop. Promotion evidence already binds by SHA to the main " +
+        "run, but this tripwire does not. See #3192.",
+    );
+  }
+});
+
 test("check-commit-provenance > lane audit > given verified lane tips and no force pushes > then it is clean", async () => {
   const api = fakeApi({
     commits: { m: merge("m"), p: merge("p") },
@@ -351,6 +381,15 @@ test("check-commit-provenance > CLI > given a lane push with no token > then it 
 
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /refusing to report a pass/);
+});
+
+test("check-commit-provenance > CLI > given a fail-closed API error > then it emits a GitHub ::error annotation", () => {
+  const source = readFileSync(script, "utf8");
+  assert.match(
+    source,
+    /console\.log\(`::error title=Commit provenance::\$\{message\}`\)/,
+    "exit 2 must still be a GitHub annotation; Depot check-run output is often empty",
+  );
 });
 
 /*

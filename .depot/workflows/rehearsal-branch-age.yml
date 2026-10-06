@@ -1,0 +1,54 @@
+name: Rehearsal Branch Age
+
+# Rehearsal-branch age check (#3022; Amendment A1, the Branches
+# row; step 7 of rehearsal 3 in docs/migration/d3-runbook.md): fail on any
+# `rehearsal-*` branch of gogocash-prod older than 7 days. It replaces the
+# zero-loss plan's check for a missing expires_at, because PlanetScale's
+# native branch expiry is UNVERIFIED.
+#
+# The evaluator (scripts/migration/rehearsal-branch-age.mjs) reads a
+# value-free JSON list of { name, created_at } and a frozen --now. It does
+# not fetch. The check step runs --live, which exits 4: the PlanetScale
+# branch-list API is UNVERIFIED (G3 / spike S5) and no request is made.
+# Exit 4 here means live-source-unverified, not ops-run's G4 refusal.
+#
+# There is no schedule. The scheduled live run waits until the founder
+# records the branch-list source at G3. This workflow receives no secret
+# and makes no PlanetScale call.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearsal-branch-age
+  cancel-in-progress: false
+
+jobs:
+  age:
+    name: rehearsal-* branches at most 7 days old
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The pinned action caches by default when package.json names a
+          # packageManager, which the root package.json does.
+          package-manager-cache: false
+
+      # Hidden code FIRST (#2785): the scan reads files with node and git only.
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      # Zero npm dependencies: node runs the committed script directly. Exit 0
+      # PASS, 1 FAIL (a rehearsal-* branch over 7 days, or one whose
+      # created_at fails closed), 2 usage or an unreadable listing, 4 --live
+      # (the PlanetScale branch-list API is UNVERIFIED; no request is made).
+      - name: Check rehearsal branch ages
+        run: node scripts/migration/rehearsal-branch-age.mjs --live

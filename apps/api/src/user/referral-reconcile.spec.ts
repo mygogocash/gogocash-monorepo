@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { REFERRAL_CHAIN_WALK_LIMIT } from './referral-chain';
 import {
   INVITATION_SCAN_LIMIT,
   reconcileReferralAttribution,
@@ -21,12 +22,30 @@ const VISITS = [
   },
 ];
 
+/**
+ * The chain-walk read (#2608): `referred_by` per member, from `chain`. A
+ * member missing from it has no inviter, so by default every walk tops out.
+ */
+function nobodyAbove(chain: Record<string, string> = {}) {
+  return jest.fn((id: unknown) => ({
+    select: () => ({
+      lean: () => ({
+        exec: () =>
+          Promise.resolve(
+            chain[String(id)] ? { referred_by: chain[String(id)] } : null,
+          ),
+      }),
+    }),
+  }));
+}
+
 function deps(over: Record<string, unknown> = {}) {
   return {
     claimModel: { create: jest.fn().mockResolvedValue({}) },
     questOutboxModel: { updateOne: jest.fn().mockResolvedValue({}) },
     resolveCode: jest.fn().mockResolvedValue(INVITER.toHexString()),
     userModel: {
+      findById: nobodyAbove(),
       find: jest.fn().mockReturnValue({
         limit: () => ({
           lean: () => ({
@@ -144,6 +163,7 @@ describe('referral reconciliation', () => {
   it('given the friend gained an inviter mid-run > then nothing is overwritten', async () => {
     const d = deps({
       userModel: {
+        findById: nobodyAbove(),
         find: jest.fn().mockReturnValue({
           limit: () => ({
             lean: () => ({
@@ -245,6 +265,7 @@ describe('referral reconciliation > reaching everybody it could fix', () => {
         }),
       },
       userModel: {
+        findById: nobodyAbove(),
         find: jest.fn((filter: Record<string, unknown>) => {
           const scoped = (filter as { _id?: { $in?: unknown[] } })._id?.$in;
           const rows = scoped
@@ -380,6 +401,7 @@ describe('referral reconciliation > only invitations opened before the account e
   ) {
     return deps({
       userModel: {
+        findById: nobodyAbove(),
         find: jest.fn().mockReturnValue({
           limit: () => ({
             lean: () => ({ exec: () => Promise.resolve([friend]) }),
@@ -470,5 +492,126 @@ describe('referral reconciliation > only invitations opened before the account e
 
     expect(d.userModel.updateOne).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ creditable: 0, credited: 0, examined: 1 });
+  });
+});
+
+/*
+ * #2608 — the nightly matcher writes `referred_by` like every other door, so
+ * it walks the same chain. A friend whose recorded route names somebody they
+ * themselves invited (they shared a link back, or opened the other's while
+ * already a member of record) must not become that person's friend: the two
+ * would each be the other's inviter and both would earn.
+ */
+describe('referral reconciliation > never records a loop', () => {
+  const MIDDLE = '6a78a0fa0b79a708a0801555';
+
+  function loopDeps(chain: Record<string, string>) {
+    const d = deps();
+    (d.userModel as Record<string, unknown>).findById = nobodyAbove(chain);
+    return d;
+  }
+
+  it('given the route names somebody the friend invited > then nothing is credited', async () => {
+    const d = loopDeps({ [INVITER.toHexString()]: FRIEND.toHexString() });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(d.claimModel.create).not.toHaveBeenCalled();
+    expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({
+      credited: 0,
+      creditable: 0,
+      referralCycle: 1,
+    });
+  });
+
+  it('given the loop runs through somebody in between > then nothing is credited', async () => {
+    const d = loopDeps({
+      [INVITER.toHexString()]: MIDDLE,
+      [MIDDLE]: FRIEND.toHexString(),
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ credited: 0, referralCycle: 1 });
+  });
+
+  /* The report-only run must count the same refusal, or it overstates. */
+  it('given a dry run > then the loop is counted and not reported as creditable', async () => {
+    const d = loopDeps({ [INVITER.toHexString()]: FRIEND.toHexString() });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: false,
+      now: NOW,
+    });
+
+    expect(summary).toMatchObject({ creditable: 0, referralCycle: 1 });
+  });
+
+  it('given the inviter chain is longer than the walk limit > then it is refused (fail closed)', async () => {
+    const ids = Array.from(
+      { length: REFERRAL_CHAIN_WALK_LIMIT + 5 },
+      (_, i) => `6a78a0fa0b79a708a09${String(i).padStart(5, '0')}`,
+    );
+    const chain: Record<string, string> = {
+      [INVITER.toHexString()]: ids[0],
+    };
+    ids.forEach((id, i) => {
+      if (ids[i + 1]) chain[id] = ids[i + 1];
+    });
+    const d = loopDeps(chain);
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ credited: 0, referralCycle: 1 });
+  });
+
+  /*
+   * The opposite write landing between the walk and this one: the matcher's
+   * write re-walks, takes its own value back, and queues and records nothing.
+   */
+  it('given a loop appears beside the write > then it is taken back', async () => {
+    const chain: Record<string, string> = {};
+    const d = loopDeps(chain);
+    d.userModel.updateOne = jest.fn((filter: Record<string, unknown>) => {
+      if (filter.$or) chain[INVITER.toHexString()] = FRIEND.toHexString();
+      return Promise.resolve({ modifiedCount: 1 });
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).toHaveBeenLastCalledWith(
+      { _id: FRIEND, referred_by: INVITER.toHexString() },
+      { $unset: { referred_by: '' } },
+    );
+    expect(d.claimModel.create).not.toHaveBeenCalled();
+    expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ credited: 0, referralCycle: 1 });
+  });
+
+  it('given an ordinary chain above the inviter > then the friend is still credited', async () => {
+    const d = loopDeps({ [INVITER.toHexString()]: MIDDLE });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(summary).toMatchObject({ credited: 1, referralCycle: 0 });
   });
 });

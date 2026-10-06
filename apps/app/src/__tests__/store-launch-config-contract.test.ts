@@ -40,6 +40,9 @@ const PRODUCTION_LANE_PROFILES = new Set([
   "production-gogopass",
   "production-push-internal",
   "production-gototrack",
+  // #2995: the Solana dApp Store listing build. It extends production for the
+  // real API and is sideloaded/listed off Play, so it has no submit entry.
+  "production-dappstore",
 ]);
 
 /**
@@ -244,12 +247,14 @@ describe("store launch configuration contract", () => {
   const eas = JSON.parse(
     fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
   ) as EasConfig;
-  const assetlinks = JSON.parse(
-    fs.readFileSync(
-      path.join(mobileRoot, "public/.well-known/assetlinks.json"),
-      "utf8",
-    ),
-  ) as AssetLinksStatement[];
+  // Per-environment Digital Asset Links (#2994): finalize-web-routes publishes
+  // one of these as /.well-known/assetlinks.json.
+  const readAssetLinks = (file: string) =>
+    JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "well-known", file), "utf8"),
+    ) as AssetLinksStatement[];
+  const assetlinks = readAssetLinks("assetlinks.production.json");
+  const stagingAssetlinks = readAssetLinks("assetlinks.staging.json");
 
   it("rejects shaped release placeholders", () => {
     const fixture = structuredClone(eas);
@@ -604,6 +609,7 @@ describe("store launch configuration contract", () => {
     expect([...PRODUCTION_LANE_PROFILES].sort()).toEqual([
       "production",
       "production-closed",
+      "production-dappstore",
       "production-gogopass",
       "production-gototrack",
       "production-push-internal",
@@ -613,5 +619,6 @@ describe("store launch configuration contract", () => {
   it("committed store configuration contains no semantic launch violations", () => {
     expect(validateEasConfig(eas)).toEqual([]);
     expect(validateAssetLinks(assetlinks)).toEqual([]);
+    expect(validateAssetLinks(stagingAssetlinks)).toEqual([]);
   });
 });

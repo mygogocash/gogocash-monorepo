@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { mapExploreDealsToDirectoryStores } from "@mobile/account/exploreDealsResource";
 import {
   formatXtraCashback,
   mapExploreShopsToDirectoryStores,
@@ -28,7 +29,6 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
           shopType: "mall",
           shopImage: "https://cf/alpha",
           cashbackRate: 0.015,
-          trackingLink: "https://invl.me/alpha",
           offerId: "offer-abc",
           country: "Thailand",
         },
@@ -57,7 +57,6 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
           shopId: 7,
           shopName: "Resolved Brand",
           cashbackRate: 0.03,
-          trackingLink: "https://invl.me/resolved",
           offerId: "660f00000000000000000abc",
         },
       ],
@@ -74,7 +73,6 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
           shopId: 2,
           shopName: "Orphan Shop",
           cashbackRate: 0.02,
-          trackingLink: "https://invl.me/orphan-tracked",
           shopLink: "https://shopee.co.th/orphan",
           offerId: null,
         },
@@ -91,7 +89,6 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
             shopId: 3,
             shopName: "Orphan Shop",
             cashbackRate: 0.02,
-            trackingLink: "https://invl.me/orphan-tracked",
             offerId: null,
           },
         ],
@@ -145,5 +142,50 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
       ],
     });
     expect(stores).toEqual([]);
+  });
+});
+
+/**
+ * #3130 — a deal card used to fall back to the raw partner `trackingLink` when
+ * the campaign had no parent offer, so the app itself opened an untagged link.
+ * Only the internal shop route may be a deal's href.
+ */
+describe("mapExploreDealsToDirectoryStores (#3130)", () => {
+  it("given a deal with a parent offer > then links to the internal shop page", () => {
+    const stores = mapExploreDealsToDirectoryStores({
+      data: [
+        {
+          campaignBannerId: 11,
+          campaignName: "Mega sale",
+          voucherCode: "MEGA10",
+          offerId: "660f00000000000000000abc",
+        },
+      ],
+    });
+    expect(stores).toHaveLength(1);
+    expect(stores[0]).toMatchObject({
+      brand: "Mega sale",
+      cashback: "MEGA10",
+      href: "/shop/660f00000000000000000abc",
+      id: "deal-11",
+    });
+  });
+
+  it("given a deal with no parent offer > then it is skipped and never gets a raw partner link", () => {
+    const payload = {
+      data: [
+        {
+          campaignBannerId: 12,
+          campaignName: "Orphan voucher",
+          voucherCode: "ORPHAN5",
+          // An older API still sends the raw partner link on deal rows.
+          trackingLink: "https://invl.me/orphan-deal",
+          offerId: null,
+        },
+      ],
+    };
+    const stores = mapExploreDealsToDirectoryStores(payload);
+    expect(stores).toEqual([]);
+    expect(JSON.stringify(stores)).not.toContain("invl.me");
   });
 });

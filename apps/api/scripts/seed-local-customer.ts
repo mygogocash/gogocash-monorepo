@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import mongoose, { Model } from 'mongoose';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import { assertLocalMongoUri } from './seed-local-admin';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export const E2E_CUSTOMER_EMAIL = 'e2e.customer@gogocash.co';
 export const E2E_CUSTOMER_FIREBASE_ID = 'e2e-firebase-customer-001';
@@ -23,7 +24,10 @@ export async function seedLocalCustomer(
     throw new Error('JWT_SECRET is required');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-local-customer'),
+  );
   const UserModel = (mongoose.models[User.name] ||
     mongoose.model(User.name, UserSchema)) as Model<User>;
 

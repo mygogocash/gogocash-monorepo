@@ -1,17 +1,16 @@
 import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// #1090 REVERSAL. Founder 2026-07-13 (competitor reference screenshots) asked for
-// a floating back button on the mobile hero cover; founder review of the #1090
-// reference design on 2026-07-28 removed it — the reference stages no back
-// affordance on this screen at all. Web has browser back, native has the OS
-// gesture plus the bottom nav.
+// Owner, 2026-10-03: "please add back button in the top left to let user tap to
+// go back to previous page". This supersedes #1090 (founder review 2026-07-28),
+// which had removed the floating back circle from the cover and left the OS
+// gesture and the bottom nav as the only exits.
 //
-// This suite is kept, inverted, so the button cannot creep back in unnoticed: a
-// future change that re-adds it has to argue with this file rather than silently
-// pass a suite that no longer asserts anything.
+// This suite pins the legacy (non-v2) shop page, which still renders for every
+// market on the legacy shell. The v2 page is pinned in
+// shop-detail-v2.render.test.tsx.
 
 // Same seam mock as customer-shop-detail.render.test.tsx — device locale is
 // not under test and expo-localization touches the native `expo` global.
@@ -40,8 +39,23 @@ vi.mock("expo-router", () => ({
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
 
+const DEFAULT_WINDOW_WIDTH = window.innerWidth;
+
+function setViewportWidth(width: number) {
+  Object.defineProperty(document.documentElement, "clientWidth", {
+    configurable: true,
+    value: width,
+  });
+  act(() => window.dispatchEvent(new Event("resize")));
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: width,
+    writable: true,
+  });
+}
+
 // Fixtures mode: the merchant resource resolves "ready" synchronously, so the
-// mobile page (hero included) mounts without extra resource mocks.
+// page (hero included) mounts without extra resource mocks.
 function renderScreen() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -53,24 +67,52 @@ function renderScreen() {
   );
 }
 
-describe("CustomerShopDetailScreen back control (render) — #1090", () => {
-  it("stages NO back control on the mobile hero", () => {
-    renderScreen();
-    expect(screen.queryByLabelText("Back")).toBeNull();
-  });
+beforeEach(() => {
+  backMock.mockReset();
+  replaceMock.mockReset();
+  canGoBackMock.mockReset();
+  canGoBackMock.mockReturnValue(true);
+  setViewportWidth(390);
+});
 
-  it("still mounts the hero it used to overlay", () => {
+afterEach(() => {
+  setViewportWidth(DEFAULT_WINDOW_WIDTH);
+});
+
+describe("CustomerShopDetailScreen back control (render) — owner 2026-10-03, supersedes #1090", () => {
+  it("stages a Back button on the phone hero", () => {
     renderScreen();
-    // The cover art and the summary card are what the removed circle sat on; if
-    // the hero itself regressed, the absence above would be meaningless.
+    const back = screen.getByTestId("shop-detail-back");
+    expect(screen.getByRole("button", { name: "Back" })).toBe(back);
+    // It sits on the cover it used to be removed from, and the hero is intact.
     expect(screen.getByTestId("shop-detail-brand-name")).toBeTruthy();
   });
 
+  it("given history to pop > goes back to the previous page", () => {
+    renderScreen();
+    fireEvent.click(screen.getByTestId("shop-detail-back"));
+    expect(backMock).toHaveBeenCalledTimes(1);
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("given no history (deep link, refresh, cold start) > falls back to Home instead of doing nothing", () => {
+    canGoBackMock.mockReturnValue(false);
+    renderScreen();
+    fireEvent.click(screen.getByTestId("shop-detail-back"));
+    expect(backMock).not.toHaveBeenCalled();
+    expect(replaceMock).toHaveBeenCalledWith("/");
+  });
+
   it("never calls router.back or router.replace on mount", () => {
-    backMock.mockClear();
-    replaceMock.mockClear();
     renderScreen();
     expect(backMock).not.toHaveBeenCalled();
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps desktop unchanged: browser back and the desktop header are its exits", () => {
+    setViewportWidth(1280);
+    renderScreen();
+    expect(screen.getByTestId("shop-detail-brand-name")).toBeTruthy();
+    expect(screen.queryByTestId("shop-detail-back")).toBeNull();
   });
 });

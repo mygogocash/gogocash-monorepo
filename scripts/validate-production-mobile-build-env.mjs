@@ -7,11 +7,31 @@ import { fileURLToPath } from "node:url";
 
 import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
 
-const PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS = {
-  production: "0",
-  "production-closed": "0",
-  "production-gogopass": "1",
+// Production-extending profiles that preflight validates. `gogopass` is the
+// required EXPO_PUBLIC_ENABLE_GOGOPASS value. The optional keys add rules for
+// the Solana dApp Store listing build (#2995): `solana` is the required
+// EXPO_PUBLIC_ENABLE_SOLANA_WALLET value, `platforms` limits the build
+// platform, `runner` is the required EAS_BUILD_RUNNER (EAS sets
+// local-build-plugin for `eas build --local`, eas-build on its cloud), and
+// `extraRequired` names more variables that must be present (values are never
+// printed).
+export const PRODUCTION_BUILD_PROFILE_CONTRACTS = {
+  production: { gogopass: "0" },
+  "production-closed": { gogopass: "0" },
+  "production-gogopass": { gogopass: "1" },
+  "production-dappstore": {
+    gogopass: "0",
+    solana: "0",
+    platforms: ["android"],
+    runner: "local-build-plugin",
+    extraRequired: [
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1",
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+    ],
+  },
 };
+const DAPP_STORE_DEVNET_PROFILE = "dappstore-devnet";
+const PRODUCTION_HOSTS = new Set(["api.gogocash.co", "app.gogocash.co"]);
 const EXPECTED_VALUES = {
   EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
   EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
@@ -146,13 +166,23 @@ export function validateProductionMobileBuildEnv({
   readFile = (filePath) => fs.readFileSync(filePath, "utf8"),
 } = {}) {
   const profile = trimmed(env, "EAS_BUILD_PROFILE");
-  if (!Object.hasOwn(PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS, profile)) {
+  if (profile === DAPP_STORE_DEVNET_PROFILE) {
+    return validateDappStoreDevnetBuildEnv({ env });
+  }
+  if (!Object.hasOwn(PRODUCTION_BUILD_PROFILE_CONTRACTS, profile)) {
     return { checked: false, profile: profile || null };
   }
 
   const errors = [];
-  const expectedGoGoPassFlag = PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS[profile];
+  const contract = PRODUCTION_BUILD_PROFILE_CONTRACTS[profile];
+  const expectedGoGoPassFlag = contract.gogopass;
   const platform = trimmed(env, "EAS_BUILD_PLATFORM").toLowerCase();
+  if (contract.platforms && !contract.platforms.includes(platform)) {
+    errors.push(`${profile} builds ${contract.platforms.join(" or ")} only`);
+  }
+  if (contract.runner && trimmed(env, "EAS_BUILD_RUNNER") !== contract.runner) {
+    errors.push(`${profile} must be built with eas build --local`);
+  }
   const platformRequiredValues = Object.hasOwn(
     PLATFORM_REQUIRED_VALUES,
     platform,
@@ -172,6 +202,7 @@ export function validateProductionMobileBuildEnv({
   if (expectedGoGoPassFlag === "1" && revenueCatPublicKey) {
     requiredValues.push(revenueCatPublicKey.name);
   }
+  requiredValues.push(...(contract.extraRequired ?? []));
   for (const name of requiredValues) {
     const value = trimmed(env, name);
     if (!value) {
@@ -189,6 +220,14 @@ export function validateProductionMobileBuildEnv({
   if (trimmed(env, "EXPO_PUBLIC_ENABLE_GOGOPASS") !== expectedGoGoPassFlag) {
     errors.push(
       "EXPO_PUBLIC_ENABLE_GOGOPASS must equal the production release contract",
+    );
+  }
+  if (
+    contract.solana !== undefined &&
+    trimmed(env, "EXPO_PUBLIC_ENABLE_SOLANA_WALLET") !== contract.solana
+  ) {
+    errors.push(
+      "EXPO_PUBLIC_ENABLE_SOLANA_WALLET must equal the production release contract",
     );
   }
   const facebookAppId = trimmed(env, "EXPO_PUBLIC_FACEBOOK_APP_ID");
@@ -260,6 +299,41 @@ export function validateProductionMobileBuildEnv({
     !validSha1Fingerprint(androidAppSigningCertSha1)
   ) {
     errors.push("ANDROID_APP_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint");
+  }
+  if (profile === "production-dappstore") {
+    // The dApp Store APK is signed with its own key, so its fingerprints must be
+    // well-formed and the SHA-1 must not be the Play app-signing certificate.
+    const dappStoreSha1 = trimmed(env, "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1");
+    const dappStoreSha256 = trimmed(
+      env,
+      "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256",
+    );
+    if (
+      dappStoreSha1 &&
+      !SHAPED_PLACEHOLDER_PATTERN.test(dappStoreSha1) &&
+      !validSha1Fingerprint(dappStoreSha1)
+    ) {
+      errors.push(
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint",
+      );
+    } else if (
+      validSha1Fingerprint(dappStoreSha1) &&
+      normalizeSha1Fingerprint(dappStoreSha1) ===
+        normalizeSha1Fingerprint(androidAppSigningCertSha1)
+    ) {
+      errors.push(
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA1 must differ from the Play app-signing certificate",
+      );
+    }
+    if (
+      dappStoreSha256 &&
+      !SHAPED_PLACEHOLDER_PATTERN.test(dappStoreSha256) &&
+      !validSha256Fingerprint(dappStoreSha256.replaceAll(":", ""))
+    ) {
+      errors.push(
+        "ANDROID_DAPPSTORE_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint",
+      );
+    }
   }
 
   let googleServices;
@@ -481,6 +555,53 @@ export function validateProductionMobileBuildEnv({
     platform,
     profile,
   };
+}
+
+function isOffProductionHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !PRODUCTION_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The Solana devnet demo lane (#2995): an internal Android APK on api-preview
+ * with the Solana UI on against devnet. It needs no production secret, so it
+ * checks only the flags and that nothing points at production.
+ */
+export function validateDappStoreDevnetBuildEnv({ env = process.env } = {}) {
+  const profile = DAPP_STORE_DEVNET_PROFILE;
+  const errors = [];
+  const platform = trimmed(env, "EAS_BUILD_PLATFORM").toLowerCase();
+  if (platform !== "android") {
+    errors.push(`${profile} builds android only`);
+  }
+  for (const [name, expected] of [
+    ["EXPO_PUBLIC_ENABLE_SOLANA_WALLET", "1"],
+    ["EXPO_PUBLIC_SOLANA_CLUSTER", "devnet"],
+    ["EXPO_PUBLIC_ENABLE_GOGOPASS", "0"],
+  ]) {
+    if (trimmed(env, name) !== expected) {
+      errors.push(`${name} must equal "${expected}" on ${profile}`);
+    }
+  }
+  if (trimmed(env, "EXPO_PUBLIC_APP_ENV") === "production") {
+    errors.push(`EXPO_PUBLIC_APP_ENV must not be production on ${profile}`);
+  }
+  for (const name of ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_FRONTEND_URL"]) {
+    if (!isOffProductionHttpsUrl(trimmed(env, name))) {
+      errors.push(`${name} must be an HTTPS URL off the production host`);
+    }
+  }
+
+  if (errors.length > 0) fail(errors);
+
+  console.log(
+    `[production-mobile-preflight] ${profile}/${platform}: devnet lane flags and non-production hosts validated`,
+  );
+  return { checked: true, platform, profile };
 }
 
 function isDirectExecution() {

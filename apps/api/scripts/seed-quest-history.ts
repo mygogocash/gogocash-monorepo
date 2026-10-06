@@ -2,6 +2,7 @@ import 'dotenv/config';
 import mongoose, { Model, Schema, Types } from 'mongoose';
 
 import { assertLocalMongoUri } from './seed-local-admin';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /**
  * Local demo data for the /quest/history screen.
@@ -77,7 +78,10 @@ async function main(): Promise<void> {
   }
   assertLocalMongoUri(mongoUri, force);
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-quest-history'),
+  );
 
   const Users = looseModel('SeedUser', 'users');
   const Points = looseModel('SeedPoint', 'points');

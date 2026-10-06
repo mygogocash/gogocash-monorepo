@@ -40,7 +40,8 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
     "PATCH tracking_link and/or merchant_domains. Requires confirm: true.",
   set_offer_country:
     "Add or remove a launch market on an offer. Requires confirm: true.",
-  approve_offer: "Approve a pending offer. Requires confirm: true.",
+  approve_offer:
+    "Approve a pending offer. Requires confirm: true. When the offer's cashback_allowed is null or missing, pass cashback_allowed (true or false: does the partner allow cashback on this programme?), or the API answers 409. A stored answer cannot be changed here (409); it is changed on the brand page.",
   reject_offer: "Reject a pending offer with a reason. Requires confirm: true.",
   save_top_brands:
     "Replace the Top Brands rail (1-16 offer ids). Requires confirm: true.",
@@ -128,6 +129,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
     type: "object",
     properties: {
       id: { type: "string", minLength: 1, maxLength: INPUT_LIMITS.id },
+      cashback_allowed: { type: "boolean" },
       confirm: { type: "boolean", const: true },
     },
     required: ["id", "confirm"],

@@ -7,7 +7,6 @@ import {
 } from "@/lib/adminResponsive";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { usePermissions } from "@/hooks/usePermissions";
 
 const tabButtonClass = (selected: boolean) =>
   `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${ADMIN_SUBNAV_TAB_CLASS} ${
@@ -19,14 +18,15 @@ const tabButtonClass = (selected: boolean) =>
 export default function ConversionSubNav() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { apiRole } = usePermissions();
-  const canAddConversion = apiRole === "superadmin";
 
+  // /conversion/add has no tab any more (#3114: orders come only from partner
+  // records); an old link lands on an explanation, where no tab is current.
   const isAddPage = pathname === "/conversion/add";
   const isTransactionsPage = pathname === "/transactions";
   const isPayoutsPage = pathname === "/referral-payouts";
   const isHeldPage = pathname === "/conversion/held";
   const isRefreshPage = pathname === "/conversion/refresh";
+  const isUntaggedPage = pathname === "/conversion/untagged";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const onList =
@@ -34,10 +34,10 @@ export default function ConversionSubNav() {
     !isTransactionsPage &&
     !isPayoutsPage &&
     !isHeldPage &&
-    !isRefreshPage;
+    !isRefreshPage &&
+    !isUntaggedPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
-  const addActive = isAddPage;
   const transactionsActive = isTransactionsPage;
   const payoutsActive = isPayoutsPage;
 
@@ -92,19 +92,18 @@ export default function ConversionSubNav() {
       >
         Refresh from partner
       </Link>
-      {canAddConversion ? (
-        <Link
-          href="/conversion/add"
-          role="tab"
-          aria-selected={addActive}
-          className={tabButtonClass(addActive)}
-          ref={(node) => {
-            if (addActive) scrollAdminSubnavTabIntoView(node);
-          }}
-        >
-          Add conversion
-        </Link>
-      ) : null}
+      {/* #3130: orders with no member tag, per shop per week. Read only. */}
+      <Link
+        href="/conversion/untagged"
+        role="tab"
+        aria-selected={isUntaggedPage}
+        className={tabButtonClass(isUntaggedPage)}
+        ref={(node) => {
+          if (isUntaggedPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Untagged orders
+      </Link>
       <Link
         href="/transactions"
         role="tab"

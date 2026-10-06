@@ -2,8 +2,13 @@ import NoData from "@/components/common/NoData";
 import Input from "../../form/input/InputField";
 import Switch from "../../form/switch/Switch";
 import { defaultLookupFromBrandAndCountry } from "@/lib/createBrandLookupSlug";
+import { CashbackAllowedChoice } from "../CashbackAllowedChoice";
 import { FieldLabel } from "./formOfferUi";
 import type { OfferFormModel } from "./useOfferForm";
+
+/** #3112: why the Live switch cannot be turned on yet. */
+const SWITCH_ON_REASON =
+  "Answer “Partner allows cashback” before switching this on.";
 
 /** Brand Info edit controls: name, brand category, lookup slug and the Active / Top Brands / Platform brand switches. */
 export function BrandInfoEditFields({ model }: { model: OfferFormModel }) {
@@ -21,6 +26,13 @@ export function BrandInfoEditFields({ model }: { model: OfferFormModel }) {
     categoriesForTagSelect,
     legacyBrandCategoryLabel,
   } = model;
+  const cashbackAllowed = form.cashback_allowed ?? null;
+  // #3112: an Off programme cannot be switched on until "Partner allows
+  // cashback" is answered (the API refuses with 409). Judged against the
+  // saved state, so switching a live programme off and back on is never
+  // blocked, as on the server.
+  const switchOnLocked =
+    offer?.disabled === true && form.disabled && cashbackAllowed === null;
   return (
     <>
       {!inBrand && (
@@ -186,12 +198,24 @@ export function BrandInfoEditFields({ model }: { model: OfferFormModel }) {
           </button>
         </div>
       </div>
+      <div className="mt-[18px]">
+        <CashbackAllowedChoice
+          name={`offer-cashback-allowed-${form.id}`}
+          value={cashbackAllowed}
+          onChange={(next) =>
+            setForm((prev) => ({ ...prev, cashback_allowed: next }))
+          }
+          disabled={isLoading}
+        />
+      </div>
       <div className="mt-[18px] flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
         <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
           <Switch
             key={`brand-active-${brandEditKey}`}
             label=""
+            ariaLabel={inBrand ? "Live" : "Active offer"}
             checked={!form.disabled}
+            disabled={switchOnLocked}
             onChange={(checked) =>
               setForm((prev) => ({ ...prev, disabled: !checked }))
             }
@@ -205,6 +229,11 @@ export function BrandInfoEditFields({ model }: { model: OfferFormModel }) {
                 ? "On = shown to users. Off = inactive: never chosen as the main link."
                 : "Show this offer to users."}
             </p>
+            {switchOnLocked ? (
+              <p className="text-head-sm-desc mt-1 text-amber-700 dark:text-amber-600">
+                {SWITCH_ON_REASON}
+              </p>
+            ) : null}
           </div>
         </div>
         {!inBrand && (

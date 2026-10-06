@@ -199,14 +199,24 @@ export {
   normalizeOfferDisplayTags,
 } from "./offer-display-tags.ts";
 export type { OfferDisplayTags } from "./offer-display-tags.ts";
-export { MISSING_ORDER_STATUSES } from "./missing-order.ts";
+export {
+  MISSING_ORDER_ALREADY_CLAIMED_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  MISSING_ORDER_STATUSES,
+  MISSING_ORDER_TRACKED_STATUSES,
+  isMissingOrderTrackedStatus,
+} from "./missing-order.ts";
 export type {
   MissingOrderBrandOption,
   MissingOrderClaim,
   MissingOrderNote,
   MissingOrderPartnerTap,
   MissingOrderPartnerTracking,
+  MissingOrderRepeatClaimErrorCode,
   MissingOrderStatus,
+  MissingOrderTrackedConversion,
+  MissingOrderTrackedStatus,
 } from "./missing-order.ts";
 export {
   MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES,
@@ -784,6 +794,8 @@ export type {
   SupportThreadStatus,
   SupportTopic,
 } from "./support-chat.ts";
+export { SOLANA_WITHDRAW_ERROR_CODES } from "./solana-payout.ts";
+export type { SolanaWithdrawErrorCode } from "./solana-payout.ts";
 export * from "./engagement-appearance.ts";
 export {
   BANGKOK_TIMEZONE,

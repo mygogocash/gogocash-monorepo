@@ -397,22 +397,26 @@ describe("Shop detail parity", () => {
     expect(shopFile).not.toContain("relatedVisual");
   });
 
-  it("mobile hero > given the #1090 reference > then NO back control sits on the cover", () => {
-    // REVERSAL of the 2026-07-13 competitor-reference call. Founder review of the
-    // #1090 reference design (2026-07-28) removed the floating circle: the
-    // reference has no back affordance on this screen, web has browser back, and
-    // native has the OS gesture plus the bottom nav.
+  it("mobile hero > given the owner's 2026-10-03 call > then a back control sits on the cover", () => {
+    // Owner, 2026-10-03: "please add back button in the top left to let user tap
+    // to go back to previous page". Supersedes #1090 (founder review 2026-07-28),
+    // which had removed the floating circle and left the OS gesture and the
+    // bottom nav as the only exits.
     const shopFile = readCustomerShopDetailSources(mobileRoot);
 
-    // The control, its handler, its icon import and its style are all gone —
-    // not merely unrendered.
-    expect(shopFile).not.toContain("router.canGoBack()");
-    expect(shopFile).not.toContain("onBack");
-    expect(shopFile).not.toContain('accessibilityLabel={tc("Back")}');
-    expect(shopFile).not.toContain("ChevronLeft as ChevronLeftIcon");
-    expect(shopFile).not.toContain("heroBackButton");
+    // One handler in the controller: back when there is history, Home when there
+    // is none (a deep link or cold start), never a silent no-op.
+    expect(shopFile).toMatch(
+      /const handleBack = useCallback\(\(\) => \{\s*if \(router\.canGoBack\(\)\) \{\s*router\.back\(\);\s*\} else \{\s*router\.replace\("\/"\);\s*\}/,
+    );
+    expect(shopFile).toContain("onBack={handleBack}");
+    // The phone/tablet cover draws it; desktop keeps browser back and its header.
+    expect(shopFile).toContain('accessibilityLabel={tc("Back")}');
+    expect(shopFile).toContain("hitSlop={TAP_TARGET_HIT_SLOP}");
+    expect(shopFile).toContain("styles.heroBackButton");
+    expect(shopFile).toMatch(/!isDesktop \? \(\s*<MotionPressable/);
 
-    // The hero itself must survive the removal.
+    // The hero itself is unchanged around it.
     expect(shopFile).toContain("styles.heroBanner");
     expect(shopFile).toContain("ShopHeroSummaryCard");
   });

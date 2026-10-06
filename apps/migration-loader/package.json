@@ -1,0 +1,21 @@
+{
+  "name": "@gogocash/migration-loader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The D3 migration-loader (#3022): reads a mongodump archive, applies the disposition register, transforms with D2 toPg and bulk-loads Postgres with COPY in _id order, then builds the post-load constraints. Reports names, counts, SQLSTATEs and HMAC ids, never a value.",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:rs0": "node --test --test-concurrency=1 test/rs0/*.rs0.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "bench:timing": "node bench/d3-timing.ts"
+  },
+  "dependencies": {
+    "pg": "8.22.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@types/pg": "8.15.6",
+    "typescript": "^7.0.2"
+  }
+}

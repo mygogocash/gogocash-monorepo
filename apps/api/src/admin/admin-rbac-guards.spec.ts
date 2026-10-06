@@ -1,8 +1,14 @@
 import 'reflect-metadata';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { AdminController } from './admin.controller';
 import { ROLES_KEY } from './roles.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
+import { RolesGuard } from './roles.guard';
+import { WalletsController } from './wallets/wallets.controller';
+import { WithdrawController } from 'src/withdraw/withdraw.controller';
+import { PointController } from 'src/point/point.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -52,5 +58,389 @@ describe('AdminController RBAC wiring', () => {
         expect(isPublic(method)).toBe(true);
       });
     }
+  });
+});
+
+/**
+ * #3113 slice C — founder decision Q1 (2026-10-03): only the Accountant role
+ * (`withdraw:approve`) approves withdrawals and money grants. Owner/superadmin
+ * and the Admin tier lose that right once WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is
+ * the literal '1'; unset or any other value keeps today's rank-based gates.
+ *
+ * Runs the REAL RolesGuard against the REAL route metadata, so dropping the
+ * decorator from a route — or the guard reverting to rank-before-permission —
+ * fails here.
+ */
+describe('#3113 accountant-only money approval', () => {
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  type Routed = { prototype: object };
+  const MONEY_ROUTES: Array<[string, Routed, string]> = [
+    ['PATCH /withdraw/:id/approve', WithdrawController, 'approveWithdraw'],
+    ['PATCH /withdraw/:id/mark-paid', WithdrawController, 'markPaid'],
+    [
+      'PATCH /withdraw/admin/add-reward-conversion',
+      WithdrawController,
+      'adminAddRewardConversion',
+    ],
+    [
+      'POST /withdraw/create-conversion-reward',
+      WithdrawController,
+      'createConversionReward',
+    ],
+    [
+      'POST /withdraw/distribute-quest-rank',
+      WithdrawController,
+      'distributeQuestRank',
+    ],
+    ['POST /point/admin-create-point', PointController, 'adminCreatePoint'],
+    ['POST /admin/wallets/:userId/adjust', WalletsController, 'adjust'],
+  ];
+
+  /** Routes where only some bodies move money; the handler makes the call. */
+  const BODY_DEPENDENT_ROUTES: Array<[string, Routed, string]> = [
+    [
+      'PATCH /admin/update-request-withdraw',
+      AdminController,
+      'updateRequestWithdraw',
+    ],
+    [
+      'POST /admin/wallets/cashback-request/:conversionId',
+      WalletsController,
+      'resolveCashbackRequest',
+    ],
+  ];
+
+  function contextFor(
+    controller: Routed,
+    method: string,
+    user: Record<string, unknown>,
+  ): { ctx: ExecutionContext; request: Record<string, unknown> } {
+    const request: Record<string, unknown> = { user };
+    const handler = (controller.prototype as Record<string, unknown>)[
+      method
+    ] as () => unknown;
+    const ctx = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => handler,
+      getClass: () => controller,
+    } as unknown as ExecutionContext;
+    return { ctx, request };
+  }
+
+  const guard = new RolesGuard(new Reflector());
+  const superadmin = { sub: 'owner-1', role: 'superadmin' };
+  const superAdminUiVocab = { sub: 'owner-2', role: 'super_admin' };
+  const adminTier = { sub: 'admin-1', role: 'approver' };
+  const accountant = { sub: 'acct-1', role: 'accountant' };
+
+  const run = (controller: Routed, method: string, user: object) => {
+    const { ctx } = contextFor(controller, method, { ...user });
+    return guard.canActivate(ctx);
+  };
+
+  describe("flag on (literal '1')", () => {
+    beforeEach(() => {
+      process.env[FLAG] = '1';
+    });
+
+    it.each(MONEY_ROUTES)(
+      '%s: superadmin without withdraw:approve gets 403',
+      (_label, controller, method) => {
+        for (const user of [superadmin, superAdminUiVocab]) {
+          expect(() => run(controller, method, user)).toThrow(
+            ForbiddenException,
+          );
+        }
+      },
+    );
+
+    it.each(MONEY_ROUTES)(
+      '%s: the Admin tier without withdraw:approve gets 403',
+      (_label, controller, method) => {
+        expect(() => run(controller, method, adminTier)).toThrow(
+          ForbiddenException,
+        );
+      },
+    );
+
+    it.each(MONEY_ROUTES)(
+      '%s: the Accountant passes',
+      (_label, controller, method) => {
+        expect(run(controller, method, accountant)).toBe(true);
+      },
+    );
+
+    it('names the Accountant role in the 403 without echoing the caller role', () => {
+      try {
+        run(WithdrawController, 'approveWithdraw', superadmin);
+        throw new Error('expected ForbiddenException');
+      } catch (error) {
+        expect(error).toBeInstanceOf(ForbiddenException);
+        const message = (error as ForbiddenException).message;
+        expect(message).toMatch(/Accountant role/);
+        expect(message).not.toMatch(/superadmin/i);
+      }
+    });
+  });
+
+  describe('flag off: today’s behaviour exactly', () => {
+    it.each([
+      ['unset', undefined],
+      ['empty', ''],
+      ['"0"', '0'],
+      ['"true"', 'true'],
+      ['" 1" (padded)', ' 1'],
+      ['"1 " (padded)', '1 '],
+    ])('%s keeps superadmin approval on every money route', (_l, value) => {
+      if (value === undefined) delete process.env[FLAG];
+      else process.env[FLAG] = value;
+      for (const [, controller, method] of MONEY_ROUTES) {
+        expect(run(controller, method, superadmin)).toBe(true);
+      }
+    });
+
+    it.each(MONEY_ROUTES)(
+      '%s: the Accountant can already act before the flip',
+      (_label, controller, method) => {
+        delete process.env[FLAG];
+        expect(run(controller, method, accountant)).toBe(true);
+      },
+    );
+
+    it('keeps the Admin tier on approve/mark-paid and off the superadmin grants', () => {
+      delete process.env[FLAG];
+      expect(run(WithdrawController, 'approveWithdraw', adminTier)).toBe(true);
+      expect(run(WithdrawController, 'markPaid', adminTier)).toBe(true);
+      expect(() => run(WalletsController, 'adjust', adminTier)).toThrow(
+        ForbiddenException,
+      );
+      expect(() =>
+        run(WithdrawController, 'createConversionReward', adminTier),
+      ).toThrow(ForbiddenException);
+    });
+  });
+
+  describe('body-dependent money routes', () => {
+    it.each(BODY_DEPENDENT_ROUTES)(
+      '%s: the guard still admits superadmin with the flag on (the handler decides)',
+      (_label, controller, method) => {
+        process.env[FLAG] = '1';
+        expect(run(controller, method, superadmin)).toBe(true);
+        expect(run(controller, method, accountant)).toBe(true);
+      },
+    );
+
+    const updateRequestWithdraw = (
+      AdminController.prototype as unknown as Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      >
+    ).updateRequestWithdraw;
+
+    async function callUpdateRequestWithdraw(
+      user: object,
+      status: string,
+    ): Promise<{ result: Promise<unknown>; service: jest.Mock }> {
+      const { ctx, request } = contextFor(
+        AdminController,
+        'updateRequestWithdraw',
+        { ...user },
+      );
+      await guard.canActivate(ctx);
+      const service = jest.fn().mockResolvedValue({ ok: true });
+      const self = { adminService: { updateRequestWithdraw: service } };
+      const result = updateRequestWithdraw.call(
+        self,
+        undefined,
+        { id: '507f1f77bcf86cd799439011', status },
+        request,
+      );
+      return { result, service };
+    }
+
+    // `returned` (#3113) releases money that was already paid out back to the
+    // member's Available balance, so it is a money approval like approved/paid.
+    const MONEY_STATUSES = ['approved', 'paid', 'returned', ' Returned '];
+
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: superadmin gets 403 with the flag on and nothing is written',
+      async (status) => {
+        process.env[FLAG] = '1';
+        const { result, service } = await callUpdateRequestWithdraw(
+          superadmin,
+          status,
+        );
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+        expect(service).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: the Admin tier gets 403 with the flag on and nothing is written',
+      async (status) => {
+        process.env[FLAG] = '1';
+        const { result, service } = await callUpdateRequestWithdraw(
+          adminTier,
+          status,
+        );
+        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+        expect(service).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: superadmin is allowed with the flag off',
+      async (status) => {
+        delete process.env[FLAG];
+        const { result, service } = await callUpdateRequestWithdraw(
+          superadmin,
+          status,
+        );
+        await expect(result).resolves.toEqual({ ok: true });
+        expect(service).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(MONEY_STATUSES)(
+      'PATCH /admin/update-request-withdraw → %p: the Admin tier keeps today’s access with the flag off',
+      async (status) => {
+        delete process.env[FLAG];
+        const { result, service } = await callUpdateRequestWithdraw(
+          adminTier,
+          status,
+        );
+        await expect(result).resolves.toEqual({ ok: true });
+        expect(service).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([...MONEY_STATUSES, 'rejected'])(
+      'PATCH /admin/update-request-withdraw → %p: the Accountant is allowed with the flag on',
+      async (status) => {
+        process.env[FLAG] = '1';
+        const { result, service } = await callUpdateRequestWithdraw(
+          accountant,
+          status,
+        );
+        await expect(result).resolves.toEqual({ ok: true });
+        expect(service).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(['rejected', 'awaiting_payout_details', 'pending'])(
+      'PATCH /admin/update-request-withdraw → %s: non-approval work stays with the Admin tier when the flag is on',
+      async (status) => {
+        process.env[FLAG] = '1';
+        const { result, service } = await callUpdateRequestWithdraw(
+          adminTier,
+          status,
+        );
+        await expect(result).resolves.toEqual({ ok: true });
+        expect(service).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('fails closed when the handler runs without the guard having vouched for the caller', async () => {
+      process.env[FLAG] = '1';
+      const service = jest.fn();
+      await expect(
+        updateRequestWithdraw.call(
+          { adminService: { updateRequestWithdraw: service } },
+          undefined,
+          { id: '507f1f77bcf86cd799439011', status: 'approved' },
+          { user: { ...accountant } },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(service).not.toHaveBeenCalled();
+    });
+
+    const resolveCashbackRequest = (
+      WalletsController.prototype as unknown as Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      >
+    ).resolveCashbackRequest;
+
+    async function callResolveCashback(user: object, action: string) {
+      const { ctx, request } = contextFor(
+        WalletsController,
+        'resolveCashbackRequest',
+        { ...user },
+      );
+      await guard.canActivate(ctx);
+      const service = jest.fn().mockResolvedValue({ ok: true });
+      const self = {
+        walletsService: { resolveCashbackRequest: service },
+        resolveAccess: () => Promise.resolve(undefined),
+      };
+      const result = resolveCashbackRequest.call(
+        self,
+        '507f1f77bcf86cd799439011',
+        { action },
+        request,
+      );
+      return { result, service };
+    }
+
+    it('POST cashback-request approve: superadmin gets 403 with the flag on', async () => {
+      process.env[FLAG] = '1';
+      const { result, service } = await callResolveCashback(
+        superadmin,
+        'approve',
+      );
+      await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+      expect(service).not.toHaveBeenCalled();
+    });
+
+    it('POST cashback-request reject stays with superadmin when the flag is on', async () => {
+      process.env[FLAG] = '1';
+      const { result, service } = await callResolveCashback(
+        superadmin,
+        'reject',
+      );
+      await expect(result).resolves.toEqual({ ok: true });
+      expect(service).toHaveBeenCalledTimes(1);
+    });
+
+    it('POST cashback-request approve: the Accountant is allowed with the flag on, superadmin with it off', async () => {
+      process.env[FLAG] = '1';
+      const acct = await callResolveCashback(accountant, 'approve');
+      await expect(acct.result).resolves.toEqual({ ok: true });
+      delete process.env[FLAG];
+      const owner = await callResolveCashback(superadmin, 'approve');
+      await expect(owner.result).resolves.toEqual({ ok: true });
+    });
+  });
+
+  describe('least privilege for the Accountant outside money approval', () => {
+    it.each([undefined, '1'])(
+      'flag %s: cannot reach the contact-rewrite flow that shares withdraw:approve',
+      (value) => {
+        if (value === undefined) delete process.env[FLAG];
+        else process.env[FLAG] = value;
+        expect(() =>
+          run(WithdrawController, 'updateWithdrawUser', accountant),
+        ).toThrow(ForbiddenException);
+        expect(() =>
+          run(WithdrawController, 'createRewardList', accountant),
+        ).toThrow(ForbiddenException);
+      },
+    );
+
+    it('cannot assign admin roles', () => {
+      expect(() => run(AdminController, 'update', accountant)).toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('reads like a viewer', () => {
+      expect(run(WalletsController, 'findOne', accountant)).toBe(true);
+    });
   });
 });

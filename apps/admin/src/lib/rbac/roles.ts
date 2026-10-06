@@ -3,7 +3,18 @@
  * imported from client components, server route handlers, and middleware alike.
  */
 
-export const ROLES = ["super_admin", "admin", "editor", "viewer"] as const;
+/**
+ * `accountant` (#3113, founder decision 2026-10-03) is the only built-in that
+ * holds `withdraw:approve`. It is the same id in both vocabularies and reads
+ * like a viewer everywhere else.
+ */
+export const ROLES = [
+  "super_admin",
+  "admin",
+  "accountant",
+  "editor",
+  "viewer",
+] as const;
 export type Role = (typeof ROLES)[number];
 
 /** Least-privilege fallback when a session/token has no role yet. */
@@ -12,6 +23,7 @@ export const DEFAULT_ROLE: Role = "viewer";
 export const ROLE_LABELS: Record<Role, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
+  accountant: "Accountant",
   editor: "Editor",
   viewer: "Viewer",
 };
@@ -21,6 +33,8 @@ const ROLE_BADGE_CLASSES: Record<Role, string> = {
   super_admin:
     "bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200",
   admin: "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200",
+  accountant:
+    "bg-amber-100 text-amber-950 dark:bg-amber-900/40 dark:text-amber-600",
   editor:
     "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
   viewer: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
@@ -98,6 +112,9 @@ const BUILT_IN_ROLE_TO_API: Record<string, ApiRoleFloor> = {
   editor: "support",
   admin: "approver",
   super_admin: "superadmin",
+  // Ranks as viewer on every API `@Roles` floor; it approves money through the
+  // API's `@MoneyApproval()` routes, which check `withdraw:approve` instead.
+  accountant: "viewer",
 };
 
 /**

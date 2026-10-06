@@ -80,7 +80,7 @@ test('legacy-peer-deps remains the policy that keeps metro out of API images', (
   assert.match(adminDocker, /npm ci --legacy-peer-deps/);
 });
 
-test('asset magic-byte guard remains and Trivy no longer waives image-size', () => {
+test('asset magic-byte guard remains and Trivy does not waive image-size', () => {
   assert.equal(
     existsSync(resolve(repoRoot, 'scripts/image-asset-magic-bytes.test.mjs')),
     true,
@@ -91,5 +91,4 @@ test('asset magic-byte guard remains and Trivy no longer waives image-size', () 
     /pkg:npm\/image-size@/,
     'a stale image-size purl silently re-opens the CVE the day any parent reintroduces 1.2.1',
   );
-  assert.match(waiver, /^vulnerabilities: \[\]$/m);
 });

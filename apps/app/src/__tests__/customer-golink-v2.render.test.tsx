@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -81,7 +81,92 @@ vi.mock("expo-router", async () => {
   return { ...actual, router: routerMock, useRouter: () => routerMock };
 });
 
+/*
+ * #3041 — a live, signed-in member whose Shop Now the API refuses for a
+ * maintenance window. Inert while `offer` is null, which is every test outside
+ * that describe: they keep the real fixtures-mode resolution and the real,
+ * signed-out session, and fixtures mode never reaches `openGoLinkTracked`.
+ */
+const liveMember = vi.hoisted(() => ({
+  offer: null as GoLinkOfferLike | null,
+  openGoLinkTracked: vi.fn(),
+  /*
+   * #2587 — a live (backend-mode) GUEST. Inert while false. The resolution
+   * hook is faked so the test can see whether the screen ever opened it: an
+   * opened resolution is what calls POST /golink/preview.
+   */
+  guest: false,
+  resolutionOpened: false,
+  // The guest's session read has settled (native reads it asynchronously).
+  authReady: true,
+}));
+
+vi.mock("@mobile/features/useGoLinkResolution", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/features/useGoLinkResolution")>();
+  return {
+    ...actual,
+    openGoLinkTracked: liveMember.openGoLinkTracked,
+    useGoLinkResolution: (open: boolean, href: string) => {
+      if (liveMember.guest) {
+        if (open && href) liveMember.resolutionOpened = true;
+        return {
+          live: true,
+          match: { offer: null, status: "loading" as const },
+          productPreview: {
+            description: null,
+            imageUrl: null,
+            price: null,
+            resolvedUrl: null,
+            title: null,
+          },
+        };
+      }
+      return liveMember.offer
+        ? {
+            live: true,
+            match: { offer: liveMember.offer, status: "matched" as const },
+            productPreview: {
+              description: null,
+              imageUrl: null,
+              price: null,
+              resolvedUrl: null,
+              title: null,
+            },
+          }
+        : actual.useGoLinkResolution(open, href);
+    },
+  };
+});
+
+vi.mock("@mobile/auth/useAuthGuardSession", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/auth/useAuthGuardSession")>();
+  return {
+    ...actual,
+    useAuthGuardSession: () =>
+      liveMember.guest
+        ? { isAuthed: false, ready: liveMember.authReady }
+        : liveMember.offer
+          ? { isAuthed: true, ready: true }
+          : actual.useAuthGuardSession(),
+  };
+});
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/auth/useMobileSessionSnapshot")>();
+  return {
+    ...actual,
+    useMobileSessionSnapshot: () =>
+      liveMember.offer
+        ? { _id: "660f0000abc", access_token: "backend-token-a" }
+        : actual.useMobileSessionSnapshot(),
+  };
+});
+
 import { ToastProvider } from "@mobile/components/Toast";
+import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
@@ -249,5 +334,156 @@ describe("CustomerGoLinkScreen v2 > result, guide and exit through the shared ov
 
     await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith("/"));
     expect(routerMock.replace).toHaveBeenCalledTimes(1);
+  });
+});
+
+/*
+ * #2587 — founder decision 2026-10-03: paste-to-resolve requires sign-in. A
+ * live guest's valid paste goes to sign-in, returning to GoGoLink, and the
+ * resolution (which calls POST /golink/preview) never opens. Local checks
+ * that need no API still answer the guest in place. Members are covered by
+ * the #3041 describe below: their paste still opens the result.
+ */
+describe("CustomerGoLinkScreen > a guest paste asks for sign-in first (#2587)", () => {
+  const SIGN_IN_ROUTE = "/login?callbackUrl=%2Fgolink";
+  const SIGN_IN_PROMPT = "Sign in to check this link for cashback.";
+
+  beforeEach(() => {
+    liveMember.guest = true;
+    liveMember.resolutionOpened = false;
+    liveMember.authReady = true;
+  });
+
+  afterEach(() => {
+    cleanup();
+    liveMember.guest = false;
+    liveMember.authReady = true;
+  });
+
+  async function expectSignInInsteadOfResolution() {
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith(SIGN_IN_ROUTE));
+    expect(routerMock.push).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SIGN_IN_PROMPT)).toBeTruthy();
+    expect(screen.queryByTestId("golink-v2-result")).toBeNull();
+    expect(screen.queryAllByLabelText("GoGoLink link preview")).toHaveLength(0);
+    expect(liveMember.resolutionOpened).toBe(false);
+    // The funnel counts a valid paste stopped at the gate as its own status.
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "sign_in_required" });
+  }
+
+  it("given the v2 sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await expectSignInInsteadOfResolution();
+  });
+
+  it("given the legacy sheet > when a guest pastes a valid link > then they are sent to sign-in and nothing resolves", async () => {
+    clipboardState.text = SHOPEE_LINK;
+    renderScreen(null);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Paste and Go" })[0]);
+
+    await expectSignInInsteadOfResolution();
+  });
+
+  /*
+   * On native `isAuthed` is false until the async session read settles. A
+   * member who pastes in that moment must not be sent to sign-in, so only a
+   * settled read redirects; before it, the paste resolves as it does today.
+   */
+  it("given the session read has not settled > when a valid link is pasted > then it resolves instead of redirecting", async () => {
+    liveMember.authReady = false;
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await waitFor(() => expect(liveMember.resolutionOpened).toBe(true));
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(screen.queryByText(SIGN_IN_PROMPT)).toBeNull();
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalledWith({ status: "sign_in_required" });
+  });
+
+  it("given a guest > when the clipboard holds a brand name > then the local error answers in place", async () => {
+    renderScreen("v2");
+    await pasteAndGo("agoda");
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.brandNameError)).toBeTruthy());
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(liveMember.resolutionOpened).toBe(false);
+  });
+});
+
+/*
+ * #3041 — the API refuses the mint, the manual click and the Xtra click with
+ * a 504 MAINTENANCE during a window, and `openGoLinkTracked` answers
+ * `{ attributed: false, reason: "maintenance" }`. Both presentations share the
+ * screen's Shop Now handler, so both must show the maintenance sentence and
+ * neither the generic "Please try again" toast nor silence. The click-out is
+ * mocked at `openGoLinkTracked`, so no mint is ever sent.
+ */
+describe("CustomerGoLinkScreen > a maintenance refusal at Shop Now (#3041)", () => {
+  const MAINTENANCE_SENTENCE =
+    "GoGoCash is having a short maintenance break. Please try again in a few minutes.";
+  const MATCHED_OFFER: GoLinkOfferLike = {
+    _id: "offer-shopee",
+    commission_store: 5,
+    merchant_id: 103877,
+    offer_id: 5031,
+    offer_name: "Shopee",
+  };
+
+  beforeEach(() => {
+    liveMember.offer = MATCHED_OFFER;
+    liveMember.openGoLinkTracked.mockReset();
+    liveMember.openGoLinkTracked.mockResolvedValue({
+      attributed: false,
+      reason: "maintenance",
+    });
+  });
+
+  afterEach(() => {
+    // Unmount before the mocks go inert: a re-render after this point would
+    // switch the mocked hooks to the real ones mid-life.
+    cleanup();
+    liveMember.offer = null;
+  });
+
+  async function expectMaintenanceToast() {
+    await waitFor(() => expect(screen.getByText(MAINTENANCE_SENTENCE)).toBeTruthy());
+    expect(liveMember.openGoLinkTracked).toHaveBeenCalledTimes(1);
+    expect(liveMember.openGoLinkTracked).toHaveBeenCalledWith(
+      MATCHED_OFFER,
+      SHOPEE_LINK,
+      expect.objectContaining({
+        requestIdentity: { accessToken: "backend-token-a", accountId: "660f0000abc" },
+      }),
+    );
+    expect(
+      screen.queryByText("Cashback tracking could not be activated. Please try again."),
+    ).toBeNull();
+    // No retry control and no navigation: the member pastes the link again.
+    expect(routerMock.push).not.toHaveBeenCalled();
+  }
+
+  it("given the legacy sheet > when Shop Now is refused for maintenance > then the toast says to try again in a few minutes", async () => {
+    clipboardState.text = SHOPEE_LINK;
+    renderScreen(null);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Paste and Go" })[0]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Shop Now" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Shop Now" }));
+
+    await expectMaintenanceToast();
+  });
+
+  it("given the v2 sheet > when Shop Now is refused for maintenance > then the toast says to try again in a few minutes", async () => {
+    renderScreen("v2");
+    await pasteAndGo(SHOPEE_LINK);
+
+    await waitFor(() => expect(screen.getByTestId("golink-v2-result-matched")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("golink-v2-result-shop-now"));
+
+    await expectMaintenanceToast();
   });
 });

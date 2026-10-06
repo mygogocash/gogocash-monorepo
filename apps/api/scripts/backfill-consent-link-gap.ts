@@ -39,6 +39,7 @@ import {
   isUsableConsentId,
   isUsableUserId,
 } from '../src/pdpa/account-link-identity';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export { accountLinkObjectId } from '../src/pdpa/account-link-identity';
 
@@ -148,7 +149,10 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('backfill-consent-link-gap'),
+  );
   try {
     const consents = mongoose.connection.db.collection('pdpa-consent');
     const rows = (await consents

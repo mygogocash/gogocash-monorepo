@@ -19,13 +19,25 @@ Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-
 
 ## The one boot-critical var (API)
 
-**`MONGO_URI`** — `apps/api/src/app.module.ts:38` `MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true })`.
+**`MONGO_URI`** — `apps/api/src/app.module.ts` `MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true, ...mongoAppNameOption(process.env.MONGO_URI) })`.
 `lazyConnection` defers the _handshake_, not the URI _parse_; an undefined URI throws at module init before the
 port binds. **Already set** on `gogocash-api` to `${{MongoDB.MONGO_URL}}`. Everything else in the API is
 constructed defensively (JWT/PostHog/Firebase/R2/ethers are all lazy) and will NOT crash boot.
 
 ⇒ The API passes its DB-free `/health` probe with only `MONGO_URI` + `PORT`. Auth/email/etc. need their
 secrets to _function_, but not to boot.
+
+**`MONGO_APP_NAME`** (optional, not a secret) — the MongoDB driver `appName` that every connection from
+`gogocash-api` and `gogocash-worker` announces in its handshake (#3015), so server connection logs and the
+G0-b census (#3030) can tell the services apart (`apps/api/src/common/mongo-app-name.ts`). **Leave it unset on
+Railway:** the name defaults to the Railway-injected `RAILWAY_SERVICE_NAME` (`gogocash-api`, `gogocash-worker`),
+to `<K_SERVICE>.cloudrun` on Cloud Run (the parked rollback host), and to `gogocash-api-local` anywhere else. Set
+it only to override that, as a 1–128 character `[A-Za-z0-9._-]` token; any other value is ignored. An `appName=`
+already in the `MONGO_URI` query wins over all of these, because the API then sets no option. Both entry points log
+the result at boot as one `mongo app-name=<name> source=<uri|override|railway|cloudrun|local>` line (the URI and its
+value are never echoed). The `apps/api` scripts that boot `AppModule` set `MONGO_APP_NAME` to their own
+`gogocash-script-<file>` name before loading it (#3015 G6 step 2), so inside a service container they announce
+the script, not the service; only an `appName=` in `MONGO_URI` still wins.
 
 ## gogocash-api — ready-to-paste
 
@@ -34,8 +46,24 @@ secrets to _function_, but not to boot.
 railway variables --set 'NODE_ENV=production' --service gogocash-api
 # GoGoCompare (#2122). Fail-closed. Unset/0 404s POST /compare/rank.
 # railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
+# GoGoLink paste-to-resolve sign-in (#2587). Fail-closed: only 1 makes
+# POST /golink/preview member-only. Leave unset until the app release that
+# sends the member token is adopted; unset is the rollback (read per request).
+# railway variables --set 'GOLINK_PREVIEW_REQUIRE_SIGNIN=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
+# Rewarded-ad permit issuance pause, the cutover's issue-vs-redeem gate (#3011).
+# Only 1 pauses: POST /ads/rewarded/permit answers 503 MAINTENANCE with
+# Retry-After, while the SSV callback keeps minting permits already issued
+# (15 min TTL). Unset or any other value changes nothing (read per request).
+# Must be LIVE by T-15 (the freeze manifest's t_minus_15_settings), not set
+# then: this change redeploys the service, and a permit issued until the new
+# deployment serves stays redeemable past T-0. Apply it early enough to cover
+# the redeploy, confirm the boot line `rewarded-ads permit-issuance=paused
+# config=1`, then (with rewarded ads enabled) an authenticated POST
+# /ads/rewarded/permit answering 503 MAINTENANCE. Unsetting it resumes
+# issuance. The timed cutover runbook (plan §9.4) owns both times.
+# railway variables --set 'REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1' --service gogocash-api
 # GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
 # railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
 # railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
@@ -63,6 +91,13 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # because it is the CRON_ENABLED owner. Report only: switching it off loses the email.
 # Off until the owner approves the email; then run:
 # railway variables --set 'OPS_DAILY_REPORT_ENABLED=true' --service gogocash-worker
+# 06:30 Bangkok untagged-order alert (#3130). Opt-in (only `true` sends). Set
+# UNTAGGED_ORDER_ALERT_ENABLED and UNTAGGED_ORDER_WEEKLY_THRESHOLD (default 5 a
+# shop a week) on gogocash-api AND gogocash-worker together: the worker (the
+# CRON_ENABLED owner) sends, the API shows the same values on the admin page.
+# Off until the owner approves the email; then run both:
+# railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=true' --service gogocash-worker
+# railway variables --set 'UNTAGGED_ORDER_ALERT_ENABLED=true' --service gogocash-api
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api
@@ -290,7 +325,24 @@ Verify on both services after deploy: `railway logs --service <svc> | grep sched
 — exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
 `quest_v2=` / `quest_provisional=` fields match the intended owner too. The line ends with
 `referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=` and `purchase_payout_repair=`
-(see Referral switches below).
+(see Referral switches below), then `solana_sender=` (Solana payout contract v0 §9.6): `on` only
+on the cron owner with `SOLANA_WITHDRAW_ENABLED=true` (exact), `SOLANA_WITHDRAW_SENDER_ENABLED`
+not `false` and withdrawal settlements on; `(invalid)` when either Solana switch is not exactly
+`true` or `false`. The cutover tail follows (#3011): `watchdog=` (off only for the literal
+`SCHEDULER_WATCHDOG_ENABLED=false`; `on(invalid)` for any other set value), `maintenance=` (on only
+for `MAINTENANCE_MODE_ENABLED=1`; `off(invalid)` for anything but `1` or `0`) and `db_backend=`
+(always `mongo` until the flip wires `DB_BACKEND`; `mongo(invalid)` when it is set to anything
+else). The freeze manifest's T-0 settings (`docs/migration/freeze-manifest.json`) turn every key
+in its `boot_line_all_off` list off; the two referral money switches are left as they are. They
+also set `SOLANA_WITHDRAW_ENABLED=false`, which stops the Solana rail status timer: it runs outside
+the cron gate and writes halt causes, and its own `solana-withdraw rail=` boot line reports it.
+The manifest's T-15 settings put `REWARDED_ADS_PERMIT_ISSUANCE_PAUSED=1` on `gogocash-api` only,
+and that switch must be live by T-15, not set then. The variable change redeploys the service, and a permit
+issued until the new deployment serves stays redeemable for its 15-minute TTL, past T-0. Apply it
+early enough to cover the redeploy, and confirm it from the `rewarded-ads permit-issuance=paused`
+boot line before T-15; the plan §9.4 runbook owns the exact time. From then on, new rewarded-ad
+permits are refused with MAINTENANCE while issued ones still redeem, so none is left to redeem at
+T-0. The T-0 settings add to the T-15 ones; they do not replace them.
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
@@ -302,6 +354,16 @@ collection — indistinguishable from a pre-split environment), so the log-grep
 verification above is mandatory at provisioning time, not optional. Kill switch:
 `SCHEDULER_WATCHDOG_ENABLED=false` (literal string; per-service) silences the
 watchdog during planned long worker downtime — see knowledge/delivery/kill-switches.md.
+
+The same watchdog tick reads the Solana rail's per-loop records in
+`scheduled_flow_health` (contract v0 §9.6) and emails `ops.solana.flow_stale` when a loop
+has not succeeded within its limit (sender 60 s, reconciler 60 s, watcher 300 s), one
+alert per loop per UTC day per episode. It reads nothing unless that service has
+`SOLANA_WITHDRAW_ENABLED=true`, and only for loops that have shipped: each loop's PR
+registers its key. A loop braked by a switch stops writing and reads as stale by design.
+These limits are the contract's gate limits, much shorter than the 10-minute window above, so
+a worker redeploy that leaves the sender or reconciler without a success for more than 60 s
+can send one such email per redeploy once those loops ship.
 
 ### Quest auto-close gate (RUNTIME-LAZY)
 
@@ -372,6 +434,87 @@ legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 
 > ⚠️ `INVOLVE_SECRET_OLD` no longer exists. Its only consumer was a legacy conversion cron whose
 > entry point had been commented out, and #1707 removed the whole chain. Do not set it on any stack.
+
+### Solana payout rail on preview (devnet, contract v0 §7.10)
+
+Every §7.10 name reaches `gogocash-api-preview` through `scripts/railway-apply-secrets.sh`
+(`API_KEYS`; the two signing keys are `API_CRON_OWNER_KEYS`, preview only, because the preview
+API is its own CRON owner). Nothing is typed by hand:
+
+- the non-secret settings come from the committed `deployments/devnet.json` of
+  `mygogocash/gogocash-public` through `scripts/solana-preview-env.mjs`, which writes every name
+  the API reads, validated with the rules of `apps/api/src/withdraw/solana/solana-rail-config.ts`;
+- the two keypairs come from `scripts/solana-keypair-to-env.mjs`;
+- `SOLANA_RPC_URL` is a secret (a provider URL carries its key) and is set by stdin, never in a
+  file, an argument or chat.
+
+Before you start:
+
+- The devnet deployment is recorded: gogocash-public `docs/RUNBOOK-DEVNET.md` steps 1 to 6, with
+  `deployments/devnet.json` merged.
+- The API build running on preview pins that program id for devnet (§7.7). Until the v0.1 pin
+  ships, `apps/api/src/withdraw/solana/solana-cluster-pins.ts` still pins the v0 placeholder and
+  the boot line reads `config=incomplete(1)` for `SOLANA_PROGRAM_ID`.
+- Choose the four thresholds that have no default: `--fee-floor-minor` and `--ata-fee-minor`
+  (THB satang: one receipt's rent plus fees, and one token account's rent, at the current SOL/THB,
+  §6.5), `--vault-low-atomic` (USDC atomic units, §9.3) and `--fee-payer-min-lamports` (§9.1).
+  The limits and FX names are written with the contract defaults unless you pass an override
+  (`--max-payout-atomic`, `--fx-spread-bps`, ...; `--help` lists them).
+- Blank lines in the values file are skipped, never cleared. If the service already has a
+  Solana switch set, check it first; these values are not secret:
+  `railway variable list --project 9b10473a-2831-4115-a69d-091e41f0511f --service gogocash-api-preview --environment preview --kv | grep '^SOLANA_WITHDRAW_[A-Z_]*ENABLED='`
+
+From the monorepo root (`.env.railway.preview` is git-ignored by `.env.*`; every script writes
+it at mode 0600 and prints names, public keys and the path only):
+
+```sh
+# 1. Keys: in gogocash-public, `npm run keygen` (RUNBOOK-DEVNET.md step 1) wrote
+#    ~/.config/gogocash/devnet/api-claim-authority.json and api-fee-payer.json.
+# 2. The two keypairs into a new values file with the preview lane marker.
+node scripts/solana-keypair-to-env.mjs --name SOLANA_CLAIM_AUTHORITY_KEYPAIR \
+  --in ~/.config/gogocash/devnet/api-claim-authority.json \
+  --out .env.railway.preview --lane preview
+node scripts/solana-keypair-to-env.mjs --name SOLANA_FEE_PAYER_KEYPAIR \
+  --in ~/.config/gogocash/devnet/api-fee-payer.json \
+  --out .env.railway.preview --append
+# 3. The non-secret settings, appended. The pubkeys are the ones keygen printed; the claim
+#    authority must be the usdc vault's in the record.
+node scripts/solana-preview-env.mjs \
+  --deployment ../gogocash-public/deployments/devnet.json \
+  --claim-authority-pubkey <API_CLAIM_PUBKEY> --fee-payer-pubkey <API_FEE_PAYER_PUBKEY> \
+  --fee-floor-minor <SATANG> --ata-fee-minor <SATANG> \
+  --vault-low-atomic <ATOMIC> --fee-payer-min-lamports <LAMPORTS> \
+  --out .env.railway.preview --append
+# 4. Read the plan, then apply it (the apply redeploys the API service).
+ENV_FILE=.env.railway.preview RAILWAY_ENVIRONMENT=preview ./scripts/railway-apply-secrets.sh --dry-run
+ENV_FILE=.env.railway.preview RAILWAY_ENVIRONMENT=preview ./scripts/railway-apply-secrets.sh
+# 5. SOLANA_RPC_URL from a hidden prompt, by stdin (redeploys the service).
+read -rs SOLANA_RPC_URL_INPUT && printf '%s' "$SOLANA_RPC_URL_INPUT" \
+  | railway variable set --project 9b10473a-2831-4115-a69d-091e41f0511f \
+      --service gogocash-api-preview --environment preview --stdin SOLANA_RPC_URL
+unset SOLANA_RPC_URL_INPUT
+# 6. Delete the local copies (RUNBOOK-DEVNET.md step 8): Railway is now their only store.
+rm .env.railway.preview
+```
+
+Check the boot line before going further:
+`railway logs --project 9b10473a-2831-4115-a69d-091e41f0511f --service gogocash-api-preview --environment preview --lines 2000 | grep solana-withdraw`
+must read
+`rail=off cluster=devnet env_guard=ok config=complete signer=present sender=off`. With the rail off
+nothing reads the chain, so `complete` covers the settings only; the RPC checks (genesis,
+executable program, upgrade authority and deploy slot, one claim key per vault) run once it is on.
+
+7. Last, and on purpose (the founder's call): turn the rail on. The vault must also be unpaused
+   (RUNBOOK-DEVNET.md step 7).
+
+   ```sh
+   railway variable set --project 9b10473a-2831-4115-a69d-091e41f0511f \
+     --service gogocash-api-preview --environment preview SOLANA_WITHDRAW_ENABLED=true
+   ```
+
+   The boot line then reads `rail=on` and `config=complete` once the RPC checks pass. Rollback:
+   `SOLANA_WITHDRAW_ENABLED=false` stops challenges, submits and the sender while the reconciler
+   and watcher keep observing; `SOLANA_WITHDRAW_REQUESTS_ENABLED=false` stops intake only (§7.5).
 
 ## gogocash-admin
 
@@ -490,6 +633,10 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # in-app switch (Web Billing members use the RevenueCat page), so app-web keeps
 # 0. Dockerfile ARG and every eas.json base profile pin 0.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=0' --service app-web
+# Solana USDC wallet (BUILD-TIME, fail-closed, #2995): ONLY literal "1" with
+# cluster devnet on the dappstore-devnet channel or __DEV__; web is always
+# hidden by platform. Dockerfile ARG pins 0.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_SOLANA_WALLET=0' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web

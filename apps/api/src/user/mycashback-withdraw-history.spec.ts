@@ -50,6 +50,9 @@ describe('SETTLED_WITHDRAW_STATUSES', () => {
     expect([...SETTLED_WITHDRAW_STATUSES].sort()).toEqual(
       [...WITHDRAW_RESERVED_STATUSES].sort(),
     );
+    // #3113: a returned transfer is a full refund, read like a rejection.
+    expect(SETTLED_WITHDRAW_STATUSES).not.toContain('returned');
+    expect(SETTLED_WITHDRAW_STATUSES).not.toContain('rejected');
   });
 });
 

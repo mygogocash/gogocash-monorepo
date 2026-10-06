@@ -11,6 +11,7 @@
 // and the script refuses to apply a contradicting one.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -184,7 +185,7 @@ function scriptArrayKeys(name) {
   return block
     .split("\n")
     .map((line) => line.trim())
-    .filter(Boolean);
+    .filter((line) => line && !line.startsWith("#"));
 }
 
 function scriptAppBuildKeys() {
@@ -295,9 +296,10 @@ test("template > .env.railway.production.example > emits only canonical producti
 test("app contract > manages every EXPO_PUBLIC build arg from both Dockerfiles", () => {
   const managed = [...scriptAppBuildKeys()].sort();
   // 30 base keys + 2 GoGoPass flags (upsell, plan change) + Launch V2
-  // + 4 v2 engagement flags + 2 in-app chat flags + GoGoLink server resolver.
+  // + 4 v2 engagement flags + 2 in-app chat flags + GoGoLink server resolver
+  // + Solana wallet ceiling (#2995).
   // The retired referral-reward flag was removed from the base set.
-  assert.equal(managed.length, 40);
+  assert.equal(managed.length, 41);
 
   for (const dockerfile of appDockerfiles) {
     assert.deepEqual([...appBuildArgKeys(dockerfile)].sort(), managed);
@@ -308,6 +310,7 @@ test("apply contract > intentionally manages every canonical template assignment
   const managed = new Set([
     ...scriptArrayKeys("FILE_METADATA_KEYS"),
     ...scriptArrayKeys("API_KEYS"),
+    ...scriptArrayKeys("API_CRON_OWNER_KEYS"),
     ...scriptArrayKeys("ADMIN_BUILD_TIME_KEYS"),
     ...scriptArrayKeys("ADMIN_RUNTIME_KEYS"),
     ...scriptAppBuildKeys(),
@@ -345,6 +348,271 @@ test("apply contract > assigns every canonical URL producer to its owning key se
     adminBuildTimeKeys.includes("NEXT_PUBLIC_APP_URL"),
     "NEXT_PUBLIC_APP_URL must belong to ADMIN_BUILD_TIME_KEYS",
   );
+});
+
+// ── Solana payout rail (contract v0 §7.10, #3122) ───────────────────────────
+
+// Every §7.10 name the API reads on Railway, minus the two signing keys (CRON
+// owner only, below) and SOLANA_WITHDRAW_LOCAL_DEVNET, which only applies when
+// RAILWAY_ENVIRONMENT_NAME is absent (§7.7) and so has no Railway service.
+const SOLANA_API_KEYS = [
+  "SOLANA_WITHDRAW_ENABLED",
+  "SOLANA_WITHDRAW_REQUESTS_ENABLED",
+  "SOLANA_WITHDRAW_SENDER_ENABLED",
+  "SOLANA_WITHDRAW_RECONCILER_ENABLED",
+  "SOLANA_CLUSTER",
+  "SOLANA_PROGRAM_ID",
+  "SOLANA_USDC_MINT",
+  "SOLANA_CLAIM_AUTHORITY_PUBKEY",
+  "SOLANA_FEE_PAYER_PUBKEY",
+  "SOLANA_SIWS_DOMAIN",
+  "SOLANA_SIWS_URI",
+  "SOLANA_PROGRAM_UPGRADE_AUTHORITY",
+  "SOLANA_PROGRAM_DEPLOY_SLOT",
+  "SOLANA_RPC_URL",
+  "SOLANA_RPC_PROVIDER_LABEL",
+  "SOLANA_WITHDRAW_PILOT_APPROVED",
+  "SOLANA_WITHDRAW_MIN_PAYOUT_ATOMIC",
+  "SOLANA_WITHDRAW_MAX_PAYOUT_ATOMIC",
+  "SOLANA_WITHDRAW_MAX_CLAIMS_PER_DAY",
+  "SOLANA_WITHDRAW_MAX_ATOMIC_PER_DAY",
+  "SOLANA_WITHDRAW_FEE_FLOOR_MINOR",
+  "SOLANA_WITHDRAW_ATA_FEE_MINOR",
+  "SOLANA_WITHDRAW_FX_SPREAD_BPS",
+  "SOLANA_WITHDRAW_FX_MAX_AGE_SECONDS",
+  "SOLANA_WITHDRAW_FX_MIN_E8",
+  "SOLANA_WITHDRAW_FX_MAX_E8",
+  "SOLANA_WITHDRAW_PRIORITY_FEE_CAP_MICROLAMPORTS",
+  "SOLANA_WITHDRAW_VAULT_LOW_ATOMIC",
+  "SOLANA_WITHDRAW_FEE_PAYER_MIN_LAMPORTS",
+];
+const SOLANA_KEYPAIR_KEYS = [
+  "SOLANA_CLAIM_AUTHORITY_KEYPAIR",
+  "SOLANA_FEE_PAYER_KEYPAIR",
+];
+
+// A throwaway Ed25519 keypair in the Solana CLI layout: seed then public key,
+// as the compact JSON array text scripts/solana-keypair-to-env.mjs writes.
+function throwawayKeypairValue() {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const jwk = privateKey.export({ format: "jwk" });
+  return JSON.stringify([
+    ...Buffer.from(jwk.d, "base64url"),
+    ...Buffer.from(jwk.x, "base64url"),
+  ]);
+}
+
+test("apply contract > manages the §7.10 Solana names, signing keys apart", () => {
+  const solanaApiKeys = scriptArrayKeys("API_KEYS").filter((key) =>
+    key.startsWith("SOLANA_"),
+  );
+  assert.equal(solanaApiKeys.length, 29);
+  assert.deepEqual(solanaApiKeys, SOLANA_API_KEYS);
+  assert.deepEqual(scriptArrayKeys("API_CRON_OWNER_KEYS"), SOLANA_KEYPAIR_KEYS);
+  assert.ok(
+    scriptArrayKeys("MANAGED_KEYS").includes('"${API_CRON_OWNER_KEYS[@]}"'),
+    "signing keys must be managed so an inherited value is cleared",
+  );
+});
+
+for (const [environment, service] of [
+  ["preview", "gogocash-api-preview"],
+  ["production", "gogocash-api"],
+]) {
+  test(`apply --dry-run > routes every Solana setting and the RPC secret to ${service}`, () => {
+    const values = SOLANA_API_KEYS.map(
+      (_, index) => `solana-${environment}-${index}-must-not-leak`,
+    );
+    const result = runApply({
+      file: envFile(
+        SOLANA_API_KEYS.map((key, index) => `${key}=${values[index]}`).join(
+          "\n",
+        ),
+      ),
+      environment,
+    });
+
+    assert.equal(result.status, 0, result.output);
+    assert.doesNotMatch(result.output, /unmanaged/);
+    for (const key of SOLANA_API_KEYS) {
+      assert.match(
+        result.output,
+        new RegExp(`set\\s+${key} -> ${service}(?:\\n|$)`, "m"),
+      );
+    }
+    assert.match(result.output, /preflight value-free plan: 29 variable/);
+    for (const value of values)
+      assert.doesNotMatch(result.output, new RegExp(value));
+  });
+}
+
+test("apply > stages preview signing keys on the CRON owner by stdin only", () => {
+  const fake = fakeRailwayCli();
+  const values = SOLANA_KEYPAIR_KEYS.map(() => throwawayKeypairValue());
+  const result = spawnSync("bash", [script], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: fakeRailwayEnv(fake, {
+      ENV_FILE: mutationEnvFile(
+        SOLANA_KEYPAIR_KEYS.map((key, index) => `${key}=${values[index]}`).join(
+          "\n",
+        ),
+        "preview",
+      ),
+      RAILWAY_ENVIRONMENT: "preview",
+    }),
+  });
+  const calls = readFileSync(fake.callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+  const setCalls = callLines(fake.callLog).filter((line) =>
+    line.includes("<variable> <set>"),
+  );
+  const apiPreview = RAILWAY_TARGETS.preview.services["gogocash-api-preview"];
+
+  assert.equal(result.status, 0, output);
+  assert.equal(setCalls.length, 2);
+  SOLANA_KEYPAIR_KEYS.forEach((key, index) => {
+    assert.match(
+      result.stdout,
+      new RegExp(`set\\s+${key} -> gogocash-api-preview`),
+    );
+    assert.match(setCalls[index], new RegExp(`<${key}>`));
+    assert.match(setCalls[index], new RegExp(`<--service> <${apiPreview}>`));
+    assert.match(setCalls[index], /<--stdin>/);
+  });
+  assert.equal(
+    (calls.match(/^stdin-bytes=(\d+)$/gm) ?? [])
+      .map((line) => line.slice(12))
+      .join(),
+    values.map((value) => value.length).join(),
+    "each signing key must reach the CLI whole, on stdin",
+  );
+  assert.equal(
+    callLines(fake.callLog).filter((line) => line.includes("<redeploy>"))
+      .length,
+    1,
+  );
+  for (const value of values) {
+    assert.ok(!output.includes(value), "a signing key must never be printed");
+    assert.ok(!output.includes(value.slice(1, 40)), "nor any part of it");
+  }
+});
+
+for (const runMode of ["--dry-run", "mutation"]) {
+  test(`apply > refuses production signing keys before any Railway call (${runMode})`, () => {
+    // §9: the keypairs live only on the CRON owner. In production that is
+    // gogocash-worker, which this helper has no service contract for, and
+    // gogocash-api (where API_KEYS go) is the web service.
+    const fake = fakeRailwayCli();
+    const value = throwawayKeypairValue();
+    const result = spawnSync(
+      "bash",
+      runMode === "--dry-run" ? [script, "--dry-run"] : [script],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: fakeRailwayEnv(fake, {
+          ENV_FILE: mutationEnvFile(
+            [
+              `SOLANA_CLAIM_AUTHORITY_KEYPAIR=${value}`,
+              "JWT_SECRET=api-must-not-write",
+            ].join("\n"),
+            "production",
+          ),
+          RAILWAY_ENVIRONMENT: "production",
+        }),
+      },
+    );
+    const calls = readFileSync(fake.callLog, "utf8");
+    const output = `${result.stdout}${result.stderr}${calls}`;
+
+    assert.notEqual(result.status, 0);
+    assert.match(output, /SOLANA_CLAIM_AUTHORITY_KEYPAIR/);
+    assert.match(output, /CRON owner/);
+    assert.match(output, /gogocash-worker/);
+    assert.equal(
+      calls,
+      "",
+      "production signing keys must fail before every CLI call",
+    );
+    assert.doesNotMatch(output, /set\s+/);
+    assert.doesNotMatch(output, /api-must-not-write/);
+    assert.ok(!output.includes(value));
+  });
+}
+
+for (const [scenario, makeValue] of [
+  ["a base58 string", () => "4".repeat(88)],
+  [
+    "a 32-byte array",
+    () => JSON.stringify(Array.from({ length: 32 }, () => 7)),
+  ],
+  [
+    "a 65-byte array",
+    () => JSON.stringify(Array.from({ length: 65 }, () => 7)),
+  ],
+  [
+    "a byte above 255",
+    () => JSON.stringify([...Array.from({ length: 63 }, () => 7), 256]),
+  ],
+  [
+    "a negative byte",
+    () => JSON.stringify([...Array.from({ length: 63 }, () => 7), -1]),
+  ],
+  [
+    "spaced JSON",
+    () =>
+      JSON.stringify(
+        Array.from({ length: 64 }, () => 7),
+        null,
+        1,
+      ),
+  ],
+]) {
+  test(`apply > refuses a signing key given as ${scenario} before any Railway call`, () => {
+    const fake = fakeRailwayCli();
+    const value = makeValue().replaceAll("\n", "");
+    const result = spawnSync("bash", [script], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: fakeRailwayEnv(fake, {
+        ENV_FILE: mutationEnvFile(
+          `SOLANA_FEE_PAYER_KEYPAIR=${value}`,
+          "preview",
+        ),
+        RAILWAY_ENVIRONMENT: "preview",
+      }),
+    });
+    const calls = readFileSync(fake.callLog, "utf8");
+    const output = `${result.stdout}${result.stderr}${calls}`;
+
+    assert.notEqual(result.status, 0);
+    assert.match(output, /SOLANA_FEE_PAYER_KEYPAIR.*64-byte JSON array/);
+    assert.match(output, /solana-keypair-to-env\.mjs/);
+    assert.equal(calls, "");
+    assert.ok(!output.includes(value));
+  });
+}
+
+test("apply > refuses the local-only SOLANA_WITHDRAW_LOCAL_DEVNET as unmanaged", () => {
+  const fake = fakeRailwayCli();
+  const result = spawnSync("bash", [script], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: fakeRailwayEnv(fake, {
+      ENV_FILE: mutationEnvFile("SOLANA_WITHDRAW_LOCAL_DEVNET=true", "preview"),
+      RAILWAY_ENVIRONMENT: "preview",
+    }),
+  });
+  const calls = readFileSync(fake.callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+
+  assert.notEqual(result.status, 0);
+  assert.match(
+    output,
+    /unmanaged non-empty key 'SOLANA_WITHDRAW_LOCAL_DEVNET'/,
+  );
+  assert.equal(calls, "");
 });
 
 test("apply --dry-run > routes auth-isolation, postback, and BFF keys to owners", () => {

@@ -271,7 +271,7 @@ test("check-migration-docs > given code citations, image tags, keys, times and r
   const lines = [
     "# Zero-data-loss plan",
     "See `withdraw.service.ts:5615`, `.githooks/pre-push:283` and nginx.conf.template:12.",
-    "Run `postgres:17` with `{minRetentionHours:72}` and `limit:200` at 03:30.",
+    "Run `postgres:18` with `{minRetentionHours:72}` and `limit:200` at 03:30.",
     "Scripts: `scripts/backup/mongo-r2-backup.sh`, railway-apply-secrets.sh, tsconfig.app.json.",
     "Region `aws-ap-southeast-1`, slug activate-current-quest-20260728, sha 99f469d1f.",
     "",
@@ -349,6 +349,332 @@ test("check-migration-docs > given the README drops a plan doc > then it fails",
       result.stderr,
       /README\.md does not link \.\/approved-program\.md/,
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given redacted material in the data inventory > then its lines fire too", () => {
+  // The inventory (#3028) names every store that holds personal data, so it is
+  // held to the plans' redaction rules.
+  const root = repo({
+    "docs/migration/README.md": `${INDEX}[Inventory](./data-inventory.md)\n`,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/data-inventory.md": [
+      "# Migration data inventory",
+      "The archives sit behind backups.example.co.",
+      "Mail ops@example.org for a restore.",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /data-inventory\.md:2: redaction rule "hostname"/,
+    );
+    assert.match(result.stderr, /data-inventory\.md:3: redaction rule "email"/);
+    assert.doesNotMatch(result.stderr, /example\.(?:co|org)|ops@/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given the README drops the data inventory > then it fails", () => {
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/data-inventory.md": "# Migration data inventory\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /README\.md does not link \.\/data-inventory\.md/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given redacted material in the D4-P checklist > then its lines fire too", () => {
+  // The preview checklist (#3014) describes how the preview database is
+  // reached and who administers it, so it is held to the plans' redaction
+  // rules.
+  const root = repo({
+    "docs/migration/README.md": `${INDEX}[D4-P](./d4p-preview-checklist.md)\n`,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/d4p-preview-checklist.md": [
+      "# D4-P checklist: create the preview database",
+      "Connect to db.example.co on the direct port.",
+      "Mail ops@example.org for the break-glass entry.",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /d4p-preview-checklist\.md:2: redaction rule "hostname"/,
+    );
+    assert.match(
+      result.stderr,
+      /d4p-preview-checklist\.md:3: redaction rule "email"/,
+    );
+    assert.doesNotMatch(result.stderr, /example\.(?:co|org)|ops@/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given the README drops the D4-P checklist > then it fails", () => {
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/d4p-preview-checklist.md": "# D4-P checklist\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /README\.md does not link \.\/d4p-preview-checklist\.md/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given redacted material in the D4-P run runbook > then its lines fire too", () => {
+  // The D4-P run runbook (#3014) drives the preview services, the preview
+  // database's failover and the bridge's credentials, so it is held to the
+  // plans' redaction rules like the checklist.
+  const root = repo({
+    "docs/migration/README.md": `${INDEX}[Run](./d4p-run-runbook.md)\n`,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/d4p-run-runbook.md": [
+      "# D4-P run runbook",
+      "Point the bridge at db-preview.example.dev:5432 directly.",
+      "Page oncall@example.org when the soak fails.",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /d4p-run-runbook\.md:2: redaction rule "hostname"/,
+    );
+    assert.match(
+      result.stderr,
+      /d4p-run-runbook\.md:2: redaction rule "host-port"/,
+    );
+    assert.match(result.stderr, /d4p-run-runbook\.md:3: redaction rule "email"/);
+    assert.doesNotMatch(result.stderr, /example\.(?:dev|org)|oncall@/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given the README drops the D4-P run runbook > then it fails", () => {
+  const root = repo({
+    "docs/migration/README.md": INDEX,
+    "docs/migration/zero-loss-plan.md": "# Plan\n",
+    "docs/migration/approved-program.md": "# Approved\n",
+    "docs/migration/d4p-run-runbook.md": "# D4-P run runbook\n",
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /README\.md does not link \.\/d4p-run-runbook\.md/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given a pscale or neonctl command in a fenced block without UNVERIFIED > then rule vendor-cli fires by line", () => {
+  // Neither CLI is installed where the checklists are written, so a vendor
+  // command is a guess until the founder checks its --help. The block that
+  // holds one must say so. Comment lines do not invoke anything, and a fence
+  // inside a list item is still a fence. A `#` starts a comment only outside
+  // quotes, so a quoted `#` does not hide the command after it.
+  const root = repo({
+    "docs/migration/README.md": "# Index\n",
+    "docs/migration/runbooks/preview.md": [
+      "# Preview runbook",
+      "",
+      "```sh",
+      "# Create the database.",
+      "pscale database create demo-db --engine-flag-from-help",
+      "$ neonctl projects list",
+      "# echo first && pscale database create demo-db",
+      'echo "step #1"; pscale database create demo-db',
+      "echo done # later; pscale database create demo-db",
+      "echo 'a #b' && neonctl projects list",
+      "```",
+      "",
+      "- Then branch it:",
+      "",
+      "  ```sh",
+      "  echo start && neonctl branches create --name demo-branch",
+      "  ```",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    for (const line of [5, 6, 8, 10, 16]) {
+      assert.match(
+        result.stderr,
+        new RegExp(
+          `docs/migration/runbooks/preview\\.md:${line}: vendor CLI rule "vendor-cli"`,
+        ),
+        `line ${line} should trip vendor-cli`,
+      );
+    }
+    // A whole-line comment and a trailing comment hold a command position
+    // (`&&`, `;`) before the CLI, but a shell runs neither.
+    for (const line of [4, 7, 9]) {
+      assert.doesNotMatch(
+        result.stderr,
+        new RegExp(`preview\\.md:${line}:`),
+        `line ${line} is a comment`,
+      );
+    }
+    // The finding names the file, the line and the rule, never the command.
+    assert.doesNotMatch(result.stderr, /database create|demo-|projects list/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given pscale/neonctl lines in a fenced block containing UNVERIFIED, or pscale named in prose or inline code > then it passes", () => {
+  const root = repo({
+    "docs/migration/README.md": "# Index\n",
+    "docs/migration/runbook.md": [
+      "# Runbook",
+      "",
+      "Run `pscale --version` first; the pscale CLI is optional.",
+      "",
+      "```sh",
+      "# UNVERIFIED: check pscale --help and neonctl --help first.",
+      "pscale --version",
+      "neonctl --help",
+      "```",
+      "",
+      "```sh",
+      "# Nothing here invokes a vendor CLI.",
+      'echo "see the pscale notes"',
+      "ls docs/pscale-notes",
+      "```",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given pscale or neonctl behind a package runner, a prefix command with options, a shell keyword or in a blockquoted fence > then rule vendor-cli fires on each", () => {
+  // These are the usual ways to run the vendor CLIs (neonctl is mostly run
+  // through npx), so each must be held to the UNVERIFIED rule like a bare
+  // invocation.
+  const commands = [
+    "npx neonctl projects list",
+    "npx -y neonctl projects list",
+    "pnpm dlx neonctl branches create --name demo",
+    "yarn dlx neonctl projects list",
+    "bunx neonctl projects list",
+    "npm exec -- neonctl projects list",
+    "npm exec --yes -- neonctl projects list",
+    "sudo -E pscale database create demo",
+    "env -i HOME=/tmp pscale database create demo",
+    "if pscale database create demo; then echo ok; fi",
+    "while neonctl projects list; do sleep 1; done",
+    "! pscale database create demo",
+    "{ pscale database create demo; }",
+  ];
+  const body = ["# Forms", ""];
+  const expected = [];
+  for (const command of commands) {
+    body.push("```sh");
+    expected.push(body.length + 1);
+    body.push(command, "```", "");
+  }
+  body.push("> Quoted:", ">", "> ```sh");
+  expected.push(body.length + 1);
+  body.push("> pscale database create demo", "> ```", "");
+  body.push("> > ~~~sh");
+  expected.push(body.length + 1);
+  body.push("> > npx neonctl projects list", "> > ~~~", "");
+  const root = repo({
+    "docs/migration/README.md": "# Index\n",
+    "docs/migration/forms.md": body.join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    for (const line of expected) {
+      assert.match(
+        result.stderr,
+        new RegExp(`docs/migration/forms\\.md:${line}: vendor CLI rule "vendor-cli"`),
+        `line ${line} should trip vendor-cli`,
+      );
+    }
+    const fired = result.stderr.match(/forms\.md:\d+: vendor CLI rule/g) ?? [];
+    assert.equal(fired.length, expected.length, result.stderr);
+    assert.doesNotMatch(result.stderr, /database create|projects list|demo/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("check-migration-docs > given a ledger entry that records a pscale command it ran > then vendor-cli does not fire there, but still does in the ledger's instructions", () => {
+  // docs/migration/ledger/entries/ holds signed evidence: the G3 and D4-P
+  // checklists ask the founder to record the exact command used, which by
+  // then is verified, so UNVERIFIED would be false there. The ledger README
+  // and TEMPLATE are instructions and keep the rule.
+  const fence = ["```sh", "pscale database show demo-db --format json", "```", ""];
+  const root = repo({
+    "docs/migration/README.md": "# Index\n",
+    "docs/migration/ledger/entries/2026-10-10-g3-create-prod-database.md": [
+      "# G3: create the production database",
+      "",
+      ...fence,
+    ].join("\n"),
+    "docs/migration/ledger/TEMPLATE.md": ["# Template", "", ...fence].join("\n"),
+  });
+  try {
+    const result = runChecker(root);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /docs\/migration\/ledger\/TEMPLATE\.md:4: vendor CLI rule "vendor-cli"/,
+    );
+    assert.doesNotMatch(result.stderr, /ledger\/entries\//);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

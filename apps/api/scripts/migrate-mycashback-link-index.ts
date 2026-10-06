@@ -22,6 +22,7 @@ import {
   migrateMyCashbackLinkIndex,
 } from '../src/user/mycashback-link-index.migration';
 import type { MyCashbackLinkIndexDatabase } from '../src/user/mycashback-link-index.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -58,7 +59,10 @@ async function main() {
   if (apply && argument('confirm-target') !== expectedTarget) {
     throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
   }
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-mycashback-link-index'),
+  );
   await client.connect();
   try {
     const database = client.db();

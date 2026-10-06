@@ -1,0 +1,1064 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "solana_withdraw_challenges"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts",
+      "symbol": "SolanaWithdrawChallengeSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": true,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "ata_sponsored"
+      ],
+      "declared_types": [
+        "bool"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "cluster"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "consumed_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "deducted_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "domain"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "dust_policy"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "expiration_ms"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fee_floor_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fee_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fee_policy_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fx_as_of"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fx_fetched_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fx_raw"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fx_source"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fx_spread_bps"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "max",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fx_thb_per_usd_e8"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "genesis_hash"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "issued_at_ms"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "message"
+      ],
+      "declared_types": [
+        "binData"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "net_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "nonce"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "payout_amount_atomic"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "payout_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "program_id"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "purge_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "recipient"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "recipient_token_account"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "remainder_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "requested_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "state"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "uri"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "usdc_mint"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "user_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "ref:User",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "value_minor"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "vault"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "vault_token_account"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "withdrawal_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/withdraw/solana/schemas/solana-withdraw-challenge.schema.ts#SolanaWithdrawChallengeSchema"
+        }
+      ],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ttl_solana_challenge_purge_at",
+      "key": [
+        [
+          "purge_at",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "expireAfterSeconds": 0,
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "uniq_solana_challenge_nonce",
+      "key": [
+        [
+          "nonce",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "uniq_solana_challenge_payout_id",
+      "key": [
+        [
+          "payout_id",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "collation": {
+        "locale": "simple"
+      },
+      "source": "code",
+      "autoIndex_effective": true
+    },
+    {
+      "name": "user_id_1_state_1",
+      "key": [
+        [
+          "user_id",
+          1
+        ],
+        [
+          "state",
+          1
+        ]
+      ],
+      "unique": false,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": true
+    }
+  ],
+  "collection_disposition": "migrate"
+}

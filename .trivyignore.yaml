@@ -1,4 +1,72 @@
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-85393
+    purls:
+      - "pkg:npm/node-forge@1.4.0"
+    expired_at: 2026-10-16
+    statement: >-
+      Security/CTO reviewed 2026-10-02 for GHSA-86w9-cpqp-85rv: node-forge's
+      RSA PKCS#1 v1.5 signature verification accepts extra nested
+      DigestAlgorithm elements, so a crafted signature can verify. There is no
+      fixed release: the advisory covers every version through 1.4.0, which
+      is the latest, and @expo/code-signing-certificates@0.0.7 (latest) still
+      depends on node-forge ^1.4.0.
+
+      Reachability derived from package-lock.json: the only copy is
+      pkg:npm/node-forge@1.4.0, required by @expo/cli and
+      @expo/code-signing-certificates, which @expo/cli and expo-updates use
+      only in developer and build tooling (iOS certificate parsing for
+      `expo run:ios`, and the expo-updates codesigning CLI). Neither app
+      enables expo-updates code signing (no codeSigningCertificate in
+      apps/app or apps/admin-native app.config.js), so no update manifest
+      signature is verified with node-forge, and the app's JavaScript runtime
+      does not import it. No apps/api or apps/admin code imports it. The
+      mechanical pins live in scripts/node-forge-reachability.test.mjs.
+
+      Residual risk accepted: a forged signature could pass node-forge
+      verification inside local or CI Expo tooling. No member, partner or
+      money-path input reaches it. Re-review by 2026-10-16, or immediately if
+      node-forge publishes a fix, a dependent changes, or expo-updates code
+      signing is enabled. Replace the entry with an override pin once a fixed
+      version clears min-release-age=7; do not extend it without re-deriving
+      reachability.
+  - id: CVE-2026-93687
+    purls:
+      - "pkg:npm/braces@3.0.3"
+    expired_at: 2026-10-17
+    statement: >-
+      Security/CTO reviewed 2026-10-03 for CVE-2026-93687: braces can be
+      driven into a stack overflow by a crafted, deeply nested brace pattern,
+      which crashes the process that expands it. There is no fixed release:
+      3.0.3 is the latest braces version, micromatch 4.0.8 (latest) still
+      depends on braces ^3.0.3, fast-glob 3.3.3 (latest) on micromatch
+      ^4.0.8, and globby 16.2.4 (latest) on both.
+
+      Reachability derived from package-lock.json: the only copy is
+      pkg:npm/braces@3.0.3, required by micromatch and by chokidar 3.6.0.
+      micromatch is required only by fast-glob (through globby, through the
+      root devDependency repomix) and by metro-file-map and
+      @expo/metro-file-map (Metro and Expo CLI tooling for apps/app and
+      apps/admin-native); chokidar 3.6.0 serves firebase-tools, an apps/admin
+      devDependency. Every caller passes braces a glob pattern from developer
+      configuration, never a matched path or request data. apps/api and the
+      packages/* workspaces declare none of these packages and no apps/api
+      source or script imports them. The copy is in the gogocash-api image
+      only because the build stage installs the root devDependencies and the
+      runtime stage copies node_modules wholesale; its sole path there is
+      repomix, and the runtime command (node dist/main, with npm and npx
+      deleted) never loads repomix. prettier 3.9.8 and vite 8.1.4 also bundle
+      braces 3.0.3 source that Trivy cannot see: @react-email/render loads
+      only prettier/standalone and prettier/plugins/html, which do not contain
+      it, and vite is present only for vitest. The mechanical pins live in
+      scripts/braces-reachability.test.mjs.
+
+      Residual risk accepted: a crafted glob pattern could crash local or CI
+      developer tooling (repomix, Metro, Expo CLI, firebase-tools). No member,
+      partner or money-path input reaches braces, and the API process never
+      loads it. Re-review by 2026-10-17, or immediately if braces publishes a
+      fix, a dependent changes, or apps/api starts matching glob patterns.
+      Replace the entry with an override pin once a fixed version clears
+      min-release-age=7; do not extend it without re-deriving reachability.
 
 # Empty is the goal state.
 #

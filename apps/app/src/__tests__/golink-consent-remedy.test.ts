@@ -97,6 +97,22 @@ describe("goLinkFailureRemedy", () => {
   });
 
   /*
+   * #3041 — a maintenance window refuses the mint for minutes. The generic
+   * notice reads "could not be activated. Please try again", and an immediate
+   * retry reproduces the refusal, so the member is owed the maintenance
+   * sentence Shop Now shows: a short break, try again in a few minutes.
+   */
+  it("goLinkFailureRemedy > given a maintenance refusal > then the maintenance notice is owed", () => {
+    expect(
+      goLinkFailureRemedy({ attributed: false, reason: "maintenance" }),
+    ).toBe("maintenance");
+    // Attribution still wins: the merchant opened, so there is nothing to say.
+    expect(
+      goLinkFailureRemedy({ attributed: true, reason: "maintenance" }),
+    ).toBe("none");
+  });
+
+  /*
    * A thrown/aborted click-out resolves to no outcome at all. It must not be
    * read as consent — the member has not been shown a Terms gate, so silently
    * routing it to the wall would name a cause that never happened.

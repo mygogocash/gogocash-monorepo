@@ -31,7 +31,13 @@ import {
 import { PendingOfferReviewScreen } from "@admin/screens/PendingOfferReviewScreen";
 import { SCREEN_REGISTRY } from "@admin/migration/screenRegistry";
 
-const OFFER = { _id: "o1", name: "Songkran 10%", brand_name: "Starbucks" };
+// Answered "Partner allows cashback" (#3112), so the API lets it be approved.
+const OFFER = {
+  _id: "o1",
+  name: "Songkran 10%",
+  brand_name: "Starbucks",
+  cashback_allowed: true,
+};
 const client = { request } as never;
 
 // The mock is module-level and shared; without this, call indices in one test
@@ -195,6 +201,58 @@ describe("PendingOfferReviewScreen", () => {
       "Reject",
       "Approve",
     ]);
+  });
+
+  // #3112: the API refuses (409) to approve an offer whose "Partner allows
+  // cashback" is unanswered, and native has no Yes/No to answer it with. So
+  // Approve is off with the web admin's reason instead of failing on Save.
+  it.each([
+    ["null (a new partner offer)", { cashback_allowed: null }],
+    ["missing (an offer from before the question)", {}],
+  ])(
+    "given an offer whose cashback answer is %s > then Approve is off with the reason and opens no confirmation",
+    async (_label, answer) => {
+      request.mockResolvedValueOnce({
+        data: [{ _id: "o2", name: "Shopee KOL", ...answer }],
+        total: 1,
+      });
+      render(<PendingOfferReviewScreen />);
+      await waitFor(() => expect(screen.getByText(/Shopee KOL/)).toBeTruthy());
+
+      const approve = screen
+        .getAllByRole("button")
+        .find((b) => b.textContent === "Approve") as HTMLButtonElement;
+      expect(approve.disabled).toBe(true);
+      expect(
+        screen.getByText("Answer “Partner allows cashback” before approving."),
+      ).toBeTruthy();
+
+      request.mockClear();
+      approve.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByText(/Publish Shopee KOL/)).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+      // Reject still works: it is not a go-live write.
+      const reject = screen
+        .getAllByRole("button")
+        .find((b) => b.textContent === "Reject") as HTMLButtonElement;
+      expect(reject.disabled).toBe(false);
+    },
+  );
+
+  it("given an offer answered No > then Approve stays on and shows no reason", async () => {
+    request.mockResolvedValueOnce({
+      data: [{ ...OFFER, cashback_allowed: false }],
+      total: 1,
+    });
+    render(<PendingOfferReviewScreen />);
+    await waitFor(() => expect(screen.getByText(/Songkran/)).toBeTruthy());
+
+    const approve = screen
+      .getAllByRole("button")
+      .find((b) => b.textContent === "Approve") as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+    expect(screen.queryByText(/Partner allows cashback/)).toBeNull();
   });
 
   it("hides approval from a role that cannot use it", async () => {

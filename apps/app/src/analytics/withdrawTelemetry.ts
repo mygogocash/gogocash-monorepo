@@ -11,6 +11,15 @@ import type { WithdrawBlockedProps } from "@gogocash/analytics-schema";
 export const WITHDRAW_FROZEN_USER_COPY =
   "Your wallet is frozen. Contact support before withdrawing.";
 
+/**
+ * #3113: the bank sent the last transfer to this account back and the member
+ * has not fixed it yet, so the API refuses a new bank withdrawal to it with
+ * `409 PAYOUT_ACCOUNT_RETURNED`. Matched on the code, never the message body.
+ */
+export const PAYOUT_ACCOUNT_RETURNED_CODE = "PAYOUT_ACCOUNT_RETURNED";
+export const PAYOUT_ACCOUNT_RETURNED_USER_COPY =
+  "Your bank returned the last transfer to this account. Update your bank details, or withdraw to a different account.";
+
 const INSUFFICIENT_CLIENT_COPY = "Insufficient available balance.";
 const INSUFFICIENT_SERVER_COPY = "Insufficient cashback balance.";
 
@@ -114,6 +123,12 @@ export function userCopyForWithdrawFailure(error: unknown): string | null {
         : "";
   if (message === WITHDRAW_FROZEN_USER_COPY) {
     return WITHDRAW_FROZEN_USER_COPY;
+  }
+  if (
+    error instanceof Error &&
+    (error as { code?: unknown }).code === PAYOUT_ACCOUNT_RETURNED_CODE
+  ) {
+    return PAYOUT_ACCOUNT_RETURNED_USER_COPY;
   }
   if (message === INSUFFICIENT_SERVER_COPY || message === INSUFFICIENT_CLIENT_COPY) {
     return INSUFFICIENT_CLIENT_COPY;

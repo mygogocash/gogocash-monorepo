@@ -134,8 +134,10 @@ server {
     }
 
     # Android App Links + Apple Universal Links — must never fall through to the
-    # SPA shell. Empty/fail-closed JSON is intentional until real signing /
-    # Team ID exists; Apple requires application/json (no file extension).
+    # SPA shell. assetlinks.json is per environment: finalize-web-routes.mjs
+    # writes it from apps/app/well-known/ at build time, so nginx stays
+    # host-blind and the image decides (#2994). Apple requires application/json
+    # (no file extension).
     location = /.well-known/assetlinks.json {
         default_type application/json;
         add_header Cache-Control "no-cache";

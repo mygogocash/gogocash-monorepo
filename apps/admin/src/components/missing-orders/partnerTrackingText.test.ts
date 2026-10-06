@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { MissingOrderPartnerTracking } from "@gogocash/contracts";
 
+import { formatDateTime } from "@/lib/dateFormat";
+
 import {
   claimStatusLabel,
+  failedTapCountText,
+  failedTapText,
+  failureReasonText,
   partnerOfferLabel,
   sendPackText,
   submittedLine,
@@ -171,5 +176,97 @@ describe("submittedLine", () => {
       true,
     );
     expect(line.endsWith(" · by Ploy")).toBe(true);
+  });
+});
+
+describe("failedTapText", () => {
+  const lastFailedTapAt = "2026-09-17T14:40:00.000Z";
+
+  it("given an API that did not read failed taps > then says nothing", () => {
+    expect(failedTapText(FOUND)).toBeNull();
+  });
+
+  it("given no failed taps > then shows 0", () => {
+    expect(
+      failedTapText({
+        ...FOUND,
+        failedTapCount: 0,
+        lastFailedTapAt: null,
+        failureCodes: [],
+      }),
+    ).toBe("0");
+  });
+
+  it("given one failed tap > then shows it with the time", () => {
+    expect(
+      failedTapText({ ...FOUND, failedTapCount: 1, lastFailedTapAt }),
+    ).toBe(
+      `1 failed tap · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
+    );
+  });
+
+  it("given several failed taps > then counts them and shows the last time", () => {
+    expect(
+      failedTapText({ ...FOUND, failedTapCount: 2, lastFailedTapAt }),
+    ).toBe(
+      `2 failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
+    );
+  });
+
+  it("given a lower-bound count > then marks it with a plus", () => {
+    const capped = { ...FOUND, failedTapCountCapped: true };
+    expect(
+      failedTapText({ ...capped, failedTapCount: 2, lastFailedTapAt }),
+    ).toBe(
+      `2+ failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
+    );
+    expect(
+      failedTapText({ ...capped, failedTapCount: 1, lastFailedTapAt }),
+    ).toBe(
+      `1+ failed taps · last ${formatDateTime(lastFailedTapAt, { seconds: false })}`,
+    );
+  });
+
+  it("given a lower bound of zero > then says nothing, as not known", () => {
+    expect(
+      failedTapText({
+        ...FOUND,
+        failedTapCount: 0,
+        failedTapCountCapped: true,
+        lastFailedTapAt: null,
+        failureCodes: [],
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("failedTapCountText", () => {
+  it("given a shop > then names it between the count and taps", () => {
+    expect(failedTapCountText({ ...FOUND, failedTapCount: 1 }, "Shopee")).toBe(
+      "1 failed Shopee tap",
+    );
+    expect(
+      failedTapCountText(
+        { ...FOUND, failedTapCount: 2, failedTapCountCapped: true },
+        "Shopee",
+      ),
+    ).toBe("2+ failed Shopee taps");
+  });
+});
+
+describe("failureReasonText", () => {
+  it("given failure codes > then turns each into plain words", () => {
+    expect(
+      failureReasonText([
+        "OFFER_NOT_AVAILABLE",
+        "HTTP_502",
+        "UNEXPECTED_ERROR",
+      ]),
+    ).toBe("Offer not available, HTTP 502, Unexpected error");
+  });
+
+  it("given no codes > then says nothing", () => {
+    expect(failureReasonText([])).toBeNull();
+    expect(failureReasonText(undefined)).toBeNull();
   });
 });

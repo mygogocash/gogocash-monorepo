@@ -47,6 +47,7 @@
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /**
  * The withdrawn identity-document fields.
@@ -113,7 +114,10 @@ async function main() {
   log(
     options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('purge-identity-document-fields'),
+  );
 
   const UserModel = (mongoose.models[User.name] ??
     mongoose.model(User.name, UserSchema)) as Model<User>;

@@ -1,0 +1,9 @@
+{
+  "schema": "g6-writer-map/v1",
+  "collections": {
+    "users": { "writers": ["api", "worker"] },
+    "rate_limit_hits": { "writers": ["api"] },
+    "offers": { "writers": ["worker"], "readers": ["api"] },
+    "usermycashbacks": { "writers": [] }
+  }
+}

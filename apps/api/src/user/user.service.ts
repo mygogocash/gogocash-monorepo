@@ -54,8 +54,8 @@ import { resolveReferralCodeToUserId } from './referral-code.util';
 import {
   type ReferralNameInviterRefusal,
   decideNameInviter,
-  inviterChainReaches,
 } from './referral-name-inviter';
+import { inviterChainReaches, referredByReader } from './referral-chain';
 import {
   ReferralCodeEntry,
   type ReferralCodeEntryDocument,
@@ -706,21 +706,44 @@ export class UserService {
           .catch(() => null)
       : null;
 
-    const decision = decideReferralClaimEligibility({
+    const facts = {
       friendId: friend?.id ?? null,
       friendReferredBy: friend?.referredBy ?? null,
       hasPendingClaim: Boolean(pending),
       inviterId,
-    });
+    };
+    let decision = decideReferralClaimEligibility(facts);
+    /*
+     * The loop guard (#2608), the same walk the friend's own answer and the
+     * admin repair use. A invited by B naming B would otherwise pass every
+     * rule above when B has no inviter, and the two would each become the
+     * other's inviter. It reads the inviter's chain, so it runs only once the
+     * cheap checks have passed (and is last in the priority for that reason).
+     * A reader failure throws: the report is refused, never credited on a
+     * guess.
+     */
+    if (
+      decision.ok === true &&
+      (await inviterChainReaches(
+        referredByReader(this.userModel),
+        inviterId,
+        (friend as { id: string }).id,
+      ))
+    ) {
+      decision = decideReferralClaimEligibility({
+        ...facts,
+        inviterChainReachesFriend: true,
+      });
+    }
 
     const masked = maskReferralClaimValue(method, input.value);
 
     if (decision.ok !== true) {
       /*
        * Only a MISS is recorded. The other refusals are answers, not reports:
-       * "that is you" and "they already have an inviter" are settled the moment
-       * they are read, and a row for either would be a list of things the
-       * member cannot act on.
+       * "that is you", "they already have an inviter" and "they invited you"
+       * are settled the moment they are read, and a row for any of them would
+       * be a list of things the member cannot act on.
        */
       if (decision.reason === 'not_found' && masked) {
         await this.referralClaimModel
@@ -763,7 +786,7 @@ export class UserService {
      * word alone still credits the friend for cash, and earns no quest rank.
      * The gate lives in creditReferralClaimNow, beside the credit it follows.
      */
-    const { credited } = await creditReferralClaimNow(
+    const credit = await creditReferralClaimNow(
       this.referralClaimDeps(this.referralClaimModel),
       {
         evidence,
@@ -774,7 +797,11 @@ export class UserService {
         now: new Date(),
       },
     );
-    if (!credited) return { filed: false, reason: 'already_referred' };
+    // `referral_cycle` here is a loop that appeared beside this write — the
+    // opposite report landing at the same moment — and was taken back.
+    if (credit.credited !== true) {
+      return { filed: false, reason: credit.reason };
+    }
 
     return { filed: true };
   }
@@ -860,7 +887,7 @@ export class UserService {
     if (
       decision.ok === true &&
       (await inviterChainReaches(
-        (id) => this.readReferredBy(id),
+        referredByReader(this.userModel),
         resolvedInviterId!.toHexString(),
         friendId.toHexString(),
       ))
@@ -879,7 +906,7 @@ export class UserService {
     }
 
     // The friend's own answer, inside its window, earns the join points (D1).
-    const { credited } = await creditReferralClaimNow(
+    const credit = await creditReferralClaimNow(
       this.referralClaimDeps(this.referralClaimModel),
       {
         evidence: 'friend_named',
@@ -892,20 +919,12 @@ export class UserService {
         now: new Date(),
       },
     );
-    if (!credited) return { named: false, reason: 'already_referred' };
+    // As on the report path: a loop that appeared beside the write is refused.
+    if (credit.credited !== true) {
+      return { named: false, reason: credit.reason };
+    }
 
     return { named: true };
-  }
-
-  /** One hop of the inviter-chain walk: the member's stored inviter only. */
-  private async readReferredBy(userId: string): Promise<unknown> {
-    if (!Types.ObjectId.isValid(userId)) return null;
-    const row = await this.userModel
-      .findById(new Types.ObjectId(userId))
-      .select('_id referred_by')
-      .lean()
-      .exec();
-    return (row as { referred_by?: unknown } | null)?.referred_by ?? null;
   }
 
   /**

@@ -15,3 +15,11 @@
 -keep class co.gogocash.facebook.** { *; }
 -keep class co.gogocash.integrity.** { *; }
 -keep class co.gogocash.securewindow.** { *; }
+
+# Solana Mobile Wallet Adapter (#2996). Android links it only into the
+# dappstore-devnet and dev builds (react-native.config.js, #3125), so these
+# rules match nothing in a Play build. The library ships no consumer rules,
+# and its React Native module and JSON-RPC client are reached through the
+# bridge; keep both until a minified build has signed against a wallet.
+-keep class com.solanamobile.mobilewalletadapter.reactnative.** { *; }
+-keep class com.solana.mobilewalletadapter.** { *; }

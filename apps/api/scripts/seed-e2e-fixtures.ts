@@ -23,6 +23,7 @@ import {
 } from '../src/withdraw/schemas/conversion.schema';
 import { writeLocalMediaFile } from '../src/media/local-object-storage';
 import { assertLocalMongoUri } from './seed-local-admin';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export const E2E_BRAND_OFFER_ID = 900_001;
 export const E2E_DISABLED_BRAND_OFFER_ID = 900_002;
@@ -56,7 +57,10 @@ export async function seedE2eFixtures(
   force = false,
 ): Promise<SeedE2eFixturesResult> {
   assertLocalMongoUri(mongoUri, force);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-e2e-fixtures'),
+  );
 
   const OfferModel = (mongoose.models[Offer.name] ||
     mongoose.model(Offer.name, OfferSchema)) as Model<Offer>;

@@ -4,6 +4,12 @@
 # - group "production": immutable production-frontend candidates only
 # Floating lane tags are applied by images.yml *after* scanning exact digests.
 # Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
+# The migration targets (migration-loader, ops-run, sync-bridge,
+# migration-compare) are in no group and carry no GHCR tag, only their Depot
+# Registry tag:
+# migration-image-publish.yml, on a founder dispatch from main, replaces that
+# tag with the GHCR repository, pushes by digest only and tags the digest
+# after its Trivy scan.
 
 variable "COMMIT_SHA" {
   default = "depot-cache-warm"
@@ -134,6 +140,79 @@ target "backup" {
   dockerfile = "scripts/backup/Dockerfile"
   platforms  = ["linux/amd64"]
   tags       = ["gogocash-mongo-backup-depot"]
+}
+
+# --- migration-loader (#3022): a static contract, in no group ---
+# Only an explicit `depot bake migration-loader` builds it, into the Depot
+# Registry tag below; it has no GHCR tag and is never published or deployed
+# from here. migration-image-publish.yml publishes it by digest on a founder
+# dispatch. scripts/migration/test/loader-image.test.mjs pins this block.
+
+target "migration-loader" {
+  context    = "."
+  dockerfile = "apps/migration-loader/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-migration-loader-depot"]
+}
+
+# --- migration-loader-spike (#3019): a static contract, in no group ---
+# The raw-zone spike image: a separate target, so the rehearsal image above
+# keeps its install closure. Only an explicit `depot bake
+# migration-loader-spike` builds it, into the Depot Registry tag below; it has
+# no GHCR tag and is never published or deployed from here.
+# apps/migration-loader/test/spike-raw-zone.test.ts pins this block.
+
+target "migration-loader-spike" {
+  context    = "."
+  dockerfile = "apps/migration-loader/spike/raw-zone/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-migration-loader-spike-depot"]
+}
+
+# --- ops-run (#3042 S9): a static contract, in no group ---
+# Only an explicit `COMMIT_SHA=<40-hex commit> depot bake ops-run` builds it,
+# into the Depot Registry tag below; it has no GHCR tag and is never published
+# or deployed from here (migration-image-publish.yml publishes it by digest on
+# a founder dispatch). The Dockerfile refuses an OPS_RUN_IMAGE_SHA that is
+# not 40 hex, so the default COMMIT_SHA fails the build.
+# scripts/ci-workflows.test.mjs pins this block.
+
+target "ops-run" {
+  context    = "."
+  dockerfile = "apps/ops-run/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-ops-run-depot"]
+  args = {
+    OPS_RUN_IMAGE_SHA = "${COMMIT_SHA}"
+  }
+}
+
+# --- sync-bridge (#3020): a static contract, in no group ---
+# Only an explicit `depot bake sync-bridge` builds it, into the Depot Registry
+# tag below; it has no GHCR tag and is never published or deployed from here.
+# Publishing a digest-pinned image is a deploy step under #3012: the founder
+# dispatches migration-image-publish.yml.
+# scripts/ci-workflows.test.mjs pins this block.
+
+target "sync-bridge" {
+  context    = "."
+  dockerfile = "apps/sync-bridge/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-sync-bridge-depot"]
+}
+
+# --- migration-compare (#3017 K8): a static contract, in no group ---
+# Only an explicit `depot bake migration-compare` builds it, into the Depot
+# Registry tag below; it has no GHCR tag and is never published or deployed
+# from here. migration-image-publish.yml publishes it by digest on a founder
+# dispatch; the Railway service is a founder deploy step (G7, G2).
+# scripts/ci-workflows.test.mjs pins this block.
+
+target "migration-compare" {
+  context    = "."
+  dockerfile = "apps/migration-compare/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-migration-compare-depot"]
 }
 
 # --- preview deploy (GHCR) ---

@@ -146,6 +146,12 @@ After rotation, watch provider usage for the old keys for at least a week.
 
 Only after step 3, or the injector can re-infect them.
 
+The founder-facing inventory of every remote branch (infected or clean, sizes,
+last commit, merge state, open PRs, recommended action) is
+[2785-branch-cleanup-plan.md](../security/2785-branch-cleanup-plan.md).
+Approve that plan before any delete or restore. The plan is read-only; it
+does not close #2785.
+
 1. From the sweep, decide per infected branch: **delete** (stale, merged or
    abandoned) or **restore** (still needed).
 2. Delete a stale branch (irreversible for anyone without a local copy; keep

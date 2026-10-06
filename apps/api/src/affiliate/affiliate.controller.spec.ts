@@ -80,10 +80,38 @@ describe('AffiliateController', () => {
       dto,
       '68bf99fed9667685c1637607',
       MINT_RESPONSE_BUDGET_MS,
+      // No X-GoGoCash-Client header: the tap records no build (#3096).
+      undefined,
     );
     // A ready mint keeps the pre-#1331 wire shape and the route's own status.
     expect(body).toEqual({ deeplink: 'https://tracking.example/user' });
     expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('passes the app build from X-GoGoCash-Client to the tap record (#3096)', async () => {
+    const tracking = {
+      mintForUserWithinBudget: jest.fn().mockResolvedValue({
+        status: 'ready',
+        deeplink: 'https://tracking.example/user',
+      }),
+    };
+    const controller = new AffiliateController(tracking as never);
+
+    await controller.mintTrackingLink(
+      dto,
+      {
+        user: { sub: '68bf99fed9667685c1637607' },
+        headers: { 'x-gogocash-client': 'android/1.0.10' },
+      } as never,
+      responseDouble() as never,
+    );
+
+    expect(tracking.mintForUserWithinBudget).toHaveBeenCalledWith(
+      dto,
+      '68bf99fed9667685c1637607',
+      MINT_RESPONSE_BUDGET_MS,
+      { platform: 'android', version: '1.0.10' },
+    );
   });
 
   it('answers 202 with a pending body when the mint outlives the response budget', async () => {

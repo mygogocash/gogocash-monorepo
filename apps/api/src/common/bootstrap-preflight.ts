@@ -9,7 +9,9 @@ import {
   describePlayIntegrityMode,
   playIntegrityDecoderAlarm,
 } from '../play-integrity/play-integrity-mode';
+import { describeRewardedAdsPermitIssuance } from '../ads/rewarded-ads-enabled';
 import { describeMaintenanceMode } from './maintenance-mode';
+import { describeMongoAppName } from './mongo-app-name';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -31,6 +33,9 @@ export function runBootstrapPreflight(): {
   // SHARED preflight: the worker runs the withdrawal crons, so both entry
   // points must state which mode they booted in.
   Logger.log(describePayoutValidationMode(), 'Bootstrap');
+  // The driver appName both entry points announce to Mongo (#3015), so the
+  // G0-b census can be checked against the deploy that produced it.
+  Logger.log(describeMongoAppName(), 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }
@@ -49,6 +54,8 @@ export function runBootstrapPreflight(): {
 export function runHttpBootstrapPreflight(): void {
   // HTTP only: the maintenance guard refuses requests; the worker serves none.
   Logger.log(describeMaintenanceMode(), 'Bootstrap');
+  // HTTP only: the worker serves no rewarded-ad permit route (#3011).
+  Logger.log(describeRewardedAdsPermitIssuance(), 'Bootstrap');
   Logger.log(describePlayIntegrityMode(), 'Bootstrap');
   Logger.log(describePlayIntegrityBlockSignals(), 'Bootstrap');
   Logger.log(describePlayIntegrityCertDigests(), 'Bootstrap');

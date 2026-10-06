@@ -64,6 +64,7 @@ import {
   type ActivityStep,
 } from "@mobile/screens/v2/activity/activityModel";
 import { activityRowIcon, activityRowTone } from "@mobile/screens/v2/activity/ActivityList";
+import { WalletTxExplorerLink } from "@mobile/wallet/WalletTxExplorerLink";
 
 type ActivityDetailSheetProps = {
   readonly row: WalletTxRow;
@@ -271,6 +272,8 @@ export function ActivityDetailSheet({
                       <DetailRow key={detail.key} label={detail.label} value={detail.value} />
                     ),
                   )}
+                  {/* Paid Solana USDC withdrawals only (#2997). */}
+                  <WalletTxExplorerLink row={row} />
                 </SurfaceCard>
               ) : null}
 

@@ -374,7 +374,9 @@ function requiredEnvironmentVariable(name) {
 
 async function cli() {
   const mongoUri = requiredEnvironmentVariable("MONGO_URI");
-  const client = new MongoClient(mongoUri);
+  const client = new MongoClient(mongoUri, {
+    appName: "gogocash-script-reconcile-affiliate-mint-reservations",
+  });
   try {
     await client.connect();
     const report = await reconcileAffiliateMintReservations({

@@ -266,6 +266,57 @@ describe("CustomerMissingOrdersScreen — evidence upload (flag ON, web, backend
     expect(uploads[1].formData.getAll("documents")).toHaveLength(1);
   });
 
+  // #3094 — a repeat claim for an order we already tracked. Filing it again
+  // cannot succeed, so the member reads the tracked status and gets no retry.
+  it("a 409 ALREADY_TRACKED shows the tracked status in words and offers no Try again", async () => {
+    renderMissingOrders();
+    await fillClaimForm();
+    pickImages([pngFile("receipt-1.png")]);
+    await submitClaim();
+
+    await act(async () => {
+      uploads[0].reject(
+        new ApiError(
+          "We already tracked this order and its cashback is approved.",
+          409,
+          "MISSING_ORDER_ALREADY_TRACKED",
+          undefined,
+          undefined,
+          { details: { tracked_status: "approved" } },
+        ),
+      );
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "We already tracked this order. Its cashback is in your Wallet.",
+    );
+    expect(screen.queryByText(/HTTP 409/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("a 409 ALREADY_CLAIMED says the claim was already filed and offers no Try again", async () => {
+    renderMissingOrders();
+    await fillClaimForm();
+    pickImages([pngFile("receipt-1.png")]);
+    await submitClaim();
+
+    await act(async () => {
+      uploads[0].reject(
+        new ApiError(
+          "You already filed a claim for this order.",
+          409,
+          "MISSING_ORDER_ALREADY_CLAIMED",
+        ),
+      );
+    });
+
+    expect(
+      await screen.findByText("You already filed a claim for this order."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   // #1861 slice 3 — per-file status chips + retry UX. The server refuses the
   // WHOLE claim (all-or-nothing: nothing was stored), so exactly ONE chip may
   // carry a failed mark — the file the 400 names — and no chip may claim

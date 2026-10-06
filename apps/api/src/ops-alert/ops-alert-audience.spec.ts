@@ -61,6 +61,9 @@ describe('audienceForOpsAlert', () => {
       'ops.affiliate.involve_mint_quota_warn',
       // #2878 — the daily report is the same people's morning queue.
       'ops.daily.report',
+      // #3130 — untagged orders: the same people as the on-hold digest until
+      // the email alert plan (#3127) names its own audience.
+      'ops.conversion.untagged_orders',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }
@@ -99,6 +102,24 @@ describe('audienceForOpsAlert', () => {
     ).toEqual(['superadmin']);
   });
 
+  it('sends the Solana halt latch alert to super admins only (contract §7.8)', () => {
+    // Only a super admin can resume the rail or act on the guardian runbook.
+    expect(audienceForOpsAlert('ops.solana.rail_halted')).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  /**
+   * Contract §9.6. A stalled Solana loop is an infrastructure fault like the
+   * scheduler ones: only a super admin can restart a service or change the
+   * switch that braked it.
+   */
+  it('sends a stalled USDC withdrawal job to super admins only', () => {
+    expect(audienceForOpsAlert('ops.solana.flow_stale')).toEqual([
+      'superadmin',
+    ]);
+  });
+
   /**
    * Every declared alert must have an audience. A missing entry would silently
    * reach the shared mailbox only — which looks like working software and is
@@ -118,5 +139,13 @@ describe('audienceForOpsAlert', () => {
       expect(audienceForOpsAlert(key)).not.toContain('support');
       expect(audienceForOpsAlert(key)).not.toContain('viewer');
     }
+  });
+
+  it('sends USDC allowlist changes to super admins only (#3123)', () => {
+    // Only a super admin can add or remove an allowlist entry (contract v0
+    // §7.3), so only they can review or undo one.
+    expect(audienceForOpsAlert('ops.solana.allowlist_changed')).toEqual([
+      'superadmin',
+    ]);
   });
 });

@@ -22,6 +22,7 @@ import {
 } from '../admin-native-write-capability';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { MoneyApproval, assertMoneyApprover } from '../money-approval';
 import { WalletsService } from './wallets.service';
 import {
   WalletQueryDto,
@@ -106,8 +107,12 @@ export class WalletsController {
    * admin-native screen. It opens nothing on its own: with no committed
    * approval, a native session is still refused with
    * ADMIN_NATIVE_WRITE_NOT_APPROVED.
+   *
+   * #3113: approving is a money grant, rejecting is not, so the handler makes
+   * the Accountant-only call once the body is known.
    */
   @Roles('superadmin')
+  @MoneyApproval('handler')
   @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.CASHBACK_RESOLVE)
   @Post('cashback-request/:conversionId')
   async resolveCashbackRequest(
@@ -115,6 +120,7 @@ export class WalletsController {
     @Body() dto: ResolveCashbackRequestDto,
     @Req() req: Request,
   ) {
+    if (dto?.action === 'approve') assertMoneyApprover(req);
     return this.walletsService.resolveCashbackRequest(
       conversionId,
       dto,
@@ -123,8 +129,10 @@ export class WalletsController {
     );
   }
 
-  // Direct balance credit/debit — highest-trust money action.
+  // Direct balance credit/debit — highest-trust money action. Accountant-only
+  // once WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 (#3113).
   @Roles('superadmin')
+  @MoneyApproval()
   @Post(':userId/adjust')
   async adjust(
     @Param('userId') userId: string,

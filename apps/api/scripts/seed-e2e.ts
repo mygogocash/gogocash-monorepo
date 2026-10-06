@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { seedRbacAdmins } from './seed-local-admin';
 import { seedLocalCustomer } from './seed-local-customer';
 import { seedE2eFixtures } from './seed-e2e-fixtures';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 export type E2eSeedExport = {
   adminToken: string;
@@ -31,7 +32,10 @@ async function loginAdmin(
   jwtAdminSecret: string,
   email: string,
 ): Promise<string> {
-  await mongoose.connect(process.env.MONGO_URI as string);
+  await mongoose.connect(
+    process.env.MONGO_URI as string,
+    scriptMongoAppNameOption('seed-e2e'),
+  );
   const UserAdmin = mongoose.connection.collection('useradmins');
   const user = await UserAdmin.findOne({
     $or: [{ email }, { username: email }],

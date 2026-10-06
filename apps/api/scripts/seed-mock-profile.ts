@@ -7,6 +7,7 @@ import {
 } from '../src/withdraw/schemas/conversion.schema';
 import { assertLocalMongoUri } from './seed-local-admin';
 import { E2E_CUSTOMER_FIREBASE_ID } from './seed-local-customer';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /**
  * Fills the local mock customer with a complete, realistic profile so the
@@ -123,7 +124,10 @@ export async function seedMockProfile(
   conversionCount?: number,
 ): Promise<SeedMockProfileResult> {
   assertLocalMongoUri(mongoUri, force);
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-mock-profile'),
+  );
 
   const UserModel = (mongoose.models[User.name] ||
     mongoose.model(User.name, UserSchema)) as Model<User>;

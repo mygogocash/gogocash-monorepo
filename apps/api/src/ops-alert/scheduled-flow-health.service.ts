@@ -6,6 +6,7 @@ import {
   ScheduledFlowHealth,
   type ScheduledFlowKey,
 } from './schemas/scheduled-flow-health.schema';
+import type { SolanaFlowKey } from './solana-flow-heartbeat.service';
 
 /**
  * Longest an operator-facing failure reason may be.
@@ -46,8 +47,13 @@ export class ScheduledFlowHealthService {
     private readonly healthModel: Model<ScheduledFlowHealth>,
   ) {}
 
+  /**
+   * Any reported flow except the Solana loops (contract §9.6), which write
+   * through `SolanaFlowHeartbeatService.record`: this stores the error
+   * message, and an RPC transport error can carry the secret RPC URL.
+   */
   async record<T>(
-    flow: ScheduledFlowKey,
+    flow: Exclude<ScheduledFlowKey, SolanaFlowKey>,
     work: () => Promise<T>,
     now: Date = new Date(),
   ): Promise<T> {
@@ -75,7 +81,7 @@ export class ScheduledFlowHealthService {
   }
 
   private async stamp(
-    flow: ScheduledFlowKey,
+    flow: Exclude<ScheduledFlowKey, SolanaFlowKey>,
     $set: Record<string, unknown>,
   ): Promise<void> {
     try {

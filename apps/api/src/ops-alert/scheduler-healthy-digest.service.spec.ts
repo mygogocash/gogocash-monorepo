@@ -207,6 +207,41 @@ describe('SchedulerHealthyDigestService flow reporting', () => {
 
     expect(dispatch.mock.calls[0][0].vars.count).toBe('4');
   });
+
+  /**
+   * Contract §9.6: the Solana loops write to the same collection, and the
+   * watchdog's own stale reader is what reads them. The daily note reports
+   * its four flows only, so a stale or failing Solana document can never turn
+   * it into an outage report.
+   */
+  it('ignores Solana flow documents, stale or failed', async () => {
+    const { service, dispatch } = harness(
+      [beat()],
+      [
+        okFlow('monthly_ranking_payout'),
+        okFlow('daily_points'),
+        okFlow('purchase_pull'),
+        {
+          _id: 'solana_sender',
+          last_run_at: new Date(now.getTime() - 3 * 24 * 60 * MINUTE),
+          last_outcome: 'failed',
+          last_error: 'Error',
+        },
+        {
+          _id: 'solana_watcher',
+          last_run_at: new Date(now.getTime() - 3 * 24 * 60 * MINUTE),
+          last_outcome: 'ok',
+        },
+      ],
+    );
+    await service.sendIfHealthy(now);
+
+    const vars = dispatch.mock.calls[0][0].vars;
+    expect(vars.count).toBe('4');
+    expect(vars.brands).toBe('4');
+    expect(vars.failures).toBeUndefined();
+    expect(JSON.stringify(vars)).not.toMatch(/solana/i);
+  });
 });
 
 describe('SchedulerHealthyDigestService > the referral money line', () => {

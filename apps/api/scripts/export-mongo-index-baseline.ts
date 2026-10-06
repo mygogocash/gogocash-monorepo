@@ -49,7 +49,8 @@
  *   - each index in one fixed field order: name, key (ordered [field, value]
  *     pairs exactly as Mongo stores them), unique, sparse,
  *     partialFilterExpression, expireAfterSeconds, collation (locale, strength,
- *     then every other field the server reports except version, sorted),
+ *     then every other field the server reports except version, sorted; null
+ *     for no collation and for the binary `simple` one, which is the same),
  *     hidden, otherOptions (every remaining option verbatim except v, keys
  *     sorted), uniqueNulls, multikey (true, false or 'unknown'),
  *     multikeyFields (key fields proven to traverse an array),
@@ -478,8 +479,14 @@ export function redactConnectionSecrets(
   return redacted;
 }
 
+/**
+ * The binary collation (`locale: 'simple'`) is Mongo's default, and the
+ * server stores it as no collation at all, so it normalizes to null: a code
+ * declaration that states it (the Solana rail's indexes, #2986) then compares
+ * equal to the live index, which carries none.
+ */
 function normalizeCollation(raw: unknown): Record<string, unknown> | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || raw.locale === 'simple') return null;
   const canonical = toCanonical(raw) as Record<string, unknown>;
   const normalized: Record<string, unknown> = {};
   for (const field of ['locale', 'strength']) {

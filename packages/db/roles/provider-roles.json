@@ -1,0 +1,147 @@
+{
+  "_comment": "Roles and memberships that exist in the target database but are not created by roles.sql (#3024, G3). The role diff treats an observed role or membership listed here as a known extra and never fails on it; any other role or membership that is not in the manifest fails the diff. Target: PlanetScale Postgres 18 (approved program Amendment A1.10 / A1.11). Every PlanetScale entry is UNVERIFIED until the first G3 snapshot is ledgered: add a provider role only with that evidence, never by guess. The postgresql entries are the predefined roles: PGlite 0.3.16 (PostgreSQL 17.5) observes a subset; Postgres 18 adds pg_signal_autovacuum_worker (docs + CI postgres:18.6). test/roles-manifest.spec.ts proves every PGlite pg_* name is on this list. Do not add PlanetScale-only roles (pscale_superuser and its GRANTs) until the first G3 snapshot. If the Neon fallback is chosen, its roles get their own reviewed entries; none are listed here.",
+  "version": 1,
+  "target": "planetscale-postgres-18",
+  "roles": [
+    {
+      "name": "postgres",
+      "source": "planetscale",
+      "status": "UNVERIFIED",
+      "use": "break-glass only; no service connects as this role",
+      "evidence": "approved-program.md A1.3, Roles row: the provider-created default postgres role is break-glass only. Its existence is from PlanetScale's Postgres roles documentation; its attributes and memberships as observed in pg_roles are UNVERIFIED."
+    },
+    {
+      "name": "pg_checkpoint",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_create_subscription",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_database_owner",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_execute_server_program",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_maintain",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_monitor",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_read_all_data",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_read_all_settings",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_read_all_stats",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_read_server_files",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_signal_autovacuum_worker",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL 18 predefined role (https://www.postgresql.org/docs/18/predefined-roles.html). Present on postgres:18.6 (CI .depot/workflows/pg18-proof.yml). Absent from PGlite 0.3.16 (PostgreSQL 17.5); PGlite proofs treat the postgresql allowlist as a superset of observed pg_* names."
+    },
+    {
+      "name": "pg_signal_backend",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_stat_scan_tables",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_use_reserved_connections",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_write_all_data",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "name": "pg_write_server_files",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    }
+  ],
+  "memberships": [
+    {
+      "role": "pg_read_all_settings",
+      "member": "pg_monitor",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "role": "pg_read_all_stats",
+      "member": "pg_monitor",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "role": "pg_stat_scan_tables",
+      "member": "pg_monitor",
+      "source": "postgresql",
+      "status": "verified",
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+    },
+    {
+      "role": "pg_signal_backend",
+      "member": "postgres",
+      "source": "planetscale",
+      "status": "UNVERIFIED",
+      "evidence": "approved-program.md A1.3, Fence row: the default postgres role inherits pg_signal_backend. Whether that is a direct membership or runs through another provider role is UNVERIFIED; an intermediate role fails the diff until it is ledgered here."
+    }
+  ],
+  "creator_admin_grants": {
+    "member": "postgres",
+    "source": "planetscale",
+    "status": "UNVERIFIED",
+    "applies_to": "every role roles.sql creates",
+    "evidence": "PostgreSQL 16 and later grant each role created by a non-superuser back to its creator WITH ADMIN OPTION (INHERIT FALSE, SET FALSE). test/roles-manifest.spec.ts proves this on PGlite 0.3.16 for a non-superuser creator. Whether the PlanetScale default postgres role is a superuser, and so whether these rows appear in pg_auth_members, is UNVERIFIED until the first G3 snapshot."
+  }
+}

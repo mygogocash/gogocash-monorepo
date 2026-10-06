@@ -93,6 +93,14 @@ describe("meetsApiRoleFloor", () => {
     expect(meetsApiRoleFloor("viewer", "approver", () => true)).toBe(false);
   });
 
+  // #3113: the Accountant ranks as viewer on every API floor; its approvals go
+  // through the API's money-approval routes, not rank.
+  it("given the Accountant > then it ranks as viewer and never consults the permission", () => {
+    expect(meetsApiRoleFloor("accountant", "viewer")).toBe(true);
+    expect(meetsApiRoleFloor("accountant", "support")).toBe(false);
+    expect(meetsApiRoleFloor("accountant", "approver", () => true)).toBe(false);
+  });
+
   it("given a custom role > then it passes only on the route's declared permissions", () => {
     expect(meetsApiRoleFloor("ops_lead", "approver")).toBe(false);
     expect(meetsApiRoleFloor("ops_lead", "approver", () => false)).toBe(false);

@@ -86,17 +86,23 @@
     "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
     "test:dos-acceptance": "node --test scripts/dependabot-dos-sep2026.test.mjs",
+    "test:reachability": "node --test scripts/node-forge-reachability.test.mjs scripts/image-size-reachability.test.mjs scripts/braces-reachability.test.mjs scripts/http-cache-semantics-reachability.test.mjs",
     "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
     "test:mongo-r2-backup": "node --test scripts/backup/mongo-r2-backup.test.mjs",
     "backup:restore-proof:local": "bash scripts/backup/local-restore-proof.sh",
     "knowledge:generate": "node scripts/knowledge/generate.mjs",
     "knowledge:check": "node scripts/knowledge/generate.mjs --check",
     "check:links": "node scripts/check-markdown-links.mjs && node scripts/check-migration-docs.mjs",
+    "check:disposition-register": "node scripts/migration/disposition-register.mjs",
     "check:hidden-code": "node scripts/check-hidden-code.mjs",
     "test:hidden-code": "node --test scripts/check-hidden-code.test.mjs",
     "check:hidden-code:branches": "node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/",
     "check:migration-sql": "node scripts/check-migration-sql.mjs",
     "test:migration-sql": "node --test scripts/check-migration-sql.test.mjs",
+    "test:migration-scripts": "node --test scripts/migration/test/*.test.mjs",
+    "test:g6-rs0": "node --test --test-concurrency=1 scripts/migration/test/rs0/g6-*.rs0.test.mjs",
+    "test:census-rs0": "node --test --test-concurrency=1 scripts/migration/test/rs0/census-mongod.rs0.test.mjs",
+    "test:pg-backup": "node --test scripts/pg-backup/pg-r2-backup.test.mjs scripts/pg-backup/pg-restore-verify.test.mjs scripts/pg-backup/roundtrip-harness.test.mjs scripts/pg-backup/producer-image.test.mjs",
     "security:sweep-hidden-payload": "node scripts/security/sweep-hidden-payload.mjs",
     "test:sweep-hidden-payload": "node --test scripts/security/sweep-hidden-payload.test.mjs",
     "check:branch-protection": "node scripts/security/check-branch-protection.mjs",
@@ -114,9 +120,12 @@
     "railway:lane-check:preview": "node scripts/railway-lane-check.mjs preview",
     "railway:lane-check:all": "node scripts/railway-lane-check.mjs all",
     "security:probe:customer-csp-matrix": "node scripts/probe-customer-csp-matrix.mjs",
-    "test:delivery-scripts": "node --test scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/railway-repin-preview-app.test.mjs scripts/promote-status.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs scripts/check-ota-runtime-has-build.test.mjs scripts/check-play-production-access.test.mjs scripts/gcp/artifact-registry-cleanup-policy.test.mjs scripts/ops/tiktok-shop-1525.test.mjs scripts/eas-build-quota-check.test.mjs scripts/backup/mongo-r2-backup.test.mjs scripts/check-migration-ledger.test.mjs",
+    "test:delivery-scripts": "node --test scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/solana-keypair-to-env.test.mjs scripts/solana-preview-env.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/railway-repin-preview-app.test.mjs scripts/promote-status.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/check-production-assetlinks.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs scripts/check-ota-runtime-has-build.test.mjs scripts/check-play-production-access.test.mjs scripts/gcp/artifact-registry-cleanup-policy.test.mjs scripts/ops/tiktok-shop-1525.test.mjs scripts/eas-build-quota-check.test.mjs scripts/backup/mongo-r2-backup.test.mjs scripts/check-migration-ledger.test.mjs scripts/migration/mongo-auth-census.test.mjs scripts/migration/capture-probes/analyze.test.mjs scripts/migration/capture-probes/harness.test.mjs scripts/migration/capture-probes/report.test.mjs scripts/migration/disposition-register.test.mjs scripts/export-solana-public.test.mjs apps/app/scripts/check-dappstore-apk.test.mjs scripts/pg-backup/pg-r2-backup.test.mjs scripts/pg-backup/pg-restore-verify.test.mjs scripts/pg-backup/roundtrip-harness.test.mjs scripts/pg-backup/producer-image.test.mjs",
+    "probes:capture": "node scripts/migration/capture-probes/harness.mjs",
+    "probes:report": "node scripts/migration/capture-probes/report.mjs",
+    "export:solana-public": "node scripts/export-solana-public.mjs",
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
-    "test:security": "node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs scripts/check-commit-provenance.test.mjs",
+    "test:security": "node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/node-forge-reachability.test.mjs scripts/braces-reachability.test.mjs scripts/http-cache-semantics-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs scripts/check-commit-provenance.test.mjs",
     "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
     "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",
     "depot:bake": "depot bake -f docker-bake.hcl --project 8jr212srbj --save cache-warm",
@@ -180,6 +189,7 @@
     "undici": "^6.28.1",
     "@grpc/grpc-js": "1.14.5",
     "basic-ftp": "6.2.1",
+    "@fastify/busboy": "3.2.2",
     "sharp": "^0.35.3",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
@@ -202,6 +212,10 @@
     },
     "next": {
       "postcss": "^8.5.24"
-    }
+    },
+    "compression": "1.8.2",
+    "proxy-addr": "2.0.8",
+    "source-map-js": "1.2.2",
+    "tinypool": "2.1.2"
   }
 }

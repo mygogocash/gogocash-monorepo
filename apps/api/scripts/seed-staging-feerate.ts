@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /**
  * Upsert the global fee rate document required by POST /withdraw/check.
@@ -12,7 +13,10 @@ async function main(): Promise<void> {
     throw new Error('MONGO_URI is required');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-staging-feerate'),
+  );
   const FeeRateModel =
     (mongoose.models[FeeRate.name] as mongoose.Model<FeeRate>) ??
     mongoose.model(FeeRate.name, FeeRateSchema);

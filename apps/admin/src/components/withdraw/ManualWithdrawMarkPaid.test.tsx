@@ -82,4 +82,36 @@ describe("ManualWithdrawMarkPaid", () => {
     );
     expect(markPaidMock).toHaveBeenCalledTimes(1);
   });
+
+  async function submitAndFail(error: unknown) {
+    markPaidMock.mockRejectedValueOnce(error);
+    render(<ManualWithdrawMarkPaid withdraw={withdrawal()} />);
+    fireEvent.click(screen.getByRole("button", { name: /mark as paid/i }));
+    fireEvent.change(screen.getByPlaceholderText("0x…"), {
+      target: { value: TX_HASH },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /confirm paid/i }));
+  }
+
+  // #3113: with WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 the API refuses everyone
+  // but the Accountant; the operator must learn which role to ask for.
+  it("shows the API's permission copy on a 403", async () => {
+    const accountantOnly =
+      "Only admins with the Accountant role can approve withdrawals and money grants. Ask a Super Admin to assign the Accountant role if you need access.";
+    await submitAndFail(
+      Object.assign(new Error(accountantOnly), { status: 403 }),
+    );
+    expect(await screen.findByText(accountantOnly)).toBeInTheDocument();
+  });
+
+  it("keeps the generic retry line for other failures", async () => {
+    await submitAndFail(
+      Object.assign(new Error("upstream detail"), { status: 500 }),
+    );
+    expect(
+      await screen.findByText(/Couldn't mark this withdrawal as paid/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("upstream detail")).not.toBeInTheDocument();
+  });
 });

@@ -507,6 +507,38 @@ describe('normalizeIndexSpec', () => {
     expect(simple.pgTraits).toEqual([]);
   });
 
+  /**
+   * #2986 — the Solana rail declares `{ locale: 'simple' }` explicitly, and
+   * the server stores the binary collation as no collation at all. A code
+   * declaration and its live index must normalize to the same shape, or every
+   * code-vs-live diff reports a collation mismatch on a correct index.
+   */
+  it('normalizes the binary collation to no collation, the way the server stores it', () => {
+    const declared = normalizeIndexSpec({
+      name: 'uniq_withdraw_solana_payout_id',
+      key: { solana_payout_id: 1 },
+      unique: true,
+      collation: { locale: 'simple' },
+    });
+    const live = normalizeIndexSpec({
+      v: 2,
+      name: 'uniq_withdraw_solana_payout_id',
+      key: { solana_payout_id: 1 },
+      unique: true,
+    });
+    const caseInsensitive = normalizeIndexSpec({
+      name: 'uniq_withdraw_solana_payout_id',
+      key: { solana_payout_id: 1 },
+      unique: true,
+      collation: { locale: 'en', strength: 2 },
+    });
+
+    expect(declared.collation).toBeNull();
+    expect(declared.collation).toEqual(live.collation);
+    expect(declared.meta.collationVersion).toBeNull();
+    expect(caseInsensitive.collation).toEqual({ locale: 'en', strength: 2 });
+  });
+
   it.each([
     ['text', { _fts: 'text', _ftsx: 1 }],
     ['2dsphere', { location: '2dsphere' }],

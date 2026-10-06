@@ -5,6 +5,20 @@ name: DevSecOps
 on:
   pull_request:
     branches: [main]
+  # The preview and production lane pushes stay on (#3192). Promotion evidence
+  # does not need them: promote-status, release-readiness and promote.yml read
+  # checks by exact SHA, every promote is fast-forward only, and ci.yml already
+  # runs on main only, so the scanner results on a lane push duplicate the main
+  # run for the same SHA. The provenance job is the reason they stay. The lane
+  # mode of check-commit-provenance.mjs evaluatePush (tip verified and on main)
+  # runs only on a preview or production push, and it is the only push-time
+  # check of a lane tip (#2785) that does not depend on which paths changed.
+  # Without these triggers that check is lost: images.yml's lane-equality guard
+  # runs only when image paths change, release-readiness and promote.yml fail
+  # closed only at the next promote, and the weekly scheduled audit
+  # (evaluateLanes) is the backstop. The scanners cannot be skipped on lane
+  # pushes either: devsecops-gate would go red, or, if relaxed, the lane run's
+  # green check would supersede a red main-run result for the same SHA.
   push:
     branches: [main, preview, production]
   schedule:
@@ -105,7 +119,7 @@ jobs:
         # Both scripts are zero-dependency node:test suites. Keep them in the
         # job that consumes .trivyignore.yaml so no path filter can bypass the
         # exact purl/expiry contract or its compensating asset-input control.
-        run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs
+        run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/node-forge-reachability.test.mjs scripts/braces-reachability.test.mjs scripts/http-cache-semantics-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs
       - name: Install Trivy
         run: |
           set -euo pipefail
@@ -278,8 +292,9 @@ jobs:
           PROVENANCE_AFTER: ${{ github.sha }}
           PROVENANCE_FORCED: ${{ github.event.forced }}
         run: node scripts/check-commit-provenance.mjs
-      # #3043: every migration ledger entry carries the founder's detached
-      # signature (plan §2.2, decision D5). Node only, like the lane checks.
+      # #3043: every migration ledger entry is PII-free and field-complete
+      # (plan §2.2; D5 signatures waived 2026-10-06). Node only, like the
+      # lane checks.
       - run: node --test scripts/check-migration-ledger.test.mjs
       - name: Verify migration ledger entries
         run: node scripts/check-migration-ledger.mjs

@@ -7,19 +7,29 @@
 // passages moved to the private risk register; nothing else stops a later edit
 // from pasting a hostname or an exposure description back in.
 //
-// Three checks, all read from git's index like check-markdown-links.mjs:
+// Four checks, all read from git's index like check-markdown-links.mjs:
 //   1. ANCHORS. Every link in a tracked docs/migration/**/*.md whose target has
 //      a `#fragment` must land on a heading slug (GitHub's rules) or an explicit
 //      `<a id>` in the target. Scoped to links FROM docs/migration, so legacy
 //      docs elsewhere cannot fail this gate.
-//   2. REDACTION. The two plan docs must not contain URLs, hostnames on the
-//      TLD allowlist below, host:port pairs, IPs, emails, 32-hex and Neon ids,
-//      reference variables, local paths, the held v2 plan, or the exposure
-//      wording the issue lists. Literal tokens (a bucket name, a Neon project
-//      that shares a person's name) are matched by the SHA-256 of each
-//      lowercased word, so this file never re-commits them. It is a deny-list
-//      of known shapes, not a proof: new evidence still gets a human review.
-//   3. INDEX. docs/migration/README.md links both plan docs.
+//   2. REDACTION. The two plan docs, the data inventory (#3028), the D4-P
+//      preview checklist and the D4-P run runbook (#3014) must not contain
+//      URLs, hostnames on the TLD allowlist below, host:port pairs, IPs,
+//      emails, 32-hex and Neon ids, reference variables, local paths, the
+//      held v2 plan, or the exposure wording the issue lists. Literal tokens
+//      (a bucket name, a Neon project that shares a person's name) are
+//      matched by the SHA-256 of each lowercased word, so this file never
+//      re-commits them. It is a deny-list of known shapes, not a proof: new
+//      evidence still gets a human review.
+//   3. INDEX. docs/migration/README.md links every redacted doc.
+//   4. VENDOR CLI. In every tracked docs/migration/**/*.md, a fenced block
+//      (blockquoted ones included) with a line that invokes `pscale` or
+//      `neonctl` as a command, outside a shell comment, must contain the word
+//      UNVERIFIED. Neither CLI is installed where these checklists are
+//      written, so its flags are a guess until the founder reads its
+//      `--help`; the block has to say so. Signed ledger entries
+//      (docs/migration/ledger/entries/) are exempt: they record the command
+//      the founder actually ran, which is evidence, not an instruction.
 //
 // Findings name the file, the line and the rule, never the matched text: the
 // gate runs in CI, and a hit is by definition something that must not be
@@ -31,8 +41,21 @@ import path from 'node:path';
 
 const ROOT_DIR = 'docs/migration';
 const INDEX = `${ROOT_DIR}/README.md`;
-/** The two committed plans every migration issue cites. */
-const REDACTED_DOCS = [`${ROOT_DIR}/zero-loss-plan.md`, `${ROOT_DIR}/approved-program.md`];
+/** Signed ledger entries: evidence of what ran, outside the vendor CLI rule. */
+const LEDGER_ENTRIES = `${ROOT_DIR}/ledger/entries/`;
+/**
+ * The two committed plans every migration issue cites, the inventory of every
+ * store that holds personal data (#3028), and the D4-P preview checklist and
+ * run runbook (#3014), which describe how the preview database and the
+ * preview services are reached and run.
+ */
+const REDACTED_DOCS = [
+  `${ROOT_DIR}/zero-loss-plan.md`,
+  `${ROOT_DIR}/approved-program.md`,
+  `${ROOT_DIR}/data-inventory.md`,
+  `${ROOT_DIR}/d4p-preview-checklist.md`,
+  `${ROOT_DIR}/d4p-run-runbook.md`,
+];
 
 /**
  * Wording the #3048 review must see before it is committed. The one reviewed
@@ -58,7 +81,7 @@ const CITED_FILE = new RegExp(`\\.(?:${FILE_EXT})$`);
 // Lowercase `host:port`, so camelCase keys (`{minRetentionHours:72}`) and
 // times (`03:30`) never match. A path before it (`.githooks/pre-push:283`) or a
 // file extension (`user.service.ts:1729`) makes it a code citation. A bare
-// label needs a 4-5 digit port, so image tags (`postgres:17`) and keys
+// label needs a 4-5 digit port, so image tags (`postgres:18`) and keys
 // (`limit:200`) pass while `mongo-preview:27017` does not.
 const HOST_PORT = /(?<![\w./-])([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*):(\d{2,5})(?![\w:]|\.\d)/g;
 function hasHostPort(line) {
@@ -150,6 +173,86 @@ function prose(body) {
   return body.replace(FENCE, blank).replace(INLINE_CODE, blank);
 }
 
+/** `text` without its first `depth` blockquote markers (`>` and one space). */
+function unquote(text, depth) {
+  let rest = text;
+  for (let level = 0; level < depth; level += 1) {
+    const marker = /^[ \t]*>[ \t]?/.exec(rest);
+    if (marker === null) break;
+    rest = rest.slice(marker[0].length);
+  }
+  return rest;
+}
+
+/**
+ * Fenced blocks as arrays of `{ number, text }` lines, fence lines excluded.
+ * Line-based rather than FENCE so that a fence inside a list item (indented),
+ * a tilde fence and a fence inside a blockquote count too, and an unclosed
+ * fence runs to the end of the file, as CommonMark renders it. Inside a
+ * blockquoted fence, each line loses the opener's blockquote markers.
+ */
+function fencedBlocks(body) {
+  const blocks = [];
+  let open = null;
+  body.split('\n').forEach((text, index) => {
+    if (open === null) {
+      const fence = /^[ \t]*((?:>[ \t]?)*)[ \t]*(`{3,}|~{3,})/.exec(text);
+      if (fence) {
+        open = { marker: fence[2], depth: (fence[1].match(/>/g) ?? []).length, lines: [] };
+      }
+      return;
+    }
+    const line = unquote(text, open.depth);
+    const close = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line);
+    if (close && close[1][0] === open.marker[0] && close[1].length >= open.marker.length) {
+      blocks.push(open.lines);
+      open = null;
+      return;
+    }
+    open.lines.push({ number: index + 1, text: line });
+  });
+  if (open !== null) blocks.push(open.lines);
+  return blocks;
+}
+
+// `pscale` or `neonctl` in a command position: the start of the line (after
+// an optional `$ ` prompt) or after a shell operator or `$(`, then any run of
+// shell keywords (`if`, `then`, `!`, `{` and the like), prefix commands with
+// their option words (`sudo -E`, `env -i`, `xargs -n1`) or package runners
+// (`npx -y`, `pnpm dlx`, `npm exec --`), and `NAME=value` assignments. An
+// argument (`echo then pscale`), a path (`docs/pscale-notes`) or a word in a
+// sentence is not a command.
+const VENDOR_CLI =
+  /(?:^\s*(?:\$\s+)?|[|;&(`]\s*)(?:(?:if|elif|while|until|then|do|else|!|\{)\s+|(?:sudo|exec|time|command|env|xargs|nohup|npx|bunx|pnpm\s+dlx|yarn\s+dlx|npm\s+exec)(?:\s+-\S+)*\s+|[A-Za-z_]\w*=\S*\s+)*(?:pscale|neonctl)(?![\w./-])/;
+
+/**
+ * `text` up to its shell comment. A `#` starts a comment only at the start of
+ * a word and outside quotes, so `echo "step #1"; pscale ...` keeps its command.
+ */
+function withoutComment(text) {
+  let quote = null;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+    } else if (char === '\\') {
+      at += 1;
+    } else if (quote === '"') {
+      if (char === '"') quote = null;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+    } else if (char === '#' && (at === 0 || /[\s;&|()]/.test(text[at - 1]))) {
+      return text.slice(0, at);
+    }
+  }
+  return text;
+}
+
+/** Whether a line in a fenced block runs a vendor CLI; shell comments do not. */
+function invokesVendorCli(text) {
+  return VENDOR_CLI.test(withoutComment(text));
+}
+
 /** Heading slugs the way GitHub renders them, plus explicit `<a id|name>`. */
 function anchorsOf(body) {
   const anchors = new Set();
@@ -236,13 +339,26 @@ if (tracked.includes(INDEX)) {
   }
 }
 
+for (const file of tracked) {
+  if (file.startsWith(LEDGER_ENTRIES)) continue;
+  for (const block of fencedBlocks(readFileSync(file, 'utf8'))) {
+    if (block.some(({ text }) => /\bUNVERIFIED\b/.test(text))) continue;
+    for (const { number, text } of block) {
+      if (invokesVendorCli(text)) findings.push(`${file}:${number}: vendor CLI rule "vendor-cli"`);
+    }
+  }
+}
+
 if (findings.length > 0) {
   for (const line of findings) console.error(`[migration-docs] ${line}`);
   console.error(`[migration-docs] ${findings.length} finding(s) in ${tracked.length} docs`);
   console.error(
     '[migration-docs] Redaction hits belong in the private risk register; link anchors must exist.',
   );
+  console.error('[migration-docs] A fenced block that runs pscale or neonctl must say UNVERIFIED.');
   process.exit(1);
 }
 
-console.log(`[migration-docs] ${tracked.length} docs, anchors resolve, no redaction findings`);
+console.log(
+  `[migration-docs] ${tracked.length} docs, anchors resolve, no redaction or vendor CLI findings`,
+);

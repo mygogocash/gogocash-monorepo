@@ -1,6 +1,7 @@
 import mongoose, { Model, Schema } from 'mongoose';
 
 import { defaultGototrackMerchants } from '../src/gototrack/seeds/default-gototrack-merchants';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 type GototrackMerchantSeedDocument = {
   merchant_id: string;
@@ -300,7 +301,10 @@ async function seedGototrackMerchants(options: SeedOptions) {
     throw new Error('MONGO_URI is required unless --dry-run is set');
   }
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-gototrack-merchants'),
+  );
   const MerchantModel = getMerchantModel();
 
   let upserted = 0;

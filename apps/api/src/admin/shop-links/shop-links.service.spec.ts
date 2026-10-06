@@ -529,6 +529,29 @@ describe('ShopLinksService (#2835)', () => {
       ]);
     });
 
+    it('given the partner does not allow cashback on a programme (#2879) > shows it with that state, read from the database', async () => {
+      const { service, offerModel } = makeService();
+      OFFERS[String(SHOPEE_TH)].cashback_allowed = false;
+      try {
+        const res = await service.programmes(
+          { marketplace: 'shopee', country: 'TH' },
+          HQ_ACCESS,
+        );
+        expect(res.data).toEqual([
+          expect.objectContaining({
+            name: 'Shopee TH - CPS',
+            state: 'cashback_not_allowed',
+          }),
+        ]);
+      } finally {
+        delete OFFERS[String(SHOPEE_TH)].cashback_allowed;
+      }
+      const projection = String(
+        (offerModel.find.mock.calls as unknown as unknown[][])[0][1],
+      ).split(' ');
+      expect(projection).toContain('cashback_allowed');
+    });
+
     it('shows a switched-off programme with its state', async () => {
       const { service } = makeService();
       const res = await service.programmes(

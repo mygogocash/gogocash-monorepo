@@ -39,6 +39,7 @@ import {
   QuestSeed,
   planQuestTaskSeed,
 } from '../src/point/quest-task-seed-from-offers';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Mirrors ACTIVE_OFFER_FILTER in point/quest-service-shared.ts and offer.service.ts:95. */
 const ACTIVE_OFFER_FILTER = {
@@ -90,7 +91,10 @@ async function main() {
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('seed-quest-tasks-from-offers'),
+  );
   try {
     const QuestModel = (mongoose.models[Quest.name] ??
       mongoose.model(Quest.name, QuestSchema)) as Model<QuestDocument>;

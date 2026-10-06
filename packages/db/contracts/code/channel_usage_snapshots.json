@@ -1,0 +1,246 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "channel_usage_snapshots"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts",
+      "symbol": "ChannelUsageSnapshotSchema",
+      "kind": "createForClass"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": false,
+    "versionKey": "__v",
+    "strict": true,
+    "collection_resolution": "explicit"
+  },
+  "paths": [
+    {
+      "segments": [
+        "__v"
+      ],
+      "declared_types": [
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "_id"
+      ],
+      "declared_types": [
+        "objectId"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "date"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "match",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "fetched_at"
+      ],
+      "declared_types": [
+        "date"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "provider"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "quota_type"
+      ],
+      "declared_types": [
+        "string"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": false,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "enum",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "quota_value"
+      ],
+      "declared_types": [
+        "double",
+        "int",
+        "null"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "default-null",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        },
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        }
+      ],
+      "source": "code"
+    },
+    {
+      "segments": [
+        "total_usage"
+      ],
+      "declared_types": [
+        "double",
+        "int"
+      ],
+      "observed_types": null,
+      "presence": null,
+      "disposition": "migrate",
+      "null_meaning_post_flip": "undecided",
+      "fidelity": "none",
+      "type_tag": true,
+      "money": null,
+      "constraints": [
+        {
+          "kind": "min",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        },
+        {
+          "kind": "required",
+          "mongo_enforced": "no",
+          "ref": "apps/api/src/channel-usage/schemas/channel-usage-snapshot.schema.ts#ChannelUsageSnapshotSchema"
+        }
+      ],
+      "source": "code"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "uniq_channel_usage_provider_date",
+      "key": [
+        [
+          "provider",
+          1
+        ],
+        [
+          "date",
+          1
+        ]
+      ],
+      "unique": true,
+      "sparse": false,
+      "source": "code",
+      "autoIndex_effective": false
+    }
+  ],
+  "collection_disposition": "migrate"
+}

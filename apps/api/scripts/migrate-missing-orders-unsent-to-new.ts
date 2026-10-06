@@ -23,13 +23,17 @@ import {
   unsentSubmittedRunOptions,
   type UnsentSubmittedClaimsCollection,
 } from '../src/admin/missing-orders/missing-orders.unsent-submitted.migration';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 async function main() {
   const uri = process.env.MONGO_URI;
   if (!uri) throw new Error('MONGO_URI is required.');
   const { apply, target } = unsentSubmittedRunOptions(process.argv, uri);
 
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-missing-orders-unsent-to-new'),
+  );
   await client.connect();
   try {
     const database = client.db();

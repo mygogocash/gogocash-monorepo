@@ -1,0 +1,32 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "gogopass_trial_waiver_claims"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/customer-billing/gogopass-index.migration.ts",
+      "symbol": "required.collection",
+      "kind": "raw-collection"
+    },
+    {
+      "file": "apps/api/src/customer-billing/gogopass-trial-benefit.policy.ts",
+      "symbol": "GOGOPASS_TRIAL_WAIVER_CLAIMS_COLLECTION",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": false,
+    "versionKey": false,
+    "strict": false,
+    "collection_resolution": "explicit"
+  },
+  "paths": [],
+  "indexes": [],
+  "collection_disposition": "unknown"
+}

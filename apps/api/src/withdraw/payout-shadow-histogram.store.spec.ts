@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 
 import { WithdrawModule } from './withdraw.module';
@@ -121,5 +122,47 @@ describe('payout shadow histogram store (#2065)', () => {
     expect([...docs.values()]).toEqual([
       { count: 2, dto: 'CreateWithdrawDto' },
     ]);
+  });
+
+  it('ensureIndexes builds the expiresAt TTL, then the day/field/reason index, on the documented collection', async () => {
+    const createIndex = jest.fn(
+      async (_key: Record<string, number>, _options?: object) => 'ok',
+    );
+    const collection = jest.fn((_name: string) => ({ createIndex }));
+    const store = new MongoPayoutShadowHistogramStore({ collection } as never);
+
+    await store.ensureIndexes();
+
+    expect(new Set(collection.mock.calls.map(([name]) => name))).toEqual(
+      new Set(['withdraw_payout_identifier_rejections']),
+    );
+    expect(createIndex.mock.calls).toEqual([
+      [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
+      [{ day: 1, field: 1, reason: 1 }],
+    ]);
+  });
+
+  it('ensureIndexes stops at the first failed build and logs only the error name', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const createIndex = jest.fn(async () => {
+      throw Object.assign(new Error('synthetic detail'), {
+        name: 'MongoServerError',
+      });
+    });
+    const store = new MongoPayoutShadowHistogramStore({
+      collection: () => ({ createIndex }),
+    } as never);
+
+    try {
+      await expect(store.ensureIndexes()).resolves.toBeUndefined();
+      expect(createIndex).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls).toEqual([
+        ['payout-shadow TTL index skipped: MongoServerError'],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

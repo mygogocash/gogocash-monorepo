@@ -35,6 +35,18 @@ export class WithdrawMethod {
 
   @Prop({ type: Types.ObjectId, required: true, ref: 'User' })
   user_id: Types.ObjectId;
+
+  /**
+   * Set when a bank transfer to this account came back (#3113), so the member
+   * is asked to fix it. Cleared when the member corrects the account.
+   * `null`/absent means nothing to fix.
+   */
+  @Prop({ type: Date, required: false })
+  needs_update_at?: Date | null;
+
+  /** Why `needs_update_at` is set. Only `transfer_returned` today. */
+  @Prop({ type: String, required: false })
+  needs_update_reason?: string | null;
 }
 
 export const WithdrawMethodSchema =

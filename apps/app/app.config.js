@@ -197,6 +197,7 @@ const isProductionBuildProfile = [
   "production",
   "production-closed",
   "production-gogopass",
+  "production-dappstore",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
 const isStoreAdsBuildProfile = [
   "closedtest",
@@ -205,6 +206,7 @@ const isStoreAdsBuildProfile = [
   "production-closed",
   "production-gogopass",
   "staging-gogopass",
+  "production-dappstore",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
 const isGoGoPassNativeOnlyBuildProfile =
   process.env.EAS_BUILD_PROFILE === "production-gogopass";
@@ -219,7 +221,17 @@ const isStoreBuildProfile = [
   "production-push-internal",
   "production-gogopass",
   "staging-gogopass",
+  "production-dappstore",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
+// Solana dApp Store lanes (#2995). They keep expo-updates enabled so the
+// native channel still identifies the distribution at runtime, but never check
+// for an OTA (no EAS branch is mapped to their channels), and they keep only
+// the en/th/vi Android resources. dappstore-devnet is an internal APK, so it is
+// in none of the store lists above.
+const DAPP_STORE_BUILD_PROFILES = ["production-dappstore", "dappstore-devnet"];
+const isDappStoreBuildProfile = DAPP_STORE_BUILD_PROFILES.includes(
+  process.env.EAS_BUILD_PROFILE ?? "",
+);
 
 /** @param {ConfigContext} context @returns {ExpoConfig} */
 const enableGototrack =
@@ -355,7 +367,7 @@ const mobileExpoConfig = ({ config }) => ({
         updates: {
           enabled: !isGoGoPassNativeOnlyBuildProfile,
           url: `https://u.expo.dev/${easProjectId}`,
-          checkAutomatically: "ON_LOAD",
+          checkAutomatically: isDappStoreBuildProfile ? "NEVER" : "ON_LOAD",
           fallbackToCacheTimeout: 0,
         },
       }
@@ -431,9 +443,11 @@ const mobileExpoConfig = ({ config }) => ({
     // Android App Links: opens https://app.gogocash.co and https://gogocash.co
     // links in the app. autoVerify requires /.well-known/assetlinks.json on each
     // host carrying the Play App Signing SHA-256 (see
-    // docs/PLAYSTORE_LAUNCH.md §App Links). That file now carries the production
-    // Play App Signing SHA-256 for co.gogocash.app (#1966). Staging package
-    // coverage is a separate statement if app-staging links need to verify.
+    // docs/PLAYSTORE_LAUNCH.md §App Links). The file is chosen per artifact by
+    // scripts/finalize-web-routes.mjs from apps/app/well-known/ (#2994):
+    // production hosts publish only the Play App Signing SHA-256 (#1966);
+    // app-staging/preview also publish the Play upload key, so an upload-signed
+    // APK (dappstore-devnet) verifies app-staging and NOT the production hosts.
     //
     // `gogocash.co` is listed alongside the app host because it is the domain
     // shared in practice; claiming one without the other would make apex links
@@ -666,6 +680,9 @@ const mobileExpoConfig = ({ config }) => ({
     // Persist store ABI trim into gradle.properties when the EAS env is set
     // (#1131) — ORG_GRADLE_PROJECT_* alone left expo-updates building x86.
     "./plugins/withReactNativeArchitectures",
+    // dApp Store lanes only: en/th/vi resources (#2995). Every other profile
+    // gets a byte-identical plugin list.
+    ...(isDappStoreBuildProfile ? ["./plugins/withAndroidLocaleFilters"] : []),
     // Depot Gradle remote cache (#1131 Phase 2). Token-gated: missing DEPOT_TOKEN
     // disables the remote layer without failing the build. Prefer EAS_GRADLE_CACHE
     // on cloud EAS until Gate 1 misses; this plugin is the challenger + local lane.
@@ -691,6 +708,10 @@ const mobileExpoConfig = ({ config }) => ({
     // Android autolinks @xmartlabs/react-native-line whether or not LINE is
     // configured, and 6.0.1 does not compile against React Native 0.88.
     "./plugins/withLineLoginActivityAccessor",
+    // The Mobile Wallet Adapter native module (2.3.0) logs every wallet call
+    // with its params, including the cached auth_token. Android autolinks it
+    // into every build, so drop the params from those log lines (#2993).
+    "./plugins/withMobileWalletAdapterLogRedaction",
     // Facebook's Android libraries declare Privacy Sandbox audience
     // permissions and a process-start initializer even when collection is
     // disabled. Force-remove those from every merged Android manifest. Do not

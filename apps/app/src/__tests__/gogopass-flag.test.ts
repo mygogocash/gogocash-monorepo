@@ -10,6 +10,17 @@ import {
 } from "@mobile/config/featureFlags";
 import { profileHubMenuItems } from "@mobile/design/webDesignParity";
 
+// #2995: GoGoPass sells through Play Billing, which cannot work off Play, so
+// the dApp Store channels force it off. The native channel reader is mocked so
+// each case can claim a channel; the default (undefined) keeps every other
+// case in this file on today's behaviour.
+const channel = vi.hoisted(() => ({ current: undefined as string | undefined }));
+vi.mock("@mobile/config/distributionChannel", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/config/distributionChannel")>();
+  return { ...actual, readNativeUpdateChannel: () => channel.current };
+});
+
 // GoGoPass rollout flag. It started (2026-07) as a fail-open flag like
 // EXPO_PUBLIC_ENABLE_GOTOTRACK: only the literal "0" hid it, so an unset env
 // showed the paywall. The subscribe launch (brief section 9, 2026-09-27) makes
@@ -65,6 +76,32 @@ describe("isGoGoPassEnabled", () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     expect(isGoGoPassEnabled()).toBe(true);
   });
+
+  it.each(["production-dappstore", "dappstore-devnet"])(
+    'given EXPO_PUBLIC_ENABLE_GOGOPASS="1" on the %s channel > then returns false',
+    (dappStoreChannel) => {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
+      channel.current = dappStoreChannel;
+      try {
+        expect(isGoGoPassEnabled()).toBe(false);
+      } finally {
+        channel.current = undefined;
+      }
+    },
+  );
+
+  it.each(["production-gogopass", "staging", "production", undefined])(
+    'given EXPO_PUBLIC_ENABLE_GOGOPASS="1" on the %s channel > then returns true',
+    (otherChannel) => {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
+      channel.current = otherChannel;
+      try {
+        expect(isGoGoPassEnabled()).toBe(true);
+      } finally {
+        channel.current = undefined;
+      }
+    },
+  );
 
   it("reads process.env by its literal name with a fail-closed comparison", () => {
     const source = readMobileFile("src/config/featureFlags.ts");

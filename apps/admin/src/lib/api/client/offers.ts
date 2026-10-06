@@ -83,11 +83,19 @@ export class OffersApi extends DashboardApi {
    * Approve an offer awaiting review. `POST /admin/offer/:id/approve`,
    * `@Roles('approver')`. Pending offers are listed via
    * `getOffers({ status: "pending_review" })`.
+   *
+   * #3112: `cashbackAllowed` is the "Partner allows cashback" answer, saved
+   * with the approval. The API refuses (409) to approve an unanswered offer.
    */
-  async approveOffer(id: string): Promise<unknown> {
+  async approveOffer(id: string, cashbackAllowed?: boolean): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/approve`,
-      { method: "POST" },
+      {
+        method: "POST",
+        ...(typeof cashbackAllowed === "boolean"
+          ? { body: JSON.stringify({ cashback_allowed: cashbackAllowed }) }
+          : {}),
+      },
     );
   }
 

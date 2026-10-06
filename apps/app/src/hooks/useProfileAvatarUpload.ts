@@ -9,8 +9,12 @@ import {
 import { ApiError } from "@mobile/api/client";
 import { getMobileEnv } from "@mobile/config/env";
 import { useToast } from "@mobile/hooks/useToast";
-import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import {
+  toastErrorMessages,
+  userErrorMessageFromUnknown,
+} from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { compressProfileAvatarWeb } from "@mobile/lib/compressProfileAvatarWeb";
 
 /** The API's "current Terms not accepted" refusal (RFC 6585 Precondition Required). */
@@ -66,7 +70,16 @@ export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
           setTermsRequired(true);
           return;
         }
-        toast.show(tc("Could not upload photo. Please try again."));
+        // #3041 — a maintenance 5xx is retryable in minutes. The generic
+        // upload-failure toast blamed an action that never started.
+        toast.show(
+          tc(
+            userErrorMessageFromUnknown(
+              error,
+              toastErrorMessages.uploadPhotoFailed,
+            ),
+          ),
+        );
       } finally {
         setUploading(false);
       }

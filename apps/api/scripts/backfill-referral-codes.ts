@@ -19,6 +19,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import { generateReferralCode } from '../src/common/referral-code';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 const RETRIES_PER_USER = 5;
 
@@ -33,7 +34,10 @@ async function main() {
   console.log(
     `[backfill-referral-codes] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('backfill-referral-codes'),
+  );
 
   const UserModel =
     (mongoose.models[User.name] as mongoose.Model<User>) ??

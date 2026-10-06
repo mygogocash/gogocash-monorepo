@@ -49,8 +49,13 @@ jobs:
     outputs:
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
+      appPackages: ${{ steps.filter.outputs.appPackages }}
       admin: ${{ steps.filter.outputs.admin }}
       adminNative: ${{ steps.filter.outputs.adminNative }}
+      opsRun: ${{ steps.filter.outputs.opsRun }}
+      syncBridge: ${{ steps.filter.outputs.syncBridge }}
+      migrationCompare: ${{ steps.filter.outputs.migrationCompare }}
+      migrationLoader: ${{ steps.filter.outputs.migrationLoader }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
       gototrack: ${{ steps.filter.outputs.gototrack }}
@@ -83,7 +88,8 @@ jobs:
           # Empty token = git diff, not the GitHub files REST API.
           token: ''
           # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
-          # to every workspace; packages/ is source-consumed by all three apps.
+          # to every workspace. The Expo app only imports analytics-schema,
+          # brand-shell, i18n and tsconfig — not data-model/money/db.
           filters: |
             root:
               - 'package.json'
@@ -98,9 +104,34 @@ jobs:
               - 'apps/api/**'
               # Committed artifacts that api specs pin to the code (#3039).
               - 'docs/migration/inbound-manifest.json'
+              - 'docs/migration/freeze-manifest.json'
               - 'docs/migration/tx-sites.md'
+              # The data-contract drift sweep reads raw .collection() names
+              # from repo-root scripts too (#3044).
+              - 'scripts/**/*.mjs'
+              - 'scripts/**/*.cjs'
+              - 'scripts/**/*.js'
+              - 'scripts/**/*.ts'
+              # The ops-run purge manifest: an api parity spec pins it to the
+              # reviewed purge-identity-document-fields script (#3042).
+              - 'apps/ops-run/manifests/**'
             app:
               - 'apps/app/**'
+              # The app pins the disposition register's citable notice rows
+              # to the live Privacy Notice (#3027), so the pin runs on a
+              # change to either side.
+              - 'docs/migration/notice-section6.json'
+              # onboarding-seen.test.ts pins the welcome brand marks to their
+              # Merchant Brands Figma source files.
+              - 'docs/assets/brand-logos/**'
+            # Packages the Expo app actually compiles. A data-model-only
+            # change must not spend the 11-minute mobile coverage suite
+            # (#3038): the customer app does not import it.
+            appPackages:
+              - 'packages/analytics-schema/**'
+              - 'packages/brand-shell/**'
+              - 'packages/i18n/**'
+              - 'packages/tsconfig/**'
             admin:
               - 'apps/admin/**'
             # Second Expo app. The trailing `/` in the `admin:` filter above is
@@ -108,6 +139,60 @@ jobs:
             # `apps/admin`, or these two workspaces silently share one gate.
             adminNative:
               - 'apps/admin-native/**'
+            # The Gate-2 runner (#3042). Its ledger-draft tests validate
+            # against the #3043 checker, so a checker change runs them too.
+            # Its g6-roles-drift check (#3015) imports the G6 role generator,
+            # the ops grants and the plan lock, so a change to them runs it.
+            opsRun:
+              - 'apps/ops-run/**'
+              - 'scripts/check-migration-ledger.mjs'
+              - 'scripts/migration/lib/g6-roles.mjs'
+              - 'scripts/migration/lib/g6-ops-grants.mjs'
+              - 'docs/migration/g6-plan.lock.json'
+            # The D4 sync bridge (#3020). It imports packages/data-model and
+            # packages/db by relative path; the job's `packages` and `root`
+            # conditions cover those.
+            # Its tests pin its copy of the migration-compare Postgres URL
+            # rules (#3024). It imports the archive-age helper
+            # (scripts/migration/lib), and its evidence test feeds the D4
+            # exit tracker, which imports the ledger checker.
+            syncBridge:
+              - 'apps/sync-bridge/**'
+              - 'apps/migration-compare/src/sql/pg-url.ts'
+              - 'scripts/migration/d4-exit-status.mjs'
+              - 'scripts/migration/lib/**'
+              - 'scripts/check-migration-ledger.mjs'
+            # The nightly compare (#3017). It imports packages/data-model by
+            # relative path, which the packages output already covers, and
+            # pins its test copy of the bridge's sync schema.
+            migrationCompare:
+              - 'apps/migration-compare/**'
+              - 'apps/sync-bridge/src/state/sync-schema.sql'
+            # The D3 migration-loader (#3022). It imports packages/data-model
+            # (and, through it, packages/money) and packages/db by relative
+            # path, reads the disposition register, the ledger and the archive
+            # rule, its verify's I6 runs the census evaluator
+            # (scripts/migration/lib/uniqueness.mjs and its imports), and its
+            # tests load the synthetic archive fixtures. Its media report's
+            # drift tests read the api's stored-media spec, folders and
+            # classifier and the production media origin, so an api-only
+            # change to one of those re-runs it too.
+            migrationLoader:
+              - 'apps/migration-loader/**'
+              - 'packages/data-model/**'
+              - 'packages/money/**'
+              - 'packages/db/**'
+              - 'packages/tsconfig/**'
+              - 'docs/migration/disposition-register.json'
+              - 'docs/migration/ledger/**'
+              - 'scripts/migration/lib/archive-age.mjs'
+              - 'scripts/migration/lib/**'
+              - 'scripts/migration/test/fixtures/**'
+              - 'scripts/check-migration-ledger.mjs'
+              - 'apps/api/scripts/stored-media-targets.ts'
+              - 'apps/api/src/media/stored-media.util.ts'
+              - 'apps/api/src/media/media-folders.config.ts'
+              - 'packages/contracts/src/production-domains.ts'
             packages:
               - 'packages/**'
             mcp:
@@ -164,6 +249,64 @@ jobs:
               - '.depot/workflows/images.yml'
               - 'docs/posthog-web-sourcemaps.md'
               - 'scripts/ops/tiktok-shop-1525*'
+              # The dApp Store APK gate (#2999) lives with the app it checks
+              # but runs in this suite, so its files must trigger this job. Its
+              # drift test reads the committed assetlinks files, so an edit to
+              # them must run it too.
+              - 'apps/app/scripts/check-dappstore-apk.mjs'
+              - 'apps/app/scripts/check-dappstore-apk.test.mjs'
+              - 'apps/app/well-known/**'
+              # The census engine tests (#3029) import, by relative path, the
+              # raw-BSON walker and archive reader (packages/data-model), the
+              # float classifier (packages/money), validateContract and the
+              # code contracts (packages/db), the money field inventory, and
+              # the mycashback link resolver for a parity test.
+              - 'packages/data-model/**'
+              - 'packages/money/**'
+              - 'packages/db/**'
+              - 'apps/api/scripts/money-field-inventory.ts'
+              - 'apps/api/src/user/mycashback-link.ts'
+              # The census writer map joins the freeze manifest's rows to each
+              # collection. Its apps/api/src inputs are covered by a step in
+              # api-test instead, so an API PR does not start this job.
+              - 'docs/migration/freeze-manifest.json'
+              # #3027: the archive rule's test reads the real ledger, so an
+              # apply entry without applied_at fails on its own PR; the
+              # register lint's parity tests read the register and its export.
+              - 'docs/migration/ledger/**'
+              - 'docs/migration/disposition-register.md'
+              - 'docs/migration/disposition-register.json'
+              # #3012: the D4 runbook's pin test reads the runbook and the
+              # migration index, so an edit to either alone must run it.
+              - 'docs/migration/d4-production-runbook.md'
+              - 'docs/migration/README.md'
+              # #3011: the cutover runbook's pin test reads the runbook.
+              - 'docs/migration/cutover-runbook.md'
+              # G3 post-create runbook and C1–C9 helper (#3024).
+              - 'docs/migration/gogocash-prod-post-create.md'
+              - 'docs/migration/g3-checklist.md'
+              - 'docs/migration/g3-create-prod-database-draft.md'
+              # #3015: the G6 ops-role pin reads the ops-run step registry, command guard and manifests,
+              # and its runbook pins read the G6 runbook, so an edit to any of them alone must run it.
+              # The G6 step 5 lock test regenerates docs/migration/g6-plan.lock.json, so a hand edit
+              # of the lock alone must run it too.
+              - 'apps/ops-run/src/**'
+              - 'apps/ops-run/manifests/**'
+              - 'docs/migration/g6-identities.md'
+              - 'docs/migration/g6-plan.lock.json'
+              # The loader image contract (#3022) runs in test:migration-scripts
+              # and reads the loader's Dockerfile, entrypoint and railway.json,
+              # the bake file, and the pins it must equal.
+              - 'apps/migration-loader/**'
+              - 'docker-compose.e2e.yml'
+              - 'apps/admin/Dockerfile'
+              - '.depot/workflows/docker-cache.yml'
+              - '.depot/workflows/capture-probes.yml'
+              # #3022: install-closure.test.mjs reads the real lockfile and
+              # .npmrc, so a dependency bump that changes the privileged
+              # closure fails on its own PR.
+              - 'package-lock.json'
+              - '.npmrc'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
@@ -171,6 +314,17 @@ jobs:
               - '.github/**'
               - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'
+              # #3192: the docker-cache PR package list is derived from these.
+              - 'docker-bake.hcl'
+              - 'apps/api/package.json'
+              - 'apps/admin/package.json'
+              - 'apps/app/package.json'
+              - 'packages/*/package.json'
+              # ci-workflows.test.mjs also reads these for the migration-loader
+              # (#3022): the runbook's ledger step ids, the pg pin and knip.
+              - 'docs/migration/d3-runbook.md'
+              - 'apps/migration-loader/package.json'
+              - 'knip.json'
 
   # The api gates run as three parallel jobs: serialized they were the
   # longest job in CI (~118s); split, wall clock tracks the slowest leg.
@@ -208,11 +362,16 @@ jobs:
       - uses: ./.depot/actions/setup-node-monorepo
       # test:cov, never plain test: coverage carries the #853 OOM guards.
       - run: npm run test:cov -w gogocash-api
+      # The census writer-map pins (#3029) read apps/api/src and the freeze
+      # manifest when they load, and the delivery filter leaves out
+      # apps/api/src, so an API-only PR runs them here (well under a second).
+      # After the coverage run, so a failing pin never skips the API suite.
+      - run: node --test scripts/migration/test/writer-map.test.mjs
 
   app:
     name: app · typecheck + tests
     needs: changes
-    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.appPackages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
@@ -293,6 +452,70 @@ jobs:
       - run: npm run typecheck -w @gogocash/db
       - run: npm run test -w @gogocash/db
 
+  # ops-run (#3042) is the only path for Gate-2 database writes, so its
+  # refusal tests (dry-run sends no write, stale digest exits 3, no G4 PASS
+  # exits 4) gate every change to it. Unit tests only: they use a recording
+  # fake database. The rs0 suites need a replica set and stay out of this
+  # lean workflow (no `image: mongo` here).
+  ops-run:
+    name: ops-run · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.opsRun == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/ops-run
+      - run: npm run test -w @gogocash/ops-run
+
+  # The sync bridge (#3020): config guards, exit codes and the PGlite applier
+  # tests. Unit tests only. The rs0 and Postgres-engine tiers need Docker and
+  # run in sync-bridge-conformance.yml, never in this lean workflow.
+  sync-bridge:
+    name: sync-bridge · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.syncBridge == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/sync-bridge
+      - run: npm run test -w @gogocash/sync-bridge
+
+  # The nightly compare (#3017): compare-point selection, the providers and
+  # the verdict logic. Unit tests only: they use PGlite and recording fakes.
+  # The real-Postgres tier needs a postgres:18 container and runs in
+  # migration-compare-conformance.yml, never in this lean workflow.
+  migration-compare:
+    name: migration-compare · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.migrationCompare == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/migration-compare
+      - run: npm run test -w @gogocash/migration-compare
+
+  # The D3 migration-loader (#3022) writes every migrated row, so its tests
+  # gate every change to it or to what it imports. They run the loader end to
+  # end on the synthetic archive against PGlite and drive the psql adapter
+  # with a fake psql: no database service, no docker and no secret here.
+  migration-loader:
+    name: migration-loader · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.migrationLoader == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/migration-loader
+      - run: npm run test -w @gogocash/migration-loader
+
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
   # and the issue DoD call out; keep them as a path-filtered gate so a
@@ -332,6 +555,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:delivery-scripts
+      # The D0 census engine (#3029): synthetic archive only, no database.
+      - run: npm run test:migration-scripts
 
   workflows:
     name: workflow contract · drift guard
@@ -359,6 +584,10 @@ jobs:
       - run: npm run test:dependency-hygiene
       - run: npm run test:check-links
       - run: npm run check:links
+      # #3027: the sensitive-field register lint. Repo-wide, not in delivery:
+      # its inputs include apps/api/src schemas and packages/db contracts,
+      # which the delivery filter does not cover.
+      - run: npm run check:disposition-register
       # The hidden-code gate itself runs in `changes`, before any install.
       - run: npm run test:hidden-code
       - run: npm run test:branch-protection
@@ -413,6 +642,10 @@ jobs:
         admin,
         mcp,
         packages,
+        ops-run,
+        sync-bridge,
+        migration-compare,
+        migration-loader,
         gototrack,
         knowledge,
         delivery,
@@ -434,6 +667,10 @@ jobs:
             "${{ needs.admin.result }}"
             "${{ needs.mcp.result }}"
             "${{ needs.packages.result }}"
+            "${{ needs.ops-run.result }}"
+            "${{ needs.sync-bridge.result }}"
+            "${{ needs.migration-compare.result }}"
+            "${{ needs.migration-loader.result }}"
             "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"

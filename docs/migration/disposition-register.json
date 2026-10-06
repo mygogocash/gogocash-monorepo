@@ -1,0 +1,688 @@
+{
+  "version": 1,
+  "register": "docs/migration/disposition-register.md",
+  "rows": [
+    {
+      "path": "users.id_card",
+      "source": "legacy",
+      "dataClass": "national-id",
+      "decision": "purge-before-migrate",
+      "status": "proposed"
+    },
+    {
+      "path": "users.passport",
+      "source": "legacy",
+      "dataClass": "national-id",
+      "decision": "purge-before-migrate",
+      "status": "proposed"
+    },
+    {
+      "path": "sponsor_accounts.tax_id",
+      "source": "code",
+      "dataClass": "national-id",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.withdrawalPassword",
+      "source": "code",
+      "dataClass": "password",
+      "decision": "purge-before-migrate",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.buyerToken",
+      "source": "code",
+      "dataClass": "bearer-token",
+      "decision": "purge-before-migrate",
+      "status": "proposed"
+    },
+    {
+      "path": "spend_import_jobs.payload",
+      "source": "code",
+      "dataClass": "raw-payload",
+      "decision": "exclude-from-transform",
+      "status": "proposed"
+    },
+    {
+      "path": "conversions.raw",
+      "source": "code",
+      "dataClass": "raw-payload",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "quest_conversion_quarantine.payload",
+      "source": "code",
+      "dataClass": "raw-payload",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "quest_conversion_quarantine.authoritative_payload",
+      "source": "code",
+      "dataClass": "raw-payload",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.account_number",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.account_name",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.bank_name",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.payout_correction_previous_account_number",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.payout_correction_previous_account_name",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.payout_correction_previous_bank_name",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.address",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "users.address",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "user_identities.external_user_id",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_withdraw_challenges.recipient",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_withdraw_challenges.recipient_token_account",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_ata_sponsorships.recipient",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_ata_sponsorships.recipient_token_account",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_recipient",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_recipient_token_account",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_wallet_bindings.recipient",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_allowlist.wallet",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "partner_chain_claims.recipient",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "purge-before-migrate",
+      "status": "proposed"
+    },
+    {
+      "path": "partner_event_receipts.external_user_id",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "hmac",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.slip_file",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_consent_message",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_consent_signature",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdraws.solana_attempts.*.wire_base64",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "solana_withdraw_challenges.message",
+      "source": "code",
+      "dataClass": "payout-evidence",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdrawmethods.account_no",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdrawmethods.account_name",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdrawmethods.bank_code",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "withdrawmethods.bank_name",
+      "source": "code",
+      "dataClass": "payout-account",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "gogosense_detection_events.package_name",
+      "source": "code",
+      "dataClass": "detection-observation",
+      "decision": "keep",
+      "status": "proposed"
+    },
+    {
+      "path": "gogosense_detection_events.url",
+      "source": "code",
+      "dataClass": "detection-observation",
+      "decision": "keep",
+      "status": "proposed"
+    },
+    {
+      "path": "gogosense_detection_events.notification_text",
+      "source": "code",
+      "dataClass": "detection-observation",
+      "decision": "keep",
+      "status": "proposed"
+    },
+    {
+      "path": "gogosense_screenshot_jobs.extracted_text",
+      "source": "code",
+      "dataClass": "detection-observation",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "gogosense_screenshot_jobs.upload_url",
+      "source": "code",
+      "dataClass": "detection-observation",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "useradmins.password",
+      "source": "code",
+      "dataClass": "password",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "admintokens.tokenHash",
+      "source": "code",
+      "dataClass": "credential-verifier",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "admin_invite_states.activeTokenHash",
+      "source": "code",
+      "dataClass": "credential-verifier",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "partner_credentials.secret_hash",
+      "source": "code",
+      "dataClass": "secret",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "partner_credentials.secret_salt",
+      "source": "code",
+      "dataClass": "secret",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "partner_credentials.hmac_secret_encrypted",
+      "source": "code",
+      "dataClass": "secret",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "emailotpverifications.otpHash",
+      "source": "code",
+      "dataClass": "credential-verifier",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "mycashbackclaimotps.otpHash",
+      "source": "code",
+      "dataClass": "credential-verifier",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "user_contact_otps.otpHash",
+      "source": "code",
+      "dataClass": "credential-verifier",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "mobileauthhandoffs.code_hash",
+      "source": "code",
+      "dataClass": "credential-verifier",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "pushdevices.token",
+      "source": "code",
+      "dataClass": "bearer-token",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "pushdevices.subscription",
+      "source": "code",
+      "dataClass": "secret",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "admin_money_operation_previews.token",
+      "source": "code",
+      "dataClass": "bearer-token",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "admin_money_operations.preview_token",
+      "source": "code",
+      "dataClass": "bearer-token",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.customer_snapshot.email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.customer_snapshot.phone",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "coupon_activities.user_email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "sponsor_accounts.billing_email",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "sponsor_accounts.billing_phone",
+      "source": "code",
+      "dataClass": "contact",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "support_messages.body",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.remarks",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.notes",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.resolution_note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "missionorders.rejection_reason",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.note",
+      "source": "code",
+      "dataClass": "free-text",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "users.gender",
+      "source": "code",
+      "dataClass": "demographic",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    },
+    {
+      "path": "usermycashbacks.gender",
+      "source": "code",
+      "dataClass": "demographic",
+      "decision": "keep-restricted",
+      "status": "proposed"
+    }
+  ],
+  "sensitive": {
+    "patterns": [
+      {
+        "id": "national-id",
+        "dataClass": "national-id",
+        "scope": "segment",
+        "regex": "idcard|nationalid|citizenid|passport|taxid|idnumber",
+        "flags": ""
+      },
+      {
+        "id": "password",
+        "dataClass": "password",
+        "scope": "segment",
+        "regex": "password|passwd|passcode",
+        "flags": ""
+      },
+      {
+        "id": "secret",
+        "dataClass": "secret",
+        "scope": "segment",
+        "regex": "secret",
+        "flags": ""
+      },
+      {
+        "id": "private-key",
+        "dataClass": "secret",
+        "scope": "segment",
+        "regex": "privatekey|privkey|signingkey|mnemonic|seedphrase|recoveryphrase",
+        "flags": ""
+      },
+      {
+        "id": "credential-verifier",
+        "dataClass": "credential-verifier",
+        "scope": "segment",
+        "regex": "otp|(?:token|code)hash",
+        "flags": ""
+      },
+      {
+        "id": "bearer-token",
+        "dataClass": "bearer-token",
+        "scope": "segment",
+        "regex": "token(?!hash)|apikey|accesskey",
+        "flags": ""
+      },
+      {
+        "id": "web-push-subscription",
+        "dataClass": "secret",
+        "scope": "path",
+        "regex": "^pushdevices\\.subscription$|\\.[^.]*(?:pushsubscription|vapid|p256dh)",
+        "flags": ""
+      },
+      {
+        "id": "payout-account",
+        "dataClass": "payout-account",
+        "scope": "segment",
+        "regex": "accountno|accountnumber|accountname|bankaccount|bankname|bankcode|iban|swift|promptpay|routingnumber|sortcode",
+        "flags": ""
+      },
+      {
+        "id": "payout-wallet",
+        "dataClass": "payout-account",
+        "scope": "path",
+        "regex": "^(?:users|withdraws)\\.address$|^(?:user_identities|partner_event_receipts)\\.externaluserid$|^solana_(?:withdraw_challenges|ata_sponsorships)\\.recipient(?:tokenaccount)?$|^withdraws\\.solanarecipient(?:tokenaccount)?$|^solana_wallet_bindings\\.recipient$|^solana_allowlist\\.wallet$|^partner_chain_claims\\.recipient$",
+        "flags": ""
+      },
+      {
+        "id": "payout-evidence",
+        "dataClass": "payout-evidence",
+        "scope": "segment",
+        "regex": "slip(?!page)",
+        "flags": ""
+      },
+      {
+        "id": "raw-payload",
+        "dataClass": "raw-payload",
+        "scope": "segment",
+        "regex": "(?<!d)raw|payload",
+        "flags": ""
+      },
+      {
+        "id": "detection-observation",
+        "dataClass": "detection-observation",
+        "scope": "path",
+        "regex": "^gogosense_[a-z_]+\\.(?:packagename|url|notificationtext|extractedtext|uploadurl)$",
+        "flags": ""
+      }
+    ],
+    "exemptions": [
+      {
+        "id": "fencing-token",
+        "patterns": [
+          "bearer-token"
+        ],
+        "segments": [
+          "attempttoken",
+          "compensationtoken",
+          "deletetoken",
+          "leasetoken",
+          "mediaattempttoken",
+          "migrationattempttoken",
+          "ownerattempttoken",
+          "ownertoken",
+          "scheduleleasetoken",
+          "sendtoken",
+          "workertoken"
+        ]
+      },
+      {
+        "id": "token-not-a-credential",
+        "patterns": [
+          "bearer-token"
+        ],
+        "segments": [
+          "hasrequesttngdtoken",
+          "tokenaddress",
+          "tokenallowlist",
+          "tokencount"
+        ]
+      },
+      {
+        "id": "payload-digest",
+        "patterns": [
+          "raw-payload"
+        ],
+        "segments": [
+          "lifecyclepayloadhash",
+          "partnerpayloadhash",
+          "payloadhash",
+          "publishpayloadhash",
+          "revisionpayloadhash",
+          "sourcepayloadhash"
+        ]
+      },
+      {
+        "id": "outbox-projection",
+        "patterns": [
+          "raw-payload"
+        ],
+        "paths": [
+          "analytics_outbox.payload",
+          "push_outbox.payload",
+          "quest_outbox.payload"
+        ]
+      },
+      {
+        "id": "firebase-password-uid",
+        "patterns": [
+          "password"
+        ],
+        "paths": [
+          "users.id_password"
+        ]
+      },
+      {
+        "id": "provider-rate-string",
+        "patterns": [
+          "raw-payload"
+        ],
+        "paths": [
+          "involve_shops.commissionRateRaw",
+          "solana_withdraw_challenges.fx_raw",
+          "withdraws.solana_fx_raw"
+        ]
+      },
+      {
+        "id": "solana-vault-token-account",
+        "patterns": [
+          "bearer-token"
+        ],
+        "paths": [
+          "solana_withdraw_challenges.vault_token_account",
+          "withdraws.solana_vault_token_account"
+        ]
+      },
+      {
+        "id": "transfer-reference",
+        "patterns": [
+          "payout-account"
+        ],
+        "paths": [
+          "sponsor_invoices.promptpay_ref"
+        ]
+      }
+    ]
+  }
+}

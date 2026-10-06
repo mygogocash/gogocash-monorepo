@@ -41,6 +41,13 @@ The mint and click-out family is `POST /affiliate/tracking-link`,
   too, and members cannot see their balance during the window. #3040 should
   exempt each one that it confirms is read-only. Until then, the app shows the
   maintenance sentence with **Try again** in place of the data.
+  `POST /golink/preview` (`apps/api/src/golink/golink.controller.ts`, the
+  GoGoLink paste preview and, behind its flag, the server decision) is refused
+  too. The app shows no maintenance sentence for it: it reads the refusal as an
+  empty preview, so a full product or shop link still matches without its
+  title and image, and a short link fails closed with the existing "We
+  couldn't check where this link leads." notice. It is a candidate for
+  `@MaintenanceExempt()` if #3040 confirms it is read-only.
 
 ## What the app shows
 
@@ -53,7 +60,7 @@ overlay catalogs:
 | Flow                                                       | Behaviour                                                                                                                                         |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shop Now: mint, mint status poll, Xtra click, manual click | The redirect wall shows the maintenance sentence and a **Try again** button. The member stays on the shop, and no Error Tracking issue is opened. |
-| GoGoLink                                                   | Unchanged. The existing "please try again" toast already fits.                                                                                    |
+| GoGoLink: mint, manual click, Xtra click                   | A toast shows the maintenance sentence. There is no **Try again** button, as with every GoGoLink failure toast: the member pastes the link again. |
 | Withdraw, and saving a payout method                       | Inline maintenance copy. The Withdraw or Save button is the retry, and no Error Tracking issue is opened.                                         |
 | Account data loads (wallet balance, transactions, offers)  | The load's error state shows the maintenance sentence, never the server's English, with **Try again**.                                            |
 | Profile: Personal Information save and account settings    | Maintenance copy. The form keeps what the member typed, so tapping Save again is the retry.                                                       |

@@ -2,10 +2,15 @@
 
 One entry per Gate-2 step and per "signed" item of the Mongo → Neon migration
 ([zero-loss plan §2.2](../zero-loss-plan.md)). An entry is the record that the
-founder approved a step, so it counts only when it carries the founder's own
-signature.
+founder approved a step.
 
-Fingerprint: PENDING-FOUNDER
+Founder decision 2026-10-06 11:38 ICT, quoted exactly: "skip signature and
+merge". Decision D5 (detached SSH signatures, #3043) is waived. An entry
+counts as approved when the founder merges the pull request that contains it.
+GitHub merge by @KunanonJ is the approval record.
+
+`allowed_signers` and optional `entries/*.md.sig` files stay in the tree for a
+future re-enable. They are not required.
 
 ## Entry format
 
@@ -14,7 +19,7 @@ The front matter has these fields, all required:
 
 | Field                       | Value                                                               |
 | --------------------------- | ------------------------------------------------------------------- |
-| `step_id`                   | The plan's step id, for example `g7-railway-spend-limit`            |
+| `step_id`                   | The plan's step id, in lowercase kebab case, e.g. `oplog-retention` |
 | `environment`               | `preview` or `production`                                           |
 | `plan_digest`               | The 16-hex `plan_digest` from `ops-run <step> --dry-run`, or `none` |
 | `operator`                  | Who ran it; a per-person database user after G6                     |
@@ -30,27 +35,66 @@ document ids. Raw evidence goes to the private evidence bucket, referenced by
 its key. A stage charter (plan §2.2 batching) is an entry whose body lists the
 step digests it pre-approves.
 
-## Signing (founder decision D5)
+## Gate templates
 
-Squash merges replace commit signatures, so each entry has its own detached
-signature, `entries/<name>.md.sig`, made with the founder's presence-required
-key:
+A gate that records more than the base fields has its own template under
+`templates/`, copied the same way and used instead of TEMPLATE.md for that
+gate's steps. The checker allows `templates/*.md` and keeps the same value rules
+on them as on entries.
 
-```sh
-ssh-keygen -Y sign -f <founder key> -n gogocash-migration-ledger entries/<name>.md
-```
+- [templates/g7-spend-headroom.md](templates/g7-spend-headroom.md) (G7, #3035)
+  adds `spend_limit_before_usd`, `spend_limit_usd`, `projected_monthly_usd`,
+  `alert_thresholds_pct`, `database_alert_usd`, `database_alert_on` and
+  `runner_region`. Every entry whose step id is `g7` or starts with `g7-` must carry them
+  in their shape, with `pending-g3` in both database alert fields or in
+  neither, and a `result` of exactly `PASS`, `FAIL` or `ABORTED`. A G7 `PASS`
+  also needs `spend_limit_usd` of at least twice `projected_monthly_usd`, and
+  alerts at 75% and 90%. The numbers come from the
+  [G7 cost worksheet](../g7-cost-worksheet.md).
+- A G7 `PASS` that records `pending-g3` covers the Railway hard limit and its
+  alerts only. The plan's G7 database alert stays open until a later G7 entry
+  records it.
+- The 2026-10-06 fill is
+  [entries/2026-10-06-g7-spend-headroom.md](entries/2026-10-06-g7-spend-headroom.md).
+  The Railway hard limit is 80 USD and 75%/90% alerts are confirmed. Founder
+  merge of this entry's PR is the approval record.
+- [templates/g1-processor-transfer-update.md](templates/g1-processor-transfer-update.md)
+  (G1, #3031) adds `dpa_counterparty`, `revision_version`, `effective_date`,
+  `content_digest`, `runner_region`, `bucket_regions`, `subprocessor_channels`,
+  `ops_alert_check`, `section_outcome`, `evidence_key` and
+  `evidence_digest`. `section_outcome` is the notice §20 result, and
+  `evidence_digest` is the SHA-256 of each filed document. `runner_region`
+  is the same field the G7 template records. `plan_digest` is `none`,
+  `run_id` is `dashboard` and `pre_counts` is `none`. `post_counts` is the dispatch counts, or `none` when a memo
+  applies. `environment` stays a placeholder: preview and production are two
+  entries the founder copies from this file. This file is not a signed entry,
+  and its `result` is not `PASS`. No signed entry exists until counsel steps
+  1 to 9 are done and the founder signs both.
+- [templates/g3-create-prod-database.md](templates/g3-create-prod-database.md)
+  (G3, #3024) keeps the base fields (`plan_digest: none`, `run_id: dashboard`,
+  `environment: production`). The body has blanks for C1–C9, `roles.sql`,
+  `roles:diff`, the follow-up PlanetScale allowlist PR, and step 7 JSON.
+  The unsigned paste file is
+  [g3-create-prod-database-draft.md](../g3-create-prod-database-draft.md).
+  It is not a signed entry. Founder Console create on 2026-10-06 13:11 ICT
+  (Cloudflare-billed, Postgres 18.6, ap-southeast-1, PS-5 HA, 15 USD/mo,
+  Initializing, no passwords) is recorded there; G3 is not PASS until
+  `roles:diff` and the four JSON files (or a quoted Console exception) land.
+  Do not sign it in the post-create PR.
 
-`allowed_signers` holds exactly that one key, restricted to the
-`gogocash-migration-ledger` namespace, and the `Fingerprint:` line above names
-it (`ssh-keygen -lf <key>.pub`). Until the founder registers the key, the line
-reads `PENDING-FOUNDER` and no entry can pass.
+## Approval (D5 waived)
 
-Founder bootstrap, once:
+<a id="signing-founder-decision-d5"></a>
 
-1. Create the key, for example `ssh-keygen -t ed25519-sk -O verify-required -C gogocash-ledger`.
-2. Add `founder namespaces="gogocash-migration-ledger" <type> <public key>` to `allowed_signers`.
-3. Replace `PENDING-FOUNDER` with the key's fingerprint.
-4. Merge the PR yourself. Rotating the key is the same interactive PR.
+Squash merges replace commit signatures. D5 used a detached SSH signature
+next to each entry. The founder waived that on 2026-10-06 11:38 ICT
+("skip signature and merge"). Approval is the GitHub merge of the PR that
+adds the entry.
+
+To re-enable D5 later: put one presence-required key in `allowed_signers` as
+`founder namespaces="gogocash-migration-ledger" <type> <public key>`, sign
+each entry with `ssh-keygen -Y sign -f <founder key> -n gogocash-migration-ledger entries/<name>.md`,
+and restore the checker's signature rules.
 
 ## Verification
 
@@ -59,9 +103,18 @@ node scripts/check-migration-ledger.mjs
 ```
 
 It runs in the DevSecOps `provenance` job on every PR and lane push. Output
-names a path and a rule, never a value. Exit 0 clean, 1 a violation, 2 could
-not verify.
+names a path and a rule, never a value. Exit 0 clean, 1 a violation, 2 a usage
+error.
 
 Automerge refuses any PR that touches `docs/migration/ledger/**`; the founder
 merges ledger PRs interactively. Until branch protection exists (#2785) these
 checks are tripwires, not locks.
+
+## Closing keywords
+
+Ledger pull requests (and any other PR whose issue is not actually finished)
+must use `Refs #NNNN` in the title, body and commit messages. Never
+`Closes`, `Fixes`, or `Resolves`. GitHub closes the issue on merge when
+those words appear. #2785 must stay open until G2 is really PASS; merging
+[#3310](https://github.com/mygogocash/gogocash-monorepo/pull/3310) closed it
+via a closing keyword and it had to be reopened.

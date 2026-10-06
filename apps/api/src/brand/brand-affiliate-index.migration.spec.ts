@@ -1,6 +1,7 @@
 import {
   BRAND_AFFILIATE_INDEX_MIGRATION_ID,
   BRAND_AFFILIATE_INDEX_READINESS_COLLECTION,
+  REQUIRED_INDEXES,
   migrateBrandAffiliateIndexes,
 } from './brand-affiliate-index.migration';
 
@@ -107,6 +108,68 @@ describe('Brand affiliate index migration', () => {
       }),
       { upsert: true },
     ]);
+  });
+
+  it('creates each owned index with only its name and, when unique, unique: true', async () => {
+    const { database, collections } = fixture({ offers: [] });
+
+    await migrateBrandAffiliateIndexes(database as never, { apply: true });
+
+    const created = [
+      'offers',
+      'brand_routes',
+      'affiliate_product_imports',
+    ].flatMap((name) =>
+      collections
+        .get(name)!
+        .createIndex.mock.calls.map(([key, indexOptions]) => [
+          name,
+          key,
+          indexOptions,
+        ]),
+    );
+    expect(created).toEqual([
+      [
+        'offers',
+        { brand_id: 1, countries: 1 },
+        { name: 'brand_country_lookup' },
+      ],
+      [
+        'brand_routes',
+        { brand_id: 1, country: 1, integration_id: 1 },
+        { name: 'brand_route_country_integration_unique', unique: true },
+      ],
+      [
+        'brand_routes',
+        { brand_id: 1, country: 1, enabled: 1, priority: 1, createdAt: 1 },
+        { name: 'brand_route_resolver_priority' },
+      ],
+      [
+        'affiliate_product_imports',
+        { brand_id: 1, integration_id: 1, external_product_id: 1 },
+        {
+          name: 'affiliate_product_import_external_identity_unique',
+          unique: true,
+        },
+      ],
+      [
+        'affiliate_product_imports',
+        { brand_id: 1, status: 1, updatedAt: -1 },
+        { name: 'affiliate_product_import_brand_status_updated' },
+      ],
+    ]);
+    // The exported table is what the index diff reads, so it must be exactly
+    // what apply builds.
+    expect(created).toEqual(
+      REQUIRED_INDEXES.map((definition) => [
+        definition.collection,
+        definition.key,
+        {
+          name: definition.name,
+          ...(definition.unique ? { unique: true } : {}),
+        },
+      ]),
+    );
   });
 
   it('blocks apply on duplicate route identities without dropping any index', async () => {

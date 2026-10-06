@@ -43,7 +43,7 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
 const PROGRAMME_FIELDS =
-  'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability';
+  'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability cashback_allowed';
 
 type StoredShopLink = {
   _id: Types.ObjectId;

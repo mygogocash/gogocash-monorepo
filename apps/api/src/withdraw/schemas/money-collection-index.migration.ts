@@ -161,11 +161,18 @@ function sameDocument(actual: unknown, expected: unknown): boolean {
  * rest), not the two keys the schema asked for. A byte-compare would report a
  * conflict on an index that is already exactly right and block the migration
  * behind a manual window it does not need.
+ *
+ * The binary collation (`locale: 'simple'`, declared on the Solana rail's
+ * case-sensitive indexes, #2986) is Mongo's default, so the server stores and
+ * echoes it as no collation at all.
  */
 function sameCollation(
   live: Record<string, unknown> | undefined,
   declared: Record<string, unknown> | undefined,
 ): boolean {
+  if (declared?.locale === 'simple') {
+    return live === undefined || live.locale === 'simple';
+  }
   if (!declared) return live === undefined;
   if (!live) return false;
   if (live.locale !== declared.locale) return false;

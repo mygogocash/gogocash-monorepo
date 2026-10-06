@@ -22,7 +22,19 @@
 # Optional:
 #   BACKUP_DEADMAN_URL    Dead-man monitor ping URL. Hit on SUCCESS ONLY, so a
 #                         silent failure trips the alarm.
-#   BACKUP_RETENTION_DAYS Prune archives older than N days after a good upload.
+#   BACKUP_RETENTION_DAYS Prune final archives, with their .sha256 sidecars,
+#                         whose key stamp is older than N days (1-9999), after
+#                         a good upload. Unset: nothing is listed or deleted.
+#                         Keep it UNSET until G0-a (#3038) has fingerprinted the
+#                         historical archives and decision 5 has settled the
+#                         2026-07-28 archive. Section 7 lists every guard.
+#   BACKUP_RETENTION_MIN_KEEP  The newest N final archives (1-9999) are never
+#                         pruned, whatever their age. Default 7.
+#   BACKUP_RETENTION_KEEP_KEYS  Exact final archive keys
+#                         (mongo/<label>-<stamp>.archive.gz), separated by
+#                         commas or whitespace. Neither a listed archive nor its
+#                         sidecar is ever pruned. An invalid entry, or one not
+#                         in the bucket, disables the prune.
 #   BACKUP_LABEL          Prefix for the object key. Default: railway.
 #   BACKUP_RETRY_BASE_SECONDS  Backoff unit between the 4 dump attempts: waits
 #                         are 1x, 4x and 9x this. Default 15 (15/60/135 s).
@@ -35,6 +47,7 @@ set -euo pipefail
 # pass the URI or any other secret value to these.
 log() { printf '[backup] %s\n' "$1"; }
 warn() { printf '[backup] WARN: %s\n' "$1" >&2; }
+err() { printf '[backup] ERROR: %s\n' "$1" >&2; }
 die() { printf '[backup] ERROR: %s\n' "$1" >&2; exit 1; }
 # Railway template MONGO_URL has no replicaSet query. keyFile rs0 needs it.
 # Append only when absent so an explicit URI (Atlas, custom user) is untouched.
@@ -176,6 +189,7 @@ checksum_fifo="${checksum_dir}/archive.fifo"
 checksum_file="${checksum_dir}/archive.sha256"
 dump_log="${checksum_dir}/mongodump.log"
 meta_file="${checksum_dir}/archive.meta.json"
+prune_err="${checksum_dir}/prune.err"
 checksum_pid=''
 
 cleanup_checksum() {
@@ -185,7 +199,7 @@ cleanup_checksum() {
     kill "$checksum_pid" >/dev/null 2>&1 || true
     wait "$checksum_pid" >/dev/null 2>&1 || true
   fi
-  rm -f "$checksum_fifo" "$checksum_file" "$dump_log" "$meta_file"
+  rm -f "$checksum_fifo" "$checksum_file" "$dump_log" "$meta_file" "$prune_err"
   rmdir "$checksum_dir" 2>/dev/null || true
   exit "$cleanup_exit"
 }
@@ -211,7 +225,14 @@ post_ts=null
 # {"t":..,"i":..}, or both to null. Best effort: a failure, a hang (60 s cap
 # where timeout exists) or any unexpected output becomes null plus a warning,
 # and mongoexport's own output is never echoed.
-optime_re='^[{]"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])[}]$'
+#
+# JSON --fields always includes _id, so a live line is
+# { "_id": ..., "ts": { "$timestamp": ... }, "t": ... }. Matching the whole
+# document as {ts,t} only would warn-and-null every production sidecar.
+# The prefix requires a root-level "ts": after '{' or ',', so a nested
+# _id.{ts,t} cannot steal bash's leftmost =~ match (ERE has no (?:)).
+# BASH_REMATCH: 1=prefix, 2=ts.t, 3=ts.i, 4=t-or-numberLong, 6=numberLong.
+optime_re='(^[{]|,)"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])'
 read_optime() {
   local out='' status=0 term
   local -a cmd=(mongoexport --uri="$MONGO_BACKUP_URI" --db=local --collection=oplog.rs
@@ -226,12 +247,12 @@ read_optime() {
     warn "sidecar: $1 optime unavailable (mongoexport exit ${status})"
     return 0
   fi
-  if ! [[ $out =~ $optime_re ]]; then
+  if ! [[ "$out" =~ $optime_re ]]; then
     warn "sidecar: $1 optime unavailable (unexpected mongoexport output)"
     return 0
   fi
-  term="${BASH_REMATCH[5]:-${BASH_REMATCH[3]}}"
-  optime_ts="{\"t\":${BASH_REMATCH[1]},\"i\":${BASH_REMATCH[2]}}"
+  term="${BASH_REMATCH[6]:-${BASH_REMATCH[4]}}"
+  optime_ts="{\"t\":${BASH_REMATCH[2]},\"i\":${BASH_REMATCH[3]}}"
   optime_json="{\"ts\":${optime_ts},\"t\":${term}}"
 }
 
@@ -408,25 +429,212 @@ aws_r2 s3api list-objects-v2 \
       fi
     done || true
 
-# --- 7. Prune old final archives (opt-in) -------------------------------------
+# --- 7. Prune old final archives (opt-in, fail-safe) --------------------------
+# Inert while BACKUP_RETENTION_DAYS is unset: one log line, no listing, no
+# deletion. Once it is set, the prune deletes only final archives that section 4
+# promotes (top-level mongo/<label>-<stamp>.archive.gz, this run's label), each
+# with its .sha256 sidecar, and never:
+#   - an archive whose key stamp is not older than the cutoff;
+#   - one of the newest BACKUP_RETENTION_MIN_KEEP final archives (default 7),
+#     so a stalled schedule or a short window can never prune everything;
+#   - an archive named in BACKUP_RETENTION_KEEP_KEYS, or its sidecar;
+#   - any other key under mongo/ (other labels, .meta.json, orphan sidecars).
+# Invalid configuration, or a kept key absent from the listing, deletes nothing.
+# No prune problem fails the run or skips the dead-man below: each is logged at
+# error level without echoing configured values or the CLI's own messages, and
+# a completed pass ends with one summary line.
+
+# Explicit digit lists rather than [0-9], so no locale can widen what reaches
+# the shell arithmetic below.
+retention_count_re='^[123456789][0123456789]{0,3}$'
+stamp_re='^([0123456789]{4})-([0123456789]{2})-([0123456789]{2})T([0123456789]{2})([0123456789]{2})([0123456789]{2})Z$'
+aws_code_re='^[A-Za-z0-9]{1,64}$'
+nl='
+'
+
+# Seconds since the epoch for a key stamp (YYYY-MM-DDTHHMMSSZ, UTC), computed
+# with shell arithmetic (days from civil) so the prune needs neither GNU date -d
+# nor the listing's local-time LastModified. Fails on an out-of-range field.
+stamp_epoch() {
+  [[ $1 =~ $stamp_re ]] || return 1
+  local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]}))
+  local d=$((10#${BASH_REMATCH[3]})) hh=$((10#${BASH_REMATCH[4]}))
+  local mi=$((10#${BASH_REMATCH[5]})) ss=$((10#${BASH_REMATCH[6]}))
+  if [ "$m" -lt 1 ] || [ "$m" -gt 12 ] || [ "$d" -lt 1 ] || [ "$d" -gt 31 ] \
+    || [ "$hh" -gt 23 ] || [ "$mi" -gt 59 ] || [ "$ss" -gt 59 ]; then
+    return 1
+  fi
+  local yy=$(( m <= 2 ? y - 1 : y ))
+  local era=$(( (yy >= 0 ? yy : yy - 399) / 400 ))
+  local yoe=$(( yy - era * 400 ))
+  local doy=$(( (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1 ))
+  local doe=$(( yoe * 365 + yoe / 4 - yoe / 100 + doy ))
+  printf '%s\n' "$(( (era * 146097 + doe - 719468) * 86400 + hh * 3600 + mi * 60 + ss ))"
+}
+
+# Succeeds when $1, a key relative to mongo/, is exactly <label>-<stamp>
+# .archive.gz, and sets archive_epoch to its stamp. The label is compared as a
+# literal string, never as a pattern.
+final_archive_epoch() {
+  local prefix="${label}-" rest
+  [ "${1:0:${#prefix}}" = "$prefix" ] || return 1
+  rest="${1:${#prefix}}"
+  [ "${rest%.archive.gz}" != "$rest" ] || return 1
+  archive_epoch="$(stamp_epoch "${rest%.archive.gz}")"
+}
+
+# Succeeds when $1 is a whole line of the newline-separated list $2.
+in_list() {
+  case "${nl}$2${nl}" in
+    *"${nl}$1${nl}"*) return 0 ;;
+  esac
+  return 1
+}
+
+# The prune runs after promotion and before the dead-man, so unlike aws_r2
+# (read timeout 0, for the streamed upload) its calls must never wait forever.
+aws_bounded() {
+  local cmd=(aws --cli-read-timeout 60 --cli-connect-timeout 30 "$@")
+  if command -v timeout >/dev/null 2>&1; then
+    cmd=(timeout 120 "${cmd[@]}")
+  fi
+  "${cmd[@]}" </dev/null
+}
+
+# The AWS error code (for example AccessDenied) of the last failed prune call,
+# or 'unknown'. Only the code is logged: the CLI's full message can carry the
+# endpoint and other values.
+aws_error_code() {
+  local code=''
+  code="$(awk 'match($0, /An error occurred \([A-Za-z0-9]+\)/) { print substr($0, RSTART + 19, RLENGTH - 20); exit }' "$prune_err" 2>/dev/null)" || code=''
+  if ! [[ $code =~ $aws_code_re ]]; then
+    code=unknown
+  fi
+  printf '%s' "$code"
+}
+
+prune_archives() {
+  local days="$BACKUP_RETENTION_DAYS" min_keep="${BACKUP_RETENTION_MIN_KEEP:-7}"
+  local keep_raw="${BACKUP_RETENTION_KEEP_KEYS:-}" keep_names='' entry index=0
+  local valid=1 listing='' status=0 d _t _size name all_names='' archives=''
+  local now='' cutoff rank=0 candidates=0 kept_list=0 kept_floor=0 deleted=0
+  local failed=0 summary
+
+  if ! [[ $days =~ $retention_count_re ]]; then
+    err 'BACKUP_RETENTION_DAYS must be a whole number of days from 1 to 9999'
+    valid=0
+  fi
+  if ! [[ $min_keep =~ $retention_count_re ]]; then
+    err 'BACKUP_RETENTION_MIN_KEEP must be a whole number from 1 to 9999'
+    valid=0
+  fi
+  # Commas and any whitespace separate entries. Globbing is off so an entry
+  # such as mongo/* stays a literal string, which then fails validation.
+  set -f
+  for entry in ${keep_raw//,/ }; do
+    index=$((index + 1))
+    if [ "${entry:0:6}" = 'mongo/' ] && final_archive_epoch "${entry:6}"; then
+      keep_names="${keep_names}${entry:6}${nl}"
+    else
+      err "BACKUP_RETENTION_KEEP_KEYS entry ${index} is not an exact final archive key"
+      valid=0
+    fi
+  done
+  set +f
+  if [ "$valid" -ne 1 ]; then
+    err 'retention prune skipped; nothing was deleted'
+    return 0
+  fi
+
+  log "pruning archives older than ${days} days; keeping the newest ${min_keep} and ${index} listed key(s)"
+  listing="$(aws_bounded s3 ls "s3://${bucket}/mongo/" --endpoint-url "$endpoint" 2>"$prune_err")" \
+    || status=$?
+  if [ "$status" -ne 0 ]; then
+    err "retention prune: listing mongo/ failed (aws exit ${status}, $(aws_error_code)); nothing was deleted"
+    return 0
+  fi
+  # Non-recursive listing: PRE lines are sub-prefixes such as .incoming/, and
+  # every other line is date, time, size and the key relative to mongo/.
+  while read -r d _t _size name; do
+    [ "$d" != PRE ] || continue
+    [ -n "$name" ] || continue
+    all_names="${all_names}${name}${nl}"
+    if final_archive_epoch "$name"; then
+      archives="${archives}${name}${nl}"
+    fi
+  done <<< "$listing"
+
+  # A well-formed but mistyped kept key would otherwise protect nothing.
+  index=0
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    index=$((index + 1))
+    if ! in_list "$entry" "$archives"; then
+      err "BACKUP_RETENTION_KEEP_KEYS entry ${index} is not in mongo/"
+      valid=0
+    fi
+  done <<< "$keep_names"
+  now="$(date -u +%s)" || now=''
+  if ! [[ $now =~ ^[0123456789]+$ ]]; then
+    err 'retention prune: the clock could not be read'
+    valid=0
+  fi
+  if [ "$valid" -ne 1 ]; then
+    err 'retention prune skipped; nothing was deleted'
+    return 0
+  fi
+  cutoff=$(( now - days * 86400 ))
+
+  # Newest first: fixed-width UTC stamps under one label sort by time.
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    rank=$((rank + 1))
+    final_archive_epoch "$name" || continue
+    [ "$archive_epoch" -lt "$cutoff" ] || continue
+    candidates=$((candidates + 1))
+    if in_list "$name" "$keep_names"; then
+      kept_list=$((kept_list + 1))
+      log "keeping mongo/${name} (BACKUP_RETENTION_KEEP_KEYS)"
+      continue
+    fi
+    if [ "$rank" -le "$min_keep" ]; then
+      kept_floor=$((kept_floor + 1))
+      log "keeping mongo/${name} (newest ${min_keep})"
+      continue
+    fi
+    # The archive goes first, so a failure never leaves a restore-selectable
+    # archive without the sidecar that the restore drill requires.
+    log "pruning mongo/${name}"
+    status=0
+    aws_bounded s3 rm "s3://${bucket}/mongo/${name}" --endpoint-url "$endpoint" \
+      >/dev/null 2>"$prune_err" || status=$?
+    if [ "$status" -ne 0 ]; then
+      failed=$((failed + 1))
+      err "retention prune: could not delete mongo/${name} (aws exit ${status}, $(aws_error_code)); its sidecar was kept"
+      continue
+    fi
+    if in_list "${name}.sha256" "$all_names"; then
+      aws_bounded s3 rm "s3://${bucket}/mongo/${name}.sha256" --endpoint-url "$endpoint" \
+        >/dev/null 2>"$prune_err" || status=$?
+      if [ "$status" -ne 0 ]; then
+        failed=$((failed + 1))
+        err "retention prune: deleted mongo/${name} but not its .sha256 sidecar (aws exit ${status}, $(aws_error_code))"
+        continue
+      fi
+    fi
+    deleted=$((deleted + 1))
+  done <<< "$(printf '%s' "$archives" | LC_ALL=C sort -r)"
+
+  summary="retention prune summary: candidates=${candidates} kept_by_list=${kept_list} kept_by_floor=${kept_floor} deleted=${deleted} failed=${failed}"
+  if [ "$failed" -eq 0 ]; then
+    log "$summary"
+  else
+    err "$summary"
+  fi
+}
+
 if [ -n "${BACKUP_RETENTION_DAYS:-}" ]; then
-  cutoff="$(date -u -d "-${BACKUP_RETENTION_DAYS} days" +%s)"
-  log "pruning archives older than ${BACKUP_RETENTION_DAYS} days"
-  aws_r2 s3 ls "s3://${bucket}/mongo/" --endpoint-url "$endpoint" \
-    | while read -r d t _ name; do
-        # Skip PRE directory markers (e.g. .incoming/) and empty names.
-        case "${name:-}" in
-          ''|*/|.*) continue ;;
-        esac
-        case "$d" in
-          PRE) continue ;;
-        esac
-        ts="$(date -u -d "$d $t" +%s 2>/dev/null || echo 0)"
-        if [ "$ts" -gt 0 ] && [ "$ts" -lt "$cutoff" ]; then
-          log "pruning $name"
-          aws_r2 s3 rm "s3://${bucket}/mongo/${name}" --endpoint-url "$endpoint"
-        fi
-      done
+  prune_archives
 else
   log 'BACKUP_RETENTION_DAYS unset — keeping all archives'
 fi

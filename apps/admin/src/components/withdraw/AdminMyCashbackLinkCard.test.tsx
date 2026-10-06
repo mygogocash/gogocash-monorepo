@@ -10,13 +10,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestAdminMyCashbackClaim = vi.hoisted(() => vi.fn());
 const verifyAdminMyCashbackClaim = vi.hoisted(() => vi.fn());
+// Default operator: a custom role holding withdraw:approve, which the API
+// admits to `@Roles('approver') @RequirePermission('withdraw:approve')`.
 const permissionState = vi.hoisted(() => ({
+  apiRole: "ops_lead" as string | undefined,
   can: (permission: string): boolean => permission === "withdraw:approve",
   isHq: true,
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: permissionState.apiRole,
     can: (permission: string) => permissionState.can(permission),
     isHq: permissionState.isHq,
   }),
@@ -38,6 +42,7 @@ describe("AdminMyCashbackLinkCard", () => {
   beforeEach(() => {
     requestAdminMyCashbackClaim.mockReset();
     verifyAdminMyCashbackClaim.mockReset();
+    permissionState.apiRole = "ops_lead";
     permissionState.can = (permission: string) =>
       permission === "withdraw:approve";
     permissionState.isHq = true;
@@ -69,6 +74,39 @@ describe("AdminMyCashbackLinkCard", () => {
 
   it("hides the form when the operator cannot approve withdrawals", () => {
     permissionState.can = (_permission: string): boolean => false;
+    render(
+      <AdminMyCashbackLinkCard
+        userId="u-1"
+        linked={false}
+        onLinked={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/Link MyCashback account/i)).toBeNull();
+  });
+
+  // #3113: Super Admin and Admin no longer list withdraw:approve, but the API
+  // still admits them to the claim routes by rank. The Accountant holds the
+  // permission yet ranks as viewer there, so the API refuses it.
+  it.each(["superadmin", "super_admin", "approver", "admin"])(
+    "shows the form to %s on rank alone, as the API does",
+    (apiRole) => {
+      permissionState.apiRole = apiRole;
+      permissionState.can = () => false;
+      render(
+        <AdminMyCashbackLinkCard
+          userId="u-1"
+          linked={false}
+          onLinked={() => undefined}
+        />,
+      );
+      expect(screen.getByText(/Link MyCashback account/i)).toBeInTheDocument();
+    },
+  );
+
+  it("hides the form from the Accountant, whom the API refuses on rank", () => {
+    permissionState.apiRole = "accountant";
+    permissionState.can = (permission: string) =>
+      permission === "withdraw:approve";
     render(
       <AdminMyCashbackLinkCard
         userId="u-1"

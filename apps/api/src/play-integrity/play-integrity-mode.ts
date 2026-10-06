@@ -39,7 +39,7 @@ const KNOWN_PLAY_INTEGRITY_MODES: readonly PlayIntegrityMode[] = [
 /**
  * base64url (unpadded) of the Play App Signing certificate SHA-256
  * 50:ED:E1:75:…:43:C9, the same certificate published in
- * apps/app/public/.well-known/assetlinks.json. Confirm against the first real
+ * apps/app/well-known/assetlinks.production.json. Confirm against the first real
  * verdict before enforcing; PLAY_INTEGRITY_CERT_SHA256 overrides it.
  */
 export const PLAY_INTEGRITY_DEFAULT_CERT_DIGESTS: readonly string[] = [

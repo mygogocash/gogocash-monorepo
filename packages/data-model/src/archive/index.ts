@@ -9,7 +9,16 @@ export type {
   NamespaceMetadata,
   Prelude,
 } from "./read-archive.ts";
-export { summarizeArchive } from "./summary.ts";
+export {
+  compareG0aFingerprints,
+  fingerprintG0a,
+  formatG0aLine,
+  G0A_FIELDS,
+  G0A_NS,
+  parseG0aFingerprint,
+} from "./g0a-fingerprint.ts";
+export type { G0aCompare, G0aFingerprint } from "./g0a-fingerprint.ts";
+export { observeOplog, summarizeArchive } from "./summary.ts";
 export type {
   ArchiveSummary,
   NamespaceSummary,

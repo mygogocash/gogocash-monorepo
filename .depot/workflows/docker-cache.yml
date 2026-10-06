@@ -22,7 +22,30 @@ on:
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
-      - "packages/**"
+      # The Dockerfiles COPY all of packages/, but only these packages are
+      # declared by an image workspace, so only these are compiled or loaded.
+      # @gogocash/contracts is JIT-transpiled by the admin `next build`
+      # (transpilePackages in apps/admin/next.config.ts; `next build` runs only
+      # here before merge) and is types-only for the api. analytics-schema is
+      # loaded by the api at runtime and, with brand-shell and i18n, bundled by
+      # the app-web `expo export`; tsconfig is extended by all three.
+      # data-model is loaded by the api's every-user parity script
+      # (scripts/parity-all-users.ts, #3011). The other
+      # packages are copied into the images but never compiled or loaded: ci.yml
+      # tests them on the PR, its `changes` job runs the hidden-code scan over
+      # them, and the unchanged main-push bake below still covers every
+      # packages/** change (#3192). scripts/ci-workflows.test.mjs derives this
+      # list from docker-bake.hcl and the manifests.
+      - "packages/analytics-schema/**"
+      - "packages/brand-shell/**"
+      - "packages/contracts/**"
+      - "packages/data-model/**"
+      - "packages/i18n/**"
+      - "packages/tsconfig/**"
+      # Every workspace manifest, because the admin image runs `npm ci` with
+      # lifecycle scripts after copying packages/, and a `prepare` script added
+      # to any package manifest leaves package-lock.json unchanged.
+      - "packages/*/package.json"
       - "scripts/setup-git-hooks.mjs"
       - "docker-bake.hcl"
       - "package.json"

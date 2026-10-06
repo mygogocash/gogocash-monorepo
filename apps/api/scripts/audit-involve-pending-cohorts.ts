@@ -30,6 +30,7 @@ import {
   formatCohortAuditReport,
   CohortAuditStats,
 } from '../src/involve/involve-pending-audit.util';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function parseCliArgs(): {
   asJson: boolean;
@@ -65,7 +66,10 @@ async function runAudit(): Promise<void> {
 
   const { asJson, cohort, source } = parseCliArgs();
 
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(
+    mongoUri,
+    scriptMongoAppNameOption('audit-involve-pending-cohorts'),
+  );
   const db = mongoose.connection.db;
   if (!db) {
     console.error(

@@ -27,7 +27,10 @@ const mocks = vi.hoisted(() => ({
   activateManualTrackingLink: vi.fn(),
   mintUserTrackingLink: vi.fn(),
   registerXtraClick: vi.fn(),
+  routerBack: vi.fn(),
+  routerCanGoBack: vi.fn(() => true),
   routerPush: vi.fn(),
+  routerReplace: vi.fn(),
   session: {
     current: { access_token: "backend-jwt" } as { access_token: string; _id?: string } | null,
   },
@@ -74,7 +77,13 @@ vi.mock("expo-localization", () => ({
 
 vi.mock("expo-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("expo-router")>();
-  const router = { ...actual.router, push: mocks.routerPush };
+  const router = {
+    ...actual.router,
+    back: mocks.routerBack,
+    canGoBack: mocks.routerCanGoBack,
+    push: mocks.routerPush,
+    replace: mocks.routerReplace,
+  };
   return { ...actual, router, useRouter: () => router };
 });
 
@@ -189,7 +198,10 @@ function setViewportWidth(width: number) {
   });
 }
 
-function renderShop(variant: "legacy" | "v2" = "v2") {
+function renderShop(
+  variant: "legacy" | "v2" = "v2",
+  props: { isXtra?: boolean; xtraShopId?: number } = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     createElement(
@@ -201,7 +213,7 @@ function renderShop(variant: "legacy" | "v2" = "v2") {
         createElement(
           CustomerShellContext.Provider,
           { value: variant },
-          createElement(CustomerShopDetailScreen, {}),
+          createElement(CustomerShopDetailScreen, props),
         ),
       ),
     ),
@@ -215,7 +227,6 @@ function mountMerchant(name: string, id: string, extra: Record<string, unknown> 
     offer_name: name,
     offer_id: 339,
     commissions: [{ Commission: "4%" }],
-    tracking_link: "https://merchant.example/general-tracked",
     ...extra,
   };
   merchantState.source = "backend";
@@ -241,6 +252,10 @@ beforeEach(() => {
   mocks.mintUserTrackingLink.mockReset();
   mocks.mintUserTrackingLink.mockResolvedValue(MINTED);
   mocks.routerPush.mockReset();
+  mocks.routerBack.mockReset();
+  mocks.routerReplace.mockReset();
+  mocks.routerCanGoBack.mockReset();
+  mocks.routerCanGoBack.mockReturnValue(true);
   resetPendingShopNowIntentForTests();
   merchantState.data = null;
   merchantState.status = "ready";
@@ -296,6 +311,61 @@ describe("shop detail v2 body — branch", () => {
   });
 });
 
+/*
+ * Owner, 2026-10-03: "please add back button in the top left to let user tap to
+ * go back to previous page". Supersedes #1090 (founder), which left the dock and
+ * the OS gesture as the only exits. The button lives in the collapsing header so
+ * it stays reachable over the hero and on the collapsed bar alike.
+ */
+describe("shop detail v2 body — back button (owner 2026-10-03, supersedes #1090)", () => {
+  it("sits top-left in the collapsing header, before the title, for guests too", () => {
+    mocks.auth.isAuthed = false;
+    mocks.session.current = null;
+    mountMerchant("Back Merchant", "merchant-back");
+    renderShop();
+
+    const header = screen.getByTestId("shop-detail-v2-header");
+    const back = within(header).getByTestId("shop-detail-v2-back");
+    expect(within(header).getByRole("button", { name: "Back" })).toBe(back);
+    const title = within(header).getByTestId("shop-detail-v2-header-title");
+    expect(back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A guest still sees no heart (#432); the back button does not depend on it.
+    expect(screen.queryByTestId("shop-detail-v2-favorite")).toBeNull();
+  });
+
+  it("given history to pop > goes back to the previous page", () => {
+    mountMerchant("History Merchant", "merchant-history");
+    renderShop();
+
+    fireEvent.click(screen.getByTestId("shop-detail-v2-back"));
+
+    expect(mocks.routerBack).toHaveBeenCalledTimes(1);
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  it("given no history (deep link, refresh, cold start) > falls back to Home instead of doing nothing", () => {
+    mocks.routerCanGoBack.mockReturnValue(false);
+    mountMerchant("Deep Link Merchant", "merchant-deeplink");
+    renderShop();
+
+    fireEvent.click(screen.getByTestId("shop-detail-v2-back"));
+
+    expect(mocks.routerBack).not.toHaveBeenCalled();
+    expect(mocks.routerReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("does not navigate on mount, and leaves the favourite heart and Shop Now alone", () => {
+    mountMerchant("Calm Merchant", "merchant-calm");
+    renderShop();
+
+    expect(mocks.routerBack).not.toHaveBeenCalled();
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("shop-detail-v2-favorite")).toBeTruthy();
+    expect(shopNowButtons("Calm Merchant")).toHaveLength(1);
+  });
+});
+
 describe("shop detail v2 body — the one Shop Now", () => {
   it("exposes exactly one 'Shop now at {brand}', in the sticky bar, never in the identity card", () => {
     mountMerchant("Single Merchant", "merchant-single");
@@ -310,8 +380,10 @@ describe("shop detail v2 body — the one Shop Now", () => {
         name: /Shop now/i,
       }),
     ).toBeNull();
-    // #1090 — no back control anywhere on the v2 page.
-    expect(screen.queryByRole("button", { name: /back/i })).toBeNull();
+    // Owner, 2026-10-03 (supersedes #1090): exactly one back control, in the header.
+    expect(screen.getAllByRole("button", { name: "Back" })).toEqual([
+      screen.getByTestId("shop-detail-v2-back"),
+    ]);
     expect(screen.getByTestId("shop-detail-brand-name").textContent).toBe("Single Merchant");
     // Owner, 2026-09-27: the bar says plainly what the MAX cashback is, beside
     // ONE solid button; no other element on the page is named like it.
@@ -430,7 +502,7 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
         discount: 10,
         discount_type: "cash",
         discount_currency: "THB",
-        destination_url: "https://tracking.example/exact?coupon=1",
+        link_available: true,
         start_date: "2026-07-01",
         end_date: "2026-07-31",
       },
@@ -442,9 +514,11 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
     expect(screen.getByTestId("coupon-headline")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Get code now! Link-only deal" }));
 
+    // #3130 — a coupon never carries a partner URL; Use asks for a general
+    // member-tagged mint.
     expect(mocks.mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        deeplink: "https://tracking.example/exact?coupon=1",
+        deeplink: "",
         merchantId: 7339,
         offerId: 339,
       }),
@@ -461,7 +535,7 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
       discount: 10,
       discount_type: "cash",
       discount_currency: "THB",
-      destination_url: `https://tracking.example/summary?coupon=${index}`,
+      link_available: true,
       start_date: "2026-07-01",
       end_date: "2026-07-31",
     }),
@@ -734,6 +808,27 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
       expect(rates.textContent).not.toMatch(/starting from|0%/);
     });
 
+    // #3129 — founder decision (2026-10-03), option A.
+    it("a fixed-amount shop lists plain amounts, heads with the highest one, and draws no % summary", () => {
+      mountMerchant("Express VPN", "merchant-fixed-amount", {
+        currency: "USD",
+        commission_store: 0,
+        commissions: [{ Commission: "USD 9.10" }],
+        all_product_types: false,
+        product_type: [
+          { name: "1-month plan", pay_in: "cash", amount: 6.37, currency: "USD" },
+          { name: "6-month plan", pay_in: "cash", amount: 17.64, currency: "USD" },
+        ],
+      });
+      renderShop();
+      const rates = screen.getByTestId("shop-detail-v2-rates");
+      expect(within(rates).getByText("USD 6.37")).toBeTruthy();
+      expect(within(rates).getByText("USD 17.64")).toBeTruthy();
+      expect(within(rates).queryByTestId("shop-detail-v2-rate-summary")).toBeNull();
+      expect(rates.textContent).not.toMatch(/%/);
+      expect(screen.getByTestId("shop-detail-v2-identity").textContent).toContain("USD 17.64");
+    });
+
     it("a real rate keeps the rates card summary", () => {
       mountMerchant("Summary Rate Merchant", "merchant-summary-rate");
       renderShop();
@@ -786,5 +881,58 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
     fireEvent.click(toggle);
     expect(within(rates).getByText("Rate Cat F")).toBeTruthy();
     expect(within(rates).getByTestId("shop-detail-product-rate-toggle").textContent).toBe("View less");
+  });
+});
+
+/**
+ * #3130 — GET /offer/:id and the coupon read no longer carry the raw partner
+ * link. Every v2 click-out still mints a member-tagged link server-side.
+ */
+describe("shop detail v2 — no raw partner link (#3130)", () => {
+  it("Xtra Shop Now registers the click from xtraShopId alone and never mints", async () => {
+    mocks.registerXtraClick.mockResolvedValue(
+      "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+    );
+    mountMerchant("Xtra Merchant", "merchant-xtra");
+    renderShop("v2", { isXtra: true, xtraShopId: 2422275 });
+
+    fireEvent.click(shopNowButtons("Xtra Merchant")[0]);
+
+    expect(mocks.registerXtraClick).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 339, xtraShopId: 2422275 }),
+    );
+    expect(mocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+      ),
+    );
+  });
+
+  it("a coupon from an older API with destination_url still mints with deeplink \"\"", async () => {
+    mountMerchant("Legacy Coupon Merchant", "merchant-legacy-coupon", {
+      tracking_link: "https://invl.me/aff_m/legacy",
+    });
+    couponState.data = [
+      {
+        _id: "coupon-legacy",
+        name: "Legacy link deal",
+        code_enabled: false,
+        destination_url: "https://invl.me/aff_m/legacy?coupon=1",
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponState.status = "ready";
+    couponState.source = "backend";
+    renderShop();
+
+    fireEvent.click(screen.getByRole("button", { name: "Get code now! Legacy link deal" }));
+
+    expect(mocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: "", offerId: 339 }),
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(MINTED));
+    expect(navigate).not.toHaveBeenCalledWith(expect.stringContaining("invl.me/aff_m/legacy"));
   });
 });

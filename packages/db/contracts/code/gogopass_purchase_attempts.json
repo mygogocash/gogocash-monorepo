@@ -1,0 +1,27 @@
+{
+  "contract_version": 1,
+  "transform_version": 0,
+  "relation": "v1",
+  "namespace": {
+    "db": null,
+    "collection": "gogopass_purchase_attempts"
+  },
+  "source": "code",
+  "code_refs": [
+    {
+      "file": "apps/api/src/customer-billing/customer-entitlement.service.ts",
+      "symbol": "GOGOPASS_PURCHASE_ATTEMPTS_COLLECTION",
+      "kind": "raw-collection"
+    }
+  ],
+  "options": {
+    "timestamps": false,
+    "autoIndex": false,
+    "versionKey": false,
+    "strict": false,
+    "collection_resolution": "explicit"
+  },
+  "paths": [],
+  "indexes": [],
+  "collection_disposition": "unknown"
+}

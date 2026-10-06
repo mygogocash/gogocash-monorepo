@@ -13,6 +13,11 @@ on:
         description: Exact R2 key, e.g. mongo/railway-2026-07-28T044029Z.archive.gz
         required: false
         type: string
+      g0a_fingerprint:
+        description: Also emit the value-free G0-a usermycashbacks fingerprint (#3038; needs D-0)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,7 +39,9 @@ jobs:
   restore-drill:
     name: Restore Railway backup into throwaway Mongo
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 45
+    # 60, not 45: the G0-a fingerprint scans usermycashbacks (about 1.41M
+    # documents) for dbHash and two max-timestamp aggregations.
+    timeout-minutes: 60
     steps:
       - name: Guard required read-only R2 secrets
         env:
@@ -53,6 +60,42 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
 
+      # archive-meta evidence (#3038): the reader lives in this checkout. Install
+      # before the archive lands on disk (pg-restore-drill / census order).
+      - name: Check out the immutable workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Use repository npm version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          npm install --global npm@12.0.1
+          actual="$(npm --version)"
+          if [ "$actual" != "12.0.1" ]; then
+            echo "::error::Expected npm 12.0.1, got $actual"
+            exit 1
+          fi
+
+      - name: Install only the archive-meta dependency closure
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --omit=dev --no-audit --no-fund \
+            --workspace @gogocash/data-model --workspace @gogocash/db
+          node scripts/migration/install-closure.mjs \
+            --workspace @gogocash/data-model --workspace @gogocash/db
+
       - name: Start authenticated throwaway Mongo on loopback
         run: |
           set -euo pipefail
@@ -69,12 +112,14 @@ jobs:
           printf 'TARGET_URI=%s\n' "$target_uri" >> "$GITHUB_ENV"
           printf 'TARGET_DB_URI=%s\n' "$target_db_uri" >> "$GITHUB_ENV"
 
+          # The TTL monitor stays off so no TTL index can delete restored
+          # documents before the G0-a fingerprint reads them (plan §3).
           docker run -d \
             --name "$mongo_container" \
             --publish 127.0.0.1:27017:27017 \
             --env "MONGO_INITDB_ROOT_USERNAME=$mongo_user" \
             --env "MONGO_INITDB_ROOT_PASSWORD=$mongo_password" \
-            mongo:8.3.7 >/dev/null
+            mongo:8.3.7 --setParameter ttlMonitorEnabled=false >/dev/null
 
           ready=0
           for _ in $(seq 1 30); do
@@ -195,6 +240,94 @@ jobs:
           echo "archive_sha=$archive_sha" >> "$GITHUB_OUTPUT"
           echo "Selected immutable archive $archive_key (${archive_size} bytes)"
 
+      # Archive-meta evidence (#3038): value-free prelude server_version and
+      # oplog first/last ts for the restored key. The full CLI line is captured
+      # to a file, reduced to the subset, then deleted; never printed. Widening
+      # the shape needs a D-0 change and the matching ci-workflows.test.mjs pin.
+      - name: Write value-free archive-meta evidence
+        id: archive_meta
+        env:
+          ARCHIVE_PATH: /tmp/backup.archive.gz
+          ARCHIVE_KEY: ${{ steps.fetch.outputs.archive }}
+          ARCHIVE_SHA256: ${{ steps.fetch.outputs.archive_sha }}
+          META_DIR: /tmp/archive-meta
+        run: |
+          set -euo pipefail
+          umask 077
+          rm -rf "$META_DIR"
+          mkdir -p "$META_DIR"
+          raw="$META_DIR/cli.out"
+          err="$META_DIR/cli.err"
+          set +e
+          node packages/data-model/bin/archive-meta.ts "$ARCHIVE_PATH" >"$raw" 2>"$err"
+          cli_exit=$?
+          set -e
+          rm -f "$err"
+          if [ "$cli_exit" -ne 0 ]; then
+            rm -f "$raw"
+            echo "::error::archive-meta CLI exited $cli_exit; its output is withheld"
+            exit 1
+          fi
+          line="$(cat "$raw")"
+          rm -f "$raw"
+          matches() { [ "$(grep -c '' <<<"$2")" -eq 1 ] && grep -Eqx -- "$1" <<<"$2"; }
+          ts='(\{"t":(0|[1-9][0-9]{0,15}),"i":(0|[1-9][0-9]{0,15})\}|null)'
+          shape='[{]"schema":"archive-meta/v1","server_version":"[0-9]+[.][0-9]+[.][0-9]+"'
+          shape+=',"oplog":[{]"first_ts":'"$ts"',"last_ts":'"$ts"'[}][}]'
+          # Reduce the CLI line to the evidence subset before the shape check.
+          evidence="$(node --input-type=module -e '
+            const line = process.argv[1];
+            let meta;
+            try { meta = JSON.parse(line); } catch { process.exit(2); }
+            if (meta === null || typeof meta !== "object" || Array.isArray(meta)) process.exit(2);
+            const oplog = meta.oplog;
+            if (oplog === null || typeof oplog !== "object" || Array.isArray(oplog)) process.exit(2);
+            const out = {
+              schema: meta.schema,
+              server_version: meta.server_version,
+              oplog: { first_ts: oplog.first_ts, last_ts: oplog.last_ts },
+            };
+            process.stdout.write(JSON.stringify(out));
+          ' "$line")" || {
+            echo "::error::archive-meta evidence failed the value-free shape check"
+            exit 1
+          }
+          if ! matches "$shape" "$evidence"; then
+            echo "::error::archive-meta evidence failed the value-free shape check"
+            exit 1
+          fi
+          first_t="$(node -e 'const o=JSON.parse(process.argv[1]).oplog; process.stdout.write(o.first_ts===null?"null":String(o.first_ts.t))' "$evidence")"
+          last_t="$(node -e 'const o=JSON.parse(process.argv[1]).oplog; process.stdout.write(o.last_ts===null?"null":String(o.last_ts.t))' "$evidence")"
+          if [ "$first_t" != "null" ] && [ "$last_t" != "null" ] && [ "$first_t" -gt "$last_t" ]; then
+            echo "::error::archive-meta evidence failed the value-free shape check"
+            exit 1
+          fi
+          if ! matches "mongo/${BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z[.]archive[.]gz" "$ARCHIVE_KEY" \
+            || ! matches '[0-9a-f]{64}' "$ARCHIVE_SHA256" \
+            || ! matches '[A-Za-z0-9][A-Za-z0-9_.-]{0,127}' "$GITHUB_RUN_ID"; then
+            echo "::error::archive-meta evidence metadata failed the shape check"
+            exit 1
+          fi
+          out_dir="$META_DIR/$(dirname "$ARCHIVE_KEY")"
+          mkdir -p "$out_dir"
+          out_file="$META_DIR/${ARCHIVE_KEY}.meta.json"
+          printf '%s,"archive_key":"%s","archive_sha256":"%s","run_id":"%s"}\n' \
+            "${evidence%\}}" "$ARCHIVE_KEY" "$ARCHIVE_SHA256" "$GITHUB_RUN_ID" \
+            > "$out_file"
+          server_version="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).server_version)' "$evidence")"
+          printf 'server_version=%s\n' "$server_version" >> "$GITHUB_OUTPUT"
+          printf 'first_ts=%s\n' "$(node -e 'const t=JSON.parse(process.argv[1]).oplog.first_ts; process.stdout.write(t===null?"null":JSON.stringify(t))' "$evidence")" >> "$GITHUB_OUTPUT"
+          printf 'last_ts=%s\n' "$(node -e 'const t=JSON.parse(process.argv[1]).oplog.last_ts; process.stdout.write(t===null?"null":JSON.stringify(t))' "$evidence")" >> "$GITHUB_OUTPUT"
+          echo "archive-meta evidence written for $ARCHIVE_KEY"
+
+      - name: Upload archive-meta evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: archive-meta-${{ github.run_id }}
+          path: /tmp/archive-meta/
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Restore with oplog replay
         id: restore
         run: |
@@ -290,9 +423,18 @@ jobs:
 
       - name: Ping restore dead-man monitor
         env:
+          REQUESTED_ARCHIVE_KEY: ${{ inputs.archive_key }}
           DEADMAN_URL: ${{ secrets.RESTORE_DRILL_DEADMAN_URL }}
         run: |
           set -euo pipefail
+          # An exact-key run restores an older archive and skips the freshness
+          # check, so it proves nothing about the newest archive. Only the
+          # newest-archive path (the schedule, or a dispatch without a key)
+          # may reset the 7-day restore heartbeat.
+          if [ -n "${REQUESTED_ARCHIVE_KEY:-}" ]; then
+            echo "::notice::Exact archive_key run: the restore dead-man is pinged only by newest-archive runs"
+            exit 0
+          fi
           if [ -z "${DEADMAN_URL:-}" ]; then
             echo "::error::RESTORE_DRILL_DEADMAN_URL is required"
             exit 1
@@ -300,8 +442,127 @@ jobs:
           curl -fsS --max-time 20 "$DEADMAN_URL" >/dev/null
           echo "deadman pinged"
 
+      # G0-a (#3038, migration plan §2.1): proves usermycashbacks is frozen by
+      # comparing this fingerprint across archives. Standing exception D-0
+      # allows only value-free outputs, so mongosh output is untrusted until it
+      # passes the exact shape check below: neither stream is ever printed, and
+      # a mismatch fails with a fixed message. Widening the shape needs a D-0
+      # change and the matching scripts/ci-workflows.test.mjs pin.
+      # Dispatch-only: the weekly schedule never runs it, so G4's scheduled
+      # PASS cannot depend on this step, and production archives are
+      # fingerprinted only when the founder asks for it under D-0.
+      - name: G0-a value-free usermycashbacks fingerprint
+        if: ${{ inputs.g0a_fingerprint == true }}
+        id: fingerprint
+        env:
+          G0A_DIR: /tmp/g0a
+          ARCHIVE_KEY: ${{ steps.fetch.outputs.archive }}
+          ARCHIVE_SHA256: ${{ steps.fetch.outputs.archive_sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$G0A_DIR"
+          rm -f "$G0A_DIR/fingerprint.json"
+
+          set +e
+          docker exec "$MONGO_CONTAINER_NAME" \
+            mongosh "$TARGET_URI" --quiet --eval '
+              const iso = (value) =>
+                Object.prototype.toString.call(value) === "[object Date]" &&
+                !Number.isNaN(value.getTime())
+                  ? value.toISOString()
+                  : null;
+              const fingerprint = () => {
+                const ttl = db.adminCommand({ getParameter: 1, ttlMonitorEnabled: 1 });
+                if (ttl.ok !== 1 || ttl.ttlMonitorEnabled !== false) return 3;
+                const d = db.getSiblingDB("gogocash");
+                const c = d.getCollection("usermycashbacks");
+                const hash = d.runCommand({ dbHash: 1, collections: ["usermycashbacks"] });
+                if (hash.ok !== 1) return 2;
+                const md5 = hash.collections ? hash.collections.usermycashbacks : undefined;
+                if (typeof md5 !== "string" || !/^[0-9a-f]{32}$/.test(md5)) return 4;
+                const count = c.countDocuments({});
+                if (!Number.isSafeInteger(count) || count < 0) return 4;
+                const newest = c
+                  .find({ _id: { $type: "objectId" } }, { _id: 1 })
+                  .sort({ _id: -1 })
+                  .limit(1)
+                  .toArray();
+                const maxDate = (field) => {
+                  const rows = c
+                    .aggregate([
+                      { $match: { [field]: { $type: "date" } } },
+                      { $group: { _id: null, m: { $max: "$" + field } } },
+                    ])
+                    .toArray();
+                  return rows.length === 1 ? iso(rows[0].m) : null;
+                };
+                return JSON.stringify({
+                  v: 1,
+                  ns: "gogocash.usermycashbacks",
+                  count,
+                  max_id_time: newest.length === 1 ? iso(newest[0]._id.getTimestamp()) : null,
+                  max_createdAt: maxDate("createdAt"),
+                  max_updatedAt: maxDate("updatedAt"),
+                  dbHash: md5,
+                });
+              };
+              const out = fingerprint();
+              if (typeof out === "number") quit(out);
+              else print(out);
+            ' >"$G0A_DIR/mongosh.out" 2>"$G0A_DIR/mongosh.stderr"
+          query_exit=$?
+          set -e
+          # stderr is captured only so it never reaches the log; nothing reads it.
+          rm -f "$G0A_DIR/mongosh.stderr"
+          if [ "$query_exit" -ne 0 ]; then
+            rm -f "$G0A_DIR/mongosh.out"
+            echo "::error::G0-a fingerprint query exited $query_exit; its output is withheld"
+            exit 1
+          fi
+          fp="$(cat "$G0A_DIR/mongosh.out")"
+          rm -f "$G0A_DIR/mongosh.out"
+
+          # Exactly one line, and that whole line matches the extended regex.
+          matches() { [ "$(grep -c '' <<<"$2")" -eq 1 ] && grep -Eqx -- "$1" <<<"$2"; }
+          iso_or_null='("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z"|null)'
+          shape='[{]"v":1,"ns":"gogocash[.]usermycashbacks","count":(0|[1-9][0-9]{0,15})'
+          shape+=',"max_id_time":'"$iso_or_null"',"max_createdAt":'"$iso_or_null"',"max_updatedAt":'"$iso_or_null"
+          shape+=',"dbHash":"[0-9a-f]{32}"[}]'
+          if ! matches "$shape" "$fp"; then
+            echo "::error::G0-a output failed the value-free shape check"
+            exit 1
+          fi
+          # The evidence record adds only identifiers the drill already prints.
+          if ! matches "mongo/${BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z[.]archive[.]gz" "$ARCHIVE_KEY" \
+            || ! matches '[0-9a-f]{64}' "$ARCHIVE_SHA256" \
+            || ! matches '[A-Za-z0-9][A-Za-z0-9_.-]{0,127}' "$GITHUB_RUN_ID"; then
+            echo "::error::G0-a evidence metadata failed the shape check"
+            exit 1
+          fi
+
+          printf 'fp=%s\n' "$fp" >> "$GITHUB_OUTPUT"
+          printf '%s,"archive_key":"%s","archive_sha256":"%s","run_id":"%s"}\n' \
+            "${fp%\}}" "$ARCHIVE_KEY" "$ARCHIVE_SHA256" "$GITHUB_RUN_ID" \
+            > "$G0A_DIR/fingerprint.json"
+          echo "G0-a fingerprint: $fp"
+
+      - name: Upload G0-a fingerprint
+        if: ${{ inputs.g0a_fingerprint == true }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: g0a-fingerprint-${{ github.run_id }}
+          path: /tmp/g0a/fingerprint.json
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Drill summary
         if: ${{ always() }}
+        env:
+          G0A_FINGERPRINT: ${{ steps.fingerprint.outputs.fp }}
+          ARCHIVE_META_SERVER: ${{ steps.archive_meta.outputs.server_version }}
+          ARCHIVE_META_FIRST: ${{ steps.archive_meta.outputs.first_ts }}
+          ARCHIVE_META_LAST: ${{ steps.archive_meta.outputs.last_ts }}
         run: |
           {
             echo "## Mongo restore drill"
@@ -309,9 +570,13 @@ jobs:
             echo "- Archive: ${{ steps.fetch.outputs.archive || 'n/a' }}"
             echo "- Archive bytes: ${{ steps.fetch.outputs.archive_size || 'n/a' }}"
             echo "- SHA-256: ${{ steps.fetch.outputs.archive_sha || 'n/a' }}"
+            echo "- Archive server_version: ${ARCHIVE_META_SERVER:-n/a}"
+            echo "- Archive oplog first_ts: \`${ARCHIVE_META_FIRST:-n/a}\`"
+            echo "- Archive oplog last_ts: \`${ARCHIVE_META_LAST:-n/a}\`"
             echo "- Restored: ${{ steps.restore.outputs.restored || 'n/a' }}"
             echo "- Failed: ${{ steps.restore.outputs.failed || 'n/a' }}"
             echo "- Counts: ${{ steps.verify.outputs.counts || 'n/a' }}"
+            echo "- G0-a fingerprint: \`${G0A_FINGERPRINT:-n/a}\`"
             echo "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -322,6 +587,7 @@ jobs:
             shred -u /tmp/backup.archive.gz
           fi
           rm -f /tmp/backup.archive.gz.sha256 /tmp/restore.log
+          rm -rf /tmp/g0a /tmp/archive-meta
           if [ -n "${MONGO_CONTAINER_NAME:-}" ]; then
             docker rm -f "$MONGO_CONTAINER_NAME" >/dev/null 2>&1 || true
           fi

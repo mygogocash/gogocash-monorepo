@@ -5,6 +5,7 @@ import {
   assertQuestTaskV2MigrationTarget,
   questTaskV2MigrationExitCode,
 } from '../src/quest-task-engine/quest-task-v2-migration.cli';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -21,7 +22,10 @@ async function main() {
     apply,
     questTaskV2Enabled: process.env.QUEST_TASK_V2_ENABLED,
   });
-  const client = new MongoClient(uri);
+  const client = new MongoClient(
+    uri,
+    scriptMongoAppNameOption('migrate-conversion-provider-identity'),
+  );
   await client.connect();
   try {
     const database = client.db();

@@ -89,8 +89,58 @@ Settings → **Variables**. Set these **by hand in the dashboard** — never in 
 | `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | from step 1                                                                    |
 | `MONGO_BACKUP_R2_BUCKET`            | `gogocash-mongo-backups`                                                       |
 | `BACKUP_LABEL`                      | `railway` (default in the script; set explicitly for clarity)                  |
-| `BACKUP_RETENTION_DAYS`             | `30` (optional)                                                                |
+| `BACKUP_RETRY_BASE_SECONDS`         | Optional. Default `15`: waits 15/60/135 s between the 4 dump attempts          |
+| `BACKUP_SIDECAR`                    | Optional. Set to exactly `1` to write `<key>.meta.json` (off otherwise)        |
+| `BACKUP_RETENTION_DAYS`             | **Leave unset** until the retention gate below is met; then `30`               |
+| `BACKUP_RETENTION_MIN_KEEP`         | Optional. Default `7`: the newest 7 final archives are never pruned            |
+| `BACKUP_RETENTION_KEEP_KEYS`        | Optional. Exact final archive keys that are never pruned (see below)           |
 | `BACKUP_DEADMAN_URL`                | BetterStack heartbeat URL; Railway producer only (**required before closure**) |
+
+### Retention prune: leave `BACKUP_RETENTION_DAYS` unset for now
+
+> ⚠️ **Keep `BACKUP_RETENTION_DAYS` unset until both of these are done.**
+>
+> 1. G0-a ([#3038](https://github.com/mygogocash/gogocash-monorepo/issues/3038))
+>    has fingerprinted the historical archives. The first prune deletes every
+>    archive older than the window, and G0-a needs them.
+> 2. [Decision 5](../../docs/migration/zero-loss-plan.md#decision-5) has settled
+>    the 2026-07-28 archive, `mongo/railway-2026-07-28T044029Z.archive.gz`. If
+>    it stays in this bucket, `BACKUP_RETENTION_KEEP_KEYS` must name it, or the
+>    first prune deletes it.
+>
+> While it is unset or empty, the job lists and deletes nothing and logs one
+> line: `BACKUP_RETENTION_DAYS unset — keeping all archives`.
+
+Once it is set, each run prunes after a verified promotion:
+
+- **What can go.** Only top-level final archives this job promotes,
+  `mongo/<BACKUP_LABEL>-<stamp>.archive.gz`, whose key stamp is older than
+  `BACKUP_RETENTION_DAYS` days, each with its `.sha256` sidecar. The archive is
+  deleted first and the sidecar only after it.
+- **What never goes.** The newest `BACKUP_RETENTION_MIN_KEEP` final archives
+  (default 7) whatever their age; every key in `BACKUP_RETENTION_KEEP_KEYS` and
+  its sidecar; and every other key under `mongo/`: other labels, `.meta.json`
+  sidecars, orphan `.sha256` files and anything nested (section 6 sweeps
+  `.incoming/`).
+- **Validation.** `BACKUP_RETENTION_DAYS` and `BACKUP_RETENTION_MIN_KEEP` must be
+  whole numbers from 1 to 9999. `BACKUP_RETENTION_KEEP_KEYS` takes exact keys
+  such as `mongo/railway-2026-07-28T044029Z.archive.gz`, separated by commas or
+  whitespace; each must match the current label and exist in the bucket. Any
+  other value logs an `ERROR` line naming the variable (never its value), and
+  that night's prune deletes nothing.
+- **Failure handling.** A failed listing or delete logs an `ERROR` line with the
+  aws exit status and error code only. It never fails the backup or skips the
+  dead-man ping. A sidecar is kept whenever its archive's delete fails.
+
+A completed pass ends with one summary line, at error level when `failed` is
+not 0:
+
+```
+[backup] pruning archives older than 30 days; keeping the newest 7 and 1 listed key(s)
+[backup] keeping mongo/railway-2026-07-28T044029Z.archive.gz (BACKUP_RETENTION_KEEP_KEYS)
+[backup] pruning mongo/railway-<stamp>.archive.gz
+[backup] retention prune summary: candidates=<N> kept_by_list=<N> kept_by_floor=<N> deleted=<N> failed=0
+```
 
 ## Step 5 — Schedule
 
@@ -169,7 +219,9 @@ The object holds `v`, `archive_key`, `pre_dump_optime` and `post_dump_optime`
 after the promoted dump), `oplog_last_ts` (the post-dump `ts`, an upper bound on
 the archive's last oplog entry) and `generated_at`. It carries no document
 values. The job reads the oplog with `mongoexport` from the same pinned tools
-tarball as `mongodump`.
+tarball as `mongodump`. JSON `--fields` always includes `_id`; the parser
+extracts root-level `ts` and `t` from that line and never copies the document
+into the sidecar.
 
 ## Step 7 — Prove a restore ⚠️
 
@@ -225,6 +277,10 @@ Full closure for [#1088](https://github.com/mygogocash/gogocash-monorepo/issues/
   makes at most 4 attempts, waiting 15, 60 and 135 s between them
   (`BACKUP_RETRY_BASE_SECONDS` sets the 15). Only a verified attempt is promoted,
   and the dead-man is pinged once, after promotion, never on a failed night.
+- **Fail-safe retention.** The prune is off unless `BACKUP_RETENTION_DAYS` is
+  set, deletes only old final archive pairs, always keeps the newest
+  `BACKUP_RETENTION_MIN_KEEP` and every `BACKUP_RETENTION_KEEP_KEYS` entry, and
+  reports problems at error level without blocking the dead-man ping.
 - **Optional oplog sidecar.** `BACKUP_SIDECAR=1` writes `<key>.meta.json` after
   promotion. It is best effort: a failed read or upload logs a `WARN` line and
   never fails the backup or blocks the dead-man ping.

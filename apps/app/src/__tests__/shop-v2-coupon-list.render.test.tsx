@@ -54,7 +54,7 @@ const socialCoupon: ShopCoupon = {
   code: "GOTRAVEL2026",
   codeEnabled: true,
   description: "Cannot be combined with other coupons.",
-  destinationUrl: "https://tracking.example/gotravel",
+  linkAvailable: true,
   discount: 8,
   discountCurrency: null,
   discountType: "percent",
@@ -82,7 +82,7 @@ const linkOnlyCoupon: ShopCoupon = {
   code: null,
   codeEnabled: false,
   description: null,
-  destinationUrl: "https://tracking.example/no-code",
+  linkAvailable: true,
   discount: 100,
   discountCurrency: "THB",
   discountType: "cash",
@@ -416,8 +416,8 @@ describe("ShopV2CouponList > actions", () => {
     expect(screen.queryByRole("button", { name: /^Copy code/ })).toBeNull();
   });
 
-  it("a code-less coupon with no verified destination is a safe unavailable state", () => {
-    renderList({ coupons: [{ ...linkOnlyCoupon, destinationUrl: null }] });
+  it("a code-less coupon with no available link is a safe unavailable state", () => {
+    renderList({ coupons: [{ ...linkOnlyCoupon, linkAvailable: false }] });
 
     expect(screen.getByText("Coupon link unavailable")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Get code now!/ })).toBeNull();

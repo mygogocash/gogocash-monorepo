@@ -1,7 +1,11 @@
 import {
   MAINTENANCE_ERROR_CODE,
+  MISSING_ORDER_ALREADY_TRACKED_CODE,
+  MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SOLANA_WITHDRAW_ERROR_CODES,
   SUPPORT_CHAT_ERROR_CODES,
+  isMissingOrderTrackedStatus,
 } from '@gogocash/contracts';
 import {
   ArgumentsHost,
@@ -12,7 +16,14 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
+import { OFFER_DELETE_BLOCKED } from '../offer/offer-delete-guard';
+import {
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
+  CASHBACK_ALLOWED_UNANSWERED,
+} from '../offer/cashback-allowed';
 import { sanitiseLogUrl } from './sanitise-log-url';
+import { solanaWithdrawErrorExtras } from './solana-withdraw-error-extras';
 import {
   PLAY_INTEGRITY_FAILED,
   PLAY_INTEGRITY_REQUIRED,
@@ -35,6 +46,9 @@ import { isPlayIntegrityRemediation } from '../play-integrity/play-integrity-ver
  * object, so deliberate domain errors (e.g. "category is referenced by N
  * offers") can drive UI without reopening the generic leak surface. Every
  * new code must be added here explicitly, and only numeric detail values pass.
+ * The one exception is the Solana rail, whose contract (v0 §7) lists a few
+ * closed-set or fixed-grammar extras per code; `solanaWithdrawErrorExtras`
+ * validates each before it passes.
  */
 
 /**
@@ -125,6 +139,34 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // Maintenance window (#3040): installed apps read MAINTENANCE as "retry in
   // a few minutes" (#3041); without the code a 503 is a frozen shop.
   MAINTENANCE_ERROR_CODE,
+  // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
+  // 410 with this code for every body. Only the code passes.
+  ADD_CONVERSION_FROZEN,
+  // Repeat missing-order claims (#3094): the app words the refusal from the
+  // code, and for MISSING_ORDER_ALREADY_TRACKED from the closed-set
+  // `tracked_status` that alone rides with it. Nothing else passes.
+  ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
+  // Programme delete refused because it has orders, taps or claims (#3112):
+  // the admin offers "Switch off" on this code. Only the code passes; the
+  // message names what the programme has.
+  OFFER_DELETE_BLOCKED,
+  // Returned bank transfer (#3113): the app words "fix the bank details
+  // first" and the ambiguous-correction way out from these codes. Only the
+  // code passes; no account details ride with it.
+  'PAYOUT_ACCOUNT_RETURNED',
+  'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
+  // "Partner allows cashback" unanswered (#3112): the admin approve and
+  // switch-on writes answer 409 with this code until it is answered Yes or
+  // No. Only the code passes. Approve and managed attach answer 409
+  // CASHBACK_ALLOWED_ALREADY_ANSWERED when they send a different answer than
+  // the stored one (changing it is a brand page edit).
+  CASHBACK_ALLOWED_UNANSWERED,
+  CASHBACK_ALLOWED_ALREADY_ANSWERED,
+  // Solana USDC rail (contract v0 §7.2, §7.3): the app and the admin console
+  // branch on these codes. Each code also carries the validated extras its
+  // row lists (`unavailable_reason`, `active_withdrawal_id`, ...), and only
+  // those: see `solanaWithdrawErrorExtras`.
+  ...SOLANA_WITHDRAW_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -314,6 +356,17 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         )
           ? (body as { remediation: string }).remediation
           : undefined;
+      // #3094: pending | approved | rejected, and only on the one code.
+      const rawTrackedStatus = (body as { tracked_status?: unknown })
+        .tracked_status;
+      const trackedStatus =
+        code === MISSING_ORDER_ALREADY_TRACKED_CODE &&
+        isMissingOrderTrackedStatus(rawTrackedStatus)
+          ? rawTrackedStatus
+          : undefined;
+      // Solana rail: only the extras the code's contract row lists, each
+      // validated; empty for every other code.
+      const solanaExtras = solanaWithdrawErrorExtras(code, body);
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -322,6 +375,8 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
           : {}),
         ...(bucket ? { bucket } : {}),
         ...(remediation ? { remediation } : {}),
+        ...(trackedStatus ? { tracked_status: trackedStatus } : {}),
+        ...solanaExtras,
       };
     })();
 

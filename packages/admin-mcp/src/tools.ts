@@ -235,13 +235,24 @@ const handlers: Record<string, ToolHandler> = {
     const parsed = z
       .object({
         id: z.string().min(1).max(INPUT_LIMITS.id),
+        // #3112: "Partner allows cashback". The API refuses (409) to approve
+        // an unanswered offer unless the answer rides with the approval, and
+        // saves it only while none is stored.
+        cashback_allowed: z.boolean().optional(),
         confirm: z.literal(true),
       })
       .parse(input);
     return jsonResult(
       await ctx.client.request(
         `/admin/offer/${encodeURIComponent(parsed.id)}/approve`,
-        { method: "POST", body: "{}" },
+        {
+          method: "POST",
+          body: JSON.stringify(
+            parsed.cashback_allowed === undefined
+              ? {}
+              : { cashback_allowed: parsed.cashback_allowed },
+          ),
+        },
       ),
     );
   },

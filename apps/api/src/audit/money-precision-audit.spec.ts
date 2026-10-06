@@ -1247,6 +1247,38 @@ describe('MONEY_FIELD_INVENTORY', () => {
     );
   });
 
+  // #2986 — the Solana rail's ledger row (contract v0 §6.7): the USDC amount
+  // is on-chain base units like authorization_amount_atomic, and the THB side
+  // is integer satang. All are decimal strings. FX fields are ratios and stay
+  // out.
+  it('inventories the Solana payout amounts and leaves the FX ratios out', () => {
+    const find = (field: string) =>
+      MONEY_FIELD_INVENTORY.find(
+        (e) => e.collection === 'withdraws' && e.field === field,
+      )?.assetScale;
+    expect(find('solana_amount_atomic')).toEqual({
+      kind: 'onchain-base-units',
+    });
+    for (const field of [
+      'solana_requested_minor',
+      'solana_fee_minor',
+      'solana_fee_policy_minor',
+      'solana_fee_floor_minor',
+      'solana_net_minor',
+      'solana_value_minor',
+      'solana_deducted_minor',
+      'solana_remainder_minor',
+    ]) {
+      expect({ field, scale: find(field) }).toEqual({
+        field,
+        scale: { kind: 'fixed', decimals: 0 },
+      });
+    }
+    expect(
+      MONEY_FIELD_INVENTORY.filter((e) => e.field.startsWith('solana_fx_')),
+    ).toEqual([]);
+  });
+
   it('rejects malformed entries', () => {
     const bad: MoneyFieldEntry[] = [
       entry('', FIXED_2),

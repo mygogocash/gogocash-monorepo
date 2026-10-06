@@ -80,6 +80,14 @@ describe("mintFallbackReasonForHttpError (#1410 device follow-up)", () => {
     ).toBe("quota_rationed");
   });
 
+  it("classifies a refused Shop now page as offer_unavailable, not a retry (#3054)", () => {
+    // The offer's admin-set Shop now page is invalid or off its merchant
+    // domains: a catalogue fault the member cannot fix by retrying.
+    expect(mintFallbackReasonForHttpError(400, "SHOP_NOW_PAGE_REFUSED")).toBe(
+      "offer_unavailable",
+    );
+  });
+
   it("classifies named catalogue refusals as offer_unavailable (Wave A)", () => {
     expect(
       mintFallbackReasonForHttpError(400, "OFFER_NOT_AVAILABLE"),
@@ -247,6 +255,32 @@ describe("activateManualTrackingLink", () => {
     });
 
     expect(calls).toEqual([{ reason: "rate_limited", code: undefined }]);
+  });
+
+  // #3041 — /involve/manual-click answers 504 MAINTENANCE during a window. It
+  // must reach the caller as maintenance with the retry window, never as the
+  // plain server_error a 5xx reads as on its status alone.
+  it("#3041 > given manual activation refused for maintenance > reports maintenance with the retry window", async () => {
+    const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+    sharedClientMocks.post.mockRejectedValue(
+      new ApiError("x", 504, "MAINTENANCE", 60),
+    );
+
+    await expect(
+      activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBeNull();
+
+    expect(calls).toEqual([
+      {
+        reason: "maintenance",
+        detail: { status: 504, code: "MAINTENANCE", retryAfterSeconds: 60 },
+      },
+    ]);
   });
 });
 
@@ -694,6 +728,34 @@ describe("mintUserTrackingLink", () => {
             bucket: "client-fallback:edge-unverified",
             retryAfterSeconds: 42,
           },
+        },
+      ]);
+    });
+
+    // #3041 — the mint answers 504 MAINTENANCE during a window. The shared
+    // client's ApiError carries the code and the retry window; both must reach
+    // the caller so Shop Now and GoGoLink show the maintenance sentence.
+    it("#3041 > given the mint is refused for maintenance > reports maintenance with the retry window", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        new ApiError("x", 504, "MAINTENANCE", 60),
+      );
+
+      await expect(
+        mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason, detail) => calls.push({ reason, detail }),
+          requestIdentity: REQUEST_IDENTITY,
+        }),
+      ).resolves.toBeNull();
+
+      expect(calls).toEqual([
+        {
+          reason: "maintenance",
+          detail: { status: 504, code: "MAINTENANCE", retryAfterSeconds: 60 },
         },
       ]);
     });
@@ -1322,6 +1384,30 @@ describe("mintUserTrackingLink pending + poll (#1331)", () => {
 
     // A consent gate is not a slow mint: it must reach the consent wall.
     expect(onFallback).toHaveBeenCalledWith("terms_required", { status: 428 });
+  });
+
+  // #3041 — a window can open while a mint is still pending, so the status
+  // read is refused too. That refusal is terminal for this attempt and must
+  // reach the caller as maintenance, not be waited out as a slow mint.
+  it("#3041 > given the status poll is refused for maintenance > reports maintenance with the retry window", async () => {
+    sharedClientMocks.post
+      .mockResolvedValueOnce({ pending: true })
+      .mockRejectedValueOnce(new ApiError("x", 504, "MAINTENANCE", 60));
+    const onFallback = vi.fn();
+
+    await expect(
+      mintUserTrackingLink({ ...BASE, onFallback, pollDeadlineMs: 5_000 }),
+    ).resolves.toBeNull();
+
+    expect(sharedClientMocks.post.mock.calls[1][0]).toBe(
+      "/affiliate/tracking-link/status",
+    );
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(onFallback).toHaveBeenCalledWith("maintenance", {
+      status: 504,
+      code: "MAINTENANCE",
+      retryAfterSeconds: 60,
+    });
   });
 
   it("never polls when the mint answers with a link on the first call", async () => {

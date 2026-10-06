@@ -62,6 +62,7 @@ import {
   MarketAvailabilityEntry,
   MarketAvailabilityEntrySchema,
 } from '../src/market-availability/schemas/market-availability.schema';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 /** Written to `updated_by` so an audit reader can tell the seed from an admin. */
 export const MARKET_AVAILABILITY_SEED_ACTOR = 'seed:market-availability';
@@ -300,7 +301,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await mongoose.connect(uri);
+  await mongoose.connect(
+    uri,
+    scriptMongoAppNameOption('seed-market-availability'),
+  );
   const model = mongoose.model(
     MarketAvailabilityEntry.name,
     MarketAvailabilityEntrySchema,

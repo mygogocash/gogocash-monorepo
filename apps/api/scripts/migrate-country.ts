@@ -49,6 +49,7 @@ import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import { LABEL_TO_ISO2 } from '../src/utils/country';
+import { scriptMongoAppNameOption } from '../src/common/mongo-app-name';
 
 interface MigrationStats {
   scanned: number;
@@ -82,7 +83,7 @@ async function main() {
   console.log(
     `[migrate-country] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
   );
-  await mongoose.connect(mongoUri);
+  await mongoose.connect(mongoUri, scriptMongoAppNameOption('migrate-country'));
 
   const UserModel = (mongoose.models[User.name] ??
     mongoose.model(User.name, UserSchema)) as Model<User>;
