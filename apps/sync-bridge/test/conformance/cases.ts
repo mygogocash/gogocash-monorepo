@@ -269,9 +269,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.ddl-index-page",
     group: "capture-apply",
     plan: "DDL events",
-    status: "pending",
-    reason:
-      "createIndexes, dropIndexes and modify are paged as index-drift from the same ddl list, and that page is not asserted on a conformance tier. The collMod through ops-run stays a founder step.",
+    status: "covered",
+    scope:
+      "A resumed rs0 run pages index-drift once each for createIndexes, dropIndexes and a collMod (modify). A later run with no new index change does not page them again. Issuing that collMod through ops-run stays a founder step.",
+    tests: [
+      rs0(
+        "fallback",
+        "a createIndexes, dropIndexes and collMod during a resumed run each page index-drift once",
+      ),
+    ],
   },
   {
     id: "capture-apply.split-events",
