@@ -66,10 +66,14 @@ on them as on entries.
   `evidence_digest` is the SHA-256 of each filed document. `runner_region`
   is the same field the G7 template records. `plan_digest` is `none`,
   `run_id` is `dashboard` and `pre_counts` is `none`. `post_counts` is the dispatch counts, or `none` when a memo
-  applies. `environment` stays a placeholder: preview and production are two
-  entries the founder copies from this file. This file is not a signed entry,
-  and its `result` is not `PASS`. No signed entry exists until counsel steps
-  1 to 9 are done and the founder signs both.
+  applies. The template's `environment` stays a placeholder and its `result`
+  is not `PASS`. Preview and production fills live at
+  [entries/2026-10-06-g1-processor-transfer-update-preview.md](entries/2026-10-06-g1-processor-transfer-update-preview.md)
+  and
+  [entries/2026-10-06-g1-processor-transfer-update-production.md](entries/2026-10-06-g1-processor-transfer-update-production.md).
+  They are not `PASS`: counsel steps 1 to 9 are unrecorded in the repo and
+  issue 3031. Founder merge of the entries' PR is the approval record (D5
+  waived). Remaining evidence fields are `PENDING-FOUNDER`.
 - [templates/g3-create-prod-database.md](templates/g3-create-prod-database.md)
   (G3, #3024) keeps the base fields (`plan_digest: none`, `run_id: dashboard`,
   `environment: production`). The body has blanks for C1–C9, `roles.sql`,

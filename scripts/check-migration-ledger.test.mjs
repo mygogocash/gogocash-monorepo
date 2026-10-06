@@ -688,11 +688,31 @@ test("the G1 template is pinned and is not a signed PASS", () => {
   assert.match(template, /^evidence_digest: <sha256 of each filed document>$/m);
   assert.doesNotMatch(template, /^environment: (?:preview|production)$/m);
   assert.doesNotMatch(template, /^result:\s*PASS\s*$/m);
-  const entries = readdirSync(join(repoLedger, "entries"));
-  assert.equal(
-    entries.some((name) => name.includes("g1-processor-transfer-update")),
-    false,
-  );
+});
+
+test("the G1 processor-transfer entries validate and are not PASS", () => {
+  const names = [
+    "2026-10-06-g1-processor-transfer-update-preview.md",
+    "2026-10-06-g1-processor-transfer-update-production.md",
+  ];
+  const environments = ["preview", "production"];
+  for (const [i, name] of names.entries()) {
+    const text = readFileSync(join(repoLedger, "entries", name), "utf8");
+    assert.deepEqual(validateEntry(text), []);
+    const fields = frontMatterFields(text);
+    assert.equal(fields.step_id, "g1-processor-transfer-update");
+    assert.equal(fields.environment, environments[i]);
+    assert.equal(fields.plan_digest, "none");
+    assert.equal(fields.run_id, "dashboard");
+    assert.equal(fields.pre_counts, "none");
+    assert.equal(fields.post_counts, "none");
+    assert.equal(fields.runner_region, "us-east-1");
+    assert.notEqual(fields.result, "PASS");
+    for (const field of G1_FIELDS) {
+      assert.equal(typeof fields[field], "string");
+      assert.notEqual(fields[field].trim(), "");
+    }
+  }
 });
 
 test("the generic template sends G1 to the G1 template", () => {
