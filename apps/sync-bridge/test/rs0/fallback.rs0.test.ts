@@ -259,6 +259,32 @@ rs0Test("an empty-oplog fallback start just after the live oplog's first entry s
   }
 });
 
+rs0Test("a createIndexes, dropIndexes and collMod during a resumed run each page index-drift once", async (rs) => {
+  const { db, ns, b } = await streamedFallback(rs);
+  try {
+    await db.collection("widgets").createIndex({ n: 1 }, { name: "n_1" });
+    await db.collection("widgets").dropIndex("n_1");
+    await db.command({ collMod: "widgets", validator: { $jsonSchema: { bsonType: "object" } } });
+    const closed = await write(db, "w-5", 1, true);
+    await write(db, "w-6", 1, true);
+    assert.equal(await b.main(["run"], untilApplied(rs, closed)), EXIT.OK, b.output());
+    assert.deepEqual(
+      b.alerts.filter((alert) => alert.kind === "index-drift").map((alert) => ({ code: alert.code, ns: alert.ns })),
+      [
+        { code: "createIndexes", ns },
+        { code: "dropIndexes", ns },
+        { code: "modify", ns },
+      ],
+    );
+    const again = await write(db, "w-7", 1, true);
+    await write(db, "w-8", 1, true);
+    assert.equal(await b.main(["run"], untilApplied(rs, again)), EXIT.OK, b.output());
+    assert.equal(b.alerts.filter((alert) => alert.kind === "index-drift").length, 3);
+  } finally {
+    await b.close();
+  }
+});
+
 rs0Test("clear-halt on the real ports: the probe resumes the stored token, applies the next group, rolls it back, then clears", async (rs) => {
   const { db, ns, b } = await streamedFallback(rs);
   try {
