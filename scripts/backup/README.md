@@ -220,8 +220,8 @@ after the promoted dump), `oplog_last_ts` (the post-dump `ts`, an upper bound on
 the archive's last oplog entry) and `generated_at`. It carries no document
 values. The job reads the oplog with `mongoexport` from the same pinned tools
 tarball as `mongodump`. JSON `--fields` always includes `_id`; the parser
-extracts `ts` and `t` from that line and never copies the document into the
-sidecar.
+extracts root-level `ts` and `t` from that line and never copies the document
+into the sidecar.
 
 ## Step 7 — Prove a restore ⚠️
 

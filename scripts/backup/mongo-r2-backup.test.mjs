@@ -400,7 +400,8 @@ case "\${FAKE_MONGOEXPORT:-ok}" in
     printf '{"_id":{"$oid":"68e00000000000000000000%d"},"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$n" "$t"
     ;;
   id-nested)
-    printf '{"_id":{"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}},"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$t" "$t"
+    # Nested _id.{ts,t} must not win over document-level ts/t.
+    printf '{"_id":{"ts":{"$timestamp":{"t":111,"i":1}},"t":{"$numberLong":"1"}},"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$t"
     ;;
   bare)
     printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":5}\\n' "$t"
