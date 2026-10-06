@@ -170,6 +170,7 @@ test("the runtime copies the loader and the pinned inputs it reads", () => {
     "scripts/migration/lib/hmac-ids.mjs",
     "scripts/migration/lib/walker.mjs",
     "scripts/migration/lib/reporter.mjs",
+    "scripts/migration/lib/archive-identity.mjs",
     "scripts/migration/lib/types.mjs",
     "scripts/check-migration-ledger.mjs",
   ]) {

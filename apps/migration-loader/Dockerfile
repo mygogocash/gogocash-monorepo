@@ -162,6 +162,7 @@ COPY scripts/migration/lib/engine.mjs ./scripts/migration/lib/engine.mjs
 COPY scripts/migration/lib/hmac-ids.mjs ./scripts/migration/lib/hmac-ids.mjs
 COPY scripts/migration/lib/walker.mjs ./scripts/migration/lib/walker.mjs
 COPY scripts/migration/lib/reporter.mjs ./scripts/migration/lib/reporter.mjs
+COPY scripts/migration/lib/archive-identity.mjs ./scripts/migration/lib/archive-identity.mjs
 COPY scripts/migration/lib/types.mjs ./scripts/migration/lib/types.mjs
 COPY scripts/check-migration-ledger.mjs ./scripts/check-migration-ledger.mjs
 
