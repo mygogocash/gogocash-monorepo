@@ -109,3 +109,12 @@ error.
 Automerge refuses any PR that touches `docs/migration/ledger/**`; the founder
 merges ledger PRs interactively. Until branch protection exists (#2785) these
 checks are tripwires, not locks.
+
+## Closing keywords
+
+Ledger pull requests (and any other PR whose issue is not actually finished)
+must use `Refs #NNNN` in the title, body and commit messages. Never
+`Closes`, `Fixes`, or `Resolves`. GitHub closes the issue on merge when
+those words appear. #2785 must stay open until G2 is really PASS; merging
+[#3310](https://github.com/mygogocash/gogocash-monorepo/pull/3310) closed it
+via a closing keyword and it had to be reopened.
