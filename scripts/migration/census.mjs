@@ -3,7 +3,8 @@
  * census — the D0 census over a mongodump archive (#3029, plan §3).
  *
  *   node scripts/migration/census.mjs --archive <archive[.gz] | -> \
- *     --archive-key <R2 key> --expect-db <name> [--expect-db <name> ...] \
+ *     --archive-key <R2 key> [--content-sha256 <64 hex>] \
+ *     --expect-db <name> [--expect-db <name> ...] \
  *     --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --fixture --source preview|live --out <directory>
  *   node scripts/migration/census.mjs --check-args <any of the above>
@@ -32,7 +33,9 @@
  * the repository; otherwise the run stops. Files are written with mode 600
  * and never replace an existing file. Every output holds only namespaces,
  * normalised paths, BSON type names, counts and HMAC ids under a per-run key
- * that is never written anywhere (plan §14.1), plus code-derived names in the
+ * that is never written anywhere (plan §14.1), plus the archive identity
+ * (the key's shape, a caller-supplied sha256, the prelude server_version and
+ * the first and last oplog timestamps) and code-derived names in the
  * contracts; the reporter and validateContract refuse anything else. stdout
  * gets one line of counts; errors print a code (and for an archive, a byte
  * offset), never a value.
@@ -123,6 +126,7 @@ import { fileURLToPath } from "node:url";
 import {
   ArchiveError,
   archiveSource,
+  observeOplog,
   parseNamespaceMetadata,
   readArchive,
 } from "../../packages/data-model/src/archive/index.ts";
@@ -130,6 +134,7 @@ import {
 import { LEDGER_ENTRIES_DIR } from "../check-migration-ledger.mjs";
 
 import { ArchiveAgeError, archiveStampFromKey, assertArchiveNewerThanLastApply } from "./lib/archive-age.mjs";
+import { ArchiveIdentityError, archiveIdentity, assertContentSha256 } from "./lib/archive-identity.mjs";
 import { CanaryError, readCanaryFile } from "./lib/canary-scan.mjs";
 import { ContractEmitError, emitContracts } from "./lib/contracts.mjs";
 import { edgeCensusScan } from "./lib/edge-census.mjs";
@@ -150,7 +155,9 @@ import { namespacesScan } from "./lib/namespaces.mjs";
 import { insideAny, realPathOf, repositoryRootIdentities } from "./lib/out-path.mjs";
 import { referencesScan } from "./lib/references.mjs";
 import {
+  VOCABULARY,
   ValueFreeError,
+  assertValueFree,
   isReportableDatabase,
   isReportableNamespace,
   renderReport,
@@ -178,7 +185,7 @@ export const CANARY_NAMESPACE = "sync_canary.census_w0";
 const SOURCES = Object.freeze(["preview", "live"]);
 
 const USAGE =
-  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository> [--canary-file <canary.bson>] [--mongod-checks <checks output>]\n" +
+  "usage: node scripts/migration/census.mjs [--check-args] (--archive <archive | -> --archive-key <R2 key> [--content-sha256 <64 hex>] --expect-db <name> ... | --fixture) --source preview|live --out <new or empty directory outside the repository> [--canary-file <canary.bson>] [--mongod-checks <checks output>]\n" +
   "       node scripts/migration/census.mjs --mongod-plan --expect-db <name> ...\n";
 
 /** The largest --mongod-checks file read; the line for the live set is far smaller. */
@@ -226,14 +233,25 @@ function assertNotCanary(ns) {
  */
 export async function censusFromArchive(
   input,
-  { runKey, expectedDatabases, scans = SCANS, canary = null, mongodChecks = null },
+  {
+    runKey,
+    expectedDatabases,
+    scans = SCANS,
+    canary = null,
+    mongodChecks = null,
+    archiveKey = null,
+    contentSha256 = null,
+  },
 ) {
   const options = { expectedDatabases };
   if (canary !== null) options.canaryNamespaces = [CANARY_NAMESPACE];
   const all = mongodChecks === null ? scans : [...scans, createMongodChecksScan(mongodChecks)];
   const census = createCensus({ runKey, scans: all, options });
+  const oplog = { firstTs: null, lastTs: null };
+  let serverVersion = null;
   for await (const event of readArchive(archiveSource(input))) {
     if (event.kind === "prelude") {
+      serverVersion = event.prelude.serverVersion;
       for (const entry of event.prelude.namespaces) {
         const ns = `${entry.db}.${entry.collection}`;
         if (canary !== null) assertNotCanary(ns);
@@ -243,6 +261,10 @@ export async function censusFromArchive(
       const ns = `${event.db}.${event.collection}`;
       if (canary !== null) assertNotCanary(ns);
       census.push(ns, event.bytes);
+    } else if (event.kind === "oplog") {
+      // Same fold as summarizeArchive (observeOplog). The entry payload stays
+      // unread: only the timestamp the reader already parsed is kept.
+      observeOplog(oplog, event.markers.ts, event.offset);
     }
   }
   if (canary !== null) {
@@ -250,6 +272,14 @@ export async function censusFromArchive(
     for (const bytes of canary) census.push(CANARY_NAMESPACE, bytes);
   }
   const result = census.finish();
+  result.archive = archiveIdentity({
+    archiveKey,
+    contentSha256,
+    serverVersion,
+    firstTs: oplog.firstTs,
+    lastTs: oplog.lastTs,
+  });
+  assertValueFree(result, { vocabulary: result[VOCABULARY] });
   return mongodChecks === null ? result : crossCheckIndexedDocuments(result);
 }
 
@@ -259,6 +289,7 @@ function parseArgs(argv) {
     checkOnly: false,
     archive: null,
     archiveKey: null,
+    contentSha256: null,
     source: null,
     out: null,
     canaryFile: null,
@@ -277,6 +308,7 @@ function parseArgs(argv) {
     if (value === undefined || value.startsWith("--")) return null;
     if (flag === "--archive" && args.archive === null) args.archive = value;
     else if (flag === "--archive-key" && args.archiveKey === null) args.archiveKey = value;
+    else if (flag === "--content-sha256" && args.contentSha256 === null) args.contentSha256 = value;
     else if (flag === "--source" && args.source === null) args.source = value;
     else if (flag === "--out" && args.out === null) args.out = value;
     else if (flag === "--canary-file" && args.canaryFile === null) args.canaryFile = value;
@@ -292,6 +324,8 @@ function parseArgs(argv) {
   if (args.archive !== null && args.expectDb.length === 0) return null;
   // The archive rule needs the key's stamp, and the fixture has no key.
   if ((args.archive !== null) !== (args.archiveKey !== null)) return null;
+  // The digest belongs to an archive run. The fixture has nothing to name.
+  if (args.archive === null && args.contentSha256 !== null) return null;
   if (!args.expectDb.every(isReportableDatabase)) return null;
   return args;
 }
@@ -546,6 +580,9 @@ export async function main(argv, deps = {}) {
         entriesDir: deps.ledgerEntriesDir ?? join(repoRoot, LEDGER_ENTRIES_DIR),
       });
     }
+    // The digest is the caller's sha256 of the archive bytes. Checked before
+    // --out and before any byte is read. Absent on a fixture run.
+    if (args.contentSha256 !== null) assertContentSha256(args.contentSha256);
     // The canary is checked before --out, like the archive rule: a run with
     // a canary file it cannot use creates nothing.
     const canary = args.canaryFile === null ? null : readCanaryFile(args.canaryFile);
@@ -567,7 +604,14 @@ export async function main(argv, deps = {}) {
     else if (args.archive === "-") input = process.stdin;
     else input = createReadStream(args.archive);
 
-    const result = await censusFromArchive(input, { runKey: createRunKey(), expectedDatabases, canary, mongodChecks });
+    const result = await censusFromArchive(input, {
+      runKey: createRunKey(),
+      expectedDatabases,
+      canary,
+      mongodChecks,
+      archiveKey: args.archiveKey,
+      contentSha256: args.contentSha256,
+    });
     // Everything is rendered and validated before the first write, so a
     // failed check leaves the directory empty.
     const { json, markdown } = renderReport(result);
@@ -584,6 +628,7 @@ export async function main(argv, deps = {}) {
     if (
       error instanceof OutRefusal ||
       error instanceof ArchiveAgeError ||
+      error instanceof ArchiveIdentityError ||
       error instanceof CanaryError ||
       error instanceof MongodChecksError
     ) {

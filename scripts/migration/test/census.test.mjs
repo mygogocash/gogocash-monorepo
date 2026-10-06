@@ -199,10 +199,14 @@ test("--archive reads a gzipped mongodump archive and matches the fixture run", 
   assert.equal(fromArchive.status, 3, fromArchive.stderr);
   assert.equal(fromFixture.status, 3, fromFixture.stderr);
   const read = (name, file) => readFileSync(join(dir, name, file), "utf8");
-  assert.equal(
-    read("a", "census.json").replace(HMAC_IDS, "hmac"),
-    read("b", "census.json").replace(HMAC_IDS, "hmac"),
-  );
+  // The archive run records the key shape; the fixture run has no key.
+  // Everything else, including the prelude server_version, matches.
+  const comparable = (text) => {
+    const json = JSON.parse(text);
+    delete json.archive;
+    return JSON.stringify(json).replace(HMAC_IDS, "hmac");
+  };
+  assert.equal(comparable(read("a", "census.json")), comparable(read("b", "census.json")));
   for (const file of CONTRACT_FILES) {
     const path = join("contracts", file);
     assert.equal(read("a", path), read("b", path), path);

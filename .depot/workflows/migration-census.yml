@@ -275,9 +275,13 @@ jobs:
           ARCHIVE_KEY: ${{ inputs.archive_key }}
         run: |
           set -euo pipefail
+          # Shape sample only. The verified digest does not exist until the
+          # fetch; the census run passes that sha256 as the same flag.
+          CENSUS_CONTENT_SHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           node scripts/migration/census.mjs --check-args \
             --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
             --archive-key "$ARCHIVE_KEY" \
+            --content-sha256 "$CENSUS_CONTENT_SHA256" \
             --expect-db "$CENSUS_EXPECT_DB" \
             --source "$CENSUS_SOURCE" \
             --out "$CENSUS_OUT_DIR" \
@@ -457,6 +461,7 @@ jobs:
         id: census
         env:
           ARCHIVE_KEY: ${{ inputs.archive_key }}
+          CENSUS_CONTENT_SHA256: ${{ steps.fetch.outputs.archive_sha }}
         run: |
           set -euo pipefail
           # The census prints into a sink file, not into the job log: the
@@ -467,6 +472,7 @@ jobs:
             node scripts/migration/census.mjs \
               --archive "$CENSUS_WORK_DIR/backup.archive.gz" \
               --archive-key "$ARCHIVE_KEY" \
+              --content-sha256 "$CENSUS_CONTENT_SHA256" \
               --expect-db "$CENSUS_EXPECT_DB" \
               --source "$CENSUS_SOURCE" \
               --out "$CENSUS_OUT_DIR" \

@@ -99,9 +99,9 @@ table: `target-not-empty`).
   (namespace, path, relation) the two must agree on references, resolvable,
   matched, orphans, orphan targets and unresolvable references. The verify
   report says so with `oracle: "census-evaluator"`, following the I6
-  decision. A `census.json` is not compared: it records no archive key, and
-  its scan 7 runs before the disposition over every namespace, so its totals
-  can differ from the loaded documents' for a correct load.
+  decision. A `census.json` is not compared: its scan 7 runs before the
+  disposition over every namespace, so its totals can differ from the loaded
+  documents' for a correct load.
 - The anomaly reconciliation compares the register with the census's money
   rules (`moneyRulesScan` in `scripts/migration/lib/money-rules.mjs`), run
   through the census engine over the disposed archive documents the load
@@ -113,9 +113,9 @@ table: `target-not-empty`).
   may differ by at most those rows' count, `currency_unjudged`. Paths kept
   only in ejson are reported as `untyped`. The founder decisions on #3022 of
   2026-10-04 set these rules, and plan erratum 11 records them. The verify
-  report says `oracle: "census-evaluator"`. A `census.json` is not compared
-  here either: that waits until it records an archive identity, in the
-  census slice (#3029).
+  report says `oracle: "census-evaluator"`. This verify does not read
+  `census.json`. The census-side comparison of an already-loaded register
+  with that file is `scripts/migration/lib/i3-census-cross-check.mjs` (#3029).
 
 ## Image and Railway
 

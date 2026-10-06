@@ -25,8 +25,9 @@
 //     restore of an archive whose oplog is empty is the same either way.
 // The restored-mongod countDocuments cross-check belongs to the census
 // mongod slice (#3029), as decided for I6, and the rehearsal workflow does
-// not change. A census.json is not compared: it records no archive identity
-// yet (the anomaly decision of the same day, item 3).
+// not change. Frozen-counts does not read census.json. That file now records
+// an archive identity; the I3 comparison of it is the census cross-check
+// (scripts/migration/lib/i3-census-cross-check.mjs, #3029).
 //
 // The loaded namespaces are the load report's contract and raw-only entries
 // and every namespace the verify read a document of, as for I1. A namespace

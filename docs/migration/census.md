@@ -220,7 +220,13 @@ device and inode, same real path, still outside the repository) and stops
 with `OUT_CHANGED` or `OUT_INSIDE_REPOSITORY` if not. It writes, each with
 mode 600 and never over an existing file:
 
-- `census.json` and `census.md`, the value-free report;
+- `census.json` and `census.md`, the value-free report. `census.json`'s
+  `archive` object is the archive identity: `key_shape`
+  (`mongo/<label>-<YYYY-MM-DDTHHMMSSZ>.archive.gz` and the stamp's calendar
+  parts, never the label), `content_sha256` when the caller passed
+  `--content-sha256`, `server_version` from the prelude, and `oplog.first`
+  and `oplog.last` as `{seconds, increment}` when the oplog section has
+  entries. An empty oplog records no timestamp.
 - `contracts/<db>.<collection>.json`, one live contract per namespace, each
   checked with `validateContract` before anything is written.
 
@@ -580,20 +586,24 @@ this order:
    then runs the pinned `census.mjs --check-args` with exactly the arguments
    of the census run (`--source` comes from `CENSUS_SOURCE`, `live`,
    `--archive-key` from the `archive_key` input through `env`,
-   `--mongod-checks` names the file step 10 writes, which `--check-args` does
-   not read, and `--canary-file` is the planted `canary.bson`), so an
+   `--content-sha256` of a 64-hex shape sample, because the verified digest
+   does not exist until the fetch, `--mongod-checks` names the file step 10
+   writes, which `--check-args` does not read, and `--canary-file` is the
+   planted `canary.bson`), so an
    invocation the census would refuse, including an archive the archive rule
    refuses, never fetches production bytes.
 7. It fetches the archive and its checksum. This is the only step that sees
-   `MONGO_BACKUP_R2_*`.
+   `MONGO_BACKUP_R2_*`. The census run passes that verified sha256 as
+   `--content-sha256`, which `census.json` records.
 8. It reads the archive prelude's `server_version` and picks the mongod image
    from a digest map. Only 8.0.28 is mapped; any other version fails closed.
 9. It starts mongod with `--setParameter ttlMonitorEnabled=false` and the
    committed `scripts/migration/mongod-checks` directory mounted read-only,
    runs `docker network disconnect bridge`, asserts the TTL monitor is off
    with `getParameter`, and restores the archive **without** `--oplogReplay`.
-   The census reads the archive's documents and not its oplog section, so the
-   copy must hold exactly those documents for the mongod checks to compare
+   The census counts the archive's documents. From the oplog section it keeps
+   only the first and last timestamps. It does not decode oplog payloads, so
+   the copy must hold exactly those documents for the mongod checks to compare
    like with like. Replaying would move every collection written during the
    dump away from the archive's counts: in
    [probe 6](./phase0-evidence.md#probe-6-what-it-asserts-and-why) the
