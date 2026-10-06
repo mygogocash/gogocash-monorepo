@@ -244,6 +244,16 @@
       "project": [
         "src/**/*.ts"
       ]
+    },
+    "packages/db": {
+      "entry": [
+        "src/cli/*.ts",
+        "test/**/*.spec.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ]
     }
   }
 }
