@@ -13,7 +13,12 @@
 // schemas, tables, columns and contract paths, never a value.
 
 import type { Contract } from "../contract.ts";
-import { resolveDomain, type Domains } from "../ddl/domains.ts";
+import {
+  resolveDomain,
+  splitGroupNames,
+  tableSplit,
+  type Domains,
+} from "../ddl/domains.ts";
 import { emitContract } from "../ddl/emit.ts";
 import { MAX_IDENTIFIER_BYTES, pgName } from "../ddl/identifiers.ts";
 import type { CatalogColumn, CatalogName } from "./pg-catalog.ts";
@@ -256,6 +261,16 @@ export function lintCatalog(
     };
 
     metadata(table, METADATA);
+    const split = tableSplit(contract, schema, options.domains);
+    if (split !== null) {
+      for (const group of splitGroupNames(split)) {
+        metadata(table, [
+          [`_null_present_${group}`, "text[]"],
+          [`_src_ts_${group}`, "bigint"],
+          [`_row_hash_${group}`, "bytea"],
+        ]);
+      }
+    }
     // The codec writes a child row's undeclared keys and its _extra_bson
     // envelope there too.
     const children = new Set(emitted.layout.map((entry) => entry.table));
