@@ -31,6 +31,10 @@
 //     @grpc/grpc-js < 1.14.5          (CVE-2026-101916)
 //   Trivy 2026-10-03 (gogocash-api image, HIGH, blocks Images.yml):
 //     @fastify/busboy < 3.2.1         (CVE-2026-19481 / CVE-2026-19484)
+//   Trivy 2026-10-06 (fresh trivy-db on Images.yml; HIGH/CRITICAL):
+//     compression < 1.8.2             (CVE-2026-87776)
+//     proxy-addr < 2.0.8              (CVE-2026-90711)
+//     source-map-js < 1.2.2           (CVE-2026-93749)
 //   Dependabot 2026-10-01:
 //     #122 piscina < 4.9.4            (GHSA-67c8-pqhq-4rmx / CVE-2026-102992)
 //     #121 basic-ftp < 6.2.1          (GHSA-c475-qrg2-pj4r / CVE-2026-102990)
@@ -775,6 +779,50 @@ test("lockfile > @fastify/busboy > every copy is >= 3.2.1 (CVE-2026-19481 / CVE-
     stale,
     [],
     "@fastify/busboy below 3.2.1 — CVE-2026-19481 (DoS from crafted multipart part headers) and CVE-2026-19484 (DoS via an oversized multipart boundary). Trivy blocks the gogocash-api image on it. Keep the root override and regenerate package-lock.json with npm",
+  );
+});
+
+test("lockfile > compression > every copy is >= 1.8.2 (CVE-2026-87776)", () => {
+  // @expo/cli declares ^1.7.4; without a root override the lockfile stayed on
+  // 1.8.1 and Trivy HIGH-failed the Images candidate scan after the advisory
+  // landed in the fresh trivy-db Images downloads (DevSecOps can still look
+  // green on a same-day cached DB).
+  assert.equal(manifest.overrides?.compression, "1.8.2");
+  const stale = lockEntriesFor("compression").filter(
+    ({ version }) => compareVersions(version, "1.8.2") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "compression below 1.8.2 — CVE-2026-87776 (DoS via memory leak on premature response close). Keep the root override and regenerate package-lock.json with npm",
+  );
+});
+
+test("lockfile > proxy-addr > every copy is >= 2.0.8 (CVE-2026-90711)", () => {
+  // express 5.x declares ^2.0.7 / ~2.0.7; the API runtime image carries it.
+  assert.equal(manifest.overrides?.["proxy-addr"], "2.0.8");
+  const stale = lockEntriesFor("proxy-addr").filter(
+    ({ version }) => compareVersions(version, "2.0.8") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "proxy-addr below 2.0.8 — CVE-2026-90711 (CRITICAL client-address confusion). Keep the root override and regenerate package-lock.json with npm",
+  );
+});
+
+test("lockfile > source-map-js > every copy is >= 1.2.2 (CVE-2026-93749)", () => {
+  // postcss / @tailwindcss/node declare ^1.2.1. 1.2.2 published 2026-09-30;
+  // the lockfile was regenerated with a one-time min-release-age=0 so Images
+  // could pin past Trivy HIGH before the seven-day floor cleared on 2026-10-07.
+  assert.equal(manifest.overrides?.["source-map-js"], "1.2.2");
+  const stale = lockEntriesFor("source-map-js").filter(
+    ({ version }) => compareVersions(version, "1.2.2") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "source-map-js below 1.2.2 — CVE-2026-93749 (DoS via malformed indexed source maps). Keep the root override and regenerate package-lock.json with npm",
   );
 });
 
