@@ -178,11 +178,10 @@ jobs:
         run: |
           node scripts/check-commit-provenance.mjs
 
-      # check-migration-ledger exits 0 only when every entry carries a detached
-      # signature that verifies against the founder's registered key (founder
-      # decision D5); with no key registered, any entry fails it. The script
-      # after it then requires a signed PASS entry for each id in
-      # LEDGER_STEP_IDS, so an empty ledger fails closed too.
+      # check-migration-ledger exits 0 when every entry passes field, value and
+      # G7 PASS rules (D5 signatures waived 2026-10-06). The script after it
+      # then requires a PASS entry for each id in LEDGER_STEP_IDS, so an empty
+      # ledger fails closed too.
       - name: Require the signed G1, G2 and decision-1 ledger entries
         run: |
           set -euo pipefail

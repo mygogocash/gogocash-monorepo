@@ -3,25 +3,21 @@
  * check-migration-ledger — the migration ledger's tripwire (#3043, plan §2.2).
  *
  * WHY. Every Gate-2 approval and every "signed" item of the Mongo -> Neon
- * migration is an entry under docs/migration/ledger/entries/. Squash merges
- * replace commit signatures, so an entry counts only when it carries its own
- * detached signature (founder decision D5):
- *
- *   ssh-keygen -Y sign -f <founder key> -n gogocash-migration-ledger entries/<name>.md
- *
- * which writes entries/<name>.md.sig next to the entry.
+ * migration is an entry under docs/migration/ledger/entries/. Founder
+ * decision 2026-10-06 11:38 ICT, quoted exactly: "skip signature and merge".
+ * Decision D5 (detached SSH signatures) is waived. An entry counts as
+ * approved when the founder merges the pull request that contains it.
  *
  * WHAT IT CHECKS.
  *   - Only README.md, TEMPLATE.md, allowed_signers, templates/*.md (gate
- *     templates) and entries/*.md (+ .sig) live under the ledger. Templates
- *     carry no personal data or connection details either.
- *   - allowed_signers holds at most one key, restricted to the ledger
- *     namespace, and README.md names that key's fingerprint
- *     ("Fingerprint: SHA256:..."), or "Fingerprint: PENDING-FOUNDER" when
- *     there is no key yet.
+ *     templates) and entries/*.md (+ optional .sig) live under the ledger.
+ *     Templates carry no personal data or connection details either.
+ *   - allowed_signers may be empty. If it holds a key, it is at most one
+ *     key restricted to the ledger namespace (kept for a future re-enable
+ *     of D5). Entries do not need a .sig or a registered signer.
  *   - Every entry has the required front-matter fields, each on one line
- *     only, a lowercase kebab-case step_id, no personal data or connection
- *     details, and a signature that verifies against that key.
+ *     only, a lowercase kebab-case step_id, and no personal data or
+ *     connection details.
  *   - A G7 entry (step id g7-*, #3035) also records the Railway hard limit
  *     before and after the raise, the projection it was sized from, the alert
  *     thresholds, the database extras alert and the Depot runner region, each
@@ -31,23 +27,17 @@
  *     the projection and alerts at 75% and 90% (plan §2.1 G7, Amendment A1).
  *
  * Output names a path and a rule, never a value. Exit 0 clean, 1 a violation,
- * 2 could not verify (ssh-keygen missing while entries need it), so the check
- * fails closed like check-commit-provenance.
+ * 2 a usage error (unknown argument or missing ledger directory).
  *
  * This is a tripwire, not a lock, until branch protection exists (#2785):
  * automerge refuses ledger PRs, and the founder merges them interactively.
  */
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
-  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -331,23 +321,9 @@ function readSigners(root, report) {
   return { principal, publicKey: `${fields[keyAt]} ${fields[keyAt + 1]}` };
 }
 
-function readmeFingerprint(root) {
-  const path = join(root, "README.md");
-  if (!existsSync(path)) return undefined;
-  return /^Fingerprint:\s*(\S+)/m.exec(readFileSync(path, "utf8"))?.[1];
-}
-
-/** ssh-keygen, or null when it cannot run at all. */
-function sshKeygenRun(sshKeygen, args, input) {
-  const result = spawnSync(sshKeygen, args, { input, encoding: "utf8" });
-  if (result.error) return null;
-  return result;
-}
-
-export function verifyLedgerTree({ root, sshKeygen = "ssh-keygen" }) {
+export function verifyLedgerTree({ root }) {
   const violations = [];
   const report = (path, rule) => violations.push({ path, rule });
-  let cannotVerify = false;
 
   const files = listFiles(root);
   for (const file of files) {
@@ -368,60 +344,15 @@ export function verifyLedgerTree({ root, sshKeygen = "ssh-keygen" }) {
       report(sig, "signature without an entry");
   }
 
-  const signer = readSigners(root, report);
-  const named = readmeFingerprint(root);
-  if (signer === null) {
-    if (named !== undefined && named !== "PENDING-FOUNDER") {
-      report("README.md", "fingerprint without a registered key");
-    }
-  } else {
-    const scratch = mkdtempSync(join(tmpdir(), "migration-ledger-key-"));
-    try {
-      writeFileSync(join(scratch, "key.pub"), `${signer.publicKey}\n`);
-      const listed = sshKeygenRun(sshKeygen, ["-lf", join(scratch, "key.pub")]);
-      if (listed === null) {
-        cannotVerify = true;
-      } else if (listed.status !== 0) {
-        report("allowed_signers", "unreadable key");
-      } else if (named !== listed.stdout.trim().split(/\s+/)[1]) {
-        report("README.md", "fingerprint does not match allowed_signers");
-      }
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  }
+  // Hygiene only: a future D5 re-enable still wants at most one namespaced
+  // key. Entries do not need a signer or a .sig (D5 waived 2026-10-06).
+  readSigners(root, report);
 
   for (const entry of entries) {
     const text = readFileSync(join(root, entry), "utf8");
     for (const rule of validateEntry(text)) report(entry, rule);
-    if (signer === null) {
-      report(entry, "no registered signer");
-      continue;
-    }
-    if (!files.includes(`${entry}.sig`)) {
-      report(entry, "unsigned");
-      continue;
-    }
-    const verified = sshKeygenRun(
-      sshKeygen,
-      [
-        "-Y",
-        "verify",
-        "-f",
-        join(root, "allowed_signers"),
-        "-I",
-        signer.principal,
-        "-n",
-        NAMESPACE,
-        "-s",
-        join(root, `${entry}.sig`),
-      ],
-      readFileSync(join(root, entry)),
-    );
-    if (verified === null) cannotVerify = true;
-    else if (verified.status !== 0) report(entry, "bad signature");
   }
-  return { entries: entries.length, violations, cannotVerify };
+  return { entries: entries.length, violations, cannotVerify: false };
 }
 
 export function main({
@@ -450,9 +381,7 @@ export function main({
     err(`check-migration-ledger: ${path}: ${rule}`);
   if (violations.length > 0) return 1;
   if (cannotVerify) {
-    err(
-      "check-migration-ledger: ssh-keygen could not run; refusing to report signatures it could not check",
-    );
+    err("check-migration-ledger: ledger could not be verified");
     return 2;
   }
   out(`check-migration-ledger: ${entries} entries, clean`);

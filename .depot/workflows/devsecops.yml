@@ -292,8 +292,9 @@ jobs:
           PROVENANCE_AFTER: ${{ github.sha }}
           PROVENANCE_FORCED: ${{ github.event.forced }}
         run: node scripts/check-commit-provenance.mjs
-      # #3043: every migration ledger entry carries the founder's detached
-      # signature (plan §2.2, decision D5). Node only, like the lane checks.
+      # #3043: every migration ledger entry is PII-free and field-complete
+      # (plan §2.2; D5 signatures waived 2026-10-06). Node only, like the
+      # lane checks.
       - run: node --test scripts/check-migration-ledger.test.mjs
       - name: Verify migration ledger entries
         run: node scripts/check-migration-ledger.mjs

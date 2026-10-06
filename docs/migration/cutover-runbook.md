@@ -77,9 +77,9 @@ never hostnames, connection strings, document values or document ids.
   `worker_deployment_id`; `cutover-services-down` adds
   `api_t0_deployment_id` and `worker_t0_deployment_id`. A rehearsal entry
   adds `rehearsal: 1` or `rehearsal: 2`.
-- Until the founder registers the signing key, the ledger reads
-  `Fingerprint: PENDING-FOUNDER` and no entry passes. That alone blocks every
-  step here.
+- Decision D5 (detached SSH signatures) was waived 2026-10-06 11:38 ICT
+  ("skip signature and merge"). An entry counts when the founder merges the
+  PR that contains it. That is the approval for every step here.
 - `scripts/migration/test/cutover-runbook.test.mjs` pins this table. #3011 RB2
   moves each id to the tool that writes its entry.
 

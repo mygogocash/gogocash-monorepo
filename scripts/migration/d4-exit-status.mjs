@@ -10,12 +10,11 @@
  *
  * WHAT IT READS. Three inputs, and nothing else. It never connects to Mongo,
  * Postgres, a bucket or any service.
- *   - Signed ledger entries (docs/migration/ledger/entries/*.md). An entry
+ *   - Ledger entries (docs/migration/ledger/entries/*.md). An entry
  *     counts only when verifyLedgerTree (scripts/check-migration-ledger.mjs)
- *     reports no violation for its path, which also means it is signed. A
- *     violation of the ledger itself, such as the README fingerprint, means
- *     no entry counts. While the README says `Fingerprint: PENDING-FOUNDER`
- *     every entry is unsigned, so nothing counts.
+ *     reports no violation for its path. A violation of the ledger itself
+ *     means no entry counts. Decision D5 (detached SSH signatures) was
+ *     waived 2026-10-06; entries do not need a .sig or a registered signer.
  *   - Value-free evidence files (`--evidence <dir>`): one JSON object per
  *     file, written by the nightly compare and the bridge, in one of the
  *     EVIDENCE_SCHEMAS. Parsing is strict; a file with an unknown schema, an
@@ -36,7 +35,7 @@
  * quote its input.
  *
  * Exit 0 when the exit is MET, 1 when it is NOT_MET, and 2 for a usage
- * error, unreadable input or a ledger whose signatures cannot be checked.
+ * error, unreadable input or a ledger that cannot be verified.
  */
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";

@@ -22,4 +22,3 @@ runner_region: us-east-1
 Railway Compute Usage Limit was raised from 40 USD to 80 USD before any new
 Railway service existed. Usage alerts at 75 and 90 percent of that limit are
 confirmed. Depot builder region us-east-1. Database extras alert pending-g3.
-This file is not a signed ledger entry: Fingerprint remains PENDING-FOUNDER.
