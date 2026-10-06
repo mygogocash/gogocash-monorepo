@@ -9,7 +9,7 @@
 // is driven against a fake `aws` executable. Synthetic data and keys only.
 
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,6 +29,7 @@ import {
   SNAPSHOT_ID,
   type NightFixture,
 } from "./support/night-fixture.ts";
+import { writeKeyFile, writeRegister } from "./support/disposition.ts";
 import { pgliteConnection } from "./support/pglite.ts";
 
 const NIGHT = "2026-10-02";
@@ -246,6 +247,55 @@ test("picks the newest archive of the night, runs it COUNTING, records once, pin
   assert.equal(connects, 2, "the history read and the compare point");
   assert.ok(stderr.some((line) => line === "migration-compare-nightly: deadman PASS"), text);
   assert.ok(!stderr.some((line) => /deadman not configured/.test(line)), "main does not ping or report the dead-man itself");
+  assertNothingLeft(store);
+});
+
+test("with COMPARE_REGISTER_FILE the night applies the register and records its sha256", async () => {
+  const night = nightFixture({ archiveKey: NEWEST });
+  await seed(night);
+  const register = writeRegister(dir, "identity.json", [{ path: "synthetic_absent.note", decision: "keep" }]);
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text } = await run(store, ENV({ COMPARE_REGISTER_FILE: register }));
+  assert.equal(code, 0, text);
+  assert.equal(record?.outcome.verdict.kind, "COUNTING");
+  assert.equal(record?.outcome.report.disposition, "applied");
+  assert.equal(
+    record?.outcome.disposition_register_sha256,
+    createHash("sha256").update(readFileSync(register)).digest("hex"),
+  );
+  assert.deepEqual(pings, [DEADMAN_URL]);
+  assertNothingLeft(store);
+});
+
+test("a register with an hmac row and no key is refused before the archive is listed", async () => {
+  const night = nightFixture();
+  writeFileSync(publicKeyFile, night.publicKeyPem);
+  const register = writeRegister(dir, "hmac.json", [{ path: "users.handle", decision: "hmac" }]);
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text } = await run(store, ENV({ COMPARE_REGISTER_FILE: register }));
+  assert.equal(code, 2, text);
+  assert.match(text, /COMPARE_HMAC_KEY_FILE: hmac-key-required/);
+  assert.deepEqual(store.listed, []);
+  assert.deepEqual(store.fetched, []);
+  assert.equal(record, null);
+  assert.deepEqual(pings, []);
+  assert.equal(connects, 0);
+});
+
+test("COMPARE_HMAC_KEY_FILE with COMPARE_REGISTER_FILE is allowed: COUNTING, disposition applied", async () => {
+  const night = nightFixture({ archiveKey: NEWEST });
+  await seed(night);
+  const key = writeKeyFile(dir, "ok.key");
+  const register = writeRegister(dir, "hmac-ok.json", [{ path: "users.handle", decision: "hmac" }]);
+  const store = fakeStore(nightObjects(night));
+  const { code, record, text } = await run(
+    store,
+    ENV({ COMPARE_REGISTER_FILE: register, COMPARE_HMAC_KEY_FILE: key.path }),
+  );
+  assert.equal(code, 0, text);
+  assert.equal(record?.outcome.verdict.kind, "COUNTING");
+  assert.equal(record?.outcome.report.disposition, "applied");
+  assert.ok(!text.includes(key.hex), "the hmac key was echoed");
   assertNothingLeft(store);
 });
 
@@ -569,7 +619,9 @@ test("main's variables are checked with main's own rules before the archive is l
     ["an unreadable canary public key", { COMPARE_CANARY_PUBLIC_KEY_FILE: join(dir, "absent.pem") }, 2, /COMPARE_CANARY_PUBLIC_KEY_FILE cannot be read/],
     ["a canary public key that is not one", { COMPARE_CANARY_PUBLIC_KEY_FILE: notAKey }, 2, /COMPARE_CANARY_PUBLIC_KEY_FILE is not an Ed25519 public key/],
     ["a malformed snapshot id", { COMPARE_SNAPSHOT: "not a snapshot" }, 2, /COMPARE_SNAPSHOT is not a snapshot id \(not echoed\)/],
-    ["an HMAC key without a register", { COMPARE_HMAC_KEY_FILE: join(dir, "hmac.key") }, 2, /COMPARE_HMAC_KEY_FILE is set/],
+    ["an HMAC key without a register", { COMPARE_HMAC_KEY_FILE: join(dir, "hmac.key") }, 2, /COMPARE_HMAC_KEY_FILE is set without COMPARE_REGISTER_FILE/],
+    ["a register status without a register", { COMPARE_REGISTER_STATUS: "any" }, 2, /COMPARE_REGISTER_STATUS is set without COMPARE_REGISTER_FILE/],
+    ["a relative register file", { COMPARE_REGISTER_FILE: "register.json" }, 2, /COMPARE_REGISTER_FILE must be an absolute path/],
     [
       "an enabled fallback",
       { COMPARE_FALLBACK_RECHECK: "1", COMPARE_FALLBACK_LEDGER_ENTRY: "2026-10-05-fallback" },
