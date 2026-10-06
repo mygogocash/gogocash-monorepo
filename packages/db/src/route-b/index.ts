@@ -7,16 +7,7 @@ import { MongoLegalStore } from "./legal/mongo-store.ts";
 import type { LegalStore } from "./legal/types.ts";
 import type { SqlClient } from "./sql.ts";
 
-export { readDbBackend, DbBackendError, isDbBackend, DB_BACKENDS } from "./backend.ts";
 export type { DbBackend } from "./backend.ts";
-export {
-  DuplicateKeyError,
-  isDuplicateKey,
-  isDraftUniquenessError,
-} from "./errors.ts";
-export type { LegalStore } from "./legal/types.ts";
-export type { CountryStore } from "./countries/types.ts";
-export type { SqlClient } from "./sql.ts";
 
 export interface RouteBStores {
   readonly backend: DbBackend;

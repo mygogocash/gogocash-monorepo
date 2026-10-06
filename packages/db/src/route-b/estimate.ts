@@ -9,8 +9,8 @@ import { join, resolve } from "node:path";
 const API_SRC = resolve(import.meta.dirname, "../../../../apps/api/src");
 
 export const PLAN_MODEL_CALLS = 1745;
-export const PLAN_P50 = 60;
-export const PLAN_P90 = 90;
+const PLAN_P50 = 60;
+const PLAN_P90 = 90;
 
 const MODEL_CALL =
   /\.(create|find|findOne|findById|findByIdAndUpdate|findOneAndUpdate|updateOne|bulkWrite|exists)\s*\(/g;

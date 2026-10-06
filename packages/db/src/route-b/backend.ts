@@ -4,16 +4,22 @@
 // until the flip wires every model. Tests and the spike factory pass an env
 // object; they never fall back to ambient process.env for omitted keys.
 
-export const DB_BACKENDS = ["mongo", "postgres"] as const;
+const DB_BACKENDS = ["mongo", "postgres"] as const;
 
 export type DbBackend = (typeof DB_BACKENDS)[number];
 
-export class DbBackendError extends Error {
+class DbBackendError extends Error {
   readonly code = "DB_BACKEND_INVALID";
-  constructor(readonly raw: string) {
+  readonly raw: string;
+  constructor(raw: string) {
     super("DB_BACKEND_INVALID");
     this.name = "DbBackendError";
+    this.raw = raw;
   }
+}
+
+function isDbBackend(value: string): value is DbBackend {
+  return (DB_BACKENDS as readonly string[]).includes(value);
 }
 
 /**
@@ -24,13 +30,9 @@ export function readDbBackend(
   env: NodeJS.ProcessEnv = {},
 ): DbBackend {
   const raw = env.DB_BACKEND;
-  if (raw === undefined || raw.trim() === "" || raw === "mongo") {
+  if (raw === undefined || raw.trim() === "") {
     return "mongo";
   }
-  if (raw === "postgres") return "postgres";
+  if (isDbBackend(raw)) return raw;
   throw new DbBackendError(raw);
-}
-
-export function isDbBackend(value: string): value is DbBackend {
-  return (DB_BACKENDS as readonly string[]).includes(value);
 }

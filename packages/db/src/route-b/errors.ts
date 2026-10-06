@@ -3,9 +3,11 @@
 
 export class DuplicateKeyError extends Error {
   readonly code = 11000;
-  constructor(readonly index: string) {
+  readonly index: string;
+  constructor(index: string) {
     super(`E11000 duplicate key error index: ${index}`);
     this.name = "DuplicateKeyError";
+    this.index = index;
   }
 }
 

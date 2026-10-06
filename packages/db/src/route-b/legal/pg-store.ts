@@ -131,7 +131,10 @@ function rethrow(error: unknown): never {
 }
 
 export class PostgresLegalStore implements LegalStore {
-  constructor(private readonly sql: SqlClient) {}
+  private readonly sql: SqlClient;
+  constructor(sql: SqlClient) {
+    this.sql = sql;
+  }
 
   async createDocument(input: CreateDocumentInput): Promise<LegalRevisionRow> {
     try {
