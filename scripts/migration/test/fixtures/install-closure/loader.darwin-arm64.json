@@ -43,7 +43,7 @@
     "node_modules/postgres-interval": "1.2.0",
     "node_modules/punycode": "2.3.1",
     "node_modules/require-from-string": "2.0.2",
-    "node_modules/source-map-js": "1.2.1",
+    "node_modules/source-map-js": "1.2.2",
     "node_modules/sparse-bitfield": "3.0.3",
     "node_modules/split2": "4.2.0",
     "node_modules/tinyglobby": "0.2.17",
