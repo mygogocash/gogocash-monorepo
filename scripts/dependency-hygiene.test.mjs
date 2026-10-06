@@ -37,6 +37,10 @@
 //     source-map-js < 1.2.2           (CVE-2026-93749)
 //   Trivy 2026-10-06 (gogocash-api image; CRITICAL, omit-dev hides on fs):
 //     tinypool < 2.1.2                (CVE-2026-104848 / CVE-2026-104849)
+//   Trivy 2026-10-06 (fresh trivy-db on DevSecOps fs; HIGH/CRITICAL):
+//     sharp < 0.35.5                  (GHSA-wq5f-xc86-pv6w / librsvg CVE-2026-96889)
+//     shell-quote < 1.11.0            (CVE-2026-102422)
+//     @modelcontextprotocol/sdk < 1.31.0 (CVE-2026-104850)
 //   Dependabot 2026-10-01:
 //     #122 piscina < 4.9.4            (GHSA-67c8-pqhq-4rmx / CVE-2026-102992)
 //     #121 basic-ftp < 6.2.1          (GHSA-c475-qrg2-pj4r / CVE-2026-102990)
@@ -489,14 +493,19 @@ test("lockfile > @hono/node-server > MCP HTTP transport is on all published secu
 // binaries installed. next pins sharp as an optionalDependency at ^0.34.5, so the
 // root copy is held here by a lockfile pin until next widens the range (its
 // canary already requires ^0.35.3).
-test("lockfile > sharp > every copy is >= 0.35.0 (Dependabot #43)", () => {
+test("lockfile > sharp > every copy is >= 0.35.5 (GHSA-wq5f-xc86-pv6w)", () => {
+  // Floor raised from 0.35.0 (Dependabot #43 libvips CVEs) to 0.35.5 after
+  // Trivy HIGH GHSA-wq5f-xc86-pv6w (librsvg CVE-2026-96889) landed in the
+  // DevSecOps filesystem gate. next / apps/api declare ^0.35.4; the root
+  // override holds the tree on the fixed wrapper.
+  assert.equal(manifest.overrides?.sharp, "0.35.5");
   const stale = lockEntriesFor("sharp").filter(
-    ({ version }) => compareVersions(version, "0.35.0") < 0,
+    ({ version }) => compareVersions(version, "0.35.5") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "sharp below the libvips-CVE floor — restore the compatible override and regenerate package-lock.json (see issue #61 and #778)",
+    "sharp below 0.35.5 — GHSA-wq5f-xc86-pv6w (librsvg CVE-2026-96889). Keep the root override and regenerate package-lock.json with npm",
   );
 });
 
@@ -840,6 +849,34 @@ test("lockfile > tinypool > every copy is >= 2.1.2 (CVE-2026-104848 / CVE-2026-1
     stale,
     [],
     "tinypool below 2.1.2 — CVE-2026-104848 / CVE-2026-104849 (CRITICAL prototype-pollution gadgets to RCE). Keep the root override and regenerate package-lock.json with npm",
+  );
+});
+
+test("lockfile > shell-quote > every copy is >= 1.11.0 (CVE-2026-102422)", () => {
+  // react-devtools-core (not marked dev in the lockfile) declares ^1.6.1; the
+  // tree stayed on 1.9.0 until Trivy CRITICAL CVE-2026-102422 hit DevSecOps fs.
+  assert.equal(manifest.overrides?.["shell-quote"], "1.11.0");
+  const stale = lockEntriesFor("shell-quote").filter(
+    ({ version }) => compareVersions(version, "1.11.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "shell-quote below 1.11.0 — CVE-2026-102422 (CRITICAL quote() emits comment tokens). Keep the root override and regenerate package-lock.json with npm",
+  );
+});
+
+test("lockfile > @modelcontextprotocol/sdk > every copy is >= 1.31.0 (CVE-2026-104850)", () => {
+  // admin-mcp / gototrack-mcp declare ^1.31.0; without a root override the
+  // lockfile stayed on 1.30.0 and Trivy HIGH-failed DevSecOps filesystem.
+  assert.equal(manifest.overrides?.["@modelcontextprotocol/sdk"], "1.31.0");
+  const stale = lockEntriesFor("@modelcontextprotocol/sdk").filter(
+    ({ version }) => compareVersions(version, "1.31.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "@modelcontextprotocol/sdk below 1.31.0 — CVE-2026-104850 (OAuth client credential confusion). Keep the root override and regenerate package-lock.json with npm",
   );
 });
 
