@@ -91,9 +91,11 @@ export async function dumpRs0(rs: Rs0): Promise<Dump> {
   if (hostBinary !== null) return startDump(hostBinary, dumpArgs(hostUri(rs)));
   if (DUMP_CONTAINER === undefined) throw new Error("no mongodump");
   const port = await selfPort(rs);
+  // No `-i`: stdin is ignored, and `-i` with a closed stdin can let docker
+  // exec buffer the whole archive so mongodump finishes before the hold.
+  // Same prefix as packages/data-model/test/rs0/harness.ts containerDump.
   return startDump("docker", [
     "exec",
-    "-i",
     DUMP_CONTAINER,
     "mongodump",
     ...dumpArgs(`mongodb://127.0.0.1:${port}/?directConnection=true`),
