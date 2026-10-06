@@ -33,12 +33,25 @@ Then in this folder:
 ```bash
 cp .env.example .env
 # put a spend-capped key in E2E_MODEL_API_KEY (never commit .env)
-npm install
+npm ci --ignore-scripts
+npm run check:pins
 npm run install:browser
 npm test
 ```
 
+`npm ci --ignore-scripts` is required so this folder does not run package lifecycle scripts (there is no `postinstall` here). Exact pins are checked by `npm run check:pins`, not an install hook.
+
+This folder has **no** `.npmrc`. Installs inherit the repo-root 7-day `min-release-age` (and `legacy-peer-deps`). Do not add a local override.
+
 `E2E_TELEMETRY_DISABLED=1` is set in every npm script and at the top of `e2e.config.ts`.
+
+## Screenshots go to OpenAI (opt-in, local-only)
+
+When `E2E_MODEL_API_KEY` is set, each `agent.act`, `agent.assert`, and `e2e explore` step sends a **screenshot** (plus a redacted accessibility tree) of the current **local** customer-web page to **OpenAI** through `@ai-sdk/openai`. That is third-party processing of whatever is on screen.
+
+This is **opt-in**: leave `E2E_MODEL_API_KEY` empty and the suite never calls OpenAI. Locator-only collection still loads; `agent.act` / `e2e explore` fail with `MODEL_UNAVAILABLE` or `MODEL_PROVIDER_FAILED`.
+
+This is **local-only**: `e2e.config.ts` refuses any `E2E_APP_URL` that is not `http://localhost`, `127.0.0.1`, or `::1`. There is no CI workflow. Do not point `app.url` at staging or production. Do not run this against live members.
 
 ## Model key
 
@@ -49,14 +62,11 @@ npm test
 
 The config passes that key into `@ai-sdk/openai` only. It never reads `OPENAI_API_KEY` so a leftover shell key cannot spend against this suite.
 
-Without `E2E_MODEL_API_KEY`, locator-only collection still loads but `agent.act` / `e2e explore` fail with `MODEL_UNAVAILABLE` or `MODEL_PROVIDER_FAILED`.
+## What else is sent to OpenAI
 
-## What is sent to the model provider
-
-On each `agent.act`, `agent.assert`, and `e2e explore` step, e2e sends:
+On each modeled step, e2e also sends:
 
 - The step instruction and this project's `agents.default.context` (product vocabulary, **no tokens**).
-- A redacted accessibility tree / screenshot of the **current customer-web page**.
 - Tool results (clicks, fills) from that step.
 
 e2e masks configured `secrets` and credential passwords. This pilot injects the customer JWT through `browser.addInitScript` so the model is not asked to type it. Still treat screenshots as possibly showing masked account digits (`****7890` style) from the seeded Kasikorn method.
@@ -70,6 +80,10 @@ Not sent:
 OpenAI requests from this SDK use `store: false` by default. The provider still bills the key.
 
 Replay cache (`.e2e/` locally, gitignored): a later commit that **tracks** a recording must be reviewed as code, because it encodes UI actions.
+
+## `e2e` package publisher
+
+Unscoped `e2e@0.17.0` is the tester-army SDK (`packages/e2e` in [tester-army/e2e](https://github.com/tester-army/e2e)). npm maintainers are `okwasniewski` and `szymonrybczak` (tester.army). `0.17.0` was published 2026-10-04 with GitHub Actions trusted publisher and SLSA provenance. There is no `@e2e-dev/e2e` on the registry; the companion package is `@e2e-dev/web@0.12.0`. Kept as-is.
 
 ## `e2e explore` recipe
 
@@ -107,7 +121,7 @@ Stop the experiment if a run spends more than the key's cap, or if it cannot fin
 
 ## Isolation rules
 
-- Exact versions in `package.json` (enforced by `scripts/pin-check.mjs`). Own `package-lock.json`.
+- Exact versions in `package.json` (enforced by `npm run check:pins`, not a postinstall hook). Own `package-lock.json`.
 - Root `workspaces` do not include this folder.
 - No GitHub reporter, no `.github/workflows` / `.depot/workflows` job for this suite.
 - Do not point `app.url` at staging or production.
