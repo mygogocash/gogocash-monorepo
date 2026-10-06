@@ -325,7 +325,7 @@ async function authCase(): Promise<void> {
     const writer = await rs.connectAsRole(SCOPED_ROLE);
     try {
       // The role can write its own collection, so the refusal below is about scope.
-      await writer.db(database).collection("allowed").insertOne({ probe: 1 }, { writeConcern: { w: "majority", j: true } });
+      await writer.db(database).collection("allowed").insertOne({ probe: 1 }, { writeConcern: { w: "majority", j: true, wtimeout: 10_000 } });
 
       await withFixture(rs.admin.db(database), {}, async (f) => {
         await setOwners(f.sql, { profile: "pg" }, f.ns);
