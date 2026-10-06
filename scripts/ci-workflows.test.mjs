@@ -9892,7 +9892,7 @@ test('the pg_dump round trip runs in its own lean, secret-free Depot workflow (#
   }
 });
 
-test('the pg restore drill is weekly + dispatch, main-only and networkless (#3023 S7 draft)', () => {
+test('the pg restore drill is dispatch-only, main-only and networkless until S7 enables it (#3023)', () => {
   const raw = read(PG_RESTORE_DRILL);
   const w = stripComments(raw);
   assert.match(w, /^name: PG Restore Drill$/m);
@@ -9900,14 +9900,12 @@ test('the pg restore drill is weekly + dispatch, main-only and networkless (#302
   assert.ok(on, 'the drill must declare its triggers');
   assert.deepEqual(
     [...on[1].matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]),
-    ['schedule', 'workflow_dispatch'],
-    'weekly schedule then workflow_dispatch',
+    ['workflow_dispatch'],
+    'workflow_dispatch must be the only trigger',
   );
-  assert.match(
-    on[1],
-    /^ {2}schedule:\n {4}- cron: "0 6 \* \* 1" *\n/m,
-    'weekly Monday 06:00 UTC, after mongo-restore-drill at 05:00',
-  );
+  // S7's enabling PR adds the weekly schedule after the first exact-key PASS
+  // is ledgered, and flips this assertion with it.
+  assert.doesNotMatch(w, /^\s*schedule:/m, 'the drill has no schedule until the first restore-drill PASS is ledgered');
   assert.doesNotMatch(w, /push:|pull_request:/, 'the drill is never a push or PR job');
   assert.deepEqual([...on[1].matchAll(/^ {6}([a-z_]+):/gm)].map((match) => match[1]), ['archive_key']);
   assert.match(on[1], /^ {6}archive_key:\n(?: {8}.*\n)*? {8}required: false\n/m, 'archive_key is optional');
@@ -10338,8 +10336,8 @@ test('the workflows README lists both pg-backup workflows and the Depot secret b
   );
   assert.match(
     readme,
-    /^\| `pg-restore-drill\.yml` \| weekly Monday 06:00 UTC \+ exact-key manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `PG_BACKUP_R2_\*` \+ `PG_RESTORE_DRILL_DEADMAN_URL` \(not wired\) \|$/m,
-    'the workflows README must list the drill, weekly trigger and unwired secrets',
+    /^\| `pg-restore-drill\.yml` \| manual \(main only\)[^|\n]*\| [^|\n]+\| read-only `PG_BACKUP_R2_\*` \+ `PG_RESTORE_DRILL_DEADMAN_URL` \(not wired\) \|$/m,
+    'the workflows README must list the drill, dispatch-only trigger and unwired secrets',
   );
   assert.match(readme, /Depot never receives `PG_BACKUP_DATABASE_\*`/);
 });

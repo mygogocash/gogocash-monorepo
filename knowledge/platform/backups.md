@@ -83,9 +83,9 @@ What exists in the repository (synthetic and repo-only):
   is closed and keys are rotated.
 - `pg-backup-roundtrip.yml`: a synthetic dump and restore round trip on two
   digest-pinned `postgres:18` containers, run on PRs that touch the scripts.
-- `pg-restore-drill.yml`: a read-only restore drill. Weekly Monday 06:00 UTC
-  plus dispatch from `main`. The schedule is S7 draft code: do not merge or
-  give Depot secrets until #2785 is closed and keys are rotated.
+- `pg-restore-drill.yml`: a read-only restore drill. It runs on manual dispatch
+  only, from `main`, and has no schedule until the first restore-drill PASS is
+  ledgered. Do not give Depot secrets until #2785 is closed and keys are rotated.
 
 The planned shape follows the Mongo lane:
 
