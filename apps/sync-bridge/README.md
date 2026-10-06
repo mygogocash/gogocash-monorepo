@@ -984,15 +984,18 @@ take.
 
 The sink hears every event on a namespace with a withheld group, inside the
 group's transaction and in stream order: the namespace, the raw documentKey
-(for an HMAC), the operation, the group's resume token and clusterTime, and
-the withheld top-level fields it changed with their groups. An update's
-fields come from its `updateDescription`, an insert's or replace's from
-comparing its rows with the stored row (column text under the column's own
-type, `_null_present` membership and child rows), a delete's are every
-withheld field. Without the group's per-event `changes` (the grouper does
-not attach them yet), it hears one event per folded document. A sink throw
-halts the group. The echo matcher (V4) and the stray-write detector (V5)
-consume it.
+(for an HMAC), the operation, the group's resume token and clusterTime, the
+withheld top-level fields it changed with their groups, and the raw
+post-image (null for a delete). An update's fields come from its
+`updateDescription`, an insert's or replace's from comparing its rows with
+the stored row (column text under the column's own type, `_null_present`
+membership and child rows), a delete's are every withheld field. The grouper
+attaches each group's per-event `changes` to `TxnGroup`, which the applier
+already reads, so a group from the run loop is one event per change. A group
+built without `changes` still hears one event per folded document. A sink
+throw halts the group. The echo matcher (V4) and the stray-write detector
+(V5) consume it. When ownership is configured, that sink is the stray-write
+detector: a stray is inserted in `sync.stray_writes` in the same transaction.
 
 Grants (#3015): the bridge role needs SELECT on `sync.ownership` and
 `sync.forward_pause` (both are revoked from PUBLIC). A role that pauses
@@ -1007,26 +1010,46 @@ The flip and rollback planners (V6) must:
 - delete the group's `sync.forward_pause` rows in the transaction that
   writes its ownership row (the flip, or the flip back at the latest),
   under the checkpoint row lock. A pause row left from flip step 3 keeps
-  the group withheld after a flip back to `mongo`, silently: no halt, and
-  no record while the sink is unwired;
+  the group withheld after a flip back to `mongo`, silently: no halt. The
+  sink, when ownership is configured, records the withheld events while the
+  pause holds; deleting a pause row left behind is still the planner's job;
 - set a flip back's `since_token` from `sync.checkpoint.resume_token` once
   the last mirror write is applied;
 - refuse a flip while no sink is wired: with none, events on withheld
-  groups are skipped without a report.
+  groups are skipped without a report. The run wires a sink when ownership
+  is configured; the planner itself is not this slice.
 
-Nothing is wired into the bridge yet. The wiring slice (V5b) must:
+The wiring (V5b) is in `connect.ts` when `ConnectParts.ownership` is set
+(the same mirror specs, each group's paths, and an injected HMAC key of at
+least 32 bytes). The `sync-bridge` binary does not set it, so a run with no
+ownership option matches one from before this slice. When it is set:
 
-- pass the same specs and the sink to the run loop's applier
-  (`connect.ts` `connectPorts`) and to the clear-halt probe (`probeHalt`,
-  whose `ProbeParts` has no ownership field yet); the probe's transaction
-  rolls back, so a sink there must write only through `tx`;
-- create both tables the per-group read selects from before the first
-  group: `sync.ownership` (`applyReverseSchema`) and `sync.forward_pause`
-  (`applyForwardPauseSchema`). Without either, every group halts;
-- install V1's capture triggers (`installEnqueueTriggers`) from the same
-  specs;
-- attach the grouper's per-event `changes` to `TxnGroup`;
-- refuse to start with ownership configured and no sink.
+- `connectPorts` passes those specs and the stray sink to the run loop's
+  applier, and `probeHalt`'s `ProbeParts.ownership` passes them to the
+  probe's applier. The probe's transaction rolls back, and the sink writes
+  only through `tx`, so a probe leaves no stray row;
+- `init` creates `sync.ownership` (`applyReverseSchema`), `sync.forward_pause`
+  (`applyForwardPauseSchema`), the ledger and stray tables the sink's
+  statements need (`applyMirrorWritesSchema`, `applyStrayWritesSchema`), and
+  installs V1's capture triggers (`installEnqueueTriggers`) from the same
+  specs. `run` and `clear-halt` run no DDL. If any of those four tables is
+  missing they refuse, value-free, as not initialised, before the first
+  group: without `sync.ownership` or `sync.forward_pause` every group would
+  halt. `init` on a store that already has a checkpoint still applies this
+  DDL, as it applies a missing control column, and then refuses a second
+  checkpoint row;
+- a missing or short HMAC key refuses with USAGE before any client connects.
+  The key is injected by the caller and never logged;
+- the grouper attaches per-event `changes` to `TxnGroup`;
+- after each committed group the run calls `sendPages`, so a stray pages
+  once as `reverse.stray-write` (a lost row, if one is already stored, as
+  `reverse.lost-write`). A failure is a value-free line and the next group
+  still applies.
+
+`recordLost`, `purge` and the lost-write recheck against Mongo are not on
+the run loop: the 5-minute tick is the source-check clock, not a stray
+scheduler. The consumer start (W1) and the flip and rollback planners (V6)
+are not this slice. A real echo race on rs0 still needs the consumer.
 
 ## Evidence exports
 
@@ -1077,6 +1100,9 @@ no table grant (runbook section 9).
   writes nothing and exits 4 (`could not connect or prepare the targets
   (SqlError)`), and the owner applies the files first. So a new control
   column reaches a live store through the owner before the next deploy.
+  When ownership is configured, that same `init` also applies the stray
+  sink's tables and V1's capture triggers (the wiring section above). `run`
+  and `clear-halt` still emit no DDL; they refuse if those tables are missing.
 - **What the grants are.** USAGE on `sync` and `raw`, and on the domain
   schemas, which in production come through `domain_usage` (the manifest
   grants nothing on `sync` or `raw` yet). On the bridge's tables, only what

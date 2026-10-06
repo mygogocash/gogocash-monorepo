@@ -23,6 +23,8 @@ const KINDS: readonly AlertKind[] = [
   "images-missing",
   "collection-created",
   "index-drift",
+  "reverse.stray-write",
+  "reverse.lost-write",
 ];
 
 function assertValueFree(text: string, label: string): void {

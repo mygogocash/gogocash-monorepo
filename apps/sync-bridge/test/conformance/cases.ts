@@ -400,7 +400,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "an echo race (V1, V2 before V1's echo → no false stray)",
     status: "pending",
     reason:
-      "End to end: the consumer's two writes on rs0 with the forward run's OwnedEventSink handing their real change events to the detector. That needs the consumer's write-ahead intents (V4b) and the detector wired into the forward run (V5b, src/main.ts). The enqueue side is covered: a forward-applied write enqueues no echo (pg reverse-enqueue).",
+      "End to end: the consumer's two writes on rs0 with the forward run's OwnedEventSink handing their real change events to the detector. The sink is wired when ownership is configured (V5b). Still open: that race on rs0, which needs the consumer. The enqueue side is covered: a forward-applied write enqueues no echo (pg reverse-enqueue).",
   },
   {
     id: "reverse.stray-script-write-detector",
@@ -420,7 +420,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a stray script write on a split users document",
     status: "pending",
     reason:
-      "End to end: a script's write to a split users document on rs0 reaching the detector through the forward run's OwnedEventSink, which is the wiring slice (V5b, src/main.ts). The detector's classification, record and page are covered on postgres:17 (reverse-stray.pg); the unit tier covers the classifier table (reverse-stray.test.ts).",
+      "The sink is wired (V5b): test/pg/stray-forward.pg.test.ts applies a forward group through OwnedEventSink, records the stray and pages reverse.stray-write once. It was not run in this change because SYNC_BRIDGE_TEST_PG_URL is unset and postgres:17 is not available locally, so the case stays pending. A script write on rs0 still needs the consumer. The detector itself is covered on postgres:17 (reverse-stray.pg).",
   },
   {
     id: "reverse.fence-db-wide-grant",
@@ -428,7 +428,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a fence against a db-wide grant",
     status: "pending",
     reason:
-      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). Missing: the stray-write detector wired into the forward run (V5a built it, V5b wires it) to show the fence holding against a db-wide grant, and a fence proof in URI mode: a reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
+      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). The stray-write detector is wired into the forward run when ownership is configured (V5b). Still missing: a proof the fence holds against a db-wide grant, and a fence proof in URI mode. A reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
   },
   {
     id: "reverse.cdc-restart-at-t-rb",

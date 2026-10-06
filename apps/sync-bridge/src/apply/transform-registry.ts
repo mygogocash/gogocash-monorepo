@@ -124,6 +124,8 @@ const CODED = new Set([
   "DispositionError",
   "UnregisteredFieldError",
   "BsonWalkError",
+  "StrayError",
+  "EchoError",
 ]);
 
 /**

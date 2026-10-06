@@ -57,6 +57,12 @@ export interface TxnGroup {
    * op: the stream counts the D4 coverage export adds up.
    */
   readonly opCounts: readonly OpCount[];
+  /**
+   * The group's CRUD events before the fold, in stream order. The applier's
+   * owned-event sink reads them; a group without this field hears one event
+   * per folded document.
+   */
+  readonly changes: readonly BridgeChange[];
 }
 
 export interface GrouperOptions {
@@ -238,6 +244,7 @@ export class Grouper {
       results: foldGroup(group.changes),
       expanded: group.expanded,
       opCounts: countOps(group.changes),
+      changes: group.changes.slice(),
     });
   }
 

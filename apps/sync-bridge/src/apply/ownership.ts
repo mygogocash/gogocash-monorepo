@@ -135,6 +135,11 @@ export interface OwnedEvent {
   readonly paths: readonly string[];
   /** The withheld groups those fields belong to, sorted. */
   readonly groups: readonly string[];
+  /**
+   * The raw post-image, or null for a delete and for an update whose image
+   * the group did not keep. The stray sink hashes it. It is never logged.
+   */
+  readonly postImage: Uint8Array | null;
 }
 
 /**
