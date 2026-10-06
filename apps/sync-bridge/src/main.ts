@@ -28,13 +28,15 @@
  *
  * Output is value-free by construction: codes, namespaces, counts, operator
  * names and the archive timestamps. Never a document value, a connection
- * string, an archive key, a paging or dead-man URL, a register path, an HMAC
- * key, or an error message, which can quote a document value (E11000 does).
+ * string, an archive key, a paging or dead-man URL, a register path, a canary
+ * plan path, an HMAC key, or an error message, which can quote a document
+ * value (E11000 does).
  */
 import { createHash } from "node:crypto";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
 import { DispositionInputError } from "./apply/disposition-input.ts";
+import { CanaryWithholdError } from "./canary/withhold.ts";
 import {
   ConfigError,
   parseArchiveMeta,
@@ -487,6 +489,11 @@ export async function main<Batch, Group>(argv: readonly string[], deps: Deps<Bat
   } catch (error) {
     if (error instanceof DispositionInputError) {
       // Codes and, for the register, its base name only: never a path or key.
+      err(error.message);
+      return EXIT.USAGE;
+    }
+    if (error instanceof CanaryWithholdError) {
+      // Codes and, for the plan, its base name only: never a path or id.
       err(error.message);
       return EXIT.USAGE;
     }

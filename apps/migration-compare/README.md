@@ -679,9 +679,11 @@ lines hold no value and can be kept as the spike's evidence.
   K16, applies no disposition register (C4), and needs the canary public
   key as a file in the service (3017-F-canary decides where it lives).
 - Who holds the canary signing key and signs nightly without a founder step,
-  who plants canaries through the bridge (the withheld-event hook), and
-  reverting them by re-derive. `canary plan`, `sign` and `verify` make and
-  check the manifest; nothing plants or reverts a canary yet.
+  and reverting canaries by re-derive. `canary plan`, `sign` and `verify`
+  make and check the manifest; the bridge's withheld-event hook
+  (`SYNC_BRIDGE_CANARY_PLAN_FILE`, apps/sync-bridge) holds back one
+  `sync_canary` event per planted mode. Nothing in this workspace plants or
+  reverts a canary (the compare image excludes mongodb; founder 3017-F-canary).
 - The production fallback recheck (a Gate-2 production read); the flag is
   parsed and refused.
 - A `PitrBranchApi` implementation (after S4, S5, the G3 checklist and

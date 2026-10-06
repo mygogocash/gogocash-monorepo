@@ -35,6 +35,11 @@
  * before any client exists. Neither path, nor the key, is ever printed.
  * The D4 production runbook section 9 lists each of these as a credential
  * row (scripts/migration/test/d4-production-runbook.test.mjs).
+ *
+ * The optional canary plan (#3017 §7.4 withheld-event hook) is the same
+ * path shape: SYNC_BRIDGE_CANARY_PLAN_FILE, the `canary plan` JSON. Unset,
+ * every event applies. connect.ts loads it before any client exists. The
+ * path is never printed. The hook exists only for `<database>.sync_canary`.
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
@@ -63,6 +68,7 @@ export type ConfigErrorCode =
   | "REGISTER_FILE_INVALID"
   | "REGISTER_STATUS_INVALID"
   | "HMAC_KEY_FILE_INVALID"
+  | "CANARY_PLAN_FILE_INVALID"
   | "USAGE";
 
 export class ConfigError extends Error {
@@ -143,6 +149,12 @@ export interface BridgeConfig {
    * and never printed.
    */
   readonly hmacKeyFile: string | null;
+  /**
+   * The absolute path of the canary plan (SYNC_BRIDGE_CANARY_PLAN_FILE).
+   * Null when unset, so the withheld-event hook is off. Non-enumerable, and
+   * never printed. connect.ts loads it before any client exists.
+   */
+  readonly canaryPlanFile: string | null;
 }
 
 /** The `status` arguments (src/status/status.ts), each checked against its shape. */
@@ -225,6 +237,7 @@ const ECHO_KEY_ENV = "SYNC_BRIDGE_ECHO_KEY_FILE";
 const REGISTER_FILE_ENV = "SYNC_BRIDGE_REGISTER_FILE";
 const REGISTER_STATUS_ENV = "SYNC_BRIDGE_REGISTER_STATUS";
 const HMAC_KEY_FILE_ENV = "SYNC_BRIDGE_HMAC_KEY_FILE";
+const CANARY_PLAN_FILE_ENV = "SYNC_BRIDGE_CANARY_PLAN_FILE";
 
 const USAGE_TEXT =
   "usage: sync-bridge init --archive-meta <path|-> [--archive-key <key>] | sync-bridge run | " +
@@ -685,12 +698,31 @@ function parseRegisterConfig(env: Readonly<Record<string, string | undefined>>):
   };
 }
 
+/**
+ * The optional canary plan path: absolute, or unset. The file is read later,
+ * before any client exists. The path is never printed.
+ */
+function parseCanaryPlanConfig(env: Readonly<Record<string, string | undefined>>): {
+  readonly canaryPlanFile: string | null;
+} {
+  const canaryPlanFile = env[CANARY_PLAN_FILE_ENV]?.trim() ?? "";
+  if (canaryPlanFile === "") return { canaryPlanFile: null };
+  if (!isAbsolute(canaryPlanFile)) {
+    throw new ConfigError(
+      "CANARY_PLAN_FILE_INVALID",
+      `${CANARY_PLAN_FILE_ENV} must be an absolute file path (value not echoed)`,
+    );
+  }
+  return { canaryPlanFile };
+}
+
 /** argv first, so a usage refusal never depends on, or reads, the environment. */
 export function parseConfig(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): BridgeConfig {
   const args = parseArgs(argv);
   const mongo = parseMongoUri(env[MONGO_ENV]);
   const pg = parsePgUrl(env);
   const register = parseRegisterConfig(env);
+  const canary = parseCanaryPlanConfig(env);
   const config = {
     command: args.command,
     archiveMetaPath: args.archiveMetaPath,
@@ -701,9 +733,11 @@ export function parseConfig(argv: readonly string[], env: Readonly<Record<string
     registerStatus: register.registerStatus,
     registerFile: register.registerFile,
     hmacKeyFile: register.hmacKeyFile,
+    canaryPlanFile: canary.canaryPlanFile,
   };
   Object.defineProperty(config, "registerFile", { value: register.registerFile, enumerable: false });
   Object.defineProperty(config, "hmacKeyFile", { value: register.hmacKeyFile, enumerable: false });
+  Object.defineProperty(config, "canaryPlanFile", { value: canary.canaryPlanFile, enumerable: false });
   return Object.freeze(config);
 }
 

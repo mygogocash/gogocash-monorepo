@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
 import { DispositionInputError } from "../src/apply/disposition-input.ts";
+import { CanaryWithholdError } from "../src/canary/withhold.ts";
 import type { BridgeConfig } from "../src/config.ts";
 import {
   EXIT,
@@ -391,6 +392,7 @@ test("usage and config refusals exit 2 before connecting", async () => {
     [["run"], { ...ENV, SYNC_BRIDGE_PG_URL: `postgresql://bridge_rw:${PASSWORD}@${HOST}:6432/gogocash?sslmode=verify-full` }, "PG_URL_POOLER"],
     [["run"], { ...ENV, SYNC_BRIDGE_REGISTER_STATUS: "signed" }, "REGISTER_FILE_MISSING"],
     [["run"], { ...ENV, SYNC_BRIDGE_REGISTER_FILE: "sentinel-register-dir/register.json" }, "REGISTER_FILE_INVALID"],
+    [["run"], { ...ENV, SYNC_BRIDGE_CANARY_PLAN_FILE: "sentinel-canary-dir/plan.json" }, "CANARY_PLAN_FILE_INVALID"],
   ] as const) {
     const fake = new Fake({ state: streaming(TOKEN) });
     assert.equal(await main(argv, fake.deps({ env })), EXIT.USAGE, `${JSON.stringify(argv)} -> ${code}`);
@@ -433,6 +435,24 @@ test("a disposition register the files refuse exits 2 from connect, never echoin
   );
   assert.equal(code, EXIT.USAGE);
   assert.match(fake.stderr, /^sync-bridge: register-unreadable: absent.json\n$/);
+  assert.equal(fake.connects.length, 0);
+  assert.equal(fake.closed, 0);
+  assertValueFree(fake);
+});
+
+test("a canary plan the hook refuses exits 2 from connect, never echoing a path or id", async () => {
+  const fake = new Fake({ state: streaming(TOKEN) });
+  const error = new CanaryWithholdError("canary-plan-unreadable", "absent.json");
+  const code = await main(
+    ["run"],
+    fake.deps({
+      connect: async () => {
+        throw error;
+      },
+    }),
+  );
+  assert.equal(code, EXIT.USAGE);
+  assert.match(fake.stderr, /^sync-bridge: canary-plan-unreadable: absent.json\n$/);
   assert.equal(fake.connects.length, 0);
   assert.equal(fake.closed, 0);
   assertValueFree(fake);
