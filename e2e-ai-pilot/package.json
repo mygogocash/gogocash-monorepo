@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "postinstall": "node ./scripts/pin-check.mjs",
+    "check:pins": "node ./scripts/pin-check.mjs",
     "test": "E2E_TELEMETRY_DISABLED=1 e2e run",
     "explore": "E2E_TELEMETRY_DISABLED=1 e2e explore",
     "install:browser": "E2E_TELEMETRY_DISABLED=1 npx @e2e-dev/web install chromium --with-deps"

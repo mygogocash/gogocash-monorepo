@@ -15,10 +15,31 @@ if (existsSync(envFile)) {
 
 process.env.E2E_TELEMETRY_DISABLED = "1";
 
+function assertLocalOnlyAppUrl(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`E2E_APP_URL must be a local http URL, got ${url}`);
+  }
+  const host = parsed.hostname;
+  const local =
+    host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  if (!local || parsed.protocol !== "http:") {
+    throw new Error(
+      "This pilot is local-only. E2E_APP_URL must be http://localhost (or 127.0.0.1 / ::1). Agent screenshots are sent to OpenAI when E2E_MODEL_API_KEY is set.",
+    );
+  }
+}
+
 const appUrl = process.env.E2E_APP_URL ?? "http://localhost:8081";
+assertLocalOnlyAppUrl(appUrl);
+
 const modelKey = process.env.E2E_MODEL_API_KEY?.trim();
 const modelId = process.env.E2E_MODEL_ID?.trim() || "gpt-4o-mini";
 
+// Opt-in: no key means no OpenAI calls. With a key, agent steps send
+// screenshots of the local customer-web page to OpenAI.
 const openai = modelKey
   ? createOpenAI({ apiKey: modelKey })
   : undefined;
