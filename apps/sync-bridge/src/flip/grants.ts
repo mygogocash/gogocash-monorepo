@@ -55,14 +55,16 @@
 // roles hold on it (REVOKE ALL on a table also revokes its column
 // privileges), then gets exactly the generated set, so applying twice
 // changes nothing, a flip removes bridge_rw's writes on the flipped groups,
-// and a rollback to Mongo ownership restores them. REVOKE removes only
-// grants made by the applying role, or by the owner when a superuser
-// applies; apply as the tables' owner. Nothing here grants a privilege to
-// PUBLIC, an app role or a group: a table privilege granted to domain_usage
-// would reach every manifest role, the function owner included. So
-// applyFlipGrants then reads the roles' effective privileges, inherited and
-// PUBLIC ones included, and fails the transaction (grant-not-effective) if
-// any is more than the ownership allows.
+// and a rollback to Mongo ownership restores them. The two stray functions
+// get the same treatment (REVOKE ALL ON FUNCTION from the three roles, then
+// GRANT EXECUTE to bridge_rw only). REVOKE removes only grants made by the
+// applying role, or by the owner when a superuser applies; apply as the
+// tables' owner. Nothing here grants a privilege to PUBLIC, an app role or a
+// group: a table privilege granted to domain_usage would reach every
+// manifest role, the function owner included. So applyFlipGrants then reads
+// the roles' effective privileges, inherited and PUBLIC ones included, and
+// fails the transaction (grant-not-effective) if any is more than the
+// ownership allows.
 //
 // When it runs: at the install, with every group Mongo-owned, before the
 // enqueue functions and the TRUNCATE guard are handed to the function owner
@@ -339,6 +341,7 @@ export function flipGrantStatements(
     `GRANT INSERT ON sync.mirror_writes TO ${reverse}`,
     `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO ${forward}`,
     `GRANT INSERT ON sync.stray_writes TO ${forward}`,
+    `REVOKE ALL ON FUNCTION sync.stray_writes_take_unpaged(integer), sync.stray_writes_purge() FROM ${all}`,
     `GRANT EXECUTE ON FUNCTION sync.stray_writes_take_unpaged(integer), sync.stray_writes_purge() TO ${forward}`,
     ...namespaces.flatMap((namespace) =>
       namespaceStatements(namespace, pgOwned.get(namespace.spec.ns)!, forward, reverse, all),
