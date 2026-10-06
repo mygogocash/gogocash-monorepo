@@ -47,8 +47,9 @@
 //   ON CONFLICT (xid, ns, doc_id, field_group) DO NOTHING; without it every
 //   captured write fails 42501. Those four columns are value-free. bridge_rw:
 //   ownership SELECT (forward apply reads it in each group's snapshot),
-//   mirror_writes SELECT and UPDATE (echoed_at) for echo matching, and
-//   stray_writes INSERT.
+//   mirror_writes SELECT and UPDATE (echoed_at) for echo matching,
+//   stray_writes INSERT, and EXECUTE on sync.stray_writes_take_unpaged(integer)
+//   and sync.stray_writes_purge() so the forward run can page and purge.
 //
 // Set semantics: each touched table first loses every privilege the three
 // roles hold on it (REVOKE ALL on a table also revokes its column
@@ -338,6 +339,7 @@ export function flipGrantStatements(
     `GRANT INSERT ON sync.mirror_writes TO ${reverse}`,
     `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO ${forward}`,
     `GRANT INSERT ON sync.stray_writes TO ${forward}`,
+    `GRANT EXECUTE ON FUNCTION sync.stray_writes_take_unpaged(integer), sync.stray_writes_purge() TO ${forward}`,
     ...namespaces.flatMap((namespace) =>
       namespaceStatements(namespace, pgOwned.get(namespace.spec.ns)!, forward, reverse, all),
     ),

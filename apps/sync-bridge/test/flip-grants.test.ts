@@ -90,6 +90,7 @@ test("with every group Mongo-owned the generator emits exactly the reverse path'
     `GRANT INSERT ON sync.mirror_writes TO "bridge_reverse"`,
     `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO "bridge_rw"`,
     `GRANT INSERT ON sync.stray_writes TO "bridge_rw"`,
+    `GRANT EXECUTE ON FUNCTION sync.stray_writes_take_unpaged(integer), sync.stray_writes_purge() TO "bridge_rw"`,
     `REVOKE ALL ON "app"."accounts" FROM ${ROLES}`,
     `GRANT SELECT (${quoted(FORWARD_COLUMNS)}), INSERT (${quoted(FORWARD_COLUMNS)}), UPDATE (${quoted(FORWARD_COLUMNS.slice(1))}), DELETE ON "app"."accounts" TO "bridge_rw"`,
     `GRANT SELECT (${quoted(PARENT_COLUMNS)}) ON "app"."accounts" TO "bridge_reverse"`,
@@ -162,6 +163,7 @@ test("every group PG-owned leaves bridge_rw reads only, with REFERENCES on the k
     [
       `GRANT SELECT, UPDATE (echoed_at) ON sync.mirror_writes TO "bridge_rw"`,
       `GRANT INSERT ON sync.stray_writes TO "bridge_rw"`,
+      `GRANT EXECUTE ON FUNCTION sync.stray_writes_take_unpaged(integer), sync.stray_writes_purge() TO "bridge_rw"`,
       `GRANT SELECT (${quoted(FORWARD_COLUMNS)}), REFERENCES ("id") ON "app"."accounts" TO "bridge_rw"`,
       `GRANT SELECT (${quoted(CHILD_COLUMNS)}), REFERENCES ("parent_id") ON "app"."accounts__links" TO "bridge_rw"`,
     ],
