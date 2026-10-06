@@ -25,6 +25,7 @@ import { compareTs, type OplogTs } from "../../../../packages/data-model/src/arc
 import type { ChangeOp } from "../../../../packages/data-model/src/index.ts";
 import { CaptureError, decodeEvent, type DecodedEvent } from "./decode.ts";
 import { changeEventOf, foldGroup, type BridgeChange, type BridgeFoldResult } from "./fold.ts";
+
 import { SplitBuffer } from "./split.ts";
 import type { StreamBatch } from "./stream.ts";
 
@@ -75,6 +76,12 @@ export interface GrouperOptions {
    * txn-reopened check; the least recently closed is forgotten first.
    */
   readonly maxTrackedSessions?: number;
+  /**
+   * The §7.4 withheld-event hook: a matching CRUD change is captured (token,
+   * eventCount, bytes) but not folded or applied. Only `sync_canary` events
+   * ever match (src/canary/withhold.ts). Absent, every change is applied.
+   */
+  readonly withhold?: (change: BridgeChange) => boolean;
 }
 
 const DEFAULT_MAX_GROUP_EVENTS = 100_000;
@@ -124,6 +131,7 @@ export class Grouper {
   readonly #maxEvents: number;
   readonly #maxBytes: number;
   readonly #maxSessions: number;
+  readonly #withhold: ((change: BridgeChange) => boolean) | null;
   readonly #split = new SplitBuffer();
   /** lsidKey to the highest closed txnNumber, oldest closed first. */
   readonly #closedTxns = new Map<string, bigint>();
@@ -141,6 +149,7 @@ export class Grouper {
     this.#maxEvents = options.maxGroupEvents ?? DEFAULT_MAX_GROUP_EVENTS;
     this.#maxBytes = options.maxGroupBytes ?? DEFAULT_MAX_GROUP_BYTES;
     this.#maxSessions = options.maxTrackedSessions ?? DEFAULT_MAX_TRACKED_SESSIONS;
+    this.#withhold = options.withhold ?? null;
   }
 
   /** The groups this batch closed, in stream order. Throws CaptureError. */
@@ -223,7 +232,7 @@ export class Grouper {
     if (compareTs(clusterTime, group.maxClusterTime) > 0) group.maxClusterTime = clusterTime;
     group.resumeToken = event.token;
     if (change === null) group.expanded.push({ operationType, ns: event.ns });
-    else group.changes.push(change);
+    else if (this.#withhold?.(change) !== true) group.changes.push(change);
   }
 
   #close(closed: TxnGroup[]): void {

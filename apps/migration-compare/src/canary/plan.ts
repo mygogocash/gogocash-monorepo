@@ -1,8 +1,8 @@
 // K10 (#3017): the canary plan. From a night, a seed and the compared
 // database, a deterministic set of synthetic `<db>.sync_canary` documents and
 // the manifest entries the compare must report for them, once the bridge's
-// withheld-event hook (plan section 7.4, not built) holds back one event per
-// canary:
+// withheld-event hook (plan section 7.4; apps/sync-bridge/src/canary/withhold.ts)
+// holds back one event per canary:
 //
 //   mode             what is planted                    the compare reports
 //   withheld-insert  the insert is withheld             missing-in-target at ''

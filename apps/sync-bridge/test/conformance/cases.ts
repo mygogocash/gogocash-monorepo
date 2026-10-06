@@ -578,8 +578,23 @@ export const CASES: readonly ConformanceCase[] = [
     id: "ops.canary-manifest",
     group: "ops",
     plan: "canary manifest matched",
+    status: "covered",
+    scope:
+      "The withheld-event hook: one planted sync_canary event per mode is held back (insert missing-in-target, update v stays 0, delete extra-in-target), a control write still applies, and a withheld-only group still checkpoints (canary.rs0). Unit-tier plan loading is canary-withhold.test.ts.",
+    tests: [
+      rs0(
+        "canary",
+        "the withheld-event hook holds back one sync_canary event per mode; a control write still applies",
+      ),
+    ],
+  },
+  {
+    id: "ops.canary-manifest-nightly",
+    group: "ops",
+    plan: "canary manifest matched",
     status: "pending",
-    reason: "Planting canaries and matching the nightly compare's diff set to the signed manifest are #3017.",
+    reason:
+      "Planting canaries and matching the nightly compare's diff set to the signed manifest are #3017 (founder 3017-F-canary). The withheld-event hook is covered: ops.canary-manifest. The plant/revert CLI is not in this workspace (the compare image excludes mongodb).",
   },
 
   // ------------------------------------------------------------ model test

@@ -6,10 +6,11 @@
  *
  * The order keeps a failure from leaving a client open, which would keep the
  * process alive after main() reports its exit code: the transform registry is
- * built first, because it reads files only, then the clients and the lock
- * are created, and every step after that runs inside one try that closes all
- * of them before rethrowing. The lock opens its own session only when `run`
- * acquires it, and close() ends that session, which releases the lock.
+ * built first, because it reads files only, then the canary plan (the
+ * withheld-event hook), then the clients and the lock are created, and every
+ * step after that runs inside one try that closes all of them before
+ * rethrowing. The lock opens its own session only when `run` acquires it, and
+ * close() ends that session, which releases the lock.
  *
  * The pre-open check is composed with the collections it requires (plan §7:
  * every contracted, non-exclude-ephemeral collection of the configured
@@ -38,6 +39,8 @@ import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts"
 import { createApplier, HaltError, type SourceImageReader } from "./apply/applier.ts";
 import type { ForwardOwnership } from "./apply/ownership.ts";
 import type { TransformRegistry } from "./apply/transform-registry.ts";
+import { loadCanaryWithholdFromConfig } from "./canary/withhold.ts";
+import type { BridgeChange } from "./capture/fold.ts";
 import { Grouper, type TxnGroup } from "./capture/grouper.ts";
 import { createSnapshotImageReader } from "./capture/image-read.ts";
 import { contractedCollections, namespacesWithoutImages, preOpenCheck, windowCheck } from "./capture/preopen.ts";
@@ -118,6 +121,7 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
     throw new OwnershipConfigError("the stray HMAC key is missing or shorter than 32 bytes");
   }
   const registry = parts.registry();
+  const withhold = loadCanaryWithholdFromConfig(config);
   const database = config.mongo.database;
   const contracted = { database, collections: parts.contracted?.(database) ?? contractedCollections(database) };
   const { mongo, sql, lock } = parts.targets(config);
@@ -164,12 +168,14 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
       throw error;
     }
     const pageStrays = forward === null ? undefined : forward.page.bind(forward);
+    const grouperOf = (t0: OplogTs) =>
+      new Grouper({ t0, ...(withhold === null ? {} : { withhold: withhold.matches.bind(withhold) }) });
     return {
       store: createCheckpointStore(sql),
       preOpen: (start: StreamStart, options: { readonly resumeAt?: OplogTs | null } = {}) =>
         preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null, contracted }),
       stream: (start: StreamStart) => openChangeStream(db, start),
-      grouper: (t0: OplogTs) => new Grouper({ t0 }),
+      grouper: grouperOf,
       applier,
       writerLock: lock,
       probe: (start: StreamStart, t0: OplogTs) =>
@@ -180,6 +186,7 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
             images,
             stream: (from, options) => openChangeStream(db, from, options),
             ...applyOwnership,
+            ...(withhold === null ? {} : { withhold: withhold.matches.bind(withhold) }),
           },
           start,
           t0,
@@ -218,6 +225,8 @@ export interface ProbeParts {
    * it, as the run loop would.
    */
   readonly maxBatches?: number;
+  /** The same withheld-event hook the run's grouper uses. */
+  readonly withhold?: (change: BridgeChange) => boolean;
 }
 
 const PROBE_MAX_BATCHES = 30;
@@ -257,7 +266,10 @@ export async function probeHalt(parts: ProbeParts, start: StreamStart, t0: Oplog
   const controller = new AbortController();
   const maxBatches = parts.maxBatches ?? PROBE_MAX_BATCHES;
   try {
-    const grouper = new Grouper({ t0 });
+    const grouper = new Grouper({
+      t0,
+      ...(parts.withhold === undefined ? {} : { withhold: parts.withhold }),
+    });
     let group: TxnGroup | null = null;
     let batches = 0;
     for await (const batch of parts.stream(start, { signal: controller.signal })) {

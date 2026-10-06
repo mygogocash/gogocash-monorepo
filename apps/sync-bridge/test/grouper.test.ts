@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { BridgeFoldResult, ImageRebuild } from "../src/capture/fold.ts";
+import type { BridgeChange, BridgeFoldResult, ImageRebuild } from "../src/capture/fold.ts";
 import { Grouper, type TxnGroup } from "../src/capture/grouper.ts";
 import {
   assertBytes,
@@ -400,4 +400,47 @@ test("opCounts are the CRUD events before the fold, sorted by ns then op", () =>
   // An expanded-only group counts nothing.
   const ddl = only(new Grouper().push(batch([event({ op: "create", id: null })], "past")));
   assert.deepEqual(ddl.opCounts, []);
+});
+
+function withholdId(id: string): (change: BridgeChange) => boolean {
+  const key = keyBytes(id);
+  return (change) => Buffer.from(change.documentKey).equals(Buffer.from(key));
+}
+
+test("a withheld change is counted but not folded; a control in the same group still applies", () => {
+  const group = only(
+    new Grouper({ withhold: withholdId("w") }).push(
+      batch([txnEvent(1, 1, { op: "insert", id: "w" }), txnEvent(1, 1, { op: "insert", id: "c" })], "past"),
+    ),
+  );
+  assert.equal(group.eventCount, 2);
+  assert.deepEqual(
+    group.changes.map((change) => change.op),
+    ["insert"],
+  );
+  assert.equal(group.results.length, 1);
+  assertBytes(group.results[0]!.documentKey, keyBytes("c"), "control documentKey");
+  assert.deepEqual(group.opCounts, [{ ns: "d.c", op: "insert", events: 1 }]);
+});
+
+test("a group of only withheld events still closes empty, and T0 still skips it", () => {
+  const withhold = withholdId("w");
+  const empty = only(new Grouper({ withhold }).push(batch([event({ op: "insert", id: "w" })], "past")));
+  assert.equal(empty.eventCount, 1);
+  assert.deepEqual(empty.changes, []);
+  assert.deepEqual(empty.results, []);
+  assert.deepEqual(empty.opCounts, []);
+
+  const dropping = new Grouper({ t0: { t: 10, i: 1 }, withhold });
+  assert.deepEqual(dropping.push(batch([event({ op: "insert", id: "w", ct: [10, 1] })], "past")), []);
+  assert.equal(dropping.skippedGroups, 1);
+});
+
+test("the withheld-event hook never holds back an expanded event", () => {
+  const group = only(
+    new Grouper({ withhold: () => true }).push(batch([event({ op: "create", id: null })], "past")),
+  );
+  assert.deepEqual(group.expanded, [{ operationType: "create", ns: "d.c" }]);
+  assert.deepEqual(group.changes, []);
+  assert.equal(group.eventCount, 1);
 });

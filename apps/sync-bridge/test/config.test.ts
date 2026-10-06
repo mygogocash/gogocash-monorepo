@@ -76,6 +76,7 @@ test("parses run and init, keeping the connection strings off every printable su
   assert.equal(run.registerFile, null);
   assert.equal(run.registerStatus, null);
   assert.equal(run.hmacKeyFile, null);
+  assert.equal(run.canaryPlanFile, null);
   assert.deepEqual(Object.keys(run).sort(), ["archiveKey", "archiveMetaPath", "clearHalt", "command", "mongo", "pg", "registerStatus"]);
   for (const text of [JSON.stringify(run), inspect(run), inspect(run, { depth: null }), String(run.mongo.fingerprint), String(run.pg.fingerprint)]) {
     for (const sentinel of SENTINELS) assert.ok(!text.includes(sentinel), "a printed config must not carry a connection-string part");
@@ -140,6 +141,26 @@ test("a relative register or HMAC path, a status other than signed or any, and a
   const hmacOnly = refusal(() => parseConfig(["run"], { ...ENV, SYNC_BRIDGE_HMAC_KEY_FILE: `/${HMAC_SENTINEL}/hmac.key` }));
   assert.equal(hmacOnly.code, "REGISTER_FILE_MISSING");
   assert.ok(!hmacOnly.message.includes(HMAC_SENTINEL));
+});
+
+const CANARY_SENTINEL = "sentinel-canary-dir";
+
+test("a canary plan file is an optional absolute path, never echoed", () => {
+  const canaryPlanFile = `/${CANARY_SENTINEL}/plan.json`;
+  const config = parseConfig(["run"], { ...ENV, SYNC_BRIDGE_CANARY_PLAN_FILE: canaryPlanFile });
+  assert.equal(config.canaryPlanFile, canaryPlanFile);
+  assert.deepEqual(Object.keys(config).sort(), ["archiveKey", "archiveMetaPath", "clearHalt", "command", "mongo", "pg", "registerStatus"]);
+  for (const text of [JSON.stringify(config), inspect(config), inspect(config, { depth: null }), String(config)]) {
+    assert.ok(!text.includes(CANARY_SENTINEL), "the canary plan path is never printed");
+  }
+});
+
+test("a relative canary plan path is refused, never echoed", () => {
+  for (const path of [`${CANARY_SENTINEL}/plan.json`, `./${CANARY_SENTINEL}/plan.json`, `~/${CANARY_SENTINEL}/plan.json`]) {
+    const error = refusal(() => parseConfig(["run"], { ...ENV, SYNC_BRIDGE_CANARY_PLAN_FILE: path }));
+    assert.equal(error.code, "CANARY_PLAN_FILE_INVALID", path);
+    assert.ok(!error.message.includes(CANARY_SENTINEL), "the canary plan path is never echoed");
+  }
 });
 
 const KEY = "mongo/gogocash-prod-2026-10-03T030000Z.archive.gz";

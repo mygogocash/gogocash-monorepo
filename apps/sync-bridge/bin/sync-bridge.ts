@@ -23,6 +23,11 @@
  * any client exists. Unset, applyDisposition is not run. There is no default
  * file.
  *
+ * The optional canary plan (#3017 §7.4 withheld-event hook) is the same
+ * path shape: SYNC_BRIDGE_CANARY_PLAN_FILE. connect.ts loads it before any
+ * client exists. Unset, every event applies. The hook exists only for
+ * `<database>.sync_canary`. The path is never printed.
+ *
  * The reverse mirror's commands (`reverse-init`, `reverse-run`,
  * `reverse-clear-halt`; #3016) are dispatched here too, before main(), to
  * src/reverse/service.ts, with their own clients (bridge_reverse on Mongo,
