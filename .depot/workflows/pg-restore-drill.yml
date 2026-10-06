@@ -13,19 +13,15 @@ name: PG Restore Drill
 # Do not create that service or wire credentials until #2785 is closed and keys
 # are rotated.
 #
-# S7 draft (this PR). Weekly schedule is in the file so enablement is one
-# merge, but this must stay a draft until #2785 is closed, keys are rotated,
-# and the founder has wired credentials. Do not merge or give Depot/Railway
-# credentials before that. A scheduled run without credentials fails closed
-# at the guard. Refs #3023, Refs #2785. Never Closes/Fixes.
-#
-# Cron is Monday 06:00 UTC, one hour after mongo-restore-drill (05:00 UTC)
-# and well inside the 36 h freshness window after the planned nightly
-# producer at 18:00 UTC (scripts/pg-backup/railway.json).
+# Dispatch-only until the first restore-drill PASS is ledgered (S7). After
+# that PASS, the enabling PR adds:
+#   schedule:
+#     - cron: "0 6 * * 1"  # Monday 06:00 UTC, after mongo-restore-drill at 05:00
+# and flips the no-schedule assertion in scripts/ci-workflows.test.mjs.
+# Do not create the Railway producer service or wire credentials until #2785
+# is closed and keys are rotated. Refs #3023, Refs #2785. Never Closes/Fixes.
 
 on:
-  schedule:
-    - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC; inert until merged + secrets
   workflow_dispatch:
     inputs:
       archive_key:

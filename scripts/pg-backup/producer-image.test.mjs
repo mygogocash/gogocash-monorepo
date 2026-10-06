@@ -78,12 +78,22 @@ test("the producer Dockerfile exists, is one stage and is pinned by digest to th
   const source = read(DOCKERFILE);
   const froms = ofOp(dockerfile(), "FROM");
   assert.equal(froms.length, 1, "one stage: the image is the base plus aws-cli, curl and the script");
-  const image = froms[0].args;
-  assert.match(image, DIGEST_REF, `FROM ${image} must be tag@sha256 with nothing else`);
+  const ops = dockerfile();
+  const firstArg = ops.find((item) => item.op === "ARG");
+  const firstFrom = ops.findIndex((item) => item.op === "FROM");
+  assert.ok(firstArg, "PG18_IMAGE ARG must exist");
+  assert.equal(firstArg.args.split("=")[0], "PG18_IMAGE", "PG18_IMAGE is the first ARG so FROM can use it");
+  assert.ok(
+    ops.findIndex((item) => item.op === "ARG") < firstFrom,
+    "ARG PG18_IMAGE must be declared before FROM",
+  );
+  const image = argDefaults().PG18_IMAGE;
+  assert.equal(froms[0].args, "${PG18_IMAGE}", "FROM uses the PG18_IMAGE ARG, not a duplicated digest");
+  assert.match(image, DIGEST_REF, `ARG PG18_IMAGE=${image} must be tag@sha256 with nothing else`);
   // One pin governs pg_dump here and pg_restore in the round trip and the
   // drill, so a dump is always restored by the same major and minor.
-  assert.equal(image, workflowPgImage(ROUNDTRIP), "FROM equals PG_IMAGE in pg-backup-roundtrip.yml");
-  assert.equal(image, workflowPgImage(DRILL), "FROM equals PG_IMAGE in pg-restore-drill.yml");
+  assert.equal(image, workflowPgImage(ROUNDTRIP), "ARG default equals PG_IMAGE in pg-backup-roundtrip.yml");
+  assert.equal(image, workflowPgImage(DRILL), "ARG default equals PG_IMAGE in pg-restore-drill.yml");
   assert.match(image, /^postgres:18\.\d+@/, "the base is the Debian postgres:18 image");
   // A `# syntax=` directive pulls a BuildKit frontend image by tag.
   assert.doesNotMatch(source, /^#\s*syntax\s*=/im, "no unpinned dockerfile frontend");
@@ -239,7 +249,7 @@ test("no ARG or ENV name reads as a secret to the DevSecOps Trivy misconfig scan
     .split("\n")
     .map((line) => /^\s*(?:ARG|ENV)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(line)?.[1])
     .filter(Boolean);
-  assert.deepEqual(names.sort(), ["AWSCLI_SHA256_AMD64", "AWSCLI_SHA256_ARM64", "AWSCLI_VERSION", "PATH"]);
+  assert.deepEqual(names.sort(), ["AWSCLI_SHA256_AMD64", "AWSCLI_SHA256_ARM64", "AWSCLI_VERSION", "PATH", "PG18_IMAGE"]);
   for (const name of names) assert.doesNotMatch(name, SECRET_LIKE, `${name} would be flagged by DS-0031`);
 });
 

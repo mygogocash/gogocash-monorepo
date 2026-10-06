@@ -16,7 +16,7 @@ plain, vendor-neutral `pg_dump -Fc`, so it does not depend on PlanetScale.
 | Restore + verify          | `pg-restore-verify.sh`                                                                | `pg-restore-drill.yml` and the round trip        |
 | Synthetic round trip      | `synthetic-roundtrip.sh`, `fixtures/synthetic-seed.sql`                               | `pg-backup-roundtrip.yml`, or a laptop with Docker |
 | Fake-tool tests           | `pg-r2-backup.test.mjs`, `pg-restore-verify.test.mjs`, `roundtrip-harness.test.mjs`, `producer-image.test.mjs` | `npm run test:pg-backup`, CI delivery, pre-push  |
-| Restore drill             | [`.depot/workflows/pg-restore-drill.yml`](../../.depot/workflows/pg-restore-drill.yml) | Depot weekly `0 6 * * 1` + dispatch from `main`; secrets not wired |
+| Restore drill             | [`.depot/workflows/pg-restore-drill.yml`](../../.depot/workflows/pg-restore-drill.yml) | Depot, manual dispatch from `main` only; no schedule until first PASS |
 | Round-trip workflow       | [`.depot/workflows/pg-backup-roundtrip.yml`](../../.depot/workflows/pg-backup-roundtrip.yml) | Depot, PRs touching `scripts/pg-backup/**` |
 
 ## Where things run (zero-loss plan §2.3)
@@ -86,9 +86,10 @@ The draft production host is Railway (`railway.json`). Image-by-digest versus
 a repository build remains the founder's S6 confirm (see "Open decisions").
 The image adds no registry tag or bake target.
 
-- **Base.** `FROM` is `PG18_IMAGE`, the `postgres:18.6` digest that the round
-  trip and the restore drill run. The `pg_dump` that writes a backup and the
-  `pg_restore` that proves it share one pin.
+- **Base.** `FROM ${PG18_IMAGE}` — `PG18_IMAGE` is an `ARG` whose default is
+  the `postgres:18.6` digest that the round trip and the restore drill run.
+  The `pg_dump` that writes a backup and the `pg_restore` that proves it share
+  one pin.
 - **Contents.** `pg_dump` and `psql` 17 from the base, aws-cli 2.22.35, `curl`
   for the dead-man, `timeout(1)` and the Debian CA bundle
   (`/etc/ssl/certs/ca-certificates.crt`). The build fails if any is missing.
@@ -308,16 +309,17 @@ run-scoped local tag. The image pin is `PG18_IMAGE` in
 `scripts/ci-workflows.test.mjs`; both workflows and the producer `Dockerfile`
 must use exactly that value. To move it, resolve the new `postgres:18.x` OCI
 index digest from the registry and change the constant, both workflows and the
-`Dockerfile` `FROM` in one PR.
+`Dockerfile` `ARG PG18_IMAGE` default in one PR.
 
 ## Restore drill
 
-`pg-restore-drill.yml` is dispatchable from `main` and, in this S7 draft,
-also has a weekly `schedule:` of `0 6 * * 1` (Monday 06:00 UTC). **Do not
-merge this schedule, and do not create Depot secrets, until
+`pg-restore-drill.yml` runs on manual dispatch from `main` only and has **no
+schedule** until the first restore-drill PASS is ledgered. After that PASS,
+the enabling PR adds `schedule: "0 6 * * 1"` (Monday 06:00 UTC, after
+mongo-restore-drill at 05:00) and flips the no-schedule assertion. **Do not
+create Depot secrets until
 [#2785](https://github.com/mygogocash/gogocash-monorepo/issues/2785) is closed
-and keys are rotated.** A scheduled run without secrets fails closed at the
-guard.
+and keys are rotated.**
 
 - **`archive_key` given** (path `exact`): that dump, at any age. Use this for the
   first proof. The dead-man is not pinged.
@@ -386,10 +388,10 @@ Each step needs the founder. None of them can be done by an agent.
 10. Dispatch `pg-restore-drill.yml` from `main` with that run's exact
     `archive_key`, and require PASS with a non-empty manifest. A PASS on an
     empty database does not count as I8 evidence.
-11. After #2785 is closed and keys are rotated, approve the draft PR that
-    already contains the weekly `schedule:` (`0 6 * * 1`). Ledger the Depot
-    run id and the retention settings. Never merge that PR, and never give it
-    secrets, while #2785 is open.
+11. After the first exact-key PASS is ledgered (and #2785 is closed and keys
+    are rotated), approve the PR that adds the weekly `schedule:` (`0 6 * * 1`)
+    and flips the no-schedule assertion. Ledger the Depot run id and the
+    retention settings.
 
 ## Open decisions
 

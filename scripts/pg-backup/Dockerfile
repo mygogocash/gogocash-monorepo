@@ -15,9 +15,10 @@
 # bucket, label or config file.
 #
 # Supply chain (scripts/pg-backup/producer-image.test.mjs pins all of it):
-# - FROM is PG18_IMAGE (scripts/ci-workflows.test.mjs), the postgres:18.6 OCI
-#   index digest that the round trip and the restore drill run. One pin governs
-#   the pg_dump that writes a backup and the pg_restore that proves it.
+# - FROM is ${PG18_IMAGE}. The ARG default is the postgres:18.6 OCI index
+#   digest in scripts/ci-workflows.test.mjs that the round trip and the restore
+#   drill run. One pin governs the pg_dump that writes a backup and the
+#   pg_restore that proves it. ARG must sit before FROM.
 # - aws-cli is pinned to 2.22.35. v2.23.0 turned on default CRC checksums for
 #   every S3 upload, which Cloudflare R2 rejects with 501 Not Implemented, and
 #   the producer's high-level `aws s3 cp` cannot opt out (aws/aws-cli#9214; the
@@ -37,7 +38,8 @@
 # which a child image cannot remove. Both are metadata only: the ENTRYPOINT
 # below replaces docker-entrypoint.sh, so no Postgres server ever starts here.
 
-FROM postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6
+ARG PG18_IMAGE=postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6
+FROM ${PG18_IMAGE}
 
 ARG AWSCLI_VERSION=2.22.35
 ARG AWSCLI_SHA256_AMD64=8119ccf67de875f39d386abea986738fa710be57e20d4df66fa99c7f7fd09997
