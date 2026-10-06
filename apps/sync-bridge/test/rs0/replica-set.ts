@@ -16,12 +16,15 @@
  * caller asks otherwise. Documents are synthetic; nothing here prints a value.
  *
  * openAuthRs0() opens one with access control on, for the bridge_cdc privilege
- * test (#3020, #3015): the binary above started with --auth and a random
- * keyFile, or SYNC_BRIDGE_TEST_AUTH_MONGO_URI, a loopback mongod started with
- * --replSet rs0, --auth and a keyFile that holds no user yet. Over the
- * localhost exception it initiates rs0 when needed and creates a break-glass
- * root user with a random password; every later client authenticates with
- * SCRAM. Passwords and the keyFile stay in this process and its temporary
+ * test (#3020, #3015) and the reverse fence / Unauthorized (13) proofs
+ * (#3018): the binary above started with --auth and a random keyFile, or
+ * SYNC_BRIDGE_TEST_AUTH_MONGO_URI, a loopback mongod started with --replSet
+ * rs0, --auth and a keyFile that holds no user yet. Over the localhost
+ * exception it initiates rs0 when needed and creates a break-glass root user
+ * with a random password; every later client authenticates with SCRAM.
+ * AUTH_URI mode shares one process-wide checkout (the localhost exception
+ * closes after the first user); MONGOD mode still spawns a fresh mongod per
+ * call. Passwords and the keyFile stay in this process and its temporary
  * directory; nothing prints them, and mongod's own output is never read.
  */
 
@@ -276,68 +279,49 @@ async function assertAccessControl(boot: MongoClient): Promise<void> {
 }
 
 /**
- * Opens the auth-enabled replica set the environment names: the
- * SYNC_BRIDGE_TEST_MONGOD binary started with --auth, else
- * SYNC_BRIDGE_TEST_AUTH_MONGO_URI. Throws when it names neither.
+ * Break-glass bootstrap over the localhost exception: initiate rs0 when
+ * needed, create the root user, return an authenticated admin client.
+ * `connect` / `connectAs` own client lifetime for the caller.
  */
-export async function openAuthRs0(): Promise<AuthRs0> {
-  if (!MONGOD && !AUTH_URI) throw new Error("neither SYNC_BRIDGE_TEST_MONGOD nor SYNC_BRIDGE_TEST_AUTH_MONGO_URI is set");
-  let owned: Process | null = null;
-  let uri: string;
-  let host: string;
-  if (MONGOD) {
-    const started = await startMongod(MONGOD, { auth: true });
-    owned = started.process;
-    uri = started.uri;
-    host = started.host;
-  } else {
-    uri = AUTH_URI!;
-    host = assertLoopback(uri);
-    // assert.ok, not assert.equal: a failed equal reports the actual value.
-    assert.ok(new MongoClient(uri).options.credentials === undefined, "SYNC_BRIDGE_TEST_AUTH_MONGO_URI must carry no credentials");
+async function bootstrapBreakglass(
+  connect: (options: MongoClientOptions) => Promise<MongoClient>,
+  connectAs: (username: string, password: string, options?: MongoClientOptions) => Promise<MongoClient>,
+  host: string,
+): Promise<MongoClient> {
+  // The localhost exception: until the first user exists, a loopback
+  // client needs no credentials; it initiates the set and creates that user.
+  const boot = await connect({});
+  await assertAccessControl(boot);
+  const hello = await boot.db("admin").command({ hello: 1 });
+  if (typeof hello.setName !== "string") {
+    await boot.db("admin").command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host }] } });
   }
-
-  const clients: MongoClient[] = [];
-  const connect = async (options: MongoClientOptions): Promise<MongoClient> => {
-    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 30_000, ...options });
-    clients.push(client);
-    await client.connect();
-    return client;
-  };
-  const connectAs = (username: string, password: string, options: MongoClientOptions = {}) =>
-    connect({ ...options, auth: { username, password }, authSource: "admin" });
-  const closeClients = async () => {
-    await Promise.allSettled(clients.map((client) => client.close()));
-  };
-
-  let admin: MongoClient;
+  await awaitWritablePrimary(boot);
+  const password = randomPassword();
   try {
-    // The localhost exception: until the first user exists, a loopback
-    // client needs no credentials; it initiates the set and creates that user.
-    const boot = await connect({});
-    await assertAccessControl(boot);
-    const hello = await boot.db("admin").command({ hello: 1 });
-    if (typeof hello.setName !== "string") {
-      await boot.db("admin").command({ replSetInitiate: { _id: "rs0", members: [{ _id: 0, host }] } });
-    }
-    await awaitWritablePrimary(boot);
-    const password = randomPassword();
-    try {
-      await boot.db("admin").command({ createUser: BREAKGLASS, pwd: password, roles: [{ role: "root", db: "admin" }] });
-    } catch (error) {
-      if (error instanceof MongoServerError && error.code === UNAUTHORIZED) {
-        throw new Error("the auth-enabled mongod already holds a user, so the localhost exception is closed; start a fresh one");
-      }
-      throw error;
-    }
-    await boot.close();
-    admin = await connectAs(BREAKGLASS, password);
+    await boot.db("admin").command({ createUser: BREAKGLASS, pwd: password, roles: [{ role: "root", db: "admin" }] });
   } catch (error) {
-    await closeClients();
-    if (owned) await stopMongod(owned);
+    if (error instanceof MongoServerError && error.code === UNAUTHORIZED) {
+      throw new Error("the auth-enabled mongod already holds a user, so the localhost exception is closed; start a fresh one");
+    }
     throw error;
   }
+  await boot.close();
+  return connectAs(BREAKGLASS, password);
+}
 
+/**
+ * One lease on an auth-enabled rs0. close() drops databases this lease
+ * created and closes role clients it opened. When `teardown` is set (MONGOD
+ * mode), close() also stops that mongod; AUTH_URI leases leave the shared
+ * admin open for the rest of the process.
+ */
+function authRs0Lease(
+  admin: MongoClient,
+  connectAs: (username: string, password: string, options?: MongoClientOptions) => Promise<MongoClient>,
+  teardown: (() => Promise<void>) | null,
+): AuthRs0 {
+  const roleClients: MongoClient[] = [];
   const created = new Set<string>();
   let seq = 0;
   return {
@@ -352,17 +336,89 @@ export async function openAuthRs0(): Promise<AuthRs0> {
       const username = `sb_${role}_${randomBytes(3).toString("hex")}`;
       const password = randomPassword();
       await admin.db("admin").command({ createUser: username, pwd: password, roles: [{ role, db: "admin" }] });
-      return connectAs(username, password, options);
+      const client = await connectAs(username, password, options);
+      roleClients.push(client);
+      return client;
     },
     async close() {
       try {
         for (const name of created) await admin.db(name).dropDatabase();
       } finally {
-        await closeClients();
-        if (owned) await stopMongod(owned);
+        await Promise.allSettled(roleClients.map((client) => client.close()));
+        if (teardown) await teardown();
       }
     },
   };
+}
+
+interface SharedUriAuth {
+  readonly admin: MongoClient;
+  connectAs(username: string, password: string, options?: MongoClientOptions): Promise<MongoClient>;
+}
+
+/** Process-wide AUTH_URI checkout; the localhost exception allows only one. */
+let sharedUriAuth: Promise<SharedUriAuth> | null = null;
+
+async function openSharedUriAuth(): Promise<SharedUriAuth> {
+  const uri = AUTH_URI!;
+  const host = assertLoopback(uri);
+  // assert.ok, not assert.equal: a failed equal reports the actual value.
+  assert.ok(new MongoClient(uri).options.credentials === undefined, "SYNC_BRIDGE_TEST_AUTH_MONGO_URI must carry no credentials");
+
+  const clients: MongoClient[] = [];
+  const connect = async (options: MongoClientOptions): Promise<MongoClient> => {
+    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 30_000, ...options });
+    clients.push(client);
+    await client.connect();
+    return client;
+  };
+  const connectAs = (username: string, password: string, options: MongoClientOptions = {}) =>
+    connect({ ...options, auth: { username, password }, authSource: "admin" });
+
+  try {
+    const admin = await bootstrapBreakglass(connect, connectAs, host);
+    return { admin, connectAs };
+  } catch (error) {
+    await Promise.allSettled(clients.map((client) => client.close()));
+    throw error;
+  }
+}
+
+/**
+ * Opens the auth-enabled replica set the environment names: the
+ * SYNC_BRIDGE_TEST_MONGOD binary started with --auth, else
+ * SYNC_BRIDGE_TEST_AUTH_MONGO_URI. Throws when it names neither.
+ * AUTH_URI shares one process-wide break-glass; MONGOD is fresh per call.
+ */
+export async function openAuthRs0(): Promise<AuthRs0> {
+  if (!MONGOD && !AUTH_URI) throw new Error("neither SYNC_BRIDGE_TEST_MONGOD nor SYNC_BRIDGE_TEST_AUTH_MONGO_URI is set");
+
+  if (MONGOD) {
+    const started = await startMongod(MONGOD, { auth: true });
+    const clients: MongoClient[] = [];
+    const connect = async (options: MongoClientOptions): Promise<MongoClient> => {
+      const client = new MongoClient(started.uri, { serverSelectionTimeoutMS: 30_000, ...options });
+      clients.push(client);
+      await client.connect();
+      return client;
+    };
+    const connectAs = (username: string, password: string, options: MongoClientOptions = {}) =>
+      connect({ ...options, auth: { username, password }, authSource: "admin" });
+    try {
+      const admin = await bootstrapBreakglass(connect, connectAs, started.host);
+      return authRs0Lease(admin, connectAs, async () => {
+        await Promise.allSettled(clients.map((client) => client.close()));
+        await stopMongod(started.process);
+      });
+    } catch (error) {
+      await Promise.allSettled(clients.map((client) => client.close()));
+      await stopMongod(started.process);
+      throw error;
+    }
+  }
+
+  const shared = await (sharedUriAuth ??= openSharedUriAuth());
+  return authRs0Lease(shared.admin, shared.connectAs, null);
 }
 
 /** The operationTime of a write: a stream opened at it sees that write (inclusive). */
