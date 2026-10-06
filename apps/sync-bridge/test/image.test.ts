@@ -391,9 +391,10 @@ test("every file the two entries import or read sits under a runtime COPY, and o
   for (const path of ["packages/db/contracts/code/", "packages/db/ddl/domains.json", "packages/db/contracts/contract.schema.json"]) {
     assert.ok(files.has(path), `${path} must be reached through the walk`);
   }
-  // The operator commands bin/sync-bridge.ts dispatches (#3020): `status` and
-  // the archive-meta input of `init --archive-meta -`, shipped by the src COPY.
-  for (const path of ["status/status.ts", "status/ports.ts", "status/archive-meta-input.ts"].map((file) => `apps/sync-bridge/src/${file}`)) {
+  // The operator commands bin/sync-bridge.ts dispatches (#3020): `status`,
+  // `wait-barrier`, and the archive-meta input of `init --archive-meta -`,
+  // shipped by the src COPY.
+  for (const path of ["status/status.ts", "status/ports.ts", "status/archive-meta-input.ts", "flip/wait-command.ts"].map((file) => `apps/sync-bridge/src/${file}`)) {
     assert.ok(files.has(path), `${path} must be reached through the walk from bin/sync-bridge.ts`);
   }
   assert.deepEqual([...bare].filter((name) => !ALLOWED_BARE.has(name)), [], "bare imports are the closure's packages only");

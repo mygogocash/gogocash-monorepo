@@ -40,7 +40,7 @@ records a result. Documentation is not a measurement.
 | Piece                                                                                                                      | Where this runbook uses it                         | Status                                                                                                                                                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The Mongo fence and unfence steps in `ops-run` (G6 `revokePrivilegesFromRole` and the re-grant, each checked by a canary)  | T+10, the abort path, rollback step 6, Route A T+0 | Not built (#3042 S6). The production G6 identities come first (#3015)                                                                                                                                                                  |
-| The lag-0 barrier wait                                                                                                     | T-60, T+15, the switch                             | `waitForBarrier` in `apps/sync-bridge/src/flip/barrier.ts` is merged (#3247), but nothing runs it: command lands in #3016 V6/W1                                                                                                        |
+| The lag-0 barrier wait                                                                                                     | T-60, T+15, the switch                             | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247)                                                                                                                |
 | The flip planner (the §8.1 order, digest-gated)                                                                            | T+45, the Route A switch                           | Not built: command lands in #3016 V6/W1 (V6b). Where flips run, and their privileged Postgres credential, is a founder decision (#3016 FD-EXEC)                                                                                        |
 | The reverse-mirror consumer, `reverse-run`                                                                                 | T+50, the rollback                                 | Not built: command lands in #3016 V6/W1 (W1)                                                                                                                                                                                           |
 | The rollback planner (the §8 rollback steps 1–9)                                                                           | Section 12                                         | Not built: command lands in #3016 V6/W1 (V6c)                                                                                                                                                                                          |
@@ -179,10 +179,12 @@ that applied a barrier, and the restore has to finish inside the window.
    `ops-run sync-barrier --apply`, Founder via `ops-run`, Gate 2
    ([the sync barrier](../../apps/ops-run/README.md#the-sync-barrier)). It
    prints `barrier_id` and `operation_time`. Ledger `sync-barrier`.
-2. **Wait for lag 0**: the barrier is applied and the checkpoint is at or past
-   its clusterTime
-   ([the lag-0 barrier wait](../../apps/sync-bridge/README.md#the-lag-0-barrier-wait);
-   command lands in #3016 V6/W1). Record the `sync.checkpoint_history` seq of
+2. **Wait for lag 0**: `sync-bridge wait-barrier --id <barrier_id>
+   --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database
+   <name>` (from `SYNC_BRIDGE_PG_URL` only; the id is never printed). The
+   barrier is applied and the checkpoint is at or past its clusterTime
+   ([the lag-0 barrier wait](../../apps/sync-bridge/README.md#the-lag-0-barrier-wait)).
+   Record the `sync.checkpoint_history` seq of
    the group that applied it as the expected seq.
 3. **Wait until the restore point is at least 5 minutes old.** A
    point-in-time restore cannot target the last 5 minutes (A1). The restore
@@ -356,8 +358,8 @@ confirmations, with `dashboard` for the hold and the edge rule.
   step 1). Canary writes then fail with code 13 for every principal except
   `ops_barrier` and `bridge_reverse`, checked with
   `scripts/migration/g6-negative-probe.mjs` ([G6](./g6-identities.md)).
-- **T+15, the barrier** (`sync-barrier`), then the lag-0 wait (command lands
-  in #3016 V6/W1). Once the barrier is applied, every write committed before
+- **T+15, the barrier** (`sync-barrier`), then the lag-0 wait
+  (`sync-bridge wait-barrier`). Once the barrier is applied, every write committed before
   the fence is in Postgres. A halted bridge fails the wait
   (`barrier-halted`) and the switch must not go on over it: unless the halt
   is cleared and the barrier applied before T+45, abort.

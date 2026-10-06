@@ -7,7 +7,9 @@
  *
  * `status` is dispatched here, before main() and before the ops are built:
  * it reads only, so it never pages or pings the dead-man, and src/status/
- * owns its flow and exits. For `init --archive-meta -` main() reads the
+ * owns its flow and exits. `wait-barrier` is the same shape: one Postgres
+ * client, no ops, and src/flip/wait-command.ts owns its flow and exits. For
+ * `init --archive-meta -` main() reads the
  * archive-meta line from stdin through src/status/archive-meta-input.ts, and
  * a successful init prints the sha256 of the bytes it read.
  *
@@ -44,8 +46,9 @@ import { MongoClient } from "mongodb";
 
 import { registryOptionsFromConfig } from "../src/apply/disposition-input.ts";
 import { createTransformRegistry } from "../src/apply/transform-registry.ts";
-import { isReverseCommand, type BridgeConfig, type ReverseConfig, type StatusConfig } from "../src/config.ts";
+import { isReverseCommand, isWaitBarrierCommand, type BridgeConfig, type ReverseConfig, type StatusConfig, type WaitBarrierConfig } from "../src/config.ts";
 import { connectPorts } from "../src/connect.ts";
+import { runWaitBarrier } from "../src/flip/wait-command.ts";
 import { EXIT, main } from "../src/main.ts";
 import { OpsConfigError } from "../src/ops/credential-url.ts";
 import { opsFromEnv, type Ops } from "../src/ops/from-env.ts";
@@ -76,6 +79,12 @@ const connectStatus = async (config: StatusConfig) =>
     mongo: new MongoClient(mongo.uri, { appName: "sync-bridge-status", serverSelectionTimeoutMS: 10_000 }),
     sql: createPgSqlClient({ connectionString: pg.url, applicationName: "sync-bridge-status", max: 1 }),
   }));
+
+/** wait-barrier's client: one pooled connection, for one SELECT at a time. No Mongo. */
+const connectWaitBarrier = async (config: WaitBarrierConfig) => {
+  const sql = createPgSqlClient({ connectionString: config.pg.url, applicationName: "sync-bridge-wait-barrier", max: 1 });
+  return { sql, close: () => sql.end() };
+};
 
 /**
  * The reverse mirror's clients: Mongo as bridge_reverse, connected at
@@ -145,6 +154,15 @@ if (argv[0] === "status") {
       now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       connect: connectStatus,
+    }),
+  );
+} else if (isWaitBarrierCommand(argv[0])) {
+  void finish(
+    runWaitBarrier(argv, {
+      env: process.env,
+      stdout: process.stdout,
+      stderr: process.stderr,
+      connect: connectWaitBarrier,
     }),
   );
 } else if (isReverseCommand(argv[0])) {
