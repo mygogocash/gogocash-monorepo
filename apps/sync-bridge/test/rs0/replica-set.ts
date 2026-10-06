@@ -22,9 +22,10 @@
  * rs0, --auth and a keyFile that holds no user yet. Over the localhost
  * exception it initiates rs0 when needed and creates a break-glass root user
  * with a random password; every later client authenticates with SCRAM.
- * AUTH_URI mode caches the break-glass password after the one-shot localhost
- * exception (later openAuthRs0 calls reconnect as that user); each lease
- * still closes its own clients so node:test can exit. MONGOD mode still
+ * AUTH_URI mode writes the break-glass password to a 0600 temp file after the
+ * one-shot localhost exception: node:test isolates each file in its own
+ * process, so an in-memory cache cannot reconnect later files. Each lease
+ * still closes its own clients so the file can exit. MONGOD mode still
  * spawns a fresh mongod per call. Passwords and the keyFile stay in this
  * process and its temporary directory; nothing prints them, and mongod's
  * own output is never read.
@@ -32,8 +33,8 @@
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -357,6 +358,30 @@ function authRs0Lease(
 /** AUTH_URI break-glass password; the localhost exception allows only one createUser. */
 let cachedUriPassword: string | null = null;
 
+/** 0600 file so later node:test worker processes can reconnect after the first user exists. */
+function authUriPasswordPath(uri: string): string {
+  const key = createHash("sha256").update(uri).digest("hex").slice(0, 16);
+  return join(tmpdir(), `sync-bridge-auth-rs0-${key}`);
+}
+
+function loadUriPassword(uri: string): string | null {
+  if (cachedUriPassword !== null) return cachedUriPassword;
+  try {
+    const password = readFileSync(authUriPasswordPath(uri), "utf8");
+    if (password.length === 0) return null;
+    cachedUriPassword = password;
+    return password;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function storeUriPassword(uri: string, password: string): void {
+  cachedUriPassword = password;
+  writeFileSync(authUriPasswordPath(uri), password, { mode: 0o600 });
+}
+
 function authClients(uri: string): {
   connect(options: MongoClientOptions): Promise<MongoClient>;
   connectAs(username: string, password: string, options?: MongoClientOptions): Promise<MongoClient>;
@@ -409,13 +434,22 @@ export async function openAuthRs0(): Promise<AuthRs0> {
   assert.ok(new MongoClient(uri).options.credentials === undefined, "SYNC_BRIDGE_TEST_AUTH_MONGO_URI must carry no credentials");
   const pool = authClients(uri);
   try {
+    const stored = loadUriPassword(uri);
     let admin: MongoClient;
-    if (cachedUriPassword !== null) {
-      admin = await pool.connectAs(BREAKGLASS, cachedUriPassword);
+    if (stored !== null) {
+      admin = await pool.connectAs(BREAKGLASS, stored);
     } else {
-      const bootstrapped = await bootstrapBreakglass(pool.connect, pool.connectAs, host);
-      cachedUriPassword = bootstrapped.password;
-      admin = bootstrapped.admin;
+      try {
+        const bootstrapped = await bootstrapBreakglass(pool.connect, pool.connectAs, host);
+        storeUriPassword(uri, bootstrapped.password);
+        admin = bootstrapped.admin;
+      } catch (error) {
+        const closed =
+          error instanceof Error && error.message.includes("localhost exception is closed");
+        const raced = closed ? loadUriPassword(uri) : null;
+        if (raced === null) throw error;
+        admin = await pool.connectAs(BREAKGLASS, raced);
+      }
     }
     return authRs0Lease(admin, pool.connectAs, pool.closeAll);
   } catch (error) {
