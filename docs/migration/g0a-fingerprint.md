@@ -49,10 +49,11 @@ line for `gogocash.usermycashbacks` and nothing else:
   only on a founder dispatch under D-0. For a continuous frozen check until the
   flip, dispatch it weekly for the newest archive.
 
-The archive's prelude server version and oplog bounds (`archive-meta`
-evidence) are not part of this step. They need the archive reader inside the
-drill and follow in a separate PR after #3046 (the archive reader, merged),
-under D-0.
+Every restore-drill run (schedule and dispatch) also writes the archive
+reader's value-free `<key>.meta.json` evidence after download: prelude
+`server_version` and oplog `first_ts` / `last_ts` only. The full CLI line never
+reaches the log; the artifact is `archive-meta-<run id>` (90-day retention).
+That evidence is independent of `g0a_fingerprint`.
 
 ## Before the first dispatch (founder)
 
