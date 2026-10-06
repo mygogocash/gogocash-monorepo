@@ -14,10 +14,12 @@ Founder dashboard values from 2026-10-06 are filled below. Unit prices for the
 four new Railway services remain **UNVERIFIED** until measured. The unsigned
 draft for founder review is
 [g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). The Railway hard
-limit is now **$80** (founder raised it 2026-10-06 11:19 ICT). Do not copy the
-draft into `ledger/entries/` until 75%/90% alerts are confirmed, then sign it.
-The checker would refuse an unsigned entry, and the fingerprint is still
-`PENDING-FOUNDER`. No new Railway service is created.
+limit is now **$80** (founder raised it 2026-10-06 11:19 ICT). Usage alerts at
+75% and 90% of that limit (about $60 and $72) are **confirmed** by the founder
+at 2026-10-06 11:31 ICT. The fingerprint is still `PENDING-FOUNDER`: a
+delegated text signature cannot pass `check-migration-ledger`, so this draft
+must not be copied into `ledger/entries/` until the founder registers the
+signing key. No new Railway service is created.
 
 ## Why it matters
 
@@ -52,7 +54,7 @@ are UNVERIFIED.
 | Input                                     | Value |
 | ----------------------------------------- | ----- |
 | Hard limit set? Its value (whole USD)     | Yes. Compute Usage Limit **$80.00** (hard limit, raised from $40 at 2026-10-06 11:19 ICT). Agent Usage Limit **$0.00 / $0.00**. |
-| Custom email alert amount (whole USD)     | **Pending founder confirmation.** 75% and 90% of the limit are required; the Usage page did not show them. |
+| Custom email alert amount (whole USD)     | **Confirmed 2026-10-06 11:31 ICT.** 75% and 90% of the $80 limit (about $60 and $72). |
 | This month's estimated spend              | Current usage **$6.68**. Estimated bill **$15.60**. Pro plan, billing cycle 2026-09-28 to 2026-10-28. Usage page also lists Pro Plan Fee **$20.00** and Included Usage **$20.00**. |
 | Actual invoice, each of the last 3 months | **Not provided.** |
 | Date read                                 | **2026-10-06 11:19 ICT** (founder Usage page after the raise) |
@@ -132,8 +134,8 @@ projected_monthly_usd = ceil(current_run_rate_usd + Σ monthly_s)
                       = 40   # rough estimate, not measured
 spend_limit_usd       ≥ 2 × projected_monthly_usd
                       = 80   # DONE: live Compute Usage Limit $80.00
-alert at 75%          = 0.75 × 80 = 60 USD  # pending founder confirmation
-alert at 90%          = 0.90 × 80 = 72 USD  # pending founder confirmation
+alert at 75%          = 0.75 × 80 = 60 USD  # CONFIRMED 2026-10-06 11:31 ICT
+alert at 90%          = 0.90 × 80 = 72 USD  # CONFIRMED 2026-10-06 11:31 ICT
 ```
 
 The sum covers all four services in every environment they will run in, even
@@ -213,7 +215,7 @@ repo did not change any Depot setting.
 | `spend_limit_before_usd` | Step 1, the hard limit before the change, or `none` | `40` (before 2026-10-06 11:19 ICT) |
 | `spend_limit_usd`        | Step 3, the hard limit after the change             | `80` **done** (live Compute Usage Limit $80.00) |
 | `projected_monthly_usd`  | Step 3                                              | `40` (rough estimate implied by the $80 2× target, not measured) |
-| `alert_thresholds_pct`   | Step 3, for example `[75, 90]`                      | `[75, 90]` **pending founder confirmation** they are set |
+| `alert_thresholds_pct`   | Step 3, for example `[75, 90]`                      | `[75, 90]` **confirmed** 2026-10-06 11:31 ICT |
 | `database_alert_usd`     | Step 4, or `pending-g3`                             | `pending-g3` (PlanetScale DB #3024 not created) |
 | `database_alert_on`      | Step 4, `planetscale`, `cloudflare` or `pending-g3` | `pending-g3` |
 | `runner_region`          | Step 5                                              | `us-east-1` |
@@ -226,13 +228,11 @@ whose alerts lack 75% or 90%. A `FAIL` or `ABORTED` entry may record what fell
 short.
 
 The filled, unsigned draft is
-[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). After the founder
-confirms the 75% and 90% alerts and replaces `approval_quote` and
-`approved_at`, copy it to `ledger/entries/2026-10-06-g7-spend-headroom.md`
-(date-stamp if signed later) and sign it as the
-[ledger README](./ledger/README.md) describes. Do not copy it into `entries/`
-while it is unsigned: the checker reports `no registered signer` until the
-founder key is registered, then `unsigned`.
+[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). Railway hard limit
+and 75%/90% alerts are recorded. Copying it to `ledger/entries/` still fails
+`check-migration-ledger` with `no registered signer` until the founder
+registers the presence-required key (decision D5). A delegated text line is
+not that signature. Keep `database_alert_*` as `pending-g3`.
 
 ## Not covered here
 
