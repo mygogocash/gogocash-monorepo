@@ -4,7 +4,14 @@ Gate G3 ([zero-loss plan §2.1](./zero-loss-plan.md#21-gates), read through
 [Amendment A1](./approved-program.md#amendment-a1-2026-10-02-database-vendor))
 creates the production database, applies the SQL role manifest and proves the
 roles match it. The founder runs every step; the agent drafted this checklist
-(#3024). Nothing here has been run yet.
+(#3024).
+
+The database was created from the Cloudflare Console on 2026-10-06 13:11 ICT
+(Postgres 18.6, ap-southeast-1, PS-5 HA, $15/mo on the Cloudflare invoice,
+status Initializing, no passwords). That is not G3 PASS. After the cluster is
+ready, Kunanon runs
+[gogocash-prod-post-create.md](./gogocash-prod-post-create.md) for §4b through
+step 6. Hyperdrive is unfinished and stays out of that runbook.
 
 **CLI status.** A command counts as verified only when it appears in this
 repository. Every other command is marked UNVERIFIED: run its `--help` first
@@ -55,10 +62,11 @@ A database password or connection string is a production credential
 - [ ] [Decision 2](./zero-loss-plan.md#decision-2) is re-checked for
       PlanetScale: in a new agent session, no MCP server or tool can reach the
       production database (A1.3, Agent access row). Ledger the check.
-- [ ] The provisioning and billing route is decided
-      ([A1.7](./approved-program.md#a17-open-decision-g3)): Cloudflare-billed
-      (created from the Cloudflare dashboard, finished on PlanetScale's side)
-      or a direct PlanetScale account.
+- [x] The provisioning and billing route is decided
+      ([A1.7](./approved-program.md#a17-open-decision-g3) /
+      [A1.12](./approved-program.md#amendment-a112)): **Cloudflare-billed**
+      (created from the Cloudflare dashboard, finished on PlanetScale's side).
+      Hyperdrive is not finished.
 - [ ] The PlanetScale SLA terms for HA clusters are read (A1.3, Uptime SLA
       row: UNVERIFIED).
 
@@ -76,9 +84,16 @@ leak warning to its output.
 | Region        | AWS ap-southeast-1 (Singapore)                                                                                                                 | A1.3, Region row                                                                                                                    |
 | Cluster       | HA: a primary plus two replicas across three availability zones. The smallest HA SKU that passes spike S3 for D3/D4; the P0-sized SKU at T-30. | A1.3, Availability row; [A1.5](./approved-program.md#a15-revised-cost-rows-monthly-list-prices-2026-10-02-replace-with-p0-invoices) |
 
-- [ ] Record the SKU and its monthly list price against the A1.5 row.
-- [ ] Do not create a branch, a service token or a password for any role other
-      than the default `postgres` role at this step.
+- [x] Record the SKU and its monthly list price against the A1.5 row:
+      founder Console 2026-10-06 13:11 ICT, **PS-5 HA** (primary + 2 replicas),
+      EBS, x86-64, **$15/mo billed by Cloudflare**. Production during D3/D4
+      may start on the smallest HA SKU (A1.5). P0-sized SKU still waits for
+      T-30.
+- [x] Do not create a branch, a service token or a password for any role other
+      than the default `postgres` role at this step. None were created at
+      13:11 ICT. The short-lived admin password is
+      [gogocash-prod-post-create.md](./gogocash-prod-post-create.md) step 1,
+      founder-only.
 
 ## 2. Administrators and branch deletion
 
@@ -198,6 +213,12 @@ weaken `sslmode`.
 | C7 | `pg_strict` GUC exists | `psql "$PGCONN" -X -c "SELECT name FROM pg_settings WHERE name LIKE 'pg_strict.%' ORDER BY 1;"` | At least `pg_strict.require_where_on_update` and `pg_strict.require_where_on_delete`. Per-role `ALTER ROLE … SET` for SQL-created roles is S7, after step 5 |
 | C8 | Collation / ICU | `psql "$PGCONN" -X -c "SELECT datcollate, datctype, datlocprovider FROM pg_database WHERE datname = current_database(); SHOW icu_validation_level;"` | Record the tuple. Nondeterministic ICU collations (Mongo index baseline) stay UNVERIFIED until S7; `COLLATE "C"` in DDL is unchanged |
 | C9 | Protocol / checksums | `psql "$PGCONN" -X -c "SHOW server_version; SHOW data_checksums; SELECT version();"` | `data_checksums` is `on` (Postgres 18 default). Record wire protocol only if `SHOW` exposes it; libpq still defaults to 3.0 |
+
+Copy-paste path for this section:
+[gogocash-prod-post-create.md](./gogocash-prod-post-create.md) (`scripts/migration/g3-prod-post-create.mjs`).
+C3 `roles:diff` is expected to FAIL before `roles.sql`. C6 is the trusted
+`CREATE EXTENSION` set. Enable `pg_stat_statements` in the dashboard, wait
+for restart, then C6b. Then apply `roles.sql`, then `roles:diff` must PASS.
 
 After C1–C9, continue at [step 5](#5-apply-the-role-manifest). After the apply, step 6 `roles:diff` must PASS. If it FAIL on extra PlanetScale roles or memberships, fix the allowlist in a reviewed PR that cites the snapshot; do not drop provider roles.
 
@@ -455,10 +476,14 @@ connects at G3, so only the break-glass role is exposed.
 
 ## 9. Ledger entry
 
-- [ ] Copy [`ledger/TEMPLATE.md`](./ledger/TEMPLATE.md) to
+- [ ] Copy [`ledger/templates/g3-create-prod-database.md`](./ledger/templates/g3-create-prod-database.md)
+      (not the generic TEMPLATE) to
       `entries/<date>-g3-create-prod-database.md`: `environment: production`,
       `plan_digest: none`, `run_id: dashboard`, and `post_counts` from the
-      role diff (manifest roles, observed roles, extra roles, drift).
+      role diff (manifest roles, observed roles, extra roles, drift). The
+      unsigned paste file is
+      [g3-create-prod-database-draft.md](./g3-create-prod-database-draft.md).
+      Do not sign it in the post-create PR.
 - [ ] `run_id` stays `dashboard`: the template allows only a Depot run id, a
       Railway deployment id or `dashboard`, and the `pscale` evidence capture
       is neither of the first two.

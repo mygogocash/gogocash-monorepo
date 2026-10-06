@@ -4640,6 +4640,33 @@ test('a change to the cutover runbook runs the test that reads it (#3011)', () =
   );
 });
 
+test('a change to the G3 post-create runbook runs the test that reads it (#3024)', () => {
+  const ci = stripComments(read(CI));
+  const deliveryFilter = ci.slice(
+    ci.indexOf('\n            delivery:'),
+    ci.indexOf('\n            workflows:', ci.indexOf('\n            delivery:')),
+  );
+  for (const path of [
+    'docs/migration/gogocash-prod-post-create.md',
+    'docs/migration/g3-checklist.md',
+    'docs/migration/g3-create-prod-database-draft.md',
+  ]) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${escapeRegExp(path)}'\\s*$`, 'm'),
+      `${path} must trigger the delivery job`,
+    );
+  }
+  const prePush = stripComments(read(PRE_PUSH));
+  for (const pattern of [
+    "touched '^docs/migration/gogocash-prod-post-create\\.md$' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/g3-checklist\\.md$' && MIGRATION_SCRIPTS=1",
+    "touched '^docs/migration/g3-create-prod-database-draft\\.md$' && MIGRATION_SCRIPTS=1",
+  ]) {
+    assert.match(prePush, new RegExp(`^${escapeRegExp(pattern)}\\s*$`, 'm'), pattern);
+  }
+});
+
 test('the census workflow restores and saves no package-manager cache', () => {
   const raw = read(MIGRATION_CENSUS);
   const setup = workflowSteps(raw).find((step) => step.name === 'Set up Node');

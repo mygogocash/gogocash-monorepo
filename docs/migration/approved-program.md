@@ -634,6 +634,8 @@ The provisioning and billing route is decided at the gate that creates the datab
 - **Cloudflare-billed:** created from the Cloudflare dashboard, finished on PlanetScale's side, billed on the Cloudflare invoice. One invoice. The contracting party and DPA counterparty need counsel (A1.6).
 - **Direct PlanetScale account:** a PlanetScale DPA with PlanetScale as the counterparty. Two invoices.
 
+**Founder record (2026-10-06 13:11 ICT):** the Cloudflare-billed route was used. See [A1.12](#amendment-a112). Counsel's DPA-counterparty question in A1.6 stays open.
+
 Either way, the database is created on major version 18 (PlanetScale create-screen default 18.6). Do not select 17. [A1.10](#amendment-a110).
 
 The G3 checklist also records: the selected major version (18) and the cluster's point release, the backup schedule and resulting PITR window, the SLA terms, service-token scoping, the audit log, how and when updates are applied (maintenance windows are currently disabled for Postgres), and whether the production branch can be protected beyond the administrator-only deletion rule (it replaces `main` protected; **UNVERIFIED**).
@@ -700,3 +702,20 @@ Nothing else in A1 (vendor, region, HA, Hyperdrive, Neon fallback, spikes, cost 
 - **No live mutation:** this amendment does not create a PlanetScale database, sign a ledger, or change Railway/Depot/PlanetScale settings.
 
 Nothing else in A1 / A1.10 is reopened.
+
+<a id="amendment-a112"></a>
+
+### A1.12 (2026-10-06 13:11 ICT): `gogocash-prod` created (G3 incomplete)
+
+**Decided by:** Founder (Kunanon), 6 Oct 2026 13:11 ICT — create the production database on the Cloudflare-billed route. Agents still must not connect, create passwords, finish Hyperdrive, or sign the ledger.
+
+**TL;DR**
+
+- **Route:** Cloudflare-billed (A1.7). Org `gogocash`, database `gogocash-prod`.
+- **Cluster:** Postgres 18.6, AWS ap-southeast-1 (Singapore), PS-5 HA (one primary and two replicas), EBS, x86-64, 15 USD/mo on the Cloudflare invoice. Status at the record was Initializing.
+- **Not done:** no passwords or SQL roles; Cloudflare Hyperdrive unfinished; C1–C9, `roles.sql`, `roles:diff`, and the four step-7 JSON files still wait. G3 is not PASS.
+- **Founder path:** [gogocash-prod-post-create.md](./gogocash-prod-post-create.md) after the cluster is ready. Follow-up allowlist PR for PlanetScale-only roles (`pscale_superuser` and the GRANTs the first snapshot names) cites that snapshot.
+
+**No live mutation by agents:** this amendment records a founder Console create. It does not sign a ledger, rotate a credential, or change Railway, Depot, or Hyperdrive.
+
+Nothing else in A1 / A1.11 is reopened.
