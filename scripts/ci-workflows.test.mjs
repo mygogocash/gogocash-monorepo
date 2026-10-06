@@ -997,6 +997,17 @@ test('postgres 18.6 proof runs in its own lean, secret-free Depot workflow on ev
     read('scripts/migration/pg18-driver-smoke.mjs'),
     /pgVersion !== "8\.22\.0"/,
   );
+  const knip = JSON.parse(read('knip.json'));
+  const knipRootEntry = knip.workspaces['.']?.entry ?? [];
+  assert.ok(
+    knipRootEntry.includes('scripts/migration/pg18-driver-smoke.mjs'),
+    'knip must enter the pg@8.22 smoke: the workflow YAML is not an import graph',
+  );
+  assert.deepEqual(
+    knip.ignoreIssues?.['scripts/migration/pg18-driver-smoke.mjs'],
+    ['unlisted'],
+    'the smoke createRequires pg from @gogocash/migration-loader (decision 17); knip must not demand a root pg',
+  );
 
   for (const line of w.split('\n').filter((l) => l.includes('${{'))) {
     assert.match(
