@@ -114,9 +114,34 @@ error line, and the scheduled drill is unaffected.
 - **If a run fails the shape guard**, it produced nothing. Fix the cause in a
   reviewed PR; never widen the shape without a D-0 change.
 
+## Archive-side CLI (fixtures, no mongod)
+
+`packages/data-model/bin/g0a-fingerprint.ts` fingerprints `gogocash.usermycashbacks`
+from a mongodump archive without restoring it. It walks raw BSON only and
+prints the same `{v, ns, count, max_id_time, max_createdAt, max_updatedAt, dbHash}`
+shape as the drill. `dbHash` here is the MD5 of that namespace's document bytes
+in `_id`-value order, so dump order cannot change it. It is **not** mongod
+`dbHash`. Do not put an archive-side line and a drill artifact in the same
+comparison table.
+
+```bash
+npm run archive:g0a -w @gogocash/data-model -- <archive.gz>
+npm run archive:g0a -w @gogocash/data-model -- compare <a.json> <b.json> [...]
+```
+
+Compare prints `{"v":1,"verdict":"frozen","compared":N}` (exit 0) or
+`{"v":1,"verdict":"differs","fields":[...]}` (exit 1). Extra keys such as
+`archive_key` are ignored. Tests use synthetic archives only; a production
+archive is a founder dispatch of the restore drill.
+
 ## Synthetic proof
 
-- `node --test scripts/ci-workflows.test.mjs` runs the query verbatim in
+- `npm test -w @gogocash/data-model -- test/archive/g0a-fingerprint.spec.ts`
+  builds synthetic archives that plant emails, phones, tokens and string ids,
+  and asserts none of them reach stdout. Dump order does not change the
+  fingerprint; a nested field change changes only `dbHash`. Compare mode
+  reports `frozen` or the field names that differ.
+- `node --test scripts/ci-workflows.test.mjs` runs the drill query verbatim in
   `node:vm` against fake mongosh data (documents with emails, phones, tokens,
   string ids and string dates, none of which may reach the output), runs the
   shell guard against good and hostile synthetic mongosh output, and runs the
