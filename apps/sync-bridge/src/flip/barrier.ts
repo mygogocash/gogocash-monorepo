@@ -27,8 +27,8 @@
 //   error is a BarrierError whose message is its code, or the SqlError of a
 //   failed read, which carries a SQLSTATE only. The id is never printed.
 //
-// Wiring the wait into a command is a later slice; nothing calls it yet but
-// its tests.
+// `sync-bridge wait-barrier` (./wait-command.ts) runs this as a command; the
+// flip planner (./flip.ts) waits as its first step. The id is never printed.
 
 import { BSON } from "mongodb";
 
@@ -45,7 +45,7 @@ export const MAX_BARRIER_WAIT_MS = 60 * 60_000;
 const DEFAULT_INTERVAL_MS = 500;
 
 /** ops-run's barrier _id (apps/ops-run/src/commands.ts SYNC_BARRIER_ID_PATTERN): never a 24-hex id. */
-const BARRIER_ID = /^barrier-\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+export const BARRIER_ID_PATTERN = /^barrier-\d{8}T\d{6}Z-[0-9a-f]{8}$/;
 /** The database shape of src/config.ts. */
 const DATABASE_NAME = /^[A-Za-z0-9_-]{1,63}$/;
 const SERVER_DATABASES = new Set(["admin", "local", "config"]);
@@ -174,7 +174,7 @@ export async function waitForBarrier(sql: SqlQueryable, barrier: Barrier, option
   if (typeof database !== "string" || !DATABASE_NAME.test(database) || SERVER_DATABASES.has(database)) {
     throw new BarrierError("barrier-invalid");
   }
-  if (typeof id !== "string" || !BARRIER_ID.test(id)) throw new BarrierError("barrier-invalid");
+  if (typeof id !== "string" || !BARRIER_ID_PATTERN.test(id)) throw new BarrierError("barrier-invalid");
   const target = orderable(clusterTime);
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   if (!isBound(options.timeoutMs, MAX_BARRIER_WAIT_MS) || !isBound(intervalMs, MAX_BARRIER_WAIT_MS)) {

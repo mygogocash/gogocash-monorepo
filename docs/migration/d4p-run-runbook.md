@@ -47,7 +47,7 @@ until its slice merges or its spike or rehearsal records a result.
 | `bridge_rw`'s table grants in the role manifest | Section 6 | Pending (#3026 at D1 final) |
 | The `bridge_cdc` role with `getClusterParameter` and `listCollections` | Section 6 | The generated role lacks both, so the bridge cannot start; the delta is the G6 owner's decision (#3015, [bridge_cdc privileges](../../apps/sync-bridge/README.md#bridge_cdc-privileges)) |
 | Holding the loader's post-load uniques under the empty-oplog fallback | Section 5 | Not built: the loader builds them right after the COPY and has no flag to wait (#3022) |
-| The lag-0 barrier wait as a command | Section 10 | `apps/sync-bridge/src/flip/barrier.ts` is a library (#3247); its command lands in #3016 V6/W1 |
+| The lag-0 barrier wait as a command | Section 10 | Built: `sync-bridge wait-barrier` (`apps/sync-bridge/src/flip/wait-command.ts`); `waitForBarrier` is the library (#3247) |
 | The Nest driver fence, report then enforce | Section 10 | Not built; no issue tracks it |
 | The G6 Mongo fence and unfence in `ops-run` | Section 10 | Not built (#3042 S6), after the preview G6 identities (#3015) |
 | The flip and rollback preflight | Section 10 | `apps/sync-bridge/src/flip/preflight.ts` is a library (#3242); no command yet (#3016 V6) |
@@ -359,7 +359,7 @@ uses the same order. Every step is Gate 2.
 
 | Step | What | Command on main |
 | --- | --- | --- |
-| 4 | Barrier lag 0: write a barrier, then wait until the bridge has applied it | `ops-run sync-barrier --apply` as `ops_barrier` (built, [the sync barrier](../../apps/ops-run/README.md#the-sync-barrier)); the wait's command is #3016 V6/W1 |
+| 4 | Barrier lag 0: write a barrier, then wait until the bridge has applied it | `ops-run sync-barrier --apply` as `ops_barrier` (built, [the sync barrier](../../apps/ops-run/README.md#the-sync-barrier)); `sync-bridge wait-barrier --id <barrier_id> --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database <name>` (from `SYNC_BRIDGE_PG_URL` only) |
 | 5 | Record `T_switch` | By hand, in the drill's entry |
 | 6 | Stop forward apply for the flipped groups | `pauseForward` in `apps/sync-bridge/src/apply/ownership.ts` is a library (#3239); the flip planner calls it (#3016 V6b) |
 | 7 | Capture triggers enabled and the outbox empty for the group | The preflight library (#3242); its command is #3016 V6 |

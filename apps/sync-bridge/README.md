@@ -20,7 +20,9 @@ store, and a lock connection ended by a failover is taken again in process
 ([Single writer](#single-writer)). The read-only `status` command reports the
 state and the lag and holds the runbook's lag-0 and empty-oplog waits, and
 `init --archive-meta -` takes the archive-meta line on stdin
-([Status and waits](#status-and-waits)). The reverse mirror (#3016) runs as a
+([Status and waits](#status-and-waits)). `wait-barrier` waits until ops-run's
+sync-barrier is applied ([The lag-0 barrier wait](#the-lag-0-barrier-wait)).
+The reverse mirror (#3016) runs as a
 service of its own from the same image, `reverse-init` and `reverse-run`, with
 its own credentials and dead-man ([Reverse mirror service](#reverse-mirror-service)).
 What is still out of scope is listed at the end of this page.
@@ -72,6 +74,12 @@ node bin/sync-bridge.ts status [--json]
 node bin/sync-bridge.ts status --wait-lag-zero --timeout <seconds>
 node bin/sync-bridge.ts status --wait-past 'Timestamp(<t>, <i>)' --timeout <seconds>
 
+# After ops-run sync-barrier --apply: wait until that barrier is applied
+# (plan §8 step 2, T-60 / T+15). Reads SYNC_BRIDGE_PG_URL only. The id is
+# never printed.
+node bin/sync-bridge.ts wait-barrier --id <barrier_id> --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database <name>
+node bin/sync-bridge.ts wait-barrier --id <barrier_id> --operation-time 'Timestamp(<t>, <i>)' --timeout <seconds> --database <name> --json
+
 # Afterwards, drop all of them from the shell.
 unset SYNC_BRIDGE_MONGO_URI SYNC_BRIDGE_PG_URL SYNC_BRIDGE_PAGE_URL SYNC_BRIDGE_DEADMAN_URL
 ```
@@ -108,6 +116,7 @@ unset SYNC_BRIDGE_REVERSE_MONGO_URI SYNC_BRIDGE_REVERSE_PG_URL SYNC_BRIDGE_ECHO_
 | `clear-halt --reason <code> --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` store to `STREAMING` once a read-only check and a rolled-back probe show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Never runs DDL, and never clears `RESEED_REQUIRED`. See [Clearing a halt](#clearing-a-halt). |
 | `bin/export-evidence.ts --environment <env> --out <dir>` | A separate, read-only command: writes the two evidence files of [Evidence exports](#evidence-exports). |
 | `status [--json] [--wait-lag-zero] [--wait-past <clusterTime>] [--timeout <seconds>]` | Read-only: prints the state, the halt code and kind, the writer epoch, the checkpoint's clusterTime and its age, the lag against Mongo's operationTime, the Route C stale mark, the last history seq and the stream-count totals, and waits for lag 0 or for a clusterTime to be passed. Never writes, takes the writer lock, pages or pings the dead-man. See [Status and waits](#status-and-waits). |
+| `wait-barrier --id <barrier_id> --operation-time <clusterTime> --timeout <seconds> --database <name> [--json]` | Read-only: waits until ops-run's `sync_barrier` document is applied (lag 0). Reads `SYNC_BRIDGE_PG_URL` only. Never writes, takes the writer lock, pages or pings the dead-man. The id is never printed. See [The lag-0 barrier wait](#the-lag-0-barrier-wait). |
 | `reverse-init` | The reverse mirror's schema, run once by the schema owner: `sync.ownership`, `sync.mirror_outbox`, the TRUNCATE guard, `sync.mirror_consumer` with its state columns and row, `sync.mirror_writes` and `sync.stray_writes`, every statement idempotent. Installs no capture trigger, and never connects to Mongo. See [Reverse mirror service](#reverse-mirror-service). |
 | `reverse-run` | The reverse mirror: copies the PG-owned field groups the outbox names back to Mongo as `bridge_reverse`, until a halt or SIGTERM. Refuses a `HALTED` reverse mirror at start without a page. See [Reverse mirror service](#reverse-mirror-service). |
 | `reverse-clear-halt --reason <code>[.<detail>] --operator <name> --environment <env> [--confirm-plan-digest <digest>]` | Returns a `HALTED` reverse mirror to `RUNNING` once a rolled-back re-plan of the kept batch and read-only Mongo checks show the cause is gone, then prints a ledger draft. On production it clears only with the plan digest the founder approved. Skips and deletes no outbox row. See [Clearing a reverse halt](#clearing-a-reverse-halt). |
@@ -144,19 +153,21 @@ A connection string passed as an argument is refused, unechoed. The MongoDB
 client connects with appName `sync-bridge`, and the Postgres pool with
 `application_name` `sync-bridge` and at most 3 connections. `run` opens one
 more Postgres connection of its own, `application_name` `sync-bridge-lock`,
-for the writer lock (a new one each time it takes the lock again).
+for the writer lock (a new one each time it takes the lock again). `status`
+uses `sync-bridge-status` (one pooled connection). `wait-barrier` uses
+`sync-bridge-wait-barrier` (one pooled connection, Postgres only).
 
 ## Exit codes
 
 | Code | Meaning |
 | ---- | ------- |
-| 0    | `init` recorded the bounds; the stream ended (every closed group was applied; a group still open was not committed and replays on the next run); or `clear-halt` cleared the halt. |
-| 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, `init` on an already-initialised store (`already-initialised`), or a `clear-halt` refusal: `not-halted` (the store is `STREAMING`), `reason-mismatch` (the stored code is not `--reason`), `halt-changed` (the store left `HALTED` with that code during the check), `ledger-draft` (the planned draft would be rejected), `confirmation-required` (a production clear without `--confirm-plan-digest`; the plan and its digest were printed) or `plan-digest-mismatch` (the confirmed digest is not the live plan's). Nothing was written; most are refused before connecting. |
-| 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start or resume point unrecoverable and marked it (no stream was opened), the stream or the `clear-halt` probe failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Each mark also sets the Route C stale mark. Re-seed from a fresh archive (plan §7.3). |
-| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect (for `init` as `bridge_rw`, also a part of the bridge's schema it may not create: SQLSTATE 42501, [Least privilege](#least-privilege)), or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. |
-| 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` as the schema owner adds the column to an initialised store and then refuses it without writing a row (as `bridge_rw` it exits 4: the owner applies the column, [Least privilege](#least-privilege)). |
+| 0    | `init` recorded the bounds; the stream ended (every closed group was applied; a group still open was not committed and replays on the next run); `clear-halt` cleared the halt; or `wait-barrier` reached lag 0. |
+| 2    | Usage or configuration refusal (the codes below), an unreadable archive-meta file, `init` on an already-initialised store (`already-initialised`), or a `clear-halt` refusal: `not-halted` (the store is `STREAMING`), `reason-mismatch` (the stored code is not `--reason`), `halt-changed` (the store left `HALTED` with that code during the check), `ledger-draft` (the planned draft would be rejected), `confirmation-required` (a production clear without `--confirm-plan-digest`; the plan and its digest were printed) or `plan-digest-mismatch` (the confirmed digest is not the live plan's). Nothing was written; most are refused before connecting. For `wait-barrier`, also a malformed `--id`, `--operation-time`, `--timeout` or `--database`, or `barrier-invalid`. |
+| 3    | `RESEED_REQUIRED`: the store already says so, the pre-open check found the start or resume point unrecoverable and marked it (no stream was opened), the stream or the `clear-halt` probe failed with a server `ChangeStreamHistoryLost`, `InvalidResumeToken` or `ChangeStreamFatalError` and marked it. Each mark also sets the Route C stale mark. Re-seed from a fresh archive (plan §7.3). `wait-barrier` also exits 3 when the store is `RESEED_REQUIRED` (`barrier-reseed-required`). |
+| 4    | `HALTED`: the store already says so, a pre-open check failed and marked it, or a thrown error marked it with its code. Also a failed connect (for `init` as `bridge_rw`, also a part of the bridge's schema it may not create: SQLSTATE 42501, [Least privilege](#least-privilege)), or a writer lock session refused for a reason no wait fixes (SQLSTATE class 28 or 3D, or 42 other than the two exit 5 cases: a wrong password or role, no such database, no privilege; a server certificate that fails verification under `sslmode=verify-full`; a host name that does not resolve, `ENOTFOUND`, before the first take), which mark nothing. For `clear-halt`: the cause persists (`cause-persists (<code>)` from the pre-open check or the probe, or `probe-no-group`), and the store stays `HALTED` with nothing written. `wait-barrier` also exits 4 when the store is `HALTED` (`barrier-halted`) or the checkpoint cannot be read. |
+| 5    | `run` or `clear-halt` before `init`. For `run`, also a store with no `sync.checkpoint` (42P01) or no `writer_epoch` column (42703): `init` as the schema owner adds the column to an initialised store and then refuses it without writing a row (as `bridge_rw` it exits 4: the owner applies the column, [Least privilege](#least-privilege)). `wait-barrier` also exits 5 when there is no checkpoint row, or no `sync.checkpoint` table or a column `init` adds. |
 | 6    | `run` cannot be the single writer and no wait fixes it ([Single writer](#single-writer)): the granted lock, or the session's owner marker, does not show on the bridge's own session (`writer-lock-unconfirmed`, a connection pooler), or a `HALTED` or `RESEED_REQUIRED` mark was refused by the writer epoch (`writer-epoch-fenced`) after the dead-man had already been stopped for it. It marked and paged nothing. A lost lock (`writer-lock-lost`) and a group refused by a fence (`writer-epoch-fenced`, `checkpoint-fenced`) are not exits: `run` takes the lock again in process. |
-| 7    | `status` only: a wait whose condition did not hold before `--timeout` ([Status and waits](#status-and-waits), which lists `status`'s other exits). |
+| 7    | `status` or `wait-barrier`: a wait whose condition did not hold before `--timeout` ([Status and waits](#status-and-waits); [The lag-0 barrier wait](#the-lag-0-barrier-wait)). |
 | 1    | Only from `bin/sync-bridge.ts`, when `main` itself throws: a bug. The error name is printed, nothing else. |
 
 Configuration refusal codes (exit 2): `MONGO_URI_MISSING`, `MONGO_URI_INVALID`,
@@ -1192,8 +1203,30 @@ time.
 `test/rs0/barrier.rs0.test.ts` runs the bridge through `main()` on the real
 ports, holds the barrier's group before it is applied, and shows the wait
 polling without lag 0 until that group commits; then, with the bridge stopped,
-a new barrier times out with `barrier-timeout`. Nothing calls the wait yet: a
-command for it is a later slice.
+a new barrier times out with `barrier-timeout`.
+
+**The command.** `sync-bridge wait-barrier` (`src/flip/wait-command.ts`) runs
+that wait as a one-off. `bin/sync-bridge.ts` dispatches it before `main()` and
+builds no paging or dead-man hooks for it; `main()` itself refuses
+`wait-barrier` as a usage error. It reads `SYNC_BRIDGE_PG_URL` only, under the
+same rules as the other commands, and opens one Postgres connection
+(`application_name` `sync-bridge-wait-barrier`). The barrier id, the printed
+`operation_time`, the bound and the application database come from argv: `--id`
+(ops-run's `barrier_id`, never printed), `--operation-time` (`Timestamp(<t>,
+<i>)` or `<t>:<i>`), `--timeout` (1 to 3600 seconds) and `--database` (the
+Mongo database that holds `sync_barrier`; `admin`, `local` and `config` are
+refused). `--json` prints `{lag: 0, applied_at, checkpoint_at, waited_ms,
+polls}` on stdout; otherwise five value-free lines. The flip planner
+(`src/flip/flip.ts`) still calls `waitForBarrier` as its first step.
+
+| Exit | `wait-barrier` |
+| ---- | -------------- |
+| 0    | The barrier is applied: lag 0. |
+| 2    | A usage or configuration refusal, or `barrier-invalid` (a database, id, clusterTime or bound outside its shape). Nothing was read, or the wait refused the input before polling. |
+| 3    | The store is `RESEED_REQUIRED` (`barrier-reseed-required`). |
+| 4    | The checkpoint could not be read, the target could not be prepared, or the store is `HALTED` (`barrier-halted`). |
+| 5    | Not initialised: no checkpoint row, or no `sync.checkpoint` table or a column `init` adds (42P01, 42703). |
+| 7    | The barrier was not applied before `--timeout` (`barrier-timeout`). |
 
 ## Value safety
 
@@ -1604,7 +1637,7 @@ publishes it (see the deploy steps below).
   `ENTRYPOINT ["node", "/app/apps/sync-bridge/bin/sync-bridge.ts"]` and
   `CMD ["run"]`, both exec form. No `EXPOSE`, `HEALTHCHECK` or `VOLUME`: the
   bridge listens on nothing, the dead-man ping is its liveness signal and all
-  state is in Postgres. `init`, `clear-halt`, `status` and `export-evidence`
+  state is in Postgres. `init`, `clear-halt`, `status`, `wait-barrier` and `export-evidence`
   are one-off commands with the same image and variables, run by the founder
   at deploy time (#3012).
 - **Stopping.** Railway sends SIGTERM to node as PID 1, which sets no
@@ -1647,7 +1680,9 @@ exposed port, entry and command), uid 10001, exit 2 for no environment,
 echoed for well-formed targets on closed loopback ports, the transform
 registry loading every contract, `export-evidence` usage, the operator
 commands (`status` without `--timeout` exits 2, `status` against the closed
-targets exits 4 with nothing echoed, `init --archive-meta -` reads stdin), no
+targets exits 4 with nothing echoed, `wait-barrier` without the required
+flags exits 2, `wait-barrier` against a closed Postgres target exits 4 with
+nothing echoed, `init --archive-meta -` reads stdin), no
 test files, lockfile or compiler in the image, and nothing under `/app`
 writable by the bridge user. It then scans the local image with Trivy for
 HIGH/CRITICAL findings and writes them to the step summary. That scan is
@@ -1688,8 +1723,6 @@ pending founder decision 3042-F1.
   clear-halt probe), the schema and trigger set-up and the grouper, and the
   flip and rollback planners that write ownership rows (#3016 V5b, V6; see
   [Field-group ownership](#field-group-ownership)).
-- A command that runs the [lag-0 barrier wait](#the-lag-0-barrier-wait) in a
-  flip: `src/flip/barrier.ts` is a library until then.
 - Every Railway or real-database step: the service, its credentials, the
   paging route and dead-man check, the `changeStreamPreAndPostImages` collMod
   (through ops-run, #3042) and any real data.

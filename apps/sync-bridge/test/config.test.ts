@@ -14,6 +14,7 @@ import {
   parseConfig,
   parseReverseConfig,
   parseStatusConfig,
+  parseWaitBarrierConfig,
   type ConfigErrorCode,
 } from "../src/config.ts";
 
@@ -781,9 +782,109 @@ test("status applies the bridge's environment rules to both targets", () => {
   assert.equal(statusCode(["status"], { ...ENV, NODE_TLS_REJECT_UNAUTHORIZED: "0" }), "PG_TLS_VERIFY_DISABLED");
 });
 
-test("parseConfig never takes status, so main() can never run the bridge for it", () => {
+test("parseConfig never takes status or wait-barrier, so main() can never run the bridge for them", () => {
   assert.equal(configCode(["status"], ENV), "USAGE");
   assert.equal(configCode(["status", "--json"], ENV), "USAGE");
+  assert.equal(configCode(["wait-barrier"], ENV), "USAGE");
+  assert.equal(
+    configCode(
+      ["wait-barrier", "--id", "barrier-20261004T101500Z-3f9a0c12", "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash"],
+      ENV,
+    ),
+    "USAGE",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// wait-barrier (#3020 leftover of #3016): PG only, id never printed.
+// ---------------------------------------------------------------------------
+
+const BARRIER_ID = "barrier-20261004T101500Z-3f9a0c12";
+const WAIT_ARGV = [
+  "wait-barrier",
+  "--id",
+  BARRIER_ID,
+  "--operation-time",
+  "Timestamp(1700000000, 1)",
+  "--timeout",
+  "30",
+  "--database",
+  "gogocash",
+] as const;
+
+function waitCode(argv: readonly string[], env: Record<string, string | undefined>): ConfigErrorCode {
+  const error = refusal(() => parseWaitBarrierConfig(argv, env));
+  assertValueFree(error);
+  assert.ok(!error.message.includes(BARRIER_ID), "a wait-barrier refusal must not echo the barrier id");
+  return error.code;
+}
+
+test("wait-barrier parses the four required flags and --json, keeping the id and the connection string off every printable surface", () => {
+  const pgOnly = { SYNC_BRIDGE_PG_URL: PG_URL };
+  const plain = parseWaitBarrierConfig([...WAIT_ARGV], pgOnly);
+  assert.equal(plain.command, "wait-barrier");
+  assert.equal(plain.waitBarrier.json, false);
+  assert.equal(plain.waitBarrier.database, "gogocash");
+  assert.deepEqual(plain.waitBarrier.clusterTime, { t: 1_700_000_000, i: 1 });
+  assert.equal(plain.waitBarrier.timeoutSeconds, 30);
+  assert.equal(plain.waitBarrier.id, BARRIER_ID);
+  assert.equal(plain.pg.url, PG_URL);
+  assert.deepEqual(Object.keys(plain.waitBarrier).sort(), ["clusterTime", "database", "json", "timeoutSeconds"]);
+  for (const text of [JSON.stringify(plain), inspect(plain), inspect(plain, { depth: null }), JSON.stringify(plain.waitBarrier)]) {
+    assert.ok(!text.includes(BARRIER_ID), "a printed wait-barrier config must not carry the barrier id");
+    for (const sentinel of SENTINELS) assert.ok(!text.includes(sentinel), "a printed wait-barrier config must not carry a connection-string part");
+  }
+
+  const json = parseWaitBarrierConfig([...WAIT_ARGV, "--json"], pgOnly);
+  assert.equal(json.waitBarrier.json, true);
+  assert.deepEqual(parseWaitBarrierConfig(["wait-barrier", "--id", BARRIER_ID, "--operation-time", "1700000000:7", "--timeout", "1", "--database", "gogocash"], pgOnly).waitBarrier.clusterTime, {
+    t: 1_700_000_000,
+    i: 7,
+  });
+  assert.equal(
+    parseWaitBarrierConfig(["wait-barrier", "--id", BARRIER_ID, "--operation-time=Timestamp(1700000000,1)", "--timeout=3600", "--database=gogocash"], pgOnly).waitBarrier.timeoutSeconds,
+    3600,
+  );
+});
+
+test("wait-barrier refuses a missing flag, a malformed value, a server database and a connection string, never echoing it", () => {
+  const pgOnly = { SYNC_BRIDGE_PG_URL: PG_URL };
+  for (const argv of [
+    ["wait-barrier"],
+    ["wait-barrier", "--id", BARRIER_ID],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--id", PASSWORD, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--id", "0123456789abcdef01234567", "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", PASSWORD, "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(0, 1)", "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "0", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "3601", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "1.5", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "admin"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "local"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "config"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "a.b"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash", "--json=yes"],
+    ["wait-barrier", "--id", BARRIER_ID, "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash"],
+    ["wait-barrier", "--id", BARRIER_ID, "--operation-time", "Timestamp(1700000000, 1)", "--timeout", "30", "--database", "gogocash", "extra"],
+    ["wait-barrier", "--archive-meta", "/m.json"],
+    ["status"],
+    ["run"],
+  ]) {
+    assert.equal(waitCode(argv, pgOnly), "USAGE", JSON.stringify(argv));
+  }
+  assert.equal(waitCode([...WAIT_ARGV, PG_URL], pgOnly), "USAGE");
+  assert.equal(waitCode(["wait-barrier", "--start", "now", ...WAIT_ARGV.slice(1)], pgOnly), "START_NOW_REFUSED");
+  assert.equal(waitCode([...WAIT_ARGV], {}), "PG_URL_MISSING");
+  assert.equal(waitCode([...WAIT_ARGV], { SYNC_BRIDGE_MONGO_URI: MONGO_URI }), "PG_URL_MISSING");
+  assert.equal(waitCode([...WAIT_ARGV], { SYNC_BRIDGE_PG_URL: PG_BASE }), "PG_URL_SSLMODE");
+  assert.equal(
+    waitCode([...WAIT_ARGV], { SYNC_BRIDGE_PG_URL: `postgresql://${PG_USER}:${PASSWORD}@${PG_HOST}:6432/gogocash?sslmode=verify-full` }),
+    "PG_URL_POOLER",
+  );
 });
 
 // ---------------------------------------------------------------------------
