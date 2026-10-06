@@ -163,16 +163,17 @@ export async function fingerprintG0a(
   };
 }
 
+function quoted(value: string): string {
+  return `"${value}"`;
+}
+
+function clockToken(value: string | null): string {
+  return value === null ? "null" : quoted(value);
+}
+
 export function formatG0aLine(fp: G0aFingerprint): string {
-  return JSON.stringify({
-    v: fp.v,
-    ns: fp.ns,
-    count: fp.count,
-    max_id_time: fp.max_id_time,
-    max_createdAt: fp.max_createdAt,
-    max_updatedAt: fp.max_updatedAt,
-    dbHash: fp.dbHash,
-  });
+  // Exact G0-a key order. Clocks and dbHash are ISO / hex; ns is frozen.
+  return `{"v":${fp.v},"ns":${quoted(fp.ns)},"count":${fp.count},"max_id_time":${clockToken(fp.max_id_time)},"max_createdAt":${clockToken(fp.max_createdAt)},"max_updatedAt":${clockToken(fp.max_updatedAt)},"dbHash":${quoted(fp.dbHash)}}`;
 }
 
 function clock(value: unknown): string | null | undefined {
