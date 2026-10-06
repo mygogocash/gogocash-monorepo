@@ -225,7 +225,11 @@ post_ts=null
 # {"t":..,"i":..}, or both to null. Best effort: a failure, a hang (60 s cap
 # where timeout exists) or any unexpected output becomes null plus a warning,
 # and mongoexport's own output is never echoed.
-optime_re='^[{]"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])[}]$'
+#
+# The pattern is unanchored on purpose. JSON --fields always includes _id, so a
+# live line is { "_id": ..., "ts": { "$timestamp": ... }, "t": ... }. Matching
+# the whole document as {ts,t} only would warn-and-null every production sidecar.
+optime_re='"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])'
 read_optime() {
   local out='' status=0 term
   local -a cmd=(mongoexport --uri="$MONGO_BACKUP_URI" --db=local --collection=oplog.rs

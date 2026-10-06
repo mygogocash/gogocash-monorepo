@@ -89,6 +89,8 @@ Settings → **Variables**. Set these **by hand in the dashboard** — never in 
 | `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | from step 1                                                                    |
 | `MONGO_BACKUP_R2_BUCKET`            | `gogocash-mongo-backups`                                                       |
 | `BACKUP_LABEL`                      | `railway` (default in the script; set explicitly for clarity)                  |
+| `BACKUP_RETRY_BASE_SECONDS`         | Optional. Default `15`: waits 15/60/135 s between the 4 dump attempts          |
+| `BACKUP_SIDECAR`                    | Optional. Set to exactly `1` to write `<key>.meta.json` (off otherwise)        |
 | `BACKUP_RETENTION_DAYS`             | **Leave unset** until the retention gate below is met; then `30`               |
 | `BACKUP_RETENTION_MIN_KEEP`         | Optional. Default `7`: the newest 7 final archives are never pruned            |
 | `BACKUP_RETENTION_KEEP_KEYS`        | Optional. Exact final archive keys that are never pruned (see below)           |
@@ -217,7 +219,9 @@ The object holds `v`, `archive_key`, `pre_dump_optime` and `post_dump_optime`
 after the promoted dump), `oplog_last_ts` (the post-dump `ts`, an upper bound on
 the archive's last oplog entry) and `generated_at`. It carries no document
 values. The job reads the oplog with `mongoexport` from the same pinned tools
-tarball as `mongodump`.
+tarball as `mongodump`. JSON `--fields` always includes `_id`; the parser
+extracts `ts` and `t` from that line and never copies the document into the
+sidecar.
 
 ## Step 7 — Prove a restore ⚠️
 

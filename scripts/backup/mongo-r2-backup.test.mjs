@@ -389,12 +389,25 @@ for a in "$@"; do
   case "$a" in --uri=*) args="$args --uri=<redacted>" ;; *) args="$args $a" ;; esac
 done
 printf 'mongoexport%s\\n' "$args" >> "$FAKE_LOG"
+# JSON --fields always includes _id (mongoexport docs). The sidecar regex must
+# not require a whole-line {ts,t} document: that shape never reaches production.
+t=$((1790000000 + n))
 case "\${FAKE_MONGOEXPORT:-ok}" in
-  ok) printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":5}\\n' "$((1790000000 + n))" ;;
-  numberlong) printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$((1790000000 + n))" ;;
+  ok)
+    printf '{"_id":{"$oid":"68e00000000000000000000%d"},"ts":{"$timestamp":{"t":%d,"i":7}},"t":5}\\n' "$n" "$t"
+    ;;
+  numberlong)
+    printf '{"_id":{"$oid":"68e00000000000000000000%d"},"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$n" "$t"
+    ;;
+  id-nested)
+    printf '{"_id":{"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}},"ts":{"$timestamp":{"t":%d,"i":7}},"t":{"$numberLong":"5"}}\\n' "$t" "$t"
+    ;;
+  bare)
+    printf '{"ts":{"$timestamp":{"t":%d,"i":7}},"t":5}\\n' "$t"
+    ;;
   fail) printf 'Failed: fixture auth failure for leak-fixture@example.invalid\\n' >&2; exit 1 ;;
   garbage)
-    printf '{"ts":"leak-fixture@example.invalid"}\\n'
+    printf '{"_id":{"$oid":"deadbeefdeadbeefdeadbeef"},"ts":"leak-fixture@example.invalid"}\\n'
     printf 'leak-fixture@example.invalid\\n' >&2
     ;;
 esac
@@ -695,10 +708,15 @@ function readMeta(run) {
   assert.equal(meta.v, 1);
   assert.equal(meta.archive_key, archive);
   assert.match(meta.generated_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  const body = JSON.stringify(meta);
+  assert.ok(
+    !body.includes("$oid") && !body.includes("$timestamp"),
+    "the sidecar must store extracted optimes, never the mongoexport document",
+  );
   return meta;
 }
 
-for (const mode of ["ok", "numberlong"]) {
+for (const mode of ["ok", "numberlong", "id-nested", "bare"]) {
   test(`mongo-r2-backup.sh > BACKUP_SIDECAR=1 writes the oplog sidecar after promotion (${mode})`, (t) => {
     const run = runBackup(t, {
       env: { BACKUP_SIDECAR: "1", FAKE_MONGOEXPORT: mode },
