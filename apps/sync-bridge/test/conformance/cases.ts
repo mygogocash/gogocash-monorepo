@@ -245,9 +245,27 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.ddl-page",
     group: "capture-apply",
     plan: "DDL events",
+    status: "covered",
+    scope:
+      "A real rs0 run pages collection-created once for the collection create, with the namespace and no document. A duplicate group returns an empty ddl list, so the page is not armed again.",
+    tests: [
+      rs0(
+        "fallback",
+        "an empty-oplog fallback start just after the live oplog's first entry streams and applies a later write",
+      ),
+      pg(
+        "applier",
+        "the same group applied twice is a no-op: stream_counts, unmapped_events and history stay exactly-once",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.ddl-index-page",
+    group: "capture-apply",
+    plan: "DDL events",
     status: "pending",
     reason:
-      "main.ts pages create once per committed ApplyOutcome.ddl and pages createIndexes, dropIndexes and modify as index-drift. A duplicate group returns an empty ddl list, so the page does not fire again. That wiring is not a conformance-tier test. The collMod through ops-run stays a founder step.",
+      "createIndexes, dropIndexes and modify are paged as index-drift from the same ddl list, and that page is not asserted on a conformance tier. The collMod through ops-run stays a founder step.",
   },
   {
     id: "capture-apply.split-events",
