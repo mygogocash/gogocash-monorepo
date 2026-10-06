@@ -51,6 +51,10 @@ test("insert then delete in one transaction gives a delete", () => {
     group.results.map((result) => result.kind),
     ["delete"],
   );
+  assert.deepEqual(
+    group.changes.map((change) => change.op),
+    ["insert", "delete"],
+  );
 });
 
 test("a replace and documents across namespaces fold per (ns, documentKey) in first-seen order", () => {

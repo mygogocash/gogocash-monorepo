@@ -44,6 +44,7 @@ import {
   type StartMode,
 } from "./config.ts";
 import { clearHaltDraftProblems, formatAppliedAt, renderClearHaltDraft, type ClearHaltDraftInput } from "./ledger-draft.ts";
+import { OwnershipConfigError, OwnershipNotReady } from "./reverse/stray/forward-sink.ts";
 import { SourceChecks, type CheckReads, type WindowResult } from "./ops/checks.ts";
 import { LagMonitor, lagHighNote, lagReportLine } from "./ops/lag.ts";
 import type { HaltKind, WriterFence } from "./state/store.ts";
@@ -108,7 +109,9 @@ export type AlertKind =
   | "lag-high"
   | "images-missing"
   | "collection-created"
-  | "index-drift";
+  | "index-drift"
+  | "reverse.stray-write"
+  | "reverse.lost-write";
 
 /** A page, value-free: a kind, a code and a namespace or null. */
 export interface Alert {
@@ -234,6 +237,12 @@ export interface Ports<Batch, Group> {
   probe(start: StreamStart, t0: OplogTs): Promise<ProbeResult>;
   /** `run` only: the 5-minute source checks' reads; absent, no check runs. */
   readonly checks?: SourceCheckPort;
+  /**
+   * After a group commits, when ownership is configured: pages stray rows
+   * the group recorded. A throw must not drop the next group. Absent when
+   * ownership is not configured.
+   */
+  pageStrays?(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -475,6 +484,14 @@ export async function main<Batch, Group>(argv: readonly string[], deps: Deps<Bat
   try {
     ports = await deps.connect(config);
   } catch (error) {
+    if (error instanceof OwnershipConfigError) {
+      err(`USAGE: ${error.message}`);
+      return EXIT.USAGE;
+    }
+    if (error instanceof OwnershipNotReady) {
+      err(`not initialised: ${error.message}`);
+      return EXIT.NOT_INITIALISED;
+    }
     err(`could not connect or prepare the targets (${errorName(error)}); no checkpoint was read or written`);
     return EXIT.HALTED;
   }
@@ -559,6 +576,21 @@ function pageRebuilt<Batch, Group>(context: Context<Batch, Group>, pages: Rebuil
  * index-drift. The stderr note is the count (always 1: one page per event)
  * and the operation type. A duplicate group's empty list pages nothing.
  */
+/**
+ * Pages stray rows the group just committed. A failure is one value-free
+ * line: the group stays committed and the next one still applies. recordLost
+ * and purge are not called here; the 5-minute tick is the source-check clock.
+ */
+async function pageStrays<Batch, Group>(context: Context<Batch, Group>): Promise<void> {
+  const page = context.ports.pageStrays;
+  if (page === undefined) return;
+  try {
+    await page();
+  } catch (error) {
+    context.err(`stray page failed (${errorName(error)})`);
+  }
+}
+
 function pageDdl<Batch, Group>(context: Context<Batch, Group>, outcome: unknown): void {
   for (const page of ddlPages(outcome)) {
     // alert() catches the sink's failures; this catch covers a stderr that throws.
@@ -784,6 +816,7 @@ async function onePass<Batch, Group>(
         pageLagHigh(context, lag, at);
         for (const ns of rebuiltOf(outcome)) pageRebuilt(context, rebuiltPages, ns);
         pageDdl(context, outcome);
+        await pageStrays(context);
       }
       if (closed.length === 0 && grouper.open === false) {
         // Idle: the batch closed nothing and nothing is pending, so every

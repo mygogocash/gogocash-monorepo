@@ -51,9 +51,9 @@
 //   founder decision lands (./schema.ts), count twice, each after lag zero:
 //   before day 30 with since = T_switch, and at the exit with since inside
 //   the first count's window. Both must be 0.
-// - The page's kind is the caller's. src/ops has no stray kind yet; adding
-//   one there and to src/main.ts's copy belongs to the wiring slice (V5b),
-//   which passes it in. The codes are fixed.
+// - The page's kind is the caller's. The forward run passes
+//   reverse.stray-write and reverse.lost-write (src/ops/types.ts and the
+//   copy in src/main.ts). The codes are fixed.
 // - No field values; the token holds the key. Rows hold what ./schema.ts
 //   allows. id_hmac is HMAC-SHA-256 over a fixed domain, the namespace and
 //   the document key's text, with a key that is injected (custody: founder
@@ -69,22 +69,27 @@
 //   counts. Errors are a StrayError (a code and a namespace) or the
 //   adapter's SqlError (a SQLSTATE); a sink's error never travels on.
 //
-// Not here, for the wiring slice (V5b), which should take these as
-// acceptance: building a StrayEvent and a MatchEcho from the forward run's
-// OwnedEventSink (the document key's text as the outbox writes it, the
-// post-image or delete hashed by ../echo/paths-hash.ts) and calling inspect
-// from the sink in main.ts; running recordLost, sendPages and purge
-// periodically with a dead-man on them, with bridge_rw granted EXECUTE on
-// sync.stray_writes_take_unpaged(integer) and sync.stray_writes_purge() by
-// the install (nothing grants them yet); the lost-write recheck against
-// Mongo's current hash (../echo/ledger.ts, "the write that changes nothing
-// in Mongo") before recordLost, so a no-op reverse write does not page; the
-// dedicated page kind; and a group flipped back at rollback. inspect reads
-// owner 'pg' only, so once rollback step 5 writes owner 'mongo' with T_rb
-// as since_token, an event at or before T_rb that the forward run handles
-// after the flip (a stray from the last seconds of Postgres ownership) is
-// not checked. The forward owner already knows which groups are withheld
-// as before T_rb; the wiring should have them checked as PG-owned.
+// Wired when ownership is configured (V5b, ./forward-sink.ts, src/connect.ts):
+// the run's OwnedEventSink builds a StrayEvent and a MatchEcho (the document
+// key's text as the outbox writes it, the post-image or delete hashed by
+// ../echo/paths-hash.ts) and calls inspect inside the group's transaction.
+// After that transaction commits, the run calls sendPages, so a stray pages
+// once as reverse.stray-write. A sendPages failure does not drop the next
+// forward group. The clear-halt probe uses the same sink and rolls its
+// transaction back, so it leaves no row.
+//
+// Not wired: recordLost, purge, and a dead-man on them. The run's 5-minute
+// tick is the source-check clock, not a stray scheduler, and nothing grants
+// bridge_rw EXECUTE on sync.stray_writes_take_unpaged(integer) or
+// sync.stray_writes_purge() yet. The lost-write recheck against Mongo's
+// current hash (../echo/ledger.ts, "the write that changes nothing in
+// Mongo") is not built here. The consumer start (W1) and the flip and
+// rollback planners (V6) are not this slice. inspect reads owner 'pg' only,
+// so once rollback step 5 writes owner 'mongo' with T_rb as since_token, an
+// event at or before T_rb that the forward run handles after the flip (a
+// stray from the last seconds of Postgres ownership) is not checked. The
+// forward owner already knows which groups are withheld as before T_rb;
+// checking those as PG-owned stays with the V6 planner.
 
 import { createHmac, createSecretKey, type KeyObject } from "node:crypto";
 

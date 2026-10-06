@@ -523,6 +523,7 @@ export function createApplier(deps: {
           op: event.op,
           token: new Uint8Array(token),
           clusterTime,
+          postImage: event.postImage === null ? null : new Uint8Array(event.postImage),
           ...changedOf(forward.spec, fields),
         });
       } catch (error) {

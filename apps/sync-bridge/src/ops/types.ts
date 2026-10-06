@@ -18,7 +18,9 @@ export type AlertKind =
   | "lag-high"
   | "images-missing"
   | "collection-created"
-  | "index-drift";
+  | "index-drift"
+  | "reverse.stray-write"
+  | "reverse.lost-write";
 
 export interface Alert {
   readonly kind: AlertKind;

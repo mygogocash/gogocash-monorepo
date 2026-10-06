@@ -23,6 +23,11 @@
  * so the least-privilege bridge_rw can record the bounds. `run` and
  * `clear-halt` never run DDL.
  *
+ * When `parts.ownership` is set, `init` also creates the reverse tables the
+ * stray sink needs and installs V1's capture triggers. `run` and
+ * `clear-halt` only check those tables exist, and refuse when one is
+ * missing. With no ownership option the applier is built as before.
+ *
  * It also holds the clear-halt probe (`probeHalt`), because the probe is the
  * one place that composes the stream, the grouper and the applier outside the
  * run loop.
@@ -30,7 +35,8 @@
 import type { MongoClient } from "mongodb";
 
 import type { OplogTs } from "../../../packages/data-model/src/archive/oplog.ts";
-import { createApplier, type SourceImageReader } from "./apply/applier.ts";
+import { createApplier, HaltError, type SourceImageReader } from "./apply/applier.ts";
+import type { ForwardOwnership } from "./apply/ownership.ts";
 import type { TransformRegistry } from "./apply/transform-registry.ts";
 import { Grouper, type TxnGroup } from "./capture/grouper.ts";
 import { createSnapshotImageReader } from "./capture/image-read.ts";
@@ -38,6 +44,19 @@ import { contractedCollections, namespacesWithoutImages, preOpenCheck, windowChe
 import { openChangeStream, type StreamBatch } from "./capture/stream.ts";
 import type { BridgeConfig } from "./config.ts";
 import { classifyError, type ProbeResult, type StreamStart } from "./main.ts";
+import type { AlertSink, Report } from "./ops/types.ts";
+import type { MirrorSpec } from "./reverse/enqueue-trigger.ts";
+import {
+  createStrayForward,
+  installForwardOwnership,
+  OwnershipConfigError,
+  OwnershipNotReady,
+  ownershipTablesPresent,
+  strayKeyAccepted,
+  type StrayForward,
+} from "./reverse/stray/forward-sink.ts";
+import { EchoError } from "./reverse/echo/paths-hash.ts";
+import { StrayError, type StrayMode } from "./reverse/stray/classify.ts";
 import type { SqlClient } from "./sql/client.ts";
 import { applySyncSchema, createCheckpointStore, StoreError } from "./state/store.ts";
 import type { WriterLock } from "./state/writer-lock.ts";
@@ -48,6 +67,22 @@ export interface Targets {
   readonly sql: SqlClient & { end(): Promise<void> };
   /** The single-writer lock on its own dedicated session, not yet acquired. */
   readonly lock: WriterLock;
+}
+
+/**
+ * Field-group ownership for this process. Absent, the applier never reads
+ * sync.ownership and the stray sink is not built. The key is injected by
+ * the caller, at least 32 bytes, and is never logged.
+ */
+export interface ForwardRunOwnership {
+  readonly mirrors: readonly MirrorSpec[];
+  /** Each namespace's top-level paths, keyed by namespace then group. */
+  readonly paths: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
+  readonly key: Uint8Array;
+  readonly mode?: StrayMode;
+  /** Where a committed stray page goes. Absent, the report line is the notice. */
+  readonly alerts?: AlertSink;
+  readonly report?: Report;
 }
 
 export interface ConnectParts {
@@ -61,9 +96,27 @@ export interface ConnectParts {
    * contracted, non-exclude-ephemeral collection of packages/db/contracts/code.
    */
   contracted?(database: string): readonly string[];
+  /** Set when a flip's field groups are in force. Unset, run matches a build without it. */
+  readonly ownership?: ForwardRunOwnership;
+}
+
+/** A spec or a key the sink refuses, as USAGE. The code only: never a value. */
+function sinkConfigError(error: unknown): OwnershipConfigError | null {
+  if (error instanceof OwnershipConfigError) return error;
+  if (error instanceof StrayError || error instanceof EchoError) {
+    return new OwnershipConfigError(`the stray sink cannot be built (${error.code})`);
+  }
+  if (error instanceof HaltError && error.code.startsWith("ownership-spec")) {
+    return new OwnershipConfigError(`the ownership spec was refused (${error.code})`);
+  }
+  return null;
 }
 
 export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
+  const ownership = parts.ownership;
+  if (ownership !== undefined && !strayKeyAccepted(ownership.key)) {
+    throw new OwnershipConfigError("the stray HMAC key is missing or shorter than 32 bytes");
+  }
   const registry = parts.registry();
   const database = config.mongo.database;
   const contracted = { database, collections: parts.contracted?.(database) ?? contractedCollections(database) };
@@ -73,19 +126,65 @@ export async function connectPorts(config: BridgeConfig, parts: ConnectParts) {
   };
   try {
     await mongo.connect();
-    if (config.command === "init") await applySyncSchema(sql);
+    if (config.command === "init") {
+      await applySyncSchema(sql);
+      if (ownership !== undefined) await installForwardOwnership(sql, ownership.mirrors);
+    } else if (ownership !== undefined && !(await ownershipTablesPresent(sql))) {
+      throw new OwnershipNotReady();
+    }
     const db = mongo.db(database);
     const images = createSnapshotImageReader(db);
+    let forward: StrayForward | null = null;
+    let forwardOwnership: ForwardOwnership | undefined;
+    if (ownership !== undefined) {
+      try {
+        forward = createStrayForward({
+          mirrors: ownership.mirrors,
+          paths: ownership.paths,
+          key: ownership.key,
+          registry,
+          ...(ownership.mode === undefined ? {} : { mode: ownership.mode }),
+          ...(ownership.alerts === undefined ? {} : { alerts: ownership.alerts }),
+          ...(ownership.report === undefined ? {} : { report: ownership.report }),
+        });
+      } catch (error) {
+        const refused = sinkConfigError(error);
+        if (refused !== null) throw refused;
+        throw error;
+      }
+      forwardOwnership = { mirrors: ownership.mirrors, sink: forward.sink };
+    }
+    const applyOwnership = forwardOwnership === undefined ? {} : { ownership: forwardOwnership };
+    let applier;
+    try {
+      applier = createApplier({ sql, registry, images, ...applyOwnership });
+    } catch (error) {
+      const refused = sinkConfigError(error);
+      if (refused !== null) throw refused;
+      throw error;
+    }
+    const pageStrays = forward === null ? undefined : forward.page.bind(forward);
     return {
       store: createCheckpointStore(sql),
       preOpen: (start: StreamStart, options: { readonly resumeAt?: OplogTs | null } = {}) =>
         preOpenCheck(mongo, start, parts.now(), { resumeAt: options.resumeAt ?? null, contracted }),
       stream: (start: StreamStart) => openChangeStream(db, start),
       grouper: (t0: OplogTs) => new Grouper({ t0 }),
-      applier: createApplier({ sql, registry, images }),
+      applier,
       writerLock: lock,
       probe: (start: StreamStart, t0: OplogTs) =>
-        probeHalt({ sql, registry, images, stream: (from, options) => openChangeStream(db, from, options) }, start, t0),
+        probeHalt(
+          {
+            sql,
+            registry,
+            images,
+            stream: (from, options) => openChangeStream(db, from, options),
+            ...applyOwnership,
+          },
+          start,
+          t0,
+        ),
+      ...(pageStrays === undefined ? {} : { pageStrays: () => pageStrays(sql) }),
       checks: {
         imagesMissing: (options: { readonly maxTimeMS: number }) => namespacesWithoutImages(mongo, database, options),
         window: (at: OplogTs, options: { readonly archive: boolean; readonly maxTimeMS: number }) =>
@@ -108,6 +207,11 @@ export interface ProbeParts {
   readonly images?: SourceImageReader;
   /** Opens the change stream; the probe ends it through `signal` and by leaving the iteration. */
   stream(start: StreamStart, options: { readonly signal: AbortSignal }): AsyncIterable<StreamBatch>;
+  /**
+   * The same specs and sink the run's applier uses. The probe's transaction
+   * rolls back, so the sink may write only through the `tx` it is given.
+   */
+  readonly ownership?: ForwardOwnership;
   /**
    * The most batches read while no group is open (30). While one is open
    * the probe reads on until it closes or the grouper's own limits refuse
@@ -183,6 +287,7 @@ export async function probeHalt(parts: ProbeParts, start: StreamStart, t0: Oplog
         sql: probeSql,
         registry: parts.registry,
         ...(parts.images === undefined ? {} : { images: parts.images }),
+        ...(parts.ownership === undefined ? {} : { ownership: parts.ownership }),
       }).apply(group);
     } catch (error) {
       if (applied) return { ok: true, applied: true };
