@@ -11,6 +11,7 @@ import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -84,6 +85,51 @@ const g7Template = fileURLToPath(
     import.meta.url,
   ),
 );
+const g1Template = fileURLToPath(
+  new URL(
+    "../docs/migration/ledger/templates/g1-processor-transfer-update.md",
+    import.meta.url,
+  ),
+);
+
+// The evidence fields section 10 of the G1 checklist names, on top of the
+// base template. A missing or renamed one fails the pin below.
+const G1_FIELDS = [
+  "dpa_counterparty",
+  "revision_version",
+  "effective_date",
+  "content_digest",
+  "runner_region",
+  "bucket_regions",
+  "subprocessor_channels",
+  "ops_alert_check",
+  "section_outcome",
+  "evidence_key",
+  "evidence_digest",
+];
+const LEDGER_BASE_FIELDS = [
+  "step_id",
+  "environment",
+  "plan_digest",
+  "operator",
+  "approver",
+  "approval_quote",
+  "approved_at",
+  "pre_counts",
+  "post_counts",
+  "run_id",
+  "result",
+];
+
+/** Front-matter keys, in file order. A non-key line is dropped. */
+function frontMatterKeys(text) {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  assert.ok(front, "the template has front matter");
+  return front[1]
+    .split("\n")
+    .map((line) => /^([a-z_]+):/.exec(line)?.[1])
+    .filter(Boolean);
+}
 
 function ledgerDir(t) {
   const root = mkdtempSync(join(tmpdir(), "migration-ledger-"));
@@ -648,12 +694,65 @@ test("the generic template sends G7 steps to the G7 template", () => {
   assert.match(template, /templates\/g7-spend-headroom\.md/);
 });
 
+test("the G1 template is pinned and is not a signed PASS", () => {
+  // A missing file throws here. A mistyped step id or evidence field fails
+  // the assertions, the same way the G7 template is pinned above.
+  const template = readFileSync(g1Template, "utf8");
+  assert.deepEqual(frontMatterKeys(template), [
+    ...LEDGER_BASE_FIELDS,
+    ...G1_FIELDS,
+  ]);
+  assert.match(template, /^step_id: g1-processor-transfer-update$/m);
+  assert.match(template, /^environment: <preview \| production>$/m);
+  assert.match(template, /^plan_digest: none$/m);
+  assert.match(template, /^run_id: dashboard$/m);
+  assert.match(template, /^pre_counts: none$/m);
+  assert.match(
+    template,
+    /^post_counts: <dispatch counts, or none when a memo applies>$/m,
+  );
+  assert.match(template, /^section_outcome: <notice section 20:/m);
+  assert.match(template, /^evidence_digest: <sha256 of each filed document>$/m);
+  assert.doesNotMatch(template, /^environment: (?:preview|production)$/m);
+  assert.doesNotMatch(template, /^result:\s*PASS\s*$/m);
+  const entries = readdirSync(join(repoLedger, "entries"));
+  assert.equal(
+    entries.some((name) => name.includes("g1-processor-transfer-update")),
+    false,
+  );
+});
+
+test("the generic template sends G1 to the G1 template", () => {
+  const template = readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8");
+  assert.match(template, /templates\/g1-processor-transfer-update\.md/);
+  assert.match(template, /g1-processor-transfer-update/);
+});
+
+test("the G1 checklist points at the G1 template", () => {
+  const checklist = readFileSync(
+    fileURLToPath(new URL("../docs/migration/g1-checklist.md", import.meta.url)),
+    "utf8",
+  );
+  assert.match(
+    checklist,
+    /\[`templates\/g1-processor-transfer-update\.md`\]\(\.\/ledger\/templates\/g1-processor-transfer-update\.md\)/,
+  );
+  assert.match(
+    checklist,
+    /No signed entry exists until counsel steps 1 to 9 are done and the founder\s+signs the preview and production entries\./,
+  );
+});
+
 test("verifyLedgerTree > gate templates may live under templates/", (t) => {
   const root = ledgerDir(t);
   mkdirSync(join(root, "templates"));
   writeFileSync(
     join(root, "templates", "g7-spend-headroom.md"),
     readFileSync(g7Template, "utf8"),
+  );
+  writeFileSync(
+    join(root, "templates", "g1-processor-transfer-update.md"),
+    readFileSync(g1Template, "utf8"),
   );
   assert.deepEqual(rules(verifyLedgerTree({ root })), []);
 

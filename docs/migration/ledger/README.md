@@ -49,6 +49,18 @@ on them as on entries.
 - A G7 `PASS` that records `pending-g3` covers the Railway hard limit and its
   alerts only. The plan's G7 database alert stays open until a later G7 entry
   records it.
+- [templates/g1-processor-transfer-update.md](templates/g1-processor-transfer-update.md)
+  (G1, #3031) adds `dpa_counterparty`, `revision_version`, `effective_date`,
+  `content_digest`, `runner_region`, `bucket_regions`, `subprocessor_channels`,
+  `ops_alert_check`, `section_outcome`, `evidence_key` and
+  `evidence_digest`. `section_outcome` is the notice §20 result, and
+  `evidence_digest` is the SHA-256 of each filed document. `runner_region`
+  is the same field the G7 template records. `plan_digest` is `none`,
+  `run_id` is `dashboard` and `pre_counts` is `none`. `post_counts` is the dispatch counts, or `none` when a memo
+  applies. `environment` stays a placeholder: preview and production are two
+  entries the founder copies from this file. This file is not a signed entry,
+  and its `result` is not `PASS`. No signed entry exists until counsel steps
+  1 to 9 are done and the founder signs both.
 
 ## Signing (founder decision D5)
 
