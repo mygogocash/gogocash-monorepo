@@ -177,9 +177,15 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.large-straddling-transaction",
     group: "capture-apply",
     plan: "a > 16 MB straddling transaction",
-    status: "pending",
-    reason:
-      "Each half is covered alone: the T0 straddle on a small transaction (grouping.rs0) and an event over 16 MiB (stream.rs0). A transaction over 16 MB, which the server writes as several applyOps oplog entries, straddling the snapshot point is not built.",
+    status: "covered",
+    scope:
+      "An 18 MiB transaction (three 6 MiB inserts) spans at least two oplog entries. With T0 at the first entry, the grouper returns all three events and skips the groups whose max clusterTime is at or before T0.",
+    tests: [
+      rs0(
+        "grouping",
+        "T0 straddle: a transaction whose first oplog entry is T0 comes back whole; one with max <= T0 is skipped",
+      ),
+    ],
   },
   {
     id: "capture-apply.dump-under-load",
