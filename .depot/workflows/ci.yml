@@ -49,6 +49,7 @@ jobs:
     outputs:
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
+      appPackages: ${{ steps.filter.outputs.appPackages }}
       admin: ${{ steps.filter.outputs.admin }}
       adminNative: ${{ steps.filter.outputs.adminNative }}
       opsRun: ${{ steps.filter.outputs.opsRun }}
@@ -87,7 +88,8 @@ jobs:
           # Empty token = git diff, not the GitHub files REST API.
           token: ''
           # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
-          # to every workspace; packages/ is source-consumed by all three apps.
+          # to every workspace. The Expo app only imports analytics-schema,
+          # brand-shell, i18n and tsconfig — not data-model/money/db.
           filters: |
             root:
               - 'package.json'
@@ -122,6 +124,14 @@ jobs:
               # onboarding-seen.test.ts pins the welcome brand marks to their
               # Merchant Brands Figma source files.
               - 'docs/assets/brand-logos/**'
+            # Packages the Expo app actually compiles. A data-model-only
+            # change must not spend the 11-minute mobile coverage suite
+            # (#3038): the customer app does not import it.
+            appPackages:
+              - 'packages/analytics-schema/**'
+              - 'packages/brand-shell/**'
+              - 'packages/i18n/**'
+              - 'packages/tsconfig/**'
             admin:
               - 'apps/admin/**'
             # Second Expo app. The trailing `/` in the `admin:` filter above is
@@ -361,7 +371,7 @@ jobs:
   app:
     name: app · typecheck + tests
     needs: changes
-    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.appPackages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
