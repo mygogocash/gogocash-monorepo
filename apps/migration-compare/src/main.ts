@@ -35,11 +35,14 @@
 //   migration-compare canary sign --manifest <file> --signature-out <file>
 //   migration-compare canary verify --manifest <file> --signature <file>
 //     --archive-key <key> --database <name>
+//   migration-compare canary revert --night <YYYY-MM-DD> --database <name>
+//     --seed <hex> --out <revert.json> [--count <n>]
 //
 // sign reads the Ed25519 private key from the file that
 // COMPARE_CANARY_SIGNING_KEY_FILE names (regular, mode 0600, no link), and
 // verify the public key from COMPARE_CANARY_PUBLIC_KEY_FILE, as the night
-// does. Neither key, nor its path, is ever printed.
+// does. Neither key, nor its path, is ever printed. revert re-derives the
+// same ids as plan and writes them; it never connects.
 
 import { randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
@@ -55,6 +58,7 @@ import {
   type ManifestVerifier,
 } from "./canary/manifest.ts";
 import { CanaryPlanError, planCanaries, seedOfHex } from "./canary/plan.ts";
+import { revertCanaries } from "./canary/revert.ts";
 import {
   CanarySignError,
   checkBeforeSigning,
@@ -152,13 +156,14 @@ const USAGE =
   "--manifest <file> --signature <file> --out <file> --provider local --snapshot <id> " +
   "--database <name> [--register <file> [--register-status signed|any]] " +
   "[--evidence-out <file.json> --environment preview|production] | " +
-  "migration-compare canary plan|sign|verify ...";
+  "migration-compare canary plan|sign|verify|revert ...";
 
 const CANARY_USAGE =
   "usage: migration-compare canary plan --night <YYYY-MM-DD> --database <name> --seed <hex> " +
   "--out <plan.json> [--count <n>] [--archive-key <key> --manifest-out <manifest.json>] | " +
   "canary sign --manifest <file> --signature-out <file> | " +
-  "canary verify --manifest <file> --signature <file> --archive-key <key> --database <name>";
+  "canary verify --manifest <file> --signature <file> --archive-key <key> --database <name> | " +
+  "canary revert --night <YYYY-MM-DD> --database <name> --seed <hex> --out <revert.json> [--count <n>]";
 
 /** Each canary command's flags, then which of them are optional. */
 const CANARY_COMMANDS = {
@@ -168,8 +173,11 @@ const CANARY_COMMANDS = {
   },
   sign: { flags: ["--manifest", "--signature-out"], optional: [] },
   verify: { flags: ["--manifest", "--signature", "--archive-key", "--database"], optional: [] },
+  revert: {
+    flags: ["--night", "--database", "--seed", "--out", "--count"],
+    optional: ["--count"],
+  },
 } as const satisfies Record<string, { flags: readonly string[]; optional: readonly string[] }>;
-type CanaryCommand = keyof typeof CANARY_COMMANDS;
 /** Canaries planted per night without --count: one of each mode. */
 const DEFAULT_CANARY_COUNT = 3;
 
@@ -412,7 +420,7 @@ function readBytes(path: string): Uint8Array | null {
 }
 
 /**
- * One canary command (K10): plan, sign or verify. Exit 0 when done, 1 when
+ * One canary command (K10): plan, sign, verify or revert. Exit 0 when done, 1 when
  * verify finds the manifest invalid, 2 for a usage or configuration error
  * (nothing written), 70 for a crash. Output names counts, codes, flags and
  * variables, never a path, a seed or key material.
@@ -427,8 +435,10 @@ async function canaryMain(
     return EXIT.USAGE;
   };
   const command = argv[0];
-  if (command === undefined || !Object.hasOwn(CANARY_COMMANDS, command)) return usage(CANARY_USAGE);
-  const spec = CANARY_COMMANDS[command as CanaryCommand];
+  if (command !== "plan" && command !== "sign" && command !== "verify" && command !== "revert") {
+    return usage(CANARY_USAGE);
+  }
+  const spec = CANARY_COMMANDS[command];
   let values: Map<string, string>;
   try {
     values = parseFlagValues<string>(argv.slice(1), spec.flags, new Set<string>(spec.optional));
@@ -437,9 +447,20 @@ async function canaryMain(
     return usage(error.message);
   }
   try {
-    if (command === "plan") return await canaryPlan(values, io, usage);
-    if (command === "sign") return await canarySign(values, env, io, usage);
-    return canaryVerify(values, env, io, usage);
+    switch (command) {
+      case "plan":
+        return await canaryPlan(values, io, usage);
+      case "sign":
+        return await canarySign(values, env, io, usage);
+      case "verify":
+        return canaryVerify(values, env, io, usage);
+      case "revert":
+        return await canaryRevert(values, io, usage);
+      default: {
+        const _exhaustive: never = command;
+        throw new Error(`unhandled canary command: ${String(_exhaustive)}`);
+      }
+    }
   } catch (error) {
     io.stderr(`migration-compare: ${crashLine(error)}`);
     return EXIT.CRASH;
@@ -483,6 +504,29 @@ async function canaryPlan(values: ReadonlyMap<string, string>, io: Io, usage: Us
     `migration-compare: canary plan: ${plan.canaries.length} canaries in ${plan.ns}` +
       (plan.manifestBytes === null ? ", no manifest (no --archive-key)" : ", manifest written"),
   );
+  return 0;
+}
+
+async function canaryRevert(values: ReadonlyMap<string, string>, io: Io, usage: Usage): Promise<number> {
+  const out = values.get("--out")!;
+  const seed = seedOfHex(values.get("--seed")!);
+  if (seed === null) return usage("--seed must be 32 to 128 lowercase hex digits (not echoed)");
+  const countText = values.get("--count") ?? String(DEFAULT_CANARY_COUNT);
+  if (!/^[0-9]{1,7}$/.test(countText)) return usage("--count must be a whole number (not echoed)");
+  let revert: ReturnType<typeof revertCanaries>;
+  try {
+    revert = revertCanaries({
+      night: values.get("--night")!,
+      database: values.get("--database")!,
+      seed,
+      count: Number(countText),
+    });
+  } catch (error) {
+    if (!(error instanceof CanaryPlanError)) throw error;
+    return usage(`canary revert refused: ${error.code}`);
+  }
+  await writeBytesDurably(out, revert.revertText);
+  io.stderr(`migration-compare: canary revert: ${revert.ids.length} ids in ${revert.ns}`);
   return 0;
 }
 

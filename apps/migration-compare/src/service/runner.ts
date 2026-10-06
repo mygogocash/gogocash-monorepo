@@ -5,7 +5,8 @@
 //   1. refuse any argument and any unusable configuration before anything is
 //      fetched: its own variables, and main's with main's own rules
 //      (src/service/config.ts) (exit 2; `COMPARE_PROVIDER=planetscale` and an
-//      enabled fallback exit 4);
+//      enabled fallback exit 4). A set COMPARE_REGISTER_FILE is passed as
+//      --register after the same loadDisposition checks main uses;
 //   2. list one night's prefix of the backup bucket, read-only, and pick the
 //      newest `mongo/<label>-<night>T<HHMMSS>Z.archive.gz` (none: exit 4,
 //      no-archive);
@@ -293,6 +294,9 @@ async function judgeNight(input: JudgeInput): Promise<NightResult> {
     paths.evidence,
     "--environment",
     config.environment,
+    ...(config.registerFile === null
+      ? []
+      : ["--register", config.registerFile, "--register-status", config.registerStatus ?? "signed"]),
   ];
 
   const deadlineMs = startMs + config.waitDeadlineMs;
