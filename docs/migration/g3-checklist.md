@@ -8,10 +8,17 @@ roles match it. The founder runs every step; the agent drafted this checklist
 
 The database was created from the Cloudflare Console on 2026-10-06 13:11 ICT
 (Postgres 18.6, ap-southeast-1, PS-5 HA, $15/mo on the Cloudflare invoice,
-status Initializing, no passwords). That is not G3 PASS. After the cluster is
+status Initializing). Cloudflare Hyperdrive for `gogocash-prod` was created
+the same day ~14:15 ICT (`planetscale-gogocash-prod-main-hg1x`,
+`f05ce9ae15dc48da9c318a000f88beac`, branch `main`, placement
+`aws:ap-southeast-1`, Default `postgres` admin role). Hyperdrive is no longer
+unfinished. That is still not G3 PASS: C1–C9 have not been run, `roles.sql`
+has not been applied, and **G3/#3024 is postponed**. After the cluster is
 ready, Kunanon runs
 [gogocash-prod-post-create.md](./gogocash-prod-post-create.md) for §4b through
-step 6. Hyperdrive is unfinished and stays out of that runbook.
+step 6. Follow-up: re-point Hyperdrive to a least-privilege app role after
+`roles.sql`, then reset the Default (`postgres`) admin password. Do not add a
+Worker wrangler binding before cutover.
 
 **CLI status.** A command counts as verified only when it appears in this
 repository. Every other command is marked UNVERIFIED: run its `--help` first
@@ -66,7 +73,11 @@ A database password or connection string is a production credential
       ([A1.7](./approved-program.md#a17-open-decision-g3) /
       [A1.12](./approved-program.md#amendment-a112)): **Cloudflare-billed**
       (created from the Cloudflare dashboard, finished on PlanetScale's side).
-      Hyperdrive is not finished.
+      Hyperdrive for `gogocash-prod` is created (`planetscale-gogocash-prod-main-hg1x`,
+      2026-10-06 ~14:15 ICT). It still uses the Default (`postgres`) admin
+      role. Re-point to a least-privilege app role after `roles.sql`. Do not
+      add a Worker wrangler binding before cutover. C1–C9 have not been run;
+      G3/#3024 is postponed.
 - [ ] The PlanetScale SLA terms for HA clusters are read (A1.3, Uptime SLA
       row: UNVERIFIED).
 
@@ -503,6 +514,9 @@ connects at G3, so only the break-glass role is exposed.
 ## Out of scope
 
 - Table-level grants and `SECURITY DEFINER` money functions: D1 final (#3026).
+- A Worker wrangler Hyperdrive binding before cutover. After `roles.sql`,
+  re-point `planetscale-gogocash-prod-main-hg1x` to a least-privilege app
+  role; do not bind a Worker yet.
 - Service credentials, branches and the compare token: #3017, #3020, #3022.
 - A new Postgres client adds the `sslmode=verify-full` startup assertion
   (zero-loss plan G3) when it ships, and a row in the

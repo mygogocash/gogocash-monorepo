@@ -28,8 +28,9 @@ Known cluster (Console, 2026-10-06 13:11 ICT; not G3 PASS by itself):
 - region: AWS ap-southeast-1
 - sku: PS-5 HA, EBS, x86-64
 - list price: 15 USD/mo on the Cloudflare invoice
-- Hyperdrive: unfinished
-- passwords at create: none
+- Hyperdrive: created 2026-10-06 ~14:15 ICT (`planetscale-gogocash-prod-main-hg1x`, id `f05ce9ae15dc48da9c318a000f88beac`, branch `main`, placement `aws:ap-southeast-1`). No longer unfinished. Uses Default (`postgres`) admin role. Re-point to a least-privilege app role after roles.sql. No Worker wrangler binding before cutover.
+- passwords at create: Default (`postgres`) admin password issued ~14:03 ICT for Hyperdrive; reset after C1–C9 and roles.sql
+- C1–C9: not run. G3/#3024 postponed.
 
 C1–C9 (paste PASS/FAIL and value-free raw from the capture file; never a URL):
 

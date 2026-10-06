@@ -1,8 +1,8 @@
 # G3 post-create: founder steps for `gogocash-prod`
 
 Kunanon runs every command here on his own machine. Agents do not connect,
-do not create roles or passwords, do not finish Hyperdrive, and do not sign
-the ledger.
+do not create roles or passwords, do not add a Worker wrangler Hyperdrive
+binding, and do not sign the ledger.
 
 This runbook is the copy-paste path for
 [g3-checklist §4b](./g3-checklist.md#4b-cursor-checks-immediately-after-create)
@@ -10,13 +10,15 @@ through [step 6](./g3-checklist.md#6-snapshot-the-roles-and-diff-them-against-th
 The leak warning in the [G3 checklist](./g3-checklist.md#leak-warning-read-first)
 applies to every password and connection string.
 
-Hyperdrive is out of scope. Leave the Cloudflare Hyperdrive step unfinished.
+Cloudflare Hyperdrive for `gogocash-prod` is created (founder, 6 Oct 2026
+~14:15 ICT). It is no longer unfinished. C1–C9 have not been run;
+G3/#3024 is postponed. Do not add a Worker wrangler binding before cutover.
 
 ## Created cluster (founder, 6 Oct 2026 13:11 ICT)
 
-Recorded from the PlanetScale Console after create. Not yet G3 PASS: no
-password had been issued, C1–C9 had not been run, `roles.sql` had not been
-applied, and the four JSON evidence files in checklist step 7 do not exist.
+Recorded from the PlanetScale Console after create. Not yet G3 PASS: C1–C9
+have not been run, `roles.sql` has not been applied, G3/#3024 is postponed,
+and the four JSON evidence files in checklist step 7 do not exist.
 
 | Fact | Value |
 | ---- | ----- |
@@ -28,9 +30,26 @@ applied, and the four JSON evidence files in checklist step 7 do not exist.
 | SKU | PS-5 HA (1 primary + 2 replicas), EBS, x86-64 |
 | Billing | $15/mo on the Cloudflare invoice |
 | Route | Cloudflare-billed ([A1.7](./approved-program.md#a17-open-decision-g3) / [A1.12](./approved-program.md#amendment-a112)) |
-| Status at record | Initializing |
-| Passwords / SQL roles | none yet |
-| Hyperdrive | not finished |
+| Status at record | Initializing (13:11 ICT); Hyperdrive created ~14:15 ICT |
+| Passwords / SQL roles | Default (`postgres`) admin role password issued ~14:03 ICT for Hyperdrive. Reset it after C1–C9 and `roles.sql`. Manifest roles are not applied. |
+
+## Hyperdrive (founder, 6 Oct 2026 ~14:15 ICT)
+
+Created. Not G3 PASS. No Worker is bound.
+
+| Fact | Value |
+| ---- | ----- |
+| Config name | `planetscale-gogocash-prod-main-hg1x` |
+| Hyperdrive ID | `f05ce9ae15dc48da9c318a000f88beac` |
+| Origin branch | `main` |
+| Placement | `aws:ap-southeast-1` |
+| Origin role today | Default (`postgres`) admin role (password created ~14:03 ICT) |
+| Worker wrangler binding | none — do not add one before cutover |
+
+**Follow-up (after `roles.sql`).** Re-point this Hyperdrive config to a
+least-privilege app role from the manifest. Then reset the Default
+(`postgres`) admin password used at create. Do not leave Hyperdrive on
+break-glass. Do not add a wrangler `hyperdrive` binding until cutover.
 
 ## 0. Preconditions on your laptop
 
@@ -182,7 +201,13 @@ complete those.
 
 ## 8. Revoke or rotate the temporary password
 
-- [ ] In the Console, delete or rotate the password from step 1.
+Hyperdrive still uses the Default (`postgres`) admin password created
+~14:03 ICT. Do **not** revoke that origin password until the config is
+re-pointed to a least-privilege app role (follow-up after `roles.sql`).
+
+- [ ] In the Console, delete or rotate the **C1–C9** password from step 1
+      if it is a different, short-lived password from the Hyperdrive origin
+      one. If you used the same password for both, keep it until re-point.
 - [ ] If it appeared anywhere except the password manager and
       `$HOME/.g3-evidence/admin.env`, treat it as compromised and rotate
       again (Gate-2).
@@ -198,7 +223,8 @@ credential for checklist step 3. This short-lived password must not remain.
 
 ## Out of scope
 
-- Cloudflare Hyperdrive.
+- A Worker wrangler Hyperdrive binding (forbidden before cutover; follow-up
+  after `roles.sql` is re-point, not bind).
 - Service tokens, branches, IP restrictions (checklist step 8).
 - `pscale` JSON evidence (checklist step 7).
 - Signing the ledger.
