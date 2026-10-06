@@ -104,9 +104,10 @@ function observeDocument(bytes: Uint8Array): Observed {
   let updated: bigint | null = null;
   for (const el of walkDocument(bytes)) {
     if (nameEquals(bytes, el, "_id")) {
-      idKey = bytes.subarray(el.valueStart, el.valueEnd);
+      // Copy onto ArrayBuffer: subarray() is ArrayBufferLike (TS 5.7+).
+      idKey = new Uint8Array(bytes.subarray(el.valueStart, el.valueEnd));
       if (el.type === BSON_TYPE.objectId) {
-        oid = bytes.subarray(el.valueStart, el.valueEnd);
+        oid = new Uint8Array(bytes.subarray(el.valueStart, el.valueEnd));
       }
     } else if (el.type === BSON_TYPE.date && nameEquals(bytes, el, "createdAt")) {
       created = readInt64(bytes, el.valueStart);
