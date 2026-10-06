@@ -195,8 +195,17 @@ rs0Test("the withheld-event hook holds back one sync_canary event per mode; a co
     assert.equal(Number(BSON.deserialize(mongoUpdate).v), 1, "Mongo v is 1");
     assert.equal(Number(BSON.deserialize((await rawOf(sql, ns, updateKey))!).v), 0, "raw.docs v stayed 0");
 
-    const history = await sql.query<{ n: bigint }>("SELECT count(*) AS n FROM sync.checkpoint_history");
-    assert.ok(history.rows[0]!.n >= 1n, "withheld groups still advance the checkpoint");
+    const withheldOnly = groups.filter((group) => group.eventCount > 0 && group.changes.length === 0);
+    assert.ok(withheldOnly.length >= 1, "a withheld-only group closed");
+    const history = await sql.query<{ resume_token: Uint8Array }>(
+      "SELECT resume_token FROM sync.checkpoint_history",
+    );
+    for (const group of withheldOnly) {
+      assert.ok(
+        history.rows.some((row) => Buffer.from(row.resume_token).equals(Buffer.from(group.resumeToken))),
+        "a withheld-only group still advances the checkpoint",
+      );
+    }
   } finally {
     await close();
   }
