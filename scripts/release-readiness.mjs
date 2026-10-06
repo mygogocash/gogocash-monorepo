@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 
 const REQUIRED_CHECKS = ['CI gate', 'Release readiness · DevSecOps'];
 const CANONICAL_REPOSITORY = 'mygogocash/gogocash-monorepo';
+const DEPENDABOT_LOGIN = 'dependabot[bot]';
 
 function usage() {
   console.log(`Usage: node scripts/release-readiness.mjs [options]
@@ -20,9 +21,12 @@ GitHub checks and admin PR approval are resolved from GitHub for the
 exact commit. Trusted approval is an APPROVED review on the PR final head
 from a collaborator with admin/maintain permission (author allowed).
 If none exists and the PR author is admin/maintain, author attestation
-passes (GitHub blocks self-approve). Failed/missing CI gate or DevSecOps
-checks are waived the same way for an admin/maintain PR author (logged as
-WAIVED). Non-admin authors still fail closed on check or approval gaps.`);
+passes (GitHub blocks self-approve). A PR authored by dependabot[bot]
+(that login only) is trusted when the recorded merger is admin/maintain
+(trust kind admin-merged-dependabot); other bots never inherit that path.
+Failed/missing CI gate or DevSecOps checks are waived the same way for
+an admin/maintain PR author (logged as WAIVED). --strict disables the
+check waiver. Non-admin authors still fail closed on check or approval gaps.`);
 }
 
 function parseArgs(argv) {
@@ -234,6 +238,36 @@ function isElevatedRepoRole(permission) {
   return permission === 'admin' || permission === 'maintain';
 }
 
+function isDependabotAuthor(login) {
+  return typeof login === 'string' && login.toLowerCase() === DEPENDABOT_LOGIN;
+}
+
+function loadPullRequestByNumber(repository, number) {
+  const endpoint = `repos/${repository}/pulls/${number}`;
+  const payload = loadGitHubJson(endpoint, `GitHub pull request #${number}`);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error(`GitHub pull request #${number} was not an object`);
+  }
+  return payload;
+}
+
+function mergerLogin(pullRequest) {
+  return isNonEmptyString(pullRequest?.merged_by?.login)
+    ? pullRequest.merged_by.login
+    : undefined;
+}
+
+function resolveDependabotMerger(repository, pullRequest) {
+  let login = mergerLogin(pullRequest);
+  if (isNonEmptyString(login)) return login;
+  const detailed = loadPullRequestByNumber(repository, pullRequest.number);
+  login = mergerLogin(detailed);
+  if (!isNonEmptyString(login)) {
+    throw new Error(`GitHub PR #${pullRequest.number} has no merger`);
+  }
+  return login;
+}
+
 function validateTrustedReview(repository, commit) {
   const pullRequest = loadPullRequest(repository, commit);
   const canonicalUrl = `https://github.com/${repository}/pull/${pullRequest.number}`;
@@ -274,6 +308,28 @@ function validateTrustedReview(repository, commit) {
       reviewUrl: trustedReviewer.url,
       trustKind: 'admin-approval',
     };
+  }
+
+  // dependabot[bot] is not a collaborator; GitHub records the human who
+  // merged. Only that exact bot login may use merger trust — other bots
+  // still need an admin/maintain review or an elevated author.
+  if (isDependabotAuthor(authorId)) {
+    const mergerId = resolveDependabotMerger(repository, pullRequest);
+    const mergerPermission = loadCollaboratorPermission(repository, mergerId);
+    if (isElevatedRepoRole(mergerPermission)) {
+      return {
+        pullRequest: pullRequest.number,
+        pullRequestUrl: canonicalUrl,
+        authorId,
+        reviewerId: mergerId,
+        reviewedHeadSha: headSha,
+        reviewUrl: canonicalUrl,
+        trustKind: 'admin-merged-dependabot',
+      };
+    }
+    throw new Error(
+      `GitHub PR #${pullRequest.number} has no current admin approval`,
+    );
   }
 
   // GitHub refuses self-approve; an admin author may attest when CI is green.
@@ -385,7 +441,9 @@ function main() {
 
   const trustedReview = validateTrustedReview(repository, options.commit);
   const trustSuffix =
-    trustedReview.trustKind === 'admin-author' ? ' (admin-author)' : '';
+    trustedReview.trustKind && trustedReview.trustKind !== 'admin-approval'
+      ? ` (${trustedReview.trustKind})`
+      : '';
   console.log(
     `trusted review: PR #${trustedReview.pullRequest}, ${trustedReview.authorId} -> ${trustedReview.reviewerId}${trustSuffix}`,
   );
