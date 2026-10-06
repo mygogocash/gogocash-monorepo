@@ -225,7 +225,14 @@ post_ts=null
 # {"t":..,"i":..}, or both to null. Best effort: a failure, a hang (60 s cap
 # where timeout exists) or any unexpected output becomes null plus a warning,
 # and mongoexport's own output is never echoed.
-optime_re='^[{]"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])[}]$'
+#
+# JSON --fields always includes _id, so a live line is
+# { "_id": ..., "ts": { "$timestamp": ... }, "t": ... }. Matching the whole
+# document as {ts,t} only would warn-and-null every production sidecar.
+# The prefix requires a root-level "ts": after '{' or ',', so a nested
+# _id.{ts,t} cannot steal bash's leftmost =~ match (ERE has no (?:)).
+# BASH_REMATCH: 1=prefix, 2=ts.t, 3=ts.i, 4=t-or-numberLong, 6=numberLong.
+optime_re='(^[{]|,)"ts":[{]"[$]timestamp":[{]"t":(0|[1-9][0-9]*),"i":(0|[1-9][0-9]*)[}][}],"t":(-?(0|[1-9][0-9]*)|[{]"[$]numberLong":"(-?(0|[1-9][0-9]*))"[}])'
 read_optime() {
   local out='' status=0 term
   local -a cmd=(mongoexport --uri="$MONGO_BACKUP_URI" --db=local --collection=oplog.rs
@@ -240,12 +247,12 @@ read_optime() {
     warn "sidecar: $1 optime unavailable (mongoexport exit ${status})"
     return 0
   fi
-  if ! [[ $out =~ $optime_re ]]; then
+  if ! [[ "$out" =~ $optime_re ]]; then
     warn "sidecar: $1 optime unavailable (unexpected mongoexport output)"
     return 0
   fi
-  term="${BASH_REMATCH[5]:-${BASH_REMATCH[3]}}"
-  optime_ts="{\"t\":${BASH_REMATCH[1]},\"i\":${BASH_REMATCH[2]}}"
+  term="${BASH_REMATCH[6]:-${BASH_REMATCH[4]}}"
+  optime_ts="{\"t\":${BASH_REMATCH[2]},\"i\":${BASH_REMATCH[3]}}"
   optime_json="{\"ts\":${optime_ts},\"t\":${term}}"
 }
 
