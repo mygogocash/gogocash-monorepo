@@ -9,11 +9,17 @@ with alerts at 75% and 90%. Read through
 alert" becomes an alert on the database's storage, backup and egress extras.
 
 This worksheet produces the numbers for the G7 ledger entry,
-[templates/g7-spend-headroom.md](./ledger/templates/g7-spend-headroom.md). It
-holds formulas and blanks only. No unit price below has been read from a
-Railway, PlanetScale, Cloudflare or Depot invoice, so every price is
-**UNVERIFIED** until the founder reads it from the dashboard or invoice and
-writes down the date it was read.
+[templates/g7-spend-headroom.md](./ledger/templates/g7-spend-headroom.md).
+Founder dashboard values from 2026-10-06 are filled below. Unit prices for the
+four new Railway services remain **UNVERIFIED** until measured. The unsigned
+draft for founder review is
+[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). The Railway hard
+limit is now **$80** (founder raised it 2026-10-06 11:19 ICT). Usage alerts at
+75% and 90% of that limit (about $60 and $72) are **confirmed** by the founder
+at 2026-10-06 11:31 ICT. The fingerprint is still `PENDING-FOUNDER`: a
+delegated text signature cannot pass `check-migration-ledger`, so this draft
+must not be copied into `ledger/entries/` until the founder registers the
+signing key. No new Railway service is created.
 
 ## Why it matters
 
@@ -27,12 +33,14 @@ writes down the date it was read.
   Depot are billed elsewhere, so they stay out of the 2× projection. Of these,
   G7 asks for an alert on the database only (step 4).
 
-## The $40 figure is unevidenced
+## The $40 figure was the hard limit before the raise
 
-Issue #3035 says the Pro plan's compute limit was $40 on 2026-09-28. Nothing in
-the repository evidences that figure, and whether it was a hard limit, a compute
-cap or an email alert is unknown. Do not size anything from it. Read the current
-setting from the dashboard into `spend_limit_before_usd` instead.
+Issue #3035 said the Pro plan's compute limit was $40 on 2026-09-28, with no
+repository evidence of whether that was a hard limit, a compute cap or an
+email alert. On 2026-10-06 the founder read the Railway Usage page: it was a
+**Compute Usage Limit (hard limit) of $40**. That is `spend_limit_before_usd`.
+At **2026-10-06 11:19 ICT** the founder raised it to **$80.00**. That raise is
+**done**. `spend_limit_usd` is 80.
 
 The "$40" in [plan §13](./zero-loss-plan.md#13-effort-sequencing-and-cost) is a
 different number: Neon Scale at 0.25 CU, which Amendment A1 supersedes.
@@ -45,14 +53,18 @@ are UNVERIFIED.
 
 | Input                                     | Value |
 | ----------------------------------------- | ----- |
-| Hard limit set? Its value (whole USD)     |       |
-| Custom email alert amount (whole USD)     |       |
-| This month's estimated spend              |       |
-| Actual invoice, each of the last 3 months |       |
-| Date read                                 |       |
+| Hard limit set? Its value (whole USD)     | Yes. Compute Usage Limit **$80.00** (hard limit, raised from $40 at 2026-10-06 11:19 ICT). Agent Usage Limit **$0.00 / $0.00**. |
+| Custom email alert amount (whole USD)     | **Confirmed 2026-10-06 11:31 ICT.** 75% and 90% of the $80 limit (about $60 and $72). |
+| This month's estimated spend              | Current usage **$6.68**. Estimated bill **$15.60**. Pro plan, billing cycle 2026-09-28 to 2026-10-28. Usage page also lists Pro Plan Fee **$20.00** and Included Usage **$20.00**. |
+| Actual invoice, each of the last 3 months | **Not provided.** |
+| Date read                                 | **2026-10-06 11:19 ICT** (founder Usage page after the raise) |
+| Does the hard limit include the plan fee? | The Usage page bars Compute Usage Limit against **current usage $6.68 / $80.00**, and lists the $20 Pro Plan Fee on a separate line. That page is not treating the plan fee as part of the $80 cap. |
 
 ```text
 current_run_rate_usd = max(this month's estimate, each of the last 3 actuals)
+                     = max(15.60)   # last 3 invoices not provided
+                     = 15.60
+                     → 16 whole USD rounded up for the ledger
 ```
 
 Read the workspace total, not a sum of known services. The Railway config-drift
@@ -60,9 +72,6 @@ check (`scripts/railway-config-drift.mjs`) names only four production services
 (`gogocash-api`, `gogocash-admin`, `@gogocash/mobile` and `mongo-backup`); the
 workspace also runs production MongoDB and the whole preview environment, and
 the hard limit covers all of it.
-
-Whether the hard limit counts the plan's subscription fee or usage only is
-UNVERIFIED. Record which one the dashboard says.
 
 ## Step 2: the new private services
 
@@ -108,13 +117,25 @@ Plan §13 estimates the four services at about $10–25/mo together, UNVERIFIED
 until sized. Use it only as a sanity check on the result, never as the
 projection.
 
+None of the four services is created. Per-service `monthly_s` is therefore
+still unmeasured. The founder raised the Railway hard limit to **$80.00** at
+2026-10-06 11:19 ICT, **before** creating any of them. The $80 figure remains a
+**rough estimate, not measured** (2× an implied ~$40 projection covering
+ceil(15.60)=16 plus the plan's $10–25 sanity band). Do not create
+`ops-run`, `migration-loader`, `sync-bridge`, or `compare` from this worksheet.
+
 ## Step 3: the projection, the hard limit and the alerts
 
 ```text
 projected_monthly_usd = ceil(current_run_rate_usd + Σ monthly_s)
+                      # Σ monthly_s unmeasured. Live $80 limit is a
+                      # rough 2× of ~$40, which covers ceil(15.60)=16 plus
+                      # the plan's $10–25 sanity band for the four services.
+                      = 40   # rough estimate, not measured
 spend_limit_usd       ≥ 2 × projected_monthly_usd
-alert at 75%          = 0.75 × spend_limit_usd
-alert at 90%          = 0.90 × spend_limit_usd
+                      = 80   # DONE: live Compute Usage Limit $80.00
+alert at 75%          = 0.75 × 80 = 60 USD  # CONFIRMED 2026-10-06 11:31 ICT
+alert at 90%          = 0.90 × 80 = 72 USD  # CONFIRMED 2026-10-06 11:31 ICT
 ```
 
 The sum covers all four services in every environment they will run in, even
@@ -171,25 +192,47 @@ entry.
 Depot minutes for the D2 full-snapshot run and D3 rehearsals 1–2 are billed by
 Depot, outside the Railway limit.
 
+### Depot settings read 2026-10-06 (no live change from this worksheet)
+
+Founder session, org **gogocash** (org id `rf185j2sr5`). Container Builds
+project **default** (project id `8jr212srbj`). Last build succeeded. Settings
+saved again at **2026-10-06 11:13 ICT** (timeout and cache retention). This
+repo did not change any Depot setting.
+
+| Input | Value | Notes |
+| ----- | ----- | ----- |
+| Builder region | **US East / us-east-1** | Confirmed on the project Settings page. |
+| Depot CI / GitHub Actions runner region | **us-east-1 (assumed)** | Not shown separately from the builder region. Use `us-east-1` in `runner_region` unless the founder reports a different CI runner region. |
+| Builder size | Extra Large, 64 CPUs / 128 GB RAM, **$0.16/min** | Cost driver. Not inside the Railway 2× projection. |
+| Cache storage policy | **1000 GB** | |
+| Cache retention | **7 days** | Done. Founder saved this (was 30 days). |
+| Build timeout | **30 minutes** | Done. Founder saved this. |
+
 ## Filling the ledger entry
 
-| Ledger field             | From                                                |
-| ------------------------ | --------------------------------------------------- |
-| `spend_limit_before_usd` | Step 1, the hard limit before the change, or `none` |
-| `spend_limit_usd`        | Step 3, the hard limit after the change             |
-| `projected_monthly_usd`  | Step 3                                              |
-| `alert_thresholds_pct`   | Step 3, for example `[75, 90]`                      |
-| `database_alert_usd`     | Step 4, or `pending-g3`                             |
-| `database_alert_on`      | Step 4, `planetscale`, `cloudflare` or `pending-g3` |
-| `runner_region`          | Step 5                                              |
+| Ledger field             | From                                                | 2026-10-06 fill |
+| ------------------------ | --------------------------------------------------- | --------------- |
+| `spend_limit_before_usd` | Step 1, the hard limit before the change, or `none` | `40` (before 2026-10-06 11:19 ICT) |
+| `spend_limit_usd`        | Step 3, the hard limit after the change             | `80` **done** (live Compute Usage Limit $80.00) |
+| `projected_monthly_usd`  | Step 3                                              | `40` (rough estimate implied by the $80 2× target, not measured) |
+| `alert_thresholds_pct`   | Step 3, for example `[75, 90]`                      | `[75, 90]` **confirmed** 2026-10-06 11:31 ICT |
+| `database_alert_usd`     | Step 4, or `pending-g3`                             | `pending-g3` (PlanetScale DB #3024 not created) |
+| `database_alert_on`      | Step 4, `planetscale`, `cloudflare` or `pending-g3` | `pending-g3` |
+| `runner_region`          | Step 5                                              | `us-east-1` |
 
 `node scripts/check-migration-ledger.mjs` rejects a G7 entry whose fields are
 missing or out of shape, whose database alert fields are not both `pending-g3`
 or both set, or whose `result` is not exactly `PASS`, `FAIL` or `ABORTED`. It
 also rejects a G7 `PASS` whose hard limit is below twice the projection or
 whose alerts lack 75% or 90%. A `FAIL` or `ABORTED` entry may record what fell
-short. Copy the template to `ledger/entries/`, fill it, and
-sign it as the [ledger README](./ledger/README.md) describes.
+short.
+
+The filled, unsigned draft is
+[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). Railway hard limit
+and 75%/90% alerts are recorded. Copying it to `ledger/entries/` still fails
+`check-migration-ledger` with `no registered signer` until the founder
+registers the presence-required key (decision D5). A delegated text line is
+not that signature. Keep `database_alert_*` as `pending-g3`.
 
 ## Not covered here
 
