@@ -380,6 +380,31 @@ export function flipPreflightSuite(makeSql: MakePreflightSql, engine: string): v
     await expectFindings(h, ["outbox-not-empty gogocash.accounts - -"]);
   });
 
+  it("an unresolved createIndexes, dropIndexes or modify row blocks a flip to Postgres; a create row and a rollback do not", async (h) => {
+    await h.sql.query(
+      `INSERT INTO sync.unmapped_events (ns, operation_type, cluster_time, token)
+       VALUES ('gogocash.accounts', 'create', 1, '\\x01')`,
+    );
+    await expectFindings(h, []);
+    await h.sql.query(
+      `INSERT INTO sync.unmapped_events (ns, operation_type, cluster_time, token)
+       VALUES ('gogocash.accounts', 'createIndexes', 2, '\\x02'),
+              ('not a namespace', 'dropIndexes', 3, '\\x03'),
+              ('gogocash.notes', 'modify', 4, '\\x04')`,
+    );
+    await expectFindings(h, [
+      "index-drift gogocash.accounts - createIndexes",
+      "index-drift - - dropIndexes",
+      "index-drift gogocash.notes - modify",
+    ]);
+    // core is Postgres-owned, so rolling it back to mongo is a real step.
+    // The same rows must not refuse that rollback.
+    await own(h.sql, { core: "pg" });
+    await expectFindings(h, [], {
+      scope: { to: "mongo", groups: [{ ns: ACCOUNTS_NS, group: "core" }] },
+    });
+  });
+
   it("a HALTED consumer row fails with consumer-halted; a pre-V3 row passes; no row fails with consumer-state-missing", async (h) => {
     assert.equal(
       await markReverseHalted(h.sql, { code: "mongo-write-failed", kind: "rejection", ns: ACCOUNTS_NS, detail: 11000 }),

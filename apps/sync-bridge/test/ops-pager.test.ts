@@ -21,6 +21,8 @@ const KINDS: readonly AlertKind[] = [
   "margin-low",
   "lag-high",
   "images-missing",
+  "collection-created",
+  "index-drift",
 ];
 
 function assertValueFree(text: string, label: string): void {
