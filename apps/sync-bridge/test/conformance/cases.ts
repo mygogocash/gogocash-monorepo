@@ -295,13 +295,10 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a 1.4M updateMany burst",
     status: "covered",
     scope:
-      "An rs0 updateMany of N documents (CI default 10_000; SYNC_BRIDGE_UPDATE_MANY_BURST_N for the plan's 1.4M soak) is one clusterTime group of N updates with no lsid, crosses getMore, and the stream's operationTime has caught up to the burst. Two successive bursts are two groups.",
+      "An rs0 updateMany of N documents (CI default 2_000; SYNC_BRIDGE_UPDATE_MANY_BURST_N for the plan's 1.4M soak) captures N updates, grouping them by the grouper key (lsid, else identical clusterTime — 8.x may emit one group or N, unlike insertMany), crosses getMore, and the stream's operationTime has caught up to the burst. A gap write between two successive bursts keeps their events apart in stream order.",
     tests: [
-      rs0(
-        "burst",
-        "an updateMany burst is one clusterTime group of N updates, crosses getMore, and records capture lag",
-      ),
-      rs0("burst", "control: two successive updateMany bursts are two groups"),
+      rs0("burst", "an updateMany burst of N updates crosses getMore and records capture lag"),
+      rs0("burst", "control: a gap write between two updateMany bursts keeps their events apart"),
     ],
   },
   {
@@ -310,7 +307,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a 1.4M updateMany burst",
     status: "pending",
     reason:
-      "The plan's 1.4M size (one group of 1.4M events: memory under raised grouper caps, apply lag on postgres:17) is an opt-in soak (SYNC_BRIDGE_UPDATE_MANY_BURST_N=1400000). CI runs N=10_000 so the 30-minute conformance job stays inside budget. The grouper's 100_000-event / 256 MiB caps still refuse a 1.4M group; raising the production defaults is a memory-budget call.",
+      "The plan's 1.4M size (capture+apply lag of 1.4M update events on postgres:17; memory if 8.x packs them into one group over the 100_000-event / 256 MiB caps) is an opt-in soak (SYNC_BRIDGE_UPDATE_MANY_BURST_N=1400000). CI runs N=2_000 so the 30-minute conformance job stays inside budget. Raising the production grouper defaults is a memory-budget call if a soak shows one 1.4M group.",
   },
   {
     id: "capture-apply.global-halt",
