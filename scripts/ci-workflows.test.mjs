@@ -2369,6 +2369,7 @@ test('the migration-loader image proof runs in its own lean, secret-free Depot w
     'scripts/migration/lib/hmac-ids.mjs',
     'scripts/migration/lib/walker.mjs',
     'scripts/migration/lib/reporter.mjs',
+    'scripts/migration/lib/archive-identity.mjs',
     'scripts/migration/lib/types.mjs',
     'scripts/check-migration-ledger.mjs',
     'apps/api/scripts/money-field-inventory.ts',
