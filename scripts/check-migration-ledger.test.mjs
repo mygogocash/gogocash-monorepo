@@ -686,6 +686,26 @@ test("the G7 template carries exactly the fields an entry needs", () => {
   assert.ok(validateEntry(template).length > 0);
 });
 
+test("the unsigned G7 draft would validate as an entry", () => {
+  const draft = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/g7-spend-headroom-draft.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  assert.deepEqual(validateEntry(draft), []);
+  const fields = frontMatterFields(draft);
+  assert.equal(fields.step_id, "g7-spend-headroom");
+  assert.equal(fields.spend_limit_before_usd, "40");
+  assert.equal(fields.spend_limit_usd, "80");
+  assert.equal(fields.projected_monthly_usd, "40");
+  assert.equal(fields.alert_thresholds_pct, "[75, 90]");
+  assert.equal(fields.database_alert_usd, "pending-g3");
+  assert.equal(fields.database_alert_on, "pending-g3");
+  assert.equal(fields.runner_region, "us-east-1");
+  assert.equal(fields.result, "PASS");
+});
+
 test("the generic template sends G7 steps to the G7 template", () => {
   const template = readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8");
   const stepLine = /^step_id:.*$/m.exec(template)[0];

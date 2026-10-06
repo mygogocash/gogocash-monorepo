@@ -49,6 +49,11 @@ on them as on entries.
 - A G7 `PASS` that records `pending-g3` covers the Railway hard limit and its
   alerts only. The plan's G7 database alert stays open until a later G7 entry
   records it.
+- The unsigned 2026-10-06 fill lives at
+  [g7-spend-headroom-draft.md](../g7-spend-headroom-draft.md), outside this
+  directory, so the checker does not treat it as an entry. Founder review,
+  the Railway raise, alert confirmation, copy into `entries/`, merge and sign
+  are still required.
 - [templates/g1-processor-transfer-update.md](templates/g1-processor-transfer-update.md)
   (G1, #3031) adds `dpa_counterparty`, `revision_version`, `effective_date`,
   `content_digest`, `runner_region`, `bucket_regions`, `subprocessor_channels`,
