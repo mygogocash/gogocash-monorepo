@@ -1047,11 +1047,12 @@ The rejection halt (V3) has a pure classifier test
 - the server's own E11000 (a document only Mongo holds owns the
   sparse-unique email), 121 (a `$jsonSchema` validator), 17420 (an
   upserted image over 16 MiB), 10334 (an update that grows a stored
-  document past 16 MiB) and 13 (an auth-enabled standalone and a role
-  scoped to another collection; skipped in URI mode) each halt as a
-  rejection: the row reads HALTED with the code, kind, namespace and
-  detail, every outbox row is kept, there is exactly one page, and no value
-  planted in the driver error reaches the row, the page or a report line;
+  document past 16 MiB) and 13 (an auth-enabled rs0 — SYNC_BRIDGE_TEST_MONGOD
+  with --auth, or SYNC_BRIDGE_TEST_AUTH_MONGO_URI — and a role scoped to
+  another collection) each halt as a rejection: the row reads HALTED with
+  the code, kind, namespace and detail, every outbox row is kept, there is
+  exactly one page, and no value planted in the driver error reaches the
+  row, the page or a report line;
 - refusals halt as refusals with zero writes, and a missing state row
   rejects `consumer-state-missing` before the outbox while the runner still
   pages;

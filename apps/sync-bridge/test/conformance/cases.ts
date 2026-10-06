@@ -440,9 +440,20 @@ export const CASES: readonly ConformanceCase[] = [
     id: "reverse.fence-db-wide-grant",
     group: "reverse",
     plan: "a fence against a db-wide grant",
-    status: "pending",
-    reason:
-      "G6's least-privilege roles, the grants census (which flags a db-wide write) and the negative write probe are on main (#3177; their auth-enabled rs0 proof, npm run test:g6-rs0, runs outside the conformance tiers). The stray-write detector is wired into the forward run when ownership is configured (V5b; reverse.stray-script-write). Still missing: a proof the fence holds against a db-wide grant, and a fence proof in URI mode. A reverse write outside bridge_reverse's scope halting as Unauthorized (13) is tested in reverse-halt.rs0, which needs a spawned mongod and skips in URI mode.",
+    status: "covered",
+    scope:
+      "Auth-enabled rs0 (#3015 / #3018; SYNC_BRIDGE_TEST_MONGOD with --auth or SYNC_BRIDGE_TEST_AUTH_MONGO_URI): the grants census flags a database-wide write privilege (`privilege:db-wide-write`) and clears when every custom role is collection-scoped; a reverse consumer write through a role scoped to another collection halts as Unauthorized (13), keeps the outbox and pages once. G6's full role-plan suite remains outside the conformance tiers (`npm run test:g6-rs0`). The stray-write detector is reverse.stray-script-write.",
+    tests: [
+      rs0(
+        "reverse-fence",
+        "the grants census flags a db-wide write grant and passes when every custom role is collection-scoped",
+      ),
+      rs0(
+        "reverse-fence",
+        "a reverse write outside bridge_reverse's collection scope halts as Unauthorized (13) on the auth-enabled rs0",
+      ),
+      rs0("reverse-halt", "an Unauthorized write (13) to a collection outside the role's scope halts as rejection"),
+    ],
   },
   {
     id: "reverse.cdc-restart-at-t-rb",

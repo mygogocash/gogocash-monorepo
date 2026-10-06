@@ -9,9 +9,8 @@
 // - 121: a $jsonSchema validator with validationAction 'error';
 // - 17420 and 10334: an upserted image over 16 MiB, and an update that grows
 //   a stored document past 16 MiB;
-// - 13: an auth-enabled standalone this file spawns from
-//   SYNC_BRIDGE_TEST_MONGOD, with a role scoped to another collection. It
-//   skips in URI mode (CI), which has no binary to spawn;
+// - 13: an auth-enabled rs0 (SYNC_BRIDGE_TEST_MONGOD with --auth, or
+//   SYNC_BRIDGE_TEST_AUTH_MONGO_URI) with a role scoped to another collection;
 // - transient: a connected client whose server becomes unreachable (a TCP
 //   proxy that closes and refuses new connections) retries, then halts as
 //   transient once the budget runs out; repointed and cleared, the rows
@@ -23,12 +22,7 @@
 // nothing here prints one or a password.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 
 import { PGlite } from "@electric-sql/pglite";
@@ -56,6 +50,7 @@ import {
 } from "../support/reverse-consumer-suite.ts";
 import { ACCOUNTS_SPEC } from "../support/reverse-enqueue-suite.ts";
 import { rs0Test, type Rs0 } from "./harness.ts";
+import { AUTH_URI, MONGOD as AUTH_MONGOD, openAuthRs0 } from "./replica-set.ts";
 
 const TIMEOUT_MS = 30_000;
 const MiB = 1024 * 1024;
@@ -308,81 +303,31 @@ rs0Test("a connected client that loses the server retries, then halts as transie
 
 // --------------------------------------------- Unauthorized (code 13)
 
-const MONGOD = process.env.SYNC_BRIDGE_TEST_MONGOD;
-const URI = process.env.SYNC_BRIDGE_TEST_MONGO_URI;
+const AUTH_REQUIRED = process.env.SYNC_BRIDGE_REQUIRE_MONGO === "1";
 const AUTH_NAME = "an Unauthorized write (13) to a collection outside the role's scope halts as rejection";
+const SCOPED_ROLE = "sb_rev_halt_scoped";
 
-/** A free loopback port: bound, then released. */
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => {
-        if (address !== null && typeof address === "object") resolve(address.port);
-        else reject(new Error("no port"));
-      });
-    });
-  });
-}
-
-/** Runs `fn` against an auth-enabled standalone mongod on a fresh directory and port, then removes both. */
-async function withAuthMongod(binary: string, fn: (uri: string) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "sync-bridge-auth-"));
-  const port = await freePort();
-  const child = spawn(
-    binary,
-    ["--auth", "--dbpath", dir, "--port", String(port), "--bind_ip", "127.0.0.1", "--logpath", join(dir, "mongod.log"), "--wiredTigerCacheSizeGB", "0.25"],
-    { stdio: "ignore" },
-  );
-  const kill = () => child.kill("SIGKILL");
-  process.once("exit", kill);
+/**
+ * Auth-enabled rs0 (SYNC_BRIDGE_TEST_MONGOD with --auth, or
+ * SYNC_BRIDGE_TEST_AUTH_MONGO_URI). Same target as bridge-cdc-privileges and
+ * reverse-fence; no spawned standalone, so CI URI mode runs the proof.
+ */
+async function authCase(): Promise<void> {
+  const rs = await openAuthRs0();
   try {
-    await fn(`mongodb://127.0.0.1:${port}/?directConnection=true`);
-  } finally {
-    process.removeListener("exit", kill);
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-      child.kill("SIGTERM");
-      const timer = setTimeout(kill, 20_000);
-      await exited;
-      clearTimeout(timer);
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-async function authCase(binary: string): Promise<void> {
-  await withAuthMongod(binary, async (uri) => {
-    // Random synthetic credentials, never printed. The first user is created
-    // through the localhost exception, which closes once it exists.
-    const rootPassword = randomBytes(24).toString("base64url");
-    const writerPassword = randomBytes(24).toString("base64url");
-    const bootstrap = new MongoClient(uri, { serverSelectionTimeoutMS: 30_000 });
+    const database = rs.databaseName("rev_halt_auth");
+    await rs.admin.db("admin").command({
+      createRole: SCOPED_ROLE,
+      privileges: [{ resource: { db: database, collection: "allowed" }, actions: ["find", "insert", "update", "remove"] }],
+      roles: [],
+    });
+    await rs.admin.db(database).createCollection("allowed");
+    const writer = await rs.connectAsRole(SCOPED_ROLE);
     try {
-      await bootstrap.db("admin").command({ createUser: "synthetic_root", pwd: rootPassword, roles: [{ role: "root", db: "admin" }] });
-    } finally {
-      await bootstrap.close();
-    }
-    const root = new MongoClient(uri, { auth: { username: "synthetic_root", password: rootPassword }, authSource: "admin" });
-    const writer = new MongoClient(uri, { auth: { username: "synthetic_writer", password: writerPassword }, authSource: "admin" });
-    try {
-      const admin = root.db("admin");
-      await admin.command({
-        createRole: "synthetic_one_collection",
-        privileges: [{ resource: { db: "sb_auth", collection: "allowed" }, actions: ["find", "insert", "update", "remove"] }],
-        roles: [],
-      });
-      await admin.command({
-        createUser: "synthetic_writer",
-        pwd: writerPassword,
-        roles: [{ role: "synthetic_one_collection", db: "admin" }],
-      });
       // The role can write its own collection, so the refusal below is about scope.
-      await writer.db("sb_auth").collection("allowed").insertOne({ probe: 1 }, { writeConcern: { w: "majority", j: true } });
+      await writer.db(database).collection("allowed").insertOne({ probe: 1 }, { writeConcern: { w: "majority", j: true, wtimeout: 10_000 } });
 
-      await withFixture(root.db("sb_auth"), {}, async (f) => {
+      await withFixture(rs.admin.db(database), {}, async (f) => {
         await setOwners(f.sql, { profile: "pg" }, f.ns);
         await insertAccount(f.sql, ID_A, { displayName: "Synthetic value A" });
         const seqs = await outboxSeqs(f.sql);
@@ -390,21 +335,21 @@ async function authCase(binary: string): Promise<void> {
 
         await assertHalted(f, r, await r.runner.step(), { kind: "rejection", detail: "13", seqs });
         assert.equal(await f.db.collection("accounts").countDocuments(), 0);
-        const reportText = r.reports.join("\n");
-        assert.ok(!reportText.includes(rootPassword) && !reportText.includes(writerPassword));
       });
     } finally {
       await writer.close();
-      await root.close();
     }
-  });
+  } finally {
+    await rs.close();
+  }
 }
 
-if (MONGOD) {
-  test(AUTH_NAME, { timeout: 120_000 }, () => authCase(MONGOD));
-} else if (URI) {
-  test(AUTH_NAME, { skip: "needs SYNC_BRIDGE_TEST_MONGOD to spawn an auth-enabled standalone; URI mode (CI) has no binary" }, () => {});
+if (AUTH_MONGOD || AUTH_URI) {
+  test(AUTH_NAME, { timeout: 180_000 }, () => authCase());
+} else if (AUTH_REQUIRED) {
+  test(AUTH_NAME, () => {
+    assert.fail("SYNC_BRIDGE_REQUIRE_MONGO=1 but neither SYNC_BRIDGE_TEST_MONGOD nor SYNC_BRIDGE_TEST_AUTH_MONGO_URI is set.");
+  });
 } else {
-  // Neither: skipped, or failed under SYNC_BRIDGE_REQUIRE_MONGO=1, as every rs0 test.
-  rs0Test(AUTH_NAME, async () => {});
+  test(AUTH_NAME, { skip: "neither SYNC_BRIDGE_TEST_MONGOD nor SYNC_BRIDGE_TEST_AUTH_MONGO_URI is set" }, () => {});
 }
