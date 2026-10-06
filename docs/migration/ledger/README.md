@@ -72,8 +72,11 @@ on them as on entries.
   and
   [entries/2026-10-06-g1-processor-transfer-update-production.md](entries/2026-10-06-g1-processor-transfer-update-production.md).
   They are not `PASS`: counsel steps 1 to 9 are unrecorded in the repo and
-  issue 3031. Founder merge of the entries' PR is the approval record (D5
-  waived). Remaining evidence fields are `PENDING-FOUNDER`.
+  issue 3031. Fill those facts first; do not invent them. `result`,
+  `approval_quote` and `approved_at` stay `PENDING-FOUNDER` until then
+  (the checker accepts that token). Founder merge of the entries' PR is
+  the approval record (D5 waived). Remaining evidence fields are
+  `PENDING-FOUNDER`.
 - [templates/g3-create-prod-database.md](templates/g3-create-prod-database.md)
   (G3, #3024) keeps the base fields (`plan_digest: none`, `run_id: dashboard`,
   `environment: production`). The body has blanks for C1–C9, `roles.sql`,
