@@ -84,13 +84,19 @@
 // opening live count is taken in step 2's pass, so it costs no read; under
 // the contract below the closing read re-lists every change it counts.
 //
-// LiveSource contract (the adapter over the fenced Mongo is not built yet;
-// tests use a synthetic stand-in): changesAfter yields every change committed
-// after `since` through the newest one when read, each at its commit's
-// clusterTime, with document keys as the change stream's documentKey bytes
-// (the {_id} document raw.docs.id holds) and a rename's destination as `to`;
-// it rejects when it can no longer prove it holds every change after `since`
-// (the oplog rolled past it).
+// LiveSource contract: `oplogLiveSource` (./live-source.ts) is an
+// injected-port adapter. An oplog reader and a document reader are passed
+// in; changesAfter yields every change committed after `since` through the
+// newest entry that reader returns, each at its commit's clusterTime, with
+// document keys as the change stream's documentKey bytes (the {_id}
+// document raw.docs.id holds) and a rename's destination as `to`. It
+// rejects with LiveSourceError when it can no longer prove it holds every
+// change after `since` (the oldest retained oplog timestamp is after
+// `since`, or the reader reports the window rolled past it). This function
+// does not catch that rejection, so the run refuses instead of returning a
+// verdict; there is no separate exit code. A fenced live Mongo drill is
+// not this PR. The ports are proven on synthetic entries; the delta tests'
+// stand-in still implements this interface directly.
 // documents reads the live documents by key. Its errors must be value-free.
 //
 // Not covered yet, and failing closed, never a false PASS:
@@ -174,7 +180,10 @@ export type LiveChange =
       readonly database: string;
     };
 
-/** The fenced, read-only Mongo (see the contract above). */
+/**
+ * The fenced, read-only Mongo (see the contract above). `oplogLiveSource`
+ * reads it through injected ports. A fenced live Mongo drill is not this PR.
+ */
 export interface LiveSource {
   /** Every change to `database` after `since`, through the newest when read. */
   changesAfter(database: string, since: OplogTs): AsyncIterable<LiveChange>;
