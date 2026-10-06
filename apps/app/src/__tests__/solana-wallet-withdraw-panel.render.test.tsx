@@ -1028,7 +1028,7 @@ describe("SolanaWalletWithdrawPanel: the wired flow", () => {
 
       fireEvent.click(screen.getByTestId("solana-withdraw-connect"));
       await screen.findByTestId("solana-withdraw-error-paused");
-      expect(onRefresh).toHaveBeenCalledWith("config");
+      await waitFor(() => expect(onRefresh).toHaveBeenCalledWith("config"));
       const retry = screen.getByTestId("solana-withdraw-retry");
       expect(retry.textContent).toBe("Try again in 30s");
       fireEvent.click(retry);
