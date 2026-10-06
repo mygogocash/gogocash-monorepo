@@ -10,7 +10,7 @@
 > equivalence with the English, before publication. The Thai version prevails
 > for data subjects resident in Thailand (notice §22).
 >
-> Tracking: #3031, gate G1 of the Mongo → PlanetScale Postgres 17 migration
+> Tracking: #3031, gate G1 of the Mongo → PlanetScale Postgres 18 migration
 > (#3009). Counsel's open questions are in the
 > [counsel brief](../../../migration/counsel-brief.md) (#3034), and the
 > founder's publication steps in the

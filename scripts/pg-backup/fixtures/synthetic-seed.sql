@@ -16,7 +16,7 @@
 -- hot_writes table that the round trip's background writer appends to while
 -- the dump runs.
 --
--- Run it as the superuser of a throwaway postgres:17 container:
+-- Run it as the superuser of a throwaway postgres:18 container:
 --   psql -X -v ON_ERROR_STOP=1 -d synthetic -f synthetic-seed.sql
 -- with PGRT_BACKUP_RO_PASSWORD in psql's environment. The password is read
 -- with \getenv, so it never appears in any process's argv.

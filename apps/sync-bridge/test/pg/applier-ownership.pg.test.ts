@@ -1,6 +1,6 @@
 // The pg tier of forward ownership (#3016 F1, #3014; plan §7.1, §8 and
 // §8.1): the shared suite (../support/ownership-suite.ts) on a real
-// postgres:17 through the production adapter (src/sql/pg.ts), then the kill
+// postgres:18 through the production adapter (src/sql/pg.ts), then the kill
 // walk over every group around a flip back at T_rb: a child SIGKILLed after
 // every statement of each group's transaction and before and after each
 // COMMIT, its session ended by the kill. Run only via `npm run test:pg`.

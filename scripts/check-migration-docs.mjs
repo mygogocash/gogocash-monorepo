@@ -81,7 +81,7 @@ const CITED_FILE = new RegExp(`\\.(?:${FILE_EXT})$`);
 // Lowercase `host:port`, so camelCase keys (`{minRetentionHours:72}`) and
 // times (`03:30`) never match. A path before it (`.githooks/pre-push:283`) or a
 // file extension (`user.service.ts:1729`) makes it a code citation. A bare
-// label needs a 4-5 digit port, so image tags (`postgres:17`) and keys
+// label needs a 4-5 digit port, so image tags (`postgres:18`) and keys
 // (`limit:200`) pass while `mongo-preview:27017` does not.
 const HOST_PORT = /(?<![\w./-])([a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*):(\d{2,5})(?![\w:]|\.\d)/g;
 function hasHostPort(line) {

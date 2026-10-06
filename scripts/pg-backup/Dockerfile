@@ -1,5 +1,5 @@
 # GoGoCash Postgres backup producer (#3023, slice S6a): pg-r2-backup.sh with
-# pg_dump 17, aws-cli, curl and timeout(1), and nothing else.
+# pg_dump 18, aws-cli, curl and timeout(1), and nothing else.
 #
 # BUILD CONTEXT = monorepo ROOT:
 #   docker build --file scripts/pg-backup/Dockerfile --tag pgrt-producer:local .
@@ -15,7 +15,7 @@
 # bucket, label or config file.
 #
 # Supply chain (scripts/pg-backup/producer-image.test.mjs pins all of it):
-# - FROM is PG17_IMAGE (scripts/ci-workflows.test.mjs), the postgres:17.11 OCI
+# - FROM is PG18_IMAGE (scripts/ci-workflows.test.mjs), the postgres:18.6 OCI
 #   index digest that the round trip and the restore drill run. One pin governs
 #   the pg_dump that writes a backup and the pg_restore that proves it.
 # - aws-cli is pinned to 2.22.35. v2.23.0 turned on default CRC checksums for
@@ -33,19 +33,19 @@
 # - apt installs only ca-certificates, curl and unzip, with no recommends, and
 #   unzip is purged after the install.
 #
-# The base image declares VOLUME /var/lib/postgresql/data and EXPOSE 5432,
+# The postgres:18.6 base declares VOLUME /var/lib/postgresql and EXPOSE 5432,
 # which a child image cannot remove. Both are metadata only: the ENTRYPOINT
 # below replaces docker-entrypoint.sh, so no Postgres server ever starts here.
 
-FROM postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+FROM postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6
 
 ARG AWSCLI_VERSION=2.22.35
 ARG AWSCLI_SHA256_AMD64=8119ccf67de875f39d386abea986738fa710be57e20d4df66fa99c7f7fd09997
 ARG AWSCLI_SHA256_ARM64=eb78d271aa19073f17037c3e9c547f28f96bf17c7343d32756608269c1ffb486
 
 # The image's own client binaries ahead of Debian's pg_wrapper in /usr/bin, so
-# the producer runs pg_dump 17 even as a uid without a passwd entry.
-ENV PATH=/usr/lib/postgresql/17/bin:$PATH
+# the producer runs pg_dump 18 even as a uid without a passwd entry.
+ENV PATH=/usr/lib/postgresql/18/bin:$PATH
 
 RUN set -eu; \
     export DEBIAN_FRONTEND=noninteractive; \
@@ -67,7 +67,7 @@ RUN set -eu; \
     apt-get purge -y unzip; \
     rm -rf /var/lib/apt/lists/*; \
     aws --version 2>&1 | grep -q "^aws-cli/${AWSCLI_VERSION} "; \
-    pg_dump --version | grep -q '^pg_dump (PostgreSQL) 17\.'; \
+    pg_dump --version | grep -q '^pg_dump (PostgreSQL) 18\.'; \
     command -v psql >/dev/null; \
     timeout --version >/dev/null; \
     test -s /etc/ssl/certs/ca-certificates.crt

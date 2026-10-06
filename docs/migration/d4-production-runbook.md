@@ -20,8 +20,8 @@ archive or an evidence file, and sees only the tracker's report, which is ids,
 counts and verdicts.
 
 **Target ([Amendment A1](./approved-program.md#amendment-a1)).** The system of
-record is a PlanetScale Postgres 17 database, `gogocash-prod`, created at G3
-with major version 17 selected explicitly (new PlanetScale databases default
+record is a PlanetScale Postgres 18 database, `gogocash-prod`, created at G3
+with major version 18 selected (create-screen default 18.6) (new PlanetScale databases default
 to a later major), as an HA cluster of one primary and two replicas in AWS
 Singapore. Neon is only the fallback. Where the reviewed plan names the old
 vendor, read it through erratum 10 of the
@@ -677,8 +677,8 @@ clear.
 the full conformance and chaos suite in
 `.depot/workflows/sync-bridge-conformance.yml` (#3018), run before D4 and
 before every flip on production's mongod version (section 5) and
-`postgres:17` with `C.UTF-8`. Under A1 its compute-restart case is a primary
-failover mid-group. The workflow is merged and green on rs0 and Postgres 17:
+`postgres:18` with `C.UTF-8`. Under A1 its compute-restart case is a primary
+failover mid-group. The workflow is merged and green on rs0 and Postgres 18:
 the crash tier with kill -9 at every stage (C2, #3224), the case registry
 and raw-BSON fidelity corpus (#3249), the dead-man drill and global halt
 (#3256), and the Postgres outage and mongod restart mid-group (#3265). It

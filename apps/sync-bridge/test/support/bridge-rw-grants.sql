@@ -2,7 +2,7 @@
 -- #3026 role manifest). test/support/least-privilege-suite.ts creates a role
 -- that holds exactly these grants, no membership and no ownership, and runs
 -- `init` (on a schema the owner created), `run`, `clear-halt` and
--- `export-evidence` as that role on PGlite and on postgres:17. A statement the
+-- `export-evidence` as that role on PGlite and on postgres:18. A statement the
 -- bridge runs that needs a grant missing here fails that suite with SQLSTATE
 -- 42501; the static checks in test/least-privilege.test.ts fail on any other
 -- statement shape, privilege or column list.
@@ -12,7 +12,7 @@
 -- its own role name.
 --
 -- What this file relies on and does not grant:
--- - CONNECT on the database, through PUBLIC: roles.sql keeps the PostgreSQL 17
+-- - CONNECT on the database, through PUBLIC: roles.sql keeps the PostgreSQL 18
 --   defaults until D1 final (#3026). If D1 final revokes it from PUBLIC, the
 --   manifest grants CONNECT ON DATABASE to bridge_rw.
 -- - EXECUTE on the other built-in functions the bridge calls (nextval,

@@ -472,7 +472,7 @@ jobs:
 
   # The nightly compare (#3017): compare-point selection, the providers and
   # the verdict logic. Unit tests only: they use PGlite and recording fakes.
-  # The real-Postgres tier needs a postgres:17 container and runs in
+  # The real-Postgres tier needs a postgres:18 container and runs in
   # migration-compare-conformance.yml, never in this lean workflow.
   migration-compare:
     name: migration-compare · typecheck + tests

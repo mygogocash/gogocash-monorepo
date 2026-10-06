@@ -23,8 +23,8 @@ import test from "node:test";
 const dir = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = resolve(dir, "synthetic-roundtrip.sh");
 
-const DIGEST = "d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f";
-const PG_IMAGE = `postgres:17.11@sha256:${DIGEST}`;
+const DIGEST = "6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6";
+const PG_IMAGE = `postgres:18.6@sha256:${DIGEST}`;
 // A local tag, as pg-backup-roundtrip.yml builds it; never pushed anywhere.
 const PRODUCER_IMAGE = "pgrt-producer:harness-1";
 const INSPECT_FORMAT = "{{.Config.User}}|{{json .Config.Entrypoint}}|{{json .Config.Cmd}}";
@@ -186,7 +186,7 @@ case "$sub" in
       *"grep -qx result=PASS"*) exit 0 ;;
       *PGRT_CONTROL*)
         case "\${PGRT_CONTROL:-}" in
-          /usr/share/postgresql/17/extension/pg_trgm.control) : > "$FAKE_STATE/no-trgm"; exit 0 ;;
+          /usr/share/postgresql/18/extension/pg_trgm.control) : > "$FAKE_STATE/no-trgm"; exit 0 ;;
           *) printf 'fake docker: unexpected control file\\n' >&2; exit 2 ;;
         esac
         ;;
@@ -252,7 +252,7 @@ function runRoundTrip(t, { env = {} } = {}) {
     FAKE_RT_IMAGE_ENTRYPOINT: '["/opt/pg-backup/pg-r2-backup.sh"]',
     FAKE_RT_IMAGE_CMD: "[]",
     FAKE_RT_SMOKE_AWS: "aws-cli/2.22.35 Python/3.12.6 Linux/6.8.0-1000 exe/x86_64.debian.13",
-    FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 17.11 (Debian 17.11-1.pgdg13+2)",
+    FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 18.6 (Debian 18.6-1.pgdg13+1)",
     FAKE_RT_SMOKE_TIMEOUT: "/usr/bin/timeout",
     FAKE_RT_SMOKE_UID: "10001",
     FAKE_RT_SMOKE_CA: "ok",
@@ -312,7 +312,7 @@ test("synthetic-roundtrip.sh > a full fake run passes every check and keeps the 
   const run = runRoundTrip(t);
   assert.equal(run.status, 0, run.output);
   for (const line of [
-    /^PASS producer image: user 10001:10001, aws-cli\/2\.22\.35, pg_dump 17\.11, timeout\(1\), CA bundle; the baked pg-r2-backup\.sh and manifest\.sql match this checkout$/m,
+    /^PASS producer image: user 10001:10001, aws-cli\/2\.22\.35, pg_dump 18\.6, timeout\(1\), CA bundle; the baked pg-r2-backup\.sh and manifest\.sql match this checkout$/m,
     /^PASS producer: exit 0; primary holds exactly the 3 final keys/m,
     /^PASS dead-man: exactly 1 ping, after both copies$/m,
     /^PASS concurrent writes: public\.hot_writes manifest_rows=20 source_rows_after=30$/m,
@@ -466,21 +466,21 @@ test("synthetic-roundtrip.sh > PRODUCER_IMAGE must be a local pgrt-producer tag 
   assert.equal(byId.args(byId.runOf("producer")).at(-1), `sha256:${DIGEST}`);
 });
 
-test("synthetic-roundtrip.sh > PG_IMAGE must be postgres:17.N pinned by a lowercase sha256 digest", (t) => {
+test("synthetic-roundtrip.sh > PG_IMAGE must be postgres:18.N pinned by a lowercase sha256 digest", (t) => {
   for (const image of [
     undefined,
-    "postgres:17",
-    "postgres:17.11",
+    "postgres:18",
+    "postgres:18.6",
     "postgres:latest",
-    `postgres:17.11@sha256:${DIGEST.slice(1)}`,
-    `postgres:17.11@sha256:${DIGEST.toUpperCase()}`,
+    `postgres:18.6@sha256:${DIGEST.slice(1)}`,
+    `postgres:18.6@sha256:${DIGEST.toUpperCase()}`,
     `postgres:16.4@sha256:${DIGEST}`,
-    `docker.io/library/postgres:17.11@sha256:${DIGEST}`,
+    `docker.io/library/postgres:18.6@sha256:${DIGEST}`,
     `postgres@sha256:${DIGEST}`,
   ]) {
     const run = runRoundTrip(t, { env: { PG_IMAGE: image } });
     assert.equal(run.status, 1, `${image}: ${run.output}`);
-    assert.match(run.stderr, /^FAIL PG_IMAGE must be postgres:17\.N@sha256:<64 lowercase hex>$/m);
+    assert.match(run.stderr, /^FAIL PG_IMAGE must be postgres:18\.N@sha256:<64 lowercase hex>$/m);
     assert.deepEqual(run.docker, [], `${image}: no docker call before the pin is checked`);
   }
 });
@@ -549,13 +549,13 @@ for (const [name, env, message] of [
   ["no aws-cli", { FAKE_RT_SMOKE_AWS: "sh: 1: aws: not found" }, /^FAIL PRODUCER_IMAGE aws-cli is not the Dockerfile pin 2\.22\.35$/m],
   [
     "a pg_dump minor other than PG_IMAGE's",
-    { FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 17.10 (Debian 17.10-1.pgdg13+1)" },
-    /^FAIL PRODUCER_IMAGE pg_dump is not PostgreSQL 17\.11, the PG_IMAGE minor$/m,
+    { FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 18.5 (Debian 18.5-1.pgdg13+1)" },
+    /^FAIL PRODUCER_IMAGE pg_dump is not PostgreSQL 18\.6, the PG_IMAGE minor$/m,
   ],
   [
     "a pg_dump whose minor only starts like PG_IMAGE's",
-    { FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 17.110" },
-    /^FAIL PRODUCER_IMAGE pg_dump is not PostgreSQL 17\.11, the PG_IMAGE minor$/m,
+    { FAKE_RT_SMOKE_PG_DUMP: "pg_dump (PostgreSQL) 18.60" },
+    /^FAIL PRODUCER_IMAGE pg_dump is not PostgreSQL 18\.6, the PG_IMAGE minor$/m,
   ],
   ["no timeout(1)", { FAKE_RT_SMOKE_TIMEOUT: "" }, /^FAIL PRODUCER_IMAGE has no timeout\(1\), so the dump and manifest bounds would not apply$/m],
   ["a smoke container that runs as uid 0", { FAKE_RT_SMOKE_UID: "0" }, /^FAIL PRODUCER_IMAGE smoke ran as uid '0', not a non-root uid$/m],

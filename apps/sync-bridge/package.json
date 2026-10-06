@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Forward change-stream mirror from MongoDB to Postgres 17 with one ordered applier (#3020). Not deployed. Logs and errors carry codes, namespaces and counts only, never document values or connection strings.",
+  "description": "Forward change-stream mirror from MongoDB to Postgres 18 with one ordered applier (#3020). Not deployed. Logs and errors carry codes, namespaces and counts only, never document values or connection strings.",
   "scripts": {
     "test": "node --test test/*.test.ts",
     "test:rs0": "node --test --test-concurrency=1 test/rs0/*.rs0.test.ts",

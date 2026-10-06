@@ -1,6 +1,6 @@
 // The rollback planner and executor (#3016 V6c; plan section 8 rollback steps
 // 1 to 9), written once and run on two engines: PGlite in `npm test`
-// (test/flip-rollback.test.ts) and a real postgres:17 in the pg tier
+// (test/flip-rollback.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/rollback.pg.test.ts). Each case starts from the flip suite's
 // install (./flip-suite.ts) with accounts' profile group flipped to Postgres
 // by the flip planner, and drains through the real consumer into the

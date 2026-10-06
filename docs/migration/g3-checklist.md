@@ -1,4 +1,4 @@
-# G3 checklist: create `gogocash-prod` on PlanetScale Postgres 17
+# G3 checklist: create `gogocash-prod` on PlanetScale Postgres 18
 
 Gate G3 ([zero-loss plan §2.1](./zero-loss-plan.md#21-gates), read through
 [Amendment A1](./approved-program.md#amendment-a1-2026-10-02-database-vendor))
@@ -72,7 +72,7 @@ leak warning to its output.
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Name          | `gogocash-prod`                                                                                                                                | Zero-loss plan G3                                                                                                                   |
 | Engine        | Postgres                                                                                                                                       | Amendment A1                                                                                                                        |
-| Major version | **17, selected explicitly.** New databases default to the latest version (18.6), and there is no in-place major upgrade.                       | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row                                      |
+| Major version | **18** (PlanetScale create-screen default **18.6**). Do not select 17. There is no in-place major upgrade.                                    | [A1.3](./approved-program.md#a13-mapping-neon-assumption-to-planetscale-postgres), Version row; [A1.10](./approved-program.md#amendment-a110) |
 | Region        | AWS ap-southeast-1 (Singapore)                                                                                                                 | A1.3, Region row                                                                                                                    |
 | Cluster       | HA: a primary plus two replicas across three availability zones. The smallest HA SKU that passes spike S3 for D3/D4; the P0-sized SKU at T-30. | A1.3, Availability row; [A1.5](./approved-program.md#a15-revised-cost-rows-monthly-list-prices-2026-10-02-replace-with-p0-invoices) |
 
@@ -115,7 +115,7 @@ PGCONN='host=<host> port=5432 dbname=<database> user=postgres sslmode=verify-ful
 psql "$PGCONN" -X -c 'SHOW server_version;'
 ```
 
-- [ ] Record the point release that `SHOW server_version` prints (17.x).
+- [ ] Record the point release that `SHOW server_version` prints (18.x).
 - [ ] `sslmode=verify-full` must succeed. Whether PlanetScale's server
       certificate verifies against the system trust store is UNVERIFIED; if it
       does not, use the CA file PlanetScale documents, never a weaker sslmode.
@@ -219,7 +219,7 @@ psql "$PGCONN" -X -v ON_ERROR_STOP=1 -f packages/db/roles/roles.sql
 - [ ] If the `postgres` role is not a superuser, PostgreSQL 16 and later grant
       it each role it creates WITH ADMIN OPTION. The allowlist accounts for
       exactly those rows (`creator_admin_grants`, UNVERIFIED).
-- [ ] PUBLIC keeps the PostgreSQL 17 defaults until D1 final (#3026):
+- [ ] PUBLIC keeps the PostgreSQL 18 defaults until D1 final (#3026):
       CONNECT and TEMPORARY on the database and USAGE on schema `public`. The
       manifest header says why; no step here revokes them.
 
@@ -276,7 +276,7 @@ A1.7 lists what the G3 checklist records.
 
 | Item                                                 | Status                                                                                                                                                          |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Major version (17) and point release                 | From `SHOW server_version` in step 4 and the version JSON (below)                                                                                               |
+| Major version (18) and point release                 | From `SHOW server_version` in step 4 and the version JSON (below)                                                                                               |
 | Region (AWS ap-southeast-1, step 1)                  | From the region JSON (below)                                                                                                                                    |
 | HA topology (a primary and two replicas, step 1)     | From the HA topology JSON (below)                                                                                                                               |
 | Backup schedule and the resulting PITR window        | From the backup schedule JSON (below). Default: 2 days (verified). A custom schedule for the 30-day production history is decided here; it can add charges (S8) |

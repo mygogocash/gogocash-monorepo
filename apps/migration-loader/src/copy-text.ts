@@ -1,4 +1,4 @@
-// One row as a line of COPY text format (#3022, PostgreSQL 17 "COPY", Text
+// One row as a line of COPY text format (#3022, PostgreSQL 18 "COPY", Text
 // Format). Columns are tab-separated in catalog order; an absent or null
 // cell is \N; backslash, newline, carriage return and tab are escaped. Each
 // cell must already have the JS type the D2 codec gives its column type

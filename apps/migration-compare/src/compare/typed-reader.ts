@@ -21,7 +21,7 @@
 //     driver that decodes text as a stream (PGlite does);
 //   - double precision as the hex of float8send, so -0, NaN and the
 //     infinities come back exactly;
-//   - timestamptz as EXTRACT(EPOCH ...) text, exact numeric in PG 17, turned
+//   - timestamptz as EXTRACT(EPOCH ...) text, exact numeric in PG 18, turned
 //     into integer microseconds here (never through float8 or a bigint cast:
 //     PG's latest instant is past int64 microseconds);
 //   - bytea as encode(..., 'hex'); numeric, json and jsonb as their text;

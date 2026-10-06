@@ -21,7 +21,7 @@ import { parseResults, summarize, type RunMeta, type TierResults } from "./summa
 const SUMMARY_CLI = fileURLToPath(new URL("./summary.ts", import.meta.url));
 
 const MONGO = `mongo:8.0.28@sha256:${"5".repeat(63)}1`;
-const POSTGRES = `postgres:17.11@sha256:${"d".repeat(63)}1`;
+const POSTGRES = `postgres:18.6@sha256:${"d".repeat(63)}1`;
 const META: RunMeta = { commit: "a".repeat(39) + "1", mongoImage: MONGO, pgImage: POSTGRES };
 
 const at = (file: string) => `${PACKAGE_ROOT}${file}`;

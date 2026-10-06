@@ -1,6 +1,6 @@
 // The single-writer guarantee through main() (#3020, #3012), written once and
 // run on two engines: PGlite with an in-memory lock server in `npm test`
-// (test/single-writer.test.ts) and a real postgres:17 with the bridge's own
+// (test/single-writer.test.ts) and a real postgres:18 with the bridge's own
 // lock session in the pg tier (test/pg/single-writer.pg.test.ts).
 //
 // Each bridge is main(["run"]) with the real store and applier on the shared

@@ -1,7 +1,7 @@
 {
-  "_comment": "Roles and memberships that exist in the target database but are not created by roles.sql (#3024, G3). The role diff treats an observed role or membership listed here as a known extra and never fails on it; any other role or membership that is not in the manifest fails the diff. Target: PlanetScale Postgres 17 (approved program Amendment A1). Every PlanetScale entry is UNVERIFIED until the first G3 snapshot is ledgered: add a provider role only with that evidence, never by guess. The PostgreSQL entries are the PostgreSQL 17 predefined roles; test/roles-manifest.spec.ts proves the list equals what PGlite 0.3.16 (PostgreSQL 17.5) creates. If the Neon fallback is chosen, its roles get their own reviewed entries; none are listed here.",
+  "_comment": "Roles and memberships that exist in the target database but are not created by roles.sql (#3024, G3). The role diff treats an observed role or membership listed here as a known extra and never fails on it; any other role or membership that is not in the manifest fails the diff. Target: PlanetScale Postgres 18 (approved program Amendment A1.10). Every PlanetScale entry is UNVERIFIED until the first G3 snapshot is ledgered: add a provider role only with that evidence, never by guess. The PostgreSQL entries are the predefined roles observed on PGlite 0.3.16 (PostgreSQL 17.5); test/roles-manifest.spec.ts proves the list equals that engine. A G3 snapshot on Postgres 18 may add stock roles; add them only with that evidence. If the Neon fallback is chosen, its roles get their own reviewed entries; none are listed here.",
   "version": 1,
-  "target": "planetscale-postgres-17",
+  "target": "planetscale-postgres-18",
   "roles": [
     {
       "name": "postgres",
@@ -14,91 +14,91 @@
       "name": "pg_checkpoint",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_create_subscription",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_database_owner",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_execute_server_program",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_maintain",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_read_all_data",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_read_all_settings",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_read_all_stats",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_read_server_files",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_signal_backend",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_stat_scan_tables",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_use_reserved_connections",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_write_all_data",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "name": "pg_write_server_files",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined role; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     }
   ],
   "memberships": [
@@ -107,21 +107,21 @@
       "member": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "role": "pg_read_all_stats",
       "member": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "role": "pg_stat_scan_tables",
       "member": "pg_monitor",
       "source": "postgresql",
       "status": "verified",
-      "evidence": "PostgreSQL 17 predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
+      "evidence": "PostgreSQL predefined membership; observed on PGlite 0.3.16 (PostgreSQL 17.5)."
     },
     {
       "role": "pg_signal_backend",

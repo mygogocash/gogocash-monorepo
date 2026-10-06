@@ -1,6 +1,6 @@
 // The dead-man drill on the real engines (#3018; plan §7.5 "SIGSTOP the
 // bridge; a page must arrive within 10 minutes", §14.2-B ops). A stage child
-// runs the bridge's real composition on rs0 and Postgres 17 (or a file-backed
+// runs the bridge's real composition on rs0 and Postgres 18 (or a file-backed
 // PGlite) with its real dead-man and pager, pointed at a loopback HTTPS stub
 // (../support/https-stub.ts) whose test CA it trusts through
 // NODE_EXTRA_CA_CERTS. The drill is the plan's scaled down 30 times: the

@@ -401,7 +401,7 @@ drafts. Run the drill before the 7-night streak (founder question 5).
 
 Dispatch `.depot/workflows/sync-bridge-conformance.yml` on the main SHA the
 preview images were published from (a founder dispatch). It runs the rs0,
-Postgres 17 and crash tiers and writes a step summary with the entry's
+Postgres 18 and crash tiers and writes a step summary with the entry's
 `post_counts` and result: PASS only when every covered case passed and no
 case in the registry is pending
 ([production runbook §11](./d4-production-runbook.md#11-the-production-kill-and-resume-and-142-b)).

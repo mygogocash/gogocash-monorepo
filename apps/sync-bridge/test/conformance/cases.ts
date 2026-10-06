@@ -7,7 +7,7 @@
 // tiers; only those count as coverage. There, rs0 tests prove the Mongo side
 // on mongod 8.0.28 rs0, and their Postgres side runs on PGlite unless the test
 // takes SYNC_BRIDGE_TEST_PG_URL (the soak does, so the model case runs on
-// postgres:17); pg tests run on postgres:17, and e2e tests on both. A
+// postgres:18); pg tests run on postgres:18, and e2e tests on both. A
 // unit-tier test (`npm run test`: PGlite and fakes, no mongod) is named in a
 // pending reason, never as coverage. ./registry.test.ts fails when
 // a plan case has no entry, an entry answers no plan case, or a registered
@@ -85,7 +85,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a compute restart mid-group",
     status: "covered",
     scope:
-      "Amendment A1 makes this a primary failover mid-group. These prove the direct-connection half: the bridge's backend terminated after 3 statements of a group, its writer-lock session ended, and the whole postgres:17 server stopped and started under it, mid-group and while it held the lock: it waits out ECONNREFUSED, takes the lock again in process with the next writer epoch, never exits, and the oracle is exact.",
+      "Amendment A1 makes this a primary failover mid-group. These prove the direct-connection half: the bridge's backend terminated after 3 statements of a group, its writer-lock session ended, and the whole postgres:18 server stopped and started under it, mid-group and while it held the lock: it waits out ECONNREFUSED, takes the lock again in process with the next writer epoch, never exits, and the oracle is exact.",
     tests: [
       e2e(
         "commit-ambiguity",
@@ -387,7 +387,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "an echo race (V1, V2 before V1's echo → no false stray)",
     status: "covered",
     scope:
-      "The write ledger and the stray-write detector on postgres:17 (#3016 V4a, V5a), with the consumer's projected writes recorded write-ahead and synthetic forward events whose post-images the real keyed hasher matches: V1's echo marks only V1 and V2's marks V2, neither event is a stray, and no write is left lost, for updates and for whole-document replaces.",
+      "The write ledger and the stray-write detector on postgres:18 (#3016 V4a, V5a), with the consumer's projected writes recorded write-ahead and synthetic forward events whose post-images the real keyed hasher matches: V1's echo marks only V1 and V2's marks V2, neither event is a stray, and no write is left lost, for updates and for whole-document replaces.",
     tests: [
       pg("reverse-echo", "the echo race: V1 then V2 before V1's echo; V1's echo marks only V1, V2's marks V2, nothing is left"),
       pg("reverse-stray", "an echo is never a stray: the echo race (V1, V2 before V1's echo), an upsert, a delete and a Mongo-owned update"),
@@ -414,7 +414,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a stray script write on a split users document",
     status: "covered",
     scope:
-      "The stray-write detector on postgres:17 (#3016 V5a) with a synthetic forward event: a script's update of PG-owned paths on a split document is recorded in sync.stray_writes value-free (an HMAC of the key, the token and the path names) and pages reverse.stray-write exactly once; a field named by a value is stored as $undeclared; Route B flags any write the mirror did not make.",
+      "The stray-write detector on postgres:18 (#3016 V5a) with a synthetic forward event: a script's update of PG-owned paths on a split document is recorded in sync.stray_writes value-free (an HMAC of the key, the token and the path names) and pages reverse.stray-write exactly once; a field named by a value is stored as $undeclared; Route B flags any write the mirror did not make.",
     tests: [
       pg("reverse-stray", "a stray script write on a PG-owned path of a split document is recorded value-free and pages exactly once"),
       pg("reverse-stray", "Route B whole-store mode: any write the mirror did not produce is a stray, an identical rewrite included"),
@@ -426,7 +426,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a stray script write on a split users document",
     status: "covered",
     scope:
-      "The forward run's OwnedEventSink on postgres:17 (#3016 V5b): a forward-applied update of a Postgres-owned path with no reverse write is recorded in sync.stray_writes and pages reverse.stray-write once; a matching reverse write is an echo and records no stray; the clear-halt probe rolls a stray row back with the group. The consumer's two writes racing their echoes on rs0 is reverse.echo-race.",
+      "The forward run's OwnedEventSink on postgres:18 (#3016 V5b): a forward-applied update of a Postgres-owned path with no reverse write is recorded in sync.stray_writes and pages reverse.stray-write once; a matching reverse write is an echo and records no stray; the clear-halt probe rolls a stray row back with the group. The consumer's two writes racing their echoes on rs0 is reverse.echo-race.",
     tests: [
       pg(
         "stray-forward",
@@ -450,7 +450,7 @@ export const CASES: readonly ConformanceCase[] = [
     plan: "a CDC restart at T_rb",
     status: "covered",
     scope:
-      "The rollback planner (#3016 V6c) records T_rb under the checkpoint row lock in the transaction that hands the group back to Mongo; on rs0, groups after T_rb rolled back before COMMIT (the applier halting on a hook, as a SIGKILL leaves them) and a restart from the stored checkpoint apply the post-T_rb write once and never the event at or before T_rb, and Mongo and Postgres end equal. The SIGKILL walk itself around a flip back at T_rb runs on postgres:17.",
+      "The rollback planner (#3016 V6c) records T_rb under the checkpoint row lock in the transaction that hands the group back to Mongo; on rs0, groups after T_rb rolled back before COMMIT (the applier halting on a hook, as a SIGKILL leaves them) and a restart from the stored checkpoint apply the post-T_rb write once and never the event at or before T_rb, and Mongo and Postgres end equal. The SIGKILL walk itself around a flip back at T_rb runs on postgres:18.",
     tests: [
       rs0(
         "rollback",

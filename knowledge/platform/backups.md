@@ -66,7 +66,7 @@ escalation destination. Operator steps:
 **Status: planned.** Nothing produces a Postgres backup today. No pg-backup
 service, bucket, token or secret exists, and no production Postgres database
 holds data yet. Issue [#3023](https://github.com/mygogocash/gogocash-monorepo/issues/3023)
-covers it, under Amendment A1 (PlanetScale Postgres 17). The backup is a plain,
+covers it, under Amendment A1 (PlanetScale Postgres 18). The backup is a plain,
 vendor-neutral `pg_dump -Fc`.
 
 What exists in the repository (synthetic and repo-only):
@@ -78,7 +78,7 @@ What exists in the repository (synthetic and repo-only):
   (non-root, aws-cli 2.22.35, configured only by environment). Only the round
   trip builds it, and it is never pushed.
 - `pg-backup-roundtrip.yml`: a synthetic dump and restore round trip on two
-  digest-pinned `postgres:17` containers, run on PRs that touch the scripts.
+  digest-pinned `postgres:18` containers, run on PRs that touch the scripts.
 - `pg-restore-drill.yml`: a read-only restore drill. It runs on manual dispatch
   only, from `main`, and has no schedule until enablement.
 

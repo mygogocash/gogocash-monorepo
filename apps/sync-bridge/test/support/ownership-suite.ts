@@ -1,6 +1,6 @@
 // Forward ownership (#3016 F1, #3014; plan §7.1, §7.2, §8 and §8.1,
 // ADR-0002), written once and run on two engines: PGlite in `npm test`
-// (test/applier-ownership.test.ts) and a real postgres:17 in the pg tier
+// (test/applier-ownership.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/applier-ownership.pg.test.ts). The rs0 tier
 // (test/rs0/ownership.rs0.test.ts) reuses the set-up with real change events.
 //

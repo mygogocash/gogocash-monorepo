@@ -1,5 +1,5 @@
 // The pg tier of the forward stray sink (#3016 V5b): the shared suite on a
-// real postgres:17 through the production adapter (src/sql/pg.ts). Run only
+// real postgres:18 through the production adapter (src/sql/pg.ts). Run only
 // via `npm run test:pg`. Without SYNC_BRIDGE_TEST_PG_URL the tier skips.
 // The URL is never printed.
 

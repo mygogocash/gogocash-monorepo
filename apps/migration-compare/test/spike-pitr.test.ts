@@ -7,7 +7,7 @@
 // local snapshot provider over a session that hides every marker after the
 // restored one inside the point's transaction, undone by the provider's
 // ROLLBACK (as test/main-pglite.test.ts does for the history). The real
-// two-session snapshot import runs on postgres:17 in
+// two-session snapshot import runs on postgres:18 in
 // test/pg/spike-pitr.pg.test.ts. Synthetic data only; no test reaches a
 // network service.
 

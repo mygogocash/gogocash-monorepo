@@ -1,5 +1,5 @@
 // kill -9 at every stage, on the real engines (#3018 C2; plan §14.2-B). A
-// stage child runs the bridge's real composition on rs0 and Postgres 17 (or a
+// stage child runs the bridge's real composition on rs0 and Postgres 18 (or a
 // file-backed PGlite), SIGKILLs itself at one cut, and is restarted; after
 // every restart the oracle compares the backend with the source as of the
 // last committed group, and at the end with the whole workload.

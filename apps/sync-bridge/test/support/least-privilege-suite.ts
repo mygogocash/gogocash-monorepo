@@ -1,6 +1,6 @@
 // The bridge as a least-privilege role (#3020), written once and run on two
 // engines: PGlite in `npm test` (test/least-privilege.test.ts) and a real
-// postgres:17 in the pg tier (test/pg/least-privilege.pg.test.ts).
+// postgres:18 in the pg tier (test/pg/least-privilege.pg.test.ts).
 //
 // The schema owner creates the bridge's schema, the D1 money register and two
 // contracted tables (siwenonces; usermycashbacks with its balance child

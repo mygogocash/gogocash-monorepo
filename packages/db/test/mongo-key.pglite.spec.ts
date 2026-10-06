@@ -29,7 +29,7 @@ import { keyFunctions, MONGO_KEY_ERRORS } from "../src/ddl/mongo-key.ts";
 import { contract, index, OBJECT_ID, path, rawOnly } from "./fixtures.ts";
 
 // The (type_class, canonical_value) unique key (#3026, plan §4) on
-// PostgreSQL 17 (PGlite 0.3.16), against the #3029 census evaluator
+// PostgreSQL 18 (PGlite 0.3.16), against the #3029 census evaluator
 // (scripts/migration/lib/uniqueness.mjs) on one shared fixture set. Every
 // document goes through the real D2 codec (packages/data-model toPg) into the
 // emitted table, so the rows are the ones the loader and the bridge write.
@@ -359,7 +359,7 @@ function censusVerdict(on: Case, docs: readonly Uint8Array[]): Verdict {
   return (check!.duplicate_keys ?? 0) > 0 ? "refuse" : "accept";
 }
 
-describe("the (type_class, canonical_value) unique key on PostgreSQL 17", () => {
+describe("the (type_class, canonical_value) unique key on PostgreSQL 18", () => {
   it.each(CASES.map((item) => [item.name, item] as const))(
     "%s",
     async (_name, item) => {

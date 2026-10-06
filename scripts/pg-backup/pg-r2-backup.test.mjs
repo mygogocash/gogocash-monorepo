@@ -1,12 +1,12 @@
 // Contract for the Postgres → R2 producer, scripts/pg-backup/pg-r2-backup.sh
-// (#3023, Amendment A1: PlanetScale Postgres 17, plain pg_dump).
+// (#3023, Amendment A1: PlanetScale Postgres 18, plain pg_dump).
 //
 // The harness runs the real script against fake pg_dump, psql, aws, curl,
 // sleep and timeout on PATH=<bin>:/usr/bin:/bin:/usr/sbin:/sbin: no network,
 // no Postgres, no R2. Each fake appends one line per call to $FAKE_LOG, so a
 // test can assert the order of calls and the environment each call received
 // (variable NAMES only, never values). The synthetic round trip on real
-// postgres:17 containers is the receipt for the libpq and pg_dump paths.
+// postgres:18 containers is the receipt for the libpq and pg_dump paths.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

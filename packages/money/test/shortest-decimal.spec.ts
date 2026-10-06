@@ -102,7 +102,7 @@ describe("decimalToDouble", () => {
 
 // A JS model of PG's numeric::float8 (numeric_out text parsed by float8in),
 // not evidence of PG behaviour. Real-PG conformance is SKIPPED until a
-// synthetic postgres:17 check runs.
+// synthetic postgres:18 check runs.
 describe("numericTextToFloat8Model (JS model; real-PG conformance SKIPPED)", () => {
   it("parses numeric_out text, including typmod trailing zeros", () => {
     expect(numericTextToFloat8Model("12.340")).toBe(12.34);

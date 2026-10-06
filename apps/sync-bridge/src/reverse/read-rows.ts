@@ -30,7 +30,7 @@
 //   - double precision as the hex of its IEEE 754 bits (float8send), so -0,
 //     NaN and the infinities come back exactly whatever extra_float_digits is;
 //   - timestamptz as epoch microseconds: EXTRACT(EPOCH ...) is exact numeric
-//     text in PG 17, turned into the integer here. Never through float8, and
+//     text in PG 18, turned into the integer here. Never through float8, and
 //     never through a bigint cast: PG's latest instant is past int64 µs;
 //   - bytea as hex (encode), whatever bytea_output is; json and jsonb as
 //     their text (jsonb is derived, and toMongo never reads it); text[]

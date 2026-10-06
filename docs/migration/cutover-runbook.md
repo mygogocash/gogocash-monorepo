@@ -25,7 +25,7 @@ batching), so the founder is not asked step by step against the clock. An
 refuses (exit 3).
 
 **Target ([Amendment A1](./approved-program.md#amendment-a1)).** PlanetScale
-Postgres 17, `gogocash-prod`, an HA cluster of one primary and two replicas in
+Postgres 18, `gogocash-prod`, an HA cluster of one primary and two replicas in
 AWS Singapore, reached through Hyperdrive. Neon is only the fallback. Where
 the plan names the old vendor, read it through erratum 10 of the
 [plan errata](./zero-loss-plan.md#errata-2026-10-01): the T-60 verify is a

@@ -2,7 +2,7 @@
 // Pure: no clock, no I/O, and bigint microseconds throughout (never a Date).
 //
 // Amendment A1 (approved-program.md A1.3 'LSN restore' and the 'Nightly
-// compare redesign' paragraph of A1.4): PlanetScale Postgres 17 has no
+// compare redesign' paragraph of A1.4): PlanetScale Postgres 18 has no
 // branch-at-LSN, so the compare restores to a point in time after the last
 // bridge group at or before T0 and before the next group, at least 5 minutes
 // old. committed_at is a group transaction's START time (now() in the

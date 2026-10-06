@@ -1,7 +1,7 @@
 name: Migration Rehearsal
 
 # D3 backfill rehearsals 1 and 2 (#3022, zero-loss plan §6): load one Railway
-# mongodump archive into an ephemeral, networkless postgres 17 with the
+# mongodump archive into an ephemeral, networkless postgres 18 with the
 # migration-loader, verify the load (per-table counts and a full v1 round
 # trip) and write the rehearsal record with T_etl and T_verify. Counts, names,
 # timings and per-run HMAC ids only, never a document value (plan §14.1).
@@ -31,7 +31,7 @@ name: Migration Rehearsal
 #      with a per-run HMAC key, so a bad invocation never fetches production
 #      bytes; this applies the archive rule (plan §3.1, #3027);
 #   7. fetch the archive: the only step that sees MONGO_BACKUP_R2_*;
-#   8. start postgres 17 (builtin C.UTF-8) with no network at all: psql runs
+#   8. start postgres 18 (builtin C.UTF-8) with no network at all: psql runs
 #      inside its container and the loader's client uses its unix socket;
 #   9. load, verify, write the record, upload the value-free reports (also
 #      for a FAIL load or verify, which then fails the job in its own step);
@@ -307,12 +307,12 @@ jobs:
           echo "archive_sha=$actual" >> "$GITHUB_OUTPUT"
           echo "archive_bytes=$(wc -c < "$ARCHIVE_PATH" | tr -d ' ')" >> "$GITHUB_OUTPUT"
 
-      # postgres 17.11 by digest (the sync-bridge pin), initialised with the
+      # postgres 18.6 by digest (the sync-bridge pin), initialised with the
       # builtin C.UTF-8 locale. --network none: the container has loopback
       # only and no port is published. psql runs inside it through a wrapper,
       # and the loader's pg client reaches it through the bind-mounted unix
       # socket directory, so trust authentication reaches nothing else.
-      - name: Start postgres 17 with no network
+      - name: Start postgres 18 with no network
         run: |
           set -euo pipefail
           container="gogocash-rehearsal-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -323,7 +323,7 @@ jobs:
             -v "$RUNNER_TEMP/pgsock:/var/run/postgresql" \
             -e POSTGRES_HOST_AUTH_METHOD=trust \
             -e POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8' \
-            postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f >/dev/null
+            postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6 >/dev/null
           # The image's init phase runs a temporary server on the same socket;
           # ready means PID 1 is the final postgres and it accepts connections.
           ready=0
@@ -356,7 +356,7 @@ jobs:
             echo "::error::The rehearsal postgres is not builtin C.UTF-8 / UTF8"
             exit 1
           fi
-          echo "postgres 17 ready: builtin C.UTF-8, UTF8, no network"
+          echo "postgres 18 ready: builtin C.UTF-8, UTF8, no network"
 
       # Exit 0 (PASS) and 1 (FAIL) both write the value-free load report, so
       # the step records the exit code and passes; the upload then keeps the

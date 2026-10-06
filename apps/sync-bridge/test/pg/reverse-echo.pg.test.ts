@@ -1,5 +1,5 @@
 // The pg tier of the reverse write-ledger suite (#3016 V4a): the shared
-// suite on a real postgres:17 through the production adapter
+// suite on a real postgres:18 through the production adapter
 // (src/sql/pg.ts). Run only via `npm run test:pg`, never in ci.yml.
 //
 // SYNC_BRIDGE_TEST_PG_URL names a disposable server whose user may create

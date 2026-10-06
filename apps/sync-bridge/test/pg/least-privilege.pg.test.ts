@@ -1,5 +1,5 @@
 // The pg tier of the least-privilege suite (#3020): the shared suite
-// (test/support/least-privilege-suite.ts) on a real postgres:17 through the
+// (test/support/least-privilege-suite.ts) on a real postgres:18 through the
 // production adapter and the bridge's own lock session (src/sql/pg.ts). Run
 // only via `npm run test:pg`, never in ci.yml.
 //

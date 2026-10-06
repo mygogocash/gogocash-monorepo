@@ -4,7 +4,7 @@ Plan §4 and §13 ask that every Mongo index survives into Postgres
 deliberately: recreated, or left out for a recorded reason. This page covers
 the check that proves it against the Postgres catalog, and the lints that run
 over the same applied draft. Both live in `packages/db/src/parity/` and run in
-CI on PGlite 0.3.16 (PostgreSQL 17); neither connects to MongoDB or to a
+CI on PGlite 0.3.16 (PostgreSQL 17.5); neither connects to MongoDB or to a
 hosted database.
 
 - `pg-catalog.ts` reads what Postgres holds, from `pg_catalog` only: every

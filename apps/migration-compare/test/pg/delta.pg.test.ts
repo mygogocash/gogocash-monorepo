@@ -1,4 +1,4 @@
-// The in-window delta verify (#3011, #3017) on a real postgres:17: through a
+// The in-window delta verify (#3011, #3017) on a real postgres:18: through a
 // read-only session, with a second session that moves the target mid-run (the
 // path PGlite cannot run, because it has one session), a delete only the
 // bridge's delete log records, a Route A scope (a mistyped database refused),

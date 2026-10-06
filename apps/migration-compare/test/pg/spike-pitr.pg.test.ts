@@ -1,4 +1,4 @@
-// The S4/S5 spike harness (#3017 K15) on a real postgres:17: back-to-back
+// The S4/S5 spike harness (#3017 K15) on a real postgres:18: back-to-back
 // marker transactions with the server's microsecond clock, and a snapshot
 // exported by a second session between two markers, imported through the
 // local snapshot provider, judged as the restore it stands in for. PGlite

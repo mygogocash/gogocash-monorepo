@@ -18,7 +18,7 @@ import { validateContract } from "../src/validate-contract.ts";
 import { contract, OBJECT_ID, path, rawOnly } from "./fixtures.ts";
 
 // The committed D1 draft (#3044 c): every code contract is valid, the draft is
-// exactly what the generator writes, and all of it applies to PostgreSQL 17.
+// exactly what the generator writes, and all of it applies to PostgreSQL 18.
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CONTRACTS = join(ROOT, "contracts/code");
@@ -60,7 +60,7 @@ describe("committed D1 draft", () => {
     expect(result.code).toBe(0);
   });
 
-  it("applies in full to PostgreSQL 17: the schema files, then sync.sql, then write-rules.sql", async () => {
+  it("applies in full to PostgreSQL 18: the schema files, then sync.sql, then write-rules.sql", async () => {
     const after = ["sync.sql", "write-rules.sql"];
     const files = readdirSync(DRAFT)
       .filter((name) => name.endsWith(".sql") && !after.includes(name))

@@ -271,7 +271,7 @@ test("check-migration-docs > given code citations, image tags, keys, times and r
   const lines = [
     "# Zero-data-loss plan",
     "See `withdraw.service.ts:5615`, `.githooks/pre-push:283` and nginx.conf.template:12.",
-    "Run `postgres:17` with `{minRetentionHours:72}` and `limit:200` at 03:30.",
+    "Run `postgres:18` with `{minRetentionHours:72}` and `limit:200` at 03:30.",
     "Scripts: `scripts/backup/mongo-r2-backup.sh`, railway-apply-secrets.sh, tsconfig.app.json.",
     "Region `aws-ap-southeast-1`, slug activate-current-quest-20260728, sha 99f469d1f.",
     "",

@@ -12,7 +12,7 @@ import type { PgConnection } from "../sql/session.ts";
 import { ComparePointError, type ComparePointProvider, type OpenedPoint } from "./provider.ts";
 
 /**
- * A snapshot id as pg_export_snapshot returns it on PostgreSQL 17: two
+ * A snapshot id as pg_export_snapshot returns it on PostgreSQL 18: two
  * upper-case hex words and a decimal counter, for example
  * `00000003-0000001B-1`.
  */

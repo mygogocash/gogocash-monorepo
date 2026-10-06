@@ -4,7 +4,7 @@ set -euo pipefail
 #
 # Usage (Linux with a Docker daemon; nothing else is needed on the host):
 #   docker build --file scripts/pg-backup/Dockerfile --tag pgrt-producer:local .
-#   PG_IMAGE=postgres:17.N@sha256:<64 hex> PRODUCER_IMAGE=pgrt-producer:local \
+#   PG_IMAGE=postgres:18.N@sha256:<64 hex> PRODUCER_IMAGE=pgrt-producer:local \
 #     [PGRT_RUN_ID=id] [PGRT_SUMMARY_FILE=path] \
 #     bash scripts/pg-backup/synthetic-roundtrip.sh
 #
@@ -72,8 +72,8 @@ for tool in docker openssl od dd cmp find sort timeout; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: ${tool}"
 done
 
-image_re='^postgres:17\.[0-9]+@sha256:[0-9a-f]{64}$'
-[[ ${PG_IMAGE:-} =~ $image_re ]] || die 'PG_IMAGE must be postgres:17.N@sha256:<64 lowercase hex>'
+image_re='^postgres:18\.[0-9]+@sha256:[0-9a-f]{64}$'
+[[ ${PG_IMAGE:-} =~ $image_re ]] || die 'PG_IMAGE must be postgres:18.N@sha256:<64 lowercase hex>'
 producer_re='^(pgrt-producer:[a-z0-9][a-z0-9-]{0,62}|sha256:[0-9a-f]{64})$'
 [[ ${PRODUCER_IMAGE:-} =~ $producer_re ]] \
   || die 'PRODUCER_IMAGE must be a local pgrt-producer:<tag> or an image id sha256:<64 lowercase hex>'
@@ -86,7 +86,7 @@ for f in Dockerfile pg-r2-backup.sh pg-restore-verify.sh manifest.sql fixtures/s
   [ -f "${script_dir}/${f}" ] || die "missing ${f}"
 done
 # The aws-cli version the Dockerfile pins, and the minor of PG_IMAGE
-# (postgres:17.N@sha256:...), which the image's pg_dump must report.
+# (postgres:18.N@sha256:...), which the image's pg_dump must report.
 awscli_pin="$(sed -n 's/^ARG AWSCLI_VERSION=\([0-9][0-9.]*\)$/\1/p' "${script_dir}/Dockerfile")"
 [ -n "$awscli_pin" ] || die 'the Dockerfile does not pin ARG AWSCLI_VERSION'
 pg_minor="${PG_IMAGE#postgres:}"
@@ -101,9 +101,9 @@ target_c="${prefix}-target"
 # The image's own client binaries, ahead of Debian's pg_wrapper in /usr/bin,
 # because the producer and the writer run as the host uid without a passwd
 # entry.
-pg_lib=/usr/lib/postgresql/17/bin
+pg_lib=/usr/lib/postgresql/18/bin
 pg_bin="${pg_lib}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-pg_share=/usr/share/postgresql/17
+pg_share=/usr/share/postgresql/18
 
 umask 077
 work="$(mktemp -d "${TMPDIR:-/tmp}/pgrt.XXXXXX")"

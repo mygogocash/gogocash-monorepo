@@ -1,5 +1,5 @@
 // The applier's behaviour, written once and run on two engines: PGlite in
-// `npm test` (test/applier.test.ts) and a real postgres:17 in the pg tier
+// `npm test` (test/applier.test.ts) and a real postgres:18 in the pg tier
 // (test/pg/applier.pg.test.ts). Each test gets its own database from
 // `makeSql` and closes it.
 //

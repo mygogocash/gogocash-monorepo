@@ -1,7 +1,7 @@
 // The flip grant generator (#3016 V6d; plan section 8.1, ADR-0002), written
 // once and run on two engines: PGlite in `npm test`
 // (test/flip-grants.test.ts), where the roles come from the real
-// packages/db/roles/roles.sql, and a real postgres:17 in the pg tier
+// packages/db/roles/roles.sql, and a real postgres:18 in the pg tier
 // (test/pg/flip-grants.pg.test.ts), where they are uniquely named roles with
 // the manifest's attributes and memberships. Each test gets its own database
 // and closes it.

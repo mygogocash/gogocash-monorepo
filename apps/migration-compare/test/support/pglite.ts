@@ -8,7 +8,7 @@
 // the statement's parameters.
 //
 // PGlite has one session, so a snapshot exported on it cannot be imported by
-// a second session; that path is proven only on a real postgres:17
+// a second session; that path is proven only on a real postgres:18
 // (test/pg/local-snapshot.pg.test.ts).
 
 import { readFile } from "node:fs/promises";

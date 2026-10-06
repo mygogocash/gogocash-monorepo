@@ -24,7 +24,7 @@ name: Migration Loader Image
 #   own node with the fixture sources mounted read-only for that one
 #   container; then `load --check-args`, `load --target psql`, `verify` and
 #   `runbook --rehearsal synthetic`, each in its own container of the image,
-#   into a digest-pinned postgres:17 that has no network (builtin C.UTF-8)
+#   into a digest-pinned postgres:18 that has no network (builtin C.UTF-8)
 #   over its bind-mounted unix socket directory. Every command exits 0: load
 #   PASS with the write rules built, verify PASS (no gating check failed)
 #   and the record written.
@@ -136,7 +136,7 @@ jobs:
 
       # Built into the runner's own engine: no push, no registry login, no
       # Depot builder. The build stage runs npm ci --ignore-scripts
-      # --omit=dev for the three workspaces; apt verifies psql 17 against the
+      # --omit=dev for the three workspaces; apt verifies psql 18 against the
       # signed indexes.
       - name: Build the migration-loader image (no push, no registry login)
         run: |
@@ -247,12 +247,12 @@ jobs:
           sha="$(sha256sum "$RUNNER_TEMP/loader-archive/synthetic.archive.gz" | awk '{print $1}')"
           echo "synthetic archive: $bytes bytes gzip, sha256 $sha" >> "$GITHUB_STEP_SUMMARY"
 
-      # The rehearsal's postgres: 17.11 by digest, initialised with the
+      # The rehearsal's postgres:18.6 by digest, initialised with the
       # builtin C.UTF-8 locale. --network none: the container has loopback
       # only and no port is published; the loader containers reach it through
       # the bind-mounted unix socket directory, so trust authentication
       # reaches nothing else.
-      - name: Start postgres 17 with no network
+      - name: Start postgres 18 with no network
         run: |
           set -euo pipefail
           container="migration-loader-image-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -263,7 +263,7 @@ jobs:
             --volume "$RUNNER_TEMP/loader-pgsock:/var/run/postgresql" \
             --env POSTGRES_HOST_AUTH_METHOD=trust \
             --env POSTGRES_INITDB_ARGS='--locale-provider=builtin --locale=C.UTF-8 --encoding=UTF8' \
-            postgres:17.11@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f >/dev/null
+            postgres:18.6@sha256:6737476511d43c91c7cee9aa027b5d30458b7ed0f3af663ff8715c14ce4355b6 >/dev/null
           # The image's init phase runs a temporary server on the same socket;
           # ready means PID 1 is the final postgres and it accepts connections.
           ready=0
@@ -276,21 +276,21 @@ jobs:
             sleep 2
           done
           if [ "$ready" -ne 1 ]; then
-            echo "::error::postgres 17 did not become ready"
+            echo "::error::postgres 18 did not become ready"
             exit 1
           fi
           locale="$(docker exec --user postgres "$container" psql -X -A -t -h /var/run/postgresql -U postgres -d postgres \
             -c "SELECT datlocprovider::text || '|' || datlocale || '|' || pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")"
           if [ "$locale" != "b|C.UTF-8|UTF8" ]; then
-            echo "::error::postgres 17 is not builtin C.UTF-8 / UTF8"
+            echo "::error::postgres 18 is not builtin C.UTF-8 / UTF8"
             exit 1
           fi
-          echo "postgres 17 ready: builtin C.UTF-8, UTF8, no network"
+          echo "postgres 18 ready: builtin C.UTF-8, UTF8, no network"
 
       # Each command in its own container of the image, so each runs through
       # the entrypoint and its mongod. The connection comes from the libpq
       # environment, by name only: PGHOST is the socket directory, so the
-      # loader's psql 17 and its pg client both use the socket. The work
+      # loader's psql 18 and its pg client both use the socket. The work
       # directory belongs to the image user, mode 0700. Exit 0 is required of
       # every command: load PASS with the write rules at PASS in its report,
       # verify PASS, the record written.
@@ -361,7 +361,7 @@ jobs:
             exit 1
           fi
 
-          echo "migration-loader image synthetic load: the #3029 fixture's clean variant through load --target psql into a networkless postgres 17 over its unix socket, then verify and runbook, each exit 0." >> "$GITHUB_STEP_SUMMARY"
+          echo "migration-loader image synthetic load: the #3029 fixture's clean variant through load --target psql into a networkless postgres 18 over its unix socket, then verify and runbook, each exit 0." >> "$GITHUB_STEP_SUMMARY"
 
       # The scanner images.yml runs, line for line.
       - name: Install Trivy

@@ -84,7 +84,7 @@ test("the producer Dockerfile exists, is one stage and is pinned by digest to th
   // drill, so a dump is always restored by the same major and minor.
   assert.equal(image, workflowPgImage(ROUNDTRIP), "FROM equals PG_IMAGE in pg-backup-roundtrip.yml");
   assert.equal(image, workflowPgImage(DRILL), "FROM equals PG_IMAGE in pg-restore-drill.yml");
-  assert.match(image, /^postgres:17\.\d+@/, "the base is the Debian postgres:17 image");
+  assert.match(image, /^postgres:18\.\d+@/, "the base is the Debian postgres:18 image");
   // A `# syntax=` directive pulls a BuildKit frontend image by tag.
   assert.doesNotMatch(source, /^#\s*syntax\s*=/im, "no unpinned dockerfile frontend");
   assert.equal(ofOp(dockerfile(), "ADD").length, 0, "ADD can fetch a URL; the image uses COPY only");
@@ -147,17 +147,17 @@ test("every download is checksum-verified, nothing is piped to a shell and apt s
   assert.match(apt[0], /rm -rf \/var\/lib\/apt\/lists\/\*/);
 });
 
-test("the build fails unless aws-cli, pg_dump 17, timeout and the CA bundle are present", () => {
+test("the build fails unless aws-cli, pg_dump 18, timeout and the CA bundle are present", () => {
   const all = runs().join("\n");
   assert.match(all, /aws --version 2>&1 \| grep -q "\^aws-cli\/\$\{AWSCLI_VERSION\} "/);
-  assert.match(all, /pg_dump --version \| grep -q '\^pg_dump \(PostgreSQL\) 17\\\.'/);
+  assert.match(all, /pg_dump --version \| grep -q '\^pg_dump \(PostgreSQL\) 18\\\.'/);
   assert.match(all, /timeout --version >\/dev\/null/);
   assert.match(all, /test -s \/etc\/ssl\/certs\/ca-certificates\.crt/);
   assert.match(all, /command -v psql/);
   const env = ofOp(dockerfile(), "ENV").map((item) => item.args);
   // The image's own client binaries ahead of Debian's pg_wrapper, so the
-  // producer runs pg_dump 17 even as a uid without a passwd entry.
-  assert.deepEqual(env, ["PATH=/usr/lib/postgresql/17/bin:$PATH"], "ENV sets PATH and nothing else");
+  // producer runs pg_dump 18 even as a uid without a passwd entry.
+  assert.deepEqual(env, ["PATH=/usr/lib/postgresql/18/bin:$PATH"], "ENV sets PATH and nothing else");
 });
 
 test("the producer and manifest.sql are copied, unmodified and read-only, into one directory", () => {
@@ -273,7 +273,7 @@ test("the runbook lists the image, its user and its pins, and keeps placement op
   for (const required of [
     `aws-cli ${AWSCLI_VERSION}`,
     "uid 10001",
-    "`PG17_IMAGE`",
+    "`PG18_IMAGE`",
     "FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C",
     "UNVERIFIED",
     "S6",

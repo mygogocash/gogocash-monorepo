@@ -126,8 +126,8 @@ test("the runbook targets PlanetScale and names Neon only as the fallback", () =
   const text = readRunbook();
   assert.match(
     text,
-    /PlanetScale Postgres 17/,
-    "the runbook does not name PlanetScale Postgres 17",
+    /PlanetScale Postgres 18/,
+    "the runbook does not name PlanetScale Postgres 18",
   );
   const offending = text
     .split("\n")

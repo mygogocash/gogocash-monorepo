@@ -1,6 +1,6 @@
 // The reverse reader (#3016 R1; src/reverse/read-rows.ts), written once and
 // run on two engines: PGlite in `npm test` (test/reverse-read-rows.test.ts)
-// and a real postgres:17 in the pg tier (test/pg/reverse-read-rows.pg.test.ts).
+// and a real postgres:18 in the pg tier (test/pg/reverse-read-rows.pg.test.ts).
 //
 // The tables are the emitter's own DDL (packages/db emitContract) for the
 // synthetic all-types contract of the D2 property specs, the real

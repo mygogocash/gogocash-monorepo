@@ -1,6 +1,6 @@
 /**
  * Shared harness for the real-Postgres tier (test:pg). It runs against a
- * disposable postgres:17 named by COMPARE_TEST_PG_URL, for example
+ * disposable postgres:18 named by COMPARE_TEST_PG_URL, for example
  * `postgres://postgres@127.0.0.1:55432/postgres` in the conformance workflow.
  * Each suite gets a fresh database, dropped afterwards.
  *
