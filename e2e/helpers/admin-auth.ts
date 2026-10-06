@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+import { skipAdminUiIfHostedStorageMissing } from "./admin-storage-skip";
 
 const DEFAULT_API_URL = process.env.E2E_API_URL ?? "http://localhost:8080";
 
@@ -59,6 +60,7 @@ export async function openAdminPage(
   browser: import("@playwright/test").Browser,
   adminUrl = process.env.E2E_ADMIN_URL ?? "http://localhost:3000",
 ): Promise<import("@playwright/test").Page> {
+  skipAdminUiIfHostedStorageMissing();
   const authFile = path.resolve(process.cwd(), ".e2e/admin-storage.json");
   const context = await browser.newContext({ storageState: authFile });
   const page = await context.newPage();

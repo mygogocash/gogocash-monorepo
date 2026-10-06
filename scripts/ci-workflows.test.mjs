@@ -7896,6 +7896,33 @@ test('preview Playwright is nightly + manual, preview-only, and secret-free unti
   assert.match(w, /npx playwright install --with-deps chromium webkit/);
   assert.match(w, /needs\.gate\.outputs\.run_suites == 'true'/);
   assert.match(w, /E2E_HOSTED_PREVIEW:\s*"1"/);
+  const gate = jobBlock(w, 'gate');
+  assert.match(
+    gate,
+    /^ {4}if: github\.ref == 'refs\/heads\/main'$/m,
+    'the 2785 gate job is main-only in addition to the typed dispatch input',
+  );
+  const playwright = jobBlock(w, 'playwright');
+  assert.match(
+    playwright,
+    /^ {4}if: github\.ref == 'refs\/heads\/main' && needs\.gate\.outputs\.run_suites == 'true'$/m,
+    'suites stay main-only even after the typed #2785 lift input',
+  );
+});
+
+test('hosted preview global setup still creates admin storage or records a skip reason', () => {
+  const src = read('e2e/global-setup.ts');
+  assert.match(src, /ensureHostedPreviewAdminStorage/);
+  assert.match(src, /writeAdminStorageSkip/);
+  assert.match(src, /ensureAdminStorageState/);
+  assert.doesNotMatch(
+    src,
+    /E2E_HOSTED_PREVIEW === "1"\) \{\s*applySeedFile\(outPath\);\s*return;/,
+    'hosted preview must not return before admin storage setup',
+  );
+  const adminSetup = read('apps/admin/e2e/global-setup.ts');
+  assert.match(adminSetup, /E2E_HOSTED_PREVIEW === "1"/);
+  assert.match(adminSetup, /writeAdminStorageSkip/);
 });
 
 test('the workflows README lists preview Playwright as secret-free and #2785-gated', () => {

@@ -8,8 +8,10 @@ name: Preview Playwright
 #
 # FAIL CLOSED on #2785 (P0 supply-chain). Do not merge this workflow, do not
 # attach Depot secrets, and do not dispatch the lift sentinel until that
-# incident is closed and named keys are rotated. Schedule from main is a
-# no-op until a human dispatch confirms the lift. Native Depot CI only.
+# incident is closed and named keys are rotated. Jobs are main-only; a
+# dispatch from any other ref is skipped even with the typed lift input.
+# Schedule from main is a no-op until a human dispatch confirms the lift.
+# Native Depot CI only.
 
 on:
   schedule:
@@ -41,6 +43,7 @@ env:
 jobs:
   gate:
     name: 2785 supply-chain gate
+    if: github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -73,7 +76,7 @@ jobs:
   playwright:
     name: Existing suites against preview
     needs: gate
-    if: needs.gate.outputs.run_suites == 'true'
+    if: github.ref == 'refs/heads/main' && needs.gate.outputs.run_suites == 'true'
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 60
     steps:

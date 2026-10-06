@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { skipAdminUiIfHostedStorageMissing } from "../../../e2e/helpers/admin-storage-skip";
+
+skipAdminUiIfHostedStorageMissing();
 
 async function pageOverflowPx(page: Page): Promise<number> {
   return page.evaluate(

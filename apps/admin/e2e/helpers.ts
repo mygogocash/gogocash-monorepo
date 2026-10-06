@@ -1,4 +1,7 @@
 import type { Page } from "@playwright/test";
+import { skipAdminUiIfHostedStorageMissing } from "../../../e2e/helpers/admin-storage-skip";
+
+skipAdminUiIfHostedStorageMissing();
 
 export async function adminSignIn(
   page: Page,
