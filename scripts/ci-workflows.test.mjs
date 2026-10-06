@@ -6894,6 +6894,35 @@ test('ci.yml runs the standalone packages suites', () => {
   );
 });
 
+test('ci.yml does not fan data-model into the Expo app job', () => {
+  // The customer app imports analytics-schema, brand-shell, i18n and tsconfig.
+  // data-model is migration-only. Fanning every packages/** change into the
+  // 11-minute mobile coverage suite flakes fingerprint PRs (#3038).
+  const ci = stripComments(read(CI));
+  assert.match(ci, /appPackages: \$\{\{ steps\.filter\.outputs\.appPackages \}\}/);
+
+  const filter = /^\s{12}appPackages:\n((?:\s{14}.*\n)+)/m.exec(ci);
+  assert.ok(filter, 'ci.yml must define an appPackages path filter');
+  assert.match(filter[1], /- 'packages\/analytics-schema\/\*\*'/);
+  assert.match(filter[1], /- 'packages\/brand-shell\/\*\*'/);
+  assert.match(filter[1], /- 'packages\/i18n\/\*\*'/);
+  assert.match(filter[1], /- 'packages\/tsconfig\/\*\*'/);
+  assert.doesNotMatch(filter[1], /data-model/);
+  assert.doesNotMatch(filter[1], /packages\/money/);
+  assert.doesNotMatch(filter[1], /packages\/db/);
+
+  const job = jobBlock(ci, 'app');
+  assert.match(
+    job,
+    /if: needs\.changes\.outputs\.app == 'true' \|\| needs\.changes\.outputs\.appPackages == 'true' \|\| needs\.changes\.outputs\.root == 'true'/,
+  );
+  assert.doesNotMatch(
+    job,
+    /needs\.changes\.outputs\.packages == 'true'/,
+    'the Expo app job must not fan every packages/** change',
+  );
+});
+
 test('ci.yml and pre-push gate admin-mcp with gototrack-mcp', () => {
   const ci = read(CI);
   const hook = read(PRE_PUSH);
