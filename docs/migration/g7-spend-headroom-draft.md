@@ -19,8 +19,7 @@ database_alert_on: pending-g3
 runner_region: us-east-1
 ---
 
-Railway Compute Usage Limit was 40 USD. Copy this file to
-ledger/entries/ only after the founder raises the hard limit to 80 USD
-(rough estimate, not measured) and confirms alerts at 75 and 90 percent, and
-before any new Railway service exists. Depot builder region us-east-1.
+Railway Compute Usage Limit was raised from 40 USD to 80 USD before any new
+Railway service existed. Copy this file to ledger/entries/ only after the
+founder confirms alerts at 75 and 90 percent. Depot builder region us-east-1.
 Database extras alert pending-g3.

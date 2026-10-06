@@ -13,10 +13,11 @@ This worksheet produces the numbers for the G7 ledger entry,
 Founder dashboard values from 2026-10-06 are filled below. Unit prices for the
 four new Railway services remain **UNVERIFIED** until measured. The unsigned
 draft for founder review is
-[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). Do not copy it into
-`ledger/entries/` until the Railway hard-limit raise and 75%/90% alerts are
-done, then sign it. The checker would refuse an unsigned entry, and the
-fingerprint is still `PENDING-FOUNDER`.
+[g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). The Railway hard
+limit is now **$80** (founder raised it 2026-10-06 11:19 ICT). Do not copy the
+draft into `ledger/entries/` until 75%/90% alerts are confirmed, then sign it.
+The checker would refuse an unsigned entry, and the fingerprint is still
+`PENDING-FOUNDER`. No new Railway service is created.
 
 ## Why it matters
 
@@ -30,13 +31,14 @@ fingerprint is still `PENDING-FOUNDER`.
   Depot are billed elsewhere, so they stay out of the 2× projection. Of these,
   G7 asks for an alert on the database only (step 4).
 
-## The $40 figure is now the recorded hard limit
+## The $40 figure was the hard limit before the raise
 
 Issue #3035 said the Pro plan's compute limit was $40 on 2026-09-28, with no
 repository evidence of whether that was a hard limit, a compute cap or an
-email alert. On 2026-10-06 the founder read the Railway Usage Limits dashboard:
-it is a **Compute Usage Limit (hard limit) of $40**. That is
-`spend_limit_before_usd`.
+email alert. On 2026-10-06 the founder read the Railway Usage page: it was a
+**Compute Usage Limit (hard limit) of $40**. That is `spend_limit_before_usd`.
+At **2026-10-06 11:19 ICT** the founder raised it to **$80.00**. That raise is
+**done**. `spend_limit_usd` is 80.
 
 The "$40" in [plan §13](./zero-loss-plan.md#13-effort-sequencing-and-cost) is a
 different number: Neon Scale at 0.25 CU, which Amendment A1 supersedes.
@@ -49,17 +51,17 @@ are UNVERIFIED.
 
 | Input                                     | Value |
 | ----------------------------------------- | ----- |
-| Hard limit set? Its value (whole USD)     | Yes. Compute Usage Limit **$40** (hard limit). Agent Usage Limit **$0**. |
-| Custom email alert amount (whole USD)     | **Pending founder confirmation.** 75% and 90% of the limit are required; the dashboard was not confirmed to have them. |
-| This month's estimated spend              | Current usage **$6.67**. Estimated cycle **$15.58**. Pro plan, billing cycle 2026-09-28 to 2026-10-28. |
+| Hard limit set? Its value (whole USD)     | Yes. Compute Usage Limit **$80.00** (hard limit, raised from $40 at 2026-10-06 11:19 ICT). Agent Usage Limit **$0.00 / $0.00**. |
+| Custom email alert amount (whole USD)     | **Pending founder confirmation.** 75% and 90% of the limit are required; the Usage page did not show them. |
+| This month's estimated spend              | Current usage **$6.68**. Estimated bill **$15.60**. Pro plan, billing cycle 2026-09-28 to 2026-10-28. Usage page also lists Pro Plan Fee **$20.00** and Included Usage **$20.00**. |
 | Actual invoice, each of the last 3 months | **Not provided.** |
-| Date read                                 | **2026-10-06** (founder dashboard session) |
-| Does the hard limit include the plan fee? | **UNVERIFIED.** Dashboard names it Compute Usage Limit. |
+| Date read                                 | **2026-10-06 11:19 ICT** (founder Usage page after the raise) |
+| Does the hard limit include the plan fee? | The Usage page bars Compute Usage Limit against **current usage $6.68 / $80.00**, and lists the $20 Pro Plan Fee on a separate line. That page is not treating the plan fee as part of the $80 cap. |
 
 ```text
 current_run_rate_usd = max(this month's estimate, each of the last 3 actuals)
-                     = max(15.58)   # last 3 invoices not provided
-                     = 15.58
+                     = max(15.60)   # last 3 invoices not provided
+                     = 15.60
                      → 16 whole USD rounded up for the ledger
 ```
 
@@ -68,9 +70,6 @@ check (`scripts/railway-config-drift.mjs`) names only four production services
 (`gogocash-api`, `gogocash-admin`, `@gogocash/mobile` and `mongo-backup`); the
 workspace also runs production MongoDB and the whole preview environment, and
 the hard limit covers all of it.
-
-Whether the hard limit counts the plan's subscription fee or usage only is
-UNVERIFIED. Record which one the dashboard says.
 
 ## Step 2: the new private services
 
@@ -117,21 +116,22 @@ until sized. Use it only as a sanity check on the result, never as the
 projection.
 
 None of the four services is created. Per-service `monthly_s` is therefore
-still unmeasured. The founder proposed raising the Railway hard limit to
-**about $80** before creating any of them. That $80 is a **rough estimate, not
-measured**. It is **not applied**. Record it as a pending founder action, not
-as the live limit.
+still unmeasured. The founder raised the Railway hard limit to **$80.00** at
+2026-10-06 11:19 ICT, **before** creating any of them. The $80 figure remains a
+**rough estimate, not measured** (2× an implied ~$40 projection covering
+ceil(15.60)=16 plus the plan's $10–25 sanity band). Do not create
+`ops-run`, `migration-loader`, `sync-bridge`, or `compare` from this worksheet.
 
 ## Step 3: the projection, the hard limit and the alerts
 
 ```text
 projected_monthly_usd = ceil(current_run_rate_usd + Σ monthly_s)
-                      # Σ monthly_s unmeasured. Founder $80 target is a
-                      # rough 2× of ~$40, which covers ceil(15.58)=16 plus
+                      # Σ monthly_s unmeasured. Live $80 limit is a
+                      # rough 2× of ~$40, which covers ceil(15.60)=16 plus
                       # the plan's $10–25 sanity band for the four services.
                       = 40   # rough estimate, not measured
 spend_limit_usd       ≥ 2 × projected_monthly_usd
-                      = 80   # proposed; NOT YET APPLIED (live limit is 40)
+                      = 80   # DONE: live Compute Usage Limit $80.00
 alert at 75%          = 0.75 × 80 = 60 USD  # pending founder confirmation
 alert at 90%          = 0.90 × 80 = 72 USD  # pending founder confirmation
 ```
@@ -210,8 +210,8 @@ repo did not change any Depot setting.
 
 | Ledger field             | From                                                | 2026-10-06 fill |
 | ------------------------ | --------------------------------------------------- | --------------- |
-| `spend_limit_before_usd` | Step 1, the hard limit before the change, or `none` | `40` (live) |
-| `spend_limit_usd`        | Step 3, the hard limit after the change             | `80` in the draft, **pending founder apply**. Live value is still `40`. |
+| `spend_limit_before_usd` | Step 1, the hard limit before the change, or `none` | `40` (before 2026-10-06 11:19 ICT) |
+| `spend_limit_usd`        | Step 3, the hard limit after the change             | `80` **done** (live Compute Usage Limit $80.00) |
 | `projected_monthly_usd`  | Step 3                                              | `40` (rough estimate implied by the $80 2× target, not measured) |
 | `alert_thresholds_pct`   | Step 3, for example `[75, 90]`                      | `[75, 90]` **pending founder confirmation** they are set |
 | `database_alert_usd`     | Step 4, or `pending-g3`                             | `pending-g3` (PlanetScale DB #3024 not created) |
@@ -227,12 +227,12 @@ short.
 
 The filled, unsigned draft is
 [g7-spend-headroom-draft.md](./g7-spend-headroom-draft.md). After the founder
-raises the live Railway hard limit to 80 USD, confirms the 75% and 90% alerts,
-and replaces `approval_quote` and `approved_at`, copy it to
-`ledger/entries/2026-10-06-g7-spend-headroom.md` (date-stamp if signed later)
-and sign it as the [ledger README](./ledger/README.md) describes. Do not copy
-it into `entries/` while it is unsigned: the checker reports `no registered
-signer` until the founder key is registered, then `unsigned`.
+confirms the 75% and 90% alerts and replaces `approval_quote` and
+`approved_at`, copy it to `ledger/entries/2026-10-06-g7-spend-headroom.md`
+(date-stamp if signed later) and sign it as the
+[ledger README](./ledger/README.md) describes. Do not copy it into `entries/`
+while it is unsigned: the checker reports `no registered signer` until the
+founder key is registered, then `unsigned`.
 
 ## Not covered here
 

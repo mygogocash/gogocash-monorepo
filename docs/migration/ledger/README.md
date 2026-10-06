@@ -51,9 +51,9 @@ on them as on entries.
   records it.
 - The unsigned 2026-10-06 fill lives at
   [g7-spend-headroom-draft.md](../g7-spend-headroom-draft.md), outside this
-  directory, so the checker does not treat it as an entry. Founder review,
-  the Railway raise, alert confirmation, copy into `entries/`, merge and sign
-  are still required.
+  directory, so the checker does not treat it as an entry. The Railway hard
+  limit is now 80 USD. Founder review, 75%/90% alert confirmation, copy into
+  `entries/`, merge and sign are still required.
 - [templates/g1-processor-transfer-update.md](templates/g1-processor-transfer-update.md)
   (G1, #3031) adds `dpa_counterparty`, `revision_version`, `effective_date`,
   `content_digest`, `runner_region`, `bucket_regions`, `subprocessor_channels`,
