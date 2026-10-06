@@ -707,7 +707,9 @@ test("the G1 processor-transfer entries validate and are not PASS", () => {
     assert.equal(fields.pre_counts, "none");
     assert.equal(fields.post_counts, "none");
     assert.equal(fields.runner_region, "us-east-1");
-    assert.notEqual(fields.result, "PASS");
+    assert.equal(fields.result, "PENDING-FOUNDER");
+    assert.equal(fields.approval_quote, "PENDING-FOUNDER");
+    assert.equal(fields.approved_at, "PENDING-FOUNDER");
     for (const field of G1_FIELDS) {
       assert.equal(typeof fields[field], "string");
       assert.notEqual(fields[field].trim(), "");
@@ -732,8 +734,9 @@ test("the G1 checklist points at the G1 template", () => {
   );
   assert.match(
     checklist,
-    /No signed entry exists until counsel steps 1 to 9 are done and the founder\s+signs the preview and production entries\./,
+    /founder merge of the pull request that contains the\s+preview and production entries is the approval record/,
   );
+  assert.match(checklist, /PENDING-FOUNDER/);
 });
 
 test("the G3 template is pinned and is not a signed PASS", () => {
