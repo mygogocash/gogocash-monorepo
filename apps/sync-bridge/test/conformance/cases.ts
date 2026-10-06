@@ -191,9 +191,27 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.dump-under-load",
     group: "capture-apply",
     plan: "a dump under load",
+    status: "covered",
+    scope:
+      "A mongodump --oplog --gzip under write load on the conformance rs0: every write started after mongodump sits in the archive's oplog window, and the bridge streams from that dump's first oplog ts onto PGlite so raw.docs equals the source with 0 diffs. Needs SYNC_BRIDGE_TEST_MONGO_CONTAINER (e2e) or a host mongodump.",
+    tests: [
+      e2e(
+        "dump-load",
+        "a dump under load: writes during mongodump --oplog sit in the oplog window and in the archive",
+      ),
+      e2e(
+        "dump-load",
+        "the bridge streams from the dump's first oplog ts and the mirror equals the source with 0 diffs",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.dump-under-load-d3",
+    group: "capture-apply",
+    plan: "a dump under load",
     status: "pending",
     reason:
-      "§14.2-A probe 6 (capture-probes.yml, #3045) measures a mongodump --oplog under write load and its oplog bounds. Seeding the bridge from such a dump and streaming from its first oplog ts to 0 diffs needs the D3 load path, which is outside this workspace.",
+      "Seeding typed tables from the dump (the D3 load path / migration-loader) is outside this workspace. The dump window and stream-from-first-ts proof is covered: capture-apply.dump-under-load. §14.2-A probe 6 (capture-probes.yml, #3045) still measures dump bounds on its own engines.",
   },
   {
     id: "capture-apply.start-at-timestamp-1-1",
@@ -330,9 +348,23 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.reseed-after-w1",
     group: "capture-apply",
     plan: "RESEED_REQUIRED after W1 has flipped",
+    status: "covered",
+    scope:
+      "After a digest-gated W1 flip of commerce_carts.status, a ChangeStreamHistoryLost mark leaves the store RESEED_REQUIRED; wait-barrier refuses at once; a PG-owned write during that window reverse-mirrors and is not lost; Mongo-owned currency from before the mark stays; Mongo and Postgres end equal. The pre-flip RESEED_REQUIRED path is capture-apply.start-at-timestamp-1-1.",
+    tests: [
+      rs0(
+        "flip",
+        "RESEED_REQUIRED after a W1 flip: PG-owned writes survive, wait-barrier refuses, and Mongo and Postgres stay equal",
+      ),
+    ],
+  },
+  {
+    id: "capture-apply.reseed-after-w1-staging",
+    group: "capture-apply",
+    plan: "RESEED_REQUIRED after W1 has flipped",
     status: "pending",
     reason:
-      "Needs a W1 flip (the flip order of plan §8.1, #3016) and the in-place per-group re-seed through staging tables (§7.3), neither built. The pre-flip RESEED_REQUIRED path is covered: capture-apply.start-at-timestamp-1-1.",
+      "The in-place per-group re-seed through staging tables (§7.3: load Mongo-owned groups into staging, stream, swap in one transaction) is not built. Never promote a branch over PG-owned tables. The halt, wait-barrier refuse and 0 lost PG writes are covered: capture-apply.reseed-after-w1.",
   },
 
   // -------------------------------------------------------- reverse mirror
