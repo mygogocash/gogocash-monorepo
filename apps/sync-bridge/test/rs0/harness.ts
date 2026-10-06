@@ -88,12 +88,17 @@ export async function capture(
   db: Db,
   start: StreamStart,
   until: (groups: readonly TxnGroup[]) => boolean,
-  options: { readonly grouper?: Grouper; readonly batchSize?: number; readonly maxAwaitTimeMS?: number } = {},
+  options: {
+    readonly grouper?: Grouper;
+    readonly batchSize?: number;
+    readonly maxAwaitTimeMS?: number;
+    readonly deadlineMs?: number;
+  } = {},
 ): Promise<Capture> {
   const grouper = options.grouper ?? new Grouper();
   const groups: TxnGroup[] = [];
   const batches: StreamBatch[] = [];
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + (options.deadlineMs ?? 60_000);
   for await (const batch of openChangeStream(db, start, {
     batchSize: options.batchSize ?? 100,
     maxAwaitTimeMS: options.maxAwaitTimeMS ?? 200,

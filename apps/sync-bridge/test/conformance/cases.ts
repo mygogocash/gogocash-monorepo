@@ -293,9 +293,24 @@ export const CASES: readonly ConformanceCase[] = [
     id: "capture-apply.update-many-burst",
     group: "capture-apply",
     plan: "a 1.4M updateMany burst",
+    status: "covered",
+    scope:
+      "An rs0 updateMany of N documents (CI default 10_000; SYNC_BRIDGE_UPDATE_MANY_BURST_N for the plan's 1.4M soak) is one clusterTime group of N updates with no lsid, crosses getMore, and the stream's operationTime has caught up to the burst. Two successive bursts are two groups.",
+    tests: [
+      rs0(
+        "burst",
+        "an updateMany burst is one clusterTime group of N updates, crosses getMore, and records capture lag",
+      ),
+      rs0("burst", "control: two successive updateMany bursts are two groups"),
+    ],
+  },
+  {
+    id: "capture-apply.update-many-burst-1-4m",
+    group: "capture-apply",
+    plan: "a 1.4M updateMany burst",
     status: "pending",
     reason:
-      "The e2e workload and the soak run small updateMany bursts. A 1.4M-document updateMany (one group of 1.4M events: memory, group size and lag) is not built.",
+      "The plan's 1.4M size (one group of 1.4M events: memory under raised grouper caps, apply lag on postgres:17) is an opt-in soak (SYNC_BRIDGE_UPDATE_MANY_BURST_N=1400000). CI runs N=10_000 so the 30-minute conformance job stays inside budget. The grouper's 100_000-event / 256 MiB caps still refuse a 1.4M group; raising the production defaults is a memory-budget call.",
   },
   {
     id: "capture-apply.global-halt",
