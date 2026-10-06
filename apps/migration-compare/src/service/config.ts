@@ -9,6 +9,7 @@
 import { isAbsolute } from "node:path";
 
 import { isUserDatabase } from "../compare/database.ts";
+import { DispositionInputError, loadDisposition, type RegisterStatusMode } from "../disposition.ts";
 import { isCalendarDate, isEvidenceEnvironment, isRunId, type EvidenceEnvironment } from "../evidence.ts";
 import { FallbackError, fallbackAuthorityFromEnv } from "../fallback.ts";
 import { verifierFromEnv } from "../main.ts";
@@ -45,6 +46,10 @@ export interface RunnerConfig {
   readonly deadmanUrl: string | null;
   /** COMPARE_RUN_ID, or null to derive one per run. */
   readonly runId: string | null;
+  /** COMPARE_REGISTER_FILE: passed as --register. Null: no disposition register. */
+  readonly registerFile: string | null;
+  /** COMPARE_REGISTER_STATUS, or 'signed' when a register file is set. */
+  readonly registerStatus: RegisterStatusMode | null;
 }
 
 /** Two hours: well inside one day, so a stuck night never overlaps the next. */
@@ -93,8 +98,8 @@ function checkProvider(env: Env): void {
  * What main checks before any connection, checked again with main's own
  * validators and the same exit codes, before the runner fetches anything:
  * the fallback flags (enabled: exit 4, fallback-not-built), COMPARE_PG_URL
- * (sslmode=verify-full), the canary public key, and no COMPARE_HMAC_KEY_FILE,
- * since the runner never passes --register. main runs every check again.
+ * (sslmode=verify-full), the canary public key, and the disposition register
+ * (COMPARE_REGISTER_FILE / COMPARE_HMAC_KEY_FILE). main runs every check again.
  */
 function checkNightEnv(env: Env): void {
   try {
@@ -116,9 +121,40 @@ function checkNightEnv(env: Env): void {
   }
   const verifier = verifierFromEnv(env);
   if ("refused" in verifier) throw new ConfigError(verifier.refused);
-  if (setValue(env, "COMPARE_HMAC_KEY_FILE") !== null) {
-    throw new ConfigError("COMPARE_HMAC_KEY_FILE is set, but the runner applies no disposition register (it never passes --register)");
+}
+
+function checkRegister(env: Env): { registerFile: string | null; registerStatus: RegisterStatusMode | null } {
+  const registerFile = setValue(env, "COMPARE_REGISTER_FILE");
+  const registerStatus = setValue(env, "COMPARE_REGISTER_STATUS");
+  const hmacKeyFile = setValue(env, "COMPARE_HMAC_KEY_FILE");
+  if (registerFile === null) {
+    if (registerStatus !== null) {
+      throw new ConfigError("COMPARE_REGISTER_STATUS is set without COMPARE_REGISTER_FILE");
+    }
+    if (hmacKeyFile !== null) {
+      throw new ConfigError("COMPARE_HMAC_KEY_FILE is set without COMPARE_REGISTER_FILE");
+    }
+    return { registerFile: null, registerStatus: null };
   }
+  if (!isAbsolute(registerFile)) {
+    throw new ConfigError("COMPARE_REGISTER_FILE must be an absolute path (not echoed)");
+  }
+  if (registerStatus !== null && registerStatus !== "signed" && registerStatus !== "any") {
+    throw new ConfigError("COMPARE_REGISTER_STATUS must be signed or any");
+  }
+  const status: RegisterStatusMode = registerStatus === "any" ? "any" : "signed";
+  try {
+    loadDisposition({
+      registerFile,
+      registerStatus: status,
+      ...(hmacKeyFile === null ? {} : { hmacKeyFile }),
+    });
+  } catch (error) {
+    if (!(error instanceof DispositionInputError)) throw error;
+    const source = error.code.startsWith("hmac-key-") ? "COMPARE_HMAC_KEY_FILE" : "COMPARE_REGISTER_FILE";
+    throw new ConfigError(`${source}: ${error.message}`);
+  }
+  return { registerFile, registerStatus: status };
 }
 
 export function runnerConfigFromEnv(env: Env): RunnerConfig {
@@ -161,6 +197,7 @@ export function runnerConfigFromEnv(env: Env): RunnerConfig {
     throw new ConfigError("COMPARE_RUN_ID is not 1 to 128 of A-Z a-z 0-9 . _ - (not echoed)");
   }
   checkNightEnv(env);
+  const register = checkRegister(env);
   return {
     environment,
     archiveLabel,
@@ -172,6 +209,8 @@ export function runnerConfigFromEnv(env: Env): RunnerConfig {
     evidenceDir,
     deadmanUrl,
     runId,
+    registerFile: register.registerFile,
+    registerStatus: register.registerStatus,
   };
 }
 

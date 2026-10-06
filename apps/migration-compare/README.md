@@ -252,6 +252,10 @@ Three commands make and check a manifest without connecting to anything
 - `canary verify` is the night's own manifest check, run dry: the signature
   under `COMPARE_CANARY_PUBLIC_KEY_FILE`, then every rule above, with now as
   the run start, for `--archive-key` and `--database`.
+- `canary revert` re-derives the same ids as `canary plan` (same `--night`,
+  `--database`, `--seed` and `--count`) and writes them as
+  `gogocash-compare-canary-revert/v1`. It never connects. Who deletes the
+  documents is founder item 3017-F-canary.
 
 ```bash
 node apps/migration-compare/bin/migration-compare.ts canary plan --night 2026-10-05 \
@@ -267,6 +271,8 @@ COMPARE_CANARY_PUBLIC_KEY_FILE=canary.pub.pem \
   node apps/migration-compare/bin/migration-compare.ts canary verify \
   --manifest manifest.json --signature manifest.sig \
   --archive-key mongo/<env>-2026-10-05T<HHMMSS>Z.archive.gz --database gogocash
+node apps/migration-compare/bin/migration-compare.ts canary revert --night 2026-10-05 \
+  --database gogocash --seed <hex> --out revert.json
 ```
 
 Each exits 0 when done, 1 when `verify` finds the manifest invalid (its
@@ -331,7 +337,7 @@ Two tiers, both synthetic:
 
 | Tier    | Command                                          | Runs                                                                                                                                                                                                                                                                                                                                                           | Where                                                                                                       |
 | ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, the typed reader over D1 rows the bridge's own applier wrote, canary plan and signing, manifest, verdict, night, CLI, the nightly runner over a fake store and clock (and its aws-cli store over a fake `aws`), the S4/S5 spike harness | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
+  | unit    | `npm run test -w @gogocash/migration-compare`    | `test/*.test.ts` on PGlite 0.3.16 (PostgreSQL 17.5 in WebAssembly) and recording fakes: selection, providers, compare, the typed reader over D1 rows the bridge's own applier wrote, canary plan, revert and signing, manifest, verdict, night, CLI, the nightly runner over a fake store and clock (and its aws-cli store over a fake `aws`), the S4/S5 spike harness | `ci.yml` (`migration-compare · typecheck + tests`) and pre-push                                             |
 | real PG | `npm run test:pg -w @gogocash/migration-compare` | `test/pg/*.pg.test.ts` on a real `postgres:18`: the two-session snapshot import PGlite cannot run (it has one session), read-only refusal, the seq guard, the spike reader against a snapshot exported between two markers                                                                                                                                     | [`migration-compare-conformance.yml`](../../.depot/workflows/migration-compare-conformance.yml) and by hand |
 
 The real-PG tier skips without `COMPARE_TEST_PG_URL` and fails when
@@ -361,7 +367,7 @@ passed on a command line. A missing variable is reported by name only.
 | `COMPARE_PG_URL`                  | Required. The Postgres connection string the compare reads (sessions are read-only by default). It must set `sslmode=verify-full` exactly once, written as is, and its only query parameters may be `sslmode`, `sslrootcert`, `sslcert`, `sslkey` and `sslnegotiation`, each written unencoded and none twice. `sslrootcert`, `sslcert` and `sslkey` must be absolute file paths: `sslrootcert=system` works only with libpq (psql), and without `sslrootcert` the driver uses Node's default trust store. A space, a control character or a malformed percent escape anywhere in the URL is refused, so percent-encode a password that holds one. `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused because it turns off certificate checks. Any refusal exits 2 before any connection, value not echoed (`src/sql/pg-url.ts`). |
 | `COMPARE_CANARY_PUBLIC_KEY_FILE`  | Required. An Ed25519 public key (SPKI PEM) that verifies the canary manifest's signature.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `COMPARE_CANARY_SIGNING_KEY_FILE` | `canary sign` only: the Ed25519 private key (PKCS#8 PEM) that signs a manifest. A regular file of mode 0600, opened without following a link. It never enters the repository or CI, the night never reads it, and neither it nor its path is printed. Its custody is founder item 3017-F-canary.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `COMPARE_HMAC_KEY_FILE`           | With a `--register` that has an `hmac` row, required: the file holding the register's HMAC key, the same key the bridge uses. A regular file of mode 0600, opened without following a link, holding at least 64 hex characters (surrounding whitespace ignored). Where the file lives is the key-custody decision (C4). Set without `--register`, it is refused. Never printed, nor is its path.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `COMPARE_HMAC_KEY_FILE`           | With `--register` or `COMPARE_REGISTER_FILE` that has an `hmac` row, required: the file holding the register's HMAC key, the same key the bridge uses. A regular file of mode 0600, opened without following a link, holding at least 64 hex characters (surrounding whitespace ignored). Where the file lives is the key-custody decision (C4). Set without `--register` / `COMPARE_REGISTER_FILE`, it is refused. Never printed, nor is its path. |
 | `COMPARE_DEADMAN_URL`             | Optional, https only. Pinged only after a recorded COUNTING or FAIL; unset logs `deadman not configured`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `COMPARE_FALLBACK_RECHECK`        | `1` asks for the plan §7.4 production recheck; unset, empty or `0` is off. Enabled is refused (not built).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `COMPARE_FALLBACK_LEDGER_ENTRY`   | The `YYYY-MM-DD-kebab-case` ledger entry the fallback flag requires.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -444,8 +450,10 @@ them and runs the same night in process:
    archive just to refuse it: `COMPARE_PG_URL` (`sslmode=verify-full`),
    `COMPARE_CANARY_PUBLIC_KEY_FILE` (set, readable, an Ed25519 public key),
    the `COMPARE_SNAPSHOT` id format, `COMPARE_FALLBACK_*` (enabled: exit 4,
-   `fallback-not-built`), and no `COMPARE_HMAC_KEY_FILE` (the runner applies
-   no disposition register).
+   `fallback-not-built`), and the disposition register (`COMPARE_REGISTER_FILE`
+   absolute, optional `COMPARE_REGISTER_STATUS` signed|any, and
+   `COMPARE_HMAC_KEY_FILE` only with a register: the same `loadDisposition`
+   checks main uses).
 2. It lists `mongo/<COMPARE_ARCHIVE_LABEL>-<night>T` in the private backup
    bucket, read-only, and picks the newest exact
    `mongo/<label>-<night>T<HHMMSS>Z.archive.gz`. Sidecars, `.meta.json`,
@@ -508,6 +516,8 @@ the night unchanged):
 | `COMPARE_EVIDENCE_DIR`          | Optional absolute directory: also write the evidence there as `compare-night-<environment>-<night>.json`, the name the tracker expects, through a synced temporary file. Without it, the evidence is only in the record. |
 | `COMPARE_DEADMAN_URL`           | Optional, https only. Read by the runner, not by main; unset logs `deadman not configured`.                                                                                                                              |
 | `COMPARE_RUN_ID`                | Optional: the evidence's `run_id`. Unset, the runner uses `nightly-<environment>-<night>-<start epoch ms>`.                                                                                                              |
+| `COMPARE_REGISTER_FILE`         | Optional absolute path: the disposition register export, passed as `--register`. Unset: the runner applies none, and `COMPARE_HMAC_KEY_FILE` is refused. C4 decides where the HMAC key file lives.                      |
+| `COMPARE_REGISTER_STATUS`       | Optional with `COMPARE_REGISTER_FILE`: `signed` (default) or `any`. Set without a register file, refused.                                                                                                                |
 
 The store is the pinned aws-cli 2.22.35 (`s3api list-objects-v2` and
 `get-object` only, with R2's checksum settings from
@@ -676,14 +686,16 @@ lines hold no value and can be kept as the spike's evidence.
   (founder deploy steps; wait on G7 and G2). The image is built (see
   [Service image](#service-image)) and publishes only on a founder dispatch.
 - The nightly runner in production: it runs only the local provider until
-  K16, applies no disposition register (C4), and needs the canary public
-  key as a file in the service (3017-F-canary decides where it lives).
+  K16, and needs the canary public key as a file in the service
+  (3017-F-canary decides where it lives). A disposition register is opt-in
+  (`COMPARE_REGISTER_FILE`); C4 is where the HMAC key file lives.
 - Who holds the canary signing key and signs nightly without a founder step,
-  and reverting canaries by re-derive. `canary plan`, `sign` and `verify`
-  make and check the manifest; the bridge's withheld-event hook
-  (`SYNC_BRIDGE_CANARY_PLAN_FILE`, apps/sync-bridge) holds back one
-  `sync_canary` event per planted mode. Nothing in this workspace plants or
-  reverts a canary (the compare image excludes mongodb; founder 3017-F-canary).
+  and who plants and deletes the canaries in Mongo. `canary plan`, `sign`,
+  `verify` and `revert` make, check and re-derive the ids; the bridge's
+  withheld-event hook (`SYNC_BRIDGE_CANARY_PLAN_FILE`, apps/sync-bridge)
+  holds back one `sync_canary` event per planted mode. This workspace does
+  not plant or delete in Mongo (the compare image excludes mongodb; founder
+  3017-F-canary).
 - The production fallback recheck (a Gate-2 production read); the flag is
   parsed and refused.
 - A `PitrBranchApi` implementation (after S4, S5, the G3 checklist and
@@ -696,6 +708,7 @@ lines hold no value and can be kept as the spike's evidence.
   owns field groups (plan section 8.1), is not designed.
 - Deploy-time disposition: the C4 key custody (where the HMAC key file
   lives). The bridge reads the same register from `SYNC_BRIDGE_REGISTER_FILE`
-  (#3020, B-1). The CLI applies a register only with `--register`; all rows
+  (#3020, B-1). The CLI applies a register with `--register`; the nightly
+  runner applies the same file when `COMPARE_REGISTER_FILE` is set. All rows
   of the committed register are `proposed` today, so the default `signed`
   mode refuses it.
