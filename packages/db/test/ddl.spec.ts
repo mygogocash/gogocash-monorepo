@@ -297,4 +297,37 @@ describe("draft DDL (plan §4)", () => {
       "[constraint] required status: added at the flip (§4.1)",
     ]);
   });
+
+  it("adds per-group _null_present, _row_hash and _src_ts on a split table, keeping the combined metadata", () => {
+    const { sql, deferred } = emitContract(
+      contract("users", [
+        ID,
+        path(["email"], ["string"]),
+        path(["wallet_frozen"], ["bool"]),
+      ]),
+      {
+        schema: "identity",
+        split: { home: "identity", others: { money_core: ["wallet_frozen"] } },
+      },
+    );
+    expect(deferred.filter((line) => line.startsWith("[split-table]"))).toEqual(
+      [],
+    );
+    expect(sql).toContain(`_null_present text[] NOT NULL DEFAULT '{}'`);
+    expect(sql).toContain(`_src_ts bigint`);
+    expect(sql).toContain(`_row_hash bytea`);
+    expect(sql).toContain(
+      `_null_present_identity text[] NOT NULL DEFAULT '{}'`,
+    );
+    expect(sql).toContain(`_src_ts_identity bigint`);
+    expect(sql).toContain(`_row_hash_identity bytea`);
+    expect(sql).toContain(
+      `_null_present_money_core text[] NOT NULL DEFAULT '{}'`,
+    );
+    expect(sql).toContain(`_src_ts_money_core bigint`);
+    expect(sql).toContain(`_row_hash_money_core bytea`);
+    expect(sql.indexOf("_null_present_identity")).toBeLessThan(
+      sql.indexOf("_null_present_money_core"),
+    );
+  });
 });

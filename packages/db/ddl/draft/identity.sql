@@ -1640,66 +1640,127 @@ CREATE TABLE "identity"."users" (
   _src_ts bigint,
   _image_source text,
   _migrated_at timestamptz(3),
-  _row_hash bytea
+  _row_hash bytea,
+  _null_present_identity text[] NOT NULL DEFAULT '{}',
+  _src_ts_identity bigint,
+  _row_hash_identity bytea,
+  _null_present_money_core text[] NOT NULL DEFAULT '{}',
+  _src_ts_money_core bigint,
+  _row_hash_money_core bytea
 );
 
 CREATE FUNCTION "identity"."users__presence"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
 BEGIN
   IF NEW."__v" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, '__v'); END IF;
+  IF NEW."__v" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, '__v'); END IF;
   IF NEW."address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'address'); END IF;
+  IF NEW."address" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'address'); END IF;
   IF NEW."age_attested_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'age_attested_at'); END IF;
+  IF NEW."age_attested_at" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'age_attested_at'); END IF;
   IF NEW."anonymized_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'anonymized_at'); END IF;
+  IF NEW."anonymized_at" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'anonymized_at'); END IF;
   IF NEW."avatar_url" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'avatar_url'); END IF;
+  IF NEW."avatar_url" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'avatar_url'); END IF;
   IF NEW."birthdate" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'birthdate'); END IF;
+  IF NEW."birthdate" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'birthdate'); END IF;
   IF NEW."city" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'city'); END IF;
+  IF NEW."city" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'city'); END IF;
   IF NEW."country" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'country'); END IF;
+  IF NEW."country" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'country'); END IF;
   IF NEW."createdAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'createdAt'); END IF;
+  IF NEW."createdAt" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'createdAt'); END IF;
   IF NEW."credit_score" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'credit_score'); END IF;
+  IF NEW."credit_score" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'credit_score'); END IF;
   IF NEW."credit_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'credit_tier'); END IF;
+  IF NEW."credit_tier" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'credit_tier'); END IF;
   IF NEW."deletion_requested_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deletion_requested_at'); END IF;
+  IF NEW."deletion_requested_at" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'deletion_requested_at'); END IF;
   IF NEW."deletion_scheduled_for" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'deletion_scheduled_for'); END IF;
+  IF NEW."deletion_scheduled_for" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'deletion_scheduled_for'); END IF;
   IF NEW."disabled" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'disabled'); END IF;
+  IF NEW."disabled" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'disabled'); END IF;
   IF NEW."email" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email'); END IF;
+  IF NEW."email" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'email'); END IF;
   IF NEW."email_mcb" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email_mcb'); END IF;
+  IF NEW."email_mcb" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'email_mcb'); END IF;
   IF NEW."email_verified" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'email_verified'); END IF;
+  IF NEW."email_verified" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'email_verified'); END IF;
   IF NEW."firebase_uid_pending_delete" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'firebase_uid_pending_delete'); END IF;
+  IF NEW."firebase_uid_pending_delete" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'firebase_uid_pending_delete'); END IF;
   IF NEW."gender" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'gender'); END IF;
+  IF NEW."gender" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'gender'); END IF;
   IF NEW."id_crossmint" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_crossmint'); END IF;
+  IF NEW."id_crossmint" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_crossmint'); END IF;
   IF NEW."id_facebook" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_facebook'); END IF;
+  IF NEW."id_facebook" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_facebook'); END IF;
   IF NEW."id_firebase" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_firebase'); END IF;
+  IF NEW."id_firebase" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_firebase'); END IF;
   IF NEW."id_google" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_google'); END IF;
+  IF NEW."id_google" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_google'); END IF;
   IF NEW."id_line" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_line'); END IF;
+  IF NEW."id_line" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_line'); END IF;
   IF NEW."id_password" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_password'); END IF;
+  IF NEW."id_password" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_password'); END IF;
   IF NEW."id_telegram" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_telegram'); END IF;
+  IF NEW."id_telegram" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_telegram'); END IF;
   IF NEW."id_twitter" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'id_twitter'); END IF;
+  IF NEW."id_twitter" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'id_twitter'); END IF;
   IF NEW."legal_address" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'legal_address'); END IF;
+  IF NEW."legal_address" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'legal_address'); END IF;
   IF NEW."locale" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'locale'); END IF;
+  IF NEW."locale" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'locale'); END IF;
   IF NEW."market" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'market'); END IF;
+  IF NEW."market" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'market'); END IF;
   IF NEW."membership_tier" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'membership_tier'); END IF;
+  IF NEW."membership_tier" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'membership_tier'); END IF;
   IF NEW."mobile" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mobile'); END IF;
+  IF NEW."mobile" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'mobile'); END IF;
   IF NEW."mycashback_link_released_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_link_released_at'); END IF;
+  IF NEW."mycashback_link_released_at" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'mycashback_link_released_at'); END IF;
   IF NEW."mycashback_linked_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_linked_at'); END IF;
+  IF NEW."mycashback_linked_at" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'mycashback_linked_at'); END IF;
   IF NEW."mycashback_linked_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'mycashback_linked_by'); END IF;
+  IF NEW."mycashback_linked_by" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'mycashback_linked_by'); END IF;
   IF NEW."privilege" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'privilege'); END IF;
+  IF NEW."privilege" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'privilege'); END IF;
   IF NEW."provider" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'provider'); END IF;
+  IF NEW."provider" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'provider'); END IF;
   IF NEW."quest_task_award_lock_seq" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'quest_task_award_lock_seq'); END IF;
+  IF NEW."quest_task_award_lock_seq" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'quest_task_award_lock_seq'); END IF;
   IF NEW."referral_code" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_code'); END IF;
+  IF NEW."referral_code" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'referral_code'); END IF;
   IF NEW."referral_window_days" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referral_window_days'); END IF;
+  IF NEW."referral_window_days" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'referral_window_days'); END IF;
   IF NEW."referred_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'referred_by'); END IF;
+  IF NEW."referred_by" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'referred_by'); END IF;
   IF NEW."revenuecat_app_user_id" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'revenuecat_app_user_id'); END IF;
+  IF NEW."revenuecat_app_user_id" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'revenuecat_app_user_id'); END IF;
   IF NEW."session_version" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'session_version'); END IF;
+  IF NEW."session_version" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'session_version'); END IF;
   IF NEW."state" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'state'); END IF;
+  IF NEW."state" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'state'); END IF;
   IF NEW."terms_accepted_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_accepted_at'); END IF;
+  IF NEW."terms_accepted_at" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'terms_accepted_at'); END IF;
   IF NEW."terms_content_sha256_accepted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_content_sha256_accepted'); END IF;
+  IF NEW."terms_content_sha256_accepted" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'terms_content_sha256_accepted'); END IF;
   IF NEW."terms_version_accepted" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'terms_version_accepted'); END IF;
+  IF NEW."terms_version_accepted" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'terms_version_accepted'); END IF;
   IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'updatedAt'); END IF;
+  IF NEW."updatedAt" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'updatedAt'); END IF;
   IF NEW."username" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'username'); END IF;
+  IF NEW."username" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'username'); END IF;
   IF NEW."verified_phone_e164" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'verified_phone_e164'); END IF;
+  IF NEW."verified_phone_e164" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'verified_phone_e164'); END IF;
   IF NEW."wallet_frozen" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet_frozen'); END IF;
+  IF NEW."wallet_frozen" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'wallet_frozen'); END IF;
   IF NEW."wallet_frozen_at" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet_frozen_at'); END IF;
+  IF NEW."wallet_frozen_at" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'wallet_frozen_at'); END IF;
   IF NEW."wallet_frozen_by" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'wallet_frozen_by'); END IF;
+  IF NEW."wallet_frozen_by" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'wallet_frozen_by'); END IF;
   IF NEW."withdraw_lock_seq" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'withdraw_lock_seq'); END IF;
+  IF NEW."withdraw_lock_seq" IS NOT NULL THEN NEW._null_present_money_core := array_remove(NEW._null_present_money_core, 'withdraw_lock_seq'); END IF;
   IF NEW."zip" IS NOT NULL THEN NEW._null_present := array_remove(NEW._null_present, 'zip'); END IF;
+  IF NEW."zip" IS NOT NULL THEN NEW._null_present_identity := array_remove(NEW._null_present_identity, 'zip'); END IF;
   RETURN NEW;
 END;
 $fn$;

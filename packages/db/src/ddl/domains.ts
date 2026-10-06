@@ -166,24 +166,42 @@ export function staleOverrides(
 }
 
 /**
- * One deferred line per other field group of a split table. Every listed
- * field must be a top-level field of the contract, so the split cannot go
- * stale silently.
+ * A split table's field groups (plan §4): `home` is the table's schema, and
+ * `others` maps every later-flipping schema to the top-level fields it owns.
  */
-export function splitLines(
+export interface TableSplit {
+  readonly home: string;
+  readonly others: Readonly<Record<string, readonly string[]>>;
+}
+
+/** Home first, then the other groups in name order, each once. */
+export function splitGroupNames(split: TableSplit): string[] {
+  const others = Object.keys(split.others)
+    .filter((group) => group !== split.home)
+    .sort();
+  return [split.home, ...others];
+}
+
+/**
+ * The split for this contract, or null when the table has one owner.
+ * Every listed field must be a top-level field of the contract, and a field
+ * may belong to only one other group.
+ */
+export function tableSplit(
   contract: Contract,
   schema: string,
   domains: Domains,
-): string[] {
+): TableSplit | null {
   const collection = contract.namespace.collection;
   const groups = domains.splits?.[collection];
-  if (groups === undefined) return [];
+  if (groups === undefined) return null;
   const fields = new Set(
     contract.paths
       .filter((path) => path.segments.length === 1)
       .map((path) => path.segments[0]!),
   );
-  return Object.entries(groups).map(([group, names]) => {
+  const claimed = new Map<string, string>();
+  for (const [group, names] of Object.entries(groups)) {
     const missing = names.filter((name) => !fields.has(name));
     if (missing.length > 0) {
       throw new DomainError(
@@ -191,6 +209,24 @@ export function splitLines(
         `split ${collection} names no top-level field ${missing.join(", ")}`,
       );
     }
-    return `[split-table] collection ${collection}: ${[...names].sort().join(", ")} belong to ${group} (${domains.schemas[group]}) while the table is in ${schema} (${domains.schemas[schema]}); per-group _null_present, _row_hash and _src_ts columns come in #3026 (§4)`;
-  });
+    for (const name of names) {
+      const previous = claimed.get(name);
+      if (previous !== undefined && previous !== group) {
+        throw new DomainError(
+          "DOMAINS_INVALID",
+          `split ${collection} field ${name} belongs to ${previous} and ${group}`,
+        );
+      }
+      claimed.set(name, group);
+    }
+  }
+  return { home: schema, others: groups };
+}
+
+/** Owning group of a top-level field; unlisted fields stay with the home schema. */
+export function fieldGroup(split: TableSplit, field: string): string {
+  for (const [group, names] of Object.entries(split.others)) {
+    if (names.includes(field)) return group;
+  }
+  return split.home;
 }

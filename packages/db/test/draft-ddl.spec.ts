@@ -234,7 +234,7 @@ describe("generate:ddl CLI", () => {
     }
   });
 
-  it("records a split table's other field groups as a deferred line, and refuses a split naming no field", () => {
+  it("emits per-group metadata on a split table, and refuses a split naming no field", () => {
     const ws = workspace({
       ...DOMAINS,
       schemas: { ...DOMAINS.schemas, money_core: "W7" },
@@ -244,13 +244,18 @@ describe("generate:ddl CLI", () => {
       ws.write("users", users());
       writeRuleSources(ws);
       expect(run(ws.args()).code).toBe(0);
-      const deferred = readFileSync(
-        join(ws.dir, "draft", "deferred-constraints.md"),
-        "utf8",
+      const sql = readFileSync(join(ws.dir, "draft", "identity.sql"), "utf8");
+      expect(sql).toContain(`_null_present_identity text[] NOT NULL DEFAULT '{}'`);
+      expect(sql).toContain(`_src_ts_identity bigint`);
+      expect(sql).toContain(`_row_hash_identity bytea`);
+      expect(sql).toContain(
+        `_null_present_money_core text[] NOT NULL DEFAULT '{}'`,
       );
-      expect(deferred).toContain(
-        "- [split-table] collection users: email belong to money_core (W7) while the table is in identity (W4); per-group _null_present, _row_hash and _src_ts columns come in #3026 (§4)",
-      );
+      expect(sql).toContain(`_src_ts_money_core bigint`);
+      expect(sql).toContain(`_row_hash_money_core bytea`);
+      expect(
+        readFileSync(join(ws.dir, "draft", "deferred-constraints.md"), "utf8"),
+      ).not.toMatch(/\[split-table\]/);
     } finally {
       ws.cleanup();
     }
