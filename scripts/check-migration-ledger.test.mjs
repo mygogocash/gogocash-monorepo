@@ -90,6 +90,12 @@ const g1Template = fileURLToPath(
     import.meta.url,
   ),
 );
+const g3Template = fileURLToPath(
+  new URL(
+    "../docs/migration/ledger/templates/g3-create-prod-database.md",
+    import.meta.url,
+  ),
+);
 
 // The evidence fields section 10 of the G1 checklist names, on top of the
 // base template. A missing or renamed one fails the pin below.
@@ -708,6 +714,55 @@ test("the G1 checklist points at the G1 template", () => {
     checklist,
     /No signed entry exists until counsel steps 1 to 9 are done and the founder\s+signs the preview and production entries\./,
   );
+});
+
+test("the G3 template is pinned and is not a signed PASS", () => {
+  const template = readFileSync(g3Template, "utf8");
+  assert.deepEqual(frontMatterKeys(template), LEDGER_BASE_FIELDS);
+  assert.match(template, /^step_id: g3-create-prod-database$/m);
+  assert.match(template, /^environment: production$/m);
+  assert.match(template, /^plan_digest: none$/m);
+  assert.match(template, /^run_id: dashboard$/m);
+  assert.match(template, /^pre_counts: none$/m);
+  assert.doesNotMatch(template, /^result:\s*PASS\s*$/m);
+  assert.match(template, /pscale_superuser/);
+  assert.match(template, /Follow-up PR/i);
+  const entries = readdirSync(join(repoLedger, "entries"));
+  assert.equal(
+    entries.some((name) => name.includes("g3-create-prod-database")),
+    false,
+  );
+});
+
+test("the generic template sends G3 to the G3 template", () => {
+  const template = readFileSync(join(repoLedger, "TEMPLATE.md"), "utf8");
+  assert.match(template, /templates\/g3-create-prod-database\.md/);
+  assert.match(template, /g3-create-prod-database/);
+});
+
+test("the G3 checklist points at the G3 template and the post-create runbook", () => {
+  const checklist = readFileSync(
+    fileURLToPath(new URL("../docs/migration/g3-checklist.md", import.meta.url)),
+    "utf8",
+  );
+  assert.match(
+    checklist,
+    /\[`ledger\/templates\/g3-create-prod-database\.md`\]\(\.\/ledger\/templates\/g3-create-prod-database\.md\)/,
+  );
+  assert.match(checklist, /gogocash-prod-post-create\.md/);
+});
+
+test("the unsigned G3 draft is not a PASS entry", () => {
+  const draft = readFileSync(
+    fileURLToPath(
+      new URL("../docs/migration/g3-create-prod-database-draft.md", import.meta.url),
+    ),
+    "utf8",
+  );
+  assert.match(draft, /^step_id: g3-create-prod-database$/m);
+  assert.doesNotMatch(draft, /^result:\s*PASS\s*$/m);
+  assert.match(draft, /PENDING-FOUNDER/);
+  assert.match(draft, /pscale_superuser/);
 });
 
 test("verifyLedgerTree > gate templates may live under templates/", (t) => {

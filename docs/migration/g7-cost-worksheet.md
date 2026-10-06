@@ -27,9 +27,9 @@ created.
   (plan G7). That is a full outage.
 - Raising the limit raises the maximum financial exposure. The 75% and 90%
   alerts are the only brake.
-- The Railway limit covers Railway spend only. The database (billed by
-  PlanetScale or on the Cloudflare invoice, an open G3 decision in
-  [A1.7](./approved-program.md#a17-open-decision-g3)), Cloudflare Workers and
+- The Railway limit covers Railway spend only. The database is billed on
+  the Cloudflare invoice (founder A1.12: Cloudflare-billed `gogocash-prod`).
+  Cloudflare Workers and
   Depot are billed elsewhere, so they stay out of the 2× projection. Of these,
   G7 asks for an alert on the database only (step 4).
 
@@ -154,23 +154,25 @@ This replaces the plan's Neon usage alert (the A1.3 "Usage alert" row).
 Whether PlanetScale or Cloudflare offers such an alert is **UNVERIFIED**, and
 A1.3 leaves it to G7.
 
-- **Where:** the console that bills the database, Cloudflare or PlanetScale,
-  which the G3 route decision fixes (A1.7). Record it as `database_alert_on`.
-- **When:** no PlanetScale database exists before G3. Until it does, record
-  `pending-g3` in both `database_alert_on` and `database_alert_usd`, and record
-  a new G7 entry once the alert is set. A G7 `PASS` with `pending-g3` covers the
-  Railway hard limit and its alerts only; the plan's G7 database alert stays
-  open until that later entry records it.
+- **Where:** the console that bills the database. A1.12 records Cloudflare
+  (`database_alert_on: cloudflare` once the extras alert exists).
+- **When:** `gogocash-prod` was created 2026-10-06 13:11 ICT on the
+  Cloudflare-billed route (PS-5 HA, 15 USD/mo). Until the extras alert is
+  actually set, keep `pending-g3` in both `database_alert_on` and
+  `database_alert_usd`, and record a new G7 entry once the alert exists. A G7
+  `PASS` with `pending-g3` covers the Railway hard limit and its alerts only;
+  the plan's G7 database alert stays open until that later entry records it.
 
 ```text
 database_alert_usd = sku_monthly_usd + extras_budget_usd
 ```
 
-- `sku_monthly_usd`: the
-  [A1.5](./approved-program.md#a15-revised-cost-rows-monthly-list-prices-2026-10-02-replace-with-p0-invoices)
-  list prices read on 2026-10-02, not invoiced: production PS-20 HA $71 (range
-  $47–119), preview PS-5 HA $15 (single node $5). Replace them with the first
-  invoice.
+- `sku_monthly_usd`: production **PS-5 HA 15 USD/mo** on the Cloudflare
+  invoice (founder Console 2026-10-06 13:11 ICT). A1.5 list prices read on
+  2026-10-02 still show production PS-20 HA 71 USD as the P0-sized SKU band;
+  D3/D4 may start on the smallest HA SKU. Preview remains the A1.5
+  recommendation (PS-5 HA 15 USD, single node 5 USD) until `gogocash-preview`
+  exists. Replace them with the first invoice.
 - `extras_budget_usd`: disk beyond the included 10 GB, backups above 2× disk at
   $0.023/GB-month (A1.5), egress, a dedicated PgBouncer, extra replicas, and
   restored or rehearsal branches at their cluster size. Spike S8 (#3019)

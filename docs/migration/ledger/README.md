@@ -70,6 +70,17 @@ on them as on entries.
   entries the founder copies from this file. This file is not a signed entry,
   and its `result` is not `PASS`. No signed entry exists until counsel steps
   1 to 9 are done and the founder signs both.
+- [templates/g3-create-prod-database.md](templates/g3-create-prod-database.md)
+  (G3, #3024) keeps the base fields (`plan_digest: none`, `run_id: dashboard`,
+  `environment: production`). The body has blanks for C1–C9, `roles.sql`,
+  `roles:diff`, the follow-up PlanetScale allowlist PR, and step 7 JSON.
+  The unsigned paste file is
+  [g3-create-prod-database-draft.md](../g3-create-prod-database-draft.md).
+  It is not a signed entry. Founder Console create on 2026-10-06 13:11 ICT
+  (Cloudflare-billed, Postgres 18.6, ap-southeast-1, PS-5 HA, 15 USD/mo,
+  Initializing, no passwords) is recorded there; G3 is not PASS until
+  `roles:diff` and the four JSON files (or a quoted Console exception) land.
+  Do not sign it in the post-create PR.
 
 ## Approval (D5 waived)
 
