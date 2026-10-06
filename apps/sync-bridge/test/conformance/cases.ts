@@ -522,9 +522,23 @@ export const CASES: readonly ConformanceCase[] = [
     id: "fidelity.pg-native-timestamps-objectids",
     group: "fidelity",
     plan: "PG-native µs timestamps and new ObjectIds → mirror → compare = 0",
+    status: "covered",
+    scope:
+      "The reverse codec truncates PG-native µs timestamptz cells toward -infinity (date_trunc) before toMongo, and a PG-native INSERT whose id is newObjectId() reverses as a BSON ObjectId with that timestamp prefix. Exact compare = 0 stays pending (#3017).",
+    tests: [
+      pg(
+        "reverse-read-rows",
+        "a PG-native ObjectId and a leftover-µs timestamptz reverse through toMongoCodec",
+      ),
+    ],
+  },
+  {
+    id: "fidelity.pg-native-compare",
+    group: "fidelity",
+    plan: "PG-native µs timestamps and new ObjectIds → mirror → compare = 0",
     status: "pending",
     reason:
-      "Needs the reverse codec on PG-native rows (µs timestamptz, ObjectIds minted in Postgres) and the exact compare (#3017). The forward bind is exact to the microsecond (unit tier, bind.test.ts), and a PG-native INSERT reaches Mongo as an upsert of the owned paths (pg reverse-consumer).",
+      "The reverse codec and ObjectId mint are covered: fidelity.pg-native-timestamps-objectids. Exact compare = 0 needs the nightly compare (#3017). Unit-tier leftover-µs (including a negative remainder) and newObjectId cases live in reverse-consumer.test.ts; D1 Date columns are timestamptz(3), so leftover microseconds are proven on in-memory ReadRows, not a binder write.",
   },
 
   // ------------------------------------------------------------------- ops
