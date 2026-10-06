@@ -294,7 +294,9 @@ async function main(env = process.env) {
       result = await evaluateLanes(api);
     }
   } catch (error) {
-    console.error(`check-commit-provenance: could not verify provenance: ${error.message}`);
+    const message = `could not verify provenance: ${error.message}`;
+    console.error(`check-commit-provenance: ${message}`);
+    console.log(`::error title=Commit provenance::${message}`);
     return 2;
   }
 

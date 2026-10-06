@@ -383,6 +383,15 @@ test("check-commit-provenance > CLI > given a lane push with no token > then it 
   assert.match(result.stderr, /refusing to report a pass/);
 });
 
+test("check-commit-provenance > CLI > given a fail-closed API error > then it emits a GitHub ::error annotation", () => {
+  const source = readFileSync(script, "utf8");
+  assert.match(
+    source,
+    /console\.log\(`::error title=Commit provenance::\$\{message\}`\)/,
+    "exit 2 must still be a GitHub annotation; Depot check-run output is often empty",
+  );
+});
+
 /*
  * GitHub answers "diff temporarily unavailable due to heavy server load"
  * (HTTP 500) on compare intermittently. A single transient answer must not
