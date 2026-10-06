@@ -9522,6 +9522,41 @@ test('release automation never forces, never skips evidence, and keeps productio
     /release-readiness\.mjs --strict/,
     'unattended promotes must use strict readiness — the admin-author waiver "readied" queued checks on 2026-08-12',
   );
+
+  const previewPromote = workflowStepScript(
+    read(PROMOTE),
+    'Fast-forward preview once release evidence exists',
+  );
+  assert.match(
+    previewPromote,
+    /for attempt in \$\(seq 1 40\); do[\s\S]*git fetch --quiet origin main/,
+    'preview poll must re-fetch main so a newer push can no-op this run',
+  );
+  assert.match(
+    previewPromote,
+    /for attempt in \$\(seq 1 40\); do[\s\S]*main moved past/,
+    'preview poll must exit 0 when origin/main moves past COMMIT_SHA',
+  );
+  assert.match(
+    previewPromote,
+    /readiness_status=/,
+    'preview poll must capture release-readiness exit status',
+  );
+  assert.match(
+    previewPromote,
+    /readiness_status" -eq 0/,
+    'preview poll must treat exit 0 as ready',
+  );
+  assert.match(
+    previewPromote,
+    /readiness_status" -ne 2/,
+    'preview poll must treat non-2 failures as terminal (not 40 retries)',
+  );
+  assert.match(
+    previewPromote,
+    /::error::.*\$\{(?:error_text|last_readiness)\}/,
+    'preview poll must put the last readiness output on the ::error:: line',
+  );
   assert.match(
     promote,
     /persist-credentials: false/,

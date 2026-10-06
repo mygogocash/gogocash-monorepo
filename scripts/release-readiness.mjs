@@ -238,6 +238,28 @@ function isElevatedRepoRole(permission) {
   return permission === 'admin' || permission === 'maintain';
 }
 
+const RETRYABLE_CHECK_STATES = new Set([
+  'queued',
+  'in_progress',
+  'pending',
+  'waiting',
+  'requested',
+  'expected',
+  'missing',
+]);
+
+class ReadinessError extends Error {
+  constructor(message, { retryable = false } = {}) {
+    super(message);
+    this.name = 'ReadinessError';
+    this.retryable = retryable;
+  }
+}
+
+function isRetryableCheckFailure(state) {
+  return RETRYABLE_CHECK_STATES.has(state);
+}
+
 function isDependabotAuthor(login) {
   return typeof login === 'string' && login.toLowerCase() === DEPENDABOT_LOGIN;
 }
@@ -383,14 +405,14 @@ function evaluateChecks(checkRuns) {
     });
     const [check] = matchingChecks;
     if (!check) {
-      failures.push(`${requiredName}: missing`);
+      failures.push({ detail: `${requiredName}: missing`, state: 'missing' });
       continue;
     }
     const state =
       check.status === 'completed' ? check.conclusion || 'no conclusion' : check.status;
     selected.push({ name: requiredName, state });
     if (check.status !== 'completed' || check.conclusion !== 'success') {
-      failures.push(`${requiredName}: ${state}`);
+      failures.push({ detail: `${requiredName}: ${state}`, state });
     }
   }
   return { failures, selected };
@@ -409,31 +431,28 @@ function main() {
   for (const check of checkResult.selected) {
     console.log(`required check: ${check.name} -> ${check.state}`);
   }
-  if (checkResult.failures.length > 0) {
-    // Admin/maintain PR authors may waive red/missing CI + DevSecOps (same
-    // class of unlock as admin-author approval attestation). The waiver is a
-    // HUMAN override: it assumes someone read this output and chose to
-    // proceed. --strict disables it for unattended callers — the automated
-    // promote observed the waiver "readying" a commit whose required checks
-    // were still QUEUED (2026-08-12), which would have promoted unproven
-    // code. Unattended callers must poll until the checks genuinely pass.
-    const pullRequest = options.strict
-      ? null
-      : loadPullRequest(repository, options.commit);
-    const authorIsAdmin =
-      pullRequest != null &&
-      isElevatedRepoRole(
-        loadCollaboratorPermission(repository, pullRequest.user.login),
-      );
-    if (authorIsAdmin) {
+
+  const authorMayWaive = (() => {
+    if (options.strict || checkResult.failures.length === 0) return false;
+    const pullRequest = loadPullRequest(repository, options.commit);
+    return isElevatedRepoRole(
+      loadCollaboratorPermission(repository, pullRequest.user.login),
+    );
+  })();
+
+  if (authorMayWaive) {
+    for (const failure of checkResult.failures) {
+      console.warn(`WAIVED required check: ${failure.detail} (admin-author)`);
+    }
+  } else {
+    const terminalCheckFailures = checkResult.failures.filter(
+      (failure) => !isRetryableCheckFailure(failure.state),
+    );
+    if (terminalCheckFailures.length > 0) {
       for (const failure of checkResult.failures) {
-        console.warn(`WAIVED required check: ${failure} (admin-author)`);
+        console.error(`BLOCKED required check: ${failure.detail}`);
       }
-    } else {
-      for (const failure of checkResult.failures) {
-        console.error(`BLOCKED required check: ${failure}`);
-      }
-      throw new Error(
+      throw new ReadinessError(
         `${checkResult.failures.length} required check(s) did not pass`,
       );
     }
@@ -453,6 +472,22 @@ function main() {
   } else {
     console.log(`review provenance: ${trustedReview.pullRequestUrl}`);
   }
+
+  if (!authorMayWaive) {
+    const pendingCheckFailures = checkResult.failures.filter((failure) =>
+      isRetryableCheckFailure(failure.state),
+    );
+    if (pendingCheckFailures.length > 0) {
+      for (const failure of pendingCheckFailures) {
+        console.error(`BLOCKED required check: ${failure.detail}`);
+      }
+      throw new ReadinessError(
+        `${pendingCheckFailures.length} required check(s) did not pass`,
+        { retryable: true },
+      );
+    }
+  }
+
   console.log('RELEASE READY');
 }
 
@@ -461,5 +496,6 @@ try {
 } catch (error) {
   console.error(`NOT RELEASE READY: ${error.message}`);
   console.error('See release-readiness.mjs --help for the evidence contract.');
-  process.exitCode = 1;
+  process.exitCode =
+    error instanceof ReadinessError && error.retryable === true ? 2 : 1;
 }

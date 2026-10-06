@@ -92,18 +92,38 @@ jobs:
           fi
 
           # CI on this very commit is still running while this job starts;
-          # poll release-readiness until the evidence lands or 20m passes.
+          # poll until checks pass. Exit 2 from release-readiness is retryable
+          # (checks still pending). Any other non-zero is terminal: cancelled
+          # or failed required checks, or trusted-review refusal. Re-fetch
+          # main each attempt so a newer push can no-op this run.
           ready=0
+          last_readiness=""
           for attempt in $(seq 1 40); do
-            if node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA"; then
+            set +e
+            last_readiness="$(node scripts/release-readiness.mjs --strict --commit "$COMMIT_SHA" 2>&1)"
+            readiness_status=$?
+            set -e
+            printf '%s\n' "$last_readiness"
+            if [ "$readiness_status" -eq 0 ]; then
               ready=1
               break
+            fi
+            git fetch --quiet origin main
+            if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
+              echo "main moved past $COMMIT_SHA; the newer push's run owns the promote."
+              exit 0
+            fi
+            if [ "$readiness_status" -ne 2 ]; then
+              error_text="$(printf '%s' "$last_readiness" | tr '\n' ' ')"
+              echo "::error::release-readiness never passed for $COMMIT_SHA; ${error_text}"
+              exit 1
             fi
             echo "readiness not met yet (attempt ${attempt}/40)"
             if [ "$attempt" -le 6 ]; then sleep 10; else sleep 30; fi
           done
           if [ "$ready" -ne 1 ]; then
-            echo "::error::release-readiness never passed for $COMMIT_SHA; not promoting."
+            error_text="$(printf '%s' "$last_readiness" | tr '\n' ' ')"
+            echo "::error::release-readiness never passed for $COMMIT_SHA; ${error_text}"
             exit 1
           fi
 

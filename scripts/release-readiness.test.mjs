@@ -655,3 +655,86 @@ test('release readiness > given dependabot merger with unresolvable permission >
   assert.doesNotMatch(output, /^RELEASE READY/m);
 });
 
+test('release readiness > given queued required checks under --strict > then exits retryable', () => {
+  const result = run(
+    fixture({
+      checks: [
+        { id: 1, name: 'CI gate', status: 'queued', conclusion: null },
+        {
+          id: 2,
+          name: 'Release readiness · DevSecOps',
+          status: 'completed',
+          conclusion: 'success',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.equal(result.status, 2, output);
+  assert.match(output, /CI gate[\s\S]*queued/);
+  assert.doesNotMatch(output, /^RELEASE READY/m);
+});
+
+test('release readiness > given cancelled required check > then exits terminal', () => {
+  const result = run(
+    fixture({
+      checks: [
+        { id: 1, name: 'CI gate', status: 'completed', conclusion: 'cancelled' },
+        {
+          id: 2,
+          name: 'Release readiness · DevSecOps',
+          status: 'completed',
+          conclusion: 'success',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.equal(result.status, 1, output);
+  assert.notEqual(result.status, 2, output);
+  assert.match(output, /cancelled/);
+});
+
+test('release readiness > given failed required check > then exits terminal', () => {
+  const result = run(
+    fixture({
+      checks: [
+        { id: 1, name: 'CI gate', status: 'completed', conclusion: 'failure' },
+        {
+          id: 2,
+          name: 'Release readiness · DevSecOps',
+          status: 'completed',
+          conclusion: 'success',
+        },
+      ],
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.equal(result.status, 1, output);
+  assert.notEqual(result.status, 2, output);
+});
+
+test('release readiness > given missing admin approval under --strict > then exits terminal', () => {
+  const result = run(
+    fixture({
+      reviews: [],
+      permissions: {
+        'implementation-author': 'write',
+      },
+    }),
+    ['--strict'],
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.equal(result.status, 1, output);
+  assert.notEqual(result.status, 2, output);
+  assert.match(output, /no current admin approval/i);
+});
+
+
