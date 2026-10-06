@@ -7939,7 +7939,10 @@ test('restore drill runs a guarded, secret-free G0-a fingerprint step (#3038)', 
   assert.match(summaryScript, /G0-a fingerprint: \\`\$\{G0A_FINGERPRINT:-n\/a\}\\`/);
   assert.doesNotMatch(summaryScript, /steps\.fingerprint/, 'the summary reads the fingerprint through env');
 
-  assert.match(workflowStepScript(drill, 'Remove downloaded PII archive'), /^rm -rf \/tmp\/g0a$/m);
+  assert.match(
+    workflowStepScript(drill, 'Remove downloaded PII archive'),
+    /^rm -rf \/tmp\/g0a \/tmp\/archive-meta$/m,
+  );
 });
 
 test('the G0-a query prints one value-free line from synthetic documents (#3038)', () => {
@@ -8084,6 +8087,227 @@ const runRestoreDeadmanStep = (env) => {
     rmSync(root, { force: true, recursive: true });
   }
 };
+
+// Archive-meta evidence (#3038): every restore-drill run writes a value-free
+// <key>.meta.json after download. Widening the shape is a D-0 change: edit
+// META_SHAPE_LINES below, where review sees it.
+const META_STEP = 'Write value-free archive-meta evidence';
+const META_UPLOAD_STEP = 'Upload archive-meta evidence';
+const META_SHAPE_LINES = [
+  `ts='(\\{"t":(0|[1-9][0-9]{0,15}),"i":(0|[1-9][0-9]{0,15})\\}|null)'`,
+  `shape='[{]"schema":"archive-meta/v1","server_version":"[0-9]+[.][0-9]+[.][0-9]+"'`,
+  `shape+=',"oplog":[{]"first_ts":'"$ts"',"last_ts":'"$ts"'[}][}]'`,
+];
+const META_CLI_GOOD = JSON.stringify({
+  schema: 'archive-meta/v1',
+  format_version: 1,
+  server_version: '8.0.28',
+  tool_version: '100.17.0',
+  concurrent_collections: false,
+  bytes_compressed: 12,
+  bytes_uncompressed: 34,
+  sha256: 'ab'.repeat(32),
+  namespaces: [{ db: 'gogocash', collection: 'users', type: 'collection', docs: 1, bytes: 10, max_doc_bytes: 10, eof: true }],
+  oplog: { entries: 2, first_ts: { t: 100, i: 1 }, last_ts: { t: 200, i: 3 }, apply_ops_entries: 0, partial_txn_entries: 0 },
+});
+
+const runArchiveMetaStep = ({ stdout = META_CLI_GOOD, stderr = '', exit = 0, env = {} } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'archive-meta-evidence-'));
+  const bin = join(root, 'bin');
+  const metaDir = join(root, 'archive-meta');
+  const githubOutput = join(root, 'github-output');
+  mkdirSync(bin);
+  writeFileSync(join(root, 'stdout'), stdout.endsWith('\n') ? stdout : `${stdout}\n`);
+  writeFileSync(join(root, 'stderr'), stderr);
+  writeFileSync(githubOutput, '');
+  writeFileSync(join(root, 'backup.archive.gz'), 'fixture-archive');
+  const realNode = process.execPath;
+  writeFileSync(
+    join(bin, 'node'),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *archive-meta.ts* ]]; then
+  cat "$FAKE_CLI_STDOUT"
+  cat "$FAKE_CLI_STDERR" >&2
+  exit "$FAKE_CLI_EXIT"
+fi
+exec "${realNode}" "$@"
+`,
+  );
+  chmodSync(join(bin, 'node'), 0o755);
+  try {
+    const result = spawnSync('bash', ['-c', workflowStepScript(read(DRILL), META_STEP)], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        FAKE_CLI_STDOUT: join(root, 'stdout'),
+        FAKE_CLI_STDERR: join(root, 'stderr'),
+        FAKE_CLI_EXIT: String(exit),
+        BACKUP_LABEL: 'railway',
+        ARCHIVE_PATH: join(root, 'backup.archive.gz'),
+        ARCHIVE_KEY: G0A_ARCHIVE,
+        ARCHIVE_SHA256: G0A_ARCHIVE_SHA256,
+        META_DIR: metaDir,
+        GITHUB_RUN_ID: '1234567',
+        GITHUB_OUTPUT: githubOutput,
+        ...env,
+      },
+    });
+    const artifact = join(metaDir, `${G0A_ARCHIVE}.meta.json`);
+    return {
+      ...result,
+      log: `${result.stdout}${result.stderr}`,
+      githubOutput: readFileSync(githubOutput, 'utf8'),
+      artifact: existsSync(artifact) ? readFileSync(artifact, 'utf8') : null,
+      leftovers: existsSync(metaDir)
+        ? readdirSync(metaDir, { recursive: true }).map(String).sort()
+        : [],
+    };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+test('restore drill writes guarded archive-meta evidence after download (#3038)', () => {
+  const drill = read(DRILL);
+  const order = [
+    'Guard required read-only R2 secrets',
+    'Check out the immutable workflow SHA',
+    'Set up Node',
+    'Hidden code (before anything executes)',
+    'Use repository npm version',
+    'Install only the archive-meta dependency closure',
+    'Start authenticated throwaway Mongo on loopback',
+    'Install MongoDB Database Tools',
+    'Select and download an immutable Railway archive',
+    META_STEP,
+    META_UPLOAD_STEP,
+    'Restore with oplog replay',
+  ];
+  const positions = order.map((name) => drill.indexOf(`      - name: ${name}\n`));
+  for (const [index, name] of order.entries()) assert.notEqual(positions[index], -1, `missing drill step: ${name}`);
+  assert.deepEqual(
+    [...positions].sort((a, b) => a - b),
+    positions,
+    'checkout and archive-meta install run before fetch; evidence runs after fetch and before restore',
+  );
+
+  assert.match(drill, /persist-credentials: false/);
+  assert.match(drill, /package-manager-cache: false/);
+  assert.match(drill, /npm ci --ignore-scripts --omit=dev/);
+  assert.match(drill, /node scripts\/migration\/install-closure\.mjs/);
+  assert.match(drill, /node scripts\/check-hidden-code\.mjs/);
+
+  const step = workflowStepBlock(drill, META_STEP);
+  assert.match(step, /^        id: archive_meta$/m);
+  assert.doesNotMatch(step, /secrets\./, 'archive-meta never receives a secret');
+  assert.doesNotMatch(step, /g0a_fingerprint/, 'archive-meta runs on every drill, not only G0-a');
+  assert.match(step, /^          ARCHIVE_KEY: \$\{\{ steps\.fetch\.outputs\.archive \}\}$/m);
+  assert.match(step, /^          ARCHIVE_SHA256: \$\{\{ steps\.fetch\.outputs\.archive_sha \}\}$/m);
+  assert.match(step, /^          META_DIR: \/tmp\/archive-meta$/m);
+  const script = workflowStepScript(drill, META_STEP);
+  assert.doesNotMatch(script, /\$\{\{/, 'the script reads its inputs through env, never through ${{ }}');
+  for (const line of META_SHAPE_LINES) {
+    assert.ok(script.split('\n').includes(line), `the shape guard must keep the exact line: ${line}`);
+  }
+  assert.match(script, /echo "::error::archive-meta evidence failed the value-free shape check"/);
+  assert.doesNotMatch(script, /cat "\$raw"\s*$/m, 'the full CLI line is never printed as its own step');
+  assert.doesNotMatch(script, /\bnamespaces\b/, 'the evidence script must not name namespaces in shell');
+
+  const upload = workflowStepBlock(drill, META_UPLOAD_STEP);
+  assert.match(upload, /uses: actions\/upload-artifact@[0-9a-f]{40}\b/);
+  assert.match(upload, /^          name: archive-meta-\$\{\{ github\.run_id \}\}$/m);
+  assert.match(upload, /^          path: \/tmp\/archive-meta\/$/m);
+  assert.match(upload, /^          if-no-files-found: error$/m);
+  assert.match(upload, /^          retention-days: 90$/m);
+  assert.doesNotMatch(upload, /g0a_fingerprint|always\(\)|failure\(\)/);
+
+  const summary = workflowStepBlock(drill, 'Drill summary');
+  assert.match(summary, /^          ARCHIVE_META_SERVER: \$\{\{ steps\.archive_meta\.outputs\.server_version \}\}$/m);
+  const summaryScript = workflowStepScript(drill, 'Drill summary');
+  assert.match(summaryScript, /Archive server_version: \$\{ARCHIVE_META_SERVER:-n\/a\}/);
+  assert.doesNotMatch(summaryScript, /archive-meta\.ts|namespaces/);
+});
+
+test('archive-meta evidence keeps only server_version and oplog bounds (#3038)', () => {
+  const ok = runArchiveMetaStep();
+  assert.equal(ok.status, 0, ok.log);
+  assert.match(ok.githubOutput, /^server_version=8\.0\.28$/m);
+  assert.match(ok.githubOutput, /^first_ts=\{"t":100,"i":1\}$/m);
+  assert.match(ok.githubOutput, /^last_ts=\{"t":200,"i":3\}$/m);
+  assert.ok(ok.artifact, 'writes <key>.meta.json');
+  const evidence = JSON.parse(ok.artifact);
+  assert.deepEqual(Object.keys(evidence), [
+    'schema',
+    'server_version',
+    'oplog',
+    'archive_key',
+    'archive_sha256',
+    'run_id',
+  ]);
+  assert.deepEqual(evidence.oplog, { first_ts: { t: 100, i: 1 }, last_ts: { t: 200, i: 3 } });
+  assert.equal(evidence.archive_key, G0A_ARCHIVE);
+  for (const leak of ['users', 'gogocash', '100.17.0', 'fixture-archive', 'member.fixture@example.test']) {
+    assert.ok(!ok.log.includes(leak), `log must not carry ${leak}`);
+  }
+  assert.deepEqual(
+    ok.leftovers.filter((name) => name.endsWith('cli.out') || name.endsWith('cli.err')),
+    [],
+    'CLI capture files are deleted',
+  );
+
+  const emptyOplog = JSON.parse(META_CLI_GOOD);
+  emptyOplog.oplog = { entries: 0, first_ts: null, last_ts: null, apply_ops_entries: 0, partial_txn_entries: 0 };
+  const nullTs = runArchiveMetaStep({ stdout: JSON.stringify(emptyOplog) });
+  assert.equal(nullTs.status, 0, nullTs.log);
+  assert.deepEqual(JSON.parse(nullTs.artifact).oplog, { first_ts: null, last_ts: null });
+});
+
+test('archive-meta evidence fails closed on anything but the value-free shape (#3038)', () => {
+  const badCli = runArchiveMetaStep({ exit: 1, stdout: '', stderr: 'archive-meta: invalid archive: cut at 1\n' });
+  assert.equal(badCli.status, 1);
+  assert.match(badCli.log, /archive-meta CLI exited 1; its output is withheld/);
+  assert.equal(badCli.artifact, null);
+  assert.ok(!badCli.log.includes('invalid archive'));
+
+  const withNamespaces = runArchiveMetaStep({
+    stdout: JSON.stringify({
+      schema: 'archive-meta/v1',
+      server_version: '8.0.28',
+      oplog: { first_ts: { t: 1, i: 1 }, last_ts: { t: 1, i: 1 } },
+      namespaces: [{ db: 'leak', collection: 'x' }],
+    }),
+  });
+  // The reducer drops namespaces; a CLI that only emitted the subset still passes.
+  assert.equal(withNamespaces.status, 0, withNamespaces.log);
+
+  const inverted = JSON.parse(META_CLI_GOOD);
+  inverted.oplog.first_ts = { t: 300, i: 1 };
+  inverted.oplog.last_ts = { t: 200, i: 1 };
+  const invertedRun = runArchiveMetaStep({ stdout: JSON.stringify(inverted) });
+  assert.equal(invertedRun.status, 1);
+  assert.match(invertedRun.log, /archive-meta evidence failed the value-free shape check/);
+  assert.equal(invertedRun.artifact, null);
+
+  const badVersion = JSON.parse(META_CLI_GOOD);
+  badVersion.server_version = '8.0';
+  const badVersionRun = runArchiveMetaStep({ stdout: JSON.stringify(badVersion) });
+  assert.equal(badVersionRun.status, 1);
+  assert.equal(badVersionRun.artifact, null);
+
+  const twoLines = runArchiveMetaStep({ stdout: `${META_CLI_GOOD}\n${META_CLI_GOOD}\n` });
+  assert.equal(twoLines.status, 1);
+  assert.equal(twoLines.artifact, null);
+
+  const leakInVersion = JSON.parse(META_CLI_GOOD);
+  leakInVersion.server_version = 'member.fixture@example.test';
+  const leakRun = runArchiveMetaStep({ stdout: JSON.stringify(leakInVersion) });
+  assert.equal(leakRun.status, 1);
+  assert.equal(leakRun.artifact, null);
+  assert.ok(!leakRun.log.includes('member.fixture@example.test'));
+});
 
 test('only a newest-archive drill resets the restore dead-man (#3038)', () => {
   // A G0-a exact-key run restores a weeks-old archive and skips the 36 h
